@@ -27638,3 +27638,143 @@ panel identity. Owned loopback8416 server stopped. Full native tests reran on th
 revised source; no live inference, source writes or stable-app replacement.
 Forward fix/fresh final-head PR review/new complete requiredCI still gate merge.
 FullF20/#404OPEN; next404-linked-workfile-admission waits for verified merge.
+
+
+### 2026-11-21 — PR848 verified; linked selected-file admission started
+
+Done: canonical404-explicit-linked-index-read via PR848 protected merge
+4e611c87bdc53b4d6ce8249438dd0d93cada8da6. Final reviewed remote
+5e0e718ea4e9c452acc6ddb849bdf1e2c5c7d91f / local00fbec6befc02d9b7d9b57cc52bc094725264c6e,
+merged tree86ddf11bd9a5d64b469eef096729f8be31044b3e equals clean tested/published
+source. Plugin main/PR/#404OPEN and fetched tree agree. Final requiredCI44922523008
+Python136901441504/Flutter136901441600 every step/poststep success; both decoded
+logs zero error markers. Linux3019PASS/99platformskips, Chrome17 and transport/web/
+independent generated checksPASS. Fresh exact final PR review no blockers, head/
+base unchanged and no unresolved conversations before merge. Original failedCI
+44920795687 inventory identity and44921161028 compact Linux layouts remain recorded;
+forward corrections and final review/checks complete, no controls weakened.
+
+Delivered distinct explicitly consented two-root Mac index-only reads, typed exact
+literal provenance, current-input/shared-worker/Stop/cleanup handling, unchanged
+legacy format/consent and downstream gates. Local final3108PASS/13skips, affected18,
+Python59/inventory9/product32, clean analysis/807-file format, rebuilt web/separate
+unsignedMac, packaged helper equality, actual native/database reopen/preservation/
+cleanup and separately scoped IAB evidence passed. FullF20/CE01/#404 remainsOPEN.
+Completed coordinator merge/outcome recorded; integration/claim released.
+Manual canonical first-claim-to-merge observation3143.8s; finalization-claim-to-merge
+1684.1s; paired observedCIwait1055.0s across three attempts, incompletefalse.
+These are local manual intervals, not provider CI execution durations. Rework2
+(recorded inventory and layout corrections), verified bounded user outcome1;
+escaped defects unknown(zero observations). Thread PR attachment attempted; existing
+100identity limit preserved. Dirty primary checkout not fast-forwarded; origin/main
+safely synchronized and all six unrelated edits/owner processes/output preserved.
+
+Immediately claimed canonical404-linked-workfile-admission from verified main in
+the existing registered worktree, dependency actual404-linked-index-finalization.
+Read-only inspection: old selected-file flow assumes a direct .git directory and
+lacks a root-pair/retained-marker/index/selected-byte joint acquisition. A distinct
+linked profile also needs exact selected-component spelling catalogs on this Mac's
+case-insensitive volume. Old factory/controller gates remain closed.
+
+Initial owned /tmp/asg404_linked_workfile_probe.py SHA256
+d755af6c650622461e7ff1ee558262070f69e4660251b8be9bf4fa33a43fa00e
+passes27cases (3comparisons/24refusals). Explicit fixture intent binds both roots,
+retained two marker fingerprints/lengths and index fingerprint/selected declarations;
+only bounded1..4 indexed lib/test Dart paths read. Uses held no-follow Mac roots,
+known marker/private-index reads and exact selected-parent catalogs,32catalog/
+64KiBaggregate-name/128descriptor limits,32KiBperfile/64KiBselected bytes. Candidate
+hashes precede repeated joint catalog/held-input/root/missing-lock fences. Raw-byte
+and executable comparisons remain separate; HEAD/filter/Git state unknown and
+mutation/commit authority false. No marker supplies a new root authority.
+
+Cases cover matching/differing bytes/executable mode, retained marker LF/backlink/
+index change, unreviewed root, locks, absent/unindexed selections, selected leaf/
+parent case aliases, symlink/hardlink, file/catalog/FD bounds, late source bytes/
+inode/mode, marker/index/lock/catalog changes, Stop after candidate, deadline and
+Stop during close. Guarded reader content reads only fixture marker/index/selected
+inodes; zero commands/reader writes/model requests, all descriptors closed and
+nonadversarial bytes preserved. Receipt /tmp/asg404-linked-workfile-probe-receipt.json;
+merged linked14/index12/metadata33/workfile12 regression71PASS. No owner target
+traversal and no application profile added. This remains an initial checkpoint,
+not admission Done: next extend root/backlink replacement and aggregate-budget/
+request-shape cases, fresh read-only review and requiredCI/verified merge before
+any app profile decision. New prerequisite claim retained for resume, no integration
+lock. #400platform deferrals/marketplace/F23-last unchanged. No installs/downloads,
+unrestricted execution, stable replacement, cloud provisioning or deployment.
+
+
+### 2026-11-21 — linked selected-file admission final candidate
+
+Resumed404-linked-workfile-admission at8330c9e; fresh plugin main remains verified
+PR848 merge4e611c87bdc53b4d6ce8249438dd0d93cada8da6, #404OPEN/no openPR,
+registered clean owned worktree/sole valid claim/no integration lock confirmed.
+Original27-case prototype preserved as /tmp/asg404_linked_workfile_probe_v1.py
+SHA256d755af6c650622461e7ff1ee558262070f69e4660251b8be9bf4fa33a43fa00e
+and original receipt as /tmp/asg404-linked-workfile-probe-v1-receipt.json.
+
+Current /tmp/asg404_linked_workfile_probe.py SHA256
+4c3a52cdf1f5b3b6932f814867cf2617c8c05507d8ef850145f227bf28166f96
+passes64owned Mac cases (7comparisons/57refusals). Initial in-memory expected values
+were insufficient evidence for a serialized consent boundary. The refined probe
+parses an exact bounded16KiB version2 fixture request with a distinct
+explicit-linked-selected-workfile-v1 profile, explicit root pair/current external
+interpreter/fresh nonce, retained two-marker proof, index fingerprint and exact
+selected declarations. Reuses unchanged legacy pure validation for common fields,
+strict duplicate-key handling and linked-root validation. Independently recomputes
+literal marker SHA256/lengths with optional terminalLF only; bool counts/unknown
+keys/foreign shapes reject. Parsed JSON freezes inputs before acquisition and the
+result binds its exact request hash; caller mutation cannot rewire the snapshot.
+
+Important evidence limit: parent index-request/index-observation hash labels b64/
+c64 are synthetic fixture bindings and only syntax/request identity here. They do
+not verify application lineage, real user consent, repository authentication or a
+new response/host/controller lifecycle. A future app factory/controller must derive
+and recheck actual typed current index request/observation identities, validate
+reply provenance independently and obtain fresh exact selected-path consent.
+No app request/response/store or production helper changed in this prerequisite.
+
+Held Mac no-follow roots/exact kernel paths, known markers/private index, missing
+lock and each selected directory/leaf spelling catalog form one read set. Keep
+128descriptor/32catalog/64KiBaggregate-name bounds and32KiBperfile/64KiBselected
+bytes,1..4 indexed lib/test Dart paths. All result hashing precedes repeated joint
+catalog/descriptor/root/marker/index/lock fences; Stop/deadline through cleanup
+exclude partial facts. The comparison reports raw-byte and literal executable
+facts separately; HEAD/filters/Git state and common-object access remain unknown,
+mutation/commit authority false. Common directory symlink/HEAD fixtures stay unread.
+
+New cases cover both roots' inode replacement/case rename, backlink inode change,
+selected parent inode/leaf case rename, wrong mode/OID declarations, exact/overflow
+selected aggregate bytes including four files, natural32catalog boundary/overflow
+and natural64KiBaggregate-name overflow with exact refusal reasons, selected hashing
+Stop and early Stop. Duplicate escaped keys, unknown/nested fields, wrong version/
+scope/profile/provenance, invalid nonce/root types, bool sizes, bad/empty/traversing/
+case-duplicate selections and oversized requests refuse before runtime or reader
+entry, explicitly asserted. Every owned descriptor closes with EBADF; nonadversarial
+fixture bytes preserved, zero reader writes/commands/model requests/owner target
+traversal. Receipt /tmp/asg404-linked-workfile-probe-receipt.json. Read-only exact
+prototype review found no blocker with the fixture-label limitation preserved.
+Supporting unchanged linked14/index12/metadata33/workfile12 checks71PASS; final
+product32/inventory9 checks also run. Docs-only local source permits unchanged app
+build evidence under the documented policy; required PR CI remains mandatory.
+
+Admission decision: a separate linked selected-file profile is feasible under the
+explicit joint-read and fresh actual-app provenance/consent constraints above.
+Original v1 direct-folder consent/records stay exact; no automatic upgrade or
+fallback. Keep linked HEAD/object and scoped inventory capabilities disabled.
+Next canonical coherent implementation after this prerequisite's verified merge:
+404-explicit-linked-workfile-comparison under existing#404/F20. Typed capture binds
+current valid linked index request/observation, retained marker/index fingerprints
+and immutable selected declarations to a fresh nonce. New exact workfile profile,
+shared held root/marker/index/selected-byte reader, strict independent response
+validation, native private assets/runtime/temp containment, current-input/shared
+worker/Stop/disposal/cleanup/history and visible two-root selected-path consent
+must land together. Existing direct behavior/records remain exact and HEAD model/
+controller gates must refuse the new workfile profile until their own admission.
+Validate meaningful pure/controller/store/helper/host/widget, actual owned native/
+reopen and separate IAB, relevant builds/all required checks/fresh exact review and
+verified merge. No source writes, common-root/object/HEAD authority or model sharing.
+
+Prerequisite not Done until its fresh exact PR review/requiredCI/verified merge.
+FullF20/CE01/#404OPEN, #400platform deferrals/marketplace/F23-last unchanged. Preserve
+all unrelated primary edits, owner processes and working outputs. No installs,
+downloads, unrestricted execution, stable replacement, cloud provisioning/deploy.
