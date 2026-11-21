@@ -372,6 +372,65 @@ class LinkedSourceTests(unittest.TestCase):
         active[0].index._stop_requested = False
 
     @unittest.skipUnless(MAC, 'Mac explicit immutable-source profile')
+    def test_uncertain_close_dominates_stop_and_deadline(self):
+        _, data = self.owned()
+        original = linked_head._close_owned
+        for interrupt in ('stop', 'deadline'):
+            with self.subTest(interrupt=interrupt):
+                index._stop_requested = False
+                def close(reader):
+                    original(reader)
+                    if interrupt == 'stop':
+                        index._stop_requested = True
+                    else:
+                        index._deadline = 0
+                    return False
+                with patch.object(linked_head, '_close_owned', side_effect=close):
+                    value = production.observe(json.dumps(data), head)
+                self.assertEqual((value['status'], value['reason']), ('refused', 'cleanup_uncertain'))
+                self.assertEqual(value['files'], [])
+                self.assertEqual(value['manifest'], [])
+                self.assertIsNone(value['object_acquisition'])
+                self.assertIsNone(value['commit'])
+                self.assertEqual(value['object_count'], 0)
+        index._stop_requested = False
+
+    @unittest.skipUnless(MAC, 'Mac explicit immutable-source profile')
+    def test_late_cli_stop_preserves_uncertain_close(self):
+        base, data = self.owned()
+        payload = base / 'uncertain-request.json'
+        payload.write_text(json.dumps(data))
+        original_observe, original_canonical = production.observe, production.canonical
+        active = []
+        def capture(raw, module):
+            active.append(module)
+            original_close = production.linked_head._close_owned
+            def close(reader):
+                original_close(reader)
+                return False
+            with patch.object(production.linked_head, '_close_owned', side_effect=close):
+                return original_observe(raw, module)
+        def stop(value):
+            result = original_canonical(value)
+            if active and value.get('reason') == 'cleanup_uncertain':
+                active[0].index._stop_requested = True
+            return result
+        stdout = io.StringIO()
+        old_mask = os.umask(0o077)
+        try:
+            with patch.object(production, 'observe', side_effect=capture), patch.object(production, 'canonical', side_effect=stop), contextlib.redirect_stdout(stdout):
+                code = production.main([str(payload)])
+        finally:
+            os.umask(old_mask)
+        value = json.loads(stdout.getvalue())
+        self.assertEqual((code, value['status'], value['reason']), (2, 'refused', 'cleanup_uncertain'))
+        self.assertEqual(value['files'], [])
+        self.assertEqual(value['manifest'], [])
+        self.assertIsNone(value['object_acquisition'])
+        self.assertIsNone(value['commit'])
+        active[0].index._stop_requested = False
+
+    @unittest.skipUnless(MAC, 'Mac explicit immutable-source profile')
     def test_late_head_ref_and_working_body_changes_are_outside_content_readset(self):
         _, data = self.owned()
         root, private, common = Path(data['root']), Path(data['metadata_root']), Path(data['common_root'])

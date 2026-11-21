@@ -234,10 +234,13 @@ def observe(raw, head):
     finally:
         if reader is not None and not linked_head._close_owned(reader):
             value = _response(data, digest, head, 'refused', 'cleanup_uncertain')
-        if index._stop_requested:
-            value = _response(data, digest, head, 'stopped', 'stopped')
-        elif index._deadline is not None and time.monotonic() >= index._deadline:
-            value = _response(data, digest, head, 'refused', 'deadline')
+        # Stop/deadline must never erase an uncertain descriptor close. The
+        # native owner keeps its shared lease when this exact refusal is bound.
+        if value is None or value['reason'] != 'cleanup_uncertain':
+            if index._stop_requested:
+                value = _response(data, digest, head, 'stopped', 'stopped')
+            elif index._deadline is not None and time.monotonic() >= index._deadline:
+                value = _response(data, digest, head, 'refused', 'deadline')
         index._deadline = None
     return value
 
@@ -264,7 +267,7 @@ def main(argv):
         payload = canonical(value)
         if len(payload.encode('utf-8')) > RESPONSE_LIMIT:
             raise ValueError()
-        if head.index._stop_requested:
+        if head.index._stop_requested and value['reason'] != 'cleanup_uncertain':
             digest = hashlib.sha256(canonical(data).encode('utf-8')).hexdigest()
             value = _response(data, digest, head, 'stopped', 'stopped')
             payload = canonical(value)

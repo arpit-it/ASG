@@ -28837,3 +28837,18 @@ OPEN. #400 unavailable-platform acceptance, marketplace gate and F23-last remain
 unchanged. REQUIREMENTS.md is sole queue. After verified merge, inspect the next
 eligible #404 committed-source planning-context boundary for a concrete locally
 verifiable gap and claim it before editing; no new speculative backlog.
+
+
+PR #858 fresh exact-diff review found a blocking combined cleanup race before
+merge: helper descriptor-close uncertainty could be overwritten by simultaneous
+Stop/deadline or late CLI Stop, hiding the native owner's sticky refusal. Fixed
+both publication paths so cleanup_uncertain dominates; it remains fact-free and
+blocks ownership release. Two new owned regression groups reproduced three
+failures before the fix and now pass (false-close plus Stop/deadline; late CLI
+serialization Stop). Revised helper review found no blocker. Retested revision:
+123 reader regressions + 41 product/inventory tests PASS (164 total); full Flutter
+3202 PASS / 13 explicit platform skips; analysis clean; both validation bundles
+rebuilt and all eight helper bytes reverified. No stable app change or native UI
+launch. Initial PR858 CI44950106735 is superseded and cannot establish final
+checks; revised published head requires fresh exact review and required CI.
+Recorded review rework: one blocking finding fixed, not an escaped defect.
