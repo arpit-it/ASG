@@ -27691,3 +27691,114 @@ scope, expand ownership only after checkpointing, and deliver the coherent
 workspace in one PR. Use existing #404, not a duplicate issue. Full F20/CE01 stays
 OPEN; #400 unavailable-platform acceptance, marketplace gate and F23-last persist.
 REQUIREMENTS remains the only task queue.
+
+
+### 2026-11-22 — PR #861 verified merge and linked preview model started
+
+The linked preview admission prerequisite is verified merged in PR #861
+(https://github.com/arpit-it/ASG/pull/861), protected squash
+4ec99fb2361695f3fdc5dd23c3a54d01b1ede532. Reviewed remote
+cd52863689a655e8e991d67a6df307ed5cc82f2a and tested local
+dcd600ef32bb9e75a3ea0f91f82e7b11894c6796 match merged tree
+1481c1677ed88b35380107ea3305928cbcf3bad5. Plugin main, fetched main/tree,
+merged PR and still-open umbrella #404 verified. Required CI44958177527:
+Python137010837917 and Flutter137010838068 all steps/poststeps succeed; both
+decoded logs inspected with zero error markers. Linux3134 passes/103 explicit
+skips, Chrome17 passes, transport/staticHTML/web/independent generated checks
+pass. Fresh exact published review found no blockers/rework0. The7 supplied
+admission probes and focused29/20 regressions remain investigation evidence,
+not implementation of decoder/persistence/UI or native/model observations.
+
+Coordinator merged/outcome recorded, integration and finished claim released.
+Manual observation intervals: start-to-merge1079.87s, CI wait574.69s, rework0,
+bounded prerequisite outcomes1. These are not provider timings or overall F20
+elapsed duration; escaped defect total remains unknown. Primary dirty main and
+unrelated files remain preserved. No model/runtime/stable-app change.
+
+Immediately claimed canonical task `404-linked-plan-preview-workspace` on verified
+merged main, initial pure model/test scope. New ImportedLinkedCommitProposal
+reparses the separate canonical linked context and supplied plan, requires exact
+approved-plan/context equality and scalar Unicode plan text, then derives complete
+context/source-record/plan identity and exact selected path/mode/Git blob/before
+hash/bytes. Changed plan text/time or fresh linked read identity changes preview
+identity even with equal source bytes. Both original and replacement use the
+established16KiB/500-line policy; no-op refuses, empty replacement is permitted.
+Exact BOM/CRLF/Unicode bytes and immutable bounded/coarse diff remain. The transient
+preview has a separate versioned scope and64KiB bound. All repository/Git-state/
+write/commit/execution/sharing authority remains false or unknown. It is not a
+legacy subtype, applicable patch, copy request or current durable approval.
+
+Validation:6 new model groups plus architecture pass7; expanded linked context,
+legacy preview, linked planning state and architecture regressions pass30; both
+files formatted, diff whitespace clean, flutter analyze clean after fixing five
+test-loop brace lint findings. Fresh read-only pure-model review found no blocker.
+No product host/model request, copy/source mutation, dependency install, native UI
+launch, stable replacement, cloud provisioning or deployment occurred.
+
+This is a clean unpublished local checkpoint in the coherent workspace, not a
+finished capability or Done claim. Next continuation is strict separate256KiB
+whole-history restore/key retaining the full approved plan/context, followed by
+scoped atomic current-input/source-ownership controller/store and explicit manual
+text/diff/save UI. Expand ownership before editing those files; keep legacy copy/
+advisory/model routes off. Full workflow regressions/builds/requiredCI/fresh exact
+review/verified merge remain mandatory before delivery. Detailed acceptance is
+queued only in REQUIREMENTS. Full F20/CE01/#404 remains OPEN; #400 deferrals,
+marketplace gate and F23-last ordering remain unchanged.
+
+
+### 2026-11-22 — linked historical comparison workspace implementation
+
+Implemented the queued coherent linked comparison workspace under existing
+#404/F20. A freshly reviewed linked historical plan can open a separately typed
+manual comparison screen, author one captured-file replacement, inspect an exact
+bounded diff and explicitly save local comparison history. Complete approved plan
+and linked context/source lineage remain bound; neither the old committed-copy
+callback nor a model/tool/source-write route is enabled. Historical comparison
+reopen is a separate app-only route without current approval.
+
+New strict256KiB history restores the full canonical plan/context, reconstructs
+selected path/mode/blob/before/after bytes and hashes from the typed preview and
+rejects altered facts, duplicate/unknown/noncanonical data, authority escalation,
+Unicode errors, foreign roots and nested-budget overflow. Both text sides retain
+16KiB/500-line admission; empty replacement is valid and no-op is refused. New
+key is separate; legacy schemas/keys remain untouched. StudioDatabase validates
+the new prefix/root identity and preserves corrupt scoped history on reopen.
+
+Controller/store hold shared reader ownership across load/preview/save and release
+only when pending atomic work settles. Current latest source history, runtime,
+folder, requirements, exact approved plan and previous comparison are fenced
+through conditional app transactions. Stop/disposal/stale owners or changed
+inputs prevent publication; an admitted failed save consumes its preview attempt
+and requires fresh preview/review. Failed writes/oversized history retain previous
+history and authored text. UI has explicit local-save consent, provenance and
+strict size messages, narrow/enlarged-text checks, visible permission limits and
+no copy callback. Stable per-route controllers preserve authored text when Flutter
+rebuilds a page; an actual reproducing route-rebuild regression was added.
+
+Two blocking integration findings were fixed before publication: real database
+flow exposed missing new-prefix registration; fresh route review reproduced
+controller recreation/draft loss. Production DB registration/root/corruption tests
+and stable route ownership address both. Existing workspace consent visibility
+was restored above expanded history actions. Early failing local checks are
+superseded by the corrected final revision; no escaped-delivery defect is claimed.
+
+Final local checks on runtime revision bb3959b85ab2f39d36fd84c6ffe6a62cd9ee864c:
+full Flutter3256 passes/13 explicit skips;849-file formatting unchanged; analysis
+clean; product/inventory41 pass; web and separately identified macOS validation
+builds pass; all8 packaged helpers match source. Focused state/strict history/real
+DB flow15 groups, expanded state/legacy51 and DB/legacy33, corrected UI/workspace22
+pass. Fresh combined read-only review found no remaining blocker. Actual owned
+native index/workfile/HEAD/source to plan/preview/save/history chain passed across
+real DB reopen, packed then mixed objects, explicit commit differing from HEAD,
+exact BOM/CRLF bytes and unchanged original source/private/common files and app
+inputs after comparison save. Receipts:
+/tmp/asg404-linked-preview-native-flow-receipt.json and
+/tmp/asg404-linked-preview-assets-receipt.json. This is isolated native-controller
+fixture evidence on this Mac, not installed-app UI launch or other-platform
+acceptance. No model inference, install/download, stable replacement, provisioning
+or deployment occurred.
+
+Final changes after the runtime check are acceptance inventory and this evidence
+only; no executable inputs changed. Published tree/diff verification, requiredCI,
+fresh exact PR review and protected verified merge remain mandatory before Done.
+Full F20/CE01/#404 stays OPEN; #400 deferrals, marketplace gate and F23-last remain.

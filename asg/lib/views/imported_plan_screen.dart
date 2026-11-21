@@ -10,9 +10,11 @@ class ImportedPlanScreen extends StatefulWidget {
     super.key,
     required this.controller,
     this.onCommittedProposal,
+    this.onLinkedProposal,
   });
   final ImportedPlanController controller;
   final VoidCallback? onCommittedProposal;
+  final VoidCallback? onLinkedProposal;
   @override
   State<ImportedPlanScreen> createState() => _ImportedPlanScreenState();
 }
@@ -202,6 +204,14 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
                   : () => controller.saveDraft(text.text),
               child: const Text('Save draft'),
             ),
+            if (widget.onLinkedProposal != null &&
+                controller.capturedLinkedCommit != null)
+              OutlinedButton(
+                onPressed: controller.canReviewLinkedProposal
+                    ? widget.onLinkedProposal
+                    : null,
+                child: const Text('Review linked-source comparison'),
+              ),
             if (widget.onCommittedProposal != null &&
                 controller.capturedLinkedCommit == null)
               OutlinedButton(

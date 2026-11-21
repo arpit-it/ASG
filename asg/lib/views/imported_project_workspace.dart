@@ -6,6 +6,9 @@ import 'package:flutter/material.dart';
 import '../controllers/requirements_controller.dart';
 import '../models/project_inspection.dart';
 import 'imported_commit_proposal_screen.dart';
+import 'imported_linked_commit_proposal_screen.dart';
+import '../controllers/imported_linked_commit_proposal_controller.dart';
+import '../services/imported_linked_commit_proposal_store.dart';
 import 'imported_commit_copy_screen.dart';
 import 'imported_commit_edit_screen.dart';
 import 'imported_commit_edit_comparison_screen.dart';
@@ -234,6 +237,11 @@ class ImportedProjectWorkspace extends StatelessWidget {
     body: ListView(
       padding: const EdgeInsets.all(24),
       children: [
+        const Text(
+          'Imported-project source editing and execution remain unavailable. '
+          'Opening this workspace grants no write or execution approval. '
+          'Local comparison previews do not change source files.',
+        ),
         Text(
           inspection.packageName,
           style: Theme.of(context).textTheme.headlineSmall,
@@ -295,17 +303,28 @@ class ImportedProjectWorkspace extends StatelessWidget {
           icon: const Icon(Icons.history),
           label: const Text('Open saved source comparison'),
         ),
+        OutlinedButton.icon(
+          onPressed: () {
+            final history = ImportedLinkedCommitProposalController.history(
+              root: inspection.root,
+              store: ImportedLinkedCommitProposalStore(records),
+            );
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    ImportedLinkedCommitProposalScreen(controller: history),
+              ),
+            );
+          },
+          icon: const Icon(Icons.history),
+          label: const Text('Open saved linked comparison'),
+        ),
         const SizedBox(height: 16),
         for (final limitation in ProjectInspection.limitations)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Text(limitation),
           ),
-        const Text(
-          'Imported-project source editing, execution and preview '
-          'are not available yet. Opening this workspace grants no write or '
-          'execution approval.',
-        ),
         const SizedBox(height: 16),
         OutlinedButton.icon(
           onPressed: () => Navigator.of(context).push(
