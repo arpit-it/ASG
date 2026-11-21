@@ -50,8 +50,7 @@ class ImportedWorkfileController extends BaseController {
       !store.readBusy &&
       index.observationCurrent &&
       index.observation?.observed == true &&
-      index.observation?.directDirectory == true &&
-      index.resultRequest?.directDirectory == true;
+      index.resultRequest != null;
   bool get canStop => !isDisposed && _busy && _working && !_stopped;
   String? get error => _error;
   ImportedWorkfileObservation? get observation => _observation;
@@ -79,8 +78,6 @@ class ImportedWorkfileController extends BaseController {
     if (selected == null ||
         !index.observationCurrent ||
         index.observation?.observed != true ||
-        index.observation?.directDirectory != true ||
-        index.resultRequest?.directDirectory != true ||
         index.resultRequest?.digest != selected.indexRequest.digest) {
       return false;
     }

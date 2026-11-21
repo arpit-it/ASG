@@ -80,7 +80,11 @@ class _ImportedWorkfilePanelState extends State<ImportedWorkfilePanel> {
     final agreed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Compare selected working files?'),
+        title: Text(
+          request.directDirectory
+              ? 'Compare selected working files?'
+              : 'Compare linked working files?',
+        ),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -90,6 +94,20 @@ class _ImportedWorkfilePanelState extends State<ImportedWorkfilePanel> {
                 'Read only the selected regular files and the expected index using the packaged helper. No Git, filters, project commands or model requests run. Files and app records are not changed.',
               ),
               SelectableText('Folder: ${request.root}'),
+              if (request.roots case final roots?) ...[
+                SelectableText(
+                  'Declared private metadata: ${roots.metadataRoot}',
+                ),
+                const Text(
+                  'Read the two literal link markers and private index only at these declared roots, plus the selected files. Common metadata and object stores are not followed. This is not repository authentication.',
+                ),
+                SelectableText(
+                  'Expected marker SHA-256: ${request.acquisition!.gitfileHash}',
+                ),
+                SelectableText(
+                  'Expected backlink SHA-256: ${request.acquisition!.backlinkHash}',
+                ),
+              ],
               SelectableText('Existing interpreter: ${request.python}'),
               for (final file in request.files) SelectableText(file.path),
               SelectableText('Expected index SHA-256: ${request.indexHash}'),
@@ -126,6 +144,10 @@ class _ImportedWorkfilePanelState extends State<ImportedWorkfilePanel> {
           : 'Previous selected-file comparison — historical',
     ),
     Text('Read at ${value.recordedAt.toIso8601String()}'),
+    if (!value.directDirectory)
+      const Text(
+        'Explicit linked-root comparison. Repository authentication and common objects remain unknown.',
+      ),
     if (value.observed) ...[
       const Text(
         'Literal comparisons only. Filters, HEAD membership and whole-repository state remain unknown.',
@@ -200,10 +222,11 @@ class _ImportedWorkfilePanelState extends State<ImportedWorkfilePanel> {
               spacing: 8,
               runSpacing: 8,
               children: [
-                OutlinedButton(
-                  onPressed: controller.canPrepare ? _request : null,
-                  child: const Text('Review selected-file read'),
-                ),
+                if (!controller.busy)
+                  OutlinedButton(
+                    onPressed: controller.canPrepare ? _request : null,
+                    child: const Text('Review selected-file read'),
+                  ),
                 if (controller.canStop)
                   OutlinedButton(
                     onPressed: controller.cancel,

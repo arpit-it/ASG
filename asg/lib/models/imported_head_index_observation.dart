@@ -114,7 +114,9 @@ final class ImportedHeadIndexRequest {
       workfileObservation.recordJson,
       request: request,
     );
-    if (!observation.observed) {
+    if (!request.directDirectory ||
+        !observation.directDirectory ||
+        !observation.observed) {
       throw const FormatException(
         'A matching completed selected-file read is required.',
       );

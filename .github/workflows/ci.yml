@@ -64,6 +64,8 @@ jobs:
         run: python -B tools/test_imported_workspace_inventory.py
       - name: Verify bounded selected working-file comparisons
         run: python -B tools/test_imported_workfile_comparison.py
+      - name: Verify explicit linked selected working-file comparisons
+        run: python -B tools/test_imported_linked_workfile_comparison.py
       - name: Verify bounded pack-index and selected-object acquisition
         run: python -B tools/test_imported_pack_objects.py
       - name: Verify bounded declared HEAD object joins

@@ -85,6 +85,15 @@ def request(raw):
 
 
 def observe(raw):
+    # The separate profile alone loads the two additional trusted assets.
+    if len(raw.encode('utf-8')) <= REQUEST_LIMIT:
+        header = json.loads(raw)
+        if isinstance(header, dict) and type(header.get('version')) is int and header['version'] == 2:
+            spec = importlib.util.spec_from_file_location(
+                'asg_imported_linked_workfile', Path(__file__).with_name('imported_linked_workfile_comparison.py'))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module.observe(raw, sys.modules[__name__])
     d = request(raw)
     reader, files = None, []
     status, reason = 'refused', 'unavailable'

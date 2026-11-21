@@ -14796,3 +14796,123 @@ Prerequisite not Done until its fresh exact PR review/requiredCI/verified merge.
 FullF20/CE01/#404OPEN, #400platform deferrals/marketplace/F23-last unchanged. Preserve
 all unrelated primary edits, owner processes and working outputs. No installs,
 downloads, unrestricted execution, stable replacement, cloud provisioning/deploy.
+
+
+### 2026-11-21 — PR849 verified; linked workfile implementation started
+
+Done: bounded404-linked-workfile-admission via PR849 verified protected merge
+38417b729d787cf303d94e0bf12f411cd8c74eaa. Reviewed remote
+3fd8273225fc777a94dfe1a0932114acede16dff / local19e5eb80a6deddbc70d15e15a67473bc3b8c1a0b,
+merged tree35ae24f4a2313f8299150e3c0f6f2e28aa67bb14 equals tested four-file tree.
+Plugin main/PR/#404OPEN and safely fetched origin/main agree. RequiredCI44924731613
+Python136908226971/Flutter136908226766 all steps/poststeps success, both decoded
+logs zero error markers. Linux3019PASS/99platformskips, Chrome17, transport/web/
+independent generated checksPASS. Fresh exact published-head review no blockers;
+head/base unchanged, mergeable and no unresolved threads before protected merge.
+Prerequisite64owned Mac cases (7comparisons/57refusals) and112supporting checksPASS;
+fixture-only upstream labels and no application lineage/consent/host acceptance
+limitations retained. Original27-case version preserved. Coordinator outcome/merge
+recorded and integration/claim released. Manual claim-to-merge1489.7s, pairedCI
+observation567.8s/incompletefalse, reviewrework0, bounded prerequisite outcome1;
+escaped defects unknown(zero observations), distinct from provider CI timing.
+Existing100attachment identity limit preserved after attachment attempt. Dirty
+primary checkout left untouched; owner processes and working outputs preserved.
+
+Immediately claimed canonical404-explicit-linked-workfile-comparison from verified
+main in the existing registered worktree with the actual verified prerequisite.
+Initial pure ImportedLinkedWorkfileIntent privately reparses matching valid linked
+index request/observation records, derives actual parent digests and retains typed
+two-root marker/index proof. Captures a bounded copied1..4 indexed Dart selection,
+validates exact spelling before canonical sorting, freezes declared entries/paths
+and checks comparison nonce. Direct/refused/mismatched upstream, unsupported/
+unindexed/case-duplicate/traversal/oversized selections and invalid nonces refuse.
+Caller list changes cannot rewire capture; all Git/write/commit authority stays
+false. Six pure regressions plus architecture7PASS; analysis clean. Existing app
+wire/record/controller/host and old workfile-factory gates are unchanged: this
+checkpoint grants no dispatch, real consent, filesystem freshness or new reader.
+
+Next within this coherent task: exact version2 request/response provenance plus
+HEAD model/controller gates, then shared physical helper, owned native assets/
+runtime/temp containment, durable/current-upstream fences and explicit two-root
+selected-path consent/UI. Preserve v1 behavior and old records. Refresh the derived
+acceptance inventory under an expanded integration-owner claim before publication,
+then full regression/build/native-reopen/IAB/requiredCI/freshreview/verified merge.
+Do not treat this initial model checkpoint as a completed app capability. Active
+claim retained for resume; no integration lock. FullF20/CE01/#404 remainsOPEN,
+#400platform deferrals/marketplace/F23-last unchanged. No model requests, installs,
+downloads, unrestricted execution, stable replacement, cloud provisioning/deploy.
+
+
+### 2026-11-21 — #404 explicit linked selected-file comparison protocol checkpoint
+
+Continued the existing F20/CE01 task after verifying GitHub main remains
+38417b729d787cf303d94e0bf12f411cd8c74eaa. The separate linked workfile factory
+now emits strict v2 requests from the captured typed index lineage. Its response
+decoder binds both declared roots, literal marker proof, index hash/length,
+selection and comparison identity, rejects authority claims, and clears all
+acquired facts on refusal/Stop. Legacy v1 remains separate. HEAD request creation
+and controller readiness explicitly reject linked workfile evidence until that
+separate downstream capability is implemented. Five new wire tests plus existing
+intent/workfile/HEAD-controller/architecture checks: 28 PASS. Analyzer clean after
+three block-style corrections; no product dispatch is enabled by this checkpoint.
+
+A disjoint helper writer completed and released its claim: commit
+ a80e765b6ad7d2f040112d15ffa3f47c50d00f89 on 404-linked-workfile-helper, exactly
+new imported_linked_workfile_comparison.py and its test. Reported 76 focused PASS,
+including a 64-case adversarial matrix and actual isolated five-asset CLI. Helper
+checkout is clean and edits stopped. This is pending integration and independent
+verification; the app checkpoint does not claim those helper tests as app evidence.
+
+Continue this same task: commit/re-scope the clean app checkpoint to admit those
+two helper paths, integrate the stopped writer, then implement explicit two-root
+consent, durable/current-index fences, conditional native assets, runtime/temp
+containment and Stop cleanup. Regenerate acceptance inventory; run complete
+regression, relevant builds, native reopen, IAB, required CI and exact fresh PR
+review before a verified merge. No PR or merge for this partial checkpoint.
+#404/F20 acceptance remains open; #400 platform deferrals, marketplace gate and
+F23-last ordering unchanged. No inference, install, download, deployment or stable
+app replacement. App writer lease retained for resume; no integration lock held.
+
+
+### 2026-11-21 — #404 linked selected-file app integration and acceptance checks
+
+Integrated stopped helper a80e765b6ad7d2f040112d15ffa3f47c50d00f89 as d68d0cde,
+then connected the explicit v2 factory through current captured-index/controller/
+durable fences, separate two-root consent, and conditional five-asset native host.
+The existing direct-folder three-asset route remains separate. Native interpreter
+and temporary-directory containment now covers both declared roots; Stop settles
+an exited worker with still-open output streams before awaited cleanup. HEAD and
+scoped workspace-name acquisition remain gated for linked evidence. Adjacent
+index-panel text now explains the separate file consent.
+
+Verified locally: 76 Python groups (including 64 adversarial cases), 43 affected
+Flutter tests, then 12 adjacent linked-index tests; owned actual Mac comparison,
+private index lock refusal, prior-history retention, unchanged bytes across both
+roots, durable inputs and database reopen without replay. Native receipt:
+/tmp/asg404-linked-workfile-native-reopen-receipt.json. Separate Mac build succeeded
+with com.arsinha.asg.linkedworkfilevalidation at /tmp/asg404-linked-workfile-macos;
+all five bundled reader assets match source. Synthetic IAB fixture at loopback8422
+verified both roots/proof/selection in consent, Cancel0 reads, observed1 read,
+Stop2 reads, zero app writes and retained historical result. Browser evidence is
+synthetic, not a native or model observation. Product32/inventory9PASS after
+regenerating the derived inventory.
+
+The first full regression found only an obsolete assertion requiring every linked
+downstream control disabled. Updated it to require separate file consent with
+zero dispatch on cancellation and keep inventory unavailable; its focused tests
+pass. The first new pending-flow test timed out because upstream replacement was
+correctly blocked by shared ownership; corrected the scenario to assert that
+block and Stop. Full-suite rerun/build/final PR checks and exact review remain
+pending until their recorded results. No acceptance completion or merge claim.
+#404/F20 remains open for unmet full acceptance; #400 platform deferrals, marketplace
+gate and F23-last unchanged. No model requests/install/download/stable replacement/
+cloud/deployment. Active validation claim retained; publication is serialized.
+
+
+Final local validation for the linked selected-file candidate: format811 unchanged,
+analysis clean, complete Flutter3124PASS/13explicit skips; production web build and
+isolated Mac buildPASS. All five web/Mac bundled helper bytes equal source. No native
+UI launch or additional platform/device acceptance claimed. Read-only integration
+review found no blocker; protected CI and fresh exact published-head review are
+still required before merge. Local receipts/logs stay under /tmp; durable/source
+fixtures were owned disposable data. Owner-started processes remain untouched.

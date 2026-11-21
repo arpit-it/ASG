@@ -5,21 +5,52 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
 import 'imported_index_observation.dart';
+import 'imported_linked_index_intent.dart';
+import 'imported_linked_workfile_intent.dart';
 import 'project_source_observation.dart';
 import 'structured_proposal_json.dart';
 
 bool _hex(Object? value, int length) =>
     value is String && RegExp('^[a-f0-9]{$length}\$').hasMatch(value);
 
-Map<String, dynamic> _object(String raw, int limit, Set<String> keys) {
+const _linkedRequestKeys = {
+  'layout_profile',
+  'metadata_root',
+  'layout_acquisition',
+};
+const _linkedObservationKeys = {
+  ..._linkedRequestKeys,
+  'repository_authenticated',
+  'common_objects',
+  'index_byte_length',
+};
+Map<String, Object> _proof(ImportedLinkedIndexAcquisition proof) => {
+  'gitfile_sha256': proof.gitfileHash,
+  'gitfile_byte_length': proof.gitfileByteLength,
+  'backlink_sha256': proof.backlinkHash,
+  'backlink_byte_length': proof.backlinkByteLength,
+};
+
+Map<String, dynamic> _object(
+  String raw,
+  int limit,
+  Set<String> keys, {
+  Set<String> extraKeys = const {},
+  bool? linked,
+}) {
   if (raw.length > limit || utf8.encode(raw).length > limit) {
     throw const FormatException();
   }
   rejectDuplicateJsonMembers(raw);
   final d = jsonDecode(raw);
+  final expected = {
+    ...keys,
+    if (linked ?? (d is Map<String, dynamic> && d['version'] == 2))
+      ...extraKeys,
+  };
   if (d is! Map<String, dynamic> ||
-      d.length != keys.length ||
-      !d.keys.toSet().containsAll(keys)) {
+      d.length != expected.length ||
+      !d.keys.toSet().containsAll(expected)) {
     throw const FormatException();
   }
   return d;
@@ -35,6 +66,8 @@ final class ImportedWorkfileRequest {
   ImportedWorkfileRequest._(
     Map<String, dynamic> d,
     List<ImportedWorkfileSelection> files,
+    this.roots,
+    this.acquisition,
   ) : root = d['root'] as String,
       python = d['python'] as String,
       comparisonId = d['comparison_id'] as String,
@@ -63,6 +96,9 @@ final class ImportedWorkfileRequest {
   final String indexObservationDigest, indexHash, requestJson;
   late final String digest;
   final int indexByteLength;
+  final ImportedLinkedIndexIntent? roots;
+  final ImportedLinkedIndexAcquisition? acquisition;
+  bool get directDirectory => roots == null;
   final List<ImportedWorkfileSelection> files;
   bool get authorizesCommit => false;
   bool get authorizesMutation => false;
@@ -120,11 +156,43 @@ final class ImportedWorkfileRequest {
     );
   }
 
+  factory ImportedWorkfileRequest.linked({
+    required ImportedLinkedWorkfileIntent intent,
+  }) {
+    final captured = ImportedLinkedWorkfileIntent(
+      indexRequest: intent.indexRequest,
+      indexObservation: intent.indexObservation,
+      paths: intent.selectedPaths,
+      comparisonId: intent.comparisonId,
+    );
+    return ImportedWorkfileRequest.restore(
+      jsonEncode({
+        'version': 2,
+        'scope': 'imported-workfile-comparison-request',
+        'root': captured.roots.root,
+        'python': captured.roots.python,
+        'comparison_id': captured.comparisonId,
+        'index_request_sha256': captured.indexRequestDigest,
+        'index_observation_sha256': captured.indexObservationDigest,
+        'index_sha256': captured.indexHash,
+        'index_byte_length': captured.indexByteLength,
+        'selected_files': [
+          for (final file in captured.files)
+            {'path': file.path, 'mode': file.mode, 'oid': file.oid},
+        ],
+        'layout_profile': ImportedLinkedWorkfileIntent.profile,
+        'metadata_root': captured.roots.metadataRoot,
+        'layout_acquisition': _proof(captured.acquisition),
+      }),
+    );
+  }
+
   factory ImportedWorkfileRequest.restore(String raw) {
     try {
-      final d = _object(raw, byteLimit, _keys);
+      final d = _object(raw, byteLimit, _keys, extraKeys: _linkedRequestKeys);
+      final linked = d['version'] == 2;
       if (d['version'] is! int ||
-          d['version'] != 1 ||
+          d['version'] != (linked ? 2 : 1) ||
           d['scope'] != 'imported-workfile-comparison-request' ||
           d['root'] is! String ||
           d['python'] is! String ||
@@ -146,6 +214,23 @@ final class ImportedWorkfileRequest {
         python: d['python'],
         readId: d['comparison_id'],
       );
+      ImportedLinkedIndexIntent? roots;
+      ImportedLinkedIndexAcquisition? acquisition;
+      if (linked) {
+        if (d['layout_profile'] != ImportedLinkedWorkfileIntent.profile ||
+            d['metadata_root'] is! String) {
+          throw const FormatException();
+        }
+        roots = ImportedLinkedIndexIntent(
+          root: d['root'],
+          metadataRoot: d['metadata_root'],
+          python: d['python'],
+        );
+        acquisition = ImportedLinkedIndexAcquisition.decode(
+          d['layout_acquisition'],
+          roots,
+        );
+      }
       final items = d['selected_files'] as List;
       if (items.isEmpty || items.length > 4) throw const FormatException();
       final files = <ImportedWorkfileSelection>[];
@@ -181,7 +266,13 @@ final class ImportedWorkfileRequest {
           minimum > d['index_byte_length']) {
         throw const FormatException();
       }
-      return ImportedWorkfileRequest._({for (final k in _keys) k: d[k]}, files);
+      final keys = {..._keys, if (linked) ..._linkedRequestKeys};
+      return ImportedWorkfileRequest._(
+        {for (final k in keys) k: d[k]},
+        files,
+        roots,
+        acquisition,
+      );
     } catch (_) {
       throw const FormatException(
         'Invalid selected working-file comparison request.',
@@ -219,11 +310,17 @@ final class ImportedWorkfileObservation {
     List<ImportedWorkfileResult> files,
     this.recordedAt,
     this.recordJson,
+    this.directDirectory,
+    this.linkedAcquisition,
+    this.indexByteLength,
   ) : files = List.unmodifiable(files);
   static const responseLimit = 32 * 1024,
       fileLimit = 32 * 1024,
       aggregateLimit = 64 * 1024;
   final ImportedWorkfileStatus status;
+  final bool directDirectory;
+  final ImportedLinkedIndexAcquisition? linkedAcquisition;
+  final int? indexByteLength;
   final String requestDigest, recordJson;
   final String? reason, indexHash;
   final List<ImportedWorkfileResult> files;
@@ -258,9 +355,19 @@ final class ImportedWorkfileObservation {
     required ImportedWorkfileRequest request,
   }) {
     try {
-      final d = _object(raw, responseLimit, _keys);
+      final d = _object(
+        raw,
+        responseLimit,
+        _keys,
+        extraKeys: _linkedObservationKeys,
+        linked: !request.directDirectory,
+      );
+      final keys = {
+        ..._keys,
+        if (!request.directDirectory) ..._linkedObservationKeys,
+      };
       if (d['version'] is! int ||
-          d['version'] != 1 ||
+          d['version'] != (request.directDirectory ? 1 : 2) ||
           d['scope'] != 'imported-workfile-comparison' ||
           d['request_sha256'] != request.digest ||
           d['comparison_id'] != request.comparisonId ||
@@ -278,6 +385,32 @@ final class ImportedWorkfileObservation {
       final status = ImportedWorkfileStatus.values.singleWhere(
         (s) => s.name == d['status'],
       );
+      ImportedLinkedIndexAcquisition? acquisition;
+      final roots = request.roots;
+      if (roots != null) {
+        if (d['layout_profile'] != ImportedLinkedWorkfileIntent.profile ||
+            d['metadata_root'] != roots.metadataRoot ||
+            d['repository_authenticated'] != false ||
+            d['common_objects'] != 'unknown') {
+          throw const FormatException();
+        }
+        if (status == ImportedWorkfileStatus.observed) {
+          acquisition = ImportedLinkedIndexAcquisition.decode(
+            d['layout_acquisition'],
+            roots,
+          );
+          final expected = request.acquisition;
+          if (expected == null ||
+              jsonEncode(_proof(acquisition)) != jsonEncode(_proof(expected)) ||
+              d['index_byte_length'] is! int ||
+              d['index_byte_length'] != request.indexByteLength) {
+            throw const FormatException();
+          }
+        } else if (d['layout_acquisition'] != null ||
+            d['index_byte_length'] != null) {
+          throw const FormatException();
+        }
+      }
       final items = d['files'] as List;
       final files = <ImportedWorkfileResult>[];
       if (status == ImportedWorkfileStatus.observed) {
@@ -360,7 +493,10 @@ final class ImportedWorkfileObservation {
         d['index_sha256'] as String?,
         files,
         at,
-        jsonEncode({for (final k in _keys) k: d[k]}),
+        jsonEncode({for (final k in keys) k: d[k]}),
+        request.directDirectory,
+        acquisition,
+        roots == null ? null : d['index_byte_length'] as int?,
       );
     } catch (_) {
       throw const FormatException(
