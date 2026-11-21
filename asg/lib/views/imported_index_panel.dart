@@ -207,10 +207,11 @@ class _ImportedIndexPanelState extends State<ImportedIndexPanel> {
                   onPressed: controller.canPrepare ? _request : null,
                   child: const Text('Review index read'),
                 ),
-                OutlinedButton(
-                  onPressed: controller.canPrepare ? _linkedRequest : null,
-                  child: const Text('Review linked index'),
-                ),
+                if (!controller.busy)
+                  OutlinedButton(
+                    onPressed: controller.canPrepare ? _linkedRequest : null,
+                    child: const Text('Review linked index'),
+                  ),
                 if (controller.canStop)
                   OutlinedButton(
                     onPressed: controller.cancel,

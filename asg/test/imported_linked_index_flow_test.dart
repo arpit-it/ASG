@@ -168,6 +168,51 @@ void main() {
     },
   );
 
+  testWidgets(
+    'busy compact linked read keeps Stop visible without an extra disabled profile action',
+    (t) async {
+      for (final platform in [TargetPlatform.linux, TargetPlatform.macOS]) {
+        final records = await baseline.indexRecords();
+        final h = LinkedHost()..gate = Completer();
+        final c = baseline.indexController(records, h);
+        await t.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(
+              platform: platform,
+              visualDensity: VisualDensity.standard,
+            ),
+            home: Scaffold(
+              body: ImportedIndexPanel(
+                root: '/project',
+                records: records,
+                controller: c,
+              ),
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        final request = await c.prepare(metadataRoot: '/private/metadata');
+        final pending = c.inspect(request!, confirmed: true);
+        for (var i = 0; i < 20 && h.calls == 0; i++) {
+          await t.pump();
+        }
+        expect(h.calls, 1);
+        await t.pump();
+        expect(find.text('Review linked index'), findsNothing);
+        expect(find.text('Stop index read'), findsOneWidget);
+        expect(t.takeException(), isNull, reason: '$platform busy');
+        await t.tap(find.text('Stop index read'));
+        await t.pumpAndSettle();
+        await pending;
+        expect(c.busy, false);
+        expect(find.text('Review linked index'), findsOneWidget);
+        expect(t.takeException(), isNull, reason: '$platform stopped');
+        await t.pumpWidget(const SizedBox());
+        await t.pump();
+      }
+    },
+  );
+
   test('native Stop settles exited worker with still-open streams and awaits cleanup', () async {
     final f = await process_fixture.fixture();
     final metadata = await Directory('${f.base.path}/linked-metadata').create();

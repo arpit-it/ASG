@@ -27617,3 +27617,24 @@ recorded observations changed. Inventory9 tests nowPASS. Production source/input
 bytes remain identical to the full3107/native/IAB/web/Mac validated candidate;
 those unchanged-input results remain scoped evidence. Forward-only publication,
 fresh exact revised-head review and new complete requiredCI still gate merge.
+
+
+PR848 second CI correction: revisedCI44921161028 Python136897346149 passed all
+steps/poststeps, but Flutter136897345950 found two real compact Linux Stop layout
+overflows (34px index panel and10px existing standard-density parent).3016PASS/
+2FAIL/99platformskips. The new disabled linked-index action consumed another Wrap
+row while busy. It is now absent during active work; the existing Stop action stays
+visible and the linked action returns after cleanup. Added a focused standard-
+density Linux/macOS regression for that exact behavior, retaining all prior checks.
+Local affected18PASS including original failing cases and actual native reopen;
+new full Flutter3108PASS/13skips, analysis/807-file format clean, inventory9PASS.
+Regenerated the derived runtime identity again after the source fix. Rebuilt actual
+productionweb and separate unsignedMac successfully; all three packaged helper
+bytes match tested source. /tmp/asg404-linked-index-bundle-final-receipt.json.
+IAB revised source separately confirms absent busy linked action, visibleStop,
+settled cancellation/action restoration and0appwrites (one synthetic read); prior
+full consent/result/history/runtime synthetic observations retain their earlier
+panel identity. Owned loopback8416 server stopped. Full native tests reran on the
+revised source; no live inference, source writes or stable-app replacement.
+Forward fix/fresh final-head PR review/new complete requiredCI still gate merge.
+FullF20/#404OPEN; next404-linked-workfile-admission waits for verified merge.
