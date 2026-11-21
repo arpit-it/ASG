@@ -28,6 +28,7 @@ class ImportedHeadIndexPanel extends StatefulWidget {
 
 class _ImportedHeadIndexPanelState extends State<ImportedHeadIndexPanel> {
   late ImportedHeadIndexController controller;
+  final _commonRoot = TextEditingController();
   ImportedHeadIndexController _create() =>
       widget.controller ??
       ImportedHeadIndexController(
@@ -40,6 +41,7 @@ class _ImportedHeadIndexPanelState extends State<ImportedHeadIndexPanel> {
   void initState() {
     super.initState();
     controller = _create();
+    _commonRoot.text = controller.commonRoot;
   }
 
   @override
@@ -51,6 +53,7 @@ class _ImportedHeadIndexPanelState extends State<ImportedHeadIndexPanel> {
         !identical(old.controller, widget.controller)) {
       final previous = controller;
       controller = _create();
+      _commonRoot.text = controller.commonRoot;
       if (!identical(previous, controller)) previous.dispose();
     }
   }
@@ -58,6 +61,7 @@ class _ImportedHeadIndexPanelState extends State<ImportedHeadIndexPanel> {
   @override
   void dispose() {
     controller.dispose();
+    _commonRoot.dispose();
     super.dispose();
   }
 
@@ -78,6 +82,23 @@ class _ImportedHeadIndexPanelState extends State<ImportedHeadIndexPanel> {
                 'Read the declared HEAD/reference, an optional bounded packed-reference table, bounded loose files or indexed pack2 commit/tree/blob objects, expected index and selected files using the packaged read-only helper. No Git, project, filter or model commands run. Files and app records are not changed.',
               ),
               SelectableText('Folder: ${request.root}'),
+              if (!request.directDirectory) ...[
+                SelectableText(
+                  'Private metadata: ${request.linkedRoots!.metadataRoot}',
+                ),
+                SelectableText(
+                  'Explicit common metadata: ${request.commonRoot}',
+                ),
+                SelectableText(
+                  'Expected .git declaration SHA-256: ${request.linkedAcquisition!.gitfileHash}',
+                ),
+                SelectableText(
+                  'Expected backlink SHA-256: ${request.linkedAcquisition!.backlinkHash}',
+                ),
+                const Text(
+                  'This separate linked read compares the literal common-link declaration with the common folder you supplied. It reads private HEAD/index, common references/objects, and only the selected working files. It does not discover or follow another metadata folder automatically. Exact name catalogs are limited to 64 entries / 4,096 name bytes, and acquisition retains at most 128 descriptors including ancestor checks.',
+                ),
+              ],
               SelectableText('Existing interpreter: ${request.python}'),
               for (final file in request.files) SelectableText(file.path),
               SelectableText('Expected index SHA-256: ${request.indexHash}'),
@@ -120,6 +141,13 @@ class _ImportedHeadIndexPanelState extends State<ImportedHeadIndexPanel> {
             ? 'Historical direct loose-object declarations. Repository authentication and whole-repository state remain unverified.'
             : 'Bounded declared-object identities. Unread pack integrity, repository authentication, filtered, untracked and whole-repository state remain unverified.',
       ),
+      if (value.linkedAcquisition case final proof?) ...[
+        const Text(
+          'Explicit linked private/common metadata read; declarations do not authenticate the repository.',
+        ),
+        SelectableText('Common-link SHA-256: ${proof.commondirHash}'),
+        Text('Common-link bytes: ${proof.commondirByteLength}'),
+      ],
       if (value.objectAcquisition case final acquisition?) ...[
         Text(
           'Objects: ${acquisition.looseObjectCount} loose, ${acquisition.packedObjectCount} packed including bases',
@@ -224,6 +252,18 @@ class _ImportedHeadIndexPanelState extends State<ImportedHeadIndexPanel> {
               const Text(
                 'Declared-object reading is unavailable on this platform.',
               ),
+            if (controller.requiresCommonRoot) ...[
+              const SizedBox(height: 12),
+              TextField(
+                controller: _commonRoot,
+                enabled: !controller.busy && !controller.confirming,
+                onChanged: controller.setCommonRoot,
+                decoration: const InputDecoration(
+                  labelText: 'Explicit common metadata folder',
+                  helperText: 'Review separately. The private folder must be a child of its worktrees folder.',
+                ),
+              ),
+            ],
             Wrap(
               spacing: 8,
               runSpacing: 8,

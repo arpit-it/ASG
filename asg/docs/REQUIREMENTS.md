@@ -28433,3 +28433,123 @@ reference/object facts, unchanged legacyformats, singleuseconsent, durable/curre
 inputfences, bounded nativeworker/confirmedStop/history. Begin pure immutable
 intent/negative-lineage tests; helper/controller/store/UI/native/IAB/build/CI and
 review/merge remain one coherent task, never inferred from these prototypes.
+
+
+### 2026-11-21 — linked packed prerequisite merged; explicit HEAD app task started
+
+Done bounded404-linked-packed-object-admission via PR855 protectedmerge
+3d70b570cea5e81af929e50033a897632a39ee48, reviewedremote
+7306517f8b53d339f59efa4d0759887a0eea96a9/local0b40e3a106c32e717a88089b40f76851f8a4baee,
+exacttree803c087c74070ae27c8f38d2604ad581a3a250f7 matches plugin/fetchedmain.
+RequiredCI44939308770 Python136952778603/Flutter136952778797 allsteps/poststeps
+passed; decodedlogs inspected zeroerrors; Linux3052PASS/101explicitplatformskips,
+Chrome17PASS and transport/staticHTML/web/generated checks passed. Fresh exact
+4file review, unchangedheadbase and no unresolved threads verified beforemerge.
+Coordinator outcome recorded; completedintegration/claim released. Owned59 and
+supporting105 passed. Manualtrack start-to-merge1219.1s/CIobservation661.0s,
+incompletefalse/finalreviewrework0/boundedprerequisite1; escapeddefectsunknown
+(zeroobservations), not provider timing or appcapability count. Evidence
+/tmp/asg404-linked-packed-object-admission-metrics.json. Attachment attempted;
+existing100identity limit remains. Primarysixunrelatededits, ownerprocesses and
+stableapp/workingoutputs preserved. No installs/downloads/cloud/deployment.
+
+Immediately claimed canonical404-explicit-linked-head-comparison from verified
+main, existing#404/F20 umbrella. Coherent observable outcome: separately explicit
+three-root declaredHEAD/privateindex/working-file comparison with real typed
+upstream lineage, bounded loose/packed reads, retained consent/current-input/
+Stop/history safeguards and oldformat compatibility. Initialscope is puremodel
+imported_linked_head_index_intent.dart, its regressiontest and fourcanonicaldocs;
+expand through coordinator before editing other paths. No second independent
+writer is ready while the new protocol/interface remains to be fixed.
+
+Started immutable ImportedLinkedHeadIndexIntent: restores actualtyped workfile
+request and observation against each other, requires linkedobserved state and
+matching marker/indexproof, derives canonical parent digests, freezes exactsorted
+indexmode/oid and workinghash/length/rawblob/executable facts. Commonroot is
+separately supplied and source/runtime-separated with boundedliteral validation;
+private must be exactly common/worktrees/one-component-name. Privatecommon
+nesting is expected. Nonce is independently validated; zeroworkingrawblob refuses
+to match existingHEAD contract. Capture performs noIO, manufactures no commondir
+proof and grants no reference/object/currentroot/Git/mutation/commit authority.
+
+Sixnew capturetestsPASS plusarchitecture1PASS (7total); formatter2files and
+flutteranalyze clean. Covers direct/refused/stopped/foreignnonce/root parents,
+invalid common geometry/case/containment/canonicalspelling, immutablejoinedfacts,
+nonce/zeroblob and unchanged legacyHEAD linkedgate. No platformbuild/fullFlutter
+claim at this initialnon-dispatched modelcheckpoint. No request/response/helper/
+controller/store/native/consent UI changed; appHEAD dispatch stays gated.
+
+Acceptance remaining in this same implementationtask: exactversioned3root/
+markercommondir/index/request/reference/object response validation; independent
+actualparent/index/selectedfile joining; durable/upstream/runtime/folder fences;
+bounded singleworker/helper/nativeassets; freshsingleuseconsent and confirmed
+Stop/disposal/cleanup/history retention. Then focused/fullFlutter/Python/native
+DBreopen/IABconsent/web/isolatedMac/packageidentity/requiredCI/freshexactreview/
+verifiedmerge before Done. FullF20/CE01/#404 remainsOPEN; #400platformdeferrals,
+marketplacegate and F23-last unchanged. REQUIREMENTS.md remains solequeue.
+
+Initialpuremodel read-only checkpointreview found no blocker. Added isolated common-root interpreter-ancestor refusal with otherwise valid private/common geometry; revised sixcapturetests plusarchitecture1 passed again. This review is not final PR/app acceptance.
+
+
+LinkedHEAD implementation continuation: strictrequestv3/responsev4 now retains explicit private/common roots, original4field proof and observed6field proof including knownliteralcommondir fingerprint; legacyv1/v2requests/v2/v3records remain compatible. Sixwiretests plus existingmodels/controller/store/native/panel/architecture43PASS; analysisclean after2stylefixes. Controller separatecommon selection invalidates staleconsent/currentness; store rebuilds actualparents/commonintent; nativehost checks interpreter/temp against all3roots with conditional5/7assets; panel names3roots/proof/bounds. Helper writer handed off54a9eb5 (2files,113checks incl59matrix/7assetCLI/lateStop), claimreleased/clean/processesreaped. These are integration checkpoints, not completedappacceptance; actualnative/IAB/full/build/CI/review remain pending.
+
+
+### 2026-11-21 — explicit linked HEAD comparison: final local integration evidence
+
+Canonical404-explicit-linked-head-comparison implementation now composes actual
+typedlinkedworkfile parents, separately explicitcommon root, requestv3/responsev4
+and literal3root/marker/backlink/commondir/privateindex/sourcebyte/reference/
+object joins. Old direct requestv1/v2 and responsev2/v3 formats remain unchanged.
+IndependentDart decoding recomputes selected tree/index/working comparisons and
+checks exact proof, commonlink knownliteralhash/length, totals/provenance and
+refusal-cleared facts. No implicit commonmetadata following, commands, model
+sharing, repositoryauthentication/Gitstatus or write/commit authority.
+
+Controller separatecommon input invalidates stale exactconsent/currentness and
+cancels activework; durablestore rebuilds actualparents/root/index/runtime/folder
+fences before/after acquisition. Nativehost uses legacy5 or linked7trusted assets,
+checks interpreteraliases/temp against all3roots and retains shared cleanup lease.
+View separately names source/private/common, marker/backlink/index proof, selected
+files and boundedrefs/objects/catalog/FD limits. Commonlink/object provenance and
+previoussuccess remain visible as dated historical evidence after refusals.
+
+Stopped helperhandoff54a9eb5 integrated as1670fd45 (2newfiles), exclusivewriterclaim
+released before rootrescope. NewrequiredCI Pythonstep and packagedasset registered;
+readonly workflowpermissions/dependencies unchanged. Review fixed missing
+pack_module import in helpertest exceptionpath; final113Python checksPASS
+(new8groups include real59matrix/9observations, strictpreIO/7assetCLI/lateCLIStop
+clearing/confirmedclose). Actualsourcebyte reads use perfile32KiB/aggregate64KiB
+bounds and share descriptor128/catalog64/4096 and object70/depth32/encoded512KiB/
+expanded256KiB limits. Unread wholepack integrity remainsunverified.
+
+Newnativeflow regression reproduced existingHEAD Stop hang afterprocessexit with
+openstreams. Fixed capture to race stoppedFuture, retaining _execute cleanup
+ownership; affected44FlutterchecksPASS, including new7flowgroups and actual
+native3root packeddepth2 then mixedloose/packed afterDBreopen, freshconsent/no
+replay, source/commonbytes and durableinputs preserved, lockedretry historical
+retention, resolvedruntimealias/tempcontainment refusals and exitedopenstream
+Stop cleanup of all7assets. Testfixture scheduling/fieldshadowing/style issues
+corrected before final validation. Fresh readonlyintegration review found no
+productionblocker. FullFlutter3162PASS/13explicitplatformskips; analysisclean;
+formatter819unchanged; product32/inventory9PASS with refreshedderivedinventory.
+
+ProductionwebPASS. IsolatedunsignedMacbuildPASS with identifier
+com.arsinha.asg.linkedheadvalidation at /tmp/asg404-linked-head-macos/Automated
+Software Generator.app; all7web/Mac helperbytes equal source. Stableapp untouched;
+no nativeUI/device launch or unavailableplatform acceptance claimed. SeparateIAB
+tab46/loopback8425 syntheticfixture6reads/0appwrites/1deliberateruntimechange
+verified3root/proof/bounds consent and Cancel0, packed/differingfacts, forgedroot
+rejection, refusedemptyfacts/history, delayedStop restorescontrols/history and
+staleruntime disablesreview. No source/native/model accessed by browserfixture.
+Ownedpreviewserver stopped; ownerprocesses/unrelatedprimarysixfiles preserved.
+
+Receipts /tmp/asg404-linked-head-native-reopen-receipt.json,
+/tmp/asg404-linked-head-bundle-receipt.json, /tmp/asg404-linked-head-iab-receipt.json.
+Logs /tmp/asg404-linked-head-full-tests.log, *-python.log, *-web-build.log and
+*-macos-build.log. Finalpublishedtree/freshexactPRreview/requiredCI/verifiedmerge
+remain mandatory before Done; fullF20/CE01/#404 staysOPEN, #400platformdeferrals/
+marketplacegate/F23-last unchanged. Next eligible prerequisite afterverifiedmerge:
+linked immutablecommit-source admission; existing ImportedCommitReadRequest has
+onlysource/python/commit/paths and directhelper layout, with no explicitprivate/
+commonroot acquisition. Inspect bounded owned immutable selectedcode/context
+composition and physical liveness before any source-context appprofile.

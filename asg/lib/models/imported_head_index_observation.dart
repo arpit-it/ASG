@@ -5,12 +5,28 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
 import 'git_head_observation.dart';
+import 'imported_linked_head_index_intent.dart';
+import 'imported_linked_index_intent.dart';
 import 'imported_reference_acquisition.dart';
 import 'imported_object_acquisition.dart';
 import 'imported_index_observation.dart';
 import 'imported_workfile_comparison.dart';
 import 'project_source_observation.dart';
 import 'structured_proposal_json.dart';
+
+const _linkedRequestKeys = {
+  'layout_profile',
+  'metadata_root',
+  'common_root',
+  'layout_acquisition',
+};
+const _linkedObservationKeys = {..._linkedRequestKeys, 'index_byte_length'};
+Map<String, Object> _linkedProof(ImportedLinkedIndexAcquisition proof) => {
+  'gitfile_sha256': proof.gitfileHash,
+  'gitfile_byte_length': proof.gitfileByteLength,
+  'backlink_sha256': proof.backlinkHash,
+  'backlink_byte_length': proof.backlinkByteLength,
+};
 
 bool _label(Object? value, int size) =>
     value is String && RegExp('^[a-f0-9]{$size}\$').hasMatch(value);
@@ -21,6 +37,8 @@ Map<String, dynamic> _decode(
   Set<String> keys, {
   String? extraKey,
   int? extraVersion,
+  Set<String> linkedKeys = const {},
+  int? linkedVersion,
 }) {
   if (raw.length > limit || utf8.encode(raw).length > limit) {
     throw const FormatException();
@@ -30,9 +48,11 @@ Map<String, dynamic> _decode(
   final expected = {
     ...keys,
     if (d is Map<String, dynamic> &&
-        d['version'] == extraVersion &&
+        (d['version'] == extraVersion || d['version'] == linkedVersion) &&
         extraKey != null)
       extraKey,
+    if (d is Map<String, dynamic> && d['version'] == linkedVersion)
+      ...linkedKeys,
   };
   if (d is! Map<String, dynamic> ||
       d.length != expected.length ||
@@ -61,17 +81,20 @@ final class ImportedHeadIndexSelection {
 final class ImportedHeadIndexRequest {
   ImportedHeadIndexRequest._(
     Map<String, dynamic> d,
-    List<ImportedHeadIndexSelection> files,
-  ) : root = d['root'] as String,
-      python = d['python'] as String,
-      readId = d['read_id'] as String,
-      workfileRequestDigest = d['workfile_request_sha256'] as String,
-      workfileObservationDigest = d['workfile_observation_sha256'] as String,
-      indexHash = d['index_sha256'] as String,
-      indexByteLength = d['index_byte_length'] as int,
-      objectProfile = d['object_profile'] as String?,
-      files = List.unmodifiable(files),
-      requestJson = jsonEncode(d) {
+    List<ImportedHeadIndexSelection> files, [
+    this.linkedRoots,
+    this.commonRoot,
+    this.linkedAcquisition,
+  ]) : root = d['root'] as String,
+       python = d['python'] as String,
+       readId = d['read_id'] as String,
+       workfileRequestDigest = d['workfile_request_sha256'] as String,
+       workfileObservationDigest = d['workfile_observation_sha256'] as String,
+       indexHash = d['index_sha256'] as String,
+       indexByteLength = d['index_byte_length'] as int,
+       objectProfile = d['object_profile'] as String?,
+       files = List.unmodifiable(files),
+       requestJson = jsonEncode(d) {
     digest = sha256.convert(utf8.encode(requestJson)).toString();
   }
   static const byteLimit = 16 * 1024;
@@ -98,6 +121,10 @@ final class ImportedHeadIndexRequest {
   final int indexByteLength;
   final String? objectProfile;
   bool get supportsPackedObjects => objectProfile != null;
+  final ImportedLinkedIndexIntent? linkedRoots;
+  final String? commonRoot;
+  final ImportedLinkedIndexAcquisition? linkedAcquisition;
+  bool get directDirectory => linkedRoots == null;
   final List<ImportedHeadIndexSelection> files;
   bool get authorizesCommit => false;
   bool get authorizesMutation => false;
@@ -150,6 +177,39 @@ final class ImportedHeadIndexRequest {
       }),
     );
   }
+  factory ImportedHeadIndexRequest.linked({
+    required ImportedLinkedHeadIndexIntent intent,
+  }) => ImportedHeadIndexRequest.restore(
+    jsonEncode({
+      'version': 3,
+      'object_profile': intent.objectProfile,
+      'scope': 'imported-head-index-read-request',
+      'root': intent.roots.root,
+      'python': intent.roots.python,
+      'read_id': intent.readId,
+      'workfile_request_sha256': intent.workfileRequestDigest,
+      'workfile_observation_sha256': intent.workfileObservationDigest,
+      'index_sha256': intent.indexHash,
+      'index_byte_length': intent.indexByteLength,
+      'selected_files': [
+        for (final f in intent.files)
+          {
+            'path': f.path,
+            'index_mode': f.indexMode,
+            'index_oid': f.indexOid,
+            'working_sha256': f.workingHash,
+            'working_byte_length': f.workingByteLength,
+            'working_raw_blob': f.workingRawBlob,
+            'working_executable': f.workingExecutable,
+          },
+      ],
+      'layout_profile': ImportedLinkedHeadIndexIntent.profile,
+      'metadata_root': intent.roots.metadataRoot,
+      'common_root': intent.commonRoot,
+      'layout_acquisition': _linkedProof(intent.acquisition),
+    }),
+  );
+
   factory ImportedHeadIndexRequest.restore(String raw) {
     try {
       final d = _decode(
@@ -158,10 +218,12 @@ final class ImportedHeadIndexRequest {
         _keys,
         extraKey: 'object_profile',
         extraVersion: 2,
+        linkedVersion: 3,
+        linkedKeys: _linkedRequestKeys,
       );
       if (d['version'] is! int ||
-          ![1, 2].contains(d['version']) ||
-          (d['version'] == 2 &&
+          ![1, 2, 3].contains(d['version']) ||
+          (d['version'] >= 2 &&
               d['object_profile'] != ImportedObjectAcquisition.profile) ||
           d['scope'] != 'imported-head-index-read-request' ||
           d['root'] is! String ||
@@ -178,11 +240,44 @@ final class ImportedHeadIndexRequest {
           d['selected_files'] is! List) {
         throw const FormatException();
       }
-      ImportedIndexReadRequest(
-        root: d['root'],
-        python: d['python'],
-        readId: d['read_id'],
-      );
+      ImportedLinkedIndexIntent? roots;
+      ImportedLinkedIndexAcquisition? acquisition;
+      String? commonRoot;
+      if (d['version'] == 3) {
+        if (d['layout_profile'] != ImportedLinkedHeadIndexIntent.profile ||
+            d['metadata_root'] is! String ||
+            d['common_root'] is! String) {
+          throw const FormatException();
+        }
+        roots = ImportedLinkedIndexIntent(
+          root: d['root'],
+          metadataRoot: d['metadata_root'],
+          python: d['python'],
+        );
+        final common = ImportedLinkedIndexIntent(
+          root: roots.root,
+          metadataRoot: d['common_root'],
+          python: roots.python,
+        );
+        commonRoot = common.metadataRoot;
+        final prefix = '$commonRoot/worktrees/';
+        if (!roots.metadataRoot.startsWith(prefix) ||
+            roots.metadataRoot.substring(prefix.length).isEmpty ||
+            roots.metadataRoot.substring(prefix.length).contains('/')) {
+          throw const FormatException();
+        }
+        acquisition = ImportedLinkedIndexAcquisition.decode(
+          d['layout_acquisition'],
+          roots,
+        );
+        ImportedIndexReadRequest.linked(intent: roots, readId: d['read_id']);
+      } else {
+        ImportedIndexReadRequest(
+          root: d['root'],
+          python: d['python'],
+          readId: d['read_id'],
+        );
+      }
       final items = d['selected_files'] as List;
       if (items.isEmpty || items.length > 4) throw const FormatException();
       final files = <ImportedHeadIndexSelection>[];
@@ -238,10 +333,18 @@ final class ImportedHeadIndexRequest {
           total > ImportedWorkfileObservation.aggregateLimit) {
         throw const FormatException();
       }
-      return ImportedHeadIndexRequest._({
-        for (final k in _keys) k: d[k],
-        if (d['version'] == 2) 'object_profile': d['object_profile'],
-      }, files);
+      return ImportedHeadIndexRequest._(
+        {
+          for (final k in _keys) k: d[k],
+          if (d['version'] >= 2) 'object_profile': d['object_profile'],
+          if (d['version'] == 3)
+            for (final k in _linkedRequestKeys) k: d[k],
+        },
+        files,
+        roots,
+        commonRoot,
+        acquisition,
+      );
     } catch (_) {
       throw const FormatException('Invalid declared-object read request.');
     }
@@ -268,6 +371,54 @@ final class ImportedHeadIndexFile {
 
 enum ImportedHeadIndexStatus { observed, refused, stopped }
 
+/// Literal common-link bytes retained together with the original two-root proof.
+final class ImportedLinkedHeadIndexAcquisition {
+  const ImportedLinkedHeadIndexAcquisition._(
+    this.layout,
+    this.commondirHash,
+    this.commondirByteLength,
+  );
+  final ImportedLinkedIndexAcquisition layout;
+  final String commondirHash;
+  final int commondirByteLength;
+  static ImportedLinkedHeadIndexAcquisition decode(
+    Object? value,
+    ImportedHeadIndexRequest request,
+  ) {
+    if (value is! Map<String, dynamic> ||
+        value.length != 6 ||
+        !value.keys.toSet().containsAll({
+          ..._linkedProof(request.linkedAcquisition!).keys,
+          'commondir_sha256',
+          'commondir_byte_length',
+        })) {
+      throw const FormatException();
+    }
+    final proof = ImportedLinkedIndexAcquisition.decode({
+      for (final k in _linkedProof(request.linkedAcquisition!).keys)
+        k: value[k],
+    }, request.linkedRoots!);
+    if (jsonEncode(_linkedProof(proof)) !=
+        jsonEncode(_linkedProof(request.linkedAcquisition!))) {
+      throw const FormatException();
+    }
+    final length = value['commondir_byte_length'];
+    if (length is! int ||
+        ![5, 6].contains(length) ||
+        value['commondir_sha256'] !=
+            sha256
+                .convert(utf8.encode(length == 6 ? '../..\n' : '../..'))
+                .toString()) {
+      throw const FormatException();
+    }
+    return ImportedLinkedHeadIndexAcquisition._(
+      proof,
+      value['commondir_sha256'] as String,
+      length,
+    );
+  }
+}
+
 /// Content-identified declared objects, not authenticated Git state.
 final class ImportedHeadIndexObservation {
   ImportedHeadIndexObservation._(
@@ -286,6 +437,8 @@ final class ImportedHeadIndexObservation {
     List<ImportedHeadIndexFile> files,
     this.recordedAt,
     this.recordJson,
+    this.directDirectory,
+    this.linkedAcquisition,
   ) : files = List.unmodifiable(files);
   static const responseLimit = 32 * 1024,
       objectByteLimit = 256 * 1024,
@@ -328,6 +481,8 @@ final class ImportedHeadIndexObservation {
     'mutation_authorized',
     'recorded_at',
   };
+  final bool directDirectory;
+  final ImportedLinkedHeadIndexAcquisition? linkedAcquisition;
   final ImportedHeadIndexStatus status;
   final String requestDigest, recordJson;
   final ImportedReferenceAcquisition? referenceAcquisition;
@@ -356,9 +511,14 @@ final class ImportedHeadIndexObservation {
         _keys,
         extraKey: 'object_acquisition',
         extraVersion: 3,
+        linkedVersion: 4,
+        linkedKeys: _linkedObservationKeys,
       );
       if (d['version'] is! int ||
-          d['version'] != (request.supportsPackedObjects ? 3 : 2) ||
+          d['version'] !=
+              (request.directDirectory
+                  ? (request.supportsPackedObjects ? 3 : 2)
+                  : 4) ||
           d['scope'] != 'imported-head-index-observation' ||
           d['request_sha256'] != request.digest ||
           d['read_id'] != request.readId ||
@@ -373,6 +533,27 @@ final class ImportedHeadIndexObservation {
       final status = ImportedHeadIndexStatus.values.singleWhere(
         (s) => s.name == d['status'],
       );
+      ImportedLinkedHeadIndexAcquisition? linkedAcquisition;
+      if (!request.directDirectory) {
+        if (d['layout_profile'] != ImportedLinkedHeadIndexIntent.profile ||
+            d['metadata_root'] != request.linkedRoots!.metadataRoot ||
+            d['common_root'] != request.commonRoot) {
+          throw const FormatException();
+        }
+        if (status == ImportedHeadIndexStatus.observed) {
+          linkedAcquisition = ImportedLinkedHeadIndexAcquisition.decode(
+            d['layout_acquisition'],
+            request,
+          );
+          if (d['index_byte_length'] is! int ||
+              d['index_byte_length'] != request.indexByteLength) {
+            throw const FormatException();
+          }
+        } else if (d['layout_acquisition'] != null ||
+            d['index_byte_length'] != null) {
+          throw const FormatException();
+        }
+      }
       final items = d['files'] as List;
       final files = <ImportedHeadIndexFile>[];
       ImportedReferenceAcquisition? referenceAcquisition;
@@ -528,8 +709,12 @@ final class ImportedHeadIndexObservation {
         at,
         jsonEncode({
           for (final k in _keys) k: d[k],
-          if (d['version'] == 3) 'object_acquisition': d['object_acquisition'],
+          if (d['version'] >= 3) 'object_acquisition': d['object_acquisition'],
+          if (!request.directDirectory)
+            for (final k in _linkedObservationKeys) k: d[k],
         }),
+        request.directDirectory,
+        linkedAcquisition,
       );
     } catch (_) {
       throw const FormatException('Invalid declared-object observation.');
