@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 import '../models/imported_workfile_comparison.dart';
+import '../models/imported_linked_head_index_intent.dart';
 import '../models/imported_head_index_observation.dart';
 import 'imported_commit_copy_store.dart';
 import 'inspected_folder_store.dart';
@@ -37,6 +38,7 @@ class ImportedHeadIndexStore {
     required ImportedWorkfileRequest workfileRequest,
     required ImportedWorkfileObservation workfileObservation,
     required String readId,
+    String? commonRoot,
   }) {
     final inputs = {
       runtimeKey: records.getString(runtimeKey),
@@ -47,11 +49,24 @@ class ImportedHeadIndexStore {
         RuntimeSetupStore(records).load().python != workfileRequest.python) {
       throw StateError('Current folder or interpreter changed.');
     }
-    final request = ImportedHeadIndexRequest.create(
-      workfileRequest: workfileRequest,
-      workfileObservation: workfileObservation,
-      readId: readId,
-    );
+    if (workfileRequest.directDirectory && commonRoot != null ||
+        !workfileRequest.directDirectory && commonRoot == null) {
+      throw const FormatException('Review the matching metadata-root profile.');
+    }
+    final request = workfileRequest.directDirectory
+        ? ImportedHeadIndexRequest.create(
+            workfileRequest: workfileRequest,
+            workfileObservation: workfileObservation,
+            readId: readId,
+          )
+        : ImportedHeadIndexRequest.linked(
+            intent: ImportedLinkedHeadIndexIntent(
+              workfileRequest: workfileRequest,
+              workfileObservation: workfileObservation,
+              commonRoot: commonRoot!,
+              readId: readId,
+            ),
+          );
     requireInputs(inputs);
     return ImportedHeadIndexInputSnapshot._(
       request,
@@ -70,6 +85,7 @@ class ImportedHeadIndexStore {
       workfileRequest: selected.workfileRequest,
       workfileObservation: selected.workfileObservation,
       readId: selected.request.readId,
+      commonRoot: selected.request.commonRoot,
     );
     if (!rebuilt.request.matches(selected.request)) {
       throw StateError('Declared-object inputs changed.');

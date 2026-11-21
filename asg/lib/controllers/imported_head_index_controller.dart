@@ -35,6 +35,19 @@ class ImportedHeadIndexController extends BaseController {
   int _generation = 0;
   bool _busy = false, _working = false, _stopped = false, _valid = false;
   String? _error;
+  String _commonRoot = '';
+  String get commonRoot => _commonRoot;
+  bool get requiresCommonRoot =>
+      workfile.resultRequest?.directDirectory == false;
+  void setCommonRoot(String value) {
+    if (isDisposed || value == _commonRoot) return;
+    _commonRoot = value;
+    _valid = false;
+    _confirmation = null;
+    if (_busy && _working) unawaited(cancel());
+    update();
+  }
+
   bool get supported => host.supported;
   bool get busy => _busy;
   bool get confirming => _confirmation != null;
@@ -50,8 +63,10 @@ class ImportedHeadIndexController extends BaseController {
       !store.readBusy &&
       workfile.observationCurrent &&
       workfile.observation?.observed == true &&
-      workfile.observation?.directDirectory == true &&
-      workfile.resultRequest?.directDirectory == true;
+      workfile.resultRequest != null &&
+      workfile.observation!.directDirectory ==
+          workfile.resultRequest!.directDirectory &&
+      (!requiresCommonRoot || _commonRoot.isNotEmpty);
   bool get canStop => !isDisposed && _busy && _working && !_stopped;
   String? get error => _error;
   ImportedHeadIndexObservation? get observation => _observation;
@@ -79,8 +94,12 @@ class ImportedHeadIndexController extends BaseController {
     if (selected == null ||
         !workfile.observationCurrent ||
         workfile.observation?.observed != true ||
-        workfile.observation?.directDirectory != true ||
-        workfile.resultRequest?.directDirectory != true ||
+        workfile.observation?.directDirectory !=
+            selected.request.directDirectory ||
+        workfile.resultRequest?.directDirectory !=
+            selected.request.directDirectory ||
+        (!selected.request.directDirectory &&
+            selected.request.commonRoot != _commonRoot) ||
         workfile.resultRequest?.digest != selected.workfileRequest.digest) {
       return false;
     }
@@ -144,6 +163,7 @@ class ImportedHeadIndexController extends BaseController {
         workfileRequest: baselineRequest,
         workfileObservation: baseline!,
         readId: _readId(),
+        commonRoot: requiresCommonRoot ? _commonRoot : null,
       );
       _selected = selected;
       await store.verify(selected, () => _alive(generation));

@@ -55,6 +55,12 @@ const _assets = [
   'git_head_metadata.py',
 ];
 
+const _linkedAssets = [
+  ..._assets,
+  'imported_linked_index.py',
+  'imported_linked_head_index.py',
+];
+
 final class _Reply {
   const _Reply(this.raw, this.code);
   final String raw;
@@ -78,6 +84,7 @@ class _HeadIndexJob {
   Future<int>? exit;
   bool exited = false, cleanupUncertain = false, sessionConfirmed = false;
   Directory? temp;
+  List<String> assetNames = const [];
   Future<void>? reaping;
   bool get stopped => stop.isCompleted;
   void check() {
@@ -105,7 +112,7 @@ class NativeImportedHeadIndexHost implements ImportedHeadIndexHost {
   }) : _loadAssets =
            loadAssets ??
            (() async => {
-             for (final name in _assets)
+             for (final name in _linkedAssets)
                name: await rootBundle.loadString('tools/$name'),
            }),
        _createTemp =
@@ -142,17 +149,28 @@ class NativeImportedHeadIndexHost implements ImportedHeadIndexHost {
 
   Future<String> _inputs(ImportedHeadIndexRequest request) async {
     if (!ImportedHeadIndexRequest.restore(request.requestJson)
-            .matches(request) ||
-        await FileSystemEntity.type(request.root, followLinks: false) !=
-            FileSystemEntityType.directory ||
-        await Directory(request.root).resolveSymbolicLinks() != request.root) {
+        .matches(request)) {
       throw const FormatException();
+    }
+    for (final root in [
+      request.root,
+      if (!request.directDirectory) request.linkedRoots!.metadataRoot,
+      if (!request.directDirectory) request.commonRoot!,
+    ]) {
+      if (await FileSystemEntity.type(root, followLinks: false) !=
+              FileSystemEntityType.directory ||
+          await Directory(root).resolveSymbolicLinks() != root) {
+        throw const FormatException();
+      }
     }
     final python = await File(request.python).resolveSymbolicLinks();
     final info = await File(python).stat();
     if (!path.isAbsolute(python) ||
-        _inside(request.root, python) ||
-        _inside(python, request.root) ||
+        [
+          request.root,
+          if (!request.directDirectory) request.linkedRoots!.metadataRoot,
+          if (!request.directDirectory) request.commonRoot!,
+        ].any((root) => _inside(root, python) || _inside(python, root)) ||
         info.type != FileSystemEntityType.file ||
         info.mode & 0x49 == 0) {
       throw const FormatException();
@@ -244,7 +262,10 @@ class NativeImportedHeadIndexHost implements ImportedHeadIndexHost {
       unawaited(
         job.stop.future.then<void>((_) => _reap(job, process)).catchError(fail),
       );
-      return await Future.any([complete, failed]);
+      final stopped = job.stop.future.then<_Reply>(
+        (_) => throw StateError(_stopped),
+      );
+      return await Future.any([complete, failed, stopped]);
     } finally {
       await Future.wait(subscriptions.map((s) => s.cancel()));
     }
@@ -262,14 +283,18 @@ class NativeImportedHeadIndexHost implements ImportedHeadIndexHost {
       final python = await _inputs(request);
       job.check();
       final assets = await _loadAssets();
-      if (assets.length != _assets.length ||
-          _assets.any(
+      final names = request.directDirectory ? _assets : _linkedAssets;
+      if ((assets.length != names.length &&
+              assets.length != _linkedAssets.length) ||
+          assets.keys.any((name) => !_linkedAssets.contains(name)) ||
+          names.any(
             (name) =>
                 !assets.containsKey(name) ||
                 utf8.encode(assets[name]!).length > 1024 * 1024,
           )) {
         throw const FormatException();
       }
+      job.assetNames = names;
       job.check();
       final created = await _createTemp();
       // A rejected injected/foreign directory is never adopted for deletion.
@@ -278,15 +303,20 @@ class NativeImportedHeadIndexHost implements ImportedHeadIndexHost {
         throw const FormatException();
       }
       final temp = Directory(await created.resolveSymbolicLinks());
-      if (_inside(request.root, temp.path) ||
-          _inside(temp.path, request.root) ||
+      if ([
+            request.root,
+            if (!request.directDirectory) request.linkedRoots!.metadataRoot,
+            if (!request.directDirectory) request.commonRoot!,
+          ].any(
+            (root) => _inside(root, temp.path) || _inside(temp.path, root),
+          ) ||
           (await temp.stat()).mode & 0x3f != 0 ||
           !await temp.list(followLinks: false).isEmpty) {
         throw const FormatException();
       }
       job.temp = temp;
       job.check();
-      for (final name in _assets) {
+      for (final name in names) {
         final helper = File(path.join(temp.path, name));
         await helper.create(exclusive: true);
         await helper.writeAsString(assets[name]!, flush: true);
@@ -296,7 +326,15 @@ class NativeImportedHeadIndexHost implements ImportedHeadIndexHost {
       await payload.writeAsString(request.requestJson, flush: true);
       final entry = File(path.join(temp.path, 'imported_head_index_entry.py'));
       await entry.create(exclusive: true);
-      await entry.writeAsString(_entry, flush: true);
+      await entry.writeAsString(
+        request.directDirectory
+            ? _entry
+            : _entry.replaceFirst(
+                "'imported_head_index.py'",
+                "'imported_linked_head_index.py'",
+              ),
+        flush: true,
+      );
       job.check();
       if (await _inputs(request) != python) {
         throw const FormatException();
@@ -335,7 +373,7 @@ class NativeImportedHeadIndexHost implements ImportedHeadIndexHost {
             throw const FileSystemException();
           }
           for (final name in [
-            ..._assets,
+            ...job.assetNames,
             'imported_head_index_entry.py',
             'request.json',
             'head-index-session',
