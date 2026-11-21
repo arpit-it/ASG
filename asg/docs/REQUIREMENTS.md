@@ -28119,3 +28119,104 @@ owner processes and unrelated primary sixfiles preserved. No installs/downloads/
 unrestricted execution/stable replacement/cloud/deployment. RequiredCI/fresh exact
 published-head review/verifiedmerge remain mandatory before Done. FullF20/CE01/
 #404 remainsOPEN, #400platform deferrals/marketplace/F23-last unchanged.
+
+
+### 2026-11-21 — PR852 verified; linked HEAD admission started
+
+Done: bounded404-explicit-linked-workspace-inventory via PR852 protected merge
+c42fba423c62686e8f98bbee397cdfd471e4a8ac, reviewed remote
+18f018753e51be9d9ea251852dc302ed0a47390c / local22067d06d8734f246d77afec5377298a1b4acbd1,
+treeeb9a401548a956cab9fdc7a7551445b7cb312fcc equals plugin/fetched main. RequiredCI
+44933924314 Python136936333923/Flutter136936334155 allsteps/poststeps success;
+decoded logs zeroerrors, Linux3052PASS/101platformskips, Chrome17 and transport/
+web/generated checksPASS. Fresh exact22-file review no blockers, unchanged head/
+base and no unresolved threads before protected merge. Local3143/13skips, focused55,
+Python76/product32/inventory9, nativeDBreopen/containment/Stop, web/isolatedMac/
+fiveassetidentity and separateIAB6reads0writes passed. LateCLI Stop envelope fix
+and non-vacuous regression retained. Three initial unrelated shader-asset failures
+passed targeted and final full reruns without unrelated product edits. Coordinator
+merge/outcome recorded, integration/claim released. Manual integration-track start-
+to-merge1423.6s, CIobservation562.6s/incompletefalse, reviewrework0, verified bounded
+outcome1; escapeddefects unknown(zero observations), not provider timing or whole
+multi-checkpoint task duration. Attachment limit100 remains after attempt. Dirty
+primary sixfiles, owner processes, stable app and working outputs preserved.
+
+Immediately claimed canonical404-linked-head-admission from verified main under
+existing#404/F20. Concrete gap: linked workfile HEAD request/controller gates require
+directDirectory and the current helper assumes source/.git is a directory, with
+index/HEAD/references/objects in one store. Linked private metadata and common
+metadata need explicit admission, not automatic commondir following. Initial owned
+prerequisite will compare separately supplied source/private/common roots and
+literal marker/backlink/commondir/private-index/HEAD declarations, holding all
+identities through repeated fences. Private metadata commonly lies under the
+common root, so pairwise disjointness would incorrectly exclude that topology.
+Source must remain separate; interpreter and all third-root authority need checks.
+
+Acceptance: strict bounded owned literal declaration observations/refusals, exact
+spelling/root geometry, retained marker/index/HEAD/catalog/root/lock checks,
+Stop/deadline/closedFD guarantees, no readerwrites/commands/model requests or
+working-source/ref/object contents. Relative commondir is only lexically compared
+with a separately declared common root before opening it. Initial declarations do
+not resolve a reference or authenticate Git/object membership. Expanded reference/
+object acquisition, strict wire/app lineage/consent/native/host admission stay
+pending. Current app HEAD gates remain unchanged; fullF20/CE01/#404OPEN,
+#400platform deferrals/marketplace/F23-last unchanged. Start owned fixtures now;
+preserve exact prototype/receipt identity before further refinement/review/CI.
+
+
+### 2026-11-21 — linked HEAD prerequisite initial evidence (#404)
+
+Owned declaration-only prototype SHA256 `6028308ba09e68497a96772382e496d53938a94c5cae7ce3599f2a766f207f7c`
+(`/tmp/asg404_linked_head_probe.py`; receipt `/tmp/asg404-linked-head-probe-receipt.json`)
+passed 17 cases: 2 symbolic/detached declaration observations and 15 refusals.
+Explicit source/private/common roots admit private metadata beneath common/worktrees.
+Marker, backlink, strict ../.. commondir comparison, index identity, HEAD grammar,
+locks, late identity changes, Stop and deadline were exercised; all descriptors
+closed. Guarded reader source/ref/object content reads, writes, commands and model
+requests were zero (fixture setup/preservation reads are outside that guard).
+Focused supporting regressions: 94 tests passed (HEAD, linked index, index, Git
+metadata). This is initial prerequisite evidence only: reference resolution, common
+objects, expanded adversaries, strict wire/app lineage/consent/native admission,
+fresh review and required CI remain pending. No production HEAD gate changed.
+Next: expand common-root/geometry/runtime/budget and close/ref/object composition
+checks before considering app admission. Full F20 and umbrella #404 remain open.
+
+
+### 2026-11-21 — linked HEAD declarations: expanded prerequisite evidence (#404)
+
+Canonical track404-linked-head-admission now establishes only bounded literal
+HEAD declaration acquisition with three separately supplied roots. Expanded owned
+prototype54 cases passed:4 declarations/50refusals, all retained descriptors
+confirmed closed. SHA256 dd29dfdff0a1ddb01972652a9cd159f1a18557ee6ddff7380574bb23bc260677
+(/tmp/asg404_linked_head_probe.py; /tmp/asg404-linked-head-probe-receipt.json).
+Original17case prototype/receipt preserved as *_v1.py / *-v1.json with original
+6028308ba09e68497a96772382e496d53938a94c5cae7ce3599f2a766f207f7c identity.
+
+Added exact HEAD/index/commondir spelling catalogs, explicit40hex detached subset,
+external runtime stat identity and bounded owned close checks. Covers missing-LF
+allowed declarations, CRLF/doubleLF/zero/64hex/FIFO/hardlink/oversized refusals,
+root symlinks/overlap/geometry, catalog bounds, late roots/marker/backlink/index/
+locks/catalog changes, runtime alias/change, Stop/deadline and interrupted close
+with facts discarded whether close released its descriptor or retained it.
+Supporting production HEAD/index/metadata94 tests passed again.
+
+Review found and corrected prototype exact-name,40-versus64hex and close/runtime
+identity gaps; revised read-only review found no blocker for this declaration-only
+subset. Evidence limits: descriptor bound8 is injected (not natural128exhaustion);
+changed checksum fixture proves prior-index identity rejection, not independent
+checksum decoding; late runtime identity is synthetic stat-inode injection, never
+replacement of the owner executable. Inode read allowlist and Popen guard are
+actual guards; zero writes/model requests are audited-code observations, not
+measured syscall counters. Fixture setup/preservation reads remain outside reader
+guards. No working-source/ref/object contents are read by the reader.
+
+Initial geometry admits private metadata below explicit common/worktrees/owned;
+commondir ../.. is compared to independently supplied common root before opening.
+Other geometries remain unsupported. This establishes no physical Git/object
+membership, ref resolution, authentication, strict application wire/parent lineage,
+consent, native admission or HEAD app support. Natural FD exhaustion/reuse and
+expanded close/phase cancellation are not established. Next eligible prerequisite:
+held common-reference/object acquisition and joined liveness under the same#404,
+before any app HEAD profile. RequiredCI/fresh exact PRreview/verifiedmerge remain
+mandatory before completing this bounded declaration task. FullF20/CE01/#404OPEN;
+#400platform deferrals/marketplacegate/F23-last unchanged.
