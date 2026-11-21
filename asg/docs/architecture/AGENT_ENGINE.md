@@ -12834,3 +12834,112 @@ pack/index/delta fixtures plus read/pread guards. No new task issue: existing#40
 covers this F20 prerequisite; REQUIREMENTS.md remains sole queue. Current task
 Done requires fresh exactpublishedreview/requiredCI/verifiedmerge. #400platform
 deferrals, marketplacegate and F23-last unchanged.
+
+
+### 2026-11-21 — common loose prerequisite merged; linked packed admission started
+
+Done bounded404-linked-common-object-admission via PR854 protectedmerge
+0190fab21e1a4f68ce2cdf93148ca7f1ac75b6ca, reviewedremote
+51a02567151c711aaeda037472571eead330259a/localdb7fa171b3246026d9c53fd9292327f9a9e9fa2c,
+exacttreebf1d843c0b772bf287d55e8ec5f9e9361cf84915 matches plugin/fetchedmain.
+RequiredCI44937499777 Python136947238181/Flutter136947237997 allsteps/poststeps
+passed; bothdecodedlogs inspected zeroerrors; Linux3052PASS/101platformskips,
+Chrome17PASS, transport/staticHTML/web/generated checks passed. Fresh exact4file
+review/unchangedheadbase/no unresolved threads before merge. Coordinator outcome
+recorded; completedintegration/claim released. Owned70/supporting105 passed.
+Manual track start-to-merge1155.8s, CIobservation626.2s/incompletefalse, final
+reviewrework0, boundedprerequisite1, escapeddefectsunknown(zeroobservations); not
+provider timing or deliveredappcapability. Receipt
+/tmp/asg404-linked-common-object-admission-metrics.json. Attachment attempted;
+existing100identity limit remains nonblocking. Primarysixunrelatededits and owner
+processes/stableapp/workingoutputs preserved; no installs/downloads/deployment.
+
+Immediately claimed canonical404-linked-packed-object-admission from verified
+main under existing#404/F20. Observable prerequisite: retain explicitprivate
+HEAD/index/commonreferences plus selectedpack2/index2/backwardoffsetdelta
+objects with shared aggregateFD budget and joinedliveness. Prototype-only
+PackStore subclass checks sharedlinkedreader.bound before direct packhold and
+catalogscan; same fds/files through facade, no root-role switching or production
+PackStore monkeypatch. Finalpackvalidate is explicitly joined to linkedfences.
+
+Initialowned16casesPASS:6observations/10refusals, allFDsconfirmedclosed; supporting
+HEAD/linked/index/metadata/pack105PASS again. Prototype
+/tmp/asg404_linked_packed_object_probe.py SHA256
+caf50bec9a5633f36cda97352865d9548ae4e5fba2b1f2fecd8b0d6e25ec9d22; receipt
+/tmp/asg404-linked-packed-object-probe-receipt.json. Observations: plainpacked,
+offsetdelta1/delta2, mixedloose/packed, packed-referencefallback, observedprivate
+indexmodedifference. Refusals: wrong-root/missingpack, selectedpack/index
+corruption, latepack/indexreplacement, missinglooseappearance, Stop/deadline
+duringpread and injected descriptorbound at actualhold. This bound reaches
+PackStore._hold and refuses before .pack open; indexmetadata was already acquired
+through guardedreader.read. Initial assertion incorrectly required zero .idx opens
+too; corrected assertion targets the direct .pack open being guarded.
+
+Read/pread inodeguards plus exactpack header/trailer/selectedframe/requiredbase
+ranges exclude unreadunselectedcanaryframe; wholepackintegrity remainsfalse.
+No working-source contents, ownermetadata, commands, writes/modelrequests in the
+auditedreader path; fixture setup/body/preservation reads outside guard. Exact
+rangeguard/Popen guards are real, effects are not measuredsyscallcounters. This
+initialmatrix is not completed packed/app acceptance. Next expand ambiguouspack,
+invalidbase/selectedCRC/canonicalidentity, aliases/links/hardlinks/sidecars/late
+namespace/currentinput/cleanup and naturalversusinjected limits before fresh
+review/requiredCI/verifiedmerge. Fullwire/appparentlineage/consent/nativehost
+admission and fullF20CE01/#404 remainOPEN; #400platformdeferrals, marketplacegate
+and F23-last unchanged. REQUIREMENTS.md remains solequeue; no duplicateissue.
+
+
+### 2026-11-21 — linked packed-object composition prerequisite evidence (#404)
+
+Canonical404-linked-packed-object-admission expandedowned59casesPASS:
+9observations/50refusals, allretainedFDsconfirmedclosed. Exact prototype SHA256
+49344b7c484fd4fdde76a750fe1010567dbae0dddb69cee568f634b69d81bca6 at
+/tmp/asg404_linked_packed_object_probe.py; receipt
+/tmp/asg404-linked-packed-object-probe-receipt.json. Original16case prototype and
+receipt retained *_v1.py / *-v1.json with originalSHA
+caf50bec9a5633f36cda97352865d9548ae4e5fba2b1f2fecd8b0d6e25ec9d22.
+Supporting productionHEAD/linked/index/metadata/pack105checksPASS.
+
+Composition holds privateHEAD/index and explicitcommon refs/objects through
+marker/backlink/commondir/root/catalog/runtime and packstore fences. Shared
+FDlist and pre-hold/pre-catalog capacity checks cover direct packopens/transient
+scandir. Strict pack/index geometry, selectedCRC/canonicalobjects and backward
+offsetdelta acquisition retain existing parser budgets. Assertions verify actual
+loose/packed counts, depth1/2/32 and selectedHEAD/privateindex comparison. Plain,
+mixed, packedreferencefallback, indexmodedifference and opaqueheldsidecar observed.
+Depth33/count70/expanded262144 naturalboundary cases refuse with asserted bounds
+reason; encoded1 and descriptor-at-hold remain injected. Ordinary encoded ceiling
+524288 remains unchanged. The expandedbyte fixture uses32000byteblob/depth4 so
+its base stays below perblob32768 and exercises aggregate expansion. Earlier
+32768byte candidate could hit oversizedbase first; not counted as aggregateproof.
+
+Failures cover pack/index symlink/hardlink/FIFO/casealiases, sidecar indirection/
+hardlinks/oversize/casealias, unknownnamespace/missingindex/ambiguousmembership,
+header/trailer/CRC/canonicalidentity/deltabase corruption, latepack/index/sidecar/
+locks/privateindexHEAD/marker/backlink/commondir/privatecommonroots/source/
+refs/alternates, missinglooseappearance, Stop/deadline inpread, Stopafterclose
+and interruptedclose factdiscard whether FD released or remainedopen. Natural
+FD128 exhaustion/reuse and generalized cleanup are not claimed. Prototype logs
+refusal reasons to distinguish actual bounds from merely empty results.
+
+Packpread ranges are restricted to exactheader/trailer, selectedframes and
+required backwardbases; bothprimary/ambiguoussecondary packs forbid whole-file
+read. Unselectedframe canary remains unread. Separate altered-unselected-frame
+observation succeeds only with wholepackintegrityfalse: selectedfacts do not
+verify unreadcontainer bytes. Read/pread/Popen guards are real; no writes/model
+requests are auditedcode observations, not syscallcounters. Fixture setup/body/
+preservation reads remain outside guardedreader; no ownerrepository content.
+
+Fresh exactprototype review found no blocker for boundedcomposition; optional
+secondarypack whole-readguard tightened and final59case rerun passed. Required
+CI/fresh exactpublishedreview/verifiedmerge remain mandatory before Done. This
+prerequisite does not enable appHEAD, strictwire/actualparentlineage/consent/native
+host admission or Git/authentication/status/write/commit authority. FullF20/#404
+remainsOPEN. #400platform deferrals, marketplacegate and F23-last unchanged.
+
+Next eligible task after verifiedmerge: explicitlinkedHEAD comparison app workflow
+under existing#404. Capture actualtyped linkedworkfile request/observation and
+separately reviewedcommon root; strictversioned three-root/proof/request/index/
+reference/object facts, unchanged legacyformats, singleuseconsent, durable/current
+inputfences, bounded nativeworker/confirmedStop/history. Begin pure immutable
+intent/negative-lineage tests; helper/controller/store/UI/native/IAB/build/CI and
+review/merge remain one coherent task, never inferred from these prototypes.
