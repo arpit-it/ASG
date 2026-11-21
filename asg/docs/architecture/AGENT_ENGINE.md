@@ -12503,3 +12503,72 @@ proof. It reads only the two declared roots and selected bounded Dart files thro
 the command-free retained reader. Neither this comparison nor its stored history
 authenticates the repository, follows common objects, enables HEAD acquisition or
 grants mutation/commit/model-sharing authority. Legacy direct-root v1 is separate.
+
+
+Linked literal-name inventory is still unavailable in the app. A separately
+claimed owned two-root metadata-only composition prerequisite has15 passing cases;
+strict wire/current app consent and expanded adversaries remain pending.
+
+
+### 2026-11-21 — linked inventory bounded prerequisite refined
+
+Canonical task404-linked-workspace-inventory-admission remains under existing#404.
+Preserved original15-case prototype/receipt as /tmp/asg404_linked_inventory_probe_v1.py
+and /tmp/asg404-linked-inventory-probe-v1-receipt.json (SHA05858a3e8c2ab45f3fee5bdbdf3fbf9eee14ba628c82c879d0284a8dc532b735).
+Revised private prototype /tmp/asg404_linked_inventory_probe.py SHAa1236d7d549f411f85d2f5e5f131a8931de7108dae04c6d24677a926e0811f13
+passes89owned cases (14literal observations/75refusals). Receipt:
+/tmp/asg404-linked-inventory-probe-receipt.json. Current canonical app/helper remain
+unchanged and refuse regular.git inventory; this is admission evidence only.
+
+Proposed explicit profile `explicit-linked-literal-workspace-inventory-v1` uses a
+strict16KiB v2 request with exact legacy inventory fields plus layout_profile,
+metadata_root and four literal marker proof fields. Independently reuse canonical
+legacy scalar/scope validation and linked root-pair validation before physical IO;
+reject unknown/duplicate/escaped keys, malformed/boolean numeric values, nonce,
+proof and overlapping/aliased/nested/traversal scopes. Invalid requests are guarded
+against os.open/stat/scandir/readlink and runtime/acquisition entry. Proposed replies
+bind actual raw request hash, profile/root/proof/index/scopes, keep Git status/
+ignore/filter/common-object/authentication/write/commit facts unknown or false, and
+clear acquired facts for failed/Stop/deadline/uncertain-cleanup outcomes. Parent
+request/observation labels remain synthetic fixture bindings, not actual app lineage.
+An independent strict typed response decoder and real consent are app-stage work.
+
+The held composition explicitly opens only the two declared roots, validates
+literal.git/backlink/private-index proof and absent lock, then reuses canonical
+namespace/membership/missing-name traversal with joint repeated descriptor/catalog/
+root/runtime checks. No common/HEAD/object traversal or working-file body reads.
+The os.read guard permits only both markers and private index; source preservation
+snapshot reads belong to fixture verification outside the guarded reader. No
+external commands, readerwrites or model requests. Pre-close FD snapshots are
+verified EBADF after cleanup, including partial acquisition. Injected interrupted
+close discards facts and retries only the owned remaining descriptor.
+
+Coverage: root and multiple disjoint/shared-prefix scopes, missing indexed leaves
+versus absent selected directory, file/directory and out-of-scope case/ancestor
+namespace conflicts, symlink/hardlink/nested.git, retained same-byte/new-inode
+marker/backlink/index changes, root/meta case/inode changes, late locks/catalogs/
+leaf metadata/missing paths and second-fence changes. Out-of-scope file-body change
+is allowed while retained catalogs stay unchanged. Stop/deadline before entry,
+at candidate and first/middle/last close suppress facts. Exact status/reason checks
+cover Stop/deadline, late changes and targeted resource guards; other refusal cases
+assert suppression/empty facts rather than claim exhaustive canonical taxonomy.
+
+Natural boundaries exercised:127retainedFDs plus one reserved transient scan fits
+128; the next retained FD refuses. Root marker catalogs64fit/65refuse. Missing-list
+combined result256fit/257refuse, aggregate missing names below/beyond64KiB, depth8fit/
+9refuse. Added asymmetric deeper metadata-root observation. Namespace count/bytes,
+directory count, path length and output-size guards use isolated reduced-limit
+injections, not claims of natural maximum geometry or independently measured OS
+transient peaks. The initial FD test assumed roots used one descriptor each; it
+failed closed because canonical root opening retains ancestors. Corrected fixture
+accounts for full ancestry and reserves scan capacity; repeated final run passes.
+
+Supporting metadata/index/linked/inventory70 plus product32/inventory9=111PASS.
+No runtime source changed, so no unrelated local app rebuild claimed; requiredCI
+and exact fresh PR review still mandatory. Bounded prerequisite may be admitted
+only after reviewed merge; fullF20/CE01/#404 staysOPEN. Next eligible coherent task
+is explicit linked literal workspace-inventory app integration with typed current
+parent lineage, independent result validation, separate two-root/scope consent,
+legacy compatibility, native assets/containment, Stop/history/database/IAB/build
+checks. No source mutation, Git-status/ignore interpretation or commit authority.
+#400platform deferrals, marketplace gate, F23-last and owner working outputs stay.
