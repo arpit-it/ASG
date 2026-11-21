@@ -99,7 +99,7 @@ void main() {
   });
 
   testWidgets(
-    'linked dialog reviews both roots before dispatch and leaves downstream unavailable',
+    'linked dialog reviews both roots before dispatch and explains separate file consent',
     (t) async {
       final records = await baseline.indexRecords();
       final h = LinkedHost();
@@ -159,7 +159,9 @@ void main() {
       expect(h.calls, 1);
       expect(c.observationCurrent, true);
       expect(
-        find.textContaining('does not enable file comparison'),
+        find.textContaining(
+          'Selected files require a separate explicit comparison',
+        ),
         findsOneWidget,
       );
       expect(t.takeException(), null);

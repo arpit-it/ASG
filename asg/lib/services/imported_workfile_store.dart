@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 import '../models/imported_index_observation.dart';
+import '../models/imported_linked_workfile_intent.dart';
 import '../models/imported_workfile_comparison.dart';
 import 'imported_commit_copy_store.dart';
 import 'inspected_folder_store.dart';
@@ -51,12 +52,21 @@ class ImportedWorkfileStore {
         'The current folder, interpreter or index read changed.',
       );
     }
-    final request = ImportedWorkfileRequest.create(
-      indexRequest: indexRequest,
-      indexObservation: indexObservation,
-      paths: paths,
-      comparisonId: comparisonId,
-    );
+    final request = indexRequest.directDirectory
+        ? ImportedWorkfileRequest.create(
+            indexRequest: indexRequest,
+            indexObservation: indexObservation,
+            paths: paths,
+            comparisonId: comparisonId,
+          )
+        : ImportedWorkfileRequest.linked(
+            intent: ImportedLinkedWorkfileIntent(
+              indexRequest: indexRequest,
+              indexObservation: indexObservation,
+              paths: paths,
+              comparisonId: comparisonId,
+            ),
+          );
     requireInputs(inputs);
     return ImportedWorkfileInputSnapshot._(
       request,

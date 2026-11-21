@@ -280,7 +280,7 @@ void main() {
     },
   );
 
-  test('current linked upstream keeps downstream controls disabled and dispatches zero reads', () async {
+  test('current linked upstream permits separate file consent while inventory stays gated', () async {
     final records = await baseline.indexRecords();
     final before = Map.of(records.values);
     final r = linkedRequest();
@@ -295,9 +295,11 @@ void main() {
     final wh = workfile.WorkfileHost(), ih = inventory.InventoryHost();
     final wc = workfile.workfileController(records, wh, upstream);
     final ic = inventory.inventoryController(records, ih, upstream);
-    expect(wc.canPrepare, false);
+    expect(wc.canPrepare, true);
     expect(ic.canPrepare, false);
-    expect(await wc.prepare(['lib/main.dart']), null);
+    final pending = await wc.prepare(['lib/main.dart']);
+    expect(pending!.directDirectory, false);
+    await wc.inspect(pending, confirmed: false);
     expect(await ic.prepare(['lib']), null);
     expect(wh.calls, 0);
     expect(ih.calls, 0);

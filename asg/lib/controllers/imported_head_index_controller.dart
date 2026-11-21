@@ -49,7 +49,9 @@ class ImportedHeadIndexController extends BaseController {
       !cleanupUncertain &&
       !store.readBusy &&
       workfile.observationCurrent &&
-      workfile.observation?.observed == true;
+      workfile.observation?.observed == true &&
+      workfile.observation?.directDirectory == true &&
+      workfile.resultRequest?.directDirectory == true;
   bool get canStop => !isDisposed && _busy && _working && !_stopped;
   String? get error => _error;
   ImportedHeadIndexObservation? get observation => _observation;
@@ -77,6 +79,8 @@ class ImportedHeadIndexController extends BaseController {
     if (selected == null ||
         !workfile.observationCurrent ||
         workfile.observation?.observed != true ||
+        workfile.observation?.directDirectory != true ||
+        workfile.resultRequest?.directDirectory != true ||
         workfile.resultRequest?.digest != selected.workfileRequest.digest) {
       return false;
     }

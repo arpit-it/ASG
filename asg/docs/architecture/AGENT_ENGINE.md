@@ -12450,3 +12450,56 @@ Prerequisite not Done until its fresh exact PR review/requiredCI/verified merge.
 FullF20/CE01/#404OPEN, #400platform deferrals/marketplace/F23-last unchanged. Preserve
 all unrelated primary edits, owner processes and working outputs. No installs,
 downloads, unrestricted execution, stable replacement, cloud provisioning/deploy.
+
+
+### 2026-11-21 — PR849 verified; linked workfile implementation started
+
+Done: bounded404-linked-workfile-admission via PR849 verified protected merge
+38417b729d787cf303d94e0bf12f411cd8c74eaa. Reviewed remote
+3fd8273225fc777a94dfe1a0932114acede16dff / local19e5eb80a6deddbc70d15e15a67473bc3b8c1a0b,
+merged tree35ae24f4a2313f8299150e3c0f6f2e28aa67bb14 equals tested four-file tree.
+Plugin main/PR/#404OPEN and safely fetched origin/main agree. RequiredCI44924731613
+Python136908226971/Flutter136908226766 all steps/poststeps success, both decoded
+logs zero error markers. Linux3019PASS/99platformskips, Chrome17, transport/web/
+independent generated checksPASS. Fresh exact published-head review no blockers;
+head/base unchanged, mergeable and no unresolved threads before protected merge.
+Prerequisite64owned Mac cases (7comparisons/57refusals) and112supporting checksPASS;
+fixture-only upstream labels and no application lineage/consent/host acceptance
+limitations retained. Original27-case version preserved. Coordinator outcome/merge
+recorded and integration/claim released. Manual claim-to-merge1489.7s, pairedCI
+observation567.8s/incompletefalse, reviewrework0, bounded prerequisite outcome1;
+escaped defects unknown(zero observations), distinct from provider CI timing.
+Existing100attachment identity limit preserved after attachment attempt. Dirty
+primary checkout left untouched; owner processes and working outputs preserved.
+
+Immediately claimed canonical404-explicit-linked-workfile-comparison from verified
+main in the existing registered worktree with the actual verified prerequisite.
+Initial pure ImportedLinkedWorkfileIntent privately reparses matching valid linked
+index request/observation records, derives actual parent digests and retains typed
+two-root marker/index proof. Captures a bounded copied1..4 indexed Dart selection,
+validates exact spelling before canonical sorting, freezes declared entries/paths
+and checks comparison nonce. Direct/refused/mismatched upstream, unsupported/
+unindexed/case-duplicate/traversal/oversized selections and invalid nonces refuse.
+Caller list changes cannot rewire capture; all Git/write/commit authority stays
+false. Six pure regressions plus architecture7PASS; analysis clean. Existing app
+wire/record/controller/host and old workfile-factory gates are unchanged: this
+checkpoint grants no dispatch, real consent, filesystem freshness or new reader.
+
+Next within this coherent task: exact version2 request/response provenance plus
+HEAD model/controller gates, then shared physical helper, owned native assets/
+runtime/temp containment, durable/current-upstream fences and explicit two-root
+selected-path consent/UI. Preserve v1 behavior and old records. Refresh the derived
+acceptance inventory under an expanded integration-owner claim before publication,
+then full regression/build/native-reopen/IAB/requiredCI/freshreview/verified merge.
+Do not treat this initial model checkpoint as a completed app capability. Active
+claim retained for resume; no integration lock. FullF20/CE01/#404 remainsOPEN,
+#400platform deferrals/marketplace/F23-last unchanged. No model requests, installs,
+downloads, unrestricted execution, stable replacement, cloud provisioning/deploy.
+
+
+The explicit linked selected-workfile profile now binds a separately confirmed
+selection to the current typed linked-index request/observation and literal marker
+proof. It reads only the two declared roots and selected bounded Dart files through
+the command-free retained reader. Neither this comparison nor its stored history
+authenticates the repository, follows common objects, enables HEAD acquisition or
+grants mutation/commit/model-sharing authority. Legacy direct-root v1 is separate.

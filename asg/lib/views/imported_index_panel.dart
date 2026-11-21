@@ -237,7 +237,7 @@ class _ImportedIndexPanelState extends State<ImportedIndexPanel> {
                 ..._observation(previous, current: false),
             if (controller.observation?.directDirectory == false)
               const Text(
-                'This index-only profile does not enable file comparison or scoped workspace names.',
+                'Selected files require a separate explicit comparison. Scoped workspace names remain unavailable for this linked profile.',
               ),
             ExpansionTile(
               dense: true,
