@@ -12,6 +12,8 @@ import 'dart:convert';
 import '../models/agent_execution_checkpoint.dart';
 import '../models/agent_session.dart';
 import '../models/imported_plan.dart';
+import '../models/imported_linked_commit_source_history.dart';
+import 'imported_linked_commit_source_store.dart';
 import '../models/imported_source_proposal_record.dart';
 import '../models/imported_commit_proposal_record.dart';
 import '../models/imported_commit_copy_record.dart';
@@ -154,6 +156,7 @@ class StudioDatabase implements ConditionalRecordStorage {
             !record.key.startsWith(ImportedCommitProposalStore.prefix) &&
             !record.key.startsWith(ImportedCommitCopyStore.prefix) &&
             !record.key.startsWith(ImportedCommitEditStore.prefix) &&
+            !record.key.startsWith(ImportedLinkedCommitSourceStore.prefix) &&
             !record.key.startsWith('studio.planApproval.v1.')) {
           rethrow;
         }
@@ -183,6 +186,16 @@ class StudioDatabase implements ConditionalRecordStorage {
 
   static void validate(String key, String value) {
     if (key == 'studio.lastProject.v1') return;
+    if (key.startsWith(ImportedLinkedCommitSourceStore.prefix)) {
+      final history = ImportedLinkedCommitSourceHistory.decode(value);
+      if (key !=
+          ImportedLinkedCommitSourceStore.key(
+            history.latest.request.roots.root,
+          )) {
+        throw const FormatException('Linked source history identity changed.');
+      }
+      return;
+    }
     if (key.startsWith(ImportedCommitEditStore.prefix)) {
       final record = ImportedCommitEditRecord.decode(value);
       if (key != ImportedCommitEditStore.key(record.root)) {

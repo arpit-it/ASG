@@ -15692,3 +15692,181 @@ silently substitute HEAD. Complete strictseparatewire/manifest/sourcebyte and
 current-input/consent/native/Stop/history integration, legacycompatibility and
 fullvalidation in one coherenttask. FullF20/CE01/#404OPEN; #400platformdeferrals/
 marketplacegate/F23-last unchanged. REQUIREMENTS.md is solequeue.
+
+
+### 2026-11-21 — #404 linked immutable-source prerequisite merged; implementation started
+
+PR #857 (https://github.com/arpit-it/ASG/pull/857) was freshly reviewed at
+1e0aa449228804848f0e0c65c4b88611c9b8a426 and protected-merged as
+2a17145395b13aa9edc9db55bb185b950575bee5. Plugin main and fetched main match
+tested tree 67971dc1eec146b15554324187cf6ffcf8cddb25; #404 remains open.
+Required CI 44945376218 passed both jobs and all steps: Linux 3070 passes /
+102 explicit platform skips, Chrome 17 passes, runtime fixtures and web builds.
+The bounded 54-case acquisition prerequisite is complete; it does not deliver
+app source acquisition. Coordinator outcome recorded and old claim released.
+Manual coordinator observations: task-to-merge 1355.28s, CI observation wait
+526.19s, recorded review rework 0; escaped defect total remains unknown.
+
+Immediately claimed 404-explicit-linked-commit-source on the verified merge.
+Initial pure ImportedLinkedCommitSourceIntent captures reparsed actual linked
+HEAD parents, three roots and acquisition/index proof, canonical parent hashes,
+an independently validated explicit commit, frozen sorted selection and new
+nonce. It preserves a commit different from HEAD. Source bytes, manifest,
+authentication and mutation authority remain unverified/false; no IO or dispatch
+is added. Six regression tests plus architecture test pass (7 total), formatting
+and flutter analyze --no-pub pass. Fresh read-only checkpoint review found no
+blocker. This is an unpublished implementation checkpoint, not full acceptance.
+
+Next work in this same owned task: separately versioned strict wire, full
+manifest/source-byte joins, current-input and explicit consent checks, native
+host integration, Stop/recovery and durable history, legacy compatibility,
+focused/full required checks and relevant platform builds before publication.
+Full F20/CE01/#404 remains OPEN; #400 platform deferrals, marketplace gate and
+F23-last ordering remain unchanged. REQUIREMENTS.md remains the sole queue.
+
+
+### 2026-11-21 — #404 linked immutable-source canonical request checkpoint
+
+Continued the owned 404-explicit-linked-commit-source task after local checkpoint
+0f704065. Added a separate version-1 data-only request scope/profile, canonical
+UTF-8 request digest and bounded duplicate-safe restoration against separately
+supplied typed linked HEAD parents. Exact fields bind all three roots, Python,
+nonce, actual HEAD request/dated-observation digests, index identity, six literal
+layout-proof facts, explicit commit and sorted paths. Restore tolerates JSON
+object key order but refuses altered parent/proof labels, extra/missing keys,
+floating point lengths/version, reordered selections and malformed/oversized
+input. New commit/selection/nonce produce a different identity; a digest alone
+is not replay prevention, consent, source availability or physical currentness.
+
+Validation: 10 intent tests plus architecture pass (11); expanded linked HEAD /
+legacy immutable-source/architecture regression set passes 29; flutter analyze
+--no-pub clean; formatted two changed Dart files; flutter build web --no-pub
+passes. Read-only checkpoint review found no concrete blocker. No native source
+acquisition, response acceptance or full F20 completion is established here.
+Remote main still 2a17145395b13aa9edc9db55bb185b950575bee5; no open PR found.
+
+The agreed request boundary now permits a disjoint helper writer under #404.
+A delegated track will claim only imported_linked_commit_source.py and its tests
+in the existing registered helper worktree before editing; no shared ledger or
+asset edits delegated. Next continuation in the same coherent implementation:
+complete manifest/provenance response validation and helper join, followed by
+current-input, consent, native ownership, Stop and durable-history integration.
+Full checks/review/required CI/verified merge remain pending. F20/CE01/#404 OPEN;
+#400 platform deferrals, marketplace gate and F23-last ordering unchanged.
+
+
+### 2026-11-21 — #404 linked immutable-source strict response and interchange checkpoint
+
+Saved canonical request checkpoint 99b0a962; released the initial narrow capture
+claim cleanly and acquired expanded 404-linked-commit-source-app scope before
+adding the response model/tests. Disjoint helper writer owns only the two new
+Python helper/test files under 404-linked-commit-source-helper. Both claims are
+active with valid leases; no integration lock or publication is claimed.
+
+Added separate strict 31-field observation decoding against the exact request.
+Complete supplied manifest metadata is bounded, sorted and independently hashed;
+path modes, case/prefix aliases, selected Git blob identities, byte hashes/base64,
+UTF-8/BOM/CRLF preservation, source modes and provenance totals are joined.
+Observed root/index/six-fact layout proof matches the request; refused/stopped
+records clear all source/manifest/acquisition facts. Stored JSON map keys are
+recursively canonicalized while array order remains significant. Directory count
+is a bounded supplied fact allowing empty/DAG paths, not full tree reconstruction.
+Review found a forged matching expanded-byte total could be smaller than decoded
+selected data: fixed using distinct selected-blob byte lengths, and tightened the
+minimum object count using manifest path depth; added matching-total regressions.
+Fresh corrected review found no blocker. All source/authentication/current Git/
+mutation/commit authority flags remain false.
+
+Final local validation: 34 linked/legacy source and HEAD/architecture tests pass;
+flutter analyze --no-pub clean; relevant flutter build web --no-pub passes.
+Owned cross-language fixture: actual linked HEAD request/receipt parsed by Dart;
+Dart source request SHA256 b82c6cf75317be5023983edc81d02b58f175486826d7ff6759353ba5fcf6b8f9
+was byte-identical to Python canonicalization. Command-free helper response then
+passed the independent Dart decoder: complete 1-file manifest, 2 directories,
+4 objects/199 expanded bytes, exact 46 selected BOM/CRLF bytes with SHA256
+19addcbcf7978ba06d7d6ffff2ebd5ca0017523b5d9c4691d987c3d40c0d712e.
+Receipt /tmp/asg404-source-wire-dart-receipt.json; parent workfile labels remain
+fixture-only. This verifies owned wire consistency, not app consent/currentness.
+
+Next in the same coherent #404/F20 implementation: integrate the helper handoff,
+then exact single-use consent/current-input restoration, durable controller/store,
+native eight-asset job ownership, Stop/recovery/history and UI integration. Expand
+claimed scope before those edits. Full suite/platform/native/IAB/required CI and
+fresh exact published review/verified merge remain pending; no new PR or full
+acceptance claim. F20/CE01/#404 stays OPEN, #400/platform deferrals, marketplace
+and F23-last unchanged. REQUIREMENTS.md remains the sole queue.
+
+
+Helper handoff ready (edits stopped, clean registered helper checkout):
+8b4814913ff5aca70d1430221f8ab33613261781, tree
+7fe8c1e4de62d2f36f4b9de52a143a1d3eb68c7f, exactly two new Python files.
+Helper writer reports 121 focused passes, including the production 54-case
+matrix, isolated eight-asset CLI, invalid unbound refusal, late CLI Stop and
+out-of-scope working/HEAD/ref body changes. Root independently verified the
+actual-parent-bound source receipt through Dart as recorded above. The helper
+claim remains renewed and retained for the explicit handoff; its source has not
+yet been copied/cherry-picked into the app branch. Next step is clean expanded
+integration ownership, review/adopt this exact helper revision, then implement
+the remaining consent/current-input/native/store/UI workflow in one coherent PR.
+App response checkpoint is 25fbb4bd; both implementation checkouts are clean.
+
+
+### 2026-11-21 — #404 linked immutable-source workflow assembled and validated
+
+Adopted stopped helper 8b481491 as ae405e7d and stopped native host 787c4bb as
+3a1e7b13 under serialized local integration; both delegated claims released.
+Current owner 404-linked-source-durable-integration expanded its literal scope
+before adding production database registration. New MVC flow is reached from
+linked HEAD's separate expandable committed-source panel: explicit full commit
+and independently selected Dart paths, exact one-use consent, current typed
+HEAD request/dated receipt and durable-input fences, shared source-worker lease,
+strict command-free eight-asset native acquisition, and atomic historical results.
+No planning, execution, mutation or commit authority is granted. The source step
+reads complete bounded tree metadata and selected immutable blobs, not working
+bodies or HEAD/reference text. Legacy direct/linked HEAD and immutable formats
+are preserved. Refusals retain last successful history; reopens require fresh
+upstream/read consent and never restore currentness. Stop/disposal/input changes
+cannot publish late worker or pending-save results; uncertain helper/process
+cleanup remains sticky and retains shared ownership.
+
+Integrated tests caught missing production registration of the new history key:
+fixed with strict root-bound schema validation and scoped corrupt-record error
+preservation. Real StudioDatabase close/reopen, foreign-key rejection, damaged
+raw history preservation and unrelated-record access now pass. Fresh read-only
+workflow/DB/native review found no remaining blocker after lifecycle coverage.
+Local final checks: 3202 Flutter tests PASS / 13 explicit platform skips; 41
+focused workflow/native/model/architecture tests PASS; format834files unchanged;
+analysis clean; 121 Python reader regressions PASS; product/inventory41 PASS.
+Acceptance inventory refreshed. Web build and separate unsigned Mac bundle pass;
+all eight packaged helper bytes equal tested source in both bundles. Bundle
+/tmp/asg404-linked-source-macos/Automated Software Generator.app has independent
+ID com.arsinha.asg.linkedsourcevalidation, receipt
+/tmp/asg404-linked-source-bundle-receipt.json; no native UI launch or installed
+stable replacement. IAB tab47 verified built production web startup at owned
+loopback8426; this is startup evidence only, not native source-flow support.
+No inference, install, deployment or cloud work performed.
+
+Native host fixture verified packed then mixed loose/packed objects with exact
+BOM/CRLF bytes and all owned root files preserved. Cross-language receipt remains
+/tmp/asg404-source-wire-dart-receipt.json, fixture workfile-label limitations
+unchanged. Required final exact PR review, GitHub CI and verified remote merge
+still pending before this bounded workflow is Done. Full F20/CE01/#404 stays
+OPEN. #400 unavailable-platform acceptance, marketplace gate and F23-last remain
+unchanged. REQUIREMENTS.md is sole queue. After verified merge, inspect the next
+eligible #404 committed-source planning-context boundary for a concrete locally
+verifiable gap and claim it before editing; no new speculative backlog.
+
+
+PR #858 fresh exact-diff review found a blocking combined cleanup race before
+merge: helper descriptor-close uncertainty could be overwritten by simultaneous
+Stop/deadline or late CLI Stop, hiding the native owner's sticky refusal. Fixed
+both publication paths so cleanup_uncertain dominates; it remains fact-free and
+blocks ownership release. Two new owned regression groups reproduced three
+failures before the fix and now pass (false-close plus Stop/deadline; late CLI
+serialization Stop). Revised helper review found no blocker. Retested revision:
+123 reader regressions + 41 product/inventory tests PASS (164 total); full Flutter
+3202 PASS / 13 explicit platform skips; analysis clean; both validation bundles
+rebuilt and all eight helper bytes reverified. No stable app change or native UI
+launch. Initial PR858 CI44950106735 is superseded and cannot establish final
+checks; revised published head requires fresh exact review and required CI.
+Recorded review rework: one blocking finding fixed, not an escaped defect.

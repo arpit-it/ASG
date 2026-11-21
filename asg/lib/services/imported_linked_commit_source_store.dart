@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+import '../models/imported_head_index_observation.dart';
+import '../models/imported_linked_commit_source_history.dart';
+import '../models/imported_linked_commit_source_intent.dart';
+import '../models/imported_linked_commit_source_observation.dart';
+import 'imported_commit_copy_store.dart';
+import 'inspected_folder_store.dart';
+import 'record_storage.dart';
+import 'runtime_setup_store.dart';
+
+final class ImportedLinkedCommitSourceSnapshot {
+  ImportedLinkedCommitSourceSnapshot._(
+    this.request,
+    Map<String, String?> inputs,
+  ) : inputs = Map.unmodifiable(inputs);
+  final ImportedLinkedCommitSourceIntent request;
+  final Map<String, String?> inputs;
+}
+
+/// Transactional app fences; shares ownership with all imported source workers.
+class ImportedLinkedCommitSourceStore {
+  ImportedLinkedCommitSourceStore(this.records);
+  final RecordStorage records;
+  static const prefix = 'studio.linkedCommitSource.v1.';
+  static String key(String root) =>
+      '$prefix${InspectedFolderStore.workspaceId(root)}';
+  static const runtimeKey = 'studio.runtimeSetup.v1';
+  ImportedCommitCopyStore get _source => ImportedCommitCopyStore(records);
+  bool get readBusy => _source.readBusy;
+  Object acquire() => _source.acquire();
+  void release(Object token) => _source.release(token);
+  void requireLease(Object token) => _source.requireLease(token);
+  void requireInputs(Map<String, String?> inputs) =>
+      _source.requireInputs(inputs);
+  ImportedLinkedCommitSourceHistory? history(String root) {
+    final raw = records.getString(key(root));
+    if (raw == null) return null;
+    final value = ImportedLinkedCommitSourceHistory.decode(raw);
+    if (value.latest.request.roots.root != root) {
+      throw const FormatException('Foreign linked source history.');
+    }
+    return value;
+  }
+
+  ImportedLinkedCommitSourceSnapshot read({
+    required String root,
+    required ImportedHeadIndexRequest headRequest,
+    required ImportedHeadIndexObservation headObservation,
+    required String commit,
+    required List<String> paths,
+    required String readId,
+  }) {
+    final inputs = {
+      runtimeKey: records.getString(runtimeKey),
+      InspectedFolderStore.key: records.getString(InspectedFolderStore.key),
+      key(root): records.getString(key(root)),
+    };
+    history(root); // Corrupt prior evidence must not be overwritten silently.
+    if (headRequest.root != root ||
+        !InspectedFolderStore(records).load().contains(root) ||
+        RuntimeSetupStore(records).load().python != headRequest.python) {
+      throw StateError('Current folder or interpreter changed.');
+    }
+    final request = ImportedLinkedCommitSourceIntent(
+      headRequest: headRequest,
+      headObservation: headObservation,
+      commit: commit,
+      paths: paths,
+      readId: readId,
+    );
+    requireInputs(inputs);
+    return ImportedLinkedCommitSourceSnapshot._(request, inputs);
+  }
+
+  Future<void> verify(
+    ImportedLinkedCommitSourceSnapshot selected,
+    void Function() alive,
+  ) async {
+    final r = selected.request;
+    final rebuilt = read(
+      root: r.roots.root,
+      headRequest: r.headRequest,
+      headObservation: r.headObservation,
+      commit: r.commit,
+      paths: r.selectedPaths,
+      readId: r.readId,
+    );
+    if (rebuilt.request.digest != r.digest) {
+      throw StateError('Source inputs changed.');
+    }
+    await _source.verify(selected.inputs, alive);
+  }
+
+  Future<Map<String, String?>> save(
+    ImportedLinkedCommitSourceSnapshot selected,
+    ImportedLinkedCommitSourceObservation observation,
+    void Function() alive,
+  ) async {
+    final record = ImportedLinkedCommitSourceRecord.capture(
+      selected.request,
+      observation,
+    );
+    final old = history(selected.request.roots.root);
+    final value = ImportedLinkedCommitSourceHistory(
+      latest: record,
+      lastObserved: observation.observed ? record : old?.lastObserved,
+    );
+    final raw = ImportedLinkedCommitSourceHistory.decode(value.recordJson)
+        .recordJson;
+    void check() {
+      alive();
+      requireInputs(selected.inputs);
+    }
+
+    check();
+    final storage = records;
+    if (storage is! ConditionalRecordStorage) {
+      throw StateError('Transactional app storage is required.');
+    }
+    final target = key(selected.request.roots.root);
+    await storage.commitRecords(
+      expected: selected.inputs,
+      updates: {target: raw},
+      authorize: check,
+    );
+    alive();
+    final inputs = Map<String, String?>.unmodifiable({
+      ...selected.inputs,
+      target: raw,
+    });
+    requireInputs(inputs);
+    return inputs;
+  }
+}

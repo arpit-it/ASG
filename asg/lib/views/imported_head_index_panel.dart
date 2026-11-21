@@ -2,6 +2,7 @@
 // Copyright 2026 Arpit Sinha
 import 'package:flutter/material.dart';
 
+import 'imported_linked_commit_source_panel.dart';
 import '../controllers/imported_workfile_controller.dart';
 import '../controllers/imported_head_index_controller.dart';
 import '../models/imported_head_index_observation.dart';
@@ -296,6 +297,17 @@ class _ImportedHeadIndexPanelState extends State<ImportedHeadIndexPanel> {
             if (controller.lastObserved case final previous?)
               if (!identical(previous, controller.observation))
                 ..._result(previous, current: false),
+            if (controller.requiresCommonRoot)
+              ExpansionTile(
+                title: const Text('Read committed source from linked metadata'),
+                children: [
+                  ImportedLinkedCommitSourcePanel(
+                    root: widget.root,
+                    records: widget.records,
+                    head: controller,
+                  ),
+                ],
+              ),
           ],
         ),
       ),

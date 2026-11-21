@@ -74,6 +74,9 @@ jobs:
         run: python -B tools/test_imported_head_index.py
       - name: Verify explicit three-root linked HEAD comparisons
         run: python -B tools/test_imported_linked_head_index.py
+      - name: Linked immutable-source reader fixtures
+        working-directory: asg
+        run: python -B tools/test_imported_linked_commit_source.py
       - name: Verify descriptor-contained project metadata
         run: python -B tools/test_project_metadata.py
       - name: Verify contained instruction document observations
