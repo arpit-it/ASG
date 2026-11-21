@@ -13553,3 +13553,157 @@ deployment occurred. Full F20/CE01/#404 stays OPEN; #400 unavailable-platform
 deferrals, marketplace gate and F23-last constraints remain unchanged. The current
 owned task remains this workspace until verified merge; REQUIREMENTS is the sole
 queue.
+
+
+### 2026-11-22 — PR #860 verified merge; next linked preview investigation
+
+Linked historical planning workspace is verified merged in PR #860
+(https://github.com/arpit-it/ASG/pull/860), protected squash
+5cf6f98beca5d0fd351fc31ebcd27d0316171f6d. Remote reviewed revision
+155ec204ea07581c3351e00b2212961493ff051f and tested local
+af99e6b69ff7b53a3fb23fe49f6e3f0ced070bb3 map to merged tree
+9199290c48536f457e8bc037753ef9f18bf59f77. Plugin main, fetched main/tree,
+merged PR and still-open umbrella #404 verified. Required CI44956480498:
+Python137005609246 and Flutter137005609866 all steps/poststeps success; decoded
+logs inspected with zero error markers. Linux3134 passes/103 explicit skips,
+Chrome17 passes, browser transport/staticHTML/web/independent generated checks
+pass. Local3227 passes/13 skips, clean839-file formatting/analysis, product/
+inventory41, web/privateMac builds and8 identical packaged assets. Actual owned
+native packed/mixed-reader to plan chain plus DB reopen passed independently of
+the deterministic-host widget/state/DB tests. No installed-app UI or other-platform
+claim. Fresh exact PR review had no blocking finding/rework0.
+
+Coordinator merged/outcome recorded, integration and completed claim released.
+Manual final integration-track observations: start-to-merge1302.34s, CI observation
+wait685.47s, review rework0, bounded verified user outcomes1. These exclude earlier
+model/state/UI tracks and are not whole-feature/provider timings. Escaped defect
+total remains unknown. Dirty primary main and unrelated files remain preserved.
+
+Immediately claimed `404-linked-plan-preview-admission` on verified merged main
+under existing #404/F20. Concrete gap: linked approved plans intentionally cannot
+enter ImportedCommitProposal/Record/Store or copy requests, whose typed context
+and strict restoration are legacy ImportedCommitContext. Do not recast the linked
+context or silently enable that route. The next bounded prerequisite investigates
+a separate app-only changed-text preview record retaining the complete linked
+planning/read identity and exact approved-plan digest.
+
+Acceptance: inspect the typed legacy preview/history/copy boundaries; supplied
+fixture probes must demonstrate old-format rejection, distinct identity for equal
+historical bytes across fresh linked reads, exact selected before/replacement
+bytes and natural nested history-budget refusal. Record a bounded separate schema,
+strict restore and future current-input/approval/Stop/disposal/UI save requirements
+without product implementation, source reads, copy dispatch or model calls. Keep
+all legacy schemas/keys untouched and all source/copy/execution authority absent.
+Validation is pure/temporary Flutter evidence on this Mac; a later coherent
+implementation still needs full regressions/builds/review/CI/verified merge.
+This paragraph is the canonical task entry, not another backlog or Done claim.
+Full F20/CE01/#404 remains OPEN; #400 deferrals, marketplace gate and F23-last
+ordering remain unchanged.
+
+
+### 2026-11-22 — linked preview admission started with concrete fixture evidence
+
+Owned temporary prerequisite probe passes4 groups against verified merged
+5cf6f98beca5d0fd351fc31ebcd27d0316171f6d. Legacy preview creation rejects the
+approved linked plan even when supplied an intentionally projected old context;
+legacy saved-history restoration also rejects replacing its plan with the linked
+plan. Current typed/API guards are correct and must remain strict. A supplied
+separate-envelope sketch preserves the complete linked plan/context, distinct
+source-record/context/approved-plan hashes and exact selected BOM/CRLF bytes.
+Fresh read identity changes its plan hash despite equal historical bytes; no
+authority follows from a supplied approved flag or successful restoration.
+
+Concrete nested-budget result: a valid34-item saved requirements board with
+1900-character quote-containing acceptance text produces a138221-byte context
+within the current256KiB context cap, but its nested supplied preview envelope is
+269661bytes, beyond the existing262144-byte history limit. This is natural JSON
+escaping overhead, not corrupted input. A future separate preview record must
+enforce its own whole-record admission bound and preserve existing history/draft
+on refusal; never truncate lineage, drop requirements or silently widen old
+formats. Ordinary contexts fit, but maximum context support does not imply a
+saved preview fits. This is prerequisite size/identity evidence, not a production
+preview encoder/decoder or new persisted schema.
+
+Candidate bounded scope: a separate typed versioned canonical linked preview and
+history record containing the exact approved plan (and therefore full linked
+context), plan/context/source-record hashes, selected path/mode/Git blob/before
+hash and bytes, replacement/hash/byte count, historical timestamp and false
+authority flags. Reuse the established16KiB/500-line pure changed-text policy and
+a256KiB whole-history bound with explicit refusal; require strict keys, duplicate/
+Unicode/canonical restoration and one captured path. It is an app-only textual
+comparison, not a patch application, baseline copy, working-state observation or
+execution grant. No legacy copy request may accept it implicitly.
+
+A future coherent controller/store/UI increment must bind current latest observed
+linked history, runtime/folder/requirements and exact approved plan under shared
+reader ownership and atomic save fences. Reopen remains historical, changed reads
+or approval must invalidate pending preview, and Stop/disposal/replaced-owner/save
+failures must retain prior history and authored input. Explicit manual text and
+diff review can save local comparison only; no generic advisory/model, copy, source
+write or tool route is admitted. Further exact admission review remains owned by
+the current investigation before implementation is selected.
+
+Evidence: /tmp/asg404-linked-plan-preview-admission_test.dart SHA256
+833d3aba255bda8c8a9de6e955c03f8af80017daebc67901ded7e8296ca010a8; log and receipt
+/tmp/asg404-linked-plan-preview-admission-receipt.json. All inputs are supplied
+fixtures; host requests0, model requests0, source mutations0. No product code,
+legacy format, installed app, runtime or deployment changed. This is a clean local
+investigation checkpoint; its reviewed PR/requiredCI/verifiedmerge remains pending.
+Full F20/CE01/#404 remains OPEN.
+
+
+### 2026-11-22 — linked preview admission conclusion and next implementation
+
+Fresh admission review found the distinct app-only record boundary coherent and
+requested explicit both-side text limits and full approved-plan identity. Extended
+probe now passes7 groups:500/501-line boundaries across CR/LF/CRLF/U+2028/U+2029;
+empty replacement supported; no-op/unpairedUTF16/control text refused by existing
+preview policy; a valid32768-byte selected source cannot enter the narrower16KiB
+preview; plan text, timestamp and approval decision each change supplied plan
+identity. Both original and replacement must meet the text policy. Current source
+read admission is deliberately wider than changed-text preview admission.
+
+Legacy/probe/linked-state regressions pass29; strict legacy history/store/flow/copy
+regressions pass20. Product files remain unchanged. Extended probe SHA256
+f4ebc25b5c89d0f8ceadb33708f981efe00cbb0dfe83337fa4744825fdf3a730; its log and updated
+receipt remain under /tmp/asg404-linked-plan-preview-admission*. The original
+four-group probe is preserved as
+/tmp/asg404-linked-plan-preview-admission-initial_test.dart with its original
+833d3aba255bda8c8a9de6e955c03f8af80017daebc67901ded7e8296ca010a8 hash.
+Supplied envelope measurements prove admission risk, not a future decoder, store,
+UI or current approval. No host/model/source mutation occurred. Required PR/CI/
+verified merge still applies to this prerequisite before dependent implementation.
+
+The next eligible task after its verified merge is existing #404/F20
+`404-linked-plan-preview-workspace`: users with a freshly reviewed linked historical
+plan can author one bounded selected-file replacement, inspect an exact textual
+diff and explicitly save a local comparison retaining full linked lineage. It
+performs no host/model call, source edit, baseline/proposed copy or execution.
+
+Acceptance: separate immutable typed preview and canonical history record/key;
+retain exact approved plan/full linked context and all read lineage. Bind/rebuild
+context/source-record/plan hashes, selected path/mode/Git blob/before hash/bytes and
+replacement hash/bytes; strict version/keys/duplicate/Unicode/canonical restore.
+Apply16KiB/500-line policy to BOTH texts, reject no-op, support empty replacement,
+and bound the complete saved history to256KiB with honest refusal preserving prior
+history/authored text. Historical restoration never restores approval or write/
+copy/tool permission; leave legacy schemas/keys and old copy routes untouched.
+
+Controller/store/UI must use the exclusive linked plan, current latest observed
+source/runtime/folder/requirements and exact approved plan under shared reader
+ownership and atomic save fences. Fresh explicit preview/save objects cannot be
+replayed; changed plan/source/inputs, Stop/disposal, replacement owners and failed
+saves preserve draft/history and require renewed review. Reopened comparison is
+historical until a fresh planning handoff; show complete provenance, exact diff
+and limits without inventing working-tree/conflict status. Keep legacy proposed-
+copy/advisory/model routes disabled.
+
+Validation: pure strict create/restore/identity/budget and before/replacement edge
+tests; controller persistence/Stop/disposal/current-input/CAS failure tests; widget
+manual-edit/diff/confirmation/replaced-owner/narrow-text-scale checks; actual DB
+reopen, legacy regressions, full format/analyze/Flutter/platform builds, requiredCI,
+fresh exact PR review and verified merge. Begin with a claimed pure model/test
+scope, expand ownership only after checkpointing, and deliver the coherent
+workspace in one PR. Use existing #404, not a duplicate issue. Full F20/CE01 stays
+OPEN; #400 unavailable-platform acceptance, marketplace gate and F23-last persist.
+REQUIREMENTS remains the only task queue.
