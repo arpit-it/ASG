@@ -2,6 +2,8 @@
 // Copyright 2026 Arpit Sinha
 import 'package:flutter/material.dart';
 
+import '../models/project_inspection.dart';
+
 import 'imported_head_index_panel.dart';
 
 import '../controllers/imported_index_controller.dart';
@@ -18,8 +20,10 @@ class ImportedWorkfilePanel extends StatefulWidget {
     required this.records,
     required this.index,
     this.controller,
+    this.inspection,
   });
   final String root;
+  final ProjectInspection? inspection;
   final RecordStorage records;
   final ImportedIndexController index;
   final ImportedWorkfileController? controller;
@@ -257,6 +261,7 @@ class _ImportedWorkfilePanelState extends State<ImportedWorkfilePanel> {
                 title: const Text('Declared-object read'),
                 children: [
                   ImportedHeadIndexPanel(
+                    inspection: widget.inspection,
                     root: widget.root,
                     records: widget.records,
                     workfile: controller,

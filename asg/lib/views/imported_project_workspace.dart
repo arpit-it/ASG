@@ -444,7 +444,11 @@ class ImportedProjectWorkspace extends StatelessWidget {
           records: records,
         ),
         const SizedBox(height: 16),
-        ImportedIndexPanel(root: inspection.root, records: records),
+        ImportedIndexPanel(
+          root: inspection.root,
+          records: records,
+          inspection: inspection,
+        ),
         const SizedBox(height: 16),
       ],
     ),

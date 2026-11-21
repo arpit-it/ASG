@@ -5,6 +5,9 @@ import 'dart:convert';
 
 import '../models/imported_plan.dart';
 import '../models/imported_commit_context.dart';
+import '../models/imported_linked_commit_context.dart';
+import 'imported_linked_commit_source_store.dart';
+import 'runtime_setup_store.dart';
 import '../models/imported_document_context.dart';
 import '../models/imported_source_context.dart';
 import '../models/imported_repository_context.dart';
@@ -47,11 +50,13 @@ class ImportedPlanStore {
     this.capturedDocuments,
     this.capturedSource,
     this.capturedCommit,
+    this.capturedLinkedCommit,
   }) {
     if ([
           capturedDocuments,
           capturedSource,
           capturedCommit,
+          capturedLinkedCommit,
         ].where((v) => v != null).length >
         1) {
       throw ArgumentError('Choose one captured planning context.');
@@ -60,8 +65,12 @@ class ImportedPlanStore {
   final ImportedDocumentContext? capturedDocuments;
   final ImportedSourceContext? capturedSource;
   final ImportedCommitContext? capturedCommit;
+  final ImportedLinkedCommitContext? capturedLinkedCommit;
   ImportedRepositoryContext? get capturedContext =>
-      capturedCommit ?? capturedSource ?? capturedDocuments;
+      capturedLinkedCommit ??
+      capturedCommit ??
+      capturedSource ??
+      capturedDocuments;
   final RecordStorage records;
   static final _writers = Expando<Set<String>>();
   static String key(String root) =>
@@ -73,6 +82,21 @@ class ImportedPlanStore {
     final board = RequirementsStore(records)
         .load(InspectedFolderStore.workspaceId(inspection.root));
     board.validate();
+    final linked = capturedLinkedCommit;
+    if (linked != null) {
+      final latest = ImportedLinkedCommitSourceStore(records)
+          .history(inspection.root)
+          ?.latest;
+      if (latest == null ||
+          !latest.observation.observed ||
+          jsonEncode(latest.data) != jsonEncode(linked.sourceRecord.data) ||
+          RuntimeSetupStore(records).load().python !=
+              linked.sourceRecord.request.roots.python) {
+        throw StateError(
+          'Linked source history or runtime changed. Review again.',
+        );
+      }
+    }
     final captured = capturedContext;
     if (captured != null) {
       if (!captured.matchesPlanningInputs(inspection, board)) {
@@ -111,11 +135,22 @@ class ImportedPlanStore {
     if (!writers.add(inspection.root)) {
       throw StateError('Plan is being saved. Retry shortly.');
     }
+    final source = capturedLinkedCommit == null
+        ? null
+        : ImportedLinkedCommitSourceStore(records);
+    Object? sourceLease;
     try {
+      sourceLease = source?.acquire();
+      if (source != null && records is! ConditionalRecordStorage) {
+        throw StateError(
+          'Transactional storage is required for linked planning.',
+        );
+      }
       ImportedPlan.validateText(text);
       final reads = _PlanReads(records);
       void check() {
         authorize?.call();
+        if (sourceLease != null) source!.requireLease(sourceLease);
         reads.requireUnchanged();
       }
 
@@ -124,6 +159,7 @@ class ImportedPlanStore {
         capturedDocuments: capturedDocuments,
         capturedSource: capturedSource,
         capturedCommit: capturedCommit,
+        capturedLinkedCommit: capturedLinkedCommit,
       );
       final current = snapshot.load(inspection.root);
       if (jsonEncode(current?.toJson()) != jsonEncode(expected?.toJson())) {
@@ -159,6 +195,7 @@ class ImportedPlanStore {
       }
       return result;
     } finally {
+      if (sourceLease != null) source!.release(sourceLease);
       writers.remove(inspection.root);
     }
   }

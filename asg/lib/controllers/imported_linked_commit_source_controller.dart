@@ -7,6 +7,8 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
 import '../models/imported_commit_source_observation.dart';
+import '../models/imported_linked_commit_context.dart';
+import '../models/project_inspection.dart';
 import '../models/imported_linked_commit_source_history.dart';
 import '../models/imported_linked_commit_source_intent.dart';
 import '../models/imported_linked_commit_source_observation.dart';
@@ -61,11 +63,15 @@ class ImportedLinkedCommitSourceController extends BaseController {
   void _invalidate() {
     _valid = false;
     _confirmation = null;
-    if (_working) unawaited(cancel());
+    _planningConfirmation = null;
+    _planningSelected = null;
+    if (_busy) unawaited(cancel());
     update();
   }
 
   ImportedLinkedCommitSourceSnapshot? _selected;
+  ImportedLinkedPlanningSelection? _planningSelected;
+  ImportedLinkedCommitContext? _planningConfirmation;
   ImportedLinkedCommitSourceIntent? _confirmation, _resultRequest;
   ImportedLinkedCommitSourceObservation? _observation;
   ImportedLinkedCommitSourceHistory? _history;
@@ -76,7 +82,7 @@ class ImportedLinkedCommitSourceController extends BaseController {
   String? _error;
   bool get supported => host.supported;
   bool get busy => _busy;
-  bool get confirming => _confirmation != null;
+  bool get confirming => _confirmation != null || _planningConfirmation != null;
   bool get stopping => _working && _stopped;
   bool get cleanupUncertain => !host.cleanupConfirmed;
   bool get workerBlocked => store.readBusy && _lease == null;
@@ -97,7 +103,16 @@ class ImportedLinkedCommitSourceController extends BaseController {
       head.resultRequest?.directDirectory == false &&
       ImportedCommitReadRequest.validCommit(_commit) &&
       ProjectSourceObservation.validSelection(_paths);
-  bool get canStop => !isDisposed && _working && !_stopped;
+  bool get canStop => !isDisposed && _busy && !_stopped;
+  bool get canPreparePlanning =>
+      !isDisposed &&
+      !_busy &&
+      !confirming &&
+      !cleanupUncertain &&
+      !store.readBusy &&
+      observationCurrent &&
+      _observation?.observed == true &&
+      _history?.latest.observation.observed == true;
   bool get _headMatches {
     final selected = _selected;
     if (selected == null ||
@@ -277,13 +292,117 @@ class ImportedLinkedCommitSourceController extends BaseController {
     }
   }
 
+  /// Captures app records only; no host/model read or plan save is dispatched.
+  Future<ImportedLinkedCommitContext?> preparePlanning(
+    ProjectInspection inspection,
+  ) async {
+    if (!canPreparePlanning) return null;
+    final generation = ++_generation;
+    _busy = true;
+    _stopped = false;
+    _error = null;
+    _planningSelected = null;
+    _planningConfirmation = null;
+    update();
+    try {
+      _alive(generation);
+      if (!observationCurrent || _observation?.observed != true) {
+        throw StateError('Current observed source required.');
+      }
+      _lease = store.acquire();
+      final selected = store.readPlanning(
+        source: _history!.latest,
+        inspection: inspection,
+        expectedInputs: _resultInputs!,
+      );
+      await store.verifyPlanning(selected, () => _alive(generation));
+      _alive(generation);
+      _planningSelected = selected;
+      _planningConfirmation = selected.context;
+      return _planningConfirmation;
+    } catch (_) {
+      if (!isDisposed) _error = 'Current linked source, planning metadata or saved requirements could not be reviewed.';
+      return null;
+    } finally {
+      if (_lease != null && host.cleanupConfirmed) {
+        store.release(_lease!);
+        _lease = null;
+      }
+      _busy = false;
+      update();
+    }
+  }
+
+  /// Consumes exactly the reviewed object and rechecks live/durable inputs before
+  /// returning historical data. It does not approve or save a plan.
+  Future<ImportedLinkedCommitContext?> reviewPlanning(
+    ImportedLinkedCommitContext expected, {
+    required bool confirmed,
+  }) async {
+    if (isDisposed || _busy || !identical(expected, _planningConfirmation)) {
+      return null;
+    }
+    final selected = _planningSelected;
+    _planningConfirmation = null;
+    _planningSelected = null;
+    if (!confirmed) {
+      update();
+      return null;
+    }
+    if (selected == null || !canPreparePlanning) {
+      update();
+      return null;
+    }
+    final generation = ++_generation;
+    ImportedLinkedCommitContext? captured;
+    _busy = true;
+    _stopped = false;
+    _error = null;
+    update();
+    try {
+      _alive(generation);
+      _lease = store.acquire();
+      await store.verifyPlanning(selected, () => _alive(generation));
+      _alive(generation);
+      if (!observationCurrent ||
+          _observation?.observed != true ||
+          _resultRequest?.digest != expected.sourceRecord.request.digest ||
+          _observation?.recordJson !=
+              expected.sourceRecord.observation.recordJson) {
+        throw StateError('Source changed before planning handoff.');
+      }
+      captured = selected.context;
+    } catch (_) {
+      if (!isDisposed) _error = 'Planning review stopped or its source/requirements changed. Review again before opening a plan.';
+    } finally {
+      if (_lease != null && host.cleanupConfirmed) {
+        store.release(_lease!);
+        _lease = null;
+      }
+      _busy = false;
+      update();
+    }
+    // Notification may synchronously dispose or replace the source owner/inputs.
+    if (captured != null) {
+      try {
+        _alive(generation);
+        store.requireInputs(selected.inputs);
+        if (!canPreparePlanning) return null;
+        return captured;
+      } catch (_) {
+        return null;
+      }
+    }
+    return null;
+  }
+
   Future<void> cancel() async {
     if (!canStop) return;
     _stopped = true;
     _valid = false;
     update();
     try {
-      await host.cancel();
+      if (_working) await host.cancel();
     } catch (_) {
       if (!isDisposed) {
         _error = 'Worker cleanup is unconfirmed. New work remains blocked.';
@@ -299,6 +418,8 @@ class ImportedLinkedCommitSourceController extends BaseController {
     _generation++;
     _stopped = true;
     _confirmation = null;
+    _planningConfirmation = null;
+    _planningSelected = null;
     unawaited(
       host.dispose().then<void>(
         (_) {
