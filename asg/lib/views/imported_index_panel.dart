@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import 'imported_workfile_panel.dart';
+import 'imported_workspace_inventory_panel.dart';
 
 import '../controllers/imported_index_controller.dart';
 import '../models/imported_index_observation.dart';
@@ -198,6 +199,16 @@ class _ImportedIndexPanelState extends State<ImportedIndexPanel> {
             if (controller.lastObserved case final previous?)
               if (!identical(previous, controller.observation))
                 ..._observation(previous, current: false),
+            ExpansionTile(
+              title: const Text('Scoped workspace names'),
+              children: [
+                ImportedWorkspaceInventoryPanel(
+                  root: widget.root,
+                  records: widget.records,
+                  index: controller,
+                ),
+              ],
+            ),
             ImportedWorkfilePanel(
               root: widget.root,
               records: widget.records,
