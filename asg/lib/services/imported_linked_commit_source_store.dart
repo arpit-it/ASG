@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'dart:convert';
+
 import '../models/imported_head_index_observation.dart';
+import '../models/imported_linked_commit_context.dart';
+import '../models/project_inspection.dart';
+import 'requirements_store.dart';
 import '../models/imported_linked_commit_source_history.dart';
 import '../models/imported_linked_commit_source_intent.dart';
 import '../models/imported_linked_commit_source_observation.dart';
@@ -15,6 +20,17 @@ final class ImportedLinkedCommitSourceSnapshot {
     Map<String, String?> inputs,
   ) : inputs = Map.unmodifiable(inputs);
   final ImportedLinkedCommitSourceIntent request;
+  final Map<String, String?> inputs;
+}
+
+final class ImportedLinkedPlanningSelection {
+  ImportedLinkedPlanningSelection._(
+    this.context,
+    this.inspection,
+    Map<String, String?> inputs,
+  ) : inputs = Map.unmodifiable(inputs);
+  final ImportedLinkedCommitContext context;
+  final ProjectInspection inspection;
   final Map<String, String?> inputs;
 }
 
@@ -88,6 +104,66 @@ class ImportedLinkedCommitSourceStore {
     );
     if (rebuilt.request.digest != r.digest) {
       throw StateError('Source inputs changed.');
+    }
+    await _source.verify(selected.inputs, alive);
+  }
+
+  ImportedLinkedPlanningSelection readPlanning({
+    required ImportedLinkedCommitSourceRecord source,
+    required ProjectInspection inspection,
+    required Map<String, String?> expectedInputs,
+  }) {
+    requireInputs(expectedInputs);
+    final root = source.request.roots.root;
+    if (!expectedInputs.keys.toSet().containsAll({
+          runtimeKey,
+          InspectedFolderStore.key,
+          key(root),
+        }) ||
+        !InspectedFolderStore(records).load().contains(root) ||
+        RuntimeSetupStore(records).load().python !=
+            source.request.roots.python) {
+      throw StateError(
+        'Current source folder, runtime or input snapshot changed.',
+      );
+    }
+    final latest = history(root)?.latest;
+    if (latest == null ||
+        !latest.observation.observed ||
+        jsonEncode(latest.data) != jsonEncode(source.data)) {
+      throw StateError('The latest observed source changed.');
+    }
+    final target = RequirementsStore.key(
+      InspectedFolderStore.workspaceId(root),
+    );
+    final inputs = {...expectedInputs, target: records.getString(target)};
+    final snapshot = ProjectInspection(
+      root: inspection.root,
+      packageName: inspection.packageName,
+      dartSdk: inspection.dartSdk,
+      runners: inspection.runners,
+    );
+    final context = ImportedLinkedCommitContext.capture(
+      sourceRecord: latest,
+      inspection: snapshot,
+      requirements: RequirementsStore(records)
+          .load(InspectedFolderStore.workspaceId(root)),
+    );
+    requireInputs(inputs);
+    return ImportedLinkedPlanningSelection._(context, snapshot, inputs);
+  }
+
+  Future<void> verifyPlanning(
+    ImportedLinkedPlanningSelection selected,
+    void Function() alive,
+  ) async {
+    final rebuilt = readPlanning(
+      source: selected.context.sourceRecord,
+      inspection: selected.inspection,
+      expectedInputs: selected.inputs,
+    );
+    if (rebuilt.context.recordJson != selected.context.recordJson) {
+      throw StateError('Planning inputs changed.');
     }
     await _source.verify(selected.inputs, alive);
   }

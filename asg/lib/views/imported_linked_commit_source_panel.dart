@@ -3,6 +3,10 @@
 import 'package:flutter/material.dart';
 
 import '../controllers/imported_head_index_controller.dart';
+import '../controllers/imported_plan_controller.dart';
+import '../models/project_inspection.dart';
+import '../services/imported_plan_store.dart';
+import 'imported_plan_screen.dart';
 import '../controllers/imported_linked_commit_source_controller.dart';
 import '../models/imported_linked_commit_source_observation.dart';
 import '../services/imported_linked_commit_source_host_factory.dart';
@@ -16,8 +20,10 @@ class ImportedLinkedCommitSourcePanel extends StatefulWidget {
     required this.records,
     required this.head,
     this.controller,
+    this.inspection,
   });
   final String root;
+  final ProjectInspection? inspection;
   final RecordStorage records;
   final ImportedHeadIndexController head;
   final ImportedLinkedCommitSourceController? controller;
@@ -117,6 +123,117 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
     await owner.inspect(request, confirmed: approved == true);
   }
 
+  Future<void> _planning() async {
+    final owner = controller;
+    final inspection = widget.inspection;
+    final records = widget.records;
+    if (inspection == null || !owner.canPreparePlanning) return;
+    bool current() =>
+        mounted &&
+        !owner.isDisposed &&
+        identical(owner, controller) &&
+        identical(inspection, widget.inspection) &&
+        identical(records, widget.records);
+    final captured = await owner.preparePlanning(inspection);
+    if (captured == null) return;
+    if (!current()) {
+      if (!owner.isDisposed) {
+        await owner.reviewPlanning(captured, confirmed: false);
+      }
+      return;
+    }
+    if (!mounted) return;
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Review linked-source planning?'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Use this historical immutable source and saved ASG requirements for a local, user-authored plan. Opening the plan performs no source read or model request. Saving stores the captured text and provenance in ASG app records only.',
+              ),
+              SelectableText('Explicit commit: ${captured.commit}'),
+              SelectableText('Commit tree: ${captured.tree}'),
+              SelectableText(
+                'Manifest SHA-256: ${captured.manifestDigest} (${captured.manifestFiles} files)',
+              ),
+              SelectableText(
+                'Source record SHA-256: ${captured.sourceRecordDigest}',
+              ),
+              SelectableText('Source folder: ${captured.root}'),
+              SelectableText(
+                'Private metadata: ${captured.sourceRecord.request.roots.metadataRoot}',
+              ),
+              SelectableText(
+                'Common metadata: ${captured.sourceRecord.request.commonRoot}',
+              ),
+              SelectableText(
+                'Source request SHA-256: ${captured.sourceRecord.request.digest}',
+              ),
+              Text(
+                'Dated HEAD context: ${captured.sourceRecord.request.headObservation.recordedAt.toLocal()}',
+              ),
+              for (final file in captured.files) ...[
+                SelectableText(
+                  '${file.source.path} · ${file.source.byteLength} bytes',
+                ),
+                SelectableText('SHA-256: ${file.source.digest}'),
+              ],
+              Text(
+                'Captured workspace: ${inspection.packageName} · Dart ${inspection.dartSdk}',
+              ),
+              Text('Included runners: ${inspection.runners.join(', ')}'),
+              const Text(
+                'Workspace package, SDK and runners are captured inspection metadata, not verified for this commit. Saved requirements are planning inputs; changed inputs require a fresh review. Current working files, conflicts and Git state remain unknown.',
+              ),
+              const Text(
+                'This review does not approve a plan, share source with a model, create a change proposal, run tools, edit source or authorize a commit.',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Open local plan'),
+          ),
+        ],
+      ),
+    );
+    if (!current()) {
+      if (!owner.isDisposed) {
+        await owner.reviewPlanning(captured, confirmed: false);
+      }
+      return;
+    }
+    final value = await owner.reviewPlanning(
+      captured,
+      confirmed: approved == true,
+    );
+    if (!mounted || !current() || value == null || !owner.observationCurrent) {
+      return;
+    }
+    final plan = ImportedPlanController(
+      value.root,
+      ImportedPlanStore(records, capturedLinkedCommit: value),
+      inspection: inspection,
+    );
+    if (!current()) {
+      plan.dispose();
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => ImportedPlanScreen(controller: plan)),
+    );
+  }
+
   List<Widget> _result(
     ImportedLinkedCommitSourceObservation value, {
     required bool current,
@@ -194,6 +311,13 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
                 onPressed: controller.canPrepare ? _request : null,
                 child: const Text('Review committed-source read'),
               ),
+              if (widget.inspection != null &&
+                  controller.observationCurrent &&
+                  controller.observation?.observed == true)
+                OutlinedButton(
+                  onPressed: controller.canPreparePlanning ? _planning : null,
+                  child: const Text('Review linked-source planning'),
+                ),
               if (controller.canStop)
                 OutlinedButton(
                   onPressed: controller.cancel,

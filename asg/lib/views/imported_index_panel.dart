@@ -2,6 +2,8 @@
 // Copyright 2026 Arpit Sinha
 import 'package:flutter/material.dart';
 
+import '../models/project_inspection.dart';
+
 import 'imported_workfile_panel.dart';
 import 'imported_linked_index_dialog.dart';
 import 'imported_workspace_inventory_panel.dart';
@@ -18,8 +20,10 @@ class ImportedIndexPanel extends StatefulWidget {
     required this.root,
     required this.records,
     this.controller,
+    this.inspection,
   });
   final String root;
+  final ProjectInspection? inspection;
   final RecordStorage records;
   final ImportedIndexController? controller;
   @override
@@ -251,6 +255,7 @@ class _ImportedIndexPanelState extends State<ImportedIndexPanel> {
               ],
             ),
             ImportedWorkfilePanel(
+              inspection: widget.inspection,
               root: widget.root,
               records: widget.records,
               index: controller,

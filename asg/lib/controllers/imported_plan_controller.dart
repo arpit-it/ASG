@@ -3,6 +3,7 @@
 
 import '../models/imported_plan.dart';
 import '../models/imported_commit_context.dart';
+import '../models/imported_linked_commit_context.dart';
 import '../models/imported_document_context.dart';
 import '../models/imported_source_context.dart';
 import '../models/imported_repository_context.dart';
@@ -31,6 +32,8 @@ class ImportedPlanController extends BaseController {
   final String root;
   final ImportedPlanStore store;
   ImportedCommitContext? get capturedCommit => store.capturedCommit;
+  ImportedLinkedCommitContext? get capturedLinkedCommit =>
+      store.capturedLinkedCommit;
   ImportedDocumentContext? get capturedDocuments => store.capturedDocuments;
   ImportedSourceContext? get capturedSource => store.capturedSource;
   ImportedRepositoryContext? get capturedContext => store.capturedContext;

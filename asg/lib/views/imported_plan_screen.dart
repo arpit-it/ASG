@@ -84,7 +84,60 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
                 'Manifest SHA-256: ${controller.capturedCommit!.manifestDigest} (${controller.capturedCommit!.manifestFiles} files)',
               ),
             ],
-            if (controller.capturedContext != null) ...[
+            if (controller.capturedLinkedCommit case final linked?) ...[
+              const Text(
+                'Historical linked commit source',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const Text(
+                'This local plan uses the reviewed immutable source and captured ASG requirements. Saving stores its text and provenance in app records. Package, SDK and runners are historical workspace metadata, not a verified toolchain for this commit. Working files, conflicts and Git state remain unknown. Plan approval grants no model sharing, tool execution, source editing or commit authority.',
+              ),
+              SelectableText('Explicit commit: ${linked.commit}'),
+              SelectableText('Commit tree: ${linked.tree}'),
+              SelectableText(
+                'Manifest SHA-256: ${linked.manifestDigest} (${linked.manifestFiles} files)',
+              ),
+              SelectableText(
+                'Source record SHA-256: ${linked.sourceRecordDigest}',
+              ),
+              SelectableText(
+                'Source request SHA-256: ${linked.sourceRecord.request.digest}',
+              ),
+              SelectableText(
+                'Private metadata: ${linked.sourceRecord.request.roots.metadataRoot}',
+              ),
+              SelectableText(
+                'Common metadata: ${linked.sourceRecord.request.commonRoot}',
+              ),
+              Text(
+                'Dated HEAD context: ${linked.sourceRecord.request.headObservation.recordedAt.toLocal()}',
+              ),
+              ExpansionTile(
+                title: const Text('Review linked captured source text'),
+                children: [
+                  for (final file in linked.files)
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SelectableText(
+                            '${file.source.path} · ${file.source.byteLength} bytes',
+                          ),
+                          SelectableText('SHA-256: ${file.source.digest}'),
+                          SelectableText(
+                            file.source.text.isEmpty
+                                ? '[Empty source file]'
+                                : file.source.text,
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ],
+            if (controller.capturedContext != null &&
+                controller.capturedLinkedCommit == null) ...[
               Text(
                 controller.capturedContext!.includesSource
                     ? 'This draft uses historical captured source. Saving stores its text and provenance locally in ASG application records. No model sharing, repository writes or execution is authorized. Changed requirements invalidate this capture; return to review and prepare a new context.'
@@ -149,7 +202,8 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
                   : () => controller.saveDraft(text.text),
               child: const Text('Save draft'),
             ),
-            if (widget.onCommittedProposal != null)
+            if (widget.onCommittedProposal != null &&
+                controller.capturedLinkedCommit == null)
               OutlinedButton(
                 onPressed: controller.canReviewCommittedProposal
                     ? widget.onCommittedProposal

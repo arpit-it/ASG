@@ -2,6 +2,8 @@
 // Copyright 2026 Arpit Sinha
 import 'package:flutter/material.dart';
 
+import '../models/project_inspection.dart';
+
 import 'imported_linked_commit_source_panel.dart';
 import '../controllers/imported_workfile_controller.dart';
 import '../controllers/imported_head_index_controller.dart';
@@ -18,8 +20,10 @@ class ImportedHeadIndexPanel extends StatefulWidget {
     required this.records,
     required this.workfile,
     this.controller,
+    this.inspection,
   });
   final String root;
+  final ProjectInspection? inspection;
   final RecordStorage records;
   final ImportedWorkfileController workfile;
   final ImportedHeadIndexController? controller;
@@ -302,6 +306,7 @@ class _ImportedHeadIndexPanelState extends State<ImportedHeadIndexPanel> {
                 title: const Text('Read committed source from linked metadata'),
                 children: [
                   ImportedLinkedCommitSourcePanel(
+                    inspection: widget.inspection,
                     root: widget.root,
                     records: widget.records,
                     head: controller,

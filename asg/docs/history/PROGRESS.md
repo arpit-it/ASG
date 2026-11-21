@@ -27445,3 +27445,95 @@ source, approval or sharing authority; the future controller must reject cached
 success after refusal/Stop and require fresh initial review. The coherent next
 implementation and acceptance criteria are queued only in REQUIREMENTS.md under
 existing #404. No implementation/Done claim or source behavior changed here.
+
+
+### 2026-11-21 — PR #859 verified; linked planning context implementation started
+
+Planning admission prerequisite PR #859 is protected-merged as
+93a5f19b1a2fc21f7999456fde216b49671a202c. Reviewed remote
+4188b6ee608a7958c10e5c58161fc75cf56d77bd and tested local
+65dafa6574982fa1c7024c2892753fadbfe8d674 match merged tree
+6dbbd31579974bae84bb24b4d9a4bd922b62ae54. Plugin main, fetched main/tree,
+closed/merged PR and umbrella #404 open verified. Required CI44952686344 all
+steps/poststeps pass (Python136993868981, Flutter136993869162); decoded logs
+inspected without error markers. Linux3109 passes/103 explicit skips, Chrome17
+passes and transport/staticHTML/web/independent generated checks pass. This
+completes the bounded investigation, not a planning workspace or F20 capability.
+Coordinator outcome recorded; integration and finished claim released.
+Manual final-track metrics: start-to-merge1502.05s, observed CI wait636.94s,
+review rework0, bounded prerequisite outcomes1. These are operator observation
+intervals, not provider CI duration or overall feature elapsed time; escaped
+defect total stays unknown. No native/model/runtime/stable-app changes.
+
+
+Immediately claimed canonical task `404-linked-source-planning-workspace` on
+verified main and implemented its initial pure model/test scope. New
+ImportedLinkedCommitContext retains the complete reparsed observed linked source
+record, derives a source-record digest separately from the context digest, and
+freezes exact app metadata and requirements under a separate canonical scope.
+It preserves explicit commit, full manifest, selected bytes and all parent/root/
+index/layout/acquisition lineage. A 256 KiB UTF8/character bound and strict
+version/keys/authority/Unicode/canonical restoration apply. Canonical empty
+requirements revision0 restores; nonempty revision0 is rejected at capture so
+all minted records remain restorable. Saved requirements revision1 and later
+remain supported. This tightens only the new model, not old formats or stores.
+All approval, sharing, execution, mutation, Git-state and origin authority remains
+false/unverified; pure construction does not establish current source or consent.
+
+Validation: 9 model tests plus architecture pass (10), expanded new/legacy context/
+source-wire/architecture regressions pass22, formatting unchanged, flutter analyze
+--no-pub clean. Fresh read-only model review found no blocker. Unicode/BOM/CRLF,
+identity-only changes, refusal/Stop/cleanup records, malformed and legacy downgrade,
+mutable caller data, canonical requirements and natural aggregate/budget cases
+are covered. No new planning store parameter, controller action, UI handoff,
+proposal route or model dispatch exists yet. This is an unpublished local
+implementation checkpoint within the coherent workspace task; full workflow
+checks/platform builds/review/required CI/verified merge remain pending.
+
+Next continuation is the same queued workspace: expand claimed scope, add the
+exclusive typed store parameter including internal snapshot forwarding, live
+initial observed-source/current-input/consent/lifecycle fences and provenance UI;
+keep capturedCommit null and legacy proposal/advisory routes disabled. Detailed
+acceptance remains only in REQUIREMENTS.md. Full F20/CE01/#404 stays OPEN, with
+#400 unavailable-platform deferrals, marketplace gate and F23-last unchanged.
+
+
+### 2026-11-22 — #404 linked-source planning workspace implementation
+
+Implemented the queued linked historical planning workspace. The separate typed
+context retains the complete observed source record and exact current app metadata/
+requirements under strict canonical 256 KiB admission. Explicit one-use review
+requires current observed source and unchanged durable inputs; shared reader
+ownership, Stop, disposal and final-return checks fence the handoff. It performs
+no additional host or model request. Historical reopen and cached success after
+refusal cannot mint a planning handoff.
+
+The exclusive capturedLinkedCommit PlanStore parameter is forwarded through its
+internal snapshot save. Linked plan saves require atomic conditional storage,
+recheck latest observed history/runtime/folder/requirements and hold shared source
+ownership through the transaction. New read identity invalidates old approval;
+a fresh draft must precede approval. Existing plan keys and legacy formats remain
+unchanged. UI review shows explicit commit, hashes, selected bytes and provenance,
+fences replaced owners/inspection, and renders the linked plan separately. The
+legacy capturedCommit/proposal guard remains false; no advisory, model, execution,
+mutation or commit authority is granted.
+
+Validation: full Flutter 3227 passes/13 explicit platform skips; 839-file formatting
+unchanged; flutter analyze clean; product/inventory 41 passes; web and separately
+identified macOS validation builds pass, all eight packaged reader assets match
+source bytes. Focused state/UI/real database reopen checks pass16. Additional
+owned native fixture passes the actual index/workfile/HEAD/source chain into
+planning, draft and approval across database reopen and packed then mixed objects;
+explicit historical commit differs from HEAD and BOM/CRLF bytes remain exact.
+Receipts: /tmp/asg404-linked-planning-native-flow-receipt.json and
+/tmp/asg404-linked-planning-asset-receipt.json. Native fixture is isolated supplied
+repository evidence on this Mac, not an installed-app UI check or other-platform
+acceptance. Integrated read-only review at 93784861 plus flow/inventory found no
+blocking issue. Final published revision review, required CI and protected merge
+remain pending; do not mark this implementation Done yet.
+
+No model call, install/download, stable-app replacement, cloud provisioning or
+deployment occurred. Full F20/CE01/#404 stays OPEN; #400 unavailable-platform
+deferrals, marketplace gate and F23-last constraints remain unchanged. The current
+owned task remains this workspace until verified merge; REQUIREMENTS is the sole
+queue.
