@@ -28220,3 +28220,107 @@ held common-reference/object acquisition and joined liveness under the same#404,
 before any app HEAD profile. RequiredCI/fresh exact PRreview/verifiedmerge remain
 mandatory before completing this bounded declaration task. FullF20/CE01/#404OPEN;
 #400platform deferrals/marketplacegate/F23-last unchanged.
+
+
+### 2026-11-21 — linked declaration prerequisite merged; common-object admission started
+
+Done bounded404-linked-head-admission: PR853 protected merge
+1da6521f14837dc80cdf689cb2e13b8b5a8b142f, reviewed remote
+9515052a29212eb7a9660e0b558e5569a0291806/locala9898026053940fc8777f5377bc2cbd1d4a15ede,
+exact tree08192d2f2cbd72073ca908a9f3a7ae6344ec01df matches plugin/fetched main.
+RequiredCI44935825068 Python136942102829/Flutter136942103063 allsteps/poststeps
+passed; decoded logs inspected zeroerrors, Linux3052PASS/101explicitplatformskips,
+Chrome17PASS, transport/staticHTML/web/independentgenerated checks passed. Fresh
+exact4file review, unchangedhead/base and no unresolved threads verified before
+merge; coordinator outcome recorded and completed integration/claim released.
+Declaration54owned/94supporting checks passed; no appHEAD/ref/object acceptance.
+Attachment attempted; existing thread100identity limit remains nonblocking. Owner
+primary sixedits/processes/stableapp preserved; no installs/downloads/deployment.
+
+Immediately claimed canonical404-linked-common-object-admission from verified
+main, same#404/F20 umbrella and fourdocscope. Current direct helper joins one
+reader.git to HEAD/index/refs/objects; linked composition needs immutable separate
+privateHEAD/index and explicitcommon references/objects. Initial owned loose-object
+prototype18casesPASS (5observations/13refusals), allFDsconfirmedclosed; supporting
+HEAD/linked/index/metadata94PASS again. Exact prototype
+/tmp/asg404_linked_common_object_probe.py SHA256
+3df2df82a6cdc91ed0e6a2653c23243db345f43ca3c9a929f1b1bfbd6f728089, receipt
+/tmp/asg404-linked-common-object-probe-receipt.json.
+
+Observations: symbolic loose, detachedprivateHEAD, strict packed-referencefallback
+to looseobjects, looseprecedence, and deliberate wrong-root conflicts ignored.
+Each resolves canonical loosecommit/twotrees/blob (4verifiedobjects) for a fixed
+owned selected path without reading working-source content. Refusals: missing/
+malformedref, missing/corruptobject, refsymlink/lock, alternates/replace, late
+commonref/object/privateindex changes, Stop/deadline. The first prototype wrongly
+required a catalog name before recording optional missingdirectories/files; fixed
+ordering preserves missing-name guards and allows intended missingref fallback.
+Read/pread inodeallowlist and Popen guard are actual; zero writes/modelrequests
+are auditedcode observations, not measured syscall counters; fixture setup/body
+reads are outside the reader guard. No owner-repository contents were inspected.
+
+Acceptance for this next prerequisite: retain explicit3rootdeclaration/indexproof
+through common-reference and bounded commit/tree/blob acquisition, reject wrong
+root or changed/appearing/unsafe/indirect/locked inputs, preserve bounds/Stop/
+deadline/confirmedcleanup and exact object identities. Expand missingref/table
+appearance, exactspelling, common/root/private changes and cleanup adversaries;
+packed object composition needs an aggregate descriptor guard because PackStore
+opens directly. No temporary reader.git role switching. General wire/app lineage/
+consent/native integration, packedobject admission and fullF20CE01 remain pending.
+This initial18case checkpoint is not completed acceptance. Keep#404OPEN; #400
+platform deferrals/marketplacegate/F23-last unchanged. Next refine these guards
+and adverse cases before freshreview/requiredCI/verifiedmerge.
+
+Declaration prerequisite track metrics (manual coordinator observations): start-to-merge1191.4s; recordedCIwait555.9s, incompletefalse; final-reviewrework0; verifiedboundedprerequisite1. Escaped defects unknown (zero observations). These are not provider timing or delivered app capability counts. Evidence: /tmp/asg404-linked-head-admission-metrics.json.
+
+
+### 2026-11-21 — linked common-reference/loose-object prerequisite evidence (#404)
+
+Canonical404-linked-common-object-admission expanded owned70casesPASS:
+6observations/64refusals, confirmedclosedFDs. Exact prototype SHA256
+d1d9fbb47bc3ac5f24adcfcf2e404eda27803d8b98842987e87f691bd02dfc25 at
+/tmp/asg404_linked_common_object_probe.py; receipt
+/tmp/asg404-linked-common-object-probe-receipt.json. Original18case prototype and
+receipt retained as *_v1.py / *-v1.json, originalSHA
+3df2df82a6cdc91ed0e6a2653c23243db345f43ca3c9a929f1b1bfbd6f728089.
+Supporting production HEAD/linked/index/metadata/pack105checksPASS.
+
+Bounded facts: explicit private HEAD/index remain separate from separately supplied
+common refs/looseobjects; strict known packed-reference declarations may supply
+fallback, never packedobject bytes. Retain three-root marker/backlink/commondir/
+index/HEAD proof through exact common-reference and canonical loosecommit/twotree/
+blob acquisition. Compare decoded private-index selected oid/mode with selected
+HEAD leaf; matching cases and an observed mode difference are distinguished.
+Missing selected-index path refuses. Wrong-root commonHEAD/index and private
+refs/objects cannot supply facts. Expectedfourobject inode allowlist excludes
+unrelated objectcanary and working-source content; read/pread and Popen guards
+are real, no writes/modelrequests are auditedcode observations, not syscallcounts.
+Fixture preparation/preservation reads remain outside reader guards.
+
+Expanded failures: CRLF/zero/64hex/unsafe/hardlinked/symlinked/FIFO/oversized/
+trailing/expanded/canonicalobject corruption, ref/packed/object component spelling,
+wrong-root fallback, missingref/intermediatedirectory/object, shallow/reftable/
+commondir/gitdir/config.worktree/alternates/replace, late optionaltable/ref/lock/
+objectinfo/replace appearances, privateHEAD/index/root/source/common/catalog
+changes, Stop/deadline during object acquisition and after completion, interrupted
+close with factdiscard whether descriptor stayed open or was released.
+Budget3objects/1aggregatebyte/8descriptors are injected, not natural70/262144/128
+exhaustion. Natural file/catalog oversize cases and bounded decompression checks
+are separate. No descriptor-reuse or unrestricted cleanup guarantee claimed.
+
+Review corrected prototype optional missing-name/catalog ordering, packed table
+exactspelling-before-content, common/private layout hazards, broad objectallowlist
+and absent indexcomparison. Final exactSHA read-only review found no blocker for
+this bounded loosecomposition. Copied declaration-only unknown labels corrected
+to bounded-reference/selected-loose-object facts. Full wire/app-parent lineage/
+consent/native-host admission and wholeGit/authentication/status/write/commit
+authority remain unavailable. This evidence is not fullF20/CE01 acceptance.
+
+Next eligible prerequisite after this task's verified merge: linked packed-object
+composition. PackStore._hold opens descriptors directly; establish one aggregate
+held-descriptor budget across roots/catalogs/ref/loose/pack reads before claiming
+the linked limit. Retain all current liveness/Stop/cleanup fences and use owned
+pack/index/delta fixtures plus read/pread guards. No new task issue: existing#404
+covers this F20 prerequisite; REQUIREMENTS.md remains sole queue. Current task
+Done requires fresh exactpublishedreview/requiredCI/verifiedmerge. #400platform
+deferrals, marketplacegate and F23-last unchanged.
