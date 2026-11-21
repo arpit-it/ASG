@@ -12061,3 +12061,145 @@ IAB receipts have unchanged helper/model/controller/panel inputs; they do not
 claim a new Linux or owner-workspace observation. Fresh review/new required CI
 on the appended revision remain mandatory. First CI failure/paired observation
 and review rework recorded; previous exact-head approval is superseded.
+
+
+### 2026-11-21 — PR846 verified / linked-worktree admission started
+
+Bounded scoped workspace-name app outcome Done via PR846 protected merge
+1ee5d3aa7d7634716343c1c3d2e9622364da845c; reviewed remote35210d2477d334bf41c38eb423aa98aa44da88d1,
+local284b2134899fccdde25fa8b5f6d807d41e4e4a06/tree71e4e4f34c3bacf8397ca930dca85c28d57067c3.
+All24published blobs/exact diffs equal tested candidate. Required revisedCI
+44915129938success; Python136879001870/Flutter136879002095 every step/poststep
+passed, decoded logs zeroerror markers. Linux3004PASS/98platformskips, Chrome17,
+transport/web/generated checksPASS. Earlier CI44913964328 failed2Linux compact
+layout tests; appended dense-entry fix and standard-density regression, full
+validation and fresh review repeated. No unresolved conversations and reviewed
+head/base unchanged before merge. Plugin main/PR/#404OPEN plus fetched merged
+tree agree. Coordinator merge/outcome recorded, claim and integration released.
+
+Local3092FlutterPASS/13skips, focused48, helper11/index12/metadata33/inventory9/
+product32; format/analyze/web/isolatedunsignedMac/threehelperbytes/nativeDBreopen/
+IAB separate evidencePASS. Final /tmp/asg404-literal-inventory-final-validation.json,
+/tmp/asg404-literal-inventory-bundle-final-receipt.json and separate native/IAB
+receipts preserve exact source identities. No stable app replacement or live model
+request. Manual parent-claim-to-merge3739.7s, integration-claim-to-merge2463.5s;
+paired CI observation1049.1s/incompletefalse across both attempts. These are local
+observation intervals, not provider timings. Integration review rework1, final
+revised PR blockers0, verified bounded app outcome1; escaped defects unknown
+(zeroobserved). Issue updated while fullF20/CE01 staysOPEN. Created PR attachment
+attempted; thread100identity limit preserved without deleting other attachments.
+
+Immediately claimed404-linked-worktree-admission from verified main in the existing
+registered clean worktree, four documentation paths only; current code explicitly
+requires a direct .git directory. Owned current-profile fixture confirms .git-file
+refusal with unsupported_layout and zero files. Consulted official
+[Git repository layout](https://git-scm.com/docs/gitrepository-layout): gitfiles
+point to metadata directories; linked metadata has a backlink, while shared data
+can live under a separate common directory. These declarations do not establish
+trusted identity or authorize implicit outside-root access.
+
+Started temporary /tmp/asg404_linked_worktree_probe.py SHA256
+98bc439f3a7fd5026efeae1fbef1ab1f949dcf13624911efa8c48ca8f6c161a8.
+Receipt /tmp/asg404-linked-worktree-receipt.json:22marker casesPASS
+(1observation/21refusals), plus current app-profile refusal. Candidate accepts only
+separately supplied canonical owned worktree/metadata roots with exact absolute
+ASCII gitdir declaration and reciprocal absolute backlink. No declared path is
+opened unless it exactly matches the separately reviewed metadata root; an
+unreviewed absolute target refuses before metadata anchoring. Only .git and
+metadata/gitdir bytes read, guarded by held inode read assertions. Common files,
+index, objects and configuration remain unread; no Git/project/model commands,
+reader writes or owner traversal. All descriptors close, observed owned fixture
+bytes preserved, refusals expose no partial marker hashes. Authentication/state/
+mutation/commit authority remain false; common-object state remains unknown.
+
+Bounds:4096bytes per marker,64entries/4096namebytes per reviewed root catalog,
+root depth32 and128owned descriptors including transient scans. Reject relative/
+traversal/control/extra-line/oversize declarations, mismatched roots/backlinks,
+marker symlink/hardlink/case aliases, changed markers/catalogs, Stop/deadline and
+catalog bounds. Candidate hashes constructed before joint held metadata/catalog
+fences and final checks. Existing index12/metadata33 regression testsPASS.
+This absolute-only marker investigation is narrower than Git's supported layouts,
+not repository authentication, complete worktree inventory or an app capability.
+
+Next within this active investigation: adversarial root/marker identity and
+completion timing, explicit common-directory/relative-declaration policy and
+whether any narrowly scoped index-only profile can preserve existing consent
+boundaries. Do not infer common-object-store permission from marker text. Keep
+prerequisite incomplete until fresh review/requiredCI/verified merge; no application
+profile admitted. Sole valid claim retained, no integration lock. FullF20/#404OPEN,
+#400 unavailable-platform deferrals/marketplace/F23-last unchanged; six unrelated
+primary edits, owner processes and last working output preserved. No installs,
+downloads, unrestricted execution, stable replacement, cloud or deployment.
+
+
+### 2026-11-21 — linked-worktree admission final candidate
+
+Resumed404-linked-worktree-admission at94f584b; fresh main remains PR846 merge
+1ee5d3aa7d7634716343c1c3d2e9622364da845c, #404OPEN/no PR/sole valid claim. The
+original22-case marker-only probe remains preserved at
+/tmp/asg404_linked_worktree_probe_v1.py SHA256
+98bc439f3a7fd5026efeae1fbef1ab1f949dcf13624911efa8c48ca8f6c161a8 with
+/tmp/asg404-linked-worktree-v1-receipt.json. Intermediate49-case candidate retained
+as v2 SHA18fc26d89f38b9d3a6158c3889b2ab2f9c0954ee2f5b70860a6c3b5261d099d3.
+These earlier observations did not establish general root-case canonicality.
+
+Adversarial same-casing/reciprocal marker tests exposed a real prototype defect:
+Path.resolve preserved a case alias on this Mac, allowing differently cased reviewed
+roots. Failure evidence /tmp/asg404-linked-worktree-case-alias.log retained. Current
+candidate removes the pre-anchor resolving walk; inputs validate lexically, then
+no-follow descriptor walking and exact kernel-held root paths establish spelling
+at acquisition and repeated validation. Uses macOS F_GETPATH and a terminated
+1024-byte buffer/root1023-byte bound; no inferred authority follows. See the
+[Apple fcntl manual](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fcntl.2.html).
+Non-Darwin root identity fails closed; no unavailable-platform support claim.
+
+Final /tmp/asg404_linked_worktree_probe.py SHA256
+bbb81b922e2711771c1a4b8bffc34e327043f4a49c038392c19611d9f64bcef9 passes57cases
+(4observations/53refusals), plus existing app profile refusal. Marker-only observation
+reads only .git and private gitdir. Explicit owned index variant additionally reads
+only private metadata-root/index, using the unchanged bounded256KiB/2048-entry
+SHA-1 index decoder; index.lock absence and all held files/catalogs/root paths
+revalidate. Common-directory declaration, HEAD/config/objects remain unread and
+unknown. A symbolic commondir fixture is intentionally ignored rather than followed;
+this is an index-only declaration profile, not complete Git-layout validation.
+
+New negatives cover either root replacement, identical-byte marker/index inode
+swaps, missing/empty/wrong-kind markers, marker and root symlink/case aliases,
+late hardlinks, metadata catalog addition, overlapping roots, root case renames,
+index lock arrival/corruption/oversize/link/content change, resource bounds and
+Stop during descriptor close. Guarded content reads target only the selected
+marker/index inodes; process calls0/reader writes0, every owned descriptor closed,
+observed fixture bytes/links preserved, no owner traversal. Complete candidate
+hashes precede joint catalog/held-input checks; post-close Stop/deadline excludes
+partial facts. Fences remain non-atomic observations and do not grant writes.
+Receipt /tmp/asg404-linked-worktree-receipt.json; index12/metadata33 regression tests
+PASS. Read-only final review found no blocker after the case-alias correction.
+No app/source code or stored record format changed in this docs-only prerequisite;
+unrelated local builds need not repeat, but all required PR checks remain mandatory.
+
+Admission decision: a distinct explicitly consented Mac index-only profile is
+feasible for two separately reviewed roots. No marker text may supply directory
+access by itself. One fresh intent can cover the named roots, two known markers
+and private index together; return observed marker fingerprints/lengths bound to
+that exact request and revalidate the whole held read set. Reuse of a retained
+marker receipt in a later operation would require expected-hash binding and fresh
+consent. Keep relative declarations unsupported and common-root/object/HEAD access
+unknown; interpreter identity must stay outside both reviewed roots.
+
+Next canonical coherent code task after this prerequisite's verified merge:
+404-explicit-linked-index-read under existing #404/F20. Add a new exact request/
+response profile and visible two-root consent to the imported index flow, held
+Mac root/marker/private-index acquisition, typed provenance and existing shared
+worker/current-input/Stop/disposal/cleanup/native-reopen safeguards. Preserve exact
+legacy direct-directory request/response behavior and old saved evidence; no
+automatic fallback/upgrade. Existing workfile/HEAD/scoped-inventory flows must refuse
+or remain disabled for the new index profile until their own explicit profiles
+exist; do not widen old consent through a newly returned index observation. Add
+meaningful pure/controller/store/helper/host/widget tests plus actual owned native
+and IAB evidence, relevant builds and requiredCI/freshreview/verified merge. Keep
+fullF20/CE01 and #404OPEN; #400 deferrals/marketplace/F23-last unchanged.
+
+Prerequisite not Done until fresh exact PR review, requiredCI and verified merge.
+No installs/downloads/model requests/stable replacement/cloud/deployment. Preserve
+six unrelated primary edits, owner processes and last working outputs. This remains
+a bounded local prerequisite, not authenticated Git integration or source editing.
