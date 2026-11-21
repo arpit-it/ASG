@@ -12277,3 +12277,15 @@ inventory disabled until their own reviewed profiles exist; record admission or
 specific blocking evidence before implementation. Reuse#404, no speculative issue.
 Current task not Done until fresh exact PRreview/requiredCI/verified merge.
 FullF20/CE01/#404OPEN; #400unavailable-platform deferrals/marketplace/F23-last unchanged.
+
+
+PR848 finalization: first required Python job136896174381 inCI44920795687
+caught a stale derived acceptance_inventory.json regeneration equality. The new
+helper/product checks passed before that failure. Canonical inventory regeneration
+was omitted locally; corrected with the existing generator, no checker/workflow
+weakening. Deterministic diff changes only comparison-runtime hash and references
+to the two new Dart files in historical source sets; no support/pass verdicts or
+recorded observations changed. Inventory9 tests nowPASS. Production source/input
+bytes remain identical to the full3107/native/IAB/web/Mac validated candidate;
+those unchanged-input results remain scoped evidence. Forward-only publication,
+fresh exact revised-head review and new complete requiredCI still gate merge.
