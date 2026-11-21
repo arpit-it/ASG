@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 import '../models/imported_index_observation.dart';
+import '../models/imported_linked_index_intent.dart';
 import 'imported_commit_copy_store.dart';
 import 'inspected_folder_store.dart';
 import 'record_storage.dart';
@@ -26,7 +27,11 @@ class ImportedIndexStore {
   void requireInputs(Map<String, String?> inputs) =>
       _source.requireInputs(inputs);
 
-  ImportedIndexSelection read(String root, String readId) {
+  ImportedIndexSelection read(
+    String root,
+    String readId, {
+    String? metadataRoot,
+  }) {
     final inputs = {
       runtimeKey: records.getString(runtimeKey),
       InspectedFolderStore.key: records.getString(InspectedFolderStore.key),
@@ -34,11 +39,17 @@ class ImportedIndexStore {
     if (!InspectedFolderStore(records).load().contains(root)) {
       throw StateError('Inspected folder changed. Reopen it before reading.');
     }
-    final request = ImportedIndexReadRequest(
-      root: root,
-      python: RuntimeSetupStore(records).load().python,
-      readId: readId,
-    );
+    final python = RuntimeSetupStore(records).load().python;
+    final request = metadataRoot == null
+        ? ImportedIndexReadRequest(root: root, python: python, readId: readId)
+        : ImportedIndexReadRequest.linked(
+            intent: ImportedLinkedIndexIntent(
+              root: root,
+              metadataRoot: metadataRoot,
+              python: python,
+            ),
+            readId: readId,
+          );
     requireInputs(inputs);
     return ImportedIndexSelection._(request, inputs);
   }
@@ -47,7 +58,11 @@ class ImportedIndexStore {
     ImportedIndexSelection selected,
     void Function() alive,
   ) async {
-    final rebuilt = read(selected.request.root, selected.request.readId);
+    final rebuilt = read(
+      selected.request.root,
+      selected.request.readId,
+      metadataRoot: selected.request.linkedIntent?.metadataRoot,
+    );
     if (!rebuilt.request.matches(selected.request) ||
         rebuilt.inputs.length != selected.inputs.length ||
         rebuilt.inputs.keys.any((k) => !selected.inputs.containsKey(k))) {

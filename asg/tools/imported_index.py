@@ -202,6 +202,16 @@ def timestamp():
 
 def observe(raw):
     global _deadline
+    # Keep the legacy two-asset entry independent; the distinct profile alone
+    # loads the additional trusted reader. Duplicate/schema checks occur there.
+    if len(raw.encode('utf-8')) <= REQUEST_LIMIT:
+        header = json.loads(raw)
+        if isinstance(header, dict) and type(header.get('version')) is int and header['version'] == 2:
+            spec = importlib.util.spec_from_file_location(
+                'asg_imported_linked_index', Path(__file__).with_name('imported_linked_index.py'))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module.observe(raw, sys.modules[__name__])
     data = request(raw)
     status, reason, content, entries, caches = 'unavailable', 'read_unavailable', None, [], []
     reader = None

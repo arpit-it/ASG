@@ -27498,3 +27498,110 @@ Prerequisite not Done until fresh exact PR review, requiredCI and verified merge
 No installs/downloads/model requests/stable replacement/cloud/deployment. Preserve
 six unrelated primary edits, owner processes and last working outputs. This remains
 a bounded local prerequisite, not authenticated Git integration or source editing.
+
+
+### 2026-11-21 — PR847 verified; explicit linked-index app task started
+
+Done: bounded prerequisite404-linked-worktree-admission via PR847 verified protected
+mergef1b1601161dcb66d1979c2c972fc1fd0a1422d6c. Reviewed remote355be442fab66970bbd574a9f57168bc705bf913,
+localbf3030a0c11942201215e94a70820886ff22d9de; fetched merged tree
+181a2bfefa8b72a278a7a996c942ac6ccf1803ad equals tested/reviewed four-file tree.
+RequiredCI44917868843 Python136887254068/Flutter136887254042 all steps/poststeps
+success; decoded logs zero error markers. Linux3004PASS/98platformskips, Chrome17,
+browser transport/web/independent generated projectsPASS. Fresh exact PR review
+found no blockers; head/base unchanged and conversations empty before merge.
+Plugin main/PR/issue confirmed merge and #404OPEN; coordinator readiness, merged
+and outcome evidence recorded, integration/claim released. Local57owned cases
+(4observations/53refusals), current app refusal and index12/metadata33PASS.
+Original/intermediate receipts preserved. No linked-index app acceptance claimed.
+CI observation duration/task-to-merge not calculated here; provider timing remains
+separate, final review rework0, escaped defects unknown(zero observed).
+
+Immediately started canonical404-explicit-linked-index-read from verified main in
+the existing registered worktree, sole valid writer. Initial scoped checkpoint:
+new pure ImportedLinkedIndexIntent retains separately reviewed worktree/private
+metadata roots and external interpreter, exact profile identifier,1023-byte/32-depth
+ASCII literal root subset, no filesystem operations or authority. Case-insensitive
+equality/ancestor overlap and interpreter containment against either root refuse;
+sibling name prefixes stay valid. Boundary tests plus architecture5PASS; analyzer
+clean. Existing index request/response/records and all app dispatch unchanged.
+This is initial intent validation only: next extend exact wire/provenance together
+with downstream gates before controller/native/UI admission, then actual owned
+native/IAB evidence, full checks/builds/CI/freshreview/merge. Task remains active;
+fullF20/CE01/#404OPEN, #400deferrals/marketplace/F23-last unchanged. Primary unrelated
+edits, owner processes and working outputs preserved. No inference/model request,
+install/download/stable replacement/cloud provisioning/deployment this increment.
+
+
+### 2026-11-21 — F20 / #404 explicit linked-index app, final local candidate
+
+Canonical404-explicit-linked-index-read resumed at09f98eed from verified PR847
+mergef1b1601161dcb66d1979c2c972fc1fd0a1422d6c. Main unchanged/#404OPEN/no openPR
+confirmed. Clean scoped intent/wire/app checkpoints preserved; helper writer owned
+only two new Python paths in a distinct registered checkout, stopped/released at
+fa49e21797e8b62a473332349299c93ebebd3365. Sole404-linked-index-integration claim
+combines the exact helper handoff after all writer scopes released. No overlaps.
+
+New exact request2/profileexplicit-absolute-gitfile-index-v1 names separately
+reviewed worktree and private metadata roots, current external interpreter and
+one-use nonce. Legacy request1/response1 remain exact and independent two-asset
+CLI works without the new reader; no automatic fallback or format upgrade.
+Root strings use canonical lexical ASCII1023bytes/depth32, distinct nonoverlapping
+roots and runtime outside both roots including resolved aliases. Pure validation
+reads no filesystem. Store preparation reads only existing app records; exact
+request identity requires fresh visible consent naming both roots/interpreter,
+known two markers and private index. Current durable input fences before/after
+work, shared source lease, Stop/disposal and uncertain-cleanup retention preserved.
+
+Mac native profile privately packages three exact trusted assets and lazily loads
+the additional reader only for explicit request2. Held no-follow descriptors and
+exact F_GETPATH paths bind both roots, catalog<=64entries/4096namebytes each,
+128descriptors including scan transient, markers4KiB each, private index256KiB/
+2048entries via unchanged strictSHA1decoder. Known .git declaration and private
+gitdir backlink must bind the explicit pair; index.lock absence and whole held
+root/catalog/marker/index readset revalidate after candidate hash assembly.
+Common directory declaration, HEAD/config/objects remain unread/unknown, including
+an ignored symbolic commondir fixture. No Git/project/model commands or reader
+writes. This remains a bounded non-atomic observation, not authenticated Git state.
+
+Typed response2 binds request/root pair/profile and marker SHA256/lengths; decoder
+independently recomputes both exact literal marker fingerprints, allowing only an
+optional terminalLF. Refusals expose no partial marker/index facts. Successful
+linked-index results cannot authorize old workfile/HEAD/scoped-inventory flows:
+both model factories and controller readiness/current-upstream gates refuse them,
+and UI explains the index-only limit. Old saved evidence stays unchanged.
+Fixed native index capture waiting on never-closing streams after child exit:
+Stop now participates in capture settlement while reap/session/temp cleanup stays
+awaited. Regression verifies cleanup before cancellation resolves.
+
+Local wire/downstream/architecture57PASS; integrated Python59PASS(helper14groups,
+index12/metadata33); linked-flow5PASS including actual owned native database reopen,
+cancel/old-consent0dispatch, lock refusal with historical success, source/metadata/
+durable bytes preserved and cleanup confirmed. Two initial test-fixture problems
+(inherited fail-name resolution and matching text fields behind the dialog) were
+corrected and rerun. Full Flutter3107PASS/13platformskips, analysis clean,807files
+format clean. Productionweb and isolated unsignedMac buildPASS. Distinct bundle
+com.arsinha.asg.linkedindexvalidation not installed/replacedstable. All three helper
+bytes match source/web/Mac. Native receipt /tmp/asg404-linked-index-native-reopen-receipt.json;
+packaging /tmp/asg404-linked-index-bundle-receipt.json. Read-only combined review
+found no blocker; fresh exact published revision review/requiredCI/merge pending.
+
+IAB synthetic browser fixture verified visible two-root/interpreter consent,
+Cancel0dispatch, observed result, unsupported refusal preserving historical success,
+delayedStop and changed-runtime rejection. Four synthetic reads/0appwrites/1fixture
+runtimechange, no native/source/model access. Owned loopback8416 server stopped;
+/tmp/asg404-linked-index-iab-receipt.json. Browser evidence is UI-only, not native
+filesystem evidence. No installs/downloads/unrestricted execution/cloud/deployment.
+Primary unrelated edits, owner processes and last working outputs preserved.
+
+Next canonical bounded prerequisite after this task's verified merge:
+404-linked-workfile-admission under existing#404/F20. Inspect whether existing
+selected-byte comparisons can bind the explicit two-root index provenance with
+fresh selected-path consent without common-object/HEAD authority. Owned Mac probe
+must revalidate expected two markers/index and selected file descriptors jointly,
+refuse changed/aliased/linked inputs and Stop/deadline without partial comparison,
+close all descriptors and preserve source/durable bytes. Keep app workfile/HEAD/
+inventory disabled until their own reviewed profiles exist; record admission or
+specific blocking evidence before implementation. Reuse#404, no speculative issue.
+Current task not Done until fresh exact PRreview/requiredCI/verified merge.
+FullF20/CE01/#404OPEN; #400unavailable-platform deferrals/marketplace/F23-last unchanged.

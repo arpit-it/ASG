@@ -77,7 +77,7 @@ class ImportedIndexController extends BaseController {
   }
 
   /// Reads only app records; the exact returned snapshot needs explicit consent.
-  Future<ImportedIndexReadRequest?> prepare() async {
+  Future<ImportedIndexReadRequest?> prepare({String? metadataRoot}) async {
     if (!canPrepare) return null;
     final generation = ++_generation;
     _busy = true;
@@ -87,7 +87,7 @@ class ImportedIndexController extends BaseController {
     update();
     try {
       _alive(generation);
-      final selected = store.read(root, _readId());
+      final selected = store.read(root, _readId(), metadataRoot: metadataRoot);
       await store.verify(selected, () => _alive(generation));
       _alive(generation);
       _selected = selected;
