@@ -25552,3 +25552,146 @@ Use owned fixtures first; record concrete bounds and failure evidence before any
 app admission decision. Reuse umbrella #404 rather than inventing a new issue.
 Six unrelated primary edits, owner processes and last working outputs preserved;
 no installs/downloads/live inference/stable replacement/cloud provisioning/deploy.
+
+
+### Packed-object app read Done / literal inventory prerequisite started, 21 November 2026 UTC
+
+Parent404-packed-head-index-read bounded app outcome Done via PR844 verified merge
+617cbe9bb4508b2d68841934b843250426fe3316. Reviewed remotefa51995b91f3072f2bda6b78efc4cb6cc38fb06b,
+local4f7863e3c14d2bf3287c33b6fbd374aec0a8246e/tree59a020a45a900570a955ee7c284ee0709ae086c6.
+All20 published blobs/exact diffs equal tested contents. RequiredCI44907240472
+success, Python136855329208/Flutter136855329466 every required step/poststep pass;
+decodedlogs inspected, zeroerror markers: Linux2958PASS/97platformskips, Chrome17,
+web and actual independent generated project checks. Final reviewed head/base and
+no unresolved conversations verified before protected merge. Plugin main/PR/#404OPEN
+and fetched origin/merged tree agree; coordinator merge/outcome recorded and
+integration claim/lock released. Separate root UI and helper writer claims were
+released before sole integration. Unused clean helper checkout retained because
+app attachment identity limit100 prevented managed registration/archive identity;
+no unrelated attachment deleted. Created PR attachment also attempted.
+
+Delivered explicitly consented bounded loose/pack2/index2 selected-object app reads,
+typed index/object provenance and strict legacy-history separation. Native private
+five-helper packaging, read-only held selected/base identity verification and
+shared budgets/current input/upstream/Stop/disposal/cleanup fences preserved.
+Unread whole-pack integrity, Git authentication/status/filter/untracked state and
+commit/mutation authority remain unverified. Local3045PASS/13skips, focused44,
+Python11pack/35helper/29source/33HEAD/12index/12workfile/9inventory/32product,
+format788/0changes, clean analysis, productionweb/isolatedMac/buildhelperbytes5,
+actual native packed+mixed reopen and final IAB allPASS. Receipts
+/tmp/asg404-packed-object-final-validation.json,
+/tmp/asg404-packed-object-native-reopen-receipt.json,
+/tmp/asg404-packed-object-iab-receipt.json and
+/tmp/asg404-packed-bundle-receipt.json. No stable app installation/replacement.
+
+Manual parent-claim-to-verified-merge3060.6s, integration-claim-to-merge1755.4s;
+coordinator CI observation410.4s/incompletefalse. These are local observation
+intervals, not provider CI timings or productivity claims. Integration review
+rework1 (contradictory provenance fixed and revalidated), final fresh PR rework0,
+verified bounded outcome1; escaped defects unknown(zero observations). FullF20/
+CE01/#404 remainsOPEN. Supporting issue updated without closing unmet acceptance.
+
+Immediately claimed404-unindexed-path-admission under existingF20/#404 from verified
+main. Dependency names the actual merged404-packed-head-index-integration track;
+the earlier released parent claim was not incorrectly treated as a recorded merge.
+Concrete canonical gap: original-workspace inventory before approved changes still
+lacks literal unindexed name enumeration. Initial owned descriptor/index-name
+probe26casesPASS (6observations/20refusals), no commands/reader writes/working-file
+content reads, all held descriptors closed, nonadversarial bytes preserved. No
+owner workspace traversed and no application capability claimed.
+
+Prototype joins the existing bounded held index decoder with deterministic ASCII
+regular-file name enumeration, literal indexed/not-declared labels and separately
+missing index paths. Only known index bytes are read; an os.read guard verifies
+all such reads target its held index inode. .git internals are excluded; case/nested
+Git aliases and index-parent namespace aliases refuse. All enumerated directory
+catalogs and metadata signatures revalidate, including transient namespace changes
+restored before completion. Every regular file is held no-follow/single-link with
+metadata identity but its contents remain unread. Unknown Git untracked/ignored/
+filtered state and false authentication/write authority are explicit.
+
+Limits:256catalog entries/128regular files/64directories,64KiB aggregate names,
+1024relative path bytes and directory depth8; existing index256KiB/2048entries.
+Tests include literal classification, empty index, missing indexed path, binary/
+ignore files with no interpretation, maximum file/directory counts, changed
+source/index/catalog/inodes/index-locks, transient namespace churn, symlink/hardlink/
+case aliases/nestedGit, count/depth/name-byte limits, early/late Stop/deadline and
+cleanup. The initial long-name fixture exceeded this Mac's absolute path limit
+before observer execution; shortened directory components and retained aggregate
+name-byte overflow, then all26cases passed. Refusal reasons for entry/file/name
+budgets are asserted, rather than accepting unrelated fixture failures.
+
+Prototype /tmp/asg404_unindexed_path_probe.py SHA256
+18f27b67069d43a95f8139ca39438efacfcea55c699b99186dc5bd4483538e5a;
+receipt /tmp/asg404-unindexed-path-receipt.json. Existing index12 and HEADmetadata33
+checksPASS. This is a temporary owned metadata prerequisite, not Git status,
+authenticated membership, atomic filesystem snapshot or app source-write authority.
+Next within this active investigation: examine adversarial catalog/read-set timing
+and bound justifications, then decide the smallest explicit app inventory profile
+without relabelling literal index absence as Git untracked/ignored state. Fresh
+exact review/requiredCI/verified merge govern investigation completion. Checkpoint
+in progress/unmerged; sole valid claim retained for resume, no integration lock.
+No new speculative issue. #400 unavailable-platform acceptance/marketplace/F23-last
+unchanged; six unrelated primary edits, owner processes and last working outputs
+preserved. No model requests/installs/downloads/stable replacement/cloud/deploy.
+
+
+### 2026-11-21 — F20 / #404 scoped literal inventory admission, final candidate
+
+Continued owned task404-unindexed-path-admission from checkpoint e658f407.
+Baseline main617cbe9bb4508b2d68841934b843250426fe3316 remains unchanged; #404
+open, no competing writer or PR. Original26-case whole-root probe preserved as
+/tmp/asg404_unindexed_path_probe_v1.py SHA256
+18f27b67069d43a95f8139ca39438efacfcea55c699b99186dc5bd4483538e5a and
+/tmp/asg404-unindexed-path-v1-receipt.json; earlier evidence stays historical.
+
+Revised owned temporary probe /tmp/asg404_unindexed_path_probe.py SHA256
+4ad65aa01b5b0f085fe015522487cfc5ea78c74941a5bb288dd95c6ac68bbe71 passes57cases
+(12observations/45refusals). Receipt /tmp/asg404-unindexed-path-receipt.json.
+Relevant unchanged production index12/HEADmetadata33 testsPASS. No product code,
+app acceptance, working-file content reads, process launches, reader writes,
+owner repository traversal or live inference. All held descriptors close and
+nonadversarial fixture bytes remain unchanged. This docs-only candidate does not
+rerun unrelated local Flutter builds; required PR checks remain mandatory.
+
+Candidate admission: explicit1..4 sorted unique nonoverlapping literal directory
+scopes, or root dot alone. Exact parent catalog spelling rejects case aliases,
+including an empty index; absolute/dotdot/.git/missing/symlink scopes refuse.
+Scope anchors count toward workspace-relative depth8. Ancestor catalogs are
+bounded and held but unrelated branches are not traversed. Large generated-like
+branches refuse whole-root acquisition yet permit an explicit lib scope; there
+is no automatic exclusion or Git-ignore interpretation. Missing index paths are
+reported only within selected component boundaries (lib does not cover library).
+Index file/parent collisions refuse. Aggregate result rows stay<=256 and missing
+path names also consume the64KiB name budget. Existing bounds remain256catalog
+entries/128regular files/64catalog directories/1024relative path bytes.
+
+224 owned descriptors includes one transient scandir descriptor, leaving headroom
+under a256 limit; low-cap fixture verifies refusal without changing host limits.
+Build the complete candidate output including its index hash first (late hash
+cancellation regression passes), then catalog fence, held metadata validation,
+second catalog fence, repeated held metadata/layout validation and final
+Stop/deadline check. Validated scopes are privately copied before acquisition.
+Additional review found mutable caller scopes and a late held-file/lock window;
+regressions now cover both scope widening attempts and persistent late changes.
+New adversarial fixtures
+cover names changed between fences/before final fence, file deletion/replacement
+before stat/open, Stop/deadline after result assembly, scopes, missing-result
+budget, descriptor bound and workspace depth. A read-only review identified the
+scan descriptor and late-result cancellation gaps before finalization; both fixed.
+These fences narrow observed races; they do not provide an atomic snapshot or
+prevent a later filesystem change. Git untracked/ignored/filter status stays
+unknown; authentication, mutation and commit authorization remain false.
+
+Next eligible bounded implementation under existing #404 after this prerequisite's
+verified merge: task404-literal-workspace-inventory. Add an explicit reviewed
+scoped inventory profile to the existing imported-workspace flow, typed literal
+index-declaration and missing-in-scope provenance, controller/native Stop/current-
+input lifecycle, deterministic helper/controller/widget tests and owned native/
+IAB evidence. Do not widen old consent/history, infer Git untracked/ignore status,
+read working content, run project commands or grant source writes. Acceptance
+requires exact selected scopes, bounded no-follow acquisition and refusal with
+zero partial facts on changed inputs/Stop/unsupported paths. Keep full F20/CE01
+and #404 open; #400 platform deferrals, marketplace gate and F23-last unchanged.
+Fresh exact PR review, required CI and verified merge remain pending at this
+candidate record; do not mark the prerequisite Done before those checks.
