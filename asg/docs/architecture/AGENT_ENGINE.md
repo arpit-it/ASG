@@ -12672,3 +12672,61 @@ owner processes and unrelated primary sixfiles preserved. No installs/downloads/
 unrestricted execution/stable replacement/cloud/deployment. RequiredCI/fresh exact
 published-head review/verifiedmerge remain mandatory before Done. FullF20/CE01/
 #404 remainsOPEN, #400platform deferrals/marketplace/F23-last unchanged.
+
+
+### 2026-11-21 — linked HEAD prerequisite initial evidence (#404)
+
+Owned declaration-only prototype SHA256 `6028308ba09e68497a96772382e496d53938a94c5cae7ce3599f2a766f207f7c`
+(`/tmp/asg404_linked_head_probe.py`; receipt `/tmp/asg404-linked-head-probe-receipt.json`)
+passed 17 cases: 2 symbolic/detached declaration observations and 15 refusals.
+Explicit source/private/common roots admit private metadata beneath common/worktrees.
+Marker, backlink, strict ../.. commondir comparison, index identity, HEAD grammar,
+locks, late identity changes, Stop and deadline were exercised; all descriptors
+closed. Guarded reader source/ref/object content reads, writes, commands and model
+requests were zero (fixture setup/preservation reads are outside that guard).
+Focused supporting regressions: 94 tests passed (HEAD, linked index, index, Git
+metadata). This is initial prerequisite evidence only: reference resolution, common
+objects, expanded adversaries, strict wire/app lineage/consent/native admission,
+fresh review and required CI remain pending. No production HEAD gate changed.
+Next: expand common-root/geometry/runtime/budget and close/ref/object composition
+checks before considering app admission. Full F20 and umbrella #404 remain open.
+
+
+### 2026-11-21 — linked HEAD declarations: expanded prerequisite evidence (#404)
+
+Canonical track404-linked-head-admission now establishes only bounded literal
+HEAD declaration acquisition with three separately supplied roots. Expanded owned
+prototype54 cases passed:4 declarations/50refusals, all retained descriptors
+confirmed closed. SHA256 dd29dfdff0a1ddb01972652a9cd159f1a18557ee6ddff7380574bb23bc260677
+(/tmp/asg404_linked_head_probe.py; /tmp/asg404-linked-head-probe-receipt.json).
+Original17case prototype/receipt preserved as *_v1.py / *-v1.json with original
+6028308ba09e68497a96772382e496d53938a94c5cae7ce3599f2a766f207f7c identity.
+
+Added exact HEAD/index/commondir spelling catalogs, explicit40hex detached subset,
+external runtime stat identity and bounded owned close checks. Covers missing-LF
+allowed declarations, CRLF/doubleLF/zero/64hex/FIFO/hardlink/oversized refusals,
+root symlinks/overlap/geometry, catalog bounds, late roots/marker/backlink/index/
+locks/catalog changes, runtime alias/change, Stop/deadline and interrupted close
+with facts discarded whether close released its descriptor or retained it.
+Supporting production HEAD/index/metadata94 tests passed again.
+
+Review found and corrected prototype exact-name,40-versus64hex and close/runtime
+identity gaps; revised read-only review found no blocker for this declaration-only
+subset. Evidence limits: descriptor bound8 is injected (not natural128exhaustion);
+changed checksum fixture proves prior-index identity rejection, not independent
+checksum decoding; late runtime identity is synthetic stat-inode injection, never
+replacement of the owner executable. Inode read allowlist and Popen guard are
+actual guards; zero writes/model requests are audited-code observations, not
+measured syscall counters. Fixture setup/preservation reads remain outside reader
+guards. No working-source/ref/object contents are read by the reader.
+
+Initial geometry admits private metadata below explicit common/worktrees/owned;
+commondir ../.. is compared to independently supplied common root before opening.
+Other geometries remain unsupported. This establishes no physical Git/object
+membership, ref resolution, authentication, strict application wire/parent lineage,
+consent, native admission or HEAD app support. Natural FD exhaustion/reuse and
+expanded close/phase cancellation are not established. Next eligible prerequisite:
+held common-reference/object acquisition and joined liveness under the same#404,
+before any app HEAD profile. RequiredCI/fresh exact PRreview/verifiedmerge remain
+mandatory before completing this bounded declaration task. FullF20/CE01/#404OPEN;
+#400platform deferrals/marketplacegate/F23-last unchanged.
