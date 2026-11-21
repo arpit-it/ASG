@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import 'imported_workfile_panel.dart';
+import 'imported_linked_index_dialog.dart';
 import 'imported_workspace_inventory_panel.dart';
 
 import '../controllers/imported_index_controller.dart';
@@ -58,14 +59,27 @@ class _ImportedIndexPanelState extends State<ImportedIndexPanel> {
     super.dispose();
   }
 
-  Future<void> _request() async {
+  Future<void> _linkedRequest() async {
     final owner = controller;
-    final request = await owner.prepare();
+    final metadataRoot = await showImportedLinkedIndexRoot(context);
+    if (!mounted || !identical(owner, controller) || metadataRoot == null) {
+      return;
+    }
+    await _request(metadataRoot: metadataRoot);
+  }
+
+  Future<void> _request({String? metadataRoot}) async {
+    final owner = controller;
+    final request = await owner.prepare(metadataRoot: metadataRoot);
     if (!mounted || !identical(owner, controller) || request == null) return;
     final agreed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Read local index declarations?'),
+        title: Text(
+          request.directDirectory
+              ? 'Read local index declarations?'
+              : 'Read linked-worktree index declarations?',
+        ),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -76,6 +90,14 @@ class _ImportedIndexPanelState extends State<ImportedIndexPanel> {
               ),
               SelectableText('Folder: ${request.root}'),
               SelectableText('Existing interpreter: ${request.python}'),
+              if (request.linkedIntent case final intent?) ...[
+                SelectableText(
+                  'Private metadata folder: ${intent.metadataRoot}',
+                ),
+                const Text(
+                  'Read only the worktree .git declaration, the private gitdir backlink and private index. Both folder identities and declarations must match. Common folders, objects, HEAD and config remain unread. File comparison and workspace inventory stay unavailable for this profile.',
+                ),
+              ],
               const Text(
                 'Only a bounded supported format is decoded. Locks, changed metadata and unsupported layouts refuse the read. Index declarations do not verify working files, HEAD membership or permission to commit.',
               ),
@@ -128,6 +150,15 @@ class _ImportedIndexPanelState extends State<ImportedIndexPanel> {
         children: [
           SelectableText('Index SHA-256: ${value.indexHash}'),
           Text('Index bytes: ${value.indexByteLength}'),
+          if (value.linkedAcquisition case final proof?) ...[
+            const Text(
+              'Explicit linked-worktree index only. Common objects and repository authentication remain unknown.',
+            ),
+            SelectableText('Worktree marker SHA-256: ${proof.gitfileHash}'),
+            Text('Worktree marker bytes: ${proof.gitfileByteLength}'),
+            SelectableText('Private backlink SHA-256: ${proof.backlinkHash}'),
+            Text('Private backlink bytes: ${proof.backlinkByteLength}'),
+          ],
           SelectableText('Read request SHA-256: ${value.requestDigest}'),
           for (final entry in value.entries.take(50))
             Padding(
@@ -176,6 +207,11 @@ class _ImportedIndexPanelState extends State<ImportedIndexPanel> {
                   onPressed: controller.canPrepare ? _request : null,
                   child: const Text('Review index read'),
                 ),
+                if (!controller.busy)
+                  OutlinedButton(
+                    onPressed: controller.canPrepare ? _linkedRequest : null,
+                    child: const Text('Review linked index'),
+                  ),
                 if (controller.canStop)
                   OutlinedButton(
                     onPressed: controller.cancel,
@@ -199,6 +235,10 @@ class _ImportedIndexPanelState extends State<ImportedIndexPanel> {
             if (controller.lastObserved case final previous?)
               if (!identical(previous, controller.observation))
                 ..._observation(previous, current: false),
+            if (controller.observation?.directDirectory == false)
+              const Text(
+                'This index-only profile does not enable file comparison or scoped workspace names.',
+              ),
             ExpansionTile(
               dense: true,
               title: const Text('Scoped workspace names'),

@@ -79,7 +79,9 @@ final class ImportedWorkfileRequest {
       indexObservation.recordJson,
       request: request,
     );
-    if (!observation.observed ||
+    if (!request.directDirectory ||
+        !observation.directDirectory ||
+        !observation.observed ||
         !ProjectSourceObservation.validSelection(paths)) {
       throw const FormatException(
         'A matching index read and explicit selection are required.',

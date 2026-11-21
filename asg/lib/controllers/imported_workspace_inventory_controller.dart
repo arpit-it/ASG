@@ -49,7 +49,9 @@ class ImportedWorkspaceInventoryController extends BaseController {
       !cleanupUncertain &&
       !store.readBusy &&
       index.observationCurrent &&
-      index.observation?.observed == true;
+      index.observation?.observed == true &&
+      index.observation?.directDirectory == true &&
+      index.resultRequest?.directDirectory == true;
   bool get canStop => !isDisposed && _busy && _working && !_stopped;
   String? get error => _error;
   ImportedWorkspaceInventoryObservation? get observation => _observation;
@@ -77,6 +79,8 @@ class ImportedWorkspaceInventoryController extends BaseController {
     if (selected == null ||
         !index.observationCurrent ||
         index.observation?.observed != true ||
+        index.observation?.directDirectory != true ||
+        index.resultRequest?.directDirectory != true ||
         index.resultRequest?.digest != selected.indexRequest.digest) {
       return false;
     }

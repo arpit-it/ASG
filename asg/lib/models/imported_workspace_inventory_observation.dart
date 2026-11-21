@@ -108,7 +108,9 @@ final class ImportedWorkspaceInventoryRequest {
       indexObservation.recordJson,
       request: request,
     );
-    if (!observation.observed) {
+    if (!request.directDirectory ||
+        !observation.directDirectory ||
+        !observation.observed) {
       throw const FormatException('A matching observed index is required.');
     }
     final selection = ImportedWorkspaceInventoryScope(scopes);

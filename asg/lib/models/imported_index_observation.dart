@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
 import 'imported_commit_copy_request.dart';
+import 'imported_linked_index_intent.dart';
 import 'structured_proposal_json.dart';
 
 /// Explicit read intent. It selects no command or caller-controlled metadata file.
@@ -14,8 +15,11 @@ final class ImportedIndexReadRequest {
     this.python,
     this.readId,
     this.requestJson,
+    this.linkedIntent,
   ) : digest = sha256.convert(utf8.encode(requestJson)).toString();
   final String root, python, readId, requestJson, digest;
+  final ImportedLinkedIndexIntent? linkedIntent;
+  bool get directDirectory => linkedIntent == null;
   static const byteLimit = 16 * 1024;
   factory ImportedIndexReadRequest({
     required String root,
@@ -30,6 +34,20 @@ final class ImportedIndexReadRequest {
       'read_id': readId,
     }),
   );
+  factory ImportedIndexReadRequest.linked({
+    required ImportedLinkedIndexIntent intent,
+    required String readId,
+  }) => ImportedIndexReadRequest.restore(
+    jsonEncode({
+      'version': 2,
+      'scope': 'imported-index-read-request',
+      'root': intent.root,
+      'python': intent.python,
+      'read_id': readId,
+      'layout_profile': ImportedLinkedIndexIntent.profile,
+      'metadata_root': intent.metadataRoot,
+    }),
+  );
   factory ImportedIndexReadRequest.restore(String raw) {
     try {
       if (raw.length > byteLimit || utf8.encode(raw).length > byteLimit) {
@@ -37,12 +55,20 @@ final class ImportedIndexReadRequest {
       }
       rejectDuplicateJsonMembers(raw);
       final d = jsonDecode(raw);
-      const keys = ['version', 'scope', 'root', 'python', 'read_id'];
+      final linked = d is Map<String, dynamic> && d['version'] == 2;
+      final keys = [
+        'version',
+        'scope',
+        'root',
+        'python',
+        'read_id',
+        if (linked) ...['layout_profile', 'metadata_root'],
+      ];
       if (d is! Map<String, dynamic> ||
           d.length != keys.length ||
           !d.keys.toSet().containsAll(keys) ||
           d['version'] is! int ||
-          d['version'] != 1 ||
+          d['version'] != (linked ? 2 : 1) ||
           d['scope'] != 'imported-index-read-request' ||
           ['root', 'python', 'read_id'].any((k) => d[k] is! String)) {
         throw const FormatException();
@@ -65,11 +91,24 @@ final class ImportedIndexReadRequest {
           id == '0' * 32) {
         throw const FormatException();
       }
+      ImportedLinkedIndexIntent? intent;
+      if (linked) {
+        if (d['layout_profile'] != ImportedLinkedIndexIntent.profile ||
+            d['metadata_root'] is! String) {
+          throw const FormatException();
+        }
+        intent = ImportedLinkedIndexIntent(
+          root: root,
+          metadataRoot: d['metadata_root'] as String,
+          python: python,
+        );
+      }
       return ImportedIndexReadRequest._(
         root,
         python,
         id,
         jsonEncode({for (final k in keys) k: d[k]}),
+        intent,
       );
     } catch (_) {
       throw const FormatException('Invalid original-index read request.');
@@ -96,6 +135,59 @@ final class ImportedIndexEntry {
   final String path, mode, oid;
 }
 
+/// Fingerprints of the two literal declarations, never common-directory access.
+final class ImportedLinkedIndexAcquisition {
+  ImportedLinkedIndexAcquisition._(
+    this.gitfileHash,
+    this.gitfileByteLength,
+    this.backlinkHash,
+    this.backlinkByteLength,
+  );
+  final String gitfileHash, backlinkHash;
+  final int gitfileByteLength, backlinkByteLength;
+
+  static ImportedLinkedIndexAcquisition decode(
+    Object? raw,
+    ImportedLinkedIndexIntent intent,
+  ) {
+    const keys = [
+      'gitfile_sha256',
+      'gitfile_byte_length',
+      'backlink_sha256',
+      'backlink_byte_length',
+    ];
+    if (raw is! Map<String, dynamic> ||
+        raw.length != keys.length ||
+        !raw.keys.toSet().containsAll(keys)) {
+      throw const FormatException();
+    }
+    void literal(String prefix, String expected) {
+      final count = raw['${prefix}_byte_length'];
+      final hash = raw['${prefix}_sha256'];
+      final bytes = utf8.encode(expected);
+      if (count is! int ||
+          hash is! String ||
+          count < bytes.length ||
+          count > bytes.length + 1 ||
+          hash !=
+              sha256
+                  .convert(count == bytes.length ? bytes : [...bytes, 10])
+                  .toString()) {
+        throw const FormatException();
+      }
+    }
+
+    literal('gitfile', 'gitdir: ${intent.metadataRoot}');
+    literal('backlink', '${intent.root}/.git');
+    return ImportedLinkedIndexAcquisition._(
+      raw['gitfile_sha256'] as String,
+      raw['gitfile_byte_length'] as int,
+      raw['backlink_sha256'] as String,
+      raw['backlink_byte_length'] as int,
+    );
+  }
+}
+
 /// A dated bounded observation, never Git status or mutation/commit authority.
 final class ImportedIndexObservation {
   ImportedIndexObservation._(
@@ -108,10 +200,14 @@ final class ImportedIndexObservation {
     List<String> optionalCaches,
     this.recordedAt,
     this.recordJson,
+    this.directDirectory,
+    this.linkedAcquisition,
   ) : entries = List.unmodifiable(entries),
       optionalCaches = List.unmodifiable(optionalCaches);
   static const responseLimit = 512 * 1024, indexLimit = 256 * 1024;
   final ImportedIndexStatus status;
+  final bool directDirectory;
+  final ImportedLinkedIndexAcquisition? linkedAcquisition;
   final String requestDigest, recordJson;
   final String? reason, indexHash;
   final int? indexByteLength;
@@ -135,7 +231,7 @@ final class ImportedIndexObservation {
       }
       rejectDuplicateJsonMembers(raw);
       final d = jsonDecode(raw);
-      const keys = [
+      final keys = [
         'version',
         'scope',
         'request_sha256',
@@ -154,12 +250,19 @@ final class ImportedIndexObservation {
         'commit_authorized',
         'mutation_authorized',
         'recorded_at',
+        if (!request.directDirectory) ...[
+          'layout_profile',
+          'metadata_root',
+          'layout_acquisition',
+          'repository_authenticated',
+          'common_objects',
+        ],
       ];
       if (d is! Map<String, dynamic> ||
           d.length != keys.length ||
           !d.keys.toSet().containsAll(keys) ||
           d['version'] is! int ||
-          d['version'] != 1 ||
+          d['version'] != (request.directDirectory ? 1 : 2) ||
           d['scope'] != 'imported-index-observation' ||
           d['request_sha256'] != request.digest ||
           d['read_id'] != request.readId ||
@@ -178,6 +281,24 @@ final class ImportedIndexObservation {
       final status = ImportedIndexStatus.values.singleWhere(
         (s) => s.name == d['status'],
       );
+      ImportedLinkedIndexAcquisition? acquisition;
+      final intent = request.linkedIntent;
+      if (intent != null) {
+        if (d['layout_profile'] != ImportedLinkedIndexIntent.profile ||
+            d['metadata_root'] != intent.metadataRoot ||
+            d['repository_authenticated'] != false ||
+            d['common_objects'] != 'unknown') {
+          throw const FormatException();
+        }
+        if (status == ImportedIndexStatus.observed) {
+          acquisition = ImportedLinkedIndexAcquisition.decode(
+            d['layout_acquisition'],
+            intent,
+          );
+        } else if (d['layout_acquisition'] != null) {
+          throw const FormatException();
+        }
+      }
       final entries = <ImportedIndexEntry>[];
       final seen = <String>{};
       String? previous;
@@ -277,6 +398,8 @@ final class ImportedIndexObservation {
         List<String>.from(caches),
         at,
         jsonEncode({for (final k in keys) k: d[k]}),
+        request.directDirectory,
+        acquisition,
       );
     } catch (_) {
       throw const FormatException('Invalid original-index observation.');

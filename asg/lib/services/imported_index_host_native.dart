@@ -86,7 +86,7 @@ class _IndexJob {
 /// It never runs Git or project code; descriptor checks are not an OS sandbox.
 class NativeImportedIndexHost implements ImportedIndexHost {
   NativeImportedIndexHost({
-    Future<Map<String, String>> Function()? loadAssets,
+    this.loadAssets,
     Future<Directory> Function()? createTemp,
     ImportedIndexProcessStarter? startProcess,
     bool? platformSupported,
@@ -95,13 +95,7 @@ class NativeImportedIndexHost implements ImportedIndexHost {
     this.cleanupGrace = const Duration(seconds: 2),
     bool Function(int)? groupExists,
     void Function(int)? killGroup,
-  }) : _loadAssets =
-           loadAssets ??
-           (() async => {
-             for (final name in _assets)
-               name: await rootBundle.loadString('tools/$name'),
-           }),
-       _createTemp =
+  }) : _createTemp =
            createTemp ??
            (() => Directory.systemTemp.createTemp('asg-index-read-')),
        _startProcess = startProcess ?? _start,
@@ -111,7 +105,7 @@ class NativeImportedIndexHost implements ImportedIndexHost {
            groupExists ?? ((pid) => _ProcessGroups.instance.exists(pid)),
        _killGroup = killGroup ?? ((pid) => _ProcessGroups.instance.kill(pid));
 
-  final Future<Map<String, String>> Function() _loadAssets;
+  final Future<Map<String, String>> Function()? loadAssets;
   final Future<Directory> Function() _createTemp;
   final ImportedIndexProcessStarter _startProcess;
   final bool _supported;
@@ -135,17 +129,24 @@ class NativeImportedIndexHost implements ImportedIndexHost {
 
   Future<String> _inputs(ImportedIndexReadRequest request) async {
     if (!ImportedIndexReadRequest.restore(request.requestJson)
-            .matches(request) ||
-        await FileSystemEntity.type(request.root, followLinks: false) !=
-            FileSystemEntityType.directory ||
-        await Directory(request.root).resolveSymbolicLinks() != request.root) {
+        .matches(request)) {
       throw const FormatException();
+    }
+    final roots = [
+      request.root,
+      if (request.linkedIntent case final intent?) intent.metadataRoot,
+    ];
+    for (final root in roots) {
+      if (await FileSystemEntity.type(root, followLinks: false) !=
+              FileSystemEntityType.directory ||
+          await Directory(root).resolveSymbolicLinks() != root) {
+        throw const FormatException();
+      }
     }
     final python = await File(request.python).resolveSymbolicLinks();
     final info = await File(python).stat();
     if (!path.isAbsolute(python) ||
-        _inside(request.root, python) ||
-        _inside(python, request.root) ||
+        roots.any((root) => _inside(root, python) || _inside(python, root)) ||
         info.type != FileSystemEntityType.file ||
         info.mode & 0x49 == 0) {
       throw const FormatException();
@@ -237,7 +238,10 @@ class NativeImportedIndexHost implements ImportedIndexHost {
       unawaited(
         job.stop.future.then<void>((_) => _reap(job, process)).catchError(fail),
       );
-      return await Future.any([complete, failed]);
+      final stopped = job.stop.future.then<_Reply>(
+        (_) => throw StateError(_stopped),
+      );
+      return await Future.any([complete, failed, stopped]);
     } finally {
       await Future.wait(subscriptions.map((s) => s.cancel()));
     }
@@ -247,13 +251,27 @@ class NativeImportedIndexHost implements ImportedIndexHost {
     _Reply? value;
     Object? failure;
     var cleaned = false;
+    final names = [
+      ..._assets,
+      if (!request.directDirectory) 'imported_linked_index.py',
+    ];
+    final roots = [
+      request.root,
+      if (request.linkedIntent case final intent?) intent.metadataRoot,
+    ];
     try {
       job.check();
       final python = await _inputs(request);
       job.check();
-      final assets = await _loadAssets();
-      if (assets.length != _assets.length ||
-          _assets.any(
+      final loader = loadAssets;
+      final assets = loader != null
+          ? await loader()
+          : {
+              for (final name in names)
+                name: await rootBundle.loadString('tools/$name'),
+            };
+      if (assets.length != names.length ||
+          names.any(
             (name) =>
                 !assets.containsKey(name) ||
                 utf8.encode(assets[name]!).length > 1024 * 1024,
@@ -268,15 +286,16 @@ class NativeImportedIndexHost implements ImportedIndexHost {
         throw const FormatException();
       }
       final temp = Directory(await created.resolveSymbolicLinks());
-      if (_inside(request.root, temp.path) ||
-          _inside(temp.path, request.root) ||
+      if (roots.any(
+            (root) => _inside(root, temp.path) || _inside(temp.path, root),
+          ) ||
           (await temp.stat()).mode & 0x3f != 0 ||
           !await temp.list(followLinks: false).isEmpty) {
         throw const FormatException();
       }
       job.temp = temp;
       job.check();
-      for (final name in _assets) {
+      for (final name in names) {
         final helper = File(path.join(temp.path, name));
         await helper.create(exclusive: true);
         await helper.writeAsString(assets[name]!, flush: true);
@@ -325,7 +344,7 @@ class NativeImportedIndexHost implements ImportedIndexHost {
             throw const FileSystemException();
           }
           for (final name in [
-            ..._assets,
+            ...names,
             'imported_index_entry.py',
             'request.json',
             'index-session',
