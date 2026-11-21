@@ -16,6 +16,8 @@ import '../models/imported_linked_commit_source_history.dart';
 import 'imported_linked_commit_source_store.dart';
 import '../models/imported_source_proposal_record.dart';
 import '../models/imported_commit_proposal_record.dart';
+import '../models/imported_linked_commit_proposal_record.dart';
+import 'imported_linked_commit_proposal_store.dart';
 import '../models/imported_commit_copy_record.dart';
 import '../models/imported_commit_edit_record.dart';
 import 'imported_commit_edit_store.dart';
@@ -154,6 +156,7 @@ class StudioDatabase implements ConditionalRecordStorage {
             !record.key.startsWith(ImportedAdvisoryStore.prefix) &&
             !record.key.startsWith(ImportedSourceProposalStore.prefix) &&
             !record.key.startsWith(ImportedCommitProposalStore.prefix) &&
+            !record.key.startsWith(ImportedLinkedCommitProposalStore.prefix) &&
             !record.key.startsWith(ImportedCommitCopyStore.prefix) &&
             !record.key.startsWith(ImportedCommitEditStore.prefix) &&
             !record.key.startsWith(ImportedLinkedCommitSourceStore.prefix) &&
@@ -207,6 +210,15 @@ class StudioDatabase implements ConditionalRecordStorage {
       final record = ImportedCommitCopyRecord.decode(value);
       if (key != ImportedCommitCopyStore.key(record.root)) {
         throw const FormatException('Immutable-copy history identity changed.');
+      }
+      return;
+    }
+    if (key.startsWith(ImportedLinkedCommitProposalStore.prefix)) {
+      final record = ImportedLinkedCommitProposalRecord.decode(value);
+      if (key != ImportedLinkedCommitProposalStore.key(record.root)) {
+        throw const FormatException(
+          'Saved linked comparison identity changed.',
+        );
       }
       return;
     }

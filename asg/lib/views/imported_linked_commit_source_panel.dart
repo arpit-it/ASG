@@ -7,6 +7,9 @@ import '../controllers/imported_plan_controller.dart';
 import '../models/project_inspection.dart';
 import '../services/imported_plan_store.dart';
 import 'imported_plan_screen.dart';
+import 'imported_linked_commit_proposal_screen.dart';
+import '../controllers/imported_linked_commit_proposal_controller.dart';
+import '../services/imported_linked_commit_proposal_store.dart';
 import '../controllers/imported_linked_commit_source_controller.dart';
 import '../models/imported_linked_commit_source_observation.dart';
 import '../services/imported_linked_commit_source_host_factory.dart';
@@ -230,7 +233,31 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
       return;
     }
     await Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => ImportedPlanScreen(controller: plan)),
+      MaterialPageRoute(
+        builder: (planContext) => ImportedPlanScreen(
+          controller: plan,
+          onLinkedProposal: () {
+            if (!current() ||
+                !planContext.mounted ||
+                plan.isDisposed ||
+                !owner.observationCurrent ||
+                !plan.canReviewLinkedProposal) {
+              return;
+            }
+            final comparison = ImportedLinkedCommitProposalController(
+              inspection: inspection,
+              context: value,
+              store: ImportedLinkedCommitProposalStore(records),
+            );
+            Navigator.of(planContext).push<void>(
+              MaterialPageRoute(
+                builder: (_) =>
+                    ImportedLinkedCommitProposalScreen(controller: comparison),
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 

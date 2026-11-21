@@ -9,6 +9,7 @@ import '../models/imported_source_context.dart';
 import '../models/imported_repository_context.dart';
 import '../models/project_inspection.dart';
 import '../services/imported_plan_store.dart';
+import '../services/imported_linked_commit_source_store.dart';
 import 'base_controller.dart';
 
 class ImportedPlanController extends BaseController {
@@ -58,6 +59,11 @@ class ImportedPlanController extends BaseController {
   bool get approved => current && plan!.approved;
   bool get canReviewCommittedProposal =>
       capturedCommit != null && approved && !busy;
+  bool get canReviewLinkedProposal =>
+      capturedLinkedCommit != null &&
+      approved &&
+      !busy &&
+      !ImportedLinkedCommitSourceStore(store.records).readBusy;
   Future<void> load() async {
     if (isDisposed || busy) return;
     busy = true;
