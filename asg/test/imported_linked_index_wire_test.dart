@@ -280,7 +280,7 @@ void main() {
     },
   );
 
-  test('current linked upstream permits separate file consent while inventory stays gated', () async {
+  test('current linked upstream requires separate file and inventory consent without automatic reads', () async {
     final records = await baseline.indexRecords();
     final before = Map.of(records.values);
     final r = linkedRequest();
@@ -296,11 +296,13 @@ void main() {
     final wc = workfile.workfileController(records, wh, upstream);
     final ic = inventory.inventoryController(records, ih, upstream);
     expect(wc.canPrepare, true);
-    expect(ic.canPrepare, false);
+    expect(ic.canPrepare, true);
     final pending = await wc.prepare(['lib/main.dart']);
     expect(pending!.directDirectory, false);
     await wc.inspect(pending, confirmed: false);
-    expect(await ic.prepare(['lib']), null);
+    final names = await ic.prepare(['lib']);
+    expect(names!.directDirectory, false);
+    await ic.inspect(names, confirmed: false);
     expect(wh.calls, 0);
     expect(ih.calls, 0);
     expect(records.values, before);

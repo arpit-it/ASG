@@ -80,7 +80,11 @@ class _ImportedWorkspaceInventoryPanelState
     final agreed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Read scoped workspace names?'),
+        title: Text(
+          request.directDirectory
+              ? 'Read scoped workspace names?'
+              : 'Read linked workspace names?',
+        ),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -90,6 +94,23 @@ class _ImportedWorkspaceInventoryPanelState
                 'Read regular-file names within these exact directories and bounded index bytes. Working-file contents are not read. No Git, ignore rules, filters, project commands or model requests run. Files and app records are not changed.',
               ),
               SelectableText('Folder: ${request.root}'),
+              if (request.roots case final roots?) ...[
+                SelectableText(
+                  'Declared private metadata: ${roots.metadataRoot}',
+                ),
+                const Text(
+                  'Read the two literal link markers and private index only at these declared roots, then enumerate names in the reviewed scopes. Common metadata and object stores are not followed. This is not repository authentication.',
+                ),
+                SelectableText(
+                  'Expected marker SHA-256: ${request.acquisition!.gitfileHash}',
+                ),
+                SelectableText(
+                  'Expected backlink SHA-256: ${request.acquisition!.backlinkHash}',
+                ),
+                const Text(
+                  'The linked profile also caps each root marker catalog at 64 entries and holds at most 128 descriptors including root ancestry and a reserved directory scan. These limits may refuse a larger folder.',
+                ),
+              ],
               SelectableText('Existing interpreter: ${request.python}'),
               for (final scope in request.scopes) SelectableText(scope),
               SelectableText('Expected index SHA-256: ${request.indexHash}'),
@@ -126,6 +147,10 @@ class _ImportedWorkspaceInventoryPanelState
           : 'Previous scoped name read — historical',
     ),
     Text('Read at ${value.recordedAt.toIso8601String()}'),
+    if (!value.directDirectory)
+      const Text(
+        'Explicit linked-root name read. Common objects and repository authentication remain unknown.',
+      ),
     if (value.observed) ...[
       const Text(
         'Literal index declarations only. Git untracked, ignored and filtered status and repository authentication remain unknown. No write or commit authority.',
@@ -188,10 +213,11 @@ class _ImportedWorkspaceInventoryPanelState
               spacing: 8,
               runSpacing: 8,
               children: [
-                OutlinedButton(
-                  onPressed: controller.canPrepare ? _request : null,
-                  child: const Text('Review scoped name read'),
-                ),
+                if (!controller.busy)
+                  OutlinedButton(
+                    onPressed: controller.canPrepare ? _request : null,
+                    child: const Text('Review scoped name read'),
+                  ),
                 if (controller.canStop)
                   OutlinedButton(
                     onPressed: controller.cancel,

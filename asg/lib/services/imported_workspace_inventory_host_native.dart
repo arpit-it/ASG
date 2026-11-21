@@ -92,7 +92,7 @@ class _InventoryJob {
 class NativeImportedWorkspaceInventoryHost
     implements ImportedWorkspaceInventoryHost {
   NativeImportedWorkspaceInventoryHost({
-    Future<Map<String, String>> Function()? loadAssets,
+    this.loadAssets,
     Future<Directory> Function()? createTemp,
     ImportedWorkspaceInventoryProcessStarter? startProcess,
     bool? platformSupported,
@@ -101,13 +101,7 @@ class NativeImportedWorkspaceInventoryHost
     this.cleanupGrace = const Duration(seconds: 2),
     bool Function(int)? groupExists,
     void Function(int)? killGroup,
-  }) : _loadAssets =
-           loadAssets ??
-           (() async => {
-             for (final name in _assets)
-               name: await rootBundle.loadString('tools/$name'),
-           }),
-       _createTemp =
+  }) : _createTemp =
            createTemp ??
            (() => Directory.systemTemp.createTemp(
              'asg-workspace-inventory-read-',
@@ -119,7 +113,7 @@ class NativeImportedWorkspaceInventoryHost
            groupExists ?? ((pid) => _ProcessGroups.instance.exists(pid)),
        _killGroup = killGroup ?? ((pid) => _ProcessGroups.instance.kill(pid));
 
-  final Future<Map<String, String>> Function() _loadAssets;
+  final Future<Map<String, String>> Function()? loadAssets;
   final Future<Directory> Function() _createTemp;
   final ImportedWorkspaceInventoryProcessStarter _startProcess;
   final bool _supported;
@@ -144,17 +138,24 @@ class NativeImportedWorkspaceInventoryHost
 
   Future<String> _inputs(ImportedWorkspaceInventoryRequest request) async {
     if (!ImportedWorkspaceInventoryRequest.restore(request.requestJson)
-            .matches(request) ||
-        await FileSystemEntity.type(request.root, followLinks: false) !=
-            FileSystemEntityType.directory ||
-        await Directory(request.root).resolveSymbolicLinks() != request.root) {
+        .matches(request)) {
       throw const FormatException();
+    }
+    final roots = [
+      request.root,
+      if (request.roots case final roots?) roots.metadataRoot,
+    ];
+    for (final root in roots) {
+      if (await FileSystemEntity.type(root, followLinks: false) !=
+              FileSystemEntityType.directory ||
+          await Directory(root).resolveSymbolicLinks() != root) {
+        throw const FormatException();
+      }
     }
     final python = await File(request.python).resolveSymbolicLinks();
     final info = await File(python).stat();
     if (!path.isAbsolute(python) ||
-        _inside(request.root, python) ||
-        _inside(python, request.root) ||
+        roots.any((root) => _inside(root, python) || _inside(python, root)) ||
         info.type != FileSystemEntityType.file ||
         info.mode & 0x49 == 0) {
       throw const FormatException();
@@ -267,13 +268,30 @@ class NativeImportedWorkspaceInventoryHost
     _Reply? value;
     Object? failure;
     var cleaned = false;
+    final names = [
+      ..._assets,
+      if (!request.directDirectory) ...[
+        'imported_linked_index.py',
+        'imported_linked_workspace_inventory.py',
+      ],
+    ];
+    final roots = [
+      request.root,
+      if (request.roots case final roots?) roots.metadataRoot,
+    ];
     try {
       job.check();
       final python = await _inputs(request);
       job.check();
-      final assets = await _loadAssets();
-      if (assets.length != _assets.length ||
-          _assets.any(
+      final loader = loadAssets;
+      final assets = loader != null
+          ? await loader()
+          : {
+              for (final name in names)
+                name: await rootBundle.loadString('tools/$name'),
+            };
+      if (assets.length != names.length ||
+          names.any(
             (name) =>
                 !assets.containsKey(name) ||
                 utf8.encode(assets[name]!).length > 1024 * 1024,
@@ -288,15 +306,16 @@ class NativeImportedWorkspaceInventoryHost
         throw const FormatException();
       }
       final temp = Directory(await created.resolveSymbolicLinks());
-      if (_inside(request.root, temp.path) ||
-          _inside(temp.path, request.root) ||
+      if (roots.any(
+            (root) => _inside(root, temp.path) || _inside(temp.path, root),
+          ) ||
           (await temp.stat()).mode & 0x3f != 0 ||
           !await temp.list(followLinks: false).isEmpty) {
         throw const FormatException();
       }
       job.temp = temp;
       job.check();
-      for (final name in _assets) {
+      for (final name in names) {
         final helper = File(path.join(temp.path, name));
         await helper.create(exclusive: true);
         await helper.writeAsString(assets[name]!, flush: true);
@@ -347,7 +366,7 @@ class NativeImportedWorkspaceInventoryHost
             throw const FileSystemException();
           }
           for (final name in [
-            ..._assets,
+            ...names,
             'imported_workspace_inventory_entry.py',
             'request.json',
             'workspace-inventory-session',

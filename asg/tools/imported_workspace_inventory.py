@@ -213,13 +213,17 @@ class Inventory:
                      scope_paths=list(self.scope_paths), files=files, index_paths_not_seen=missing)
         return value
 
+    def acquire_index(self):
+        reader = self.reader
+        root = reader.root(self.data['root'])
+        reader.git = reader.directory(root, '.git')
+        reader.layout()
+        return root, reader.read(reader.git, 'index', index.INDEX_LIMIT)
+
     def acquire(self, request_hash):
         reader, data = self.reader, self.data
         index.check()
-        root = reader.root(data['root'])
-        reader.git = reader.directory(root, '.git')
-        reader.layout()
-        raw = reader.read(reader.git, 'index', index.INDEX_LIMIT)
+        root, raw = self.acquire_index()
         if len(raw) != data['index_byte_length'] or hashlib.sha256(raw).hexdigest() != data['index_sha256']:
             raise InventoryError('changed', 'index_changed')
         entries, _ = index.decode(raw)
@@ -279,6 +283,16 @@ def response(request_hash, status, reason):
 
 
 def observe(raw):
+    # The distinct linked profile alone loads its two additional trusted assets.
+    if len(raw.encode('utf-8')) <= REQUEST_LIMIT:
+        header = json.loads(raw)
+        if (isinstance(header, dict) and type(header.get('version')) is int and header['version'] == 2
+                and header.get('layout_profile') == 'explicit-linked-literal-workspace-inventory-v1'):
+            spec = importlib.util.spec_from_file_location(
+                'asg_linked_workspace_inventory', Path(__file__).with_name('imported_linked_workspace_inventory.py'))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module.observe(raw, sys.modules[__name__])
     data = request(raw)
     request_hash = hashlib.sha256(raw.encode('utf-8')).hexdigest()
     inventory, value = None, response(request_hash, 'unavailable', 'unavailable')
@@ -334,7 +348,12 @@ def main(argv):
         if len(payload.encode('utf-8')) > RESPONSE_LIMIT:
             raise ValueError()
         if index._stop_requested:
-            value = response(value['request_sha256'], 'stopped', 'stopped')
+            stopped = response(value['request_sha256'], 'stopped', 'stopped')
+            if value['version'] == 2:
+                stopped.update(version=2, layout_profile=value['layout_profile'],
+                               metadata_root=value['metadata_root'], layout_acquisition=None,
+                               common_objects='unknown')
+            value = stopped
             payload = json.dumps(value, ensure_ascii=False, separators=(',', ':'))
         print(payload)
         return 0 if value['status'] == 'observed' else 2

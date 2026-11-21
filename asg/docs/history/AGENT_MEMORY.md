@@ -15037,3 +15037,103 @@ parent lineage, independent result validation, separate two-root/scope consent,
 legacy compatibility, native assets/containment, Stop/history/database/IAB/build
 checks. No source mutation, Git-status/ignore interpretation or commit authority.
 #400platform deferrals, marketplace gate, F23-last and owner working outputs stay.
+
+
+### 2026-11-21 — PR851 verified; explicit linked inventory app task started
+
+Done: bounded404-linked-workspace-inventory-admission via PR851 protected merge
+fd49b9c03b884c7e47f2d99bb792e2c353214447, reviewed remote
+16fa03738b4c5d333734105e408d00d8ca928612 / local3f2bde94043335fad959ef6503927ed89e98360a,
+treefcd7abb20af4f9d2b9ad00b7ce4ebb5f44ef6ad6 equals plugin/fetchedmain. RequiredCI
+44930950252 Python136927218688/Flutter136927218470 every step/poststep success;
+decoded logs zeroerrors, Linux3034PASS/100explicitplatformskips, Chrome17 and
+transport/web/generated checksPASS. Fresh exact4-file append-only review no
+blockers, unchanged head/base and no unresolved threads before merge. Final89owned
+prerequisite cases/111supporting checksPASS; original15 preserved. Fixture-only
+parent labels, strict typed response/app lineage/consent and natural-versus-injected
+budget limitations retained. No application inventory profile enabled. Coordinator
+merge/outcome recorded and completed integration/claim released. Manual task-to-
+merge1372.7s, CIobservation523.0s/incompletefalse, reviewrework0, bounded prerequisite
+outcome1; escapeddefects unknown(zero observations), distinct from provider timing.
+Existing100attachment identity limit remains after attachment attempt. Dirty
+primary sixfiles, owner processes, stable app and working outputs preserved.
+
+Immediately claimed canonical404-explicit-linked-workspace-inventory from verified
+main with the actual completed prerequisite dependency. Initial pure
+ImportedLinkedWorkspaceInventoryIntent privately reparses matching successful
+linked-index request/observation records, derives actual parent digests, retains
+literal roots/marker/index proof, freezes canonical1..4 scopes and validates a
+fresh nonce. Root scope and disjoint/shared-prefix directory scopes preserve exact
+component boundaries. Scopes need not be indexed paths; actual acquisition and
+complete missing-name validation remain pending. Direct/refused/mismatched inputs,
+invalid/overlapping/aliased/traversal/excessive scopes/nonces refuse. Caller mutation
+cannot widen the captured scopes; all Git/write/commit authority remains false.
+Six capture regressions plus architecture7PASS; analyzer clean. Original direct
+factory and current linked inventory controller/host dispatch gates remain intact.
+
+Continue this same coherent task: independently strict v2 request/reply/proof/
+membership/missing-list validation; actual current parent lineage and durable
+fences; shared retained helper/Stop/close semantics; conditional native assets,
+both-root runtime/temp containment and separate two-root/scope consent/UI/history.
+Expand integration-owner scope and refresh derived acceptance inventory before
+publication, then full regression/build/nativeDBreopen/IAB/requiredCI/freshreview/
+verifiedmerge. No partial checkpoint publication or app acceptance claimed. Claim
+retained for resume, no integrationlock. FullF20/CE01/#404 staysOPEN; #400platform
+deferrals, marketplace gate and F23-last unchanged. No model requests, installs,
+downloads, unrestricted execution, stable replacement, cloud provisioning/deploy.
+
+
+### 2026-11-21 — explicit linked workspace inventory app candidate
+
+Continued canonical404-explicit-linked-workspace-inventory under#404. Integrated
+stopped two-file helper e221de8e0e7dd3ad8093b63f530be3aeb6f2776a as35bbf10f,
+then independently verified final combined source. New v2 typed request/reply
+bind current parent request/observation hashes, exact roots, retained literal marker/
+index proof, nonce and reviewed scopes. Independent verifyIndex preserves complete
+membership/missing-list and whole-index namespace checks. Current upstream/durable
+runtime/folder fences and single-use consent guard dispatch and result publication.
+The separate dialog shows both roots, marker/index hashes, exact scopes and linked
+root catalog/descriptor limits. Legacy v1 factory/records and three-asset host stay
+separate; linked profile loads five trusted assets and checks interpreter/temp
+containment against both roots. No Git status/ignore/filter/authentication/common-
+object/write/commit authority. Linked HEAD acquisition remains gated.
+
+Production helper subclasses canonical Inventory via narrow acquire_index override;
+namespace/walk/missing semantics are not copied or executed from source strings.
+Retains marker/backlink/index/absent lock, ancestry/catalog/leaf descriptors and
+runtime identities through repeated fences. No working-file content reads or
+common/HEAD/object following. Stop/deadline through cleanup discard partial facts;
+owned descriptors are snapshotted, verified closed and boundedly retried after
+interruption. Any uncertain close refuses facts even if subsequent retry recovers.
+
+Final local checks: format815unchanged/analyze clean, fullFlutter3143PASS/13skips,
+focused app55 and owned linked/legacy flow coverage including actual Mac/database
+reopen, unchanged both-root bytes/durableinputs, index-lock refusal/history,
+metadata-root interpreter alias/temp containment, disposal and exited-worker/open-
+stream Stop. Python76groupsPASS, including linked89matrix (14observations75refusals),
+actual isolated5asset CLI and unchanged3asset legacy; product32/inventory9PASS after
+refreshing derived inventory. Productionweb and isolatedMacbuildPASS; identifier
+com.arsinha.asg.linkedinventoryvalidation, separate /tmp/asg404-linked-inventory-macos
+bundle. All five packaged web/Mac reader assets equal source. Stable app untouched;
+no native UI/device launch or unavailable-platform acceptance claimed.
+
+Prepublication review found no safety blocker and identified a late CLI Stop
+boundary that downgraded a linked reply to v1. Corrected it to preserve the v2
+profile/metadata envelope while clearing proof/index/scope/file/missing facts;
+non-vacuous late-Stop regression and final76Python checks pass, read-only recheck
+found no blocker. First full Flutter run reported three ink_sparkle.frag asset-not-
+found errors in unchanged unrelated UI tests. Targeted18PASS/1skip and final full
+rerun3143PASS/13skips passed without product changes to those features. Final
+runtime inputs were fixed before the successful rerun/builds.
+
+Separate IAB synthetic fixture6reads/0appwrites/1deliberate fixture runtime change
+verified both-root/scope/proof consent, Cancel0reads, normal and missing-name
+results, forged-membership rejection, refused history, Stop restores controls and
+stale-runtime rejection. It accessed no source folders/native readers/model.
+Receipts: /tmp/asg404-linked-inventory-native-reopen-receipt.json,
+/tmp/asg404-linked-inventory-bundle-receipt.json and
+/tmp/asg404-linked-inventory-iab-receipt.json. Owned loopback8424preview stopped;
+owner processes and unrelated primary sixfiles preserved. No installs/downloads/
+unrestricted execution/stable replacement/cloud/deployment. RequiredCI/fresh exact
+published-head review/verifiedmerge remain mandatory before Done. FullF20/CE01/
+#404 remainsOPEN, #400platform deferrals/marketplace/F23-last unchanged.

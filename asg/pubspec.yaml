@@ -76,6 +76,7 @@ flutter:
     - tools/imported_index.py
     - tools/imported_linked_index.py
     - tools/imported_workspace_inventory.py
+    - tools/imported_linked_workspace_inventory.py
     - tools/imported_workfile_comparison.py
     - tools/imported_linked_workfile_comparison.py
     - tools/imported_head_index.py
