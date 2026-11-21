@@ -237,7 +237,7 @@ class _ImportedIndexPanelState extends State<ImportedIndexPanel> {
                 ..._observation(previous, current: false),
             if (controller.observation?.directDirectory == false)
               const Text(
-                'Selected files require a separate explicit comparison. Scoped workspace names remain unavailable for this linked profile.',
+                'Selected files and scoped workspace names each require their own separate explicit consent.',
               ),
             ExpansionTile(
               dense: true,

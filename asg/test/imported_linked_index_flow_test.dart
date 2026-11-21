@@ -160,7 +160,7 @@ void main() {
       expect(c.observationCurrent, true);
       expect(
         find.textContaining(
-          'Selected files require a separate explicit comparison',
+          'Selected files and scoped workspace names each require',
         ),
         findsOneWidget,
       );

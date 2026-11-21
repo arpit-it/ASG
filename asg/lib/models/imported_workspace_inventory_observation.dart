@@ -5,7 +5,22 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
 import 'imported_index_observation.dart';
+import 'imported_linked_index_intent.dart';
+import 'imported_linked_workspace_inventory_intent.dart';
 import 'structured_proposal_json.dart';
+
+const _linkedRequestKeys = {
+  'layout_profile',
+  'metadata_root',
+  'layout_acquisition',
+};
+const _linkedObservationKeys = {..._linkedRequestKeys, 'common_objects'};
+Map<String, Object> _proof(ImportedLinkedIndexAcquisition proof) => {
+  'gitfile_sha256': proof.gitfileHash,
+  'gitfile_byte_length': proof.gitfileByteLength,
+  'backlink_sha256': proof.backlinkHash,
+  'backlink_byte_length': proof.backlinkByteLength,
+};
 
 /// Reviewed literal directory scope; this does not interpret Git ignore rules.
 /// Filesystem spelling, links and directory identity still require native checks.
@@ -63,8 +78,12 @@ final class ImportedWorkspaceInventoryScope {
 
 /// A new read intent, bound to one current index observation and exact scopes.
 final class ImportedWorkspaceInventoryRequest {
-  ImportedWorkspaceInventoryRequest._(Map<String, dynamic> data, this.selection)
-    : root = data['root'] as String,
+  ImportedWorkspaceInventoryRequest._(
+    Map<String, dynamic> data,
+    this.selection,
+    this.roots,
+    this.acquisition,
+  ) : root = data['root'] as String,
       python = data['python'] as String,
       inventoryId = data['inventory_id'] as String,
       indexRequestDigest = data['index_request_sha256'] as String,
@@ -92,6 +111,9 @@ final class ImportedWorkspaceInventoryRequest {
   late final String digest;
   final int indexByteLength;
   final ImportedWorkspaceInventoryScope selection;
+  final ImportedLinkedIndexIntent? roots;
+  final ImportedLinkedIndexAcquisition? acquisition;
+  bool get directDirectory => roots == null;
   List<String> get scopes => selection.paths;
   bool get authorizesCommit => false;
   bool get authorizesMutation => false;
@@ -132,6 +154,34 @@ final class ImportedWorkspaceInventoryRequest {
     );
   }
 
+  factory ImportedWorkspaceInventoryRequest.linked({
+    required ImportedLinkedWorkspaceInventoryIntent intent,
+  }) {
+    final captured = ImportedLinkedWorkspaceInventoryIntent(
+      indexRequest: intent.indexRequest,
+      indexObservation: intent.indexObservation,
+      scopes: intent.selectedScopes,
+      inventoryId: intent.inventoryId,
+    );
+    return ImportedWorkspaceInventoryRequest.restore(
+      jsonEncode({
+        'version': 2,
+        'scope': 'imported-workspace-inventory-request',
+        'root': captured.roots.root,
+        'python': captured.roots.python,
+        'inventory_id': captured.inventoryId,
+        'index_request_sha256': captured.indexRequestDigest,
+        'index_observation_sha256': captured.indexObservationDigest,
+        'index_sha256': captured.indexHash,
+        'index_byte_length': captured.indexByteLength,
+        'scope_paths': captured.selectedScopes,
+        'layout_profile': ImportedLinkedWorkspaceInventoryIntent.profile,
+        'metadata_root': captured.roots.metadataRoot,
+        'layout_acquisition': _proof(captured.acquisition),
+      }),
+    );
+  }
+
   factory ImportedWorkspaceInventoryRequest.restore(String raw) {
     try {
       if (raw.length > byteLimit || utf8.encode(raw).length > byteLimit) {
@@ -139,13 +189,15 @@ final class ImportedWorkspaceInventoryRequest {
       }
       rejectDuplicateJsonMembers(raw);
       final data = jsonDecode(raw);
+      final linked = data is Map<String, dynamic> && data['version'] == 2;
+      final keys = {..._keys, if (linked) ..._linkedRequestKeys};
       bool hash(Object? v) =>
           v is String && RegExp(r'^[a-f0-9]{64}$').hasMatch(v);
       if (data is! Map<String, dynamic> ||
-          data.length != _keys.length ||
-          !data.keys.toSet().containsAll(_keys) ||
+          data.length != keys.length ||
+          !data.keys.toSet().containsAll(keys) ||
           data['version'] is! int ||
-          data['version'] != 1 ||
+          data['version'] != (linked ? 2 : 1) ||
           data['scope'] != 'imported-workspace-inventory-request' ||
           data['root'] is! String ||
           data['python'] is! String ||
@@ -167,14 +219,35 @@ final class ImportedWorkspaceInventoryRequest {
         python: data['python'],
         readId: data['inventory_id'],
       );
+      ImportedLinkedIndexIntent? roots;
+      ImportedLinkedIndexAcquisition? acquisition;
+      if (linked) {
+        if (data['layout_profile'] !=
+                ImportedLinkedWorkspaceInventoryIntent.profile ||
+            data['metadata_root'] is! String) {
+          throw const FormatException();
+        }
+        roots = ImportedLinkedIndexIntent(
+          root: data['root'],
+          metadataRoot: data['metadata_root'],
+          python: data['python'],
+        );
+        acquisition = ImportedLinkedIndexAcquisition.decode(
+          data['layout_acquisition'],
+          roots,
+        );
+      }
       final paths = List<String>.from(data['scope_paths']);
       final selection = ImportedWorkspaceInventoryScope(paths);
       if (jsonEncode(paths) != jsonEncode(selection.paths)) {
         throw const FormatException();
       }
-      return ImportedWorkspaceInventoryRequest._({
-        for (final key in _keys) key: data[key],
-      }, selection);
+      return ImportedWorkspaceInventoryRequest._(
+        {for (final key in keys) key: data[key]},
+        selection,
+        roots,
+        acquisition,
+      );
     } catch (_) {
       throw const FormatException(
         'Invalid scoped workspace inventory request.',
@@ -213,6 +286,8 @@ final class ImportedWorkspaceInventoryObservation {
     List<String> missing,
     this.recordedAt,
     this.recordJson,
+    this.directDirectory,
+    this.linkedAcquisition,
   ) : scopes = List.unmodifiable(scopes),
       files = List.unmodifiable(files),
       indexPathsNotSeen = List.unmodifiable(missing);
@@ -238,6 +313,9 @@ final class ImportedWorkspaceInventoryObservation {
     'commit_authorized',
   };
   final ImportedWorkspaceInventoryStatus status;
+  final bool directDirectory;
+  final ImportedLinkedIndexAcquisition? linkedAcquisition;
+  String get commonObjects => 'unknown';
   final String requestDigest, recordJson;
   final String? reason, indexHash;
   final int? indexByteLength;
@@ -278,11 +356,15 @@ final class ImportedWorkspaceInventoryObservation {
       }
       rejectDuplicateJsonMembers(raw);
       final d = jsonDecode(raw);
+      final keys = {
+        ..._keys,
+        if (!request.directDirectory) ..._linkedObservationKeys,
+      };
       if (d is! Map<String, dynamic> ||
-          d.length != _keys.length ||
-          !d.keys.toSet().containsAll(_keys) ||
+          d.length != keys.length ||
+          !d.keys.toSet().containsAll(keys) ||
           d['version'] is! int ||
-          d['version'] != 1 ||
+          d['version'] != (request.directDirectory ? 1 : 2) ||
           d['scope'] != 'imported-workspace-inventory-observation' ||
           d['request_sha256'] != request.digest ||
           d['git_state_verified'] != false ||
@@ -303,6 +385,29 @@ final class ImportedWorkspaceInventoryObservation {
       final status = ImportedWorkspaceInventoryStatus.values.singleWhere(
         (s) => s.name == d['status'],
       );
+      ImportedLinkedIndexAcquisition? acquisition;
+      final roots = request.roots;
+      if (roots != null) {
+        if (d['layout_profile'] !=
+                ImportedLinkedWorkspaceInventoryIntent.profile ||
+            d['metadata_root'] != roots.metadataRoot ||
+            d['common_objects'] != 'unknown') {
+          throw const FormatException();
+        }
+        if (status == ImportedWorkspaceInventoryStatus.observed) {
+          acquisition = ImportedLinkedIndexAcquisition.decode(
+            d['layout_acquisition'],
+            roots,
+          );
+          final expected = request.acquisition;
+          if (expected == null ||
+              jsonEncode(_proof(acquisition)) != jsonEncode(_proof(expected))) {
+            throw const FormatException();
+          }
+        } else if (d['layout_acquisition'] != null) {
+          throw const FormatException();
+        }
+      }
       final items = d['files'] as List,
           missingRaw = d['index_paths_not_seen'] as List;
       final files = <ImportedWorkspaceInventoryFile>[], missing = <String>[];
@@ -417,7 +522,9 @@ final class ImportedWorkspaceInventoryObservation {
         files,
         missing,
         at,
-        jsonEncode({for (final k in _keys) k: d[k]}),
+        jsonEncode({for (final k in keys) k: d[k]}),
+        request.directDirectory,
+        acquisition,
       );
     } catch (_) {
       throw const FormatException(
@@ -432,12 +539,21 @@ final class ImportedWorkspaceInventoryObservation {
     ImportedIndexReadRequest indexRequest,
     ImportedIndexObservation indexObservation,
   ) {
-    final rebuilt = ImportedWorkspaceInventoryRequest.create(
-      indexRequest: indexRequest,
-      indexObservation: indexObservation,
-      scopes: request.scopes,
-      inventoryId: request.inventoryId,
-    );
+    final rebuilt = request.directDirectory
+        ? ImportedWorkspaceInventoryRequest.create(
+            indexRequest: indexRequest,
+            indexObservation: indexObservation,
+            scopes: request.scopes,
+            inventoryId: request.inventoryId,
+          )
+        : ImportedWorkspaceInventoryRequest.linked(
+            intent: ImportedLinkedWorkspaceInventoryIntent(
+              indexRequest: indexRequest,
+              indexObservation: indexObservation,
+              scopes: request.scopes,
+              inventoryId: request.inventoryId,
+            ),
+          );
     if (!rebuilt.matches(request) || requestDigest != request.digest) {
       throw const FormatException('Inventory inputs changed.');
     }
