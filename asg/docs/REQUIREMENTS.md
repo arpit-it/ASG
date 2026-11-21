@@ -27201,3 +27201,158 @@ zero partial facts on changed inputs/Stop/unsupported paths. Keep full F20/CE01
 and #404 open; #400 platform deferrals, marketplace gate and F23-last unchanged.
 Fresh exact PR review, required CI and verified merge remain pending at this
 candidate record; do not mark the prerequisite Done before those checks.
+
+
+### 2026-11-21 — PR845 verified; scoped workspace inventory app work started
+
+Done: bounded prerequisite404-unindexed-path-admission via PR845 verified protected
+merge4c30c64470be07bfbf3d8d982f85ad511aa1d6ee, reviewed remote1b84a9a316f0e3c6deb69dc9cd170ddc77c72e06,
+localfa5d84b332eecbbe2e4213f3205d74c9d393cc30/treec725dfc440cf8dae60937d9325448d104ecc9e1c.
+Exact3file published diffs/blobs equal local evidence. RequiredCI44909721238success,
+Python136862736905/Flutter136862737343 all steps/poststeps passed; decoded logs zero
+error markers. Linux2958PASS/97platformskips, Chrome17, browser transport, web and
+independent generated projectsPASS. Fresh exact PR review no blockers and no open
+conversations; main/base unchanged before merge. Plugin main/PR/#404OPEN and fetched
+merged tree agree. Coordinator merge/outcome recorded, integration/claim released.
+Local57owned cases and index12/metadata33PASS; no app inventory acceptance claimed.
+Manual task-to-merge1927.0s/CI observation698.1s, incompletefalse; finalPRreviewrework0,
+prototype review fixes precede final candidate, bounded prerequisite outcome1;
+escaped defects unknown(zero observations). Created PR attachment attempted; existing
+thread100attachment identity limit preserved. Issue updated without closing F20.
+
+Immediately claimed404-literal-workspace-inventory from verified main in the existing
+registered clean worktree. New pure model privately snapshots and freezes reviewed
+1..4 scopes, explicit dot singleton, ASCII/path1024bytes/workspace depth8, canonical
+sorting, case aliases/duplicates/ancestor overlap/traversal/Git namespace refusal
+and component-boundary membership. Four focused regression testsPASS. This is the
+first app checkpoint; request/response provenance, controller/store/native host,
+consent/results view, packaging and full validation are not complete. No UI ability
+or accepted filesystem evidence yet. Next within this task: exact wire/upstream
+index binding and recomputed membership/missing-path decoding; then lifecycle/UI.
+Separate helper writer admitted only for two new Python paths in its registered
+helper checkout, under exact shared wire draft and same verified prerequisite;
+root owns app/docs/manifests/workflow paths. No overlapping edits or publication.
+FullF20/CE01/#404 staysOPEN, #400platform deferrals/marketplace/F23-last unchanged.
+Six unrelated primary edits, owner processes and working outputs preserved; no
+model requests, installs, downloads, stable replacement, cloud provisioning/deploy.
+
+
+Scoped inventory app checkpoint continued: new ImportedWorkspaceInventoryRequest
+has exact version1 inventory schema,16KiB request cap, external-runtime/nonce
+validation, immutable canonical scope list and index request/observation/hash/length
+binding. Existing index/workfile/HEAD requests and saved records unchanged. Create
+requires matching successful upstream evidence; restore rejects duplicate/unknown
+keys, wrong scalar types, unsorted/unsupported scopes and changed schema. Seven
+focused model testsPASS; full Flutter analysis clean. No request dispatch/UI/helper
+packaging yet. Response decoding must still recompute labels and complete missing
+paths against the captured index, and all controller/native lifecycle checks remain
+pending. Helper writer is resolving a derived index-prefix memory bound before its
+focused checkpoint; source and application acceptance remain in progress/unmerged.
+
+
+Initial app checkpoint follow-up: architecture plus model8PASS, analysis clean;
+root commitcc78ab84 retains exact request/scope implementation. Helper writer stopped
+with clean two-file commit3b7ee79698d7f20eafcb9451039632a7d0623d6c,
+treef73d53a5edafe09d7f7843abb1f7be13d91bce6d in registered helper checkout.
+Helper10groups/index12/metadata33/inventory9/product32PASS, including isolated
+three-assetCLI. Derived unique index prefixes bounded8192/aggregate262144ASCII
+bytes, cancellation perprefix; casefold ancestor overlap aligned with app intent.
+Receipt /tmp/asg404-literal-helper-checkpoint.json and owned fixture receipt
+/tmp/asg404-literal-helper-fixture.json. No publication/cherry-pick yet. Helper
+claim release confirmed after stopping; app claim remains active for resume. Integrate
+the preserved helper commit only through clean serialized release/re-scope once
+app work is ready. Next: strict response decoder recomputing exact membership and
+missing list, store/controller/native/consent/results integration and full tests,
+web/isolatedMac/native/IAB/requiredCI/freshreview/merge. No full app acceptance yet.
+
+
+### 2026-11-21 — F20 / #404 scoped literal workspace inventory, final local candidate
+
+Resumed app parent404-literal-workspace-inventory atb253237 from verified main
+4c30c64470be07bfbf3d8d982f85ad511aa1d6ee. Main unchanged/#404OPEN/no PR confirmed.
+Clean parent ownership split into disjoint app and native tracks; helper checkpoint
+3b7ee796 and native dc57dc4b stopped/released before sole integration claim
+404-literal-inventory-integration combined both through scoped cherry-picks.
+No overlapping writers or shared writer checkout. Existing parent commits retained.
+
+New explicitly reviewed inventory request binds root/interpreter/nonce, captured
+index request/observation fingerprints and exact index hash/length to immutable
+1..4 sorted nonoverlapping directory scopes (dot root alone requires explicit
+selection). Existing index/workfile/HEAD consent and saved formats unchanged.
+Read regular-file names plus bounded index bytes only. No ignore/filter/Git/project/
+model command or working-file content read. Whole-root does not silently omit
+build folders; explicit scopes hold bounded ancestor catalogs without traversing
+unrelated branches. Typed result rejects schema/authority/status inventions and
+recomputes every membership label and the complete scoped missing declaration
+list against captured upstream index entries. Missing index declarations may be
+deeper than traversed directories; they are literal declarations, not traversal.
+Git untracked/ignored/filtered/authenticated state remains unknown and write/
+commit authority false. This remains a bounded observation, not atomic snapshot.
+
+Bounds:256catalog entries/128files/64catalog directories/64KiB names/1024relative
+path bytes/workspace depth8/224owned descriptors including transient scan. Derived
+index namespace<=8192prefixes/256KiB, perprefix cancellation;256result rows. No-follow
+single-link regular files held for metadata identity without content reads. Joint
+catalog/descriptor/layout/index-lock fences and final Stop/deadline exclude partial
+facts. File/index-directory and directory/index-file collisions consistently refuse.
+Native host packages exact3trusted assets privately with isolated Python/process-
+group Stop/cleanup. Fixed capture hanging when exit completes but streams remain
+open; regression verifies Stop settles capture and still awaits cleanup. Controller
+uses shared source ownership and zero-update durable/runtime/upstream fences;
+uncertain cleanup retains ownership. Results are ephemeral and previous dated
+observations become historical after failed/stopped/stale reads. Expandable entry
+under index flow preserves compact existing layouts; exact scopes/limits shown in
+consent, literal labels and explicit unknown status shown in results.
+
+Local focused47PASS, helper11groups/index12/metadata33/acceptance-inventory9/product32
+PASS. Full3091FlutterPASS/13platformskips, formatter/analyze clean; productionweb
+and isolated unsignedMac buildPASS. Bundle com.arsinha.asg.inventoryvalidation,
+not installed/launched over stable app. Three packaged helper bytes match tested
+source in web/Mac; /tmp/asg404-literal-inventory-bundle-receipt.json. Actual owned
+native read after database reopen verifies indexed/not-declared names, explicit
+new consent/no replay, lock refusal/historical evidence, unchanged source and
+app inputs, cleanup and zero model requests; separate receipt
+/tmp/asg404-literal-inventory-native-reopen-receipt.json.
+
+IAB synthetic UI tab42PASS: startup/Cancel0reads, exact scopes consent, visible
+membership/missing results and unknown Git status, forged/refused historical
+handling, delayed Stop and changed-runtime exclusion;6reads/0appwrites/1deliberate
+fixture change, no native/source/model access. Receipt
+/tmp/asg404-literal-inventory-iab-receipt.json. Owned loopback8415 server stopped.
+Native actual evidence and browser synthetic evidence remain separate. Full test
+run caught old compact index-panel overflow from inline new form; expandable entry
+fixed it, both panels11PASS, then full tests/builds repeated. Read-only review
+identified helper/app file-directory mismatch; fixed and tested. No remaining
+blocking integration findings. Acceptance inventory regenerated with historical
+observations/identities retained; no combined current-support verdict inferred.
+Fresh exact PR review, all required CI and verified remote merge still gate Done.
+
+Next eligible requirement gap under existing #404 after this verified merge:
+404-linked-worktree-admission. Existing readers require a direct .git directory
+and explicitly refuse .git files/commondir/gitdir; a linked worktree therefore
+cannot use the imported index/inventory flow. Investigate a bounded owned-fixture
+prerequisite for literal .git-file metadata declarations and explicit metadata-
+root intent, without silently following owner paths or widening current consent.
+Acceptance: demonstrate current refusal, characterize bounded literal declaration/
+root binding, aliases/links/hardlinks/traversal/changed declaration/Stop/deadline
+refusals and descriptor cleanup, using owned fixtures only. Determine whether a
+safe explicit separate metadata-root profile is feasible before app admission.
+No Git commands, project/model execution, owner traversal, source/index/ref writes
+or authentication claim. Record concrete evidence and smallest next decision;
+reuse umbrella #404. FullF20/CE01 staysOPEN; #400 unavailable platforms/marketplace/
+F23-last unchanged. Preserve six unrelated primary edits, owner processes and
+working outputs; no installs/downloads/stable replacement/cloud/deployment.
+
+
+PR846 first requiredCI44913964328 failed2existing compact index-panel tests on
+Linux:2px overflow,3001PASS/98skips; Python job136875477558PASS. No merge occurred.
+Reviewed decoded logs and reduced the new collapsed entry's standard spacing
+with dense layout. Added Linux/macOS-theme standard-density refusal/Stop coverage;
+local12panel testsPASS. Old spacing still passed the local reproduction, so Linux
+CI remains the actual defect evidence and required verification gate. Revised
+full3092FlutterPASS/13skips, format/analyze clean, web and isolatedunsignedMac
+builds repeatedPASS. Helper bytes still match both artifacts. Existing native/
+IAB receipts have unchanged helper/model/controller/panel inputs; they do not
+claim a new Linux or owner-workspace observation. Fresh review/new required CI
+on the appended revision remain mandatory. First CI failure/paired observation
+and review rework recorded; previous exact-head approval is superseded.

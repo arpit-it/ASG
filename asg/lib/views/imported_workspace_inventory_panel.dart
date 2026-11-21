@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+import 'package:flutter/material.dart';
+
+import '../controllers/imported_index_controller.dart';
+import '../controllers/imported_workspace_inventory_controller.dart';
+import '../models/imported_workspace_inventory_observation.dart';
+import '../services/imported_workspace_inventory_host_factory.dart';
+import '../services/imported_workspace_inventory_store.dart';
+import '../services/record_storage.dart';
+
+class ImportedWorkspaceInventoryPanel extends StatefulWidget {
+  const ImportedWorkspaceInventoryPanel({
+    super.key,
+    required this.root,
+    required this.records,
+    required this.index,
+    this.controller,
+  });
+  final String root;
+  final RecordStorage records;
+  final ImportedIndexController index;
+  final ImportedWorkspaceInventoryController? controller;
+  @override
+  State<ImportedWorkspaceInventoryPanel> createState() =>
+      _ImportedWorkspaceInventoryPanelState();
+}
+
+class _ImportedWorkspaceInventoryPanelState
+    extends State<ImportedWorkspaceInventoryPanel> {
+  late ImportedWorkspaceInventoryController controller;
+  final paths = TextEditingController();
+  ImportedWorkspaceInventoryController _create() =>
+      widget.controller ??
+      ImportedWorkspaceInventoryController(
+        root: widget.root,
+        store: ImportedWorkspaceInventoryStore(widget.records),
+        host: createImportedWorkspaceInventoryHost(),
+        index: widget.index,
+      );
+  @override
+  void initState() {
+    super.initState();
+    controller = _create();
+  }
+
+  @override
+  void didUpdateWidget(covariant ImportedWorkspaceInventoryPanel old) {
+    super.didUpdateWidget(old);
+    if (old.root != widget.root ||
+        !identical(old.records, widget.records) ||
+        !identical(old.index, widget.index) ||
+        !identical(old.controller, widget.controller)) {
+      final previous = controller;
+      controller = _create();
+      if (!identical(previous, controller)) {
+        previous.dispose();
+        paths.clear();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    controller.dispose();
+    paths.dispose();
+    super.dispose();
+  }
+
+  Future<void> _request() async {
+    final owner = controller;
+    final request = await owner.prepare(
+      paths.text
+          .split('\n')
+          .map((p) => p.trim())
+          .where((p) => p.isNotEmpty)
+          .toList(),
+    );
+    if (!mounted || !identical(owner, controller) || request == null) return;
+    final agreed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Read scoped workspace names?'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Read regular-file names within these exact directories and bounded index bytes. Working-file contents are not read. No Git, ignore rules, filters, project commands or model requests run. Files and app records are not changed.',
+              ),
+              SelectableText('Folder: ${request.root}'),
+              SelectableText('Existing interpreter: ${request.python}'),
+              for (final scope in request.scopes) SelectableText(scope),
+              SelectableText('Expected index SHA-256: ${request.indexHash}'),
+              const Text(
+                'Up to 256 catalog entries, 128 files, 64 directories and depth 8. Only selected scopes are traversed; generated folders are not automatically excluded. Index absence does not mean Git untracked. This grants no write or commit permission.',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Read names'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || !identical(owner, controller)) return;
+    await owner.inspect(request, confirmed: agreed == true);
+  }
+
+  List<Widget> _result(
+    ImportedWorkspaceInventoryObservation value, {
+    required bool current,
+  }) => [
+    const Divider(),
+    Text(
+      current
+          ? 'Completed scoped name read'
+          : 'Previous scoped name read — historical',
+    ),
+    Text('Read at ${value.recordedAt.toIso8601String()}'),
+    if (value.observed) ...[
+      const Text(
+        'Literal index declarations only. Git untracked, ignored and filtered status and repository authentication remain unknown. No write or commit authority.',
+      ),
+      for (final scope in value.scopes)
+        SelectableText('Reviewed scope: $scope'),
+      Text('${value.files.length} regular-file names observed'),
+      for (final file in value.files)
+        SelectableText(
+          '${file.path} — ${file.indexed ? 'indexed declaration' : 'not declared by this index'}',
+        ),
+      Text(
+        '${value.indexPathsNotSeen.length} in-scope index declarations not seen',
+      ),
+      for (final path in value.indexPathsNotSeen)
+        SelectableText('Not seen: $path'),
+      ExpansionTile(
+        title: const Text('Name-read identity'),
+        children: [
+          SelectableText('Index SHA-256: ${value.indexHash}'),
+          SelectableText('Read request SHA-256: ${value.requestDigest}'),
+        ],
+      ),
+    ] else
+      const Text(
+        'No workspace names were accepted. Inputs were unsupported, changed, stopped or outside the read bounds.',
+      ),
+  ];
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: controller,
+    builder: (context, _) => Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Scoped workspace names',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const Text(
+              'First complete an index read. Enter 1–4 nonoverlapping literal directories, one per line. Use . alone only to explicitly review the whole root. Git untracked, ignored and filtered status remains unknown.',
+            ),
+            if (!controller.supported)
+              const Text(
+                'Workspace name reading is unavailable on this platform.',
+              ),
+            TextField(
+              controller: paths,
+              enabled: !controller.busy && !controller.confirming,
+              minLines: 2,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                labelText: 'Directory scopes',
+                hintText: 'e.g. lib',
+              ),
+            ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton(
+                  onPressed: controller.canPrepare ? _request : null,
+                  child: const Text('Review scoped name read'),
+                ),
+                if (controller.canStop)
+                  OutlinedButton(
+                    onPressed: controller.cancel,
+                    child: const Text('Stop name read'),
+                  ),
+              ],
+            ),
+            if (controller.busy) const LinearProgressIndicator(),
+            if (controller.stopping) const Text('Finishing name-read cleanup…'),
+            if (controller.workerBlocked)
+              const Text(
+                'Another source worker owns cleanup. Wait for confirmed cleanup.',
+              ),
+            if (controller.cleanupUncertain)
+              const Text(
+                'Worker cleanup is unconfirmed. Shared ownership remains held.',
+              ),
+            if (controller.error != null) SelectableText(controller.error!),
+            if (controller.observation case final value?)
+              ..._result(value, current: controller.observationCurrent),
+            if (controller.lastObserved case final previous?)
+              if (!identical(previous, controller.observation))
+                ..._result(previous, current: false),
+          ],
+        ),
+      ),
+    ),
+  );
+}
