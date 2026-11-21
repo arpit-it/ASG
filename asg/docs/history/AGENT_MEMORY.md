@@ -15571,3 +15571,124 @@ linked immutablecommit-source admission; existing ImportedCommitReadRequest has
 onlysource/python/commit/paths and directhelper layout, with no explicitprivate/
 commonroot acquisition. Inspect bounded owned immutable selectedcode/context
 composition and physical liveness before any source-context appprofile.
+
+
+### 2026-11-21 — linked HEAD app merged; immutable-source prerequisite started
+
+Done bounded404-explicit-linked-head-comparison through PR856 protectedmerge
+125aa5074afee6a5c7233ff505606f9975d12829, reviewedremote
+b1b79dcba96e4b829a4fcd1fa510fa10601cfe5d/local775ed72dc24bd5d4376772dff2f62ebbc62ca4a1,
+exacttree84a25096fa9cd1f45cee6bebd24b70f324d06d4f matches plugin/fetchedmain.
+RequiredCI44943129978 Python136964492408/Flutter136964492208 every step/poststep
+passed; decodedlogs inspected zeroerrors, Linux3070PASS/102explicitplatformskips,
+Chrome17 and transport/staticHTML/web/generated checksPASS. Rootfresh exact18file
+review and additional read-only exactpublishedreview found no blocker; unchanged
+head/base and no unresolved threads beforemerge. Local3162PASS/13skips,44affected,
+113Python/product32/inventory9/analyze/format819, actualnative3root packed/mixed
+DBreopen/alias/temp/Stop, productionweb/isolatedMac7helperidentity and IAB6reads/
+0appwrites/1fixturechange passed. ExistingHEAD exited/openstreams Stop hang fixed
+with non-vacuous regression. No authenticatedGit/status/write/modelsharing/commit
+authority; unread wholepack/platform limits retained. FullF20/CE01/#404OPEN.
+
+Coordinator merge/outcome recorded; completedintegration and writerclaim released.
+Manual finalintegrationtrack start-to-merge1740.8s/CIobservation622.1s, incomplete
+false/reviewrework0/verifiedboundeduseroutcome1, escapeddefectsunknown(zero
+observations). Not provider timing or whole multi-checkpoint/two-writer elapsed
+time. Evidence /tmp/asg404-linked-head-comparison-integration-metrics.json.
+Primarysixunrelatededits, ownerprocesses/stableapp/workingoutputs preserved; owned
+preview8425 stopped. Attachment attempted; existing100identity limit persists.
+No install/modeldownload/unrestrictedexecution/cloudprovisioning/deployment.
+
+Immediately claimed canonical404-linked-commit-source-admission from verified
+main under same#404/F20 and fourdocscope. Actualgap: ImportedCommitReadRequest
+has onlysource/python/commit/selectedpaths; imported_commit_source._Repository
+requires direct.git and _ObjectReader runs gitcat-file. This next prerequisite
+uses pure commit/tree/blob parsers only plus the new held3root facade/objectstore;
+never call that commandbackend or silently replace an explicitcommit with HEAD.
+
+Initialowned16probesPASS:8observations/8refusals, confirmedclosedFDs; relevant
+committedsource/linkedHEAD/HEAD/pack/linkedindex/index/metadata142checksPASS.
+Exact prototype /tmp/asg404_linked_commit_source_probe.py SHA256
+07b94c2f8eb88cc9fc069b6ebb3d27ebd924083ec64fb46d2249803c6fcd7542; receipt
+/tmp/asg404-linked-commit-source-probe-receipt.json. Loosely/packed/mixed explicit
+commit, BOM/CRLF/multibyte/empty executablemode, differingprivateHEAD and changed
+workingbody observations pass. Missingselection/invalidUTF8/NUL/lateobject/index/
+commonroot/Stop/deadline refuse. Guard excludes privateHEAD, references, working
+body and unrelatedblob contents; packranges allow only header/trailer, full
+manifest trees and selectedblob. Complete2file committedmanifest count AND
+canonicalSHA match independently declared fixturemanifest; selected base64/SHA/
+length/mode equal originalimmutablebytes. Workingbody/HEAD differences do not
+claim currentworkingstate. Popen/read/pread/rangeguards are real; no writes/model
+requests are auditedcode observations, not syscallcounters. Fixture preparation/
+preservation reads remain outside guard. No ownerrepository contents read.
+
+Acceptance for this prerequisite: explicitvalidatedcommit, retainedsource/private/
+common proof/index and bounded completecommittedtree traversal/fingerprint, exact
+selectedUTF8 bytes/modes, sourceBOM/lineending preservation, no workingbody reads/
+commands/implicitstores. Do not manufacture manifest evidence from selected-only
+paths. Current prototype reuses a lexical linkedHEAD schema with syntheticfixture
+parent labels; it is NOT a new immutablewire/actualappparentlineage/consent/native
+profile. Sharedobjectstore has narrower tree/object/expansion limits than legacy
+commandbackend; larger trees remain unverified. Next expand fulltree/selection/
+aggregate/unsafeobject/packdelta/budget/cleanup/currentinput adversaries before
+freshreview/requiredCI/verifiedmerge. Initial16case checkpoint is not completed
+acceptance. FullF20/CE01/#404 staysOPEN, #400platformdeferrals/marketplacegate/
+F23-last unchanged; REQUIREMENTS.md remains solequeue, no duplicateissue.
+
+
+### 2026-11-21 — linked immutable-source prerequisite: expanded evidence (#404)
+
+Canonical404-linked-commit-source-admission expandedowned54casesPASS:
+13observations/41refusals, confirmedclosedFDs. Exact prototype SHA256
+8c3b2e2825b582a8c4ce4cad3748b3733611c4e6603317d6243efcac936080d3 at
+/tmp/asg404_linked_commit_source_probe.py; receipt
+/tmp/asg404-linked-commit-source-probe-receipt.json. Original16case prototype and
+receipt retained *_v1.py / *-v1.json with originalSHA
+07b94c2f8eb88cc9fc069b6ebb3d27ebd924083ec64fb46d2249803c6fcd7542. Relevant
+production committedsource/linkedHEAD/HEAD/pack/linkedindex/index/metadata142PASS.
+
+Complete recursively acquired manifest is asserted against independent flatfixture
+path/mode/blob declarations and canonicalSHA/count, including repeated-tree DAG
+paths and emptytrees. Exact selected count/pathorder precedes every byte/base64/
+SHA/length/mode assertion. Loose/packed/mixed/depth2selectedobjects, BOM/CRLF/
+multibyte/empty executablemode, explicitcommit differing from HEAD and changed
+workingbody facts pass without reading privateHEAD/ref/workingbody/unselectedblob
+contents. Fourselections and exact64KiBaggregate pass.
+
+Natural depth16/directory128/manifest2048/aggregate64KiB overflow cases assert the
+intended refusal reason. Directory/manifest fixtures share canonicaltree/blob
+identities, so distinctobject70 cannot preempt those traversal guards. Immutable
+blob32769 and widecommittedtree beyond64KiB reject with assertedinvalid_object
+reason; workingfixturebytes remain small, avoiding syntheticHEAD preIO bounds
+masquerading as immutableobject evidence. Storeprofile remains narrower than
+legacyimmutable tree1MiB: tree64KiB/object70/expanded256KiB/encoded512KiB/depth32
+plus linkedFD128/catalog64/4096. Broader legacycapacity is not established.
+
+Added unsafeobjectlinks/hardlinks, corruptimmutableblob/tree/commit, wrongrootpack,
+invalidcommit/duplicate/over-selection preIOzero-content-read, casemismatch,
+unsupportedunselectedtree mode/casecollisions/alternates, lateobject/tree/index/
+marker/backlink/commondir/private/common/source/locks/packindex/pack changes,
+Stop/deadline duringblobread and interruptedclose/Stopafterclose factdiscard.
+Knownfixture effect reads stay outside readerguard. Inode/read/pread/Popen and
+exactselectedpack/basechain rangeguards are real; effects remain auditedcode
+observations, not syscallcounters. Unselectedpackedblob and its unrelateddelta
+chain are excluded. No ownerrepository content, sourcewrites or modelrequests.
+
+Read-only review found no blocker; final assertionstrengthenings rerun54PASS.
+This is a command-free owned prerequisite, not immutableapp/wire acceptance.
+Explicitcommit/paths are separate prototypearguments outside syntheticHEAD wire
+digest, parenthashlabels are fixturelabels, and no actualnewappconsent/lineage/
+hostprofile is enabled. Complete boundedmanifest/objectfacts do not authenticate
+origin, establish currentworktree state, verify unreadwholepack or grant mutation/
+execution/commit authority. Output remains bounded128KiB, naturalFDexhaustion/
+reuse and expanded adversaries remain unverified. RequiredCI/freshexactpublished
+review/verifiedmerge remain mandatory before this boundedprerequisite Done.
+
+Next eligible implementation afterverifiedmerge: explicit linked immutable-source
+workflow under existing#404/F20. Begin pure immutable capture of restoredactual
+linkedHEAD request/observation, retained3root/commondir/indexproof and canonical
+parentdigests, explicitvalidatedcommit and frozenDartselection/newnonce; never
+silently substitute HEAD. Complete strictseparatewire/manifest/sourcebyte and
+current-input/consent/native/Stop/history integration, legacycompatibility and
+fullvalidation in one coherenttask. FullF20/CE01/#404OPEN; #400platformdeferrals/
+marketplacegate/F23-last unchanged. REQUIREMENTS.md is solequeue.
