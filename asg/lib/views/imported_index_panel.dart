@@ -200,6 +200,7 @@ class _ImportedIndexPanelState extends State<ImportedIndexPanel> {
               if (!identical(previous, controller.observation))
                 ..._observation(previous, current: false),
             ExpansionTile(
+              dense: true,
               title: const Text('Scoped workspace names'),
               children: [
                 ImportedWorkspaceInventoryPanel(

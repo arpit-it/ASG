@@ -12047,3 +12047,17 @@ or authentication claim. Record concrete evidence and smallest next decision;
 reuse umbrella #404. FullF20/CE01 staysOPEN; #400 unavailable platforms/marketplace/
 F23-last unchanged. Preserve six unrelated primary edits, owner processes and
 working outputs; no installs/downloads/stable replacement/cloud/deployment.
+
+
+PR846 first requiredCI44913964328 failed2existing compact index-panel tests on
+Linux:2px overflow,3001PASS/98skips; Python job136875477558PASS. No merge occurred.
+Reviewed decoded logs and reduced the new collapsed entry's standard spacing
+with dense layout. Added Linux/macOS-theme standard-density refusal/Stop coverage;
+local12panel testsPASS. Old spacing still passed the local reproduction, so Linux
+CI remains the actual defect evidence and required verification gate. Revised
+full3092FlutterPASS/13skips, format/analyze clean, web and isolatedunsignedMac
+builds repeatedPASS. Helper bytes still match both artifacts. Existing native/
+IAB receipts have unchanged helper/model/controller/panel inputs; they do not
+claim a new Linux or owner-workspace observation. Fresh review/new required CI
+on the appended revision remain mandatory. First CI failure/paired observation
+and review rework recorded; previous exact-head approval is superseded.

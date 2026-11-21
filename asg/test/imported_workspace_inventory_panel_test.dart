@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/models/imported_workspace_inventory_observation.dart';
 import 'package:asg/views/imported_workspace_inventory_panel.dart';
+import 'package:asg/views/imported_index_panel.dart';
 
 import 'imported_index_controller_test.dart' as baseline;
 import 'imported_workspace_inventory_controller_test.dart';
@@ -271,4 +272,52 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     index.dispose();
   });
+  testWidgets(
+    'compact index parent remains usable during refusal and Stop with standard density',
+    (tester) async {
+      for (final platform in [TargetPlatform.linux, TargetPlatform.macOS]) {
+        for (final stop in [false, true]) {
+          final r = await baseline.indexRecords();
+          final h = baseline.IndexHost();
+          if (stop) h.gate = Completer();
+          final c = baseline.indexController(r, h);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: ThemeData(
+                platform: platform,
+                visualDensity: VisualDensity.standard,
+              ),
+              home: Scaffold(
+                body: ImportedIndexPanel(
+                  root: '/project',
+                  records: r,
+                  controller: c,
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Review index read'));
+          await tester.pumpAndSettle();
+          if (!stop) r.values['studio.runtimeSetup.v1'] = 'changed';
+          await tester.tap(find.text('Read index'));
+          await tester.pump(const Duration(milliseconds: 300));
+          if (stop) {
+            await tester.tap(find.text('Stop index read'));
+          }
+          await tester.pumpAndSettle();
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: '$platform Stop=$stop',
+          );
+          expect(c.observation, isNull);
+          expect(c.busy, isFalse);
+          expect(h.calls, stop ? 1 : 0);
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump();
+        }
+      }
+    },
+  );
 }
