@@ -15870,3 +15870,102 @@ rebuilt and all eight helper bytes reverified. No stable app change or native UI
 launch. Initial PR858 CI44950106735 is superseded and cannot establish final
 checks; revised published head requires fresh exact review and required CI.
 Recorded review rework: one blocking finding fixed, not an escaped defect.
+
+
+### 2026-11-21 — PR #858 verified merge and next #404 investigation started
+
+The bounded linked immutable-source workflow is verified merged in PR #858
+(https://github.com/arpit-it/ASG/pull/858), protected squash
+22821683d488d2162804bdbe518a3d5eb42dc3cc. Reviewed remote revision
+77ecddd443bd019fcc9c9569a727e1f30028ad26 and tested local
+93bddb90cc8778b1dce4e8bfa88a4926f15b5b39 map to the exact merged tree
+bbc24868500d17c6659101f1958782f84cdf1acb. Plugin main, fetched main/tree,
+closed/merged PR and still-open umbrella #404 verified. Required CI44950618897:
+Python136987577856 and Flutter136987578071 all steps/poststeps succeed; both
+logs inspected with zero error markers. Linux3109 passes/103 explicit platform
+skips, Chrome17 passes, transport/staticHTML/web/independent generated checks pass.
+The combined cleanup uncertainty race was fixed before merge and freshly reviewed.
+Local evidence: fullFlutter3202 passes/13 explicit skips, reader123 and product/
+inventory41 passes, clean834-file format/analysis, web/privateMac builds and all
+8 helper bytes match. Additional exact-tree owned end-to-end fixture passed all
+four actual native controllers with an explicit commit different from HEAD,
+packed then mixed objects, real DB reopen/fresh consent, exact BOM/CRLF bytes and
+all owned files/durable inputs preserved. Receipt:
+/tmp/asg404-linked-source-native-flow-receipt.json. No installed stable replacement,
+native UI launch, model call, install, provisioning or deployment was performed.
+
+Coordinator merged/outcome evidence recorded; integration and finished claim
+released. Manual final-track observations: start-to-merge1463.39s, CI observation
+wait1088.18s (includes superseded cancelled run), review rework1, bounded verified
+user outcomes1. These are operator observation intervals, not provider timings or
+whole-feature elapsed duration; escaped defect total stays unknown. Primary dirty
+main and its six unrelated edits remain preserved.
+
+
+Immediately started and claimed existing #404 planning admission investigation
+on verified main. The pure supplied-fixture probe passes12 checks: linked nonce/
+dated HEAD identity changes remain distinct, while intentional legacy planning
+projection retains historical bytes and omits acquisition lineage. Current app
+metadata/requirements still bind and linked receipts cannot masquerade as legacy
+contexts. This is not a legacy defect or fresh native-read claim. The concrete
+missing handoff and bounded adapter admission are tracked only in REQUIREMENTS.md;
+no implementation/approval/model-sharing or write authority is inferred. Probe
+receipt /tmp/asg404-linked-source-planning-probe-receipt.json; zero model requests,
+source mutations or native reads. Full F20/CE01/#404 stays open with #400,
+marketplace and F23-last limits unchanged.
+
+
+### 2026-11-21 — #404 linked-source planning admission evidence
+
+Resumed owned `404-linked-source-planning-admission` on verified main
+22821683d488d2162804bdbe518a3d5eb42dc3cc. Existing interfaces were checked:
+ImportedCommitContext intentionally projects historical committed bytes and app
+planning inputs; ImportedPlanStore accepts documents/source/legacy commit types,
+rebuilds an internal snapshot store in save(), and ImportedPlanController exposes
+the old proposal route only through capturedCommit. No linked-source planning
+handoff exists in the delivered product.
+
+The original12 pure compatibility checks pass. Four additional owned temporary
+Flutter test groups pass with isolated supplied fixtures and app records. They
+confirm the proposed naive adapter hazard: projecting two distinct linked reads
+with identical historical bytes into capturedCommit yields equal old contexts,
+so a previously approved plan becomes current and the legacy proposal guard is
+true. This is intentional legacy behavior in isolation, not a currently wired
+product vulnerability. Do not implement that adapter. A separate prototype keeps
+the complete strict ImportedLinkedCommitSourceRecord.data plus exact metadata/
+requirements under a separate versioned scope, with a256KiB UTF8/character cap.
+Its digest changes for source nonce, dated HEAD parent, literal common-link proof,
+source receipt date and app metadata/requirements. It preserves exact captured
+BOM/CRLF bytes, rejects refusal records/foreign roots/malformed or noncanonical
+records/duplicate keys/authority escalation/legacy downgrade, and exposes no
+currentness/write/commit authority. Caller list changes cannot rewire the capture.
+
+The two32KiB source-file aggregate fits at95111 encoded bytes; a valid100-item
+requirements board with2000-character acceptance text naturally exceeds the cap
+and refuses before publication. This is a bounded context admission, not support
+for all maximum requirement/source combinations. The ordinary fixture context is
+7503bytes. Canonical empty revision0 requirements need the existing explicit empty
+board restoration rule; a generic RequirementsBoard.fromJson call refused it in
+the first prototype, then the corrected rule passed. The proposed context cannot
+enter capturedCommit's typed slot; it is not an implemented PlanStore adapter or
+approval capability. No generic advisory/model route is admitted by includesSource.
+
+Evidence: /tmp/asg404-linked-planning-admission-extended-receipt.json and log;
+prototype /tmp/asg404_linked_planning_candidate.dart SHA256
+0121f56c8f2d9de4c123a86abf9452e452ddcf6a83dd73d4f8da2793cb860da8;
+tests /tmp/asg404_linked_planning_admission_test.dart SHA256
+991d708bcd23eda477a95af7d809bc69a1c6e6125615aabdb0890019a2cd11dc.
+These are owned supplied/synthetic-fixture probes, not fresh native acquisition,
+production execution, approved plans for user projects, model calls or source
+mutations. Product files and existing formats are unchanged in this investigation.
+Its required PR review/CI/verified merge remain pending before prerequisite Done.
+
+
+Admission conclusion: use a distinct linked historical planning context rather
+than recasting into capturedCommit. Future store snapshot forwarding and explicit
+UI commit/provenance rendering are required; keep the legacy proposal guard and
+unrelated advisory/model routes off. Pure construction does not establish current
+source, approval or sharing authority; the future controller must reject cached
+success after refusal/Stop and require fresh initial review. The coherent next
+implementation and acceptance criteria are queued only in REQUIREMENTS.md under
+existing #404. No implementation/Done claim or source behavior changed here.
