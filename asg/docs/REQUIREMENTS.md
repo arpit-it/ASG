@@ -30040,7 +30040,7 @@ authored command, install, model request, source mutation, marker deletion, outp
 creation or permission expansion is part of this recheck.
 
 
-### Canonical task: 404-linked-original-copy-recheck — In progress
+### Canonical task: 404-linked-original-copy-recheck — Done
 
 Existing umbrella F20/CE01/#404. Dependency: verified merge of
 `404-linked-copy-recheck-admission`; do not implement or claim this dependent
@@ -30272,7 +30272,7 @@ legacy copy/comparison/recheck records. This is a missing separate linked profil
 not evidence that current linked inputs bypass old app admission.
 
 
-### Canonical task: 404-linked-isolated-proposal-admission — Queued prerequisite pending
+### Canonical task: 404-linked-isolated-proposal-admission — In progress
 
 Existing F20/CE01/#404 umbrella, dependency the verified merged complete
 `404-linked-original-copy-recheck` workspace, not a local domain checkpoint.
@@ -30302,3 +30302,257 @@ No limit or acceptance was weakened. The helper assets are being rebuilt and the
 actual native probe rebound to the revised frozen source before exact PR review.
 The independent generated Flutter project fixture also passed. Earlier native/build
 observations remain dated to their source inputs until these refresh checks finish.
+
+
+### 2026-11-22 — PR #866 verified merge; linked isolated admission started
+
+The complete bounded linked-original-copy read-only recheck is verified merged in
+PR #866 (https://github.com/arpit-it/ASG/pull/866), protected squash
+aa98de02ce6499f8b39602f00add215d8bdf2260. Reviewed published
+b6bf8980343de7156f5219a1fac0c72b41bb23a3 and tested local
+ea32f0fbbfbb1b043187eca4f17bad9a2f714387 match merged tree
+df68e46d791aa94118b68b9e523da39486321b4c. Plugin main/merged PR/open #404
+and fetched main/tree verified. Required CI44976815323 Python137068439252 and
+Flutter137068439436 every step/poststep successful; both decoded logs inspected,
+zero error markers and no unresolved conversations. Fresh exact270198-character
+PR diff matched local reviewed contents; root-inclusive depth correction resolved
+its final blocker. Final actual native read-only probe was rerun on ea32f0f,
+matching/changed/all3marker refusals and database reopen passed with journal/source
+preserved. Both rebuilt helper assets exactly matched source in web/private Mac
+bundles. Earlier local3354Flutter/13skip,17Chrome,38Python/821cases/2skip,881format,
+clean analysis, transport/static/independent generation and startup evidence remain
+separately described above; no installed-app replacement or native UI launch.
+
+Coordinator merge/outcome recorded, integration and completed writer claim released.
+Manual integration-track start-to-merge1351.31s, observed CI wait586.79s, recorded
+review rework3, bounded verified outcome1; these are local manual observations,
+not provider CI timing or whole-F20 completion. Escaped-defect observations0 does
+not establish a known global total. Primary dirty main/unrelated edits preserved.
+F20/CE01/#404 remains OPEN for remaining acceptance; #400 platform deferrals,
+marketplace and F23-last gates remain unchanged.
+
+Immediately claimed queued `404-linked-isolated-proposal-admission` from verified
+merged main in the reused registered worktree. Initial read-only supplied-data
+investigation confirms legacy edit factories/stores are typed to legacy copy,
+comparison and recheck records. Separate linked history keys do not supply a legacy
+confirmed copy; moving new raw journal into the old key raises an explicit retained
+history error. Legacy edit/recheck decoders reject new linked request/receipt wires,
+even a scope-only projection; valid legacy edit control still restores without
+source/execution authority. These are namespace/codec boundaries, not a current
+app bypass or native isolated-replacement capability. Exact retained linked
+comparison/current journal bindings remain available for the next typed-join audit.
+
+Two pure groups PASS: `/tmp/asg404-linked-isolated-admission_test.dart`, SHA256
+ec67cd1b082f33a36d38d8e9030c5e6c5db47014341bab004779a9ae38f5afaa;
+log `/tmp/asg404-linked-isolated-admission-tests.log`. Fake records unchanged/no
+writes; no native host, Git/repository command, source/copy read, new output,
+execution or model dispatch. Implementation is not admitted by this checkpoint.
+Continue the canonical investigation with exact current approved plan/comparison/
+confirmed-copy/fresh-matching-recheck joins, stale/foreign/recovery failure cases
+and bounded physical/readset/empty-replacement prerequisites. Legacy helper uses
+Git discovery and wider scanner/marker assumptions, so do not delegate its writer
+unchanged. Record the separate linked profile and consent/Stop/recovery decision
+before implementation; prerequisite remains In progress, not Done.
+
+
+### 2026-11-22 — Linked isolated proposal admission investigation and decision
+
+The claimed prerequisite `404-linked-isolated-proposal-admission` under F20/CE01/
+#404 now has bounded evidence for a separate linked isolated-replacement profile.
+Product code, old namespaces, schemas, workflow and permissions are unchanged.
+Required exact review/CI/verified merge still gate prerequisite Done and any writer.
+
+Evidence on main aa98de02ce6499f8b39602f00add215d8bdf2260:
+
+- Original two namespace/codec groups remain preserved at their recorded source
+  SHA256ec67cd1b082f33a36d38d8e9030c5e6c5db47014341bab004779a9ae38f5afaa.
+  Legacy stores cannot obtain a confirmed copy from linked-only records; legacy
+  edit/recheck codecs refuse linked wires and scope-only projections. A valid
+  legacy control still restores. No current app admission bypass is established.
+- Expanded five pure groups PASS in
+  `/tmp/asg404-linked-isolated-admission-v2_test.dart`, SHA256
+  9b1a4e1f804e5af845b09e2d4bab47b74b7d61dc621cca2331b98275534afcf4;
+  log `/tmp/asg404-linked-isolated-admission-v2-tests.log`. The investigation-only
+  equality sketch reparses strict typed records and joins exact current supplied
+  plan/comparison, confirmed original attempt, whole journal, runtime and matching
+  request-bound recheck. Changed plan/approval/current comparison/runtime/history,
+  foreign receipt, pending/new unconfirmed recovery refuse. Acknowledged newer
+  uncertainty can select only the older confirmed copy, bound to a newly captured
+  whole journal and new request/receipt. It does not promote the uncertain copy.
+  Restored/equal supplied records still satisfy the sketch, proving that equality
+  alone cannot establish actual dispatch, freshness, current consent or authority.
+- Manual linked previews can retain empty replacement text even for a BOM/legal
+  source. Preview is non-mutating and does not approve stripping those features.
+  The proposed-copy factory/native preflight must separately preserve BOM presence
+  and the exact supported leading SPDX/copyright header. Initial test expectation
+  that preview itself refuses such text was corrected to distinguish preview from
+  write admission; no product behavior was changed to satisfy the probe.
+- Fourteen owned Mac prerequisite groups PASS; probe
+  `/tmp/asg404_linked_isolated_proposal_preflight_probe.py`, SHA256
+  eb07a00f986058f7bbe61b91a026dec6006e98cfb43a639458c325b9977f19c8;
+  receipt `/tmp/asg404-linked-isolated-proposal-preflight-receipt.json`, SHA256
+  78fdc993fe7cba295dedbf02247fc12d23a459137220101361427a2cdd5bcdca;
+  log `/tmp/asg404-linked-isolated-proposal-preflight.log`. Receipt retains six
+  exact production/test input hashes. Git discovery, child processes, write opens,
+  filesystem mutations and candidate stage/publication calls were trapped. One
+  explicitly guarded legacy prepare invocation stopped at Git discovery before
+  any output/staging effect. Fixture setup and one declared owned harness body
+  mutation are not product effects or new write permission.
+- Generic legacy scanner accepted32769-byte file,262145-byte aggregate,129dirs and
+  root-inclusive17levels, and ignored a dangling linked pending marker. Merged
+  linked observer refused the respective profile limits/marker. Independent128FD
+  ledger, final-catalog body mutation, Stop/deadline and close-uncertainty precedence
+  controls passed. No new writer was exercised. Adjusted replacement size evidence
+  is arithmetic only:262144-1+1 fits;262144-1+2 does not. A writer must enforce it
+  before creating a run. Repeated original blobs count at every materialized path.
+- Legacy edit parser accepts supplied empty replacement shape and its format policy
+  permits plain/no-BOM/no-legal empty content. Legacy later comparison parser rejects
+  after-byte-length0 while the same nonempty shape accepts. This is another missing
+  linked policy, not permission to reinterpret a legacy receipt or claim a future
+  comparison works. Original/source/copy/journal data were preserved by observers.
+- Forty-two focused legacy edit/request/store/comparison and linked comparison/
+  copy/recheck/architecture regressions PASS; log
+  `/tmp/asg404-linked-isolated-admission-regressions.log`. No unrelated build or
+  full-suite rerun is needed for this documentation-only investigation. Required
+  remote CI remains mandatory. No model inference, installed app change, deployment
+  or repository-authored execution occurred.
+
+#### Separate linked isolated-replacement admission contract
+
+1. Use separate typed request/receipt/journal/store/controller/native/view surfaces,
+   scope/profile and record namespace; do not cast/project into old edit records or
+   call the legacy writer unchanged. Initial profile name
+   `explicit-linked-isolated-proposal-v1`, host scope
+   `imported-linked-commit-edit-request`, journal prefix
+   `studio.importedLinkedCommitEdit.v1.`. Preserve all old records/formats. This is
+   one coherent isolated proposed-copy workspace, not arbitrary source synthesis,
+   diagnostics, approval revival, repository replacement, execution or deployment.
+2. Factory and restore require strict typed whole original-copy history, exact saved
+   linked comparison/current approved plan, current trusted Python and exact fresh
+   matching linked recheck request/receipt. Reconstruct every fact; no opaque-digest
+   fallback. Require no unresolved original or proposed-copy recovery and select only
+   a durably confirmed original attempt. Its retained comparison/context/plan/proposal,
+   commit/tree/manifest/selected literal path/mode/blob/hash/byte facts must match the
+   current approved saved comparison exactly. Recheck must bind the whole current
+   original journal, selected attempt/request/receipt, all3roots/current runtime and
+   original complete tree/fingerprint/file/dir/byte counts. Acknowledgement is only
+   inspection, never promotion/replay. Pure restoration never recreates current
+   in-memory one-use consent or fresh worker ownership.
+3. Explicit permission precedes full original-copy reread, including nonselected/
+   binary bytes, executable bits, literal empty directories and protected-directory/
+   runtime identity metadata. Then present exact replacement bytes/hash, destination,
+   original copy/history/plan/comparison/recheck identities for separate one-use
+   creation consent. Review cancellation, replacement controller, changed inputs,
+   stale restored receipt and repeated clicks cannot inherit either consent. Shared
+   source-worker ownership and zero-update CAS fence current folder/runtime/source/
+   requirements/approved plan/saved comparison/both journals around the read. Final
+   write admission revalidates all inputs and durably commits pending before any
+   writer dispatch. Native writer performs its own complete original preflight;
+   a dated matching receipt is not perpetual proof and cannot substitute for it.
+4. Compact duplicate-free canonical request limit64KiB, receipt32KiB, UTF8 round-trip
+   and scalar checks, fixed profile/caps and nonzero attempt/recheck IDs. Bind current
+   runtime, three protected source/private/common roots, exact original-copy/run,
+   original journal/attempt/request/receipt and fresh read hashes/ID, current saved
+   plan/context/proposal/comparison hashes, original tree/manifest/counts/fingerprint,
+   selected before mode/blob/hash/length, exact replacement/after hash/UTF8 length,
+   chosen existing destination parent and new attempt. No whole plan, journal,
+   unselected source body or model prompt in host wire. Replacement remains<=16KiB/
+   500lines, including0bytes only when supported BOM/legal-header preservation permits;
+   reject no-op replacement and malformed/binary selected text. Preserve literal
+   replacement bytes, line endings, BOM presence and supported exact legal header.
+5. New journal bounded1MiB/16attempts retains sufficient strict frozen typed original
+   history/comparison and read request/receipt to reconstruct each operation; labels
+   alone are insufficient. Reserve worst-case nested escaping, a bounded final32KiB
+   receipt and acknowledgement/settlement metadata BEFORE pending admission. Natural
+   overflow refuses before host work; never drop/rewrite older attempts to fit.
+   Pending/unconfirmed restart never replays. Late results after Stop/disposal/input
+   change, missing process settlement or cleanup uncertainty cannot become prepared
+   working output. Preserve older confirmed output. Recovery acknowledgement records
+   explicit inspection only; no promotion, auto-retry, cleanup or marker removal.
+6. Command-free Mac writer reads only the explicit original copy plus protected root/
+   resolved-runtime storage directory identity metadata. No original working bodies,
+   .git file/index/refs/objects/instructions/Git discovery/model calls or repository
+   command execution. Hold exact canonical no-link/no-case-alias paths, private source
+   run, regular single-link entries, full original tree/fingerprint/counts/bytes and
+   selected original bytes. Disallow both-direction physical/lexical overlap of new
+   destination with all3protected roots, resolved runtime storage and original run/
+   copy; choose a separate existing parent for this bounded profile. Reject bundle
+   destinations; trusted Python.framework configuration stays valid and protected.
+7. Enforce32768bytes/file,262144materialized bytes PER PATH,2048files,128directories
+   INCLUDING ROOT and16root-inclusive directory levels. Original copied blob limits
+   are historical only; no70object re-acquisition is needed. Read and validate all
+   original entries and selected before bytes; compute adjusted total
+   originalBytes-beforeBytes+replacementBytes and enforce<=262144 BEFORE creating
+   any output run. Carry one joint128FD budget over protected ancestry, original
+   readset, staging, dup/scandir reservations, publication and every cleanup phase.
+   Register acquired descriptors before identity reads; retain uncertain accounting,
+   refuse additional acquisition when capacity is unavailable, attempt all closes.
+8. One bounded Stop/deadline domain spans full preflight, staging, copy, final original/
+   output readsets, exclusive publication, marker finalization, response construction
+   and all closes. Check all original pending markers, including dangling links, at
+   initial/between/final fences; use own `.asg-linked-edit-pending` for new runs.
+   Preserve complete regular binary/empty/executable and literal empty/DAG directory
+   content. Substitute exactly one existing selected path, preserving its executable
+   mode and all other paths/bytes; zero replacement leaves a zero-byte file, not a
+   deletion. Reconstruct expected new tree/full fingerprint and prove unchanged
+   file/directory counts, original content and exactly the one reviewed byte change.
+9. Fresh private run and exclusive no-replace publication only; no overwrite of
+   original repository, original copy, earlier proposals or installed app. Predictable
+   preflight refusals create no run; after-write failures retain a named pending or
+   unconfirmed run for inspection. Validate catalogs before a complete final entry
+   signature pass, then protected/copy/output/root/runtime/privacy/marker identities
+   through response construction. No two-scan shortcut. These remain dated bounded
+   fences, not an atomic filesystem transaction. Late Stop/deadline/serialization/
+   close uncertainty suppresses prepared facts. Marker removal and database prepared
+   confirmation are non-atomic; best-effort marker retention/restoration cannot grant
+   success when any phase is uncertain. Cleanup uncertainty outranks Stop and normal
+   refusal; preserve inspectable path only, never promote incomplete output.
+10. Native host uses only audited bundled helpers, owned private process session,
+    bounded stdout/stderr, strict exit/framing and confirmed reaping. Exited worker
+    with open streams must settle Stop/deadline/disposal without waiting on EOF.
+    Unknown session/worker/temp cleanup is sticky and blocks all replacement work;
+    disposal cannot release a shared lease ahead of an in-flight late uncertain
+    receipt. History-only UI remains available without current plan/runtime/native
+    access. Unsupported platforms show explicit unavailability under #400. No install,
+    download, model execution, stable replacement, cloud provisioning or deployment.
+
+A prepared proposed-copy receipt is a dated complete output observation, never
+later mutation/diagnostic/execution approval. Empty replacement must be represented
+consistently in this profile's factory/preflight/receipt; do not claim the old fresh
+comparison parser supports it. A later linked fresh-comparison surface remains
+unavailable until separately verified; it does not justify splitting this initial
+request/journal/controller/native/UI workspace into function-only PRs.
+
+
+### Canonical task: 404-linked-isolated-proposal-copy — Queued prerequisite pending
+
+Existing F20/CE01/#404 umbrella. Dependency: verified merged
+`404-linked-isolated-proposal-admission` decision above, not a local test sketch.
+Observable outcome: explicitly read/confirm an exact saved linked original copy,
+review one current approved manual replacement and create a separate bounded
+proposed copy with a retained exact attempt/receipt and conservative Stop/recovery,
+without changing original repository/copy/older outputs or granting execution.
+Implement one coherent separate request/receipt/retained-typed journal/store/
+controller/native host/helper/consent/history workspace. Begin with strict pure
+factory/restore and receipt tests; agree wire before admitting disjoint native and
+app writers. Preserve the canonical contract above and required MVC boundaries.
+
+Acceptance: exact typed current-plan/comparison/confirmed-copy/fresh-read joins;
+namespace/scope/malformed/duplicate/UTF8/size/nonce rejection; stale/foreign approval,
+copy/read/recovery/runtime and released worker lease; durable pending before host
+with natural journal/reserve overflow; actual full binary/zero/executable/empty-DAG
+copy preserving BOM/CRLF/legal headers; exact one existing selected replacement,
+including supported0bytes and no-op refusal; original and adjusted materialized
+exact/over caps before staging; all marker types, aliases/replacements,16/17 empty
+root-inclusive depths,128FD independent ledger/open/dup/fstat/scandir/close failures;
+final catalog/entry/root/runtime/output races, late Stop/deadline/serialization and
+unknown cleanup precedence; exclusive no-replace publication, preserved prior output,
+non-atomic finalization and unconfirmed restart without replay/promotion/deletion.
+Test zero source/original-copy mutation and no Git/object/model/repository execution;
+pre/post CAS/disposal/controller replacement/one-use read/create consent; narrow/
+large-text/history/unsupported routes and stable route controllers; actual disposable
+Mac controller/production database close/reopen, private web/Mac builds/assets,
+full relevant required regressions, exact PR review, required CI and verified merge.
+Keep full F20/CE01/#404 open for remaining acceptance, with unavailable platforms
+under#400, marketplace gate and F23-last unchanged. Later fresh linked comparison/
+diagnostics/execution stays unavailable; this task grants none of that authority.
