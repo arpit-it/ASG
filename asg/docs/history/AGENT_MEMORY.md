@@ -19928,3 +19928,112 @@ pass. Logs /tmp/asg404-birth-admission-{flutter,analysis,format,web,product,inve
 All production runtime/helper/host/asset/workflow bytes are unchanged; newly run
 private native V3 controls are the evidence, not a new production handoff pass.
 Exact PRreview/requiredCI/verifiedmerge remain pending before Done.
+
+
+### Bootstrap admission merged; metadata startup hardening started — 22 November 2026
+
+PR #885 (https://github.com/arpit-it/ASG/pull/885) protected-merged as
+8f0e78edfc438ff5a72f2be27caa7e281a13efb0, verified tree
+739cb4a6749eecab264b71e98cac80b0999622ad. Plugin main, merged PR, raw tree
+and fetched origin agree with local9b16d4c6 and publishedd2a68a50. Fresh exact
+review, zero conversations, required CI45060432076 every step/poststep and
+positive local readiness preceded merge. Flutter job137324885548 and Python
+job137324885780 passed; decoded logs zero errors/ResourceWarnings. Local
+Flutter3510pass/13explicit skips, analysis/format/web/product32/inventory9 pass;
+remote Linux3392pass/103skips and Chrome17pass. Manual observed CI643s;
+provider timing unknown. Coordinator merge/outcome recorded and ownership released.
+
+The final private native V3 probe passed17 cases, preserving original launch
+identity and demonstrating captured-request/helper continuity with independent
+parent rejection after transport changes. Earlier file-capsule counterfactual
+remains a rejected design, not authority. One literal trusted stub was used;
+actual four-module production capture and native host wiring are not yet delivered.
+No production runtime, helper, host, asset or workflow changes in this admission.
+
+Immediately claimed404-linked-sdk-bootstrap-continuity-integration and started
+canonical404-linked-sdk-bootstrap-continuity-fence. ASG-bootstrap claimed the
+disjoint eight-path source contract in the registered404-packed-head-helper
+worktree on verified8f0e78ed main. Typed original-witness context, fixed inline
+capture, internal snapshot runner and sticky early Stop are being implemented.
+Integration owner retains shared docs/inventory and final validation; no integration
+lock or competing runtime/build worker. Source handoff must stop/release before
+adoption. Full linked diagnostics/F20/CE01/#404 stays open and analysis disabled;
+workspace creator delegation, SDK trust/compatibility, consent and execution gates
+remain pending. #400/marketplace/F23-last and unrelated edits/processes preserved.
+
+
+### Bootstrap continuity implementation checkpoint — 23 November 2026
+
+Resumed owned404-linked-sdk-bootstrap-continuity-fence; plugin main remains
+8f0e78edfc438ff5a72f2be27caa7e281a13efb0, no open PR. Root and source claims
+remain disjoint/valid, no integration lock; root lease renewed. Sourcewriter has
+implemented original-witness typed context, fixed inline capture, sticky Stop
+bridge and internal raw-request runner in its own worktree. Existing26 native-host
+lifecycle groups passed (/tmp/asg404-bootstrap-host-first.log); actual four-module
+capture/fault/Stop and typed-context tests are still being added. This is an
+unpublished working checkpoint, not full acceptance or a tested final revision.
+
+Root read-only inspection identified a marker publication review concern: after
+closing the created pending marker, path-based link/unlink needs original marker
+identity checks across each transition, preserving replaced/foreign markers on
+uncertainty. Sent concrete correction and transition-fault test requirements to
+the sourcewriter before handoff. Acquired-fstat/close uncertainty and actual four
+production module no-reopen coverage remain required. No source adoption or merge;
+next continue this same owned task through focused tests and final integration.
+Full diagnostics/F20/CE01 remains open and analysis disabled; no SDK/analyzer/model
+or repository program execution, stable replacement or deployment occurred.
+
+
+Bootstrap continuity review continuation: sourcewriter reports actual four-module
+capture/fault fixtures, typedcontext/host30 and actualnative6 passing, including
+worker-success then changed request/helper rejection. Marker-transition fix now
+checks original identity and preserves detected replacements; source remains
+unpublished and final lifecycle retest pending. Root inspected current source and
+raised a second concrete review concern: the new cleanup-uncertain stderr token
+must survive chunked/late delivery while Stop reaps without waiting indefinitely
+for borrowed streams. Exact-buffer decode before EOF or canceled subscriptions
+must not silently clear uncertainty. Sent bounded Stop/stream-failure/overflow
+regression requirements before handoff. Continue same claimed task; no final
+validation, publication or merge claimed. Remote main8f0e78ed/no open PR unchanged.
+
+
+### Metadata bootstrap continuity integrated for final checks — 23 November 2026
+
+Stopped/released clean source handoff7033f149da19202631274976303d4022845ef9a0
+(treebee83de3b2479d3064ddce45d9624ed151a9d682) adopted as15603816. Eight paths
+implement typed original native witness/current launch context, fixed inline entry,
+five-file exact capture and four-module snapshot runner without later transport
+reopen. Marker identity checks preserve detected foreign replacements. Permanent
+early Stop bridge survives candidate initialization; stderr, stream faults/overflow
+and missing EOF on bounded Stop retain cleanup uncertainty for explicit recovery.
+No analysis/workspace/policy dispatch or SDK/analyzer/model execution is enabled.
+
+Writer focused checks154Python/74Dart/9actualMac passed. Root independently reran
+154Python (15.072s),9actualMac (7s) and analysis clean3.9s on adopted source.
+Full Flutter, legacy/product/inventory and private Mac/web builds still running;
+publication/fresh final PRreview/requiredCI/verifiedmerge remain pending.
+
+Scope-transition audit: root released docs-only claim, then attempted expanded
+claim with the stopped SAME-task handoff erroneously listed as an unmerged known
+dependency. Coordinator correctly refused. Shell command did not stop on that
+Python failure and continued the cherry-pick. No concurrent writer remained, and
+no source edit/publication occurred. Removed that erroneous dependency (verified
+PR885 remains prerequisite), retained handoff as validation evidence, and acquired
+exclusive404-linked-sdk-bootstrap-continuity-publication before further work.
+Preserve this error; no history/ref/protection/database rewriting or retroactive
+claim assertion. All future dependent shell steps must explicitly stop on failure.
+Full F20/CE01/#404 remains open; canonical continuity task stays In progress.
+
+
+Final local integration checks passed on15603816 source: Flutter3519pass/13explicit
+skips (2m06s), linked Python154pass15.072s, strictlegacy94pass68.414s, actualMac9pass,
+analysis clean3.9s,929file format unchanged, product32pass, privateMac/web builds
+pass (web22.7s), all FOUR bundled Python assets byte-identical to source in BOTH
+builds. Logs /tmp/asg404-bootstrap-root-{flutter,python,legacy,native,analysis,format,
+product,macos,web}.log. Inventory first correctly rejected stale generated contents;
+regenerated inventory for new test source and reran9pass2.357s in
+/tmp/asg404-bootstrap-root-inventory-retested.log. Historical observations are not
+promoted to a new platform/runtime pass. No stable app replacement occurred.
+Source helperSHAd469dedde2d2a12f10675ca6e866d454830eb12351f0879369ab860be9b04761.
+Next resume this same owned task for exact publication, fresh PR review, requiredCI
+and verified protected merge. Task remains In progress; no delivered merge claim.

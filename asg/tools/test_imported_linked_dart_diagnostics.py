@@ -1802,5 +1802,342 @@ class JobWorkspaceTests(unittest.TestCase):
         self.assertEqual((retained / 'transport').read_bytes(), b'caller-owned transport')
         self.assertFalse(owner.fds)
 
+@unittest.skipUnless(sys.platform == 'darwin', 'Mac retained bootstrap identity')
+class BootstrapSnapshotTests(unittest.TestCase):
+    setUp = SdkAcquisitionTests.setUp
+    make_sdk = SdkAcquisitionTests.make_sdk
+    sdk_wire = SdkAcquisitionTests.sdk_wire
+    names = ('imported_linked_dart_diagnostics.py', 'imported_linked_commit_edit_comparison.py',
+             'imported_linked_commit_copy_recheck.py', 'prepare_self_candidate.py')
+
+    def fixture_launch(self):
+        self.case = getattr(self, 'case', 0) + 1
+        root = self.fixture.f.base / ('bootstrap-' + str(self.case))
+        root.mkdir(mode=0o700)
+        sources = {}
+        for name in self.names:
+            body = Path(__file__).with_name(name).read_bytes()
+            (root / name).write_bytes(body)
+            sources[name] = body
+        raw = reader.canonical(self.sdk_wire()).encode('utf-8')
+        (root / 'request.json').write_bytes(raw)
+        info = root.stat()
+        context = dict(version=1, scope='asg-linked-sdk-bootstrap-launch', root=str(root),
+            device=info.st_dev, inode=info.st_ino, nonce='a' * 32,
+            request_sha256=hashlib.sha256(raw).hexdigest(), request_byte_length=len(raw),
+            assets=[dict(name=name, byte_length=len(body), sha256=hashlib.sha256(body).hexdigest())
+                    for name, body in sources.items()], budget_ms=30000)
+        return root, context
+
+    def run_launch(self, root, context, *, stage=None, mutate=None, raw_context=None, nonce=None, digest=None):
+        import builtins
+        import signal
+        code = (Path(__file__).parents[1] / 'lib/services/imported_linked_dart_bootstrap_entry.dart').read_text()
+        code = code.split("r'''", 1)[1].rsplit("'''", 1)[0]
+        namespace = {'__name__': 'asg_inline_test'}
+        handler, dispatched, loaded, opened = [], [], [], []
+        output, errors = io.StringIO(), io.StringIO()
+        exec_, compile_, open_, read_ = builtins.exec, builtins.compile, os.open, os.read
+        close_, fstat_, link_, unlink_ = os.close, os.fstat, os.link, os.unlink
+        previous = {name: module for name, module in sys.modules.items() if name.startswith('asg_snapshot_')}
+        def event(name):
+            if mutate is not None: mutate(name, namespace)
+            if name == stage: handler[0](signal.SIGTERM, None)
+        def install(sig, callback):
+            handler.append(callback)
+            event('handler')
+        def opening(name, flags, *args, **kwargs):
+            if namespace.get('_candidate', [None])[0] is not None:
+                if name in self.names or name == 'request.json' or str(name).startswith(str(root)):
+                    raise AssertionError('No bootstrap open after candidate load')
+            result = open_(name, flags, *args, **kwargs)
+            opened.append((name, result))
+            event('open:' + str(name))
+            return result
+        def reading(fd, count):
+            value = read_(fd, count)
+            name = next((str(name) for name, held in reversed(opened) if held == fd), '')
+            event('read:' + name)
+            return value
+        def closing(fd):
+            name = next((str(name) for name, held in reversed(opened) if held == fd), '')
+            event('close-before:' + name)
+            if name == str(root): event('root-close-before')
+            result = close_(fd)
+            event('close-after:' + name)
+            if name == str(root): event('root-close-after')
+            return result
+        def identity(fd):
+            if namespace.get('_fds', {}).get(fd, 'missing') is None:
+                name = next((str(name) for name, held in reversed(opened) if held == fd), '')
+                event('acquired-fstat:' + name)
+            return fstat_(fd)
+        def linking(*args, **kwargs):
+            event('link-before')
+            value = link_(*args, **kwargs)
+            event('link-after')
+            return value
+        def unlinking(*args, **kwargs):
+            event('unlink-before')
+            value = unlink_(*args, **kwargs)
+            event('unlink-after')
+            return value
+        def compiling(source, filename, *args, **kwargs):
+            if str(filename).startswith('<asg-snapshot:'):
+                event('compile:' + str(filename))
+            return compile_(source, filename, *args, **kwargs)
+        def executing(source, globals_=None, locals_=None):
+            filename = getattr(source, 'co_filename', '')
+            snapshot = str(filename).startswith('<asg-snapshot:')
+            if snapshot: event('exec-before:' + filename)
+            result = exec_(source, globals_, locals_)
+            if snapshot:
+                loaded.append(filename)
+                module = sys.modules[globals_['__name__']]
+                if hasattr(module, '_bundled'):
+                    module._bundled = lambda *a, **k: (_ for _ in ()).throw(AssertionError('No path fallback'))
+                if globals_['__name__'] == 'asg_snapshot_imported_linked_dart_diagnostics':
+                    runner = module.run_sdk_review_snapshot
+                    def dispatch(*args, **kwargs):
+                        event('dispatch')
+                        dispatched.append(True)
+                        return runner(*args, **kwargs)
+                    module.run_sdk_review_snapshot = dispatch
+                event('exec-after:' + filename)
+            return result
+        try:
+            with patch.object(sys, 'argv', ['-c', raw_context if raw_context is not None else reader.canonical(context),
+                         nonce if nonce is not None else context['nonce'],
+                         digest if digest is not None else context['request_sha256']]), \
+                 patch.object(signal, 'signal', install), patch.object(os, 'setsid'), \
+                 patch.object(sys, 'stdout', output), patch.object(sys, 'stderr', errors), \
+                 patch.object(os, 'open', opening), patch.object(os, 'read', reading), \
+                 patch.object(os, 'close', closing), patch.object(os, 'fstat', identity), \
+                 patch.object(os, 'link', linking), patch.object(os, 'unlink', unlinking), \
+                 patch.object(builtins, 'compile', compiling), patch.object(builtins, 'exec', executing):
+                with self.assertRaises(SystemExit) as exit_: exec_(code, namespace)
+            self.assertEqual(len(handler), 1, 'Sticky bridge must never be replaced by a module/runner')
+            return exit_.exception.code, output.getvalue(), errors.getvalue(), namespace, dispatched, loaded
+        finally:
+            for name in tuple(sys.modules):
+                if name.startswith('asg_snapshot_'): del sys.modules[name]
+            sys.modules.update(previous)
+
+    def test_actual_four_modules_review_from_snapshots_with_every_path_fallback_forbidden(self):
+        root, context = self.fixture_launch()
+        before = {str(p): p.read_bytes() for p in self.fixture.f.base.rglob('*') if p.is_file()}
+        code, output, errors, state, dispatched, loaded = self.run_launch(root, context)
+        self.assertEqual((code, errors), (0, ''))
+        self.assertEqual(json.loads(output)['status'], 'reviewed')
+        self.assertEqual(len(loaded), 4); self.assertEqual(dispatched, [True])
+        self.assertFalse(state['_fds']); self.assertFalse(state['_uncertain'])
+        after = {str(p): p.read_bytes() for p in self.fixture.f.base.rglob('*') if p.is_file()}
+        after.pop(str(root / 'sdk-session'))
+        self.assertEqual(after, before)
+
+    def test_each_captured_file_link_size_truncate_and_change_refuses_before_marker_or_exec(self):
+        for name in ('request.json', *self.names):
+            for fault in ('symlink', 'hardlink', 'directory', 'oversize', 'truncate', 'changed-read'):
+                with self.subTest(name=name, fault=fault):
+                    root, context = self.fixture_launch()
+                    file = root / name
+                    external = self.fixture.f.base / ('target-' + str(self.case))
+                    retained_body = file.read_bytes()
+                    external.write_bytes(retained_body)
+                    if fault == 'symlink': file.unlink(); file.symlink_to(external)
+                    elif fault == 'hardlink': file.unlink(); os.link(external, file)
+                    elif fault == 'directory': file.unlink(); file.mkdir()
+                    elif fault == 'oversize': file.write_bytes(file.read_bytes() + b'x')
+                    elif fault == 'truncate': file.write_bytes(file.read_bytes()[:-1])
+                    fired = []
+                    def mutate(event, state):
+                        if fault == 'changed-read' and event == 'read:' + name and not fired:
+                            fired.append(True)
+                            body = file.read_bytes()
+                            file.write_bytes(body[:-1] + bytes([body[-1] ^ 1]))
+                    code, output, errors, state, dispatched, loaded = self.run_launch(root, context, mutate=mutate)
+                    self.assertEqual(code, 2); self.assertEqual(output, '')
+                    self.assertFalse(dispatched); self.assertFalse(loaded)
+                    self.assertFalse((root / 'sdk-session').exists()); self.assertFalse(state['_fds'])
+                    self.assertEqual(external.read_bytes(), retained_body)
+
+    def test_stop_every_capture_compile_exec_and_candidate_handoff(self):
+        stages = ['handler', 'root-close-before', 'root-close-after', 'dispatch']
+        stages += ['read:' + name for name in ('request.json', *self.names)]
+        stages += [prefix + '<asg-snapshot:' + name[:-3] + '>'
+                   for name in self.names for prefix in ('compile:', 'exec-before:', 'exec-after:')]
+        for stage in stages:
+            with self.subTest(stage=stage):
+                root, context = self.fixture_launch()
+                code, output, errors, state, dispatched, loaded = self.run_launch(root, context, stage=stage)
+                self.assertEqual(code, 2)
+                if output: self.assertEqual(json.loads(output)['reason'], 'stopped')
+                self.assertTrue(state['_stopped'][0]); self.assertFalse(state['_fds'])
+                if state['_candidate'][0] is not None:
+                    self.assertTrue(state['_candidate'][0]._stop_requested)
+                if stage != 'dispatch': self.assertFalse(dispatched)
+
+    def test_original_root_retarget_and_wrong_context_never_creates_marker(self):
+        for fault in ('identity', 'nonce', 'hash', 'budget', 'unknown', 'retarget'):
+            root, context = self.fixture_launch()
+            if fault == 'identity': context['inode'] += 1
+            elif fault == 'nonce': context['nonce'] = '0' * 32
+            elif fault == 'hash': context['request_sha256'] = '0' * 64
+            elif fault == 'budget': context['budget_ms'] = True
+            elif fault == 'unknown': context['extra'] = True
+            moved = root.with_name(root.name + '-held')
+            fired = []
+            def mutate(event, state):
+                if fault == 'retarget' and event == 'read:request.json' and not fired:
+                    fired.append(True); root.rename(moved); root.mkdir(mode=0o700)
+                    (root / 'foreign').write_bytes(b'keep')
+            code, output, errors, state, dispatched, loaded = self.run_launch(root, context, mutate=mutate)
+            self.assertEqual((code, output), (2, '')); self.assertFalse(dispatched); self.assertFalse(loaded)
+            self.assertFalse((root / 'sdk-session').exists()); self.assertFalse(state['_fds'])
+            if fault == 'retarget': self.assertEqual((root / 'foreign').read_bytes(), b'keep')
+
+
+
+    def test_each_capture_acquired_identity_read_and_unknown_close_failure(self):
+        for name in ('request.json', *self.names):
+            for phase in ('acquired-fstat:', 'read:', 'close-after:'):
+                with self.subTest(name=name, phase=phase):
+                    root, context = self.fixture_launch()
+                    fired = []
+                    def mutate(event, state):
+                        if event == phase + name and not fired:
+                            fired.append(True)
+                            raise OSError('injected capture phase fault')
+                    code, output, errors, state, dispatched, loaded = self.run_launch(root, context, mutate=mutate)
+                    self.assertTrue(fired); self.assertEqual(code, 2); self.assertEqual(output, '')
+                    self.assertFalse(dispatched); self.assertFalse(loaded); self.assertFalse(state['_fds'])
+                    self.assertFalse((root / 'sdk-session').exists())
+                    if phase != 'read:':
+                        self.assertTrue(state['_uncertain'])
+                        self.assertEqual(errors, 'Linked SDK bootstrap cleanup uncertain.\n')
+
+    def test_marker_original_inode_checks_preserve_replacements_each_transition(self):
+        for phase in ('close-after:sdk-session.pending', 'link-after', 'unlink-after'):
+            with self.subTest(phase=phase):
+                root, context = self.fixture_launch()
+                fired = []
+                victim = root / ('sdk-session' if phase == 'unlink-after' else 'sdk-session.pending')
+                def mutate(event, state):
+                    if event == phase and not fired:
+                        fired.append(True)
+                        victim.unlink()
+                        victim.write_bytes(b'foreign marker preserved')
+                code, output, errors, state, dispatched, loaded = self.run_launch(root, context, mutate=mutate)
+                self.assertTrue(fired); self.assertEqual((code, output), (2, ''))
+                self.assertEqual(errors, 'Linked SDK bootstrap cleanup uncertain.\n')
+                self.assertEqual(victim.read_bytes(), b'foreign marker preserved')
+                self.assertFalse(dispatched); self.assertFalse(loaded); self.assertFalse(state['_fds'])
+
+    def test_deadline_and_postcapture_transport_change_use_original_snapshots_only(self):
+        root, context = self.fixture_launch()
+        fired = []
+        def changed(event, state):
+            if event == 'compile:<asg-snapshot:imported_linked_dart_diagnostics>' and not fired:
+                fired.append(True)
+                (root / 'request.json').write_bytes(b'changed after capture')
+                (root / self.names[1]).write_bytes(b'raise AssertionError("NEVER EXECUTE")')
+        code, output, errors, state, dispatched, loaded = self.run_launch(root, context, mutate=changed)
+        self.assertEqual((code, errors), (0, ''))
+        self.assertEqual(json.loads(output)['status'], 'reviewed')
+        self.assertTrue(fired); self.assertEqual(len(loaded), 4)
+        # This is snapshot continuity only. Native postchecks MUST reject these
+        # changed transport files, despite this worker using trusted originals.
+        root, context = self.fixture_launch()
+        def expired(event, state):
+            if event == 'read:request.json': state['_deadline'] = 0
+        code, output, errors, state, dispatched, loaded = self.run_launch(root, context, mutate=expired)
+        self.assertEqual((code, output), (2, '')); self.assertFalse(loaded)
+        self.assertFalse((root / 'sdk-session').exists()); self.assertFalse(state['_fds'])
+
+
+    def test_context_exact_schema_and_independent_launch_bindings_before_any_open(self):
+        root, context = self.fixture_launch()
+        raw = reader.canonical(context)
+        variants = [raw + '\n', raw.replace('{', '{"version":1,', 1),
+                    json.dumps(context, indent=2), reader.canonical(dict(reversed(list(context.items())))),
+                    'x' * 8193]
+        for key, value in (('version', True), ('device', True), ('inode', 0), ('root', '/a/../b'),
+                           ('request_byte_length', 65537), ('budget_ms', 0)):
+            variants.append(reader.canonical({**context, key: value}))
+        for key, value in (('name', 'foreign.py'), ('byte_length', True), ('byte_length', 1048577),
+                           ('sha256', 'BAD'), ('extra', 'unexpected')):
+            rows = [dict(row) for row in context['assets']]
+            rows[0][key] = value
+            variants.append(reader.canonical({**context, 'assets': rows}))
+        for supplied in variants:
+            code, output, errors, state, dispatched, loaded = self.run_launch(root, context, raw_context=supplied)
+            self.assertEqual((code, output), (2, '')); self.assertFalse(dispatched); self.assertFalse(loaded)
+            self.assertFalse((root / 'sdk-session').exists()); self.assertFalse(state['_fds'])
+        for override in ({'nonce': 'b' * 32}, {'digest': 'c' * 64}):
+            code, output, errors, state, dispatched, loaded = self.run_launch(root, context, **override)
+            self.assertEqual((code, output), (2, '')); self.assertFalse(loaded)
+            self.assertFalse((root / 'sdk-session').exists())
+
+
+    def test_utf8_privacy_and_literal_root_guards_before_markers_or_modules(self):
+        for name in ('request.json', *self.names):
+            with self.subTest(utf8=name):
+                root, context = self.fixture_launch()
+                body = (root / name).read_bytes()
+                changed = b'\xff' + body[1:]
+                (root / name).write_bytes(changed)
+                digest = hashlib.sha256(changed).hexdigest()
+                if name == 'request.json': context['request_sha256'] = digest
+                else:
+                    for row in context['assets']:
+                        if row['name'] == name: row['sha256'] = digest
+                code, output, errors, state, dispatched, loaded = self.run_launch(root, context)
+                self.assertEqual((code, output), (2, '')); self.assertFalse(loaded)
+                self.assertFalse((root / 'sdk-session').exists()); self.assertFalse(state['_fds'])
+        for fault in ('privacy', 'case-alias'):
+            root, context = self.fixture_launch()
+            if fault == 'privacy': root.chmod(0o755)
+            else: context['root'] = str(root.with_name(root.name.upper()))
+            code, output, errors, state, dispatched, loaded = self.run_launch(root, context)
+            self.assertEqual((code, output), (2, '')); self.assertFalse(loaded)
+            self.assertFalse((root / 'sdk-session').exists()); self.assertFalse(state['_fds'])
+
+
+    def test_actual_startup_headroom_boundary_and_unknown_inventory_close(self):
+        def census():
+            with os.scandir('/dev/fd') as scan: return len(tuple(scan)) - 1
+        baseline = census()
+        held = []
+        try:
+            for _ in range(16 - baseline): held.append(os.open('/dev/null', os.O_RDONLY))
+            root, context = self.fixture_launch()
+            code, output, errors, state, dispatched, loaded = self.run_launch(root, context)
+            self.assertEqual((code, errors), (0, ''))
+            self.assertEqual(json.loads(output)['status'], 'reviewed')
+            held.append(os.open('/dev/null', os.O_RDONLY))
+            root, context = self.fixture_launch()
+            code, output, errors, state, dispatched, loaded = self.run_launch(root, context)
+            self.assertEqual((code, output), (2, '')); self.assertFalse(loaded)
+            self.assertFalse((root / 'sdk-session').exists()); self.assertFalse(state['_fds'])
+        finally:
+            for fd in held: os.close(fd)
+        self.assertEqual(census(), baseline)
+        root, context = self.fixture_launch()
+        scandir = os.scandir
+        calls = []
+        class UnknownClose:
+            def __init__(self, scan): self.scan = scan
+            def __iter__(self): return iter(self.scan)
+            def close(self):
+                self.scan.close()
+                calls.append(True)
+                if len(calls) == 1: raise OSError('closed with unknown acknowledgement')
+        with patch.object(os, 'scandir', side_effect=lambda path: UnknownClose(scandir(path))):
+            code, output, errors, state, dispatched, loaded = self.run_launch(root, context)
+        self.assertEqual((code, output), (2, ''))
+        self.assertEqual(errors, 'Linked SDK bootstrap cleanup uncertain.\n')
+        self.assertFalse(loaded); self.assertFalse((root / 'sdk-session').exists())
+        self.assertEqual(census(), baseline)
+
 if __name__ == '__main__':
     unittest.main()

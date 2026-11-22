@@ -6,12 +6,15 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ffi';
 import 'dart:typed_data';
+import 'dart:math';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 
 import '../models/imported_linked_dart_diagnostics.dart';
+import '../models/imported_linked_dart_bootstrap_launch.dart';
+import 'imported_linked_dart_bootstrap_entry.dart';
 import 'imported_linked_dart_diagnostics_host.dart';
 
 /// Injectable only for deterministic lifecycle tests; production uses Process.start.
@@ -335,8 +338,9 @@ class NativeImportedLinkedDartDiagnosticsHost
         errors = BytesBuilder(copy: false);
     final failure = Completer<Never>();
     final subscriptions = job.subscriptions;
-    final ends = <Future<void>>[];
+    final ends = <Completer<void>>[];
     void fail(Object _, [StackTrace? _]) {
+      job.cleanupUncertain = true;
       if (!failure.isCompleted) failure.completeError(StateError(_failed));
     }
 
@@ -352,10 +356,15 @@ class NativeImportedLinkedDartDiagnosticsHost
         (process.stderr, errors, 4096),
       ]) {
         final end = Completer<void>();
-        ends.add(end.future);
+        ends.add(end);
         subscriptions.add(
           stream.listen(
             (chunk) {
+              // Any stderr byte may be a partial/late uncertainty report. Do not
+              // rely on whole-token equality or ignore it after another failure.
+              if (identical(buffer, errors) && chunk.isNotEmpty) {
+                job.cleanupUncertain = true;
+              }
               if (failure.isCompleted) return;
               if (chunk.length > limit - buffer.length) {
                 fail(StateError(_failed));
@@ -386,15 +395,20 @@ class NativeImportedLinkedDartDiagnosticsHost
 
       final complete = () async {
         await job.exit!;
-        await Future.wait(ends);
+        await Future.wait(ends.map((end) => end.future));
         return decode();
       }();
       final stopped = () async {
         await job.stop.future;
         await _reap(job, process);
-        // A reaped process need not close borrowed/injected streams. Never let
-        // stream EOF hold Stop, deadline or disposal open. Preserve an already
-        // delivered bounded receipt only; it cannot become current success.
+        // Drain already queued EOF once, never wait indefinitely on borrowed
+        // streams. Without BOTH EOFs, hidden/split worker uncertainty cannot be
+        // excluded: preserve scratch for explicit proven recovery instead.
+        await Future.any<void>([
+          Future.wait(ends.map((end) => end.future)).then((_) {}),
+          Future<void>.delayed(Duration.zero),
+        ]);
+        if (ends.any((end) => !end.isCompleted)) job.cleanupUncertain = true;
         try {
           return await decode();
         } catch (_) {
@@ -419,7 +433,7 @@ class NativeImportedLinkedDartDiagnosticsHost
       final inputs = await _inputs(request);
       final python = inputs.python;
       job.check();
-      final assets = await _loadAssets();
+      final assets = Map<String, String>.unmodifiable(await _loadAssets());
       if (assets.length != _assets.length ||
           _assets.any(
             (name) =>
@@ -498,12 +512,22 @@ class NativeImportedLinkedDartDiagnosticsHost
       await payload.create(exclusive: true);
       await payload.writeAsString(request.requestJson, flush: true);
       job.files['request.json'] = _Stamp.read(payload.path);
-      final entry = File(
-        path.join(temp.path, 'imported_linked_dart_sdk_review_entry.py'),
+      // Retain the ORIGINAL default-creation witness. Injected creators remain
+      // explicit trusted-test assumptions; this packet grants only continuity,
+      // never transferable creator authority or a workspace capability.
+      final random = Random.secure();
+      final launch = ImportedLinkedDartBootstrapLaunch.create(
+        root: temp.path,
+        device: job.tempStamp!.device,
+        inode: job.tempStamp!.inode,
+        nonce: List.generate(
+          16,
+          (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+        ).join(),
+        request: request.requestJson,
+        assets: assets,
+        budgetMilliseconds: min(30000, deadline.inMilliseconds),
       );
-      await entry.create(exclusive: true);
-      await entry.writeAsString(_entry, flush: true);
-      job.files[path.basename(entry.path)] = _Stamp.read(entry.path);
       job.check();
       await inputs.verify();
       if ((await _inputs(request)).python != python) {
@@ -513,7 +537,16 @@ class NativeImportedLinkedDartDiagnosticsHost
       job.startAttempted = true;
       final process = await _startProcess(
         python,
-        ['-I', '-S', '-B', entry.path, payload.path],
+        [
+          '-I',
+          '-S',
+          '-B',
+          '-c',
+          importedLinkedDartBootstrapEntry,
+          launch.contextJson,
+          launch.nonce,
+          launch.requestDigest,
+        ],
         workingDirectory: temp.path,
         runInShell: false,
         includeParentEnvironment: false,
@@ -824,21 +857,6 @@ class _ProcessGroups {
     throw StateError(_cleanupFailed);
   }
 }
-
-const _entry = r'''import os, runpy
-os.setsid()
-marker = os.path.join(os.path.dirname(__file__), 'sdk-session')
-pending = marker + '.pending'
-fd = os.open(pending, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-with os.fdopen(fd, 'w') as target:
-    target.write(str(os.getpid()))
-    target.flush()
-    os.fsync(target.fileno())
-# Publish a complete session identity atomically without replacing another entry.
-os.link(pending, marker)
-os.unlink(pending)
-runpy.run_path(os.path.join(os.path.dirname(__file__), 'imported_linked_dart_diagnostics.py'), run_name='__main__')
-''';
 
 String _validateRequest(ImportedLinkedDartSdkReviewRequest request) {
   final c = request.comparison;

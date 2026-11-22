@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 import 'dart:convert';
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -257,6 +258,32 @@ syntheticSdkReviewFixture() async {
   return (base: base, sdk: sdk, request: request, before: before, after: after);
 }
 
+class _SnapshotMutationProcess implements Process {
+  _SnapshotMutationProcess(this.source, this.transport);
+  final Process source;
+  final File transport;
+  bool changed = false;
+  @override
+  int get pid => source.pid;
+  @override
+  Future<int> get exitCode => source.exitCode;
+  @override
+  IOSink get stdin => source.stdin;
+  @override
+  Stream<List<int>> get stderr => source.stderr;
+  @override
+  Stream<List<int>> get stdout => source.stdout.map((chunk) {
+    if (!changed) {
+      changed = true;
+      transport.writeAsStringSync('changed AFTER original snapshot result');
+    }
+    return chunk;
+  });
+  @override
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) =>
+      source.kill(signal);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
@@ -284,14 +311,24 @@ void main() {
               required runInShell,
               required includeParentEnvironment,
               required environment,
-            }) {
+            }) async {
               starts++;
               expect(executable, _python);
               expect(executable.startsWith(f.sdk.path), false);
               expect(runInShell, false);
               expect(includeParentEnvironment, false);
               expect(environment, isEmpty);
-              expect(args.take(3), ['-I', '-S', '-B']);
+              expect(args.take(4), ['-I', '-S', '-B', '-c']);
+              final launch = jsonDecode(args[5]) as Map<String, dynamic>;
+              expect(launch['root'], workingDirectory);
+              expect(launch['nonce'], args[6]);
+              expect(launch['request_sha256'], args[7]);
+              expect(
+                await File(
+                  '$workingDirectory/imported_linked_dart_sdk_review_entry.py',
+                ).exists(),
+                false,
+              );
               return Process.start(
                 executable,
                 args,
@@ -467,6 +504,164 @@ void main() {
         } finally {
           await host.dispose();
           await f.base.delete(recursive: true);
+        }
+      },
+      skip: !Platform.isMacOS || !File(_python).existsSync(),
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+  }
+  for (final name in [
+    'request.json',
+    'imported_linked_commit_edit_comparison.py',
+  ]) {
+    test(
+      'actual snapshot SDK success cannot admit changed postcapture $name',
+      () async {
+        final f = await syntheticSdkReviewFixture();
+        Directory? scratch;
+        _SnapshotMutationProcess? worker;
+        final host = NativeImportedLinkedDartDiagnosticsHost(
+          loadAssets: () async => {
+            for (final n in _assets) n: await File('tools/$n').readAsString(),
+          },
+          createTemp: () async {
+            final parent = await Directory('${f.base.path}/postcapture')
+                .create();
+            scratch = await parent.createTemp('owned-');
+            return scratch!;
+          },
+          startProcess:
+              (
+                executable,
+                arguments, {
+                required workingDirectory,
+                required runInShell,
+                required includeParentEnvironment,
+                required environment,
+              }) async {
+                expect(arguments.take(4), ['-I', '-S', '-B', '-c']);
+                final actual = await Process.start(
+                  executable,
+                  arguments,
+                  workingDirectory: workingDirectory,
+                  runInShell: runInShell,
+                  includeParentEnvironment: includeParentEnvironment,
+                  environment: environment,
+                );
+                return worker = _SnapshotMutationProcess(
+                  actual,
+                  File('$workingDirectory/$name'),
+                );
+              },
+        );
+        try {
+          await expectLater(host.reviewSdk(f.request), throwsStateError);
+          expect(worker!.changed, true);
+          expect(host.lastObservation!.reviewed, true);
+          expect(host.cleanupConfirmed, false);
+          expect(host.analysisSupported, false);
+          expect(
+            await File('${scratch!.path}/$name').readAsString(),
+            'changed AFTER original snapshot result',
+          );
+          await expectLater(host.recover(), throwsStateError);
+        } finally {
+          try {
+            await expectLater(host.dispose(), throwsStateError);
+          } finally {
+            await f.base.delete(recursive: true);
+          }
+        }
+      },
+      skip: !Platform.isMacOS || !File(_python).existsSync(),
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+  }
+  for (final action in [
+    'stop-late-start',
+    'dispose-late-start',
+    'foreign-marker',
+  ]) {
+    test(
+      'actual fixed bootstrap lifecycle $action',
+      () async {
+        final f = await syntheticSdkReviewFixture();
+        final started = Completer<void>(), release = Completer<void>();
+        Directory? scratch;
+        final host = NativeImportedLinkedDartDiagnosticsHost(
+          loadAssets: () async => {
+            for (final n in _assets) n: await File('tools/$n').readAsString(),
+          },
+          createTemp: () async {
+            final parent = await Directory('${f.base.path}/lifecycle').create();
+            return scratch = await parent.createTemp('owned-');
+          },
+          startProcess:
+              (
+                executable,
+                arguments, {
+                required workingDirectory,
+                required runInShell,
+                required includeParentEnvironment,
+                required environment,
+              }) async {
+                if (action == 'foreign-marker') {
+                  await File('$workingDirectory/sdk-session')
+                      .writeAsString('FOREIGN PRESERVED');
+                }
+                final process = await Process.start(
+                  executable,
+                  arguments,
+                  workingDirectory: workingDirectory,
+                  runInShell: runInShell,
+                  includeParentEnvironment: includeParentEnvironment,
+                  environment: environment,
+                );
+                started.complete();
+                if (action != 'foreign-marker') await release.future;
+                return process;
+              },
+        );
+        try {
+          final result = expectLater(
+            host.reviewSdk(f.request),
+            throwsStateError,
+          );
+          await started.future;
+          if (action != 'foreign-marker') {
+            final stopping = action == 'stop-late-start'
+                ? host.cancel()
+                : host.dispose();
+            release.complete();
+            try {
+              await stopping;
+            } on StateError {
+              expect(host.cleanupConfirmed, false);
+            }
+          }
+          await result;
+          expect(host.analysisSupported, false);
+          if (action == 'foreign-marker') {
+            expect(host.cleanupConfirmed, false);
+            expect(
+              await File('${scratch!.path}/sdk-session').readAsString(),
+              'FOREIGN PRESERVED',
+            );
+          } else {
+            if (!host.cleanupConfirmed) await host.recover();
+            expect(host.cleanupConfirmed, true);
+            expect(await scratch!.exists(), false);
+          }
+        } finally {
+          try {
+            if (action == 'foreign-marker') {
+              await expectLater(host.dispose(), throwsStateError);
+            } else {
+              await host.dispose();
+            }
+          } finally {
+            await f.base.delete(recursive: true);
+          }
         }
       },
       skip: !Platform.isMacOS || !File(_python).existsSync(),

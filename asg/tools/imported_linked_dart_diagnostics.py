@@ -1586,6 +1586,47 @@ def _bundled(name):
     return module
 
 
+def _run_raw_sdk_transport(raw, candidate, comparison, reader, *, deadline):
+    """Fixed parser/review/finalizer shared by CLI and trusted snapshot startup."""
+    peek = json.loads(raw, object_pairs_hook=reader.unique)
+    if isinstance(peek, dict) and peek.get('scope') == 'imported-linked-dart-sdk-review-request':
+        data, compared = sdk_review_request(raw, comparison, reader)
+        value = review_sdk(raw, candidate, comparison, reader, deadline=deadline)
+        value, payload = _final_sdk_review(value, data, compared,
+            hashlib.sha256(raw.encode('utf-8')).hexdigest(), reader, candidate, deadline)
+    else:
+        value = refuse_unadmitted_diagnostics(raw, comparison, reader)
+        payload = reader.canonical(value)
+        if len(payload.encode('utf-8')) > RECEIPT_LIMIT:
+            raise ValueError('Unbounded helper response.')
+    sys.stdout.write(payload)
+    return 0 if value['status'] == 'reviewed' else 2
+
+
+def run_sdk_review_snapshot(raw, modules, *, deadline):
+    """INTERNAL trusted inline-entry handoff; no paths or code strings accepted.
+
+    The fixed entry has already captured/verified all four ASG modules against
+    original native memory. This function is not an authentication or creator
+    API. Keep its sticky signal bridge; never reinstall/reset candidate handlers.
+    """
+    expected = ('imported_linked_dart_diagnostics', 'imported_linked_commit_edit_comparison',
+                'imported_linked_commit_copy_recheck', 'prepare_self_candidate')
+    if (type(modules) is not dict or tuple(modules) != expected
+            or modules[expected[0]] is not sys.modules[__name__]
+            or any(getattr(module, '__name__', '') != 'asg_snapshot_' + name
+                   for name, module in modules.items())
+            or any(getattr(module, '__file__', '') != '<asg-snapshot:' + name + '>'
+                   for name, module in modules.items())):
+        raise ValueError('Invalid fixed SDK snapshot modules.')
+    modules['prepare_self_candidate'].check_stop()
+    if time.monotonic() >= deadline:
+        raise ValueError('SDK snapshot deadline expired.')
+    return _run_raw_sdk_transport(raw, modules['prepare_self_candidate'],
+        modules['imported_linked_commit_edit_comparison'],
+        modules['imported_linked_commit_copy_recheck'], deadline=deadline)
+
+
 def main(argv):
     """Fixed SDK-review transport only; diagnostic execution is still unavailable."""
     try:
@@ -1611,19 +1652,7 @@ def main(argv):
         candidate = _bundled('prepare_self_candidate')
         import signal
         signal.signal(signal.SIGTERM, candidate.request_stop)
-        peek = json.loads(raw, object_pairs_hook=reader.unique)
-        if isinstance(peek, dict) and peek.get('scope') == 'imported-linked-dart-sdk-review-request':
-            data, compared = sdk_review_request(raw, comparison, reader)
-            value = review_sdk(raw, candidate, comparison, reader, deadline=deadline)
-            value, payload = _final_sdk_review(value, data, compared,
-                hashlib.sha256(raw.encode('utf-8')).hexdigest(), reader, candidate, deadline)
-        else:
-            value = refuse_unadmitted_diagnostics(raw, comparison, reader)
-            payload = reader.canonical(value)
-            if len(payload.encode('utf-8')) > RECEIPT_LIMIT:
-                raise ValueError('Unbounded helper response.')
-        sys.stdout.write(payload)
-        return 0 if value['status'] == 'reviewed' else 2
+        return _run_raw_sdk_transport(raw, candidate, comparison, reader, deadline=deadline)
     except (OSError, ValueError, TypeError, UnicodeError, RecursionError):
         sys.stderr.write('Linked SDK review unavailable.\n')
         return 2
