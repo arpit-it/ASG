@@ -28279,3 +28279,108 @@ change. Local format/analysis and all3313Flutter tests pass again /13 explicit
 skips; focused host/UI22 PASS. Fresh review found no blocker in the corrections.
 The superseded revision is not merge eligible; the revised exact head requires
 new required CI and fresh remote diff/review checks before protected merge.
+
+
+### 2026-11-22 — PR864 verified original linked baseline delivery
+
+`404-linked-original-baseline-copy` is complete for its bounded original-only Mac
+workspace: PR864 protected merge `c641dc5c6b43b95f20ba2732a61c8d270a7ac015`,
+merged tree `95487f3bc72b724d6090f49e37a325bdf3f679fe`, exact reviewed remote
+`ea04cd0808e0567504b9860879c3718848916664` / tested local
+`b981e5d17377c862bda11e356c70f8df488cb036`, base
+`05d0086dd8c5ed3920119dcf39bc86ed95096420`. Plugin main/merged PR/open #404,
+local fetch and merged tree were verified. CI44970503328 Python137049022656 and
+Flutter137049022819 passed all required steps/post-steps; both decoded logs contain
+zero error markers and there were zero review conversations. Linux3220 tests pass
+/103 explicit skips; Chrome17 passes. Initial CI44969124226 failed two new fixture
+assumptions, corrected before the successful revised run; no checks were bypassed.
+
+Local3313Flutter tests pass /13 explicit platform skips, analysis/format866 pass,
+all37 required Python commands pass (801 reported cases /2 skips), and browser
+transport/staticHTML/independent generated-project/web/privateMac builds pass.
+All10 packaged helpers match source in web and separate unsigned Mac bundle
+`/tmp/asg404-linked-copy-macos/Automated Software Generator.app`, independent ID
+`com.arsinha.asg.linkedcopyvalidation`. Actual packed then mixed native controller
+and production database reopen copy probe passed on final local revision; original
+BOM/CRLF bytes and protected inputs were preserved, replacement not applied, .git
+not copied, and no model/repository-authored execution was dispatched. IAB startup
+was verified only; no native UI launch, installed stable replacement or deployment.
+
+Coordinator merge/outcome evidence was recorded and completed claims/integration
+lock released. Integration-track start-to-merge2461.57s and recorded CI observation
+wait1343.28s are cooperative local observations, excluding earlier tracks and not
+provider-reported CI timing. One recorded review rework and one verified bounded
+user outcome; escaped-defect observations0, total escaped defects unknown. Metrics:
+`/tmp/asg404-linked-copy-metrics.json`; native/asset receipts remain private evidence.
+The dirty primary checkout's six unrelated IDE/history edits remain untouched, so
+local primary main was not fast-forwarded. F20/CE01/#404 remain open; #400 unavailable
+platform deferrals, marketplace gate, F23-last and approval/working-output limits
+remain unchanged. Next claimed work is the canonical linked-copy recheck admission
+investigation below, using the existing #404 umbrella rather than a duplicate issue.
+
+The new admission task and its acceptance are defined only in [REQUIREMENTS](../REQUIREMENTS.md). Initial pure boundary probes are now being run; owned marker/budget probes remain pending.
+
+
+### 2026-11-22 — linked recheck admission started on verified main
+
+Two supplied pure model/store boundary groups pass against verified main
+c641dc5c6b43b95f20ba2732a61c8d270a7ac015. With only the new linked journal present,
+the legacy recheck store refuses before host admission. An explicit legacy control
+remains separate; pinning the new journal digest cannot retarget that old control.
+Both strict journal codecs reject the other format, and all observer reads leave
+owned app records unchanged. A synthetically supplied old recheck wire can restore
+opaque digest labels only, with sourceVerified/authorizesMutation false; adding new
+roots/profile/scope is rejected. This is not a current app dispatch bypass or a
+new recheck capability. No copy/recheck/model host was called.
+
+Probe `/tmp/asg404-linked-recheck-admission_test.dart` SHA256
+5b0d71643f5efb6f9eebf381f78bf784ab274ef8aec1560e369572c2122bfa50; receipt
+`/tmp/asg404-linked-recheck-admission-receipt.json`; log
+`/tmp/asg404-linked-recheck-admission-tests.log`. The next owned read-only work is
+marker/narrow-budget/tree/readset evidence and the bounded contract decision.
+Those checks and this prerequisite's CI/review/merge remain pending. The task stays
+In progress in REQUIREMENTS; no source implementation or additional authority is
+enabled by these supplied examples.
+
+
+### 2026-11-22 — linked original-copy recheck admission findings
+
+Nine owned read-only legacy/scanner probe groups pass on this Mac against source
+main c641dc5c6b43b95f20ba2732a61c8d270a7ac015. No Git, child, model or copy writer
+was called; original fixture source remained unchanged in every group. Normal
+observer controls preserve all fixture entries/bytes/modes. Race groups explicitly
+inject fixture changes from the harness, and cleanup-fault groups close their own
+leftover descriptors afterward. These are prerequisite component observations,
+not a linked recheck implementation, new platform support or current app bypass.
+
+| Owned control | Observed boundary |
+| --- | --- |
+| Old pending markers, regular and dangling link | Refused; linked `.asg-linked-copy-pending` was ignored by this legacy profile. |
+| 32768-byte blob vs32769-byte unselected blob | Legacy matched both; private narrowed scanner matched the exact bound and refused the excess. |
+| Materialized262144 vs262152 bytes over repeated per-path bodies | Legacy matched both; private narrowed scanner matched exact and refused excess. |
+| 128 vs129 directories including root | Both matched even with narrowed byte constants; an explicit directory counter is required. |
+| Rename empty directory while retaining all file index entries | Whole fingerprint changed; file-only index remained equal. Both repeated literal directory paths were retained. |
+| Harness mutation between scans | Refused; mutation after the second scan could still accompany a matching dated legacy result. |
+| Stop before read vsafter final directory identity check | Initial Stop refused with no observed facts; late injected Stop could accompany a matching dated legacy result. |
+| Deadline injected after second scan | Matching dated legacy result; future linked classification requires its own final deadline fence. |
+| Released parent-close error plus late Stop | No structured matching result; loop raised before two other outer descriptors were attempted. Harness closed them; process exit also closes inherited descriptors. |
+| Independent scanner FD ledger, depth14 owned fixture | Peak20 descriptors, all closed. This measures the short fixture only and establishes no combined128FD enforcement. |
+
+The legacy profile intentionally has different limits/admission. Its existing app
+store cannot select the linked journal, as the two supplied model/store controls
+already showed. Opaque digest-label restoration is not current typed history or
+permission. Existing protocol/product code remains unchanged; no old result is
+promoted or deleted. The useful reuse is the scanner's names/modes/bytes/empty-
+directory fingerprint primitive, with an explicit linked profile around it.
+
+Probe `/tmp/asg404_linked_recheck_read_probe.py` SHA256
+47601b849c9d3b187efe2d7dbd84cfa365bf6865e953e315c642029da34f9034;
+receipt `/tmp/asg404-linked-recheck-read-probe-receipt.json`; log
+`/tmp/asg404-linked-recheck-read-probe.log`. Two supplied pure boundary groups and
+31 focused legacy recheck/linked copy/architecture regressions also pass. A
+read-only helper review independently identified the marker, byte/directory,
+combined-descriptor and cleanup differences. No live inference or build is needed
+for this documentation-only admission increment. Required remote CI, fresh exact
+review and verified merge still gate this prerequisite's Done state.
+
+The bounded separate linked recheck decision and dependent implementation acceptance are recorded only in REQUIREMENTS, with architectural rationale in AGENT_ENGINE. No product protocol or observer was changed by this investigation.
