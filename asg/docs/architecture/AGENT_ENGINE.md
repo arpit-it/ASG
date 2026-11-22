@@ -16683,3 +16683,60 @@ Added one dedicated policy fixture step to existing Python CI, with native fixtu
 explicitly Mac-only; actions/pins/permissions/protections unchanged. Publication,
 fresh exact PRreview/CI/verifiedmerge remain pending. Full canonical linked
 diagnostics and SDK trust/compatibility/consent/staging/lifecycle remain open.
+
+
+### 2026-11-22 — Linked policy prerequisite merged; scanner repair integrated
+
+PR #878 protected-merged `8d8f29877a4a0ad4afdb16f777928261c508a0a5`,
+verified through plugin main/mergedPR/raw Git tree and fetched origin/main. Tree
+`0e9ffecb971c71e274a591ada05419ca54328da4` equals exact reviewed published
+`653a3a9d7664ffc1edd4608f475b6e3f41f69801` and tested local
+`7c22ad2dc9587779c58ec568a0920c4e5c27dfe4`. Fresh seven-file review addressed
+writable-scratch aliases; zero review conversations. CI45029312362 Python
+137229146035 and Flutter137229146318 every step/poststep success, decodedlogs
+zero error markers; Linux3392pass/103explicit skips, Chrome17pass. New pure policy
+step passed; native policy evidence remains Mac9tests/60denials only. Manual
+observed CI454.184s; provider timings unknown. Bounded unconnected policy
+prerequisite verified; full linked diagnostics remains In progress, analysis
+disabled, physical staging/SDK trust/compatibility/consent/lifecycle gates pending.
+Completed integration/claim released. Primary dirty main preserved.
+
+Immediately claimed `404-legacy-sdk-scanner-integration` for existing canonical
+scanner-cleanup task. Disjoint writer stopped/clean handoff
+`20e4c2051ccb6fa611dfdfe4b97a45fe969541c0` adopted onto verified current main as
+`f4337a69`. Exactly legacy helper/test paths, source fix changes only private-mode
+short circuit and explicit scanner context manager. Four red lifecycle subcases
+reproduced (empty, first-entry refusal, __iter__/__next__ errors); nonprivate
+short-circuit control retained. Writer legacy94pass50.193s with strict
+ResourceWarnings, linked48pass4.099s, noSDK/analyzer/model process.
+`/tmp/asg404-legacy-sdk-scanner-handoff.json` and red/green/legacy/linked logs.
+Root inspected exact diff and started independent current-base verification,
+generated inventory and relevant Mac/web packaged-helper builds. Do not count
+the unmerged repair as delivered yet; publication/review/CI/verifiedmerge pending.
+#404 umbrella remains open, #400/marketplace/F23-last unchanged.
+
+
+### 2026-11-22 — Scanner integration local verification complete
+
+Root independently verified adopted source f4337a69 on merged policy base8d8f2987:
+CI-style legacy20pass with strict ResourceWarnings plus complete inherited
+legacy94pass78.833s, linkedSDK48pass6.432s and policy9actualMac tests pass.
+FullFlutter3510pass/13explicit skips, analysis clean3.0s,926-file format unchanged,
+product32/inventory9pass. Regenerated inventory is byte-unchanged; historical
+observations and identities remain untouched. Mac debug and web builds pass;
+both bundled `tools/imported_dart_diagnostics.py` assets match repaired source
+SHA256 `cebfac203a815643968dfeda0389d0f2f9a3eaa649bac40b774c54fb7ce64329`.
+Logs `/tmp/asg404-scanner-integrated-{legacy,legacy-discovery,linked,policy,
+inventory,product,analysis,format,flutter,macos,web}.log`. Native diagnostic
+fixtures used owned synthetic SDK bytes and no input-SDK executable/analyzer
+launch; Flutter builds use the existing authorized toolchain. No model call,
+stable app replacement or deployment.
+
+Fresh local two-path handoff review confirms mode refusal still short-circuits
+before scanning, empty/first-entry/iterator faults explicitly close exactly once,
+source bytes and prior outputs preserved. This is a clean tested checkpoint of
+`404-legacy-sdk-scanner-cleanup`, still In progress: publish the exact tree,
+review final PR against current main, pass required CI and verify protected merge
+before Done. Existing active integration-owner claim retained; no integration lock
+or published scanner PR yet. Full F20/linked diagnostics remains open and analysis
+stays disabled. #400/marketplace/F23-last unchanged.

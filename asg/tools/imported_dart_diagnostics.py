@@ -80,7 +80,9 @@ def read_sdk(root,comparison,candidate,reader,*,copy_to=None):
   if copy_to is not None:
    if reader.inside(str(root),str(copy_to)) or reader.inside(str(copy_to),str(root)):raise ValueError('SDK copy overlaps input.')
    copy_fd=directory(copy_to)
-   if os.fstat(copy_fd).st_mode&0o077 or any(os.scandir(copy_fd)):raise ValueError('Private SDK destination changed.')
+   if os.fstat(copy_fd).st_mode&0o077:raise ValueError('Private SDK destination changed.')
+   with os.scandir(copy_fd) as scan:
+    if any(scan):raise ValueError('Private SDK destination changed.')
   def output_directory(relative):
    parent=os.dup(copy_fd)
    try:
