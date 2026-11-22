@@ -93,6 +93,9 @@ jobs:
         run: python -B tools/test_imported_linked_commit_copy_recheck.py
       - name: Verify bounded linked isolated proposed copies
         run: python -B tools/test_imported_linked_commit_edit.py
+      - name: Linked proposed-copy read-only comparison fixtures
+        working-directory: asg
+        run: python -B tools/test_imported_linked_commit_edit_comparison.py
       - name: Verify read-only immutable copy rechecks
         run: python -B tools/test_imported_commit_copy_recheck.py
       - name: Verify bounded isolated imported proposals

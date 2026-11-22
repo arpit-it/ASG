@@ -7,6 +7,10 @@ import '../controllers/imported_linked_commit_edit_controller.dart';
 import '../services/imported_linked_commit_edit_store.dart';
 import '../services/imported_linked_commit_edit_host_factory.dart';
 import 'imported_linked_commit_edit_screen.dart';
+import 'imported_linked_commit_edit_comparison_screen.dart';
+import '../controllers/imported_linked_commit_edit_comparison_controller.dart';
+import '../services/imported_linked_commit_edit_comparison_store.dart';
+import '../services/imported_linked_commit_edit_comparison_host_factory.dart';
 
 import '../controllers/requirements_controller.dart';
 import '../models/project_inspection.dart';
@@ -395,8 +399,29 @@ class ImportedProjectWorkspace extends StatelessWidget {
             );
             Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) =>
-                    ImportedLinkedCommitEditScreen(controller: controller),
+                builder: (_) => ImportedLinkedCommitEditScreen(
+                  controller: controller,
+                  onCompare: (history, attemptId) {
+                    final comparison =
+                        ImportedLinkedCommitEditComparisonController(
+                          root: inspection.root,
+                          selectedAttemptId: attemptId,
+                          expectedEditHistoryDigest: history.digest,
+                          store: ImportedLinkedCommitEditComparisonStore(
+                            records,
+                          ),
+                          host: createImportedLinkedCommitEditComparisonHost(),
+                        );
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            ImportedLinkedCommitEditComparisonScreen(
+                              controller: comparison,
+                            ),
+                      ),
+                    );
+                  },
+                ),
               ),
             );
           },

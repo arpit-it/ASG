@@ -29135,3 +29135,243 @@ are not rerun under CODING_STANDARDS. Every existing required final CI check sti
 runs, including web/generated-project/browser/runtime suites. No prior live device
 or model observation is relabeled as a pass for this admission. Exact published
 review, requiredCI and verified merge remain pending; dependent workspace waits.
+
+
+### 2026-11-22 — verified admission merge and comparison request checkpoint (#404)
+
+PR #870 (https://github.com/arpit-it/ASG/pull/870) merged as
+`0e43794c98d718275e26c792a68e44615b06b8db`, tree
+`63ef268ad09df191adc38ac000c5f40d6138df01`. Fresh exact review covered published
+head `2bcd3cbc4a1681d5e045e73fdc418fdca8ff2bfe`; required workflow
+44989619090 and both jobs, including poststeps, passed with no error markers
+and no unresolved conversations. The connected plugin verified main, merged PR,
+and still-open umbrella #404; fetched main tree matched. Unrelated primary
+checkout edits were preserved. The admission claim and integration lock were
+released before claiming `404-linked-proposed-copy-comparison` in its registered
+issue branch/worktree and starting implementation in the same run.
+
+This first local implementation checkpoint adds a pure strict comparison request
+and regression tests. It binds both complete current journals, exact selected
+prepared attempt, original/proposed trees and fingerprints, selected before/after
+metadata, current runtime, nonce, and complete refusal capacity. Restore rebuilds
+from typed current journals and grants no read or execution authority. Tests caught
+and fixed acceptance of a runtime inside protected source. All 13 focused request,
+linked-edit request and architecture tests passed; the six new request groups
+cover field tampering, history advancement/recovery, zero-byte replacement and
+runtime separation. Fresh read-only review found no actionable blocker. Evidence:
+`/tmp/asg404-linked-comparison-request-tests.log` and
+`/tmp/asg404-linked-comparison-request-analyze.log`.
+
+The coherent runtime feature remains in progress: exact one-use consent,
+off-UI codecs/CAS, command-free two-copy reader, strict observation, host/controller
+and UI integration, cleanup/Stop tests, full regression and platform builds are
+still required before publication. No partial request-only PR or runtime acceptance
+is claimed. Admission task-to-merge was 3906.21 seconds overall (resumed track
+1761.38 seconds); recorded manual CI observation was 687.32 seconds, provider
+queue/execution timing unknown. Review rework zero; one verified admission
+decision and zero new runtime comparison workflows. #400 platform deferrals,
+marketplace gate and F23-last remain unchanged; #404 stays open.
+
+
+### 2026-11-22 — linked comparison observation checkpoint (#404)
+
+Resumed owned comparison work from clean request checkpoint `7ff770a9`.
+Connected GitHub checks confirm main remains `0e43794c98d718275e26c792a68e44615b06b8db`,
+no open PR, and umbrella #404 open. Released the clean narrow request claim and
+claimed expanded `404-linked-comparison-domain` before adding the pure receipt
+validator. A second independent scoped writer claimed
+`404-linked-comparison-helper` in the existing helper worktree; only its new Python
+helper and fixture file belong to that writer. Exact request/receipt wire agreed
+before helper implementation. Shared history, manifests and publication remain
+with the integration owner; no live inference or competing build was started.
+
+New strict observation validation covers canonical request binding and nested
+comparison order, matching/changed/refused semantics, all-facts-clear refusal,
+count/byte/empty-tree consistency, exact selected-file delta and mode joins,
+known zero-byte hashes, tree/fingerprint consistency, complete nontruncated rows,
+512-byte changed paths and independent 32KiB UTF8 envelope limit. Read-only review
+found consistency gaps during this local work; fixes and regressions precede
+integration. These are local review findings, not escaped delivered defects.
+
+All15 focused observation/request/architecture tests pass, including8 observation
+groups; analysis is clean. Logs:
+`/tmp/asg404-linked-comparison-domain-tests.log` and
+`/tmp/asg404-linked-comparison-domain-analyze.log`. This is an unmerged domain
+checkpoint, not physical-copy evidence, consent or an executable workflow.
+Next continue the claimed read-only helper and integrate exact-consent/CAS,
+controller/host/views and required full validation as one coherent feature.
+No request/receipt-only PR was published. #404 remains in progress; #400,
+marketplace and F23-last gates remain unchanged.
+
+
+### 2026-11-22 — linked comparison current-state checkpoint (#404)
+
+After clean domain commit `c1044f59`, released its narrow claim and claimed
+`404-linked-comparison-state` before editing the new selection service/tests.
+Both strict journals parse together through an injected compute job off the native
+UI thread. Current folder membership, selected runtime and both complete raw
+journals are the only mutable selection inputs; historical plan provenance does
+not revive approval. Shared source-worker ownership and frozen input equality are
+checked before/after codec awaits and again through zero-update transactional CAS.
+No new comparison persistence or journal writes were added.
+
+Four state groups and the combined19 state/domain/request/architecture tests pass;
+analysis is clean. Corrupt journals remain retained, unknown attempts refuse,
+each input changing during parsing blocks admission, disposal blocks late work,
+and a final commit-time change blocks publication. Fresh read-only state review
+found no concrete blocker. Evidence:
+`/tmp/asg404-linked-comparison-state-tests.log` and
+`/tmp/asg404-linked-comparison-state-analyze.log`.
+
+Helper work continues independently under its exclusive two-file claim. Next
+integrate its physical observations with exact one-use consent, owned host and
+controller lifecycle, UI, real Mac database reopen and complete required checks.
+These committed local checkpoints remain unpublished and do not constitute a
+completed runtime comparison. #404 stays open; all existing approval, #400,
+marketplace and F23-last limits remain.
+
+
+### 2026-11-22 — linked comparison owned-host checkpoint (#404)
+
+Resumed clean state checkpoint `12a7c21f`; connected GitHub verifies unchanged main
+`0e43794c98d718275e26c792a68e44615b06b8db`, no open PR and umbrella #404 open.
+Coordinator ownership checked before extending the clean root scope through
+`404-linked-comparison-host`; helper writer retains its disjoint two-file scope.
+Canonical instructions/guides and current requirement/history were rechecked.
+
+Added separate comparison host interface, browser/unsupported stub, conditional
+factory and owned native transport. It stages exactly three trusted assets in a
+private owned session, starts isolated command-free Python without shell or parent
+environment, validates both copy/run paths and resolved runtime geometry, parses
+strict requests/receipts off the UI thread, bounds both output streams and checks
+exit framing. Existing outputs and journals are never cleanup targets. Stop,
+deadline, borrowed stream EOF and late startup retain process ownership until
+settlement; cleanup uncertainty remains sticky, including a receipt-level refusal.
+
+Focused tests caught and fixed a run-basename/absolute-path assumption and a
+pending-marker rename oversight before publication. All eight host groups now
+pass, including all four dangling pending markers on BOTH physical runs,
+malformed/oversized/error output, exit-status mismatch, unsupported dispatch,
+Stop without stream EOF, disposal during startup, deadline during asset loading
+and sticky receipt cleanup uncertainty. Combined27 host/state/domain/request/
+architecture tests pass and analysis is clean. Evidence:
+`/tmp/asg404-linked-comparison-host-focused.log`,
+`/tmp/asg404-linked-comparison-host-tests.log`, and
+`/tmp/asg404-linked-comparison-host-analyze.log`. Read-only transport review found
+no further concrete blocker; helper-held physical checks remain mandatory.
+
+The helper writer reports passing initial filesystem and limit/race groups;
+its final handoff and independent integration are still pending. Next implement
+exact one-use consent/controller lifecycle and focused history/result views,
+integrate the helper/assets and run complete regression, builds, actual Mac
+controller/database reopen, fresh final review and required CI before any merge.
+No partial transport PR, app comparison acceptance or model inference is claimed.
+#404 stays open; #400/platform, marketplace and F23-last gates remain unchanged.
+
+
+### 2026-11-22 — linked comparison app integration and development-native pass (#404)
+
+Claimed expanded `404-linked-comparison-integration` from clean host checkpoint
+`9db0de86` after confirming helper ownership released, then serialized the exact
+two-file handoff `5ccdf94e26dd6ee301b96974803f70fd37403599` as local `f9063ac3`.
+Connected GitHub main remains `0e43794c98d718275e26c792a68e44615b06b8db`; umbrella
+#404 remains open and there is no partial PR. Fresh read-only helper review found
+no concrete blocker. All23 helper groups pass in the combined checkout:
+`/tmp/asg404-integrated-comparison-helper.log`. The original handoff's216 combined
+regressions remain handoff evidence, not a final combined-checkout observation.
+
+Integrated one controller and focused consent/results screen, pinned history
+navigation, unsupported-platform fallback, three-asset bundling and the new
+helper's CI step. UI exposes no diagnostics or execution action. One exact read
+dialog discloses both full trees, binary/empty/nonselected contents, protected and
+runtime metadata and all limits. It freezes owner/request identity across dialog
+and reload; compare consumes readiness before async admission. Controller latches
+receipt cleanup uncertainty before generation/Stop/disposal checks and retains
+shared ownership until late in-flight settlement even if host disposal returns
+optimistically. Previous successful samples remain explicitly historical.
+
+Seven controller tests and five widget groups pass, including cancellation with
+zero effects, stale dialog reload, narrow enlarged disclosure, unsupported hosts,
+workspace history navigation and optimistic cleanup/late receipt races. Fresh
+read-only controller/UI review found no concrete blocker. Logs:
+`/tmp/asg404-linked-comparison-controller-tests.log` and
+`/tmp/asg404-linked-comparison-screen-tests.log`. A navigation test initially waited
+on an indefinite progress animation instead of off-thread parsing; its bounded
+real-async wait now observes codec completion and all five groups pass.
+
+A development-only actual Mac prototype passed the production native controller/
+store/helper chain, complete matching and changed observations, binary and
+zero-file-row directory differences, all four pending markers on both runs,
+unchanged saved records and fresh comparison after real Sembast close/reopen.
+`/tmp/asg404-linked-comparison-native-development.log` binds its UNIQUE receipt
+`/tmp/asg404-linked-comparison-native-development-0625-1795329312559242-receipt.json`.
+The fixture `/tmp/asg404-linked-comparison-native-flow_test.dart` is a development
+prototype; final committed-revision rerun is still required. No live model,
+working-source mutation, stable replacement or deployment occurred.
+
+Full regression, final analysis/format, relevant web/private unsigned Mac builds,
+asset byte identity, IAB checks and final native revision-bound evidence are now
+being collected. Fresh exact published review, required CI and verified merge
+remain pending. Keep this coherent feature in progress, #404 open, unavailable
+platform acceptance under #400, marketplace gate and F23-last unchanged.
+
+
+### 2026-11-22 — PR871 route-controller review correction (#404)
+
+Published initial head `ad700fbb48cd1c56f0d01eb2c1de256b09fe84ef` with source tree
+`bd06919bd8efd6ce575794bcee6c6c66bae390e0`, exactly equal to tested local
+`213ff0db751639780477892875de88454e46d891`. Initial local full3440tests/13skips,
+analysis,913fileformat, web/private unsigned Mac builds and all3helper asset bytes
+passed. IAB52 startup on owned57303 passed; its owned server was stopped. Final
+native local213 run passed44seconds with unique receipt
+`/tmp/asg404-linked-comparison-native-213ff0db-1795329456559908-receipt.json`.
+These remain dated superseded-revision observations, not revised-head passes.
+
+Fresh exact published review found one BLOCKING navigation lifetime defect: the
+comparison controller was created inside MaterialPageRoute.builder, so an external
+route rebuild could replace/dispose it and invalidate the exact selected review or
+pending consent. Merge was blocked and coordinator review_changes recorded.
+An actual workspace changedExternalState regression reproduced different controller
+identity in `/tmp/asg404-linked-comparison-route-rebuild-red.log`.
+
+Fix creates the controller once in onCompare and captures it in the route builder.
+Regression now asserts stable controller AND request identity and undisposed state
+across external rebuilds before and DURING the consent dialog; cancellation still
+has zero writes. All5 widget groups pass in
+`/tmp/asg404-linked-comparison-route-rebuild-green.log`. Fresh read-only revised
+local review confirms the blocker resolved. This is review rework before merge,
+not a delivered escaped defect. Regenerated the source-evidence inventory without
+turning old reports into current passes.
+
+All affected final checks, builds, native revision-bound evidence and exact
+published review must be renewed for the revised source. Old CI44994952957 and
+initial headad700fbb cannot authorize its merge. PR871/#404 remain open; no
+execution/model/source-write grant, install, stable replacement or deployment.
+#400/platform deferrals, marketplace gate and F23-last remain unchanged.
+
+
+### 2026-11-22 — required-CI platform expectation correction (#404)
+
+Revised head `e046660c8f4bfc6a564394098eefbc39d3897720` required workflow44995527093
+failed the new workspace widget's dialog assertion on Linux. Its real native host
+is intentionally unavailable there, so Compare is correctly disabled; the test
+incorrectly expected a Mac-only consent dialog. Python job137125675700 passed all
+steps/poststeps with0decoded error markers. Flutter job137125675476 reported
+3346passed/1failed/103platform skips. Neither failure nor old local passes authorize
+merge. Coordinator correction/rework observation recorded; no runtime failure or
+unapproved platform support inferred.
+
+Adjusted ONLY the test: stable controller/request identity after route rebuild is
+still asserted on every platform. Supported-host cases additionally rebuild while
+the dialog is open; unsupported-host cases assert disabled Compare and no dialog.
+All5widget groups pass on Mac and all5pass in Chrome (53seconds), including the
+actual browser stub branch. Logs:
+`/tmp/asg404-linked-comparison-platform-widget-tests.log` and
+`/tmp/asg404-linked-comparison-platform-chrome-tests.log`.
+
+Production runtime/imports/dependencies/platform configuration are byte-unchanged
+from local0f635a0d. Preserve its successful web/privateMac/IAB observations under
+that source identity without relabeling them as a new live/build pass. New local
+full checks, revision-bound native flow and required final-head CI are renewed;
+all required CI remains mandatory. PR871/#404 stay open. Existing approval limits,
+#400/platform deferrals, marketplace and F23-last remain unchanged.
