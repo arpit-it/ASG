@@ -17838,3 +17838,37 @@ asset byte identity, IAB checks and final native revision-bound evidence are now
 being collected. Fresh exact published review, required CI and verified merge
 remain pending. Keep this coherent feature in progress, #404 open, unavailable
 platform acceptance under #400, marketplace gate and F23-last unchanged.
+
+
+### 2026-11-22 — PR871 route-controller review correction (#404)
+
+Published initial head `ad700fbb48cd1c56f0d01eb2c1de256b09fe84ef` with source tree
+`bd06919bd8efd6ce575794bcee6c6c66bae390e0`, exactly equal to tested local
+`213ff0db751639780477892875de88454e46d891`. Initial local full3440tests/13skips,
+analysis,913fileformat, web/private unsigned Mac builds and all3helper asset bytes
+passed. IAB52 startup on owned57303 passed; its owned server was stopped. Final
+native local213 run passed44seconds with unique receipt
+`/tmp/asg404-linked-comparison-native-213ff0db-1795329456559908-receipt.json`.
+These remain dated superseded-revision observations, not revised-head passes.
+
+Fresh exact published review found one BLOCKING navigation lifetime defect: the
+comparison controller was created inside MaterialPageRoute.builder, so an external
+route rebuild could replace/dispose it and invalidate the exact selected review or
+pending consent. Merge was blocked and coordinator review_changes recorded.
+An actual workspace changedExternalState regression reproduced different controller
+identity in `/tmp/asg404-linked-comparison-route-rebuild-red.log`.
+
+Fix creates the controller once in onCompare and captures it in the route builder.
+Regression now asserts stable controller AND request identity and undisposed state
+across external rebuilds before and DURING the consent dialog; cancellation still
+has zero writes. All5 widget groups pass in
+`/tmp/asg404-linked-comparison-route-rebuild-green.log`. Fresh read-only revised
+local review confirms the blocker resolved. This is review rework before merge,
+not a delivered escaped defect. Regenerated the source-evidence inventory without
+turning old reports into current passes.
+
+All affected final checks, builds, native revision-bound evidence and exact
+published review must be renewed for the revised source. Old CI44994952957 and
+initial headad700fbb cannot authorize its merge. PR871/#404 remain open; no
+execution/model/source-write grant, install, stable replacement or deployment.
+#400/platform deferrals, marketplace gate and F23-last remain unchanged.

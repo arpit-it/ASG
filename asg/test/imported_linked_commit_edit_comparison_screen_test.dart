@@ -179,6 +179,32 @@ void main() {
         find.byType(ImportedLinkedCommitEditComparisonScreen),
         findsOneWidget,
       );
+      final selected = comparison.request;
+      final route = ModalRoute.of(
+        tester.element(find.byType(ImportedLinkedCommitEditComparisonScreen)),
+      )!;
+      route.changedExternalState();
+      await tester.pump();
+      expect(
+        tester
+            .widget<ImportedLinkedCommitEditComparisonScreen>(
+              find.byType(ImportedLinkedCommitEditComparisonScreen),
+            )
+            .controller,
+        same(comparison),
+      );
+      expect(comparison.isDisposed, false);
+      expect(comparison.request, same(selected));
+      await reveal(tester, find.text('Compare current copies'));
+      await tester.tap(find.text('Compare current copies'));
+      await tester.pumpAndSettle();
+      route.changedExternalState();
+      await tester.pump();
+      expect(comparison.isDisposed, false);
+      expect(comparison.request, same(selected));
+      expect(find.text('Read both complete saved copies?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
       expect(records.writes, everyElement(isEmpty));
     },
   );

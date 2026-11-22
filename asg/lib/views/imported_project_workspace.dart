@@ -401,10 +401,9 @@ class ImportedProjectWorkspace extends StatelessWidget {
               MaterialPageRoute<void>(
                 builder: (_) => ImportedLinkedCommitEditScreen(
                   controller: controller,
-                  onCompare: (history, attemptId) => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => ImportedLinkedCommitEditComparisonScreen(
-                        controller: ImportedLinkedCommitEditComparisonController(
+                  onCompare: (history, attemptId) {
+                    final comparison =
+                        ImportedLinkedCommitEditComparisonController(
                           root: inspection.root,
                           selectedAttemptId: attemptId,
                           expectedEditHistoryDigest: history.digest,
@@ -412,10 +411,16 @@ class ImportedProjectWorkspace extends StatelessWidget {
                             records,
                           ),
                           host: createImportedLinkedCommitEditComparisonHost(),
-                        ),
+                        );
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            ImportedLinkedCommitEditComparisonScreen(
+                              controller: comparison,
+                            ),
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
               ),
             );
