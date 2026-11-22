@@ -105,6 +105,18 @@ class PolicyTests(unittest.TestCase):
             policy.linked_analyzer_profile(layout(base))
 
 
+    def test_only_derived_runtime_literal_can_execute_and_derived_bound_is_checked(self):
+        value = replace(layout(), private_sdk='/owned/private"sdk-λ')
+        text = policy.linked_analyzer_profile(value)
+        runtime = value.private_sdk + '/bin/dartaotruntime'
+        self.assertEqual([line for line in text.splitlines() if line.startswith('(allow process-exec')],
+                         ['(allow process-exec (literal ' + json.dumps(runtime, ensure_ascii=False) + '))'])
+        self.assertIn('(allow sysctl-read)', text)
+        self.assertNotIn('(allow process-exec sysctl-read)', text)
+        with self.assertRaises(ValueError):
+            policy.linked_analyzer_profile(replace(layout(), private_sdk='/' + 'x' * 4095))
+
+
 # Fixed authored test code only. No imported repository/config/SDK programs.
 _CANARY = r'''
 import errno,json,os,socket,sys
@@ -179,10 +191,16 @@ class NativePolicyTests(unittest.TestCase):
             # prevail, rather than merely testing absence of a broad allowance.
             with patch.object(policy, '_SYSTEM_READS', policy._SYSTEM_READS + (str(base),)):
                 text = policy.linked_analyzer_profile(supplied)
-            profile = base / 'policy.sb';profile.write_text(text);profile.chmod(0o600)
+            profile = base / 'policy.sb'
             executable = Path(sys.base_prefix) / 'Resources/Python.app/Contents/MacOS/Python'
             if not executable.is_file():
                 executable = Path(sys.executable).resolve()
+            # This read/metadata property fixture needs a trusted interpreter.
+            # The extra literal is test-only; the strict exec fixture below uses
+            # unmodified production policy and never adds bootstrap permission.
+            profile.write_text(text + '(allow process-exec (literal ' +
+                               json.dumps(str(executable), ensure_ascii=False) + '))\n')
+            profile.chmod(0o600)
             packet = dict(protected=protected, controls=controls, links=links, output=str(work / 'output'))
             result = subprocess.run(['/usr/bin/sandbox-exec', '-f', str(profile), str(executable),
                                      '-I', '-S', '-B', '-c', _CANARY, json.dumps(packet)],
@@ -208,18 +226,26 @@ class NativePolicyTests(unittest.TestCase):
         self.assertFalse(base.exists())
 
 
-    def test_protected_exec_and_scratch_aliases_refuse_with_viable_native_controls(self):
+    def test_fixed_runtime_allowlist_and_protected_aliases_with_viable_controls(self):
         # Fixed authored fixture only, built by the existing Mac test toolchain.
-        # No repository/input-SDK code and no unconfined canary invocation.
-        source_text = ('extern int puts(const char *); '
-                       'int main(void) { return puts("ASG_NATIVE_CANARY") < 0; }\n')
-        launch = ("import json,os,sys\n"
-                  "try:os.execve(sys.argv[1],[sys.argv[1],'ASG_NATIVE_CANARY'],"
-                  "{'PATH':'/usr/bin:/bin','LANG':'en_US.UTF-8'})\n"
-                  "except OSError as e:print(json.dumps({'exec_errno':e.errno}))\n")
+        # The strict fixture uses the unmodified production policy: no bootstrap
+        # interpreter permission or actual SDK/analyzer/repository program.
+        source_text = r'''#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+int main(int argc,char **argv) {
+ if(argc==3 && strcmp(argv[1],"--exec")==0) {
+  char *args[]={argv[2],"ASG_NATIVE_CANARY",NULL}; char *env[]={NULL};
+  execve(argv[2],args,env); int saved=errno;
+  printf("{\"exec_errno\":%d}\n",saved); return 0;
+ }
+ puts("ASG_NATIVE_CANARY"); return 0;
+}
+'''
         with tempfile.TemporaryDirectory(prefix='asg-linked-exec-policy-') as temp:
             base = Path(temp).resolve()
-            supplied = layout(str(base))
+            supplied = replace(layout(str(base)), private_sdk=str(base / 'private-sdk-λ"'))
             source = base / 'canary.c';source.write_text(source_text)
             original = base / 'compiler-produced-canary'
             built = subprocess.run(['/usr/bin/xcrun', '--sdk', 'macosx', 'clang',
@@ -233,25 +259,35 @@ class NativePolicyTests(unittest.TestCase):
             sibling = base / 'allowed-copy-canary';sibling.write_bytes(image);sibling.chmod(0o700)
             for folder in (supplied.private_sdk, supplied.source, supplied.work):
                 Path(folder).mkdir(mode=0o700)
+            runtime = Path(supplied.private_sdk) / 'bin/dartaotruntime'
+            runtime.parent.mkdir();runtime.write_bytes(image);runtime.chmod(0o700)
+            other = {'sdk-other': runtime.parent / 'other',
+                     'source-image': Path(supplied.source) / 'canary',
+                     'work-image': Path(supplied.work) / 'canary'}
+            for target in other.values():
+                target.write_bytes(image);target.chmod(0o700)
+            other.update({'sibling-image': sibling, 'compiled-original': original,
+                          'system-echo': Path('/bin/echo')})
             protected, aliases = {}, {}
             for i, root in enumerate(supplied.protected):
                 folder = Path(root);folder.mkdir(parents=True, exist_ok=True)
                 target = folder / 'owned-canary';target.write_bytes(image);target.chmod(0o700)
-                protected[str(i)] = target
+                protected['protected-' + str(i)] = target
                 link = Path(supplied.work) / ('escape-' + str(i));link.symlink_to(target)
-                aliases['alias-' + str(i)] = link
-            # Deliberately allow all fixture reads, preserving explicit exclusions.
-            with patch.object(policy, '_SYSTEM_READS', policy._SYSTEM_READS + (str(base),)):
-                text = policy.linked_analyzer_profile(supplied)
+                aliases['protected-alias-' + str(i)] = link
+            # The strict profile is exactly production policy. Only the broad
+            # reference adds fixture read/exec permissions for startup controls.
+            text = policy.linked_analyzer_profile(supplied)
             profile = base / 'policy.sb';profile.write_text(text);profile.chmod(0o600)
-            executable = Path(sys.base_prefix) / 'Resources/Python.app/Contents/MacOS/Python'
-            if not executable.is_file():
-                executable = Path(sys.executable).resolve()
+            literal = '(allow process-exec (literal ' + json.dumps(str(runtime), ensure_ascii=False) + '))'
+            reference = base / 'reference.sb'
+            reference.write_text(text.replace(literal, '(allow process-exec)') +
+                                 '(allow file-read* (subpath ' + json.dumps(str(base)) + '))\n')
+            reference.chmod(0o600)
 
-            def run(target):
-                result = subprocess.run(['/usr/bin/sandbox-exec', '-f', str(profile),
-                                         str(executable), '-I', '-S', '-B', '-c', launch,
-                                         str(target)], cwd=supplied.work,
+            def run(selected_profile, target, arguments=()):
+                result = subprocess.run(['/usr/bin/sandbox-exec', '-f', str(selected_profile),
+                                         str(target), *arguments], cwd=supplied.work,
                                         env={'PATH': '/usr/bin:/bin', 'LANG': 'en_US.UTF-8'},
                                         capture_output=True, timeout=8, close_fds=True,
                                         start_new_session=True)
@@ -259,15 +295,21 @@ class NativePolicyTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr.decode(errors='replace')[:1024])
                 return result.stdout
 
-            # Original OS tool, newly built image and actual copied image must
-            # all work; failed startup is never accepted as a protected denial.
+            # Separate broad-reference controls prove original and copied images
+            # work. Failed startup/SIGKILL is never treated as a strict denial.
             for target in (Path('/bin/echo'), original, sibling):
-                self.assertEqual(run(target), b'ASG_NATIVE_CANARY\n')
-            for name, target in {**protected, **aliases}.items():
+                self.assertEqual(run(reference, target, ('ASG_NATIVE_CANARY',)),
+                                 b'ASG_NATIVE_CANARY\n')
+            self.assertEqual(run(profile, runtime), b'ASG_NATIVE_CANARY\n')
+            self.assertEqual(run(profile, runtime, ('--exec', str(runtime))),
+                             b'ASG_NATIVE_CANARY\n')
+            for name, target in {**other, **protected, **aliases}.items():
                 with self.subTest(target=name):
-                    self.assertIn(json.loads(run(target))['exec_errno'],
-                                  (errno.EPERM, errno.EACCES))
-            for target in (original, sibling, *protected.values()):
+                    observed = json.loads(run(profile, runtime, ('--exec', str(target))))
+                    self.assertEqual(set(observed), {'exec_errno'})
+                    self.assertIn(observed['exec_errno'], (errno.EPERM, errno.EACCES))
+            for target in (runtime, original, sibling, *protected.values(),
+                           *(p for n, p in other.items() if n != 'system-echo')):
                 self.assertEqual(target.read_bytes(), image)
         self.assertFalse(base.exists())
 
