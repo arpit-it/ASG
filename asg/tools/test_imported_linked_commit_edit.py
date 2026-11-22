@@ -407,6 +407,50 @@ class EditTests(unittest.TestCase):
         self.assertFalse((moved/'incomplete').exists())
         self.assertTrue((moved/edit.PENDING).exists())
 
+    @unittest.skipUnless(MAC,'Mac final original and ready root catalog fences')
+    def test_original_or_ready_root_membership_during_last_catalog_refuses(self):
+        for side in ('original','ready'):
+            for kind in ('file-add','directory-add','file-remove','directory-remove'):
+                d=self.data();cls=edit.attempt_class(reader);validate0=cls.validate_all;catalog0=cls.catalog;injected=False
+                def validate(o):o.final_catalog_count=0;return validate0(o)
+                def catalog(o,fd):
+                    nonlocal injected
+                    value=catalog0(o,fd)
+                    if o.payload:
+                        o.final_catalog_count+=1
+                        if o.final_catalog_count==sum(len(c)for g in o.groups for _,c in g['sets'])and not injected:
+                            injected=True;root=self.f.copy if side=='original'else Path(o.output['path'])
+                            if kind=='file-add':(root/'late').write_bytes(b'late')
+                            elif kind=='directory-add':(root/'late').mkdir()
+                            elif kind=='file-remove':(root/'zero').unlink()
+                            else:(root/'empty').rmdir()
+                    return value
+                with patch.object(cls,'validate_all',validate),patch.object(cls,'catalog',catalog):v=self.execute(d,cls)
+                self.assertTrue(injected);self.refused(v,'input_changed');self.pending(v)
+                self.assertTrue(self.f.copy.exists())
+                if side=='original':
+                    if (self.f.copy/'late').is_dir():(self.f.copy/'late').rmdir()
+                    elif (self.f.copy/'late').exists():(self.f.copy/'late').unlink()
+                    if kind=='file-remove':(self.f.copy/'zero').write_bytes(b'')
+                    if kind=='directory-remove':(self.f.copy/'empty').mkdir()
+
+    @unittest.skipUnless(MAC,'Mac root catalog fence after final entries')
+    def test_ready_root_membership_during_final_entry_refuses(self):
+        d=self.data();cls=edit.attempt_class(reader);validate0=cls.validate_all;catalog0=cls.catalog;entry0=cls.group_entry;injected=False
+        def validate(o):o.final_catalog_count=0;return validate0(o)
+        def catalog(o,fd):
+            value=catalog0(o,fd)
+            if o.payload:o.final_catalog_count+=1
+            return value
+        def entry(o,group,relative,directory=False):
+            nonlocal injected
+            fd=entry0(o,group,relative,directory)
+            if o.payload and not directory and o.final_catalog_count==sum(len(c)for g in o.groups for _,c in g['sets'])and not injected:
+                injected=True;(Path(o.output['path'])/'late-entry').write_bytes(b'late')
+            return fd
+        with patch.object(cls,'validate_all',validate),patch.object(cls,'catalog',catalog),patch.object(cls,'group_entry',entry):v=self.execute(d,cls)
+        self.assertTrue(injected);self.refused(v,'input_changed');self.pending(v)
+
     @unittest.skipUnless(MAC,'Mac newly allocated run identity')
     def test_replaced_destination_after_mkdir_refuses_before_marker_write(self):
         d=self.data();cls=edit.attempt_class(reader);mkdir0=os.mkdir;changed=False;old=self.f.base/'old-proposed'

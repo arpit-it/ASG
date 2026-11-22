@@ -383,6 +383,13 @@ class Observer:
                 try:
                     if signature(os.fstat(fd)) != expected: raise Refusal('input_changed')
                 finally: self.close(fd)
+        # Root has no parent entry in the readset. Recheck its full catalog
+        # metadata after ALL catalogs and entries, including empty roots; an
+        # addition/removal during a later scan must not survive as stale facts.
+        for _, catalogs in self.readsets:
+            self.check()
+            if signature(os.fstat(self.copy)) != catalogs[b''][0]:
+                raise Refusal('input_changed')
         for value, held, identity in self.roots:
             current = self.directory(value)
             try:

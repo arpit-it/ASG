@@ -243,6 +243,14 @@ def attempt_class(reader):
                             try:
                                 if reader.signature(os.fstat(fd))!=expected:raise reader.Refusal('input_changed')
                             finally:self.close(fd)
+                # A root is absent from its own entry readset. Compare every
+                # retained full root signature after the global catalog/entry
+                # passes, using only the snapshot (or our validated rename).
+                for group in self.groups:
+                    for _,catalogs in group['sets']:
+                        self.check()
+                        if reader.signature(os.fstat(group['fd']))!=catalogs[b''][0]:
+                            raise reader.Refusal('input_changed')
                 self.scope_fences()
             except OSError:raise reader.Refusal('input_changed') from None
 

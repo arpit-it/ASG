@@ -28918,3 +28918,131 @@ was corrected and was not regression evidence. Prior PRhead must not be merged;
 changed helper bytes invalidate earlier packages/native evidence and prior CI.
 Follow-up source commit, package/native revalidation, fresh exact revision review
 and required CI remain necessary. #404/F20/CE01 stays open and canonical task active.
+
+
+### 2026-11-22 — PR868 verified merge; linked comparison admission started
+
+The coherent isolated linked proposed-copy task is verified merged in PR868
+(https://github.com/arpit-it/ASG/pull/868), protected squash
+676066950206bd9a2559d69b50f86470a3b606e9. Reviewed published
+18aafe59c8d796ac9bbf5b34e2457a73efc2ae5b / tested local
+02f68224a6c2c85d81a122d0741927e435e90798 equal merged tree
+200940fc26aaf7c293149131bd67bc7c60d2e586. RequiredCI44984865265:
+Flutter137093169068 andPython137093169254 all steps/poststeps pass,
+both decoded logs contain0reported errors;0review threads. GitHub main, mergedPR,
+fetched tree and open umbrella404 independently verified. Source identity remained
+frozen after the stage-parent fix. Full local3402Flutter/13skips,41Python suites
+plus revised29helpergroups,17Chrome,actual independent generated project,
+analysis898formatted, web/private unsignedMac builds, all3asset bytes and actual
+Maccontroller/database reopen passed. No live inference/stable replacement/deploy.
+Known marker/DB non-atomicity remains conservative and unavailable platforms #400.
+
+Task-to-merge measured locally: 5145.36seconds from the
+initial canonical request claim; full CI observation wait unknown. One published
+blocking review revision and two earlier local findings fixed;0escaped defects
+observed, global count unknown;1verified coherent copy outcome. Metrics retained at
+`/tmp/asg404-linked-edit-metrics.json`; final source/evidence binding at
+`/tmp/asg404-linked-edit-final-binding.json`. Completed integration claim/lock released;
+owner primary checkout's unrelated edits and processes preserved.
+
+Immediately selected and claimed bounded `404-linked-proposed-comparison-admission`
+under existing F20/CE01/#404 umbrella from verified mergedmain, using the registered
+worktree and direct issue branch. Concrete gap: legacy comparison requires legacy
+typed journals/scope, rejects0after bytes and checks only older pending markers;
+new linked journals/output cannot inherit that authority. Current work is an
+admission investigation, not an enabled comparison/read/diagnostics/execution flow.
+#404 stays open for unmet acceptance; #400/marketplace/F23-last unchanged.
+
+
+### 2026-11-22 — linked proposed-copy comparison admission first evidence
+
+Five bounded supplied/pure controls pass in
+`/tmp/asg404-linked-proposed-comparison-admission-probe.py`
+(SHA256 f8d6068fb43ebbf60e1bea8f08d39262eca1840de99d7a5b67663cbb24dfa1c9):
+valid legacy wire remains accepted; zero after bytes and a relabeled linked scope
+refuse; both linked-copy and linked-edit markers are absent from the legacy marker
+set; the Dart factory requires legacy copy/edit journal types and rejects zero
+after bytes. Subprocess dispatch is patched to fail during all probe calls; no
+copy filesystem or model runtime was read or changed. Receipt
+`/tmp/asg404-linked-proposed-comparison-admission-receipt.json` explicitly reports
+native two-copy verification false and authority none. These are admission gaps,
+not a runtime feature or proof of fresh disk contents. Fifteen focused legacy
+comparison/linked journal/architecture checks pass; log
+`/tmp/asg404-linked-proposed-comparison-admission-focused.log`. Next investigate
+joint bounded readset/descriptor feasibility and exact typed current-history joins,
+then record the full separate-profile decision and review/CI/merge. Task stays
+In progress; no dependent implementation started and #404 remains open.
+
+
+### 2026-11-22 — comparison feasibility and final root-catalog prerequisite
+
+Thirteen disposable Mac two-copy prototype groups pass in
+`/tmp/asg404_linked_two_copy_preflight_probe.py` (SHA256
+3d7afe48e81c2a48b32453667448489c44600616cc4ca0e402ff3fc8ebd64856). Uses one inherited reader
+ledger across two copies, independent acquisition counter reaching128/refusing129,
+per-side natural32KiB/256KiB and2048file/128directory/16root-inclusive-level limits,
+binary/empty peers and zero replacement, all4markers on both runs, stable other
+changes, late original-body/runtime/marker changes, Stop/deadline and released-close
+uncertainty. Existing outputs remain unchanged in the normal control. This is
+supplied-facts feasibility only: no production wire/receipt bounds, current app
+consent, journal CAS, native transport/UI or platform-support claim. Five external
+pure typed admission groups pass (`/tmp/asg404-linked-comparison-typed-admission_test.dart`,
+SHA256 c5d4176d53a0c6c009e5b0404bac26ff3b47336d536e93df229610e5c041d396): exact whole journals and
+clicked attempt, strict refusal after original journal advancement, fresh clicked
+proposed digest after acknowledgement, zero-after bytes and nonauthorizing current
+runtime selection. No function-only runtime change is admitted.
+
+Further catalog-mutation investigation found a concrete existing prerequisite:
+root catalog metadata was checked before later catalogs, but final entry signatures
+exclude the root itself and final root fences compare only inode/path identity.
+A new file added at the earlier root during the final later catalog therefore
+escapes. `/tmp/asg404_final_root_catalog_probe.py` reproduces stale matching from the
+shipped read-only helper and prepared from the shipped linked writer. Its run
+includes49existing helper controls passing and2new expected-refusal failures; log
+`/tmp/asg404-final-root-catalog-red.log`. Harness alone mutates disposable fixtures.
+This is one observed escaped root-fence defect affecting two modules; previous
+pre-merge observations remain dated, global escaped-defect count unknown.
+
+Comparison admission stays In progress and waits for the bounded final root-catalog
+regression below. Its current-plan wording is resolved as historical approved
+plan/comparison provenance within the strict retained journals, not renewed active
+plan/source approval for a historical two-copy read; current folder/runtime and
+both whole journals still require exact clicked consent and zero-update CAS.
+Owner-started processes/last outputs and all approval/platform gates preserved.
+
+
+### 2026-11-22 — priority final root-catalog fence implementation
+
+Checkpointed the comparison admission investigation, released its claim, and
+claimed `404-linked-final-root-catalog-fence` from verifiedmain67606695 in a direct
+issue branch/reused registered worktree. Sole queue includes one necessary priority
+regression under existing404; admission remains incomplete until this merge.
+Reader validation now compares the full held copy-root signature with every retained
+root catalog snapshot after ALL catalog membership and entry-signature checks.
+Writer validation applies the same final fence globally to every original/output
+group/readset. It uses the retained snapshot, including only the already validated
+own stage-to-ready rename transition; no fresh baseline or new descriptor is acquired.
+Identity/path/runtime/privacy/marker and late Stop/close fences remain mandatory.
+These are conservative dated fences, not an atomic filesystem guarantee.
+
+Four new committed test groups reproduce late root file/directory additions/removals,
+empty read root and mutations during final-entry verification; original and ready
+writer roots are covered, facts cleared and pending runs retained. All4groups failed
+before the fix. Reader22groups andwriter31groups now pass; external reproduction
+plus imported existing controls passes55groups. Normal writer rename,128FD budget,
+Stop/deadline/close uncertainty and prior outputs remain covered. Initial repeated
+reader-fixture confirmation incorrectly assumed changed every iteration; corrected
+to confirm once, then rerun. Thirty-seven focused Flutter transport/controller/
+architecture checks pass; derived acceptance inventory is byte-identical. Fresh
+read-only review of the exact4helper-path diff found no blocker. Logs:
+`/tmp/asg404-root-fence-reader-red.log`, `...writer-red.log`,
+`...reader-green.log`, `...writer-green.log`,
+`/tmp/asg404-final-root-catalog-green.log` and
+`/tmp/asg404-root-fence-focused.log`.
+
+All required sibling Python suites are running. Final full Flutter checks, actual
+Mac controller/database reopen and rebuilt exact3asset bundles, exactPR review,
+requiredCI and verified merge remain pending. Existing outputs are never cleaned
+up by this fix; one escaped root-fence defect is observed, global count unknown.
+No model inference, install, stable replacement or deployment. #404/#400 and the
+marketplace/F23-last gates remain unchanged.
