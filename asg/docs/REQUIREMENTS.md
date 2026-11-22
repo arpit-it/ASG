@@ -31143,7 +31143,7 @@ Evidence and admission limits:
   F23-last gates remain. No later linked diagnostics/execution is admitted.
 
 
-### Canonical task: 404-linked-proposed-copy-comparison — In progress
+### Canonical task: 404-linked-proposed-copy-comparison — Done
 
 Existing F20/CE01/#404 umbrella. Dependency: verified merge of the separate
 `404-linked-proposed-comparison-admission` decision above, not this local sketch.
@@ -31412,3 +31412,100 @@ that source identity without relabeling them as a new live/build pass. New local
 full checks, revision-bound native flow and required final-head CI are renewed;
 all required CI remains mandatory. PR871/#404 stay open. Existing approval limits,
 #400/platform deferrals, marketplace and F23-last remain unchanged.
+
+
+### 2026-11-22 — PR871 verified merge; next bounded F20 route regression started
+
+Verified protected PR871 merge `4d562e7bef13f61263f368ff064a3d3c72e97af4`, tree
+`440db3af2a9242490833f9e874e2c471bd27b5e5`. Connected plugin main/merged PR and
+fetched origin/main agree; merged tree equals published final head
+`cc55843accf2e79a9c884ed48651b78269a6b2b9` and tested local
+`050c44d24ed3d0adacd3ae5d9d50623e267c76c7`. Final required CI44996843005 passed
+EVERY step/poststep: Flutter137129593533, Python137129593696, both decoded logs
+0error markers,0unresolved conversations, unchanged base0e437 and mergeable before
+merge. CI recorded3347tests/103platform skips and17browser tests plus browser
+transport, static HTML, web build and actual independent generated-project checks.
+Local3440tests/13skips, clean analysis,913format0changes, Mac5/Chrome5widgets and
+fresh native050controller/helper/Sembast reopen49seconds passed. Build/asset/IAB
+observations remain labelled0f635a0d with unchanged production inputs, not relabeled
+as a new live/build pass. No model inference, stable replacement or deployment.
+
+One bounded explicit-consent complete linked-copy comparison workflow delivered
+on the available Mac; overall F20/CE01/#404 remains open. Unavailable platform
+acceptance stays under#400, marketplace and F23-last unchanged. Integration claim
+and lock were released after merged/outcome evidence. Integration-track manual
+start-to-merge3255.79seconds; final paired CI observation612.77seconds. Earlier
+superseded attempt waits remain incomplete/unknown; provider queue/execution
+durations unknown. Recorded correction/rework cycles2 (source route-lifetime fix
+and platform test expectation), new linked-workflow escaped observations0, global
+escaped count unknown; verified bounded user outcomes1. Evidence binding:
+`/tmp/asg404-linked-comparison-final-binding.json` and
+`/tmp/asg404-linked-comparison-merge-metrics.json`.
+
+Immediately selected existing F20/#404 umbrella's concrete legacy route lifetime
+gap, reused this clean registered worktree on direct issue branch
+`404-saved-comparison-route-lifetime` from verified main and claimed literal scope
+before editing. No duplicate issue was opened. Read-only actual workspace probe
+`/tmp/asg404-legacy-route-lifetime-probe.log` confirms the older comparison route
+replaces/disposes its controller on changedExternalState with zero storage writes;
+the same legacy workflow's diagnostic callback also creates its controller inside
+its route builder. This is one pre-existing delivered legacy defect observation,
+separate from unmerged review findings in PR871; recorded under the new task.
+
+
+### Canonical task: 404-saved-comparison-route-lifetime — In progress
+
+Existing F20/CE01/#404 umbrella; bounded regression fix in already delivered saved
+original/proposed comparison and its downstream diagnostic-review navigation.
+Dependency: verified PR871 merge4d562e7b above serializes shared workspace changes.
+Outcome: route/theme/media-query rebuilds preserve the exact existing controller,
+selected request and current/historical result instead of disposing/replacing them.
+
+Acceptance: construct each controller once in its navigation callback before
+MaterialPageRoute.builder; capture the stable instance in that builder. Actual
+workspace regressions cover external route rebuilds for legacy comparison and
+diagnostic review, preserve exact controller/request identity and zero-effect
+opening/rebuild, and retain unsupported-host, Stop/disposal and approval limits.
+No new read, mutation, diagnostic/execution capability, automatic dispatch or
+journal/schema change. Run relevant widget/controller/architecture checks,
+analysis, full required regression and appropriate build; fresh exact PR review,
+required CI and verified merge before Done. Keep umbrella/platform gates open.
+
+
+### 2026-11-22 — saved-route lifetime fix red/green checkpoint (#404)
+
+Started the newly claimed canonical task in the same run as PR871's verified merge.
+Both actual workspace regressions failed on baseline: legacy comparison and
+its diagnostic-review route each replaced/disposed their controller after
+changedExternalState. Red log `/tmp/asg404-saved-route-lifetime-red.log`.
+Controllers are now constructed once in their navigation callbacks and captured
+by the builders. Comparison keeps exact request identity; both routes preserve
+controller identity and undisposed state, with zero record writes on opening or
+rebuild. No capability, approval or worker behavior changed.
+
+Initial local edit accidentally removed neighboring navigation helpers; analysis
+and read-only review caught it before any publication. Restored the entire helper
+tail unchanged from verified main. Final workspace diff is only15insertions/
+14deletions for the two controller lifetimes; existing copy/proposal/comparison
+helpers and baseline callback remain intact. Fresh read-only review confirms the
+accidental-deletion blocker resolved; this is local review/analysis rework, not
+another escaped delivered defect.
+
+All30 focused legacy comparison/diagnostics controller+widget, linked comparison
+widget and architecture checks pass, analysis clean and whitespace clean:
+`/tmp/asg404-saved-route-lifetime-focused.log` and
+`/tmp/asg404-saved-route-lifetime-analyze.log`. This is an unpublished checkpoint;
+source-evidence inventory ownership/regeneration, full required regressions,
+relevant build, exact PR review/CI and verified merge remain pending. The task
+stays In progress. All F20 umbrella/platform/approval limits remain unchanged.
+
+
+Saved-route integration checkpoint: after clean source commit `2f99c82b`, released
+the narrow claim and acquired expanded `404-saved-route-lifetime-integration`
+before editing the source-evidence inventory. Regeneration changes only its
+current runtime hash; all9inventory tests pass in
+`/tmp/asg404-saved-route-inventory-tests.log`. Thirty focused checks and analysis
+remain passing on unchanged source. Full regression/build/publication/fresh review/
+requiredCI/verifiedmerge are still pending for this new task; no partial PR was
+published. One valid active claim remains, with no integration lock or live runtime
+assignment; the task must resume first next run.

@@ -91,30 +91,31 @@ class ImportedProjectWorkspace extends StatelessWidget {
     controller: controller,
     onCompare: (history) {
       if (!context.mounted) return;
+      final review = ImportedCommitEditComparisonController(
+        root: inspection.root,
+        expectedEditHistoryDigest: history.digest,
+        store: ImportedCommitEditComparisonStore(records),
+        host: createImportedCommitEditComparisonHost(),
+      );
       Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => ImportedCommitEditComparisonScreen(
+            controller: review,
             onDiagnostics: (comparison, observation) {
               if (!context.mounted) return;
+              final diagnostics = ImportedDartDiagnosticsController(
+                comparison: comparison,
+                observation: observation,
+                store: ImportedDartDiagnosticsStore(records),
+                host: createImportedDartDiagnosticsHost(),
+              );
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => ImportedDartDiagnosticsScreen(
-                    controller: ImportedDartDiagnosticsController(
-                      comparison: comparison,
-                      observation: observation,
-                      store: ImportedDartDiagnosticsStore(records),
-                      host: createImportedDartDiagnosticsHost(),
-                    ),
-                  ),
+                  builder: (_) =>
+                      ImportedDartDiagnosticsScreen(controller: diagnostics),
                 ),
               );
             },
-            controller: ImportedCommitEditComparisonController(
-              root: inspection.root,
-              expectedEditHistoryDigest: history.digest,
-              store: ImportedCommitEditComparisonStore(records),
-              host: createImportedCommitEditComparisonHost(),
-            ),
           ),
         ),
       );
