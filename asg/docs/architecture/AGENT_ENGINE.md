@@ -14295,3 +14295,145 @@ change. Local format/analysis and all3313Flutter tests pass again /13 explicit
 skips; focused host/UI22 PASS. Fresh review found no blocker in the corrections.
 The superseded revision is not merge eligible; the revised exact head requires
 new required CI and fresh remote diff/review checks before protected merge.
+
+
+### 2026-11-22 — original linked baseline and next read-only boundary
+
+PR864 / c641dc5c6b43b95f20ba2732a61c8d270a7ac015 verifies the bounded original-only
+copy workspace, strict retained history and recovery; F20/CE01 remain incomplete.
+The current legacy recheck consumes `studio.importedCommitCopy.v1.` rather than
+`studio.importedLinkedCommitCopy.v1.` and restores the legacy typed journal. Code
+inspection finds `.asg-preparation-pending` / `.asg-imported-copy-pending` predicates
+and wider generic scanner limits, which do not by themselves admit the linked
+profile's marker, retained proof or bounds. Current linked history therefore has
+no recheck/proposed-copy execution handoff. The canonical prerequisite investigation
+is `404-linked-copy-recheck-admission` in REQUIREMENTS; supplied digest labels never
+substitute for current exact typed history, fresh consent or disk observation.
+
+The initial admission model/store controls confirm strict namespace separation:
+legacy app admission cannot select a linked journal, and label-only legacy wire
+restoration has no authority. New root/profile/scope extensions are rejected by
+old decoding. This is supplied-data evidence only; owned marker/cap/tree/scanner
+investigation and a separate linked recheck contract are still pending.
+
+
+### 2026-11-22 — linked original-copy recheck admission findings
+
+Nine owned read-only legacy/scanner probe groups pass on this Mac against source
+main c641dc5c6b43b95f20ba2732a61c8d270a7ac015. No Git, child, model or copy writer
+was called; original fixture source remained unchanged in every group. Normal
+observer controls preserve all fixture entries/bytes/modes. Race groups explicitly
+inject fixture changes from the harness, and cleanup-fault groups close their own
+leftover descriptors afterward. These are prerequisite component observations,
+not a linked recheck implementation, new platform support or current app bypass.
+
+| Owned control | Observed boundary |
+| --- | --- |
+| Old pending markers, regular and dangling link | Refused; linked `.asg-linked-copy-pending` was ignored by this legacy profile. |
+| 32768-byte blob vs32769-byte unselected blob | Legacy matched both; private narrowed scanner matched the exact bound and refused the excess. |
+| Materialized262144 vs262152 bytes over repeated per-path bodies | Legacy matched both; private narrowed scanner matched exact and refused excess. |
+| 128 vs129 directories including root | Both matched even with narrowed byte constants; an explicit directory counter is required. |
+| Rename empty directory while retaining all file index entries | Whole fingerprint changed; file-only index remained equal. Both repeated literal directory paths were retained. |
+| Harness mutation between scans | Refused; mutation after the second scan could still accompany a matching dated legacy result. |
+| Stop before read vsafter final directory identity check | Initial Stop refused with no observed facts; late injected Stop could accompany a matching dated legacy result. |
+| Deadline injected after second scan | Matching dated legacy result; future linked classification requires its own final deadline fence. |
+| Released parent-close error plus late Stop | No structured matching result; loop raised before two other outer descriptors were attempted. Harness closed them; process exit also closes inherited descriptors. |
+| Independent scanner FD ledger, depth14 owned fixture | Peak20 descriptors, all closed. This measures the short fixture only and establishes no combined128FD enforcement. |
+
+The legacy profile intentionally has different limits/admission. Its existing app
+store cannot select the linked journal, as the two supplied model/store controls
+already showed. Opaque digest-label restoration is not current typed history or
+permission. Existing protocol/product code remains unchanged; no old result is
+promoted or deleted. The useful reuse is the scanner's names/modes/bytes/empty-
+directory fingerprint primitive, with an explicit linked profile around it.
+
+Probe `/tmp/asg404_linked_recheck_read_probe.py` SHA256
+47601b849c9d3b187efe2d7dbd84cfa365bf6865e953e315c642029da34f9034;
+receipt `/tmp/asg404-linked-recheck-read-probe-receipt.json`; log
+`/tmp/asg404-linked-recheck-read-probe.log`. Two supplied pure boundary groups and
+31 focused legacy recheck/linked copy/architecture regressions also pass. A
+read-only helper review independently identified the marker, byte/directory,
+combined-descriptor and cleanup differences. No live inference or build is needed
+for this documentation-only admission increment. Required remote CI, fresh exact
+review and verified merge still gate this prerequisite's Done state.
+
+
+### Bounded admission decision — separate linked original-copy recheck
+
+Do not project linked journal data into `ImportedCommitCopyRecheckRequest`, reuse
+legacy `observe` unchanged, or treat a stored path/fingerprint as current proof.
+Implement a separate read-only linked request/receipt/store/controller/host/view
+workspace after this admission increment's verified merge. Keep the existing copy
+journal and all old formats unchanged. Matching is a dated observation against an
+exact selected prepared attempt, never durable source verification or permission
+to mutate, execute, promote, acknowledge recovery or share data.
+
+The pure factory/restore must use the strict retained linked copy journal. Require
+an existing durably prepared attempt and no unresolved recovery; select only its
+confirmed receipt, never a prepared-looking unconfirmed receipt. After explicit
+inspection acknowledges a later uncertain attempt, an older confirmed copy may be
+selected only with the new exact whole-history digest. Bind selected attempt/run/
+copy path, source/private/common protected roots, original commit/tree/manifest,
+expected full fingerprint/file/directory/materialized counts, copy-request and
+prepared-receipt hashes, exact journal hash, current trusted Python and fresh
+nonzero recheck ID. Use a distinct scope/profile, canonical duplicate-free compact
+32KiB host wire and bounded32KiB receipt. Restore against typed retained history;
+opaque labels alone cannot reconstruct admission. Carry no captured source/plan/
+replacement bodies or full512KiB journal in the host wire. Oversize refuses before
+host work without truncating history or widening limits. All authority flags stay
+false; source verification and working-file/conflict state remain unknown.
+
+App admission fences current inspected-folder selection, exact whole linked copy
+journal and configured trusted runtime with shared worker ownership and zero-update
+transactional CAS before dispatch and before publishing a transient result. A new
+plan or saved comparison is not required to inspect a historical copy, and old plan
+approval is not revived. History-only opening reads app records without native IO
+or current-runtime requirements. Recheck needs explicit exact one-use consent to
+read ALL files in this copy, including nonselected binary content, and to inspect
+protected directory/runtime identities. No background recheck or recovery replay.
+Do not mutate the copy journal or acknowledge/remove pending markers.
+
+The native Mac helper reads no original working-file bodies, Gitfile/index/refs/
+objects, repository instructions or model data. It may inspect and hold only the
+explicit source/private/common and resolved interpreter-storage directory identities
+for physical scope protection, plus destination/run/copy identities. If those
+identities are unavailable or ambiguous, refuse native observation and retain
+readable history; do not silently fall back to weaker protection. Enforce exact
+spelling/no-links, bidirectional disjointness from all protected roots/runtime
+storage/bundles, private run, regular single-link files, all three pending marker
+absences (`.asg-linked-copy-pending`, `.asg-imported-copy-pending`,
+`.asg-preparation-pending`), and identity/marker fences around both scans and final
+classification. Markers of any type, including dangling links, refuse before any
+matching result. Reconstruct the complete observed tree from names, file modes/blob
+hashes and literal directories, including empty and repeated-DAG-derived paths.
+Preserve the existing whole-fingerprint format; matching requires expected tree,
+fingerprint and all expected counts/bytes to agree. Stable supported changes may
+report changed; inconsistent readsets, aliases or unsupported input refuse.
+
+Keep32KiB per file,256KiB materialized bytes counted PER PATH,2048files,
+128directories including root, depth16 and a combined128-owned-descriptor budget
+including protected ancestry, scanner opens/dups/scandir and cleanup/recovery work.
+The original copy's70-object/expanded acquisition remains historical provenance;
+a recheck reads output files and must not reopen Git object stores. Byte constants
+alone do not enforce directory or descriptor bounds. Register every descriptor
+before fallible identity checks, reserve scanner capacity, retain unknown closes
+in the budget and attempt cleanup of every owned descriptor. Use one cancellation/
+deadline domain. A bounded entry-identity/readset validation must still detect
+injected changes through final response construction, beyond two detached scans.
+Stop/deadline clear observed facts; cleanup uncertainty outranks both, including
+late close/serialization. Positive observations are dated samples, not an atomic
+filesystem transaction or perpetual disk-proof guarantee; callers must not reuse
+them as later execution authority.
+
+Use an owned isolated native process/session with bounded stdout/stderr, no parent
+environment or shell, exact bundled assets and confirmed process-group/temp cleanup.
+Retain bounded late receipts as historical evidence only. Stop/deadline/disposal
+must settle even when an exited process leaves streams open. Unknown worker cleanup
+retains shared ownership and blocks replacements. Expose transient matching/changed/
+refused and historical previous observations separately; controller disposal, stale
+inputs and Stop cannot make a late result current. Browser/other unsupported hosts
+retain readable history with explicit unavailability under #400. No repository-
+authored command, install, model request, source mutation, marker deletion, output
+creation or permission expansion is part of this recheck.
+
+The implementation task and dependency are queued only in REQUIREMENTS.
