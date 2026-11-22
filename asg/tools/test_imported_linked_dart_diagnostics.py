@@ -1265,5 +1265,542 @@ class SdkStagingTests(unittest.TestCase):
             self.assertEqual(error.exception.reason, 'input_changed')
         grant.cleanup()
 
+@unittest.skipUnless(sys.platform == 'darwin', 'Mac held-path identity')
+class JobWorkspaceTests(unittest.TestCase):
+    setUp = SdkAcquisitionTests.setUp
+    tearDown = SdkStagingTests.tearDown
+    make_sdk = SdkAcquisitionTests.make_sdk
+    owner = SdkAcquisitionTests.owner
+    acquire = SdkAcquisitionTests.acquire
+
+    def preparation(self, text=None, *, construct=True):
+        if text is not None: (self.fixture.copy / 'lib/main.dart').write_bytes(text.encode('utf-8'))
+        owner = self.owner()
+        sdk, sample = self.acquire(owner)
+        self._case = getattr(self, '_case', 0) + 1
+        parent = self.fixture.f.base / ('bootstrap-' + str(self._case))
+        parent.mkdir(mode=0o700)
+        (parent / 'transport').write_bytes(b'caller-owned transport')
+        held = owner.directory(str(parent))
+        grant = diagnostics.OwnedJobBootstrapGrant(owner, held_fd=held, path=str(parent),
+                    expected_identity=reader.signature(os.fstat(held))[:2])
+        reviewed = dict(version=1, scope='imported-linked-dart-sdk-review-request',
+            diagnostics_profile=diagnostics.PROFILE, comparison_request=comparison.canonical(owner.intent),
+            comparison_receipt_sha256='c' * 64, sdk_root=str(self.sdk), review_id='e' * 32,
+            source_verified=False, mutation_authorized=False, execution_authorized=False)
+        data = dict(version=1, scope='imported-linked-dart-diagnostics-request',
+            diagnostics_profile=diagnostics.PROFILE, sdk_review_request=reader.canonical(reviewed),
+            sdk_review_receipt_sha256='d' * 64,
+            sdk_identity=diagnostics._sdk_identity_json(sample, str(self.sdk), reader),
+            replacement=(self.fixture.copy / 'lib/main.dart').read_bytes().decode('utf-8'),
+            run_id='f' * 32, source_verified=False, project_verified=False,
+            mutation_authorized=False, execution_authorized=False)
+        raw = reader.canonical(data)
+        job = (diagnostics.NonexecutingJobWorkspace(grant, sdk, raw, comparison, reader)
+               if construct else None)
+        return owner, sdk, grant, job, parent, data
+
+    def test_whole_layout_exact_bytes_preservation_and_one_terminal_close(self):
+        owner, sdk, grant, job, parent, data = self.preparation()
+        before = {str(p): p.read_bytes() for p in self.fixture.f.base.rglob('*') if p.is_file()}
+        roots = tuple(owner.roots)
+        self.assertIs(job.prepare(), job)
+        self.assertEqual(Path(job.source_path).read_bytes(), data['replacement'].encode())
+        self.assertEqual(list(Path(job.work_path).iterdir()), [])
+        self.assertEqual(owner.sdk_budget.source_bytes, len(data['replacement'].encode()))
+        job.fence()
+        self.assertEqual(tuple(owner.roots), roots)
+        closed = owner.finish_cleanup
+        calls = []
+        def close(): calls.append(True); return closed()
+        with patch.object(owner, 'finish_cleanup', close): job.cleanup()
+        self.assertEqual(len(calls), 1)
+        self.assertEqual([p.name for p in parent.iterdir()], ['transport'])
+        self.assertEqual({str(p): p.read_bytes() for p in self.fixture.f.base.rglob('*') if p.is_file()}, before)
+        self.assertEqual({p for p, _ in job._retirements}, set(grant._records))
+        self.assertFalse(owner.fds); self.assertFalse(owner.scans)
+        with self.assertRaises(reader.Refusal): job.prepare()
+
+    def test_zero_bom_astral_and_exact_16k_source(self):
+        for text in ('', '\ufeff//\r\n😀', 'x' * 16384):
+            with self.subTest(bytes=len(text.encode())):
+                owner, sdk, grant, job, parent, _ = self.preparation(text)
+                job.prepare()
+                self.assertEqual(Path(job.source_path).read_bytes(), text.encode())
+                self.assertEqual(owner.sdk_budget.source_bytes, len(text.encode()))
+                job.cleanup(); (parent / 'transport').unlink(); parent.rmdir()
+
+    def test_premkdir_request_sdk_owner_and_capacity_mismatches(self):
+        owner, sdk, grant, job, parent, data = self.preparation()
+        with patch.object(os, 'mkdir', side_effect=AssertionError('No mismatched mkdir')):
+            for changed in ({'replacement': 'altered'}, {'run_id': '0' * 32},
+                            {'sdk_identity': data['sdk_identity'] + ' '}, {'extra': True}):
+                with self.assertRaises((ValueError, reader.Refusal)):
+                    diagnostics.NonexecutingJobWorkspace(grant, sdk, reader.canonical({**data, **changed}), comparison, reader)
+            owner.sdk_budget.source_bytes = 16384
+            with self.assertRaises(reader.Refusal) as error: job.prepare()
+            self.assertEqual(error.exception.reason, 'output_limit')
+        job.cleanup()
+        self.assertEqual([p.name for p in parent.iterdir()], ['transport'])
+
+    def test_fresh_first_construction_rejects_valid_foreign_comparison_before_mkdir(self):
+        owner, sdk, grant, _, parent, data = self.preparation(construct=False)
+        before = {p: p.read_bytes() for p in self.fixture.f.base.rglob('*') if p.is_file()}
+        reviewed = json.loads(data['sdk_review_request'])
+        compared = json.loads(reviewed['comparison_request'])
+        compared['comparison_id'] = '1' * 32
+        self.assertNotEqual(compared['comparison_id'], owner.intent['comparison_id'])
+        reviewed['comparison_request'] = comparison.canonical(compared)
+        data['sdk_review_request'] = reader.canonical(reviewed)
+        raw = reader.canonical(data)
+        _, _, parsed, _ = diagnostics.diagnostics_request(raw, comparison, reader)
+        self.assertNotEqual(comparison.canonical(parsed), comparison.canonical(owner.intent))
+        self.assertIsNone(owner._workspace_manager)
+        with patch.object(os, 'mkdir', side_effect=AssertionError('No first-construction mkdir')):
+            with self.assertRaises(reader.Refusal) as error:
+                diagnostics.NonexecutingJobWorkspace(grant, sdk, raw, comparison, reader)
+        self.assertEqual(error.exception.reason, 'invalid_output')
+        self.assertIsNone(owner._workspace_manager)
+        self.assertIsNone(grant._child)
+        self.assertEqual(sorted(p.name for p in parent.iterdir()), ['transport'])
+        self.assertEqual({p: p.read_bytes() for p in before}, before)
+        owner.finish_cleanup()
+
+    def test_fresh_first_construction_rejects_valid_foreign_sdk_before_mkdir(self):
+        owner, sdk, grant, _, parent, data = self.preparation(construct=False)
+        before = {p: p.read_bytes() for p in self.fixture.f.base.rglob('*') if p.is_file()}
+        supplied = json.loads(data['sdk_identity'])
+        supplied['version'] = '3.10.1'
+        self.assertNotEqual(supplied['version'], sdk._sample['version'])
+        data['sdk_identity'] = diagnostics._sdk_identity_json(supplied, str(self.sdk), reader)
+        raw = reader.canonical(data)
+        diagnostics.diagnostics_request(raw, comparison, reader)  # Valid wire, wrong acquired SDK.
+        self.assertIsNone(owner._workspace_manager)
+        with patch.object(os, 'mkdir', side_effect=AssertionError('No first-construction mkdir')):
+            with self.assertRaises(reader.Refusal) as error:
+                diagnostics.NonexecutingJobWorkspace(grant, sdk, raw, comparison, reader)
+        self.assertEqual(error.exception.reason, 'invalid_output')
+        self.assertIsNone(owner._workspace_manager)
+        self.assertIsNone(grant._child)
+        self.assertEqual(sorted(p.name for p in parent.iterdir()), ['transport'])
+        self.assertEqual({p: p.read_bytes() for p in before}, before)
+        owner.finish_cleanup()
+
+    def test_fresh_diagnostic_run_label_is_not_comparison_identity_or_creation_authority(self):
+        owner, sdk, grant, _, parent, data = self.preparation(construct=False)
+        data['run_id'] = '7' * 32
+        with patch.object(os, 'mkdir', side_effect=AssertionError('Construction must not create output')):
+            job = diagnostics.NonexecutingJobWorkspace(grant, sdk, reader.canonical(data), comparison, reader)
+        self.assertFalse(job._started)
+        self.assertEqual(sorted(p.name for p in parent.iterdir()), ['transport'])
+        job.cleanup()
+
+    def test_foreign_work_and_sdk_slot_changes_preserved_on_stop(self):
+        owner, sdk, grant, job, parent, _ = self.preparation()
+        job.prepare()
+        (Path(job.work_path) / 'foreign').write_bytes(b'keep')
+        self.expected_uncertain.add(id(owner))
+        self.fixture.c._stop_requested = True
+        try:
+            with self.assertRaises(reader.Refusal) as error: job.cleanup()
+            self.assertEqual(error.exception.reason, 'cleanup_uncertain')
+        finally: self.fixture.c._stop_requested = False
+        self.assertEqual((Path(job.work_path) / 'foreign').read_bytes(), b'keep')
+        self.assertTrue(Path(job.source_path).exists())
+
+    def test_stop_drains_outputs_but_does_not_reopen_inputs_or_report_success(self):
+        owner, sdk, grant, job, parent, _ = self.preparation()
+        job.prepare()
+        self.fixture.c._stop_requested = True
+        try:
+            with patch.object(owner, 'open', side_effect=AssertionError('No input open on Stop')):
+                with self.assertRaises(reader.Refusal) as error: job.cleanup()
+            self.assertEqual(error.exception.reason, 'stopped')
+        finally: self.fixture.c._stop_requested = False
+        self.assertEqual([p.name for p in parent.iterdir()], ['transport'])
+        self.assertFalse(owner.fds)
+
+    def test_original_change_during_cleanup_suppresses_success_after_output_absence(self):
+        owner, sdk, grant, job, parent, _ = self.preparation()
+        job.prepare()
+        remove = grant._remove_owned_child
+        def changed():
+            remove()
+            (self.sdk / 'lib/core.dart').write_bytes(b'changed during cleanup')
+        with patch.object(grant, '_remove_owned_child', changed):
+            with self.assertRaises(reader.Refusal) as error: job.cleanup()
+            self.assertEqual(error.exception.reason, 'input_changed')
+        self.assertEqual([p.name for p in parent.iterdir()], ['transport'])
+        self.assertFalse(owner.fds)
+
+    def test_last_work_catalog_mutation_of_copy_is_globally_fenced(self):
+        owner, sdk, grant, job, parent, _ = self.preparation()
+        job.prepare()
+        catalog = job.verify_catalogs
+        def changed():
+            catalog()
+            (self.fixture.f.copy / 'data.bin').write_bytes(b'late original copy change')
+        with patch.object(job, 'verify_catalogs', changed):
+            with self.assertRaises(reader.Refusal) as error: job.fence()
+            self.assertEqual(error.exception.reason, 'input_changed')
+        with self.assertRaises(reader.Refusal): job.cleanup()
+        self.assertFalse(owner.fds)
+
+
+    def test_current_owner_or_sdk_changes_after_construct_refuse_before_mkdir(self):
+        for change in ('owner', 'sdk'):
+            owner, sdk, grant, job, parent, _ = self.preparation()
+            if change == 'owner': owner.intent['comparison_id'] = '9' * 32
+            else: sdk._sample['version'] = '0.0.0'
+            with patch.object(os, 'mkdir', side_effect=AssertionError('No stale mkdir')):
+                with self.assertRaises(reader.Refusal): job.prepare()
+            # No output exists; cleanup may refuse stale input labels, but closes.
+            try: job.cleanup()
+            except reader.Refusal: pass
+            self.assertEqual([p.name for p in parent.iterdir()], ['transport'])
+            self.assertFalse(owner.fds)
+
+    def test_every_directory_creation_unknown_completion_preserves_partials(self):
+        for target in range(1, 10):
+            with self.subTest(mkdir=target):
+                owner, sdk, grant, job, parent, _ = self.preparation()
+                mkdir = os.mkdir
+                count = []
+                def unknown(*args, **kwargs):
+                    mkdir(*args, **kwargs)
+                    count.append(True)
+                    if len(count) == target: raise OSError('unknown mkdir completion')
+                self.expected_uncertain.add(id(owner))
+                with patch.object(os, 'mkdir', unknown):
+                    with self.assertRaises(reader.Refusal) as error: job.prepare()
+                    self.assertEqual(error.exception.reason, 'cleanup_uncertain')
+                with self.assertRaises(reader.Refusal) as error: job.cleanup()
+                self.assertEqual(error.exception.reason, 'cleanup_uncertain')
+                self.assertTrue((parent / 'asg-linked-workspace').exists())
+                self.assertEqual((parent / 'transport').read_bytes(), b'caller-owned transport')
+                self.assertFalse(owner.fds); self.assertFalse(owner.scans)
+
+    def test_source_short_zero_and_unknown_prefix_writes(self):
+        for outcome in ('short', 'zero', 'unknown'):
+            with self.subTest(outcome=outcome):
+                owner, sdk, grant, job, parent, data = self.preparation()
+                body = data['replacement'].encode()
+                write = os.write
+                def changed(fd, value):
+                    if value != body: return write(fd, value)
+                    if outcome == 'zero': return 0
+                    if outcome == 'short': return write(fd, value[:1])
+                    write(fd, value[:1])
+                    raise OSError('prefix was written')
+                with patch.object(os, 'write', changed):
+                    if outcome == 'short':
+                        job.prepare()
+                        self.assertEqual(Path(job.source_path).read_bytes(), body)
+                    else:
+                        with self.assertRaises((OSError, reader.Refusal)): job.prepare()
+                self.assertEqual(owner.sdk_budget.source_bytes, 0 if outcome == 'zero' else len(body))
+                job.cleanup()
+                self.assertFalse(owner.fds)
+                self.assertEqual([p.name for p in parent.iterdir()], ['transport'])
+
+    def test_stop_and_deadline_at_each_creation_drains_known_outputs(self):
+        for signal in ('stop', 'deadline'):
+            for target in (1, 3, 5, 6, 9):
+                with self.subTest(signal=signal, phase=target):
+                    owner, sdk, grant, job, parent, _ = self.preparation()
+                    mkdir = os.mkdir
+                    count = []
+                    def interrupted(*args, **kwargs):
+                        mkdir(*args, **kwargs)
+                        count.append(True)
+                        if len(count) == target:
+                            if signal == 'stop': self.fixture.c._stop_requested = True
+                            else: owner.deadline = 0
+                    # A signal after mkdir but before identity registration is
+                    # deliberately uncertain, not a falsely claimed known tree.
+                    self.expected_uncertain.add(id(owner))
+                    try:
+                        with patch.object(os, 'mkdir', interrupted):
+                            with self.assertRaises(reader.Refusal) as error: job.prepare()
+                        self.assertEqual(error.exception.reason, 'cleanup_uncertain')
+                        with self.assertRaises(reader.Refusal) as error: job.cleanup()
+                        self.assertEqual(error.exception.reason, 'cleanup_uncertain')
+                    finally: self.fixture.c._stop_requested = False
+                    self.assertFalse(owner.fds)
+                    self.assertTrue((parent / 'asg-linked-workspace').exists())
+
+    def test_removed_role_reappearance_refuses_and_preserves_foreign_replacement(self):
+        owner, sdk, grant, job, parent, _ = self.preparation()
+        job.prepare()
+        rmdir = os.rmdir
+        def reappeared(name, *args, **kwargs):
+            rmdir(name, *args, **kwargs)
+            if name == b'work': os.mkdir(name, 0o700, *args, **kwargs)
+        self.expected_uncertain.add(id(owner))
+        with patch.object(os, 'rmdir', reappeared):
+            with self.assertRaises(reader.Refusal) as error: job.cleanup()
+            self.assertEqual(error.exception.reason, 'cleanup_uncertain')
+        self.assertTrue(Path(job.work_path).is_dir())
+        self.assertFalse(owner.fds)
+
+    def test_bootstrap_retarget_at_last_removal_is_uncertain_even_on_stop(self):
+        owner, sdk, grant, job, parent, _ = self.preparation()
+        job.prepare()
+        rmdir = os.rmdir
+        retained = parent.with_name(parent.name + '-held')
+        def retarget(name, *args, **kwargs):
+            rmdir(name, *args, **kwargs)
+            if name == grant._child:
+                parent.rename(retained)
+                parent.mkdir(mode=0o700)
+                (parent / 'foreign').write_bytes(b'keep')
+                self.fixture.c._stop_requested = True
+        self.expected_uncertain.add(id(owner))
+        try:
+            with patch.object(os, 'rmdir', retarget):
+                with self.assertRaises(reader.Refusal) as error: job.cleanup()
+            self.assertEqual(error.exception.reason, 'cleanup_uncertain')
+        finally: self.fixture.c._stop_requested = False
+        self.assertEqual((parent / 'foreign').read_bytes(), b'keep')
+        self.assertEqual((retained / 'transport').read_bytes(), b'caller-owned transport')
+        self.assertFalse(owner.fds)
+
+    def test_source_work_slot_and_workspace_replacements_never_adopted(self):
+        for relative in ('source/lib/main.dart', 'work', 'sdk-slot', ''):
+            with self.subTest(role=relative):
+                owner, sdk, grant, job, parent, _ = self.preparation()
+                job.prepare()
+                original = Path(job.root) / relative
+                retained = original.with_name(original.name + '-retained')
+                original.parent.chmod(0o700)
+                original.rename(retained)
+                if relative.endswith('.dart'):
+                    original.write_bytes(b'foreign body')
+                else:
+                    original.mkdir(mode=0o700)
+                    (original / 'foreign').write_bytes(b'foreign body')
+                self.expected_uncertain.add(id(owner))
+                with self.assertRaises(reader.Refusal) as error: job.cleanup()
+                self.assertEqual(error.exception.reason, 'cleanup_uncertain')
+                self.assertTrue(retained.exists()); self.assertTrue(original.exists())
+                self.assertFalse(owner.fds)
+
+    def test_sdk_source_and_work_catalogs_share_global_entry_fences(self):
+        for mutation in ('sdk', 'source'):
+            owner, sdk, grant, job, parent, _ = self.preparation()
+            job.prepare()
+            catalog = job.verify_catalogs
+            def changed():
+                catalog()
+                path = self.sdk / 'lib/core.dart' if mutation == 'sdk' else Path(job.source_path)
+                path.chmod(0o600)
+                path.write_bytes(b'late change')
+            with patch.object(job, 'verify_catalogs', changed):
+                with self.assertRaises(reader.Refusal): job.fence()
+            if mutation == 'source': self.expected_uncertain.add(id(owner))
+            with self.assertRaises(reader.Refusal): job.cleanup()
+            self.assertFalse(owner.fds)
+
+    def test_source_known_hardlink_refuses_before_any_payload_write(self):
+        owner, sdk, grant, job, parent, _ = self.preparation()
+        peer = parent / 'source-peer'
+        opened, writes = [], []
+        original_open, original_write = os.open, os.write
+        def linked(name, flags, *args, **kwargs):
+            fd = original_open(name, flags, *args, **kwargs)
+            if name == b'main.dart' and flags & os.O_CREAT:
+                os.link(name, peer, src_dir_fd=kwargs['dir_fd'], follow_symlinks=False)
+                opened.append(fd)
+            return fd
+        def written(fd, body):
+            writes.append(len(body))
+            return original_write(fd, body)
+        self.expected_uncertain.add(id(owner))
+        with patch.object(os, 'open', linked), patch.object(os, 'write', written):
+            with self.assertRaises(reader.Refusal) as error: job.prepare()
+        self.assertEqual(error.exception.reason, 'cleanup_uncertain')
+        self.assertTrue(opened)
+        self.assertEqual(writes, [])
+        self.assertEqual(peer.read_bytes(), b'')
+        with self.assertRaises(reader.Refusal): job.cleanup()
+        self.assertEqual(peer.read_bytes(), b'')
+        self.assertFalse(owner.fds); self.assertFalse(owner.scans)
+
+    def test_source_hardlink_and_symlink_refuse_without_touching_target(self):
+        for linked in ('hard', 'symbolic'):
+            owner, sdk, grant, job, parent, _ = self.preparation()
+            job.prepare()
+            path = Path(job.source_path)
+            target = parent / 'keep-target'
+            target.write_bytes(b'keep')
+            path.chmod(0o600)
+            if linked == 'hard': os.link(path, parent / 'keep-link')
+            else:
+                path.parent.chmod(0o700)
+                path.unlink()
+                path.symlink_to(target)
+            self.expected_uncertain.add(id(owner))
+            with self.assertRaises(reader.Refusal): job.cleanup()
+            self.assertEqual(target.read_bytes(), b'keep')
+            self.assertFalse(owner.fds)
+
+    def test_acquired_identity_failure_and_uncertain_close_attempt_all(self):
+        for phase in ('source-fstat', 'close'):
+            owner, sdk, grant, job, parent, _ = self.preparation()
+            self.expected_uncertain.add(id(owner))
+            if phase == 'source-fstat':
+                open_, fstat = os.open, os.fstat
+                target = []
+                def opened(name, flags, *args, **kwargs):
+                    fd = open_(name, flags, *args, **kwargs)
+                    if name == b'main.dart' and flags & os.O_CREAT: target.append(fd)
+                    return fd
+                def failed(fd):
+                    if target and fd == target[0] and owner.fds.get(fd, 'absent') is None:
+                        raise OSError('post-acquisition identity failed')
+                    return fstat(fd)
+                with patch.object(os, 'open', opened), patch.object(os, 'fstat', failed):
+                    with self.assertRaises(reader.Refusal) as error: job.prepare()
+                self.assertEqual(error.exception.reason, 'cleanup_uncertain')
+                with self.assertRaises(reader.Refusal): job.cleanup()
+            else:
+                job.prepare()
+                close = os.close
+                chosen, fired = next(iter(owner.fds)), []
+                def uncertain(fd):
+                    close(fd)
+                    if fd == chosen and not fired:
+                        fired.append(True); raise OSError('uncertain close')
+                with patch.object(os, 'close', uncertain):
+                    with self.assertRaises(reader.Refusal) as error: job.cleanup()
+                self.assertEqual(error.exception.reason, 'cleanup_uncertain')
+            self.assertFalse(owner.fds); self.assertFalse(owner.scans)
+
+    def test_descriptor_census_noninheritance_and_global_128_limit(self):
+        def census():
+            with os.scandir('/dev/fd') as scan: return len(tuple(scan)) - 1
+        baseline = census()
+        owner, sdk, grant, job, parent, _ = self.preparation()
+        acquired = owner.acquired
+        peaks = []
+        def checked(fd):
+            self.assertFalse(os.get_inheritable(fd))
+            result = acquired(fd)
+            charge = diagnostics.BASELINE_FDS + len(owner.fds) + len(owner.scans)
+            self.assertLessEqual(census(), charge); self.assertLessEqual(charge, 128)
+            peaks.append(charge)
+            return result
+        with patch.object(owner, 'acquired', checked):
+            job.prepare(); job.cleanup()
+        self.assertTrue(peaks); self.assertEqual(census(), baseline)
+        self.assertFalse(owner.fds); self.assertFalse(owner.scans)
+
+
+
+    def test_cleanup_signals_every_removal_phase_and_final_clock_clear_success(self):
+        for phase in ('chmod', 'unlink', 'rmdir', 'close', 'final-clock'):
+            for signal in ('stop', 'deadline'):
+                with self.subTest(phase=phase, signal=signal):
+                    owner, sdk, grant, job, parent, _ = self.preparation()
+                    job.prepare()
+                    fired = []
+                    def latch():
+                        if fired: return
+                        fired.append(True)
+                        if signal == 'stop': self.fixture.c._stop_requested = True
+                        else: owner.deadline = 0
+                    if phase == 'final-clock':
+                        clock = time.monotonic
+                        def late():
+                            if owner._closed: latch()
+                            return clock()
+                        patcher = patch.object(time, 'monotonic', late)
+                    elif phase == 'close':
+                        close = owner.finish_cleanup
+                        def ended(): close(); latch()
+                        patcher = patch.object(owner, 'finish_cleanup', ended)
+                    else:
+                        attribute = {'chmod': 'fchmod', 'unlink': 'unlink', 'rmdir': 'rmdir'}[phase]
+                        action = getattr(os, attribute)
+                        def action_then_signal(*args, **kwargs):
+                            result = action(*args, **kwargs); latch(); return result
+                        patcher = patch.object(os, attribute, action_then_signal)
+                    try:
+                        with patcher:
+                            with self.assertRaises(reader.Refusal) as error: job.cleanup()
+                        self.assertEqual(error.exception.reason, 'stopped' if signal == 'stop' else 'deadline')
+                    finally: self.fixture.c._stop_requested = False
+                    self.assertTrue(fired)
+                    self.assertEqual([p.name for p in parent.iterdir()], ['transport'])
+                    self.assertFalse(owner.fds); self.assertFalse(owner.scans)
+
+    def test_role_cleanup_cannot_close_manager_early(self):
+        owner, sdk, grant, job, parent, _ = self.preparation()
+        job.prepare()
+        with patch.object(owner, 'finish_cleanup', side_effect=AssertionError('No role close')):
+            for role in (grant, job._sdk_grant):
+                with self.assertRaises(reader.Refusal) as error: role.cleanup()
+                self.assertEqual(error.exception.reason, 'invalid_output')
+        job.fence(); job.cleanup()
+        self.assertFalse(owner.fds)
+
+    def test_source_first_overflow_and_lone_surrogate_are_premkdir(self):
+        owner, sdk, grant, job, parent, data = self.preparation()
+        with patch.object(os, 'mkdir', side_effect=AssertionError('No invalid-text mkdir')):
+            for replacement in ('x' * 16385, '\ud800'):
+                with self.assertRaises((ValueError, UnicodeError, reader.Refusal)):
+                    diagnostics.NonexecutingJobWorkspace(grant, sdk,
+                        reader.canonical({**data, 'replacement': replacement}), comparison, reader)
+            owner.sdk_budget.source(16384)
+            with self.assertRaises(reader.Refusal) as error: owner.sdk_budget.source(1)
+            self.assertEqual(error.exception.reason, 'output_limit')
+            self.assertEqual(owner.sdk_budget.source_bytes, 16384)
+        job.cleanup()
+
+
+    def test_actual_128_descriptor_cap_refuses_before_workspace_creation(self):
+        owner, sdk, grant, job, parent, _ = self.preparation()
+        while True:
+            try: owner.open('/dev/null', os.O_RDONLY | os.O_NOFOLLOW)
+            except reader.Refusal as error:
+                self.assertEqual(error.reason, 'descriptor_limit'); break
+        self.assertEqual(diagnostics.BASELINE_FDS + len(owner.fds) + len(owner.scans), 128)
+        with os.scandir('/dev/fd') as scan: actual = len(tuple(scan)) - 1
+        self.assertLessEqual(actual, 128)
+        with patch.object(os, 'mkdir', side_effect=AssertionError('No over-budget mkdir')):
+            with self.assertRaises(reader.Refusal) as error: job.prepare()
+            self.assertEqual(error.exception.reason, 'descriptor_limit')
+        self.expected_uncertain.add(id(owner))
+        with self.assertRaises(reader.Refusal) as error: job.cleanup()
+        self.assertEqual(error.exception.reason, 'cleanup_uncertain')
+        self.assertEqual([p.name for p in parent.iterdir()], ['transport'])
+        self.assertFalse(owner.fds); self.assertFalse(owner.scans)
+
+
+    def test_last_retired_endpoint_stat_retarget_refuses_cleanup_confirmation(self):
+        owner, sdk, grant, job, parent, _ = self.preparation()
+        job.prepare()
+        stat_ = os.stat
+        calls = []
+        retained = parent.with_name(parent.name + '-last-held')
+        def retarget(name, *args, **kwargs):
+            try: return stat_(name, *args, **kwargs)
+            except FileNotFoundError:
+                if name == grant._child and kwargs.get('dir_fd') == grant.fd and job._removed:
+                    calls.append(True)
+                    if len(calls) == 6:
+                        parent.rename(retained)
+                        parent.mkdir(mode=0o700)
+                        (parent / 'foreign').write_bytes(b'keep')
+                raise
+        self.expected_uncertain.add(id(owner))
+        with patch.object(os, 'stat', retarget):
+            with self.assertRaises(reader.Refusal) as error: job.cleanup()
+        self.assertEqual(error.exception.reason, 'cleanup_uncertain')
+        self.assertEqual(len(calls), 6)
+        self.assertEqual((parent / 'foreign').read_bytes(), b'keep')
+        self.assertEqual((retained / 'transport').read_bytes(), b'caller-owned transport')
+        self.assertFalse(owner.fds)
+
 if __name__ == '__main__':
     unittest.main()

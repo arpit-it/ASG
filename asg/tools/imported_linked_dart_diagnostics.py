@@ -68,6 +68,7 @@ class AcquisitionBudget:
         self.metadata_bytes = 0
         self.read_bytes = 0
         self.write_bytes = 0
+        self.source_bytes = 0
 
     def metadata(self, count):
         if type(count) is not int or count < 0 or count > METADATA_BYTES - self.metadata_bytes:
@@ -83,6 +84,11 @@ class AcquisitionBudget:
         if type(count) is not int or count < 0 or count > SDK_WRITE_BYTES - self.write_bytes:
             raise self.refusal('output_limit')
         self.write_bytes += count
+
+    def source(self, count):
+        if type(count) is not int or count < 0 or count > 16384 - self.source_bytes:
+            raise self.refusal('output_limit')
+        self.source_bytes += count
 
 
 def _record_bytes(value):
@@ -123,6 +129,7 @@ def acquisition_owner_class(comparison, reader):
             self._copy_started = False
             self._closed = False
             self._job_scratch = []
+            self._bootstrap_grant = self._workspace_manager = None
 
         def check(self):
             if self.uncertain:
@@ -207,6 +214,8 @@ def acquisition_owner_class(comparison, reader):
             self.markers_all()
             for grant in self._job_scratch:
                 grant.verify(catalog=False)
+            if self._bootstrap_grant is not None:
+                self._bootstrap_grant.verify(catalog=False)
             self.check()
 
         def fence(self, *sdk_readsets):
@@ -215,6 +224,9 @@ def acquisition_owner_class(comparison, reader):
                     or any(not isinstance(sdk, SdkAcquisition) or sdk.owner is not self
                            for sdk in sdk_readsets)):
                 raise reader.Refusal('invalid_output')
+            if self._workspace_manager is not None:
+                sdk_readsets = sdk_readsets[:-1] + (_WorkspaceComposite(
+                    sdk_readsets[-1], self._workspace_manager),)
             fence_readsets(self._copy_fences + sdk_readsets, check=self.check,
                            verify_endpoints=self.verify_endpoints)
 
@@ -564,11 +576,14 @@ class OwnedJobScratchGrant:
     not the caller's parent or its pre-existing entries. Cleanup is terminal for
     the preparation owner, and provides no crash/session/group cleanup proof.
     """
+    _role = 'sdk'
+
     def __init__(self, owner, *, held_fd, path, expected_identity):
         owner.check()
         # One output role per owner keeps the existing original+clone pair
         # bounded. Failed preparations cannot obtain a reset/replacement grant.
-        if owner._job_scratch:
+        if (self._role == 'sdk' and owner._job_scratch
+                or self._role == 'bootstrap' and owner._bootstrap_grant is not None):
             raise owner.sdk_reader.Refusal('invalid_output')
         self.owner, self.reader = owner, owner.sdk_reader
         if (held_fd not in owner.fds or not _sdk_path(path, self.reader)
@@ -591,10 +606,12 @@ class OwnedJobScratchGrant:
         self._token, self._terminal = _SCRATCH_GRANT, False
         self._child = None
         self._records = {}
+        self._retirements = []
         self._parent_names = self._names(self.fd, cleanup=False)
         self._parent_signature = self.reader.signature(os.fstat(self.fd))
         owner.sdk_budget.metadata(len(path.encode('utf-8')) * 6 + 256)
-        owner._job_scratch.append(self)
+        if self._role == 'bootstrap': owner._bootstrap_grant = self
+        else: owner._job_scratch.append(self)
         self.verify()
 
     def _reserve_cleanup(self):
@@ -692,68 +709,77 @@ class OwnedJobScratchGrant:
                 self.owner.close(fd)
             raise
 
-    def cleanup(self):
-        """Verify ALL owned output before removal, then permanently close owner.
+    def _remove_owned_child(self):
+        """Private all-role primitive; caller retains responsibility for closure.
 
-        Unknown/foreign entries or uncertain acquisition/close preserve partials.
-        This dated descriptor/name check is not atomic OS cleanup or crash proof.
-        Stop alone does not prevent cleanup; no source input is reopened here.
+        Every removed name must be absent under its still-held parent. This is
+        dated continuity, not atomic deletion or crash/session cleanup authority.
         """
+        self._parent_check(cleanup=True)
+        if self._child is not None:
+            # Complete catalogs first, then all entry identity checks. Do
+            # not progressively delete a tree before discovering a foreign
+            # entry in a different owned directory.
+            for relative, expected in self._records.items():
+                if stat.S_ISDIR(expected[2]):
+                    fd = self._output_open(relative, cleanup=True)
+                    try:
+                        names = tuple(sorted(path.rsplit(b'/', 1)[-1]
+                            for path in self._records if path and
+                            (path.rsplit(b'/', 1)[0] if b'/' in path else b'') == relative))
+                        if self._names(fd, cleanup=True) != names:
+                            raise self.reader.Refusal('input_changed')
+                    finally:
+                        self.owner.close(fd)
+            for relative, expected in self._records.items():
+                fd = self._output_open(relative, cleanup=True,
+                                       directory=stat.S_ISDIR(expected[2]))
+                try:
+                    info = os.fstat(fd)
+                    if (self.reader.signature(info)[:2] != expected[:2]
+                            or stat.S_IFMT(info.st_mode) != stat.S_IFMT(expected[2])
+                            or stat.S_ISREG(info.st_mode) and (info.st_nlink != 1
+                                or self.reader.signature(info) != expected)):
+                        raise self.reader.Refusal('input_changed')
+                finally:
+                    self.owner.close(fd)
+            self._parent_check(cleanup=True)
+            # Known directories alone are made writable for terminal removal.
+            for relative, expected in self._records.items():
+                if stat.S_ISDIR(expected[2]):
+                    fd = self._output_open(relative, cleanup=True)
+                    try: os.fchmod(fd, 0o700)
+                    finally: self.owner.close(fd)
+            for relative in sorted(self._records, key=lambda p: (p.count(b'/'), len(p)), reverse=True):
+                expected = self._records[relative]
+                parent = relative.rsplit(b'/', 1)[0] if b'/' in relative else b''
+                fd = self.fd if not relative else self._output_open(parent, cleanup=True)
+                name = self._child if not relative else relative.rsplit(b'/', 1)[-1]
+                try:
+                    info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                    if (self.reader.signature(info)[:2] != expected[:2]
+                            or stat.S_IFMT(info.st_mode) != stat.S_IFMT(expected[2])
+                            or stat.S_ISREG(info.st_mode) and (info.st_nlink != 1
+                                or self.reader.signature(info) != expected)):
+                        raise self.reader.Refusal('input_changed')
+                    proof = (relative, self.reader.signature(os.fstat(fd))[:2])
+                    self.owner.sdk_budget.metadata(_record_bytes([relative.decode('ascii'), proof[1]]))
+                    if stat.S_ISDIR(expected[2]): os.rmdir(name, dir_fd=fd)
+                    else: os.unlink(name, dir_fd=fd)
+                    try: os.stat(name, dir_fd=fd, follow_symlinks=False)
+                    except FileNotFoundError: pass
+                    else: raise self.reader.Refusal('input_changed')
+                    self._retirements.append(proof)
+                finally:
+                    if fd != self.fd: self.owner.close(fd)
+
+    def cleanup(self):
+        """SDK-only public cleanup remains terminal, including on Stop."""
         if self._terminal:
             raise self.reader.Refusal('invalid_output')
         self._terminal = True
         try:
-            self._parent_check(cleanup=True)
-            if self._child is not None:
-                # Complete catalogs first, then all entry identity checks. Do
-                # not progressively delete a tree before discovering a foreign
-                # entry in a different owned directory.
-                for relative, expected in self._records.items():
-                    if stat.S_ISDIR(expected[2]):
-                        fd = self._output_open(relative, cleanup=True)
-                        try:
-                            names = tuple(sorted(path.rsplit(b'/', 1)[-1]
-                                for path in self._records if path and
-                                (path.rsplit(b'/', 1)[0] if b'/' in path else b'') == relative))
-                            if self._names(fd, cleanup=True) != names:
-                                raise self.reader.Refusal('input_changed')
-                        finally:
-                            self.owner.close(fd)
-                for relative, expected in self._records.items():
-                    fd = self._output_open(relative, cleanup=True,
-                                           directory=stat.S_ISDIR(expected[2]))
-                    try:
-                        info = os.fstat(fd)
-                        if (self.reader.signature(info)[:2] != expected[:2]
-                                or stat.S_IFMT(info.st_mode) != stat.S_IFMT(expected[2])
-                                or stat.S_ISREG(info.st_mode) and (info.st_nlink != 1
-                                    or self.reader.signature(info) != expected)):
-                            raise self.reader.Refusal('input_changed')
-                    finally:
-                        self.owner.close(fd)
-                self._parent_check(cleanup=True)
-                # Known directories alone are made writable for terminal removal.
-                for relative, expected in self._records.items():
-                    if stat.S_ISDIR(expected[2]):
-                        fd = self._output_open(relative, cleanup=True)
-                        try: os.fchmod(fd, 0o700)
-                        finally: self.owner.close(fd)
-                for relative in sorted(self._records, key=lambda p: (p.count(b'/'), len(p)), reverse=True):
-                    expected = self._records[relative]
-                    parent = relative.rsplit(b'/', 1)[0] if b'/' in relative else b''
-                    fd = self.fd if not relative else self._output_open(parent, cleanup=True)
-                    name = self._child if not relative else relative.rsplit(b'/', 1)[-1]
-                    try:
-                        info = os.stat(name, dir_fd=fd, follow_symlinks=False)
-                        if (self.reader.signature(info)[:2] != expected[:2]
-                                or stat.S_IFMT(info.st_mode) != stat.S_IFMT(expected[2])
-                                or stat.S_ISREG(info.st_mode) and (info.st_nlink != 1
-                                    or self.reader.signature(info) != expected)):
-                            raise self.reader.Refusal('input_changed')
-                        if stat.S_ISDIR(expected[2]): os.rmdir(name, dir_fd=fd)
-                        else: os.unlink(name, dir_fd=fd)
-                    finally:
-                        if fd != self.fd: self.owner.close(fd)
+            self._remove_owned_child()
         except BaseException:
             self.owner.uncertain = True
         finally:
@@ -954,6 +980,355 @@ def stage_sdk(grant, original, expected_sdk):
         if owner.uncertain:
             raise reader.Refusal('cleanup_uncertain') from None
         raise
+
+
+class OwnedJobBootstrapGrant(OwnedJobScratchGrant):
+    """Trusted fixed caller CREATED/OWNS this bootstrap, outside request JSON.
+
+    The manager owns ONLY an observed exclusive fresh descendant. It never owns
+    or deletes this parent or its existing transport entries. This internal API
+    does not establish a Dart/Python capability handoff or current host dispatch.
+    """
+    _role = 'bootstrap'
+
+    def cleanup(self):
+        raise self.reader.Refusal('invalid_output')  # Whole-manager cleanup only.
+
+    def verify(self, *, catalog=True):
+        manager = self.owner._workspace_manager
+        if manager is not None and manager._removed:
+            manager._verify_absent(catalog=catalog)
+        else:
+            super().verify(catalog=catalog)
+
+
+class _ManagedSdkGrant(OwnedJobScratchGrant):
+    def cleanup(self):
+        raise self.reader.Refusal('invalid_output')  # Do not close owner mid-job.
+
+    def verify(self, *, catalog=True):
+        manager = self.owner._workspace_manager
+        if manager is not None and manager._removed:
+            manager._verify_absent(catalog=catalog)
+        else:
+            super().verify(catalog=catalog)
+
+
+class _WorkspaceComposite:
+    """Keep 3/4 participants, while ALL output catalogs precede ANY entries."""
+    def __init__(self, sdk, manager):
+        self.sdk, self.manager = sdk, manager
+
+    def verify_catalogs(self):
+        self.manager.verify_catalogs()
+        self.sdk.verify_catalogs()
+
+    def verify_entries(self):
+        self.manager.verify_entries()
+        self.sdk.verify_entries()
+
+    def verify_root_metadata(self):
+        self.manager.verify_root_metadata()
+        self.sdk.verify_root_metadata()
+
+
+class NonexecutingJobWorkspace:
+    """One-use provisional SDK/source/empty-work preparation, NOT execution.
+
+    Construct/retain this object BEFORE calling prepare, so every failed partial
+    remains available to cleanup. Success requires final original-input fences
+    after every output's removal/absence proof and before exactly one owner close.
+    Stop still drains output-only cleanup, but cannot claim successful cleanup or
+    reopen inputs. Unknown ownership/close/foreign entries preserve partials and
+    dominate Stop. There is no atomic deletion, crash or process-group guarantee.
+    """
+    def __init__(self, grant, original_sdk, raw_request, comparison, reader):
+        if not isinstance(grant, OwnedJobBootstrapGrant) or grant._token is not _SCRATCH_GRANT:
+            raise ValueError('Trusted ASG bootstrap capability required.')
+        owner = grant.owner
+        owner.check()
+        data, reviewed, compared, sdk = diagnostics_request(raw_request, comparison, reader)
+        if (owner._workspace_manager is not None or owner._job_scratch
+                or owner._bootstrap_grant is not grant
+                or not isinstance(original_sdk, SdkAcquisition) or original_sdk.owner is not owner
+                or original_sdk._sample is None or not owner._copies_matching
+                or comparison.canonical(compared) != comparison.canonical(owner.intent)
+                or data['sdk_identity'] != _sdk_identity_json(original_sdk._sample,
+                                                              original_sdk.root, reader)):
+            raise reader.Refusal('invalid_output')
+        grant.verify()
+        owner.fence(original_sdk)
+        self.owner, self.reader, self.grant = owner, reader, grant
+        self.original, self.raw = original_sdk, raw_request
+        self._comparison, self._intent = comparison, comparison.canonical(compared)
+        self._source = data['replacement'].encode('utf-8')
+        self._expected_sdk = data['sdk_identity']
+        self._sdk_grant = self.clone = None
+        self._started = self._prepared = self._removed = self._terminal = False
+        self._retired_signature = None
+        self._retirements = []
+        self.root = self.sdk_path = self.source_path = self.work_path = None
+        owner._workspace_manager = self
+
+    def _validate_join(self):
+        if (self._comparison.canonical(self.owner.intent) != self._intent
+                or self._expected_sdk != _sdk_identity_json(self.original._sample,
+                                                           self.original.root, self.reader)
+                or any(grant is not self._sdk_grant for grant in self.owner._job_scratch)):
+            raise self.reader.Refusal('invalid_output')
+
+    def _remember(self, path, fd):
+        info = os.fstat(fd)
+        self.owner.sdk_budget.metadata(_record_bytes([path.decode('ascii'), self.reader.signature(info)]))
+        self.grant._records[path] = self.reader.signature(info)
+        return info
+
+    def _mkdir(self, path):
+        owner, grant = self.owner, self.grant
+        owner.check()
+        if not path:
+            parent, name = grant.fd, grant._child
+        else:
+            relative = path.rsplit(b'/', 1)[0] if b'/' in path else b''
+            parent, name = grant._output_open(relative), path.rsplit(b'/', 1)[-1]
+        try:
+            try:
+                os.mkdir(name, 0o700, dir_fd=parent)
+                fd = owner.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, parent)
+                self._remember(path, fd)
+                owner.close(fd)
+            except BaseException:
+                owner.uncertain = True
+                raise self.reader.Refusal('cleanup_uncertain') from None
+        finally:
+            if parent != grant.fd: owner.close(parent)
+        if not path: grant._parent_signature = self.reader.signature(os.fstat(grant.fd))
+
+    def _source_file(self):
+        owner, grant = self.owner, self.grant
+        path = b'source/lib/main.dart'
+        parent = grant._output_open(b'source/lib')
+        fd = None
+        try:
+            try:
+                owner.reserve()
+                fd = owner.acquired(os.open(b'main.dart', os.O_WRONLY | os.O_CREAT | os.O_EXCL |
+                    os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=parent))
+                info = self._remember(path, fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    raise self.reader.Refusal('input_changed')
+            except BaseException:
+                owner.uncertain = True
+                raise self.reader.Refusal('cleanup_uncertain') from None
+            offset = 0
+            while offset < len(self._source):
+                owner.check()
+                body = self._source[offset:]
+                if len(body) > 16384 - owner.sdk_budget.source_bytes:
+                    raise self.reader.Refusal('output_limit')
+                try: count = os.write(fd, body)
+                except BaseException:
+                    owner.sdk_budget.source(len(body))
+                    raise
+                if not 0 < count <= len(body): raise self.reader.Refusal('invalid_output')
+                owner.sdk_budget.source(count)
+                offset += count
+            os.fsync(fd)
+            os.fchmod(fd, 0o400)
+        finally:
+            if fd is not None and fd in owner.fds:
+                try:
+                    info = os.fstat(fd)
+                    if (self.reader.signature(info)[:2] != grant._records[path][:2]
+                            or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1):
+                        raise self.reader.Refusal('input_changed')
+                    self._remember(path, fd)
+                except BaseException: owner.uncertain = True
+                owner.close(fd)
+            owner.close(parent)
+        fd = grant._output_open(path, directory=False)
+        try:
+            owner.sdk_budget.read(len(self._source) + 1)
+            actual = os.read(fd, len(self._source) + 1)
+            if actual != self._source: raise self.reader.Refusal('input_changed')
+        finally: owner.close(fd)
+
+    def _sync_sdk(self):
+        if self._sdk_grant is None: return
+        prefix = b'sdk-slot/asg-private-sdk'
+        # Stream bounded records; do not allocate an uncharged duplicate map.
+        if self._prepared and len(self._sdk_grant._records) != self._sdk_record_count:
+            raise self.reader.Refusal('input_changed')
+        for relative, value in self._sdk_grant._records.items():
+            key = prefix + (b'/' + relative if relative else b'')
+            if self._prepared:
+                if self.grant._records.get(key) != value:
+                    raise self.reader.Refusal('input_changed')
+            else:
+                # Explicit observed creation/seal transitions of OUR output;
+                # never recaptured input baselines or unrelated sibling roles.
+                if key not in self.grant._records:
+                    self.owner.sdk_budget.metadata(_record_bytes([key.decode('ascii'), value]))
+                self.grant._records[key] = value
+        if not self._prepared:
+            self.grant._records[b'sdk-slot'] = self._sdk_grant._parent_signature
+
+    def prepare(self):
+        owner, grant = self.owner, self.grant
+        owner.check()
+        if self._started or self._terminal: raise self.reader.Refusal('invalid_output')
+        self._validate_join()
+        if len(self._source) > 16384 - owner.sdk_budget.source_bytes:
+            raise self.reader.Refusal('output_limit')
+        sdk_total = sum(info[4] for info in self.original._entries.values() if stat.S_ISREG(info[2]))
+        if sdk_total > SDK_WRITE_BYTES - owner.sdk_budget.write_bytes:
+            raise self.reader.Refusal('output_limit')
+        owner.fence(self.original)
+        grant.verify()
+        if b'asg-linked-workspace' in grant._parent_names:
+            raise self.reader.Refusal('invalid_output')
+        self._started = True
+        grant._child = b'asg-linked-workspace'
+        try:
+            self._mkdir(b'')
+            self.root = grant.path + '/asg-linked-workspace'
+            for path in (b'sdk-slot', b'source', b'source/lib', b'work'): self._mkdir(path)
+            self._source_file()
+            for path in (b'source/lib', b'source', b''):
+                fd = grant._output_open(path)
+                try:
+                    if path: os.fchmod(fd, 0o500)
+                    self._remember(path, fd)
+                finally: owner.close(fd)
+            slot = grant._output_open(b'sdk-slot')
+            try:
+                self._sdk_grant = _ManagedSdkGrant(owner, held_fd=slot,
+                    path=self.root + '/sdk-slot', expected_identity=self.reader.signature(os.fstat(slot))[:2])
+            finally: owner.close(slot)
+            self.clone = stage_sdk(self._sdk_grant, self.original, self._expected_sdk)
+            self._sync_sdk()
+            for key, value in grant._records.items():
+                owner.sdk_budget.metadata(_record_bytes([key.decode('ascii'), value]))
+            grant._records = MappingProxyType(dict(grant._records))
+            self._sdk_record_count = len(self._sdk_grant._records)
+            self._prepared = True
+            self.sdk_path, self.source_path, self.work_path = (
+                self.clone.root, self.root + '/source/lib/main.dart', self.root + '/work')
+            self.fence()
+            return self
+        except BaseException:
+            if owner.uncertain: raise self.reader.Refusal('cleanup_uncertain') from None
+            raise
+
+    def _check_live(self):
+        self.owner.check()
+        if self._terminal and not self._removed: raise self.reader.Refusal('invalid_output')
+        if not self._removed:
+            self._validate_join()
+            self._sync_sdk()
+
+    def verify_catalogs(self):
+        self._check_live()
+        if self._removed:
+            self._verify_absent(catalog=True)
+            return
+        grant = self.grant
+        grant.verify()
+        if not self._started: return
+        for relative, expected in grant._records.items():
+            if not stat.S_ISDIR(expected[2]): continue
+            fd = grant._output_open(relative)
+            try:
+                names = tuple(sorted(path.rsplit(b'/', 1)[-1] for path in grant._records
+                    if path and (path.rsplit(b'/', 1)[0] if b'/' in path else b'') == relative))
+                if grant._names(fd, cleanup=False) != names: raise self.reader.Refusal('input_changed')
+            finally: self.owner.close(fd)
+
+    def verify_entries(self):
+        self._check_live()
+        if self._removed:
+            self._verify_absent(catalog=False)
+            return
+        for relative, expected in self.grant._records.items():
+            fd = self.grant._output_open(relative, directory=stat.S_ISDIR(expected[2]))
+            try:
+                if self.reader.signature(os.fstat(fd)) != expected:
+                    raise self.reader.Refusal('input_changed')
+            finally: self.owner.close(fd)
+
+    def verify_root_metadata(self):
+        self.verify_entries()
+
+    def fence(self):
+        self.owner.check()
+        if not self._prepared or self._terminal: raise self.reader.Refusal('invalid_output')
+        self.owner.fence(self.original, self.clone)
+
+    def _verify_absent(self, *, catalog, cleanup=False):
+        grant, owner = self.grant, self.owner
+        if cleanup: grant._reserve_cleanup()
+        else: owner.check()
+        try:
+            info = os.fstat(grant.fd)
+            if (self.reader.signature(info)[:2] != grant.identity
+                    or self.reader.signature(info) != self._retired_signature
+                    or owner.held_path(grant.fd) != grant.path or info.st_mode & 0o077):
+                raise self.reader.Refusal('input_changed')
+            if catalog and grant._names(grant.fd, cleanup=cleanup) != grant._parent_names:
+                raise self.reader.Refusal('input_changed')
+            if grant._child is not None:
+                try: os.stat(grant._child, dir_fd=grant.fd, follow_symlinks=False)
+                except FileNotFoundError: pass
+                else: raise self.reader.Refusal('input_changed')
+            # The absence/catalog operations themselves may race with retargeting.
+            # Recheck the retained endpoint after them, without adopting a new one.
+            if (self.reader.signature(os.fstat(grant.fd)) != self._retired_signature
+                    or owner.held_path(grant.fd) != grant.path):
+                raise self.reader.Refusal('input_changed')
+        except BaseException as error:
+            if (isinstance(error, self.reader.Refusal)
+                    and error.reason in ('stopped', 'deadline') and not owner.uncertain):
+                raise
+            owner.uncertain = True
+            raise self.reader.Refusal('cleanup_uncertain') from None
+
+    def cleanup(self):
+        if self._terminal: raise self.reader.Refusal('invalid_output')
+        reason = None
+        try:
+            self._sync_sdk()
+            # One complete tree validates ALL catalogs/entries before deletion.
+            # SDK-slot/source/work retire beneath held parents, then workspace
+            # absence is proved beneath the retained caller-owned bootstrap.
+            self.grant._remove_owned_child()
+            if {path for path, _ in self.grant._retirements} != set(self.grant._records):
+                raise self.reader.Refusal('input_changed')
+            self._retirements = tuple(self.grant._retirements)
+            self._removed = True
+            self._retired_signature = self.reader.signature(os.fstat(self.grant.fd))
+            try:
+                self._verify_absent(catalog=True, cleanup=True)
+            except BaseException:
+                self.owner.uncertain = True
+                raise self.reader.Refusal('cleanup_uncertain') from None
+            self.owner.check()
+            self.owner.fence(self.original)
+        except BaseException as error:
+            if not self._removed:
+                self.owner.uncertain = True
+                reason = 'cleanup_uncertain'
+            elif isinstance(error, self.reader.Refusal): reason = error.reason
+            else: reason = 'input_changed'
+        finally:
+            self._terminal = True
+            try: self.owner.finish_cleanup()
+            except BaseException: reason = 'cleanup_uncertain'
+        if self.owner.uncertain: reason = 'cleanup_uncertain'
+        if reason != 'cleanup_uncertain':
+            expired = time.monotonic() >= self.owner.deadline
+            if self.owner.candidate._stop_requested: reason = 'stopped'
+            elif reason is None and expired: reason = 'deadline'
+        if reason is not None: raise self.reader.Refusal(reason)
 
 
 PROFILE = 'explicit-linked-isolated-dart-diagnostics-v1'
