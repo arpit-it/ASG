@@ -10,8 +10,13 @@ import '../models/imported_linked_commit_edit_request.dart';
 import 'source_diff_view.dart';
 
 class ImportedLinkedCommitEditScreen extends StatefulWidget {
-  const ImportedLinkedCommitEditScreen({super.key, required this.controller});
+  const ImportedLinkedCommitEditScreen({
+    super.key,
+    required this.controller,
+    this.onCompare,
+  });
   final ImportedLinkedCommitEditController controller;
+  final void Function(ImportedLinkedCommitEditRecord, String)? onCompare;
   @override
   State<ImportedLinkedCommitEditScreen> createState() =>
       _ImportedLinkedCommitEditScreenState();
@@ -232,6 +237,13 @@ class _ImportedLinkedCommitEditScreenState
         'Whole-copy fingerprint: ${saved.observation!.fingerprint}',
       ),
       SelectableText('Original commit: ${saved.request.commit}'),
+      if (widget.onCompare != null)
+        OutlinedButton(
+          onPressed: c.busy || c.cleanupUncertain || history.needsRecovery
+              ? null
+              : () => widget.onCompare!(history, saved.request.attemptId),
+          child: const Text('Compare saved linked proposed copy'),
+        ),
     ],
     for (final attempt in history.attempts.reversed)
       ExpansionTile(
