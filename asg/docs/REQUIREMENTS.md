@@ -32650,7 +32650,7 @@ cleanup and exact consent gates remain pending before analysis can be enabled.
 Full canonical diagnostics/F20 stays In progress; #404/marketplace/F23-last unchanged.
 
 
-### Canonical task: 404-legacy-sdk-scanner-cleanup — In progress
+### Canonical task: 404-legacy-sdk-scanner-cleanup — Done
 
 F20/#404 bounded independent regression found while validating linked confinement:
 unchanged `tools/imported_dart_diagnostics.py:83` emits ResourceWarning for
@@ -32749,3 +32749,161 @@ review final PR against current main, pass required CI and verify protected merg
 before Done. Existing active integration-owner claim retained; no integration lock
 or published scanner PR yet. Full F20/linked diagnostics remains open and analysis
 stays disabled. #400/marketplace/F23-last unchanged.
+
+
+### 2026-11-22 — SDK scanner cleanup verified; execution-boundary investigation started
+
+PR #879 protected-merged `c49535168dc06e82824d1f4959b0ece756a8e53b`,
+verified via connected GitHub main/mergedPR/raw tree and fetched origin/main.
+Tree `7eeb9ac6e7b2157676e76c70f449351bcabe78b4` equals exact reviewed published
+`45036ed06b881d0400db58a8255c420581af7e9f` and tested local
+`d3789af3f86df52c6a33873f5ede4a864aeeba17`. Fresh six-file review found no
+blocking issue; head/base unchanged, zero review conversations. CI45031439500
+Python137235696375/Flutter137235696537 every step/poststep success, decodedlogs
+zero errors/Python zero ResourceWarnings. Linux3392pass/103explicit skips and
+Chrome17pass; rootMac3510pass/13skips, strictlegacy94/20entry, linked48/policy9,
+analysis/format/product/inventory and Mac/web helper-byte checks passed. Manual
+CI observation654.177s; provider timings unknown. Bounded scanner task Done;
+completed integration/claim released. Full linked diagnostics/#404 remains open.
+
+Immediately claimed `404-linked-analyzer-exec-admission-investigation` WITHIN
+existing canonical linked diagnostics native confinement acceptance. Current
+unconnected policy grants process-exec broadly; file body/metadata denials do not
+by themselves establish executable denial or revocation of preopened handles.
+Measure six protected owned byte-identical copies of fixed trusted /bin/echo
+through a fixed Python os.execve canary inside sandbox-exec, with actual /bin/echo
+and allowed sibling-copy positive controls. Optionally compare one deliberately
+inherited protected fixture FD with close_fds=True/no pass_fds. Bound output/time;
+verify exact input/policy/probe bytes, worker settlement and fixture cleanup.
+No input-SDK/analyzer/repository program/model execution, no capability enabling,
+no installs/downloads/stable replacement/deployment. Native policy observations
+are not existing application bypass claims or SDK trust/compatibility/consent/
+staging/lifecycle acceptance. #400/marketplace/F23-last unchanged.
+
+
+### 2026-11-22 — Execution-control refusal is inconclusive; inherited FD boundary observed
+
+Owned /bin/echo-copy probe sourceSHA256 `2be9859d71c47d6bad27388fb0111616683083c4be03959e0c1eb6907913ca08`;
+report `/tmp/asg404-linked-exec-boundary-probe.json` SHA256 `7c2836312570db7afece3442f79d76179332a4d3e7d25da77041cd056e760d36`.
+Actual /bin/echo positive control executed. Allowed sibling copy and all six
+protected byte-identical copies exited SIGKILL(-9), not a permission errno.
+Therefore copied-binary startup control FAILED and protected execution remains
+UNKNOWN; no execution-denial or application-bypass claim. Cause of copied-image
+termination is not established by this probe. No unconfined fallback was run.
+All owned images remain byte-identical, workers settled and fixture cleanup
+confirmed. Exact policy/probe/tool hashes and bounded logs retained privately.
+
+Separate fixed Python descriptor axis succeeded: protected path read deniedEPERM
+while an explicitly passed owned protected FD yielded its expected known fixture
+bytes. With close_fds=True/no pass_fds, original descriptor absentEBADF and path
+read still deniedEPERM. This deliberately inherited synthetic capability is not
+an existing app bypass. A future analyzer child must exclude retained parent
+readset anchors while the parent keeps them for final identity fences; pathname
+policy is insufficient to revoke such open capabilities.
+
+Continue the SAME canonical linked diagnostics prerequisite by validating a
+transferable fixed trusted executable control (existing real Python interpreter
+image, fixed isolated print-only code) under the policy. Require original AND
+allowed-copy controls before interpreting protected copies. No SDK/analyzer/
+repository program/model execution or analysis enabling. Full SDK trust, staging,
+compatibility, consent and lifecycle acceptance remains pending.
+
+
+### 2026-11-22 — Copied-image controls remain unknown; parent FD audit passed
+
+Original trusted Python executes under the policy, but its allowed sibling copy
+and all protected copies also SIGKILL(-9). A separate experimental allowance for
+file-map-executable on ONLY the owned sibling control did not resolve termination.
+Neither trial establishes a cause or protected-exec denial. Retain earlier echo
+and Python reports as UNKNOWN, without signing or unconfined execution fallback.
+Python report `/tmp/asg404-linked-python-exec-boundary-probe.json` SHA256
+59d91cad02c297f4bb072268e90769f16407be6c66f5fcd0b9b11d02206a9346; mapping
+report `/tmp/asg404-linked-python-exec-mapping-probe.json` SHA256
+1c4554f70a868bbecd4cd2d76b9c9afa0bedc532959f396ecc1f9fa37004d0f7.
+
+Useful independent current-reader audit acquired an actual owned synthetic linked
+pair+SDK through current helper cf92c55c2479c8cbc6d2532f0f5414b2d0839b6b2506529e6a38658404344292:
+all11retained descriptors (directories) non-inheritable, original parent readset
+fences passed, source/SDK fixture bytes unchanged, owner scanners/FDs closed,
+runtimeFD3before/3after and fixture cleanup confirmed. Child execution trapped.
+This observes retained anchors only, not every transient descriptor or a future
+analyzer launch. Probe `/tmp/asg404-linked-sdk-fd-inheritability-probe.py` SHA256
+b7d3dfbdeb36af14c6c7fdb7ccf07df7f14c68dd5593bb6283404a24c1134d28; report
+SHA25618951d12f6b43af77c8d88ce8a533fe6dc9fc1449eba0b295353f6cb8e9bd311.
+
+Next viable-control investigation uses a minimal fixed ASG-authored print-only C
+canary built by the existing authorized Mac toolchain, then executes it ONLY
+inside the policy. No downloaded, repository-authored or input-SDK code; no
+signing/install/unconfined fallback or app replacement. Compare compiler-produced
+original and its byte-identical owned copy to separate raw-copy startup failure
+from a generic control problem. This remains the same pending canonical linked
+diagnostics native execution prerequisite, not new authority or analyzer support.
+
+
+### 2026-11-22 — Viable fixed native controls expose protected-exec policy gap
+
+Existing Mac clang compiled a minimal fixed ASG-authored puts-only canary; no
+repository/input-SDK/analyzer code. Original OS-tool, compiler-produced native
+image AND byte-identical allowed sibling copy all execute under current policy.
+With those positive controls working, the fixed canary also executes from ALL SIX
+protected roots despite body/metadata/write denials. Experimental control-only
+file-map allowance yields the same result; no inference about earlier copied
+OS/Python SIGKILL cause is made. This is a concrete UNCONNECTED policy-boundary
+gap, not an existing app bypass: no analyzer caller imports the policy and app
+analysis remains disabled. Workers settled, owned image bytes unchanged, fixture
+cleanup confirmed, no signing/install/unconfined canary execution.
+Probe `/tmp/asg404-linked-native-exec-control-probe.py` SHA256
+a2bb11a7ddfa2b13b71be3102df328c1e06d81f7eaf6281001ea7ee5a30449dc; report SHA256
+c9ec4e7b1ebf66ca91750c1344b32def222d506f4c8e3d62b29a074a3eaa57df; native image SHA256
+c8615286448c59d346733aa7887eb4fe6aded755248b61e8cedfe2f346fb0003. Exact source/tool/policy hashes and observations
+retained in report/log. This viable compiled test does not establish selected SDK
+trust or copied SDK compatibility.
+
+### Canonical task: 404-linked-protected-exec-denial — In progress
+
+Bounded regression within existing F20/#404 linked diagnostics confinement
+acceptance. Add explicit process-exec denial for the six protected roots; retain
+all existing body/metadata/write exclusions and unchanged private staged controls.
+Acceptance: reproduce current six execution outcomes first; fixed trusted native
+original+copy+OS controls still execute, while direct and writable-scratch symlink
+executions targeting all six roots deny with EPERM/EACCES. Keep no app/CLI/asset
+wiring, SDK/analyzer dispatch or authority enabling. Run pure/native policy and
+related linked SDK regressions, exact review/requiredCI/verifiedmerge before Done.
+Parent-FD noninheritability and explicit child closure remain separate required
+boundaries; execution-policy fix cannot revoke already-open descriptors. Full
+SDK trust/staging/compatibility/consent/lifecycle acceptance stays pending.
+
+
+### 2026-11-22 — Protected-exec regression repaired and locally verified
+
+Added explicit process-exec denial for all six protected roots, independently of
+existing body/metadata/write exclusions. Tracked native test uses a fixed
+ASG-authored print-only C canary built by the existing Mac toolchain; original OS
+tool, compiler-produced image AND actual byte-identical allowed copy must execute
+first. Before repair, one pure-rule assertion and twelve direct/scratch-symlink
+subcases failed (protected canaries executed); red log
+`/tmp/asg404-protected-exec-red.log`. After repair, all six direct and six
+writable-scratch alias executions deny with EPERM/EACCES, with positive controls
+working. Ten pure/native policy tests pass0.417s; prior60body/metadata/write
+protected operations remain denied, plus12exec operations. Owned bytes unchanged,
+normal-return workers settled and fixtures cleaned. This does NOT prove timeout
+or descendant cleanup, nor is a compiler timeout process-group evidence.
+
+Policy SHA256 `1fbe95458b800cd37a440fa6ada493e61720def4f95ae7ccb20830c10ba18942`;
+fixture SHA256 `24b26cde94e6a9e3b95ea745582c61f904c4334088f45b90209eadd55dc5621d`.
+Fresh read-only review found no blocker for the unconnected exclusion increment.
+Related linked SDK48pass4.007s, strict ResourceWarning legacy20entry pass24.788s,
+product32/inventory9pass. FullFlutter3510pass/13explicit skips, analysis clean2.9s,
+926file format unchanged. Logs `/tmp/asg404-protected-exec-{final-native,linked,
+legacy,product,inventory,analysis,format,flutter}.log`. This policy is still
+imported ONLY by its tests, absent app/CLI/assets, so app runtime/build inputs
+are unchanged; no new app-device/build claim is inferred. Existing required
+remote Flutter/web/generated/Python checks remain mandatory before merge.
+
+Clean local checkpoint of canonical404-linked-protected-exec-denial, still
+In progress until exact publication/PRreview/requiredCI/verifiedmerge. This is
+a bounded original-input execution exclusion, not an exhaustive executable
+allowlist, SDK trust/compatibility, physical staging, consent or process-lifecycle
+proof. Future child must exclude retained parent FDs; pathname rules do not
+revoke preopened capabilities. Full linked diagnostics/#404 remains open and
+analysisSupported remains false; #400/marketplace/F23-last unchanged.
