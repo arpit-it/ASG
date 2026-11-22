@@ -130,6 +130,7 @@ def acquisition_owner_class(comparison, reader):
             self._closed = False
             self._job_scratch = []
             self._bootstrap_grant = self._workspace_manager = None
+            self._bootstrap_transport = None
 
         def check(self):
             if self.uncertain:
@@ -212,6 +213,8 @@ def acquisition_owner_class(comparison, reader):
             if any(os.fstat(fd).st_mode & 0o077 for fd in self.runs):
                 raise reader.Refusal('input_changed')
             self.markers_all()
+            if self._bootstrap_transport is not None:
+                self._bootstrap_transport.check()
             for grant in self._job_scratch:
                 grant.verify(catalog=False)
             if self._bootstrap_grant is not None:
@@ -227,6 +230,9 @@ def acquisition_owner_class(comparison, reader):
             if self._workspace_manager is not None:
                 sdk_readsets = sdk_readsets[:-1] + (_WorkspaceComposite(
                     sdk_readsets[-1], self._workspace_manager),)
+            if self._bootstrap_transport is not None:
+                sdk_readsets = sdk_readsets[:-1] + (_TransportComposite(
+                    sdk_readsets[-1], self._bootstrap_transport),)
             fence_readsets(self._copy_fences + sdk_readsets, check=self.check,
                            verify_endpoints=self.verify_endpoints)
 
@@ -239,7 +245,17 @@ def acquisition_owner_class(comparison, reader):
                     self.close_scan(scan)
                 except BaseException:
                     self.uncertain = True
-            for fd in tuple(self.fds):
+            transport = self._bootstrap_transport
+            draining = list(self.fds)
+            # Retain transport continuity through EVERY other owned close, not
+            # merely through the insertion order of today's acquisitions.
+            if transport is not None and transport.fd in self.fds:
+                draining.remove(transport.fd)
+                draining.append(transport.fd)
+            for fd in draining:
+                if transport is not None and transport.fd in self.fds and not self.uncertain:
+                    try: transport.cleanup_check()
+                    except BaseException: self.uncertain = True
                 try:
                     self.close(fd)
                 except BaseException:
@@ -248,6 +264,24 @@ def acquisition_owner_class(comparison, reader):
                 raise reader.Refusal('cleanup_uncertain')
 
     return AcquisitionOwner
+
+
+class _TransportComposite:
+    """Transport body work precedes the COMPLETE global entry-signature pass."""
+    def __init__(self, sdk, transport):
+        self.sdk, self.transport = sdk, transport
+
+    def verify_catalogs(self):
+        self.sdk.verify_catalogs()
+        self.transport.verify_catalogs()
+
+    def verify_entries(self):
+        self.sdk.verify_entries()
+        self.transport.verify_entries()
+
+    def verify_root_metadata(self):
+        self.sdk.verify_root_metadata()
+        self.transport.verify_root_metadata()
 
 
 class CopyReadset:
@@ -1368,6 +1402,36 @@ def sdk_review_response(data, compared, digest, reader, *, reason=None, sdk=None
     return result
 
 
+def _canonical_capacity(value):
+    """Exact canonical UTF8 capacity without serializing a reply packet.
+
+    Request preflight must retain its refusal-space check BEFORE acquisition;
+    actual reply/identity serialization remains strictly after both cleanups.
+    Only validated scalar/map/list shapes enter this bounded calculation.
+    """
+    if value is None: return 4
+    if type(value) is bool: return 4 if value else 5
+    if type(value) is int: return len(str(value))
+    if type(value) is str:
+        count = 2  # JSON quotes; count escapes/UTF8 widths without encoding.
+        for character in value:
+            point = ord(character)
+            if character in '\"\\\b\f\n\r\t': count += 2
+            elif point < 32: count += 6
+            elif point < 128: count += 1
+            elif point < 2048: count += 2
+            elif 0xd800 <= point <= 0xdfff: raise ValueError('Invalid capacity Unicode.')
+            elif point < 65536: count += 3
+            else: count += 4
+        return count
+    if type(value) is list:
+        return 2 + max(0, len(value) - 1) + sum(_canonical_capacity(item) for item in value)
+    if type(value) is dict and all(type(key) is str for key in value):
+        return 2 + max(0, len(value) - 1) + sum(
+            _canonical_capacity(key) + 1 + _canonical_capacity(item) for key, item in value.items())
+    raise ValueError('Invalid canonical capacity shape.')
+
+
 def sdk_review_request(raw, comparison, reader):
     """Strict supplied-data preflight. It never creates ownership or read consent."""
     if not isinstance(raw, str) or len(raw.encode('utf-8')) > REQUEST_LIMIT:
@@ -1397,7 +1461,7 @@ def sdk_review_request(raw, comparison, reader):
     digest = hashlib.sha256(raw.encode('utf-8')).hexdigest()
     worst = sdk_review_response(data, compared, digest, reader, reason='cleanup_uncertain')
     worst['recorded_at'] = '9999-12-31T23:59:59.123456Z'
-    if len(reader.canonical(worst).encode('utf-8')) > RECEIPT_LIMIT:
+    if _canonical_capacity(worst) > RECEIPT_LIMIT:
         raise ValueError('Insufficient SDK refusal capacity.')
     return data, compared
 
@@ -1438,16 +1502,20 @@ def _final_sdk_review(value, data, compared, digest, reader, candidate, deadline
     raise ValueError('SDK response could not be finalized within its bound.')
 
 
-def review_sdk(raw, candidate, comparison, reader, *, deadline=None):
+def review_sdk(raw, candidate, comparison, reader, *, deadline=None, _transport=None):
     """Observe a fresh matching pair and SDK, then clear all facts on any refusal.
 
     The selected SDK is never executed. External SDK labels are constructed only
     after global original-baseline fences AND confirmed whole-owner cleanup.
     Durable current journals and one-use read consent remain the caller's duty.
     """
-    data, compared = sdk_review_request(raw, comparison, reader)
-    digest = hashlib.sha256(raw.encode('utf-8')).hexdigest()
     owner = None
+    try:
+        data, compared = sdk_review_request(raw, comparison, reader)
+    except BaseException:
+        if _transport is not None: _transport.finish(None)
+        raise
+    digest = hashlib.sha256(raw.encode('utf-8')).hexdigest()
     sample = counts = None
     reason = None
     try:
@@ -1455,20 +1523,22 @@ def review_sdk(raw, candidate, comparison, reader, *, deadline=None):
         if deadline is not None:
             owner.deadline = min(owner.deadline, deadline)
         owner.acquire_copies_readonly()
+        # Pin SDK directory identity for full root separation, but reject stale
+        # transport BEFORE any SDK runtime/snapshot/library payload acquisition.
         sdk = SdkAcquisition(owner, data['sdk_root'])
+        if _transport is not None:
+            _transport.bind(owner, raw, candidate, comparison, reader)
+            retained = _transport.adopt(owner)
+            if getattr(retained, 'owner', None) is not owner:
+                raise reader.Refusal('invalid_output')
+            owner._bootstrap_transport = retained
         provisional = sdk.acquire_readonly()
-        identity = _sdk_identity_json(provisional, data['sdk_root'], reader)
+        owner.fence(sdk)
+        # No preliminary reply/identity serialization before BOTH owners close.
         owner.fence(sdk)
         counts = dict(descriptor_peak=owner.peak, read_bytes=owner.sdk_budget.read_bytes,
                       metadata_bytes=owner.sdk_budget.metadata_bytes)
-        candidate_reply = sdk_review_response(data, compared, digest, reader,
-                                             sdk=identity, counts=counts)
-        if len(reader.canonical(candidate_reply).encode('utf-8')) > RECEIPT_LIMIT:
-            raise reader.Refusal('output_limit')
-        owner.fence(sdk)
-        counts = dict(descriptor_peak=owner.peak, read_bytes=owner.sdk_budget.read_bytes,
-                      metadata_bytes=owner.sdk_budget.metadata_bytes)
-        sample = identity
+        sample = provisional
     except reader.Refusal as error:
         reason = error.reason if error.reason in REFUSAL_REASONS else 'unavailable'
     except KeyboardInterrupt:
@@ -1476,6 +1546,11 @@ def review_sdk(raw, candidate, comparison, reader, *, deadline=None):
     except (OSError, ValueError, TypeError, UnicodeError):
         reason = 'stopped' if candidate._stop_requested else 'invalid_output'
     finally:
+        if _transport is not None:
+            try: _transport.finish(owner)
+            except BaseException:
+                reason = 'cleanup_uncertain'
+                if owner is not None: owner.uncertain = True
         if owner is not None:
             try:
                 owner.finish_cleanup()
@@ -1490,8 +1565,12 @@ def review_sdk(raw, candidate, comparison, reader, *, deadline=None):
             reason = 'deadline'
     if reason is None and (sample is None or counts is None):
         reason = 'unavailable'
+    identity = None
+    if reason is None:
+        try: identity = _sdk_identity_json(sample, data['sdk_root'], reader)
+        except (ValueError, TypeError, UnicodeError): reason = 'invalid_output'
     value = sdk_review_response(data, compared, digest, reader, reason=reason,
-                                sdk=sample, counts=counts)
+                                sdk=identity, counts=counts)
     value, _ = _final_sdk_review(value, data, compared, digest, reader, candidate,
                                 owner.deadline if owner is not None else deadline)
     return value
@@ -1557,7 +1636,7 @@ def diagnostics_request(raw, comparison, reader):
     digest = hashlib.sha256(raw.encode('utf-8')).hexdigest()
     worst = diagnostics_refusal(data, reviewed, compared, digest, reader, 'cleanup_uncertain')
     worst['recorded_at'] = '9999-12-31T23:59:59.123456Z'
-    if len(reader.canonical(worst).encode('utf-8')) > RECEIPT_LIMIT:
+    if _canonical_capacity(worst) > RECEIPT_LIMIT:
         raise ValueError('Insufficient diagnostics refusal capacity.')
     return data, reviewed, compared, sdk
 
@@ -1586,15 +1665,16 @@ def _bundled(name):
     return module
 
 
-def _run_raw_sdk_transport(raw, candidate, comparison, reader, *, deadline):
+def _run_raw_sdk_transport(raw, candidate, comparison, reader, *, deadline, _transport=None):
     """Fixed parser/review/finalizer shared by CLI and trusted snapshot startup."""
     peek = json.loads(raw, object_pairs_hook=reader.unique)
     if isinstance(peek, dict) and peek.get('scope') == 'imported-linked-dart-sdk-review-request':
         data, compared = sdk_review_request(raw, comparison, reader)
-        value = review_sdk(raw, candidate, comparison, reader, deadline=deadline)
+        value = review_sdk(raw, candidate, comparison, reader, deadline=deadline, _transport=_transport)
         value, payload = _final_sdk_review(value, data, compared,
             hashlib.sha256(raw.encode('utf-8')).hexdigest(), reader, candidate, deadline)
     else:
+        if _transport is not None: _transport.finish(None)
         value = refuse_unadmitted_diagnostics(raw, comparison, reader)
         payload = reader.canonical(value)
         if len(payload.encode('utf-8')) > RECEIPT_LIMIT:
@@ -1603,28 +1683,33 @@ def _run_raw_sdk_transport(raw, candidate, comparison, reader, *, deadline):
     return 0 if value['status'] == 'reviewed' else 2
 
 
-def run_sdk_review_snapshot(raw, modules, *, deadline):
+def run_sdk_review_snapshot(raw, modules, *, deadline, _transport=None):
     """INTERNAL trusted inline-entry handoff; no paths or code strings accepted.
 
     The fixed entry has already captured/verified all four ASG modules against
     original native memory. This function is not an authentication or creator
     API. Keep its sticky signal bridge; never reinstall/reset candidate handlers.
     """
-    expected = ('imported_linked_dart_diagnostics', 'imported_linked_commit_edit_comparison',
-                'imported_linked_commit_copy_recheck', 'prepare_self_candidate')
-    if (type(modules) is not dict or tuple(modules) != expected
-            or modules[expected[0]] is not sys.modules[__name__]
-            or any(getattr(module, '__name__', '') != 'asg_snapshot_' + name
-                   for name, module in modules.items())
-            or any(getattr(module, '__file__', '') != '<asg-snapshot:' + name + '>'
-                   for name, module in modules.items())):
-        raise ValueError('Invalid fixed SDK snapshot modules.')
-    modules['prepare_self_candidate'].check_stop()
-    if time.monotonic() >= deadline:
-        raise ValueError('SDK snapshot deadline expired.')
-    return _run_raw_sdk_transport(raw, modules['prepare_self_candidate'],
-        modules['imported_linked_commit_edit_comparison'],
-        modules['imported_linked_commit_copy_recheck'], deadline=deadline)
+    try:
+        expected = ('imported_linked_dart_diagnostics', 'imported_linked_commit_edit_comparison',
+                    'imported_linked_commit_copy_recheck', 'prepare_self_candidate')
+        if (type(modules) is not dict or tuple(modules) != expected
+                or modules[expected[0]] is not sys.modules[__name__]
+                or any(getattr(module, '__name__', '') != 'asg_snapshot_' + name
+                       for name, module in modules.items())
+                or any(getattr(module, '__file__', '') != '<asg-snapshot:' + name + '>'
+                       for name, module in modules.items())):
+            raise ValueError('Invalid fixed SDK snapshot modules.')
+        modules['prepare_self_candidate'].check_stop()
+        if time.monotonic() >= deadline:
+            raise ValueError('SDK snapshot deadline expired.')
+        return _run_raw_sdk_transport(raw, modules['prepare_self_candidate'],
+            modules['imported_linked_commit_edit_comparison'],
+            modules['imported_linked_commit_copy_recheck'], deadline=deadline, _transport=_transport)
+    finally:
+        # Handles unused callbacks, early parser/candidate/constructor failures.
+        # finish is idempotent ONLY after confirmed retirement, never a retry grant.
+        if _transport is not None: _transport.finish(None)
 
 
 def main(argv):
