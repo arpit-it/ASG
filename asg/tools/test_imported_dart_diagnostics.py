@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright 2026 Arpit Sinha
-import hashlib,json,os,shutil,subprocess,sys,tempfile,unittest
+import hashlib,io,json,os,shutil,subprocess,sys,tempfile,unittest
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 import imported_dart_diagnostics as diagnostics
@@ -182,6 +183,58 @@ class SdkReviewTests(ComparisonTests):
   for reason in ('protocol','output_limit','deadline','unsupported_sdk'):
    with patch.object(diagnostics,'analyze',side_effect=diagnostics.Refusal(reason)):r=self.run_diagnostics(d)
    self.assertEqual(r['status'],'unavailable');self.assertEqual(r['reason'],reason);self.assertEqual(r['diagnostics'],[]);self.assertIsNone(r['protocol_version'])
+ def test_analyzer_reader_cleanup_dominates_late_failures_without_processes(self):
+  source=self.parent/'mock-source';source.mkdir();(source/'lib').mkdir();(source/'lib/main.dart').write_text('void main() {}')
+  sdk=self.parent/'mock-sdk';sdk.mkdir();events_factory=diagnostics.threading.Event
+  for uncertain in (False,True):
+   for late in ('none','stop','output','protocol','combined'):
+    with self.subTest(cleanup_uncertain=uncertain,late_failure=late):
+     work=self.parent/f'mock-work-{uncertain}-{late}';work.mkdir();state=SimpleNamespace(_stop_requested=False);signals=[];threads=[]
+     replies=[{'id':'1','result':{'version':'1.40.1'}},{'id':'2','result':{}},{'id':'3','result':{'errors':[]}},{'id':'4','result':{}}]
+     process=SimpleNamespace(stdin=io.BytesIO(),stdout=io.BytesIO(b''.join((json.dumps(r)+'\n').encode() for r in replies)),stderr=io.BytesIO(),returncode=0,poll=lambda:0,wait=lambda timeout:0)
+     def event():
+      result=events_factory();signals.append(result);return result
+     class Thread:
+      def __init__(self,*,target,args,daemon):self.target=target;self.args=args;threads.append(self)
+      def start(self):self.target(*self.args)
+      def join(self,timeout):
+       if late in ('stop','combined'):state._stop_requested=True
+       if late in ('output','combined'):signals[0].set()
+       if late in ('protocol','combined'):signals[1].set()
+      def is_alive(self):return uncertain
+     with patch.object(diagnostics.subprocess,'Popen',return_value=process) as launch,patch.object(diagnostics.threading,'Thread',Thread),patch.object(diagnostics.threading,'Event',event):
+      expected='cleanup' if uncertain else 'stopped' if late in ('stop','combined') else 'output_limit' if late=='output' else 'protocol' if late=='protocol' else None
+      if expected:
+       with self.assertRaises(diagnostics.Refusal) as refusal:diagnostics.analyze(source,work,sdk,'void main() {}',state)
+       self.assertEqual(str(refusal.exception),expected)
+      else:self.assertEqual(diagnostics.analyze(source,work,sdk,'void main() {}',state),[])
+      launch.assert_called_once()
+     self.assertEqual(len(threads),2);self.assertTrue(process.stdin.closed);self.assertTrue(process.stdout.closed);self.assertTrue(process.stderr.closed)
+ def test_analyzer_cleanup_refusal_survives_late_stop_in_staging(self):
+  sdk,c,d=self.diagnostic_fixture()
+  def uncertain(*_):
+   candidate._stop_requested=True
+   raise diagnostics.Refusal('cleanup')
+  with patch.object(candidate,'_stop_requested',False),patch.object(diagnostics,'analyze',uncertain),patch('subprocess.Popen',side_effect=AssertionError('No analyzer or child execution')) as forbidden:
+   value=self.run_diagnostics(d);forbidden.assert_not_called()
+  self.assertEqual(value['status'],'unavailable');self.assertEqual(value['reason'],'cleanup')
+  self.assertEqual(value['diagnostics'],[]);self.assertIsNone(value['protocol_version'])
+  self.assertEqual(list(self.parent.glob('diagnostics-owned-*')),[])
+ def test_cleanup_uncertainty_dominates_late_stop(self):
+  sdk,c,d=self.diagnostic_fixture();original=diagnostics.clear_private_directory
+  for uncertain,late in ((False,False),(False,True),(True,False),(True,True)):
+   with self.subTest(cleanup_uncertain=uncertain,late_stop=late):
+    def clear(fd):
+     original(fd)
+     if late:candidate._stop_requested=True
+     if uncertain:raise ValueError('Owned injected cleanup uncertainty')
+    with patch.object(candidate,'_stop_requested',False),patch.object(diagnostics,'analyze',return_value=[]),patch.object(diagnostics,'clear_private_directory',clear),patch('subprocess.Popen',side_effect=AssertionError('No analyzer or child execution')) as forbidden:
+     value=self.run_diagnostics(d);forbidden.assert_not_called()
+    expected='cleanup' if uncertain else 'stopped' if late else None
+    self.assertEqual(value['reason'],expected)
+    self.assertEqual(value['status'],'unavailable' if uncertain else 'stopped' if late else 'clean')
+    self.assertEqual(value['diagnostics'],[])
+    self.assertEqual(value['protocol_version'],None if uncertain or late else '1.40.1')
  def test_foreign_or_oversized_diagnostic_intent_has_no_dispatch(self):
   sdk,c,d=self.diagnostic_fixture()
   for change in [{'extra':True},{'version':True},{'replacement':'changed'},{'run_id':'0'*32},{'comparison_receipt_sha256':'bad'}]:

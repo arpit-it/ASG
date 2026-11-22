@@ -15727,3 +15727,86 @@ with no blockers. This append changes documentation only; build/runtime source
 identity remains 3f35c101, not a new build claim for the documentation commit.
 Publication, exact published-diff review, required final-head CI and verified merge
 remain pending. #404 stays open; #400, marketplace and F23-last gates remain.
+
+
+### 2026-11-22 — PR873 verified merge; next cleanup/Stop regression started
+
+Protected PR873 merged `82bba1af14933844988bf61bb439e81c965fa9f2`; plugin main,
+merged PR and fetched origin/main agree. Merged tree
+`21b5e2674ed8b3dc85ef925acda956472fb678c9` equals reviewed published
+`07996b3c85fb8602d7ac375dbb0338fdc2827ddf` and local documentation head
+`b2fccbda78703134d40336e9e4670b8852f56d57`. CI45002872945 passed EVERY step
+and poststep in Flutter137148011953/Python137148012082; both decoded logs have
+zero error markers,0review threads, unchanged head/base and protected merge.
+Local SDK15regressions, Flutter3441/13skips, clean analysis/913format, web/private
+unsigned Mac builds,3asset byte identities and IAB55startup passed at source
+3f35c101. Existing4096-entry budget is now enforced before retention/sort;
+cancellation/scanner closure and valid SDK identities are preserved. One bounded
+verified outcome; the earlier baseline catalog defect was reproduced, global
+escaped count unknown. Manual task-to-merge and CI observation durations are
+unknown here; provider durations remain distinct and unknown. Claim/lock released.
+Primary dirty checkout and owner-started processes remain untouched; #404open.
+
+Read-only next-prerequisite probe at b2fccbd used owned staging, mocked analyze
+and trapped all child calls. Four controls confirm clean/noStop, stopped/Stop,
+unavailable-cleanup/uncertainty, but uncertainty+lateStop incorrectly reports
+stopped. `/tmp/asg404-diagnostics-cleanup-stop-probe.log` records this reason
+precedence only, not an actual process leak or confinement failure. Existing
+#404 covers this concrete regression; no duplicate issue. Immediately claimed
+`404-diagnostics-cleanup-stop` on current merged main before repository edits.
+Linked diagnostics remain unadmitted; #400/platform, marketplace and F23-last
+gates remain unchanged.
+
+
+Cleanup/Stop task has now started on verified merge82bba1af. New four-control
+regression fails ONLY the uncertainty+lateStop subcase (`stopped` != `cleanup`),
+0.515seconds; `/tmp/asg404-diagnostics-cleanup-stop-red.log`. All actual analyzer
+and child execution is trapped during the staging call. This unpublished red
+checkpoint intentionally has no production fix or completion claim yet. Next:
+fix conservative failure precedence, add independent fake reader-thread cleanup
+coverage, then focused/full required checks and fresh PRreview/CI/verifiedmerge.
+One valid next-task lease remains; SDK catalog task/lock are released.
+
+
+### 2026-11-22 — Cleanup failure precedence fixed; focused regressions pass
+
+Resumed owned93356107 after plugin verified main82bba1af/#404open/noPR and valid
+sole claim. Expanded independent mock-only reader test covers confirmed/uncertain
+cleanup crossed with no late signal, Stop, output overflow, protocol and combined
+signals. Combined baseline shows6failure subcases across3groups in1.005seconds:
+`/tmp/asg404-diagnostics-cleanup-combined-red.log`. Fake process/threads exercise
+actual analyze protocol/cleanup code without child creation. Owned scratch probe
+also catches analyzer cleanup refusal overwritten by staging Stop. This is reason
+precedence evidence, not a real process leak or confinement observation.
+
+Production analyze now preserves existing cleanup refusal over later signals;
+staging preserves cleanup uncertainty from analyzer readers or scratch removal
+over late Stop. Confirmed cleanup preserves existing ordinary Stop/output/protocol
+behavior. Existing schema/reasons, empty findings/null protocol on refusal, SDK
+limits, permissions and execution remain unchanged. Seven focused groups pass
+(2.531seconds), including the10case reader matrix,4case scratch matrix, propagated
+cleanup refusal, normal Stop/protocol and valid/mutated staging controls. Log:
+`/tmp/asg404-diagnostics-cleanup-focused.log`. No analyzer/imported project or live
+model ran. Broader fixtures, app/build checks, final exact PRreview/CI/merge remain
+pending; task stays In progress. #404open and #400/marketplace/F23-last unchanged.
+
+
+### 2026-11-22 — Cleanup precedence local validation complete
+
+Source/test head `8832f55e88d1657ae37900f236a15bbcb398914a` passed all18direct
+SDK/diagnostic tests16.723seconds,146copy/candidate/legacy+linked comparison
+regressions39.221seconds, Flutter3441passed/13platform skips, clean analysis and
+913formatted files unchanged. Web and private unsigned macOS release builds pass;
+three helper assets equal source/web/macOS bytes. IAB56verified startup on57307;
+the owned preview server stopped. Logs `/tmp/asg404-cleanup-*`. Initial broader
+fixture invocation named one nonexistent module and ended with1import error;
+its99loadedtests passed but that invocation is NOT a passing suite. Corrected
+146test run above is passing evidence. No installs, live model, actual analyzer
+or imported project execution, stable app replacement or deployment.
+
+Read-only fresh source review8832f55e against main82bba1af found no blockers.
+Production cleanup precedence and existing schema/non-cleanup semantics are
+preserved; fake reader liveness proves classification only, not leak recovery.
+This final append is documentation only; builds/runtime inputs remain8832f55e,
+not a relabeled build at the documentation commit. Exact published PR review,
+required final-head CI and verified merge remain pending. #404 stays open.

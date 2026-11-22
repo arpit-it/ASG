@@ -285,9 +285,11 @@ def analyze(source,work,sdk,text,candidate):
    if not process.stdin.closed:process.stdin.close()
   for t in threads:t.join(timeout=2)
   if any(t.is_alive() for t in threads):failure='cleanup';findings=None
-  if overflow.is_set():failure='output_limit';findings=None
-  elif invalid.is_set() or sizes['stderr']:failure='protocol';findings=None
-  if candidate._stop_requested:failure='stopped';findings=None
+  # Later signals cannot turn uncertain reader cleanup into an ordinary refusal.
+  if failure!='cleanup':
+   if overflow.is_set():failure='output_limit';findings=None
+   elif invalid.is_set() or sizes['stderr']:failure='protocol';findings=None
+   if candidate._stop_requested:failure='stopped';findings=None
  if failure:raise Refusal(failure)
  if not shutdown or findings is None:raise Refusal('protocol')
  return findings
@@ -368,7 +370,8 @@ def diagnose(raw,candidate,reader,*,private_parent=None):
    except (OSError,ValueError):failure='cleanup'
   if scratch_fd is not None:os.close(scratch_fd)
   if parent_fd is not None:os.close(parent_fd)
-  if candidate._stop_requested:failure='stopped'
+  # Preserve uncertainty from either analyzer readers or scratch cleanup.
+  if candidate._stop_requested and failure!='cleanup':failure='stopped'
  if failure:findings=[];protocol=None
  status=('stopped' if failure=='stopped' else 'unavailable') if failure else ('incomplete' if any(f['code'].startswith('uri_') for f in findings) else 'issues' if findings else 'clean')
  value={'version':1,'scope':'imported-dart-diagnostics','request_sha256':hashlib.sha256(raw.encode()).hexdigest(),
