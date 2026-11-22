@@ -93,6 +93,61 @@ class SdkReviewTests(ComparisonTests):
    self.assertEqual(nested['library_files'],2048);self.assertEqual(nested['library_bytes'],0)
    self.assertEqual(diagnostics.sdk_labels(json.dumps(nested),reader),nested)
    forbidden.assert_not_called()
+ def test_private_destination_scanner_closes_on_empty_refusal_and_iteration_failure(self):
+  sdk,c=self.sdk_fixture();original=diagnostics.os.scandir
+  before={p.relative_to(sdk):p.read_bytes() for p in sdk.rglob('*') if p.is_file()}
+  for mode in ('empty','nonempty','iter_error','next_error'):
+   with self.subTest(mode=mode):
+    output=self.parent/('scanner-'+mode);output.mkdir(mode=0o700)
+    if mode=='nonempty':(output/'retained').write_bytes(b'keep')
+    identity=output.stat();scans=[]
+    class Scan:
+     def __init__(self,fd):self.scan=original(fd);self.closed=False;self.closes=0;self.yielded=0
+     def __enter__(self):return self
+     def __exit__(self,*_):self.close()
+     def __iter__(self):
+      if mode=='iter_error':raise OSError('Owned admission iterator fault.')
+      return self
+     def __next__(self):
+      if mode=='next_error':raise OSError('Owned admission iteration fault.')
+      item=next(self.scan);self.yielded+=1;return item
+     def close(self):self.closes+=1;self.scan.close();self.closed=True
+    def scandir(value):
+     if isinstance(value,int):
+      held=os.fstat(value)
+      if (held.st_dev,held.st_ino)==(identity.st_dev,identity.st_ino):
+       scan=Scan(value);scans.append(scan);return scan
+     return original(value)
+    try:
+     with patch.object(diagnostics.os,'scandir',scandir),patch('subprocess.Popen',side_effect=AssertionError('Admission cannot launch SDK programs')) as forbidden:
+      if mode=='empty':
+       value=diagnostics.read_sdk(str(sdk),c,candidate,reader,copy_to=output)
+       self.assertEqual(value['library_files'],2)
+       self.assertEqual({p.relative_to(output):p.read_bytes() for p in output.rglob('*') if p.is_file()},before)
+      else:
+       with self.assertRaises(ValueError if mode=='nonempty' else OSError):diagnostics.read_sdk(str(sdk),c,candidate,reader,copy_to=output)
+       self.assertEqual(sorted(p.name for p in output.iterdir()),['retained'] if mode=='nonempty' else [])
+      forbidden.assert_not_called()
+     self.assertEqual(len(scans),1);self.assertTrue(scans[0].closed,'Destination scanner must close explicitly.')
+     self.assertEqual(scans[0].closes,1)
+     self.assertEqual(scans[0].yielded,1 if mode=='nonempty' else 0)
+     self.assertEqual({p.relative_to(sdk):p.read_bytes() for p in sdk.rglob('*') if p.is_file()},before)
+    finally:
+     # Red-phase fixtures must not themselves leak the underlying real scanner.
+     for scan in scans:
+      if not scan.closed:scan.close()
+ def test_nonprivate_destination_refuses_without_opening_scanner(self):
+  sdk,c=self.sdk_fixture();output=self.parent/'nonprivate-scanner';output.mkdir(mode=0o755);output.chmod(0o755)
+  identity=output.stat();original=diagnostics.os.scandir
+  def scandir(value):
+   if isinstance(value,int):
+    held=os.fstat(value)
+    if (held.st_dev,held.st_ino)==(identity.st_dev,identity.st_ino):raise AssertionError('Nonprivate destination must short-circuit before scanning.')
+   return original(value)
+  with patch.object(diagnostics.os,'scandir',scandir),patch('subprocess.Popen',side_effect=AssertionError('Admission cannot launch SDK programs')) as forbidden:
+   with self.assertRaisesRegex(ValueError,'Private SDK destination changed'):diagnostics.read_sdk(str(sdk),c,candidate,reader,copy_to=output)
+   forbidden.assert_not_called()
+  self.assertEqual(list(output.iterdir()),[])
  def test_private_copy_is_exact_and_preserves_original(self):
   sdk,c=self.sdk_fixture();output=self.parent/'private-sdk';output.mkdir(mode=0o700)
   before={p:p.read_bytes() for p in sdk.rglob('*') if p.is_file()}
