@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import unittest
@@ -829,6 +830,440 @@ class FixedTransportTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2); self.assertEqual(result.stdout, '')
             self.assertEqual(result.stderr, 'Linked SDK review unavailable.\n')
 
+
+@unittest.skipUnless(sys.platform == 'darwin', 'Mac held-path identity')
+class SdkStagingTests(unittest.TestCase):
+    setUp = SdkAcquisitionTests.setUp
+    make_sdk = SdkAcquisitionTests.make_sdk
+    owner = SdkAcquisitionTests.owner
+    acquire = SdkAcquisitionTests.acquire
+
+    def preparation(self):
+        owner = self.owner()
+        sdk, sample = self.acquire(owner)
+        parent = self.fixture.f.base / 'owned-job-scratch'
+        parent.mkdir(mode=0o700)
+        held = owner.directory(str(parent))
+        grant = diagnostics.OwnedJobScratchGrant(owner, held_fd=held, path=str(parent),
+                    expected_identity=reader.signature(os.fstat(held))[:2])
+        expected = diagnostics._sdk_identity_json(sample, str(self.sdk), reader)
+        return owner, sdk, grant, expected, parent
+
+    def tearDown(self):
+        # Fixture harness owns its entire private tree, unlike the production
+        # cleanup API. Restore test-created sealed directories for harness removal.
+        for path in self.fixture.f.base.rglob('*'):
+            if path.is_dir() and not path.is_symlink(): path.chmod(0o700)
+
+    def test_exact_subset_empty_directories_seal_and_terminal_cleanup(self):
+        (self.sdk / 'lib/empty').mkdir()
+        (self.sdk / 'lib/zero.dart').write_bytes(b'')
+        (self.sdk / 'bin/ignored').write_bytes(b'not copied')
+        owner, sdk, grant, expected, parent = self.preparation()
+        original_roots = tuple(owner.roots)
+        before = {str(p): p.read_bytes() for p in self.fixture.f.base.rglob('*') if p.is_file()}
+        clone = diagnostics.stage_sdk(grant, sdk, expected)
+        self.assertEqual(tuple(owner.roots), original_roots)
+        path = Path(clone.root)
+        self.assertEqual((path / 'lib/core.dart').read_bytes(), b'library core;\n')
+        self.assertTrue((path / 'lib/empty').is_dir())
+        self.assertEqual((path / 'lib/zero.dart').read_bytes(), b'')
+        self.assertFalse((path / 'bin/ignored').exists())
+        for item in (path, *path.rglob('*')):
+            self.assertEqual(item.stat().st_mode & 0o777,
+                0o500 if item.is_dir() or item.name == 'dartaotruntime' else 0o400)
+        owner.fence(sdk, clone)
+        self.assertEqual(owner.sdk_budget.write_bytes, sum(p.stat().st_size for p in path.rglob('*') if p.is_file()))
+        grant.cleanup()
+        self.assertEqual(list(parent.iterdir()), [])
+        after = {str(p): p.read_bytes() for p in self.fixture.f.base.rglob('*') if p.is_file()}
+        self.assertEqual(after, before)
+        self.assertFalse(owner.fds); self.assertFalse(owner.scans)
+        with self.assertRaisesRegex(reader.Refusal, 'invalid_output'): owner.check()
+
+    def test_expected_identity_and_foreign_child_refuse_before_mkdir(self):
+        owner, sdk, grant, expected, parent = self.preparation()
+        with patch.object(os, 'mkdir', side_effect=AssertionError('No mkdir before reviewed identity')):
+            with self.assertRaises(reader.Refusal): diagnostics.stage_sdk(grant, sdk, expected + ' ')
+        (parent / 'asg-private-sdk').mkdir()
+        with self.assertRaises(reader.Refusal): diagnostics.stage_sdk(grant, sdk, expected)
+        self.assertTrue((parent / 'asg-private-sdk').is_dir())
+
+    def test_parent_role_rejects_protected_private_root_and_bad_fd(self):
+        owner, sdk, grant, expected, parent = self.preparation()
+        with self.assertRaises(reader.Refusal):
+            diagnostics.OwnedJobScratchGrant(owner, held_fd=grant.fd, path=str(parent), expected_identity=(0, 0))
+        held = owner.directory(str(self.sdk))
+        with self.assertRaises(reader.Refusal):
+            diagnostics.OwnedJobScratchGrant(owner, held_fd=held, path=str(self.sdk),
+                expected_identity=reader.signature(os.fstat(held))[:2])
+        with self.assertRaises(ValueError): diagnostics.stage_sdk(str(parent), sdk, expected)
+
+    def test_whole_write_capacity_before_mkdir_and_cumulative_counter(self):
+        owner, sdk, grant, expected, parent = self.preparation()
+        total = sum(sig[4] for sig in sdk._entries.values() if stat.S_ISREG(sig[2]))
+        with patch.object(diagnostics, 'SDK_WRITE_BYTES', total - 1), \
+             patch.object(os, 'mkdir', side_effect=AssertionError('No over-budget mkdir')):
+            with self.assertRaises(reader.Refusal) as error: diagnostics.stage_sdk(grant, sdk, expected)
+            self.assertEqual(error.exception.reason, 'output_limit')
+        owner.sdk_budget.write_bytes = 1
+        with patch.object(diagnostics, 'SDK_WRITE_BYTES', total):
+            with self.assertRaises(reader.Refusal) as error: diagnostics.stage_sdk(grant, sdk, expected)
+            self.assertEqual(error.exception.reason, 'output_limit')
+        self.assertEqual(owner.sdk_budget.write_bytes, 1)
+        self.assertEqual(list(parent.iterdir()), [])
+
+    def test_partial_writes_are_counted_once(self):
+        owner, sdk, grant, expected, parent = self.preparation()
+        write = os.write
+        with patch.object(os, 'write', side_effect=lambda fd, body: write(fd, body[:3])):
+            clone = diagnostics.stage_sdk(grant, sdk, expected)
+        self.assertEqual((Path(clone.root) / 'lib/core.dart').read_bytes(), b'library core;\n')
+        grant.cleanup()
+
+    def test_zero_write_and_write_failure_preserve_inputs_allow_owned_cleanup(self):
+        for failure in (0, OSError('write failed')):
+            with self.subTest(failure=failure):
+                # Independent owned fixture per preparation; rename job parent.
+                owner, sdk, grant, expected, parent = self.preparation()
+                kwargs = {'return_value': failure} if failure == 0 else {'side_effect': failure}
+                with patch.object(os, 'write', **kwargs):
+                    with self.assertRaises((reader.Refusal, OSError)):
+                        diagnostics.stage_sdk(grant, sdk, expected)
+                self.assertEqual((self.sdk / 'lib/core.dart').read_bytes(), b'library core;\n')
+                grant.cleanup()
+                parent.rmdir()
+
+    def test_stop_cleanup_never_reopens_source_and_closes_entire_owner(self):
+        owner, sdk, grant, expected, parent = self.preparation()
+        diagnostics.stage_sdk(grant, sdk, expected)
+        self.fixture.c._stop_requested = True
+        try:
+            with patch.object(owner, 'open', side_effect=AssertionError('No normal/input open after Stop')), \
+                 patch.object(owner, 'dup', side_effect=AssertionError('No normal/input dup after Stop')):
+                grant.cleanup()
+        finally: self.fixture.c._stop_requested = False
+        self.assertEqual(list(parent.iterdir()), [])
+        self.assertFalse(owner.fds)
+
+    def test_foreign_output_is_preserved_and_uncertainty_beats_stop(self):
+        owner, sdk, grant, expected, parent = self.preparation()
+        clone = diagnostics.stage_sdk(grant, sdk, expected)
+        path = Path(clone.root)
+        path.chmod(0o700)
+        (path / 'foreign').write_bytes(b'keep')
+        self.fixture.c._stop_requested = True
+        self.expected_uncertain.add(id(owner))
+        try:
+            with self.assertRaises(reader.Refusal) as error: grant.cleanup()
+            self.assertEqual(error.exception.reason, 'cleanup_uncertain')
+        finally: self.fixture.c._stop_requested = False
+        self.assertEqual((path / 'foreign').read_bytes(), b'keep')
+        self.assertTrue((path / 'version').exists())
+
+    def test_cross_copy_and_original_mutations_during_clone_fences_refuse(self):
+        owner, sdk, grant, expected, parent = self.preparation()
+        acquire = diagnostics._StagedSdkAcquisition.acquire_readonly
+        def changed(clone):
+            value = acquire(clone)
+            (self.sdk / 'lib/core.dart').write_bytes(b'changed')
+            return value
+        with patch.object(diagnostics._StagedSdkAcquisition, 'acquire_readonly', changed):
+            with self.assertRaises(reader.Refusal) as error: diagnostics.stage_sdk(grant, sdk, expected)
+            self.assertEqual(error.exception.reason, 'input_changed')
+        grant.cleanup()
+
+    def test_unknown_mkdir_and_post_open_identity_failure_latch_preserve(self):
+        owner, sdk, grant, expected, parent = self.preparation()
+        mkdir = os.mkdir
+        def unknown(name, *args, **kwargs):
+            mkdir(name, *args, **kwargs)
+            raise OSError('unknown completion')
+        with patch.object(os, 'mkdir', side_effect=unknown):
+            with self.assertRaises(reader.Refusal) as error: diagnostics.stage_sdk(grant, sdk, expected)
+            self.assertEqual(error.exception.reason, 'cleanup_uncertain')
+        self.expected_uncertain.add(id(owner))
+        with self.assertRaises(reader.Refusal): grant.cleanup()
+        self.assertTrue((parent / 'asg-private-sdk').is_dir())
+
+
+    def test_source_descriptor_closed_when_output_parent_acquisition_fails(self):
+        owner, sdk, grant, expected, parent = self.preparation()
+        source_open, output_open = sdk._open, grant._output_open
+        acquired = []
+        def source(path, *args, **kwargs):
+            fd = source_open(path, *args, **kwargs)
+            acquired.append(fd)
+            return fd
+        def output(*args, **kwargs):
+            if acquired: raise OSError('owned parent acquisition failed')
+            return output_open(*args, **kwargs)
+        with patch.object(sdk, '_open', source), patch.object(grant, '_output_open', output):
+            with self.assertRaises(OSError): diagnostics.stage_sdk(grant, sdk, expected)
+        self.assertTrue(acquired)
+        self.assertTrue(all(fd not in owner.fds for fd in acquired))
+        grant.cleanup()
+
+    def test_parent_retarget_or_new_foreign_entry_preserves_everything(self):
+        for change in ('entry', 'rename'):
+            with self.subTest(change=change):
+                owner, sdk, grant, expected, parent = self.preparation()
+                clone = diagnostics.stage_sdk(grant, sdk, expected)
+                if change == 'entry':
+                    (parent / 'foreign').write_bytes(b'keep')
+                    retained = parent
+                else:
+                    retained = parent.with_name('moved-owned-job')
+                    parent.rename(retained)
+                    parent.mkdir(mode=0o700)
+                    (parent / 'foreign').write_bytes(b'keep')
+                self.expected_uncertain.add(id(owner))
+                with self.assertRaises(reader.Refusal) as error: grant.cleanup()
+                self.assertEqual(error.exception.reason, 'cleanup_uncertain')
+                self.assertTrue((retained / 'asg-private-sdk/version').exists())
+                self.assertTrue((parent / 'foreign').exists())
+                # Independent fixture names for next iteration; harness owns both.
+                for container in {parent, retained}:
+                    for item in container.rglob('*'):
+                        if item.is_dir(): item.chmod(0o700)
+                    shutil.rmtree(container)
+
+    def test_late_foreign_directory_never_chmodded_or_removed(self):
+        owner, sdk, grant, expected, parent = self.preparation()
+        clone = diagnostics.stage_sdk(grant, sdk, expected)
+        root = Path(clone.root)
+        chmod = os.fchmod
+        fired = []
+        def replace(fd, mode):
+            chmod(fd, mode)
+            if not fired:
+                fired.append(True)
+                (root / 'lib').rename(root / 'held-original-lib')
+                (root / 'lib').mkdir(mode=0o755)
+                (root / 'lib').chmod(0o755)
+                (root / 'lib/foreign').write_bytes(b'keep')
+        self.expected_uncertain.add(id(owner))
+        with patch.object(os, 'fchmod', replace):
+            with self.assertRaises(reader.Refusal) as error: grant.cleanup()
+            self.assertEqual(error.exception.reason, 'cleanup_uncertain')
+        self.assertEqual((root / 'lib').stat().st_mode & 0o777, 0o755)
+        self.assertEqual((root / 'lib/foreign').read_bytes(), b'keep')
+        self.assertTrue((root / 'held-original-lib/core.dart').exists())
+
+    def test_stop_and_deadline_during_partial_write_cleanup_without_input_io(self):
+        for signal in ('stop', 'deadline'):
+            with self.subTest(signal=signal):
+                owner, sdk, grant, expected, parent = self.preparation()
+                write = os.write
+                def interrupted(fd, body):
+                    count = write(fd, body[:1])
+                    if signal == 'stop': self.fixture.c._stop_requested = True
+                    else: owner.deadline = 0
+                    return count
+                try:
+                    with patch.object(os, 'write', interrupted):
+                        with self.assertRaises(reader.Refusal) as error: diagnostics.stage_sdk(grant, sdk, expected)
+                    self.assertEqual(error.exception.reason, 'stopped' if signal == 'stop' else 'deadline')
+                    self.assertEqual(owner.sdk_budget.write_bytes, 1)
+                    with patch.object(owner, 'open', side_effect=AssertionError('No input open')):
+                        grant.cleanup()
+                finally: self.fixture.c._stop_requested = False
+                self.assertFalse(owner.fds); self.assertEqual(list(parent.iterdir()), [])
+                parent.rmdir()
+
+    def test_unknown_acquired_fd_identity_closes_all_and_preserves_partial(self):
+        owner, sdk, grant, expected, parent = self.preparation()
+        open_, fstat = os.open, os.fstat
+        target = []
+        def opened(name, flags, *args, **kwargs):
+            fd = open_(name, flags, *args, **kwargs)
+            if flags & os.O_CREAT: target.append(fd)
+            return fd
+        def failed(fd):
+            if target and fd == target[-1] and owner.fds.get(fd, 'absent') is None:
+                raise OSError('identity unavailable after acquisition')
+            return fstat(fd)
+        self.expected_uncertain.add(id(owner))
+        with patch.object(os, 'open', opened), patch.object(os, 'fstat', failed):
+            with self.assertRaises(reader.Refusal) as error: diagnostics.stage_sdk(grant, sdk, expected)
+            self.assertEqual(error.exception.reason, 'cleanup_uncertain')
+        self.assertTrue(target)
+        self.fixture.c._stop_requested = True
+        try:
+            with self.assertRaises(reader.Refusal) as error: grant.cleanup()
+            self.assertEqual(error.exception.reason, 'cleanup_uncertain')
+        finally: self.fixture.c._stop_requested = False
+        self.assertFalse(owner.fds)
+        self.assertTrue((parent / 'asg-private-sdk').exists())
+
+    def test_uncertain_close_attempts_all_and_dominates_stop(self):
+        owner, sdk, grant, expected, parent = self.preparation()
+        diagnostics.stage_sdk(grant, sdk, expected)
+        close = os.close
+        chosen = next(iter(owner.fds))
+        failed = []
+        def uncertain(fd):
+            if fd == chosen and not failed:
+                failed.append(fd)
+                close(fd)
+                raise OSError('uncertain close, eventually EBADF')
+            return close(fd)
+        self.expected_uncertain.add(id(owner))
+        self.fixture.c._stop_requested = True
+        try:
+            with patch.object(os, 'close', uncertain):
+                with self.assertRaises(reader.Refusal) as error: grant.cleanup()
+                self.assertEqual(error.exception.reason, 'cleanup_uncertain')
+        finally: self.fixture.c._stop_requested = False
+        self.assertTrue(failed); self.assertFalse(owner.fds); self.assertFalse(owner.scans)
+
+    def test_exact_write_capacity_and_known_partial_error_cleanup(self):
+        owner, sdk, grant, expected, parent = self.preparation()
+        total = sum(sig[4] for sig in sdk._entries.values() if stat.S_ISREG(sig[2]))
+        with patch.object(diagnostics, 'SDK_WRITE_BYTES', total):
+            diagnostics.stage_sdk(grant, sdk, expected)
+            self.assertEqual(owner.sdk_budget.write_bytes, total)
+            with self.assertRaises(reader.Refusal) as error: owner.sdk_budget.write(1)
+            self.assertEqual(error.exception.reason, 'output_limit')
+            self.assertEqual(owner.sdk_budget.write_bytes, total)
+        grant.cleanup()
+        parent.rmdir()
+        owner, sdk, grant, expected, parent = self.preparation()
+        write = os.write
+        calls = []
+        def partial(fd, body):
+            calls.append(True)
+            if len(calls) == 1: return write(fd, body[:1])
+            raise OSError('failed after known partial write')
+        with patch.object(os, 'write', partial):
+            with self.assertRaises(OSError): diagnostics.stage_sdk(grant, sdk, expected)
+        self.assertGreater(owner.sdk_budget.write_bytes, 1)  # Unknown attempt conservatively charged.
+        grant.cleanup()
+        self.assertFalse(owner.fds); self.assertEqual(list(parent.iterdir()), [])
+
+    def test_sdk_or_copy_mutation_in_last_clone_catalog_has_no_success(self):
+        for changed in ('sdk', 'copy'):
+            with self.subTest(changed=changed):
+                owner, sdk, grant, expected, parent = self.preparation()
+                catalog = diagnostics._StagedSdkAcquisition.verify_catalogs
+                def mutate(clone):
+                    catalog(clone)
+                    path = self.sdk / 'lib/core.dart' if changed == 'sdk' else self.fixture.f.copy / 'data.bin'
+                    path.write_bytes(b'late mutation')
+                with patch.object(diagnostics._StagedSdkAcquisition, 'verify_catalogs', mutate):
+                    with self.assertRaises(reader.Refusal) as error: diagnostics.stage_sdk(grant, sdk, expected)
+                    self.assertEqual(error.exception.reason, 'input_changed')
+                grant.cleanup()
+                parent.rmdir()
+                # Restore a fresh comparison fixture for the independent case.
+                if changed == 'sdk': (self.sdk / 'lib/core.dart').write_bytes(b'library core;\n')
+
+    def test_job_parent_baseline_entries_untouched_and_not_adopted(self):
+        owner = self.owner(); sdk, sample = self.acquire(owner)
+        parent = self.fixture.f.base / 'known-nonempty-job'
+        parent.mkdir(mode=0o700)
+        (parent / 'transport-asset').write_bytes(b'caller owned transport')
+        held = owner.directory(str(parent))
+        grant = diagnostics.OwnedJobScratchGrant(owner, held_fd=held, path=str(parent),
+            expected_identity=reader.signature(os.fstat(held))[:2])
+        diagnostics.stage_sdk(grant, sdk, diagnostics._sdk_identity_json(sample, str(self.sdk), reader))
+        grant.cleanup()
+        self.assertEqual((parent / 'transport-asset').read_bytes(), b'caller owned transport')
+        self.assertEqual(sorted(p.name for p in parent.iterdir()), ['transport-asset'])
+
+
+
+    def test_changed_file_after_cleanup_catalogs_is_preserved_before_unlink(self):
+        owner, sdk, grant, expected, parent = self.preparation()
+        clone = diagnostics.stage_sdk(grant, sdk, expected)
+        target = Path(clone.root) / 'version'
+        chmod = os.fchmod
+        fired = []
+        def changed(fd, mode):
+            chmod(fd, mode)
+            if not fired:
+                fired.append(True)
+                target.chmod(0o600)
+                target.write_bytes(b'foreign in-place change')
+                target.chmod(0o400)
+        self.expected_uncertain.add(id(owner))
+        with patch.object(os, 'fchmod', changed):
+            with self.assertRaises(reader.Refusal) as error: grant.cleanup()
+            self.assertEqual(error.exception.reason, 'cleanup_uncertain')
+        self.assertEqual(target.read_bytes(), b'foreign in-place change')
+
+    def test_write_side_effect_then_error_conservatively_charges_and_cleans_known_inode(self):
+        owner, sdk, grant, expected, parent = self.preparation()
+        write = os.write
+        attempted = []
+        def unknown(fd, body):
+            attempted.append(len(body))
+            write(fd, body[:1])
+            raise OSError('unknown successful prefix')
+        with patch.object(os, 'write', unknown):
+            with self.assertRaises(OSError): diagnostics.stage_sdk(grant, sdk, expected)
+        self.assertEqual(owner.sdk_budget.write_bytes, attempted[0])
+        with self.assertRaises(reader.Refusal):
+            diagnostics.OwnedJobScratchGrant(owner, held_fd=grant.fd, path=str(parent),
+                expected_identity=grant.identity)
+        grant.cleanup()
+        self.assertFalse(owner.fds); self.assertEqual(list(parent.iterdir()), [])
+
+    def test_actual_descriptors_noninheritable_shared_peak_and_complete_close(self):
+        def census():
+            with os.scandir('/dev/fd') as scan: return len(tuple(scan)) - 1
+        before = census()
+        owner, sdk, grant, expected, parent = self.preparation()
+        acquired = owner.acquired
+        peak = []
+        def checked(fd):
+            self.assertFalse(os.get_inheritable(fd))
+            result = acquired(fd)
+            actual = census()
+            charged = diagnostics.BASELINE_FDS + len(owner.fds) + len(owner.scans)
+            self.assertLessEqual(actual, charged)
+            self.assertLessEqual(charged, 128)
+            peak.append((actual, charged))
+            return result
+        with patch.object(owner, 'acquired', checked):
+            clone = diagnostics.stage_sdk(grant, sdk, expected)
+            owner.fence(sdk, clone)
+            grant.cleanup()
+        self.assertTrue(peak)
+        self.assertEqual(census(), before)
+        self.assertFalse(owner.fds); self.assertFalse(owner.scans)
+
+
+    def test_natural_192mib_plus_256_payload_boundary(self):
+        # Sparse owned source files, streamed bounded chunks. No executable SDK
+        # is used: the synthetic runtime/snapshot are only inert zero bytes.
+        large = 32 * 1024 * 1024
+        for path in (self.sdk / 'bin/dartaotruntime',
+                     self.sdk / 'bin/snapshots/analysis_server_aot.dart.snapshot',
+                     self.sdk / 'lib/core.dart', self.sdk / 'lib/second.dart',
+                     self.sdk / 'lib/third.dart', self.sdk / 'lib/fourth.dart'):
+            with path.open('wb') as stream: stream.truncate(large)
+        (self.sdk / 'version').write_bytes(b'3.10.0' + b' ' * 250)
+        owner, sdk, grant, expected, parent = self.preparation()
+        clone = diagnostics.stage_sdk(grant, sdk, expected)
+        self.assertEqual(owner.sdk_budget.write_bytes, 192 * 1024 * 1024 + 256)
+        self.assertEqual(clone._sample['library_bytes'], 128 * 1024 * 1024)
+        with self.assertRaises(reader.Refusal) as error: owner.sdk_budget.write(1)
+        self.assertEqual(error.exception.reason, 'output_limit')
+        grant.cleanup()
+        self.assertFalse(owner.fds); self.assertEqual(list(parent.iterdir()), [])
+
+
+    def test_exact_raw_version_bytes_not_just_trimmed_identity_label(self):
+        owner, sdk, grant, expected, parent = self.preparation()
+        write = os.write
+        def altered(fd, body):
+            if body == b'3.10.0\n': body = b'3.10.0 '
+            return write(fd, body)
+        with patch.object(os, 'write', altered):
+            with self.assertRaises(reader.Refusal) as error: diagnostics.stage_sdk(grant, sdk, expected)
+            self.assertEqual(error.exception.reason, 'input_changed')
+        grant.cleanup()
 
 if __name__ == '__main__':
     unittest.main()

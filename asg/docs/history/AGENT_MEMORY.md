@@ -19318,3 +19318,147 @@ Literal permission may admit symlinks to the same allowed image and permits
 self-reexec; future host must pin canonical paths, bytes and single-link staging
 and exclude retained parent descriptors from child. Full linked diagnostics/#404
 stays open, analysisSupported false, #400/marketplace/F23-last unchanged.
+
+
+### 2026-11-22 — Runtime executable allowlist verified; SDK staging admission started
+
+PR #881 protected-merged `fbf53397eac19fe93b4dd029bbfde42a234c1c1d`,
+verified plugin main/mergedPR/raw tree and fetched origin/main. Tree
+`a64b1f7bc009a757e3ee74dfc80bacaa24ce7764` equals reviewed published
+`dcfb4d69d9b8a9a6388a69c98c8755b84cb7b3c6` and tested local
+`13b2e7a5d0bbf748b64bc45649b83e5a813a5ca7`. Fresh six-file review no blocker,
+head/base unchanged, zero conversations. CI45037817861 Flutter137255357891/
+Python137255358201 every step/poststep success, decodedlogs zero errors/Python
+zero ResourceWarnings. Linux3392pass/103explicit skips, Chrome17pass; local
+policy11/78negative operations and related checks passed. Manual observed
+CI787.834s; provider timings unknown. Bounded runtime allowlist task Done;
+integration/claim released. Policy remains unconnected, full diagnostics/#404
+open, analysis disabled. Primary dirty checkout and owner processes preserved.
+
+Immediately claimed404-linked-sdk-staging-admission-investigation WITHIN existing
+full linked diagnostics private SDK staging acceptance, using owned synthetic data
+and trapped child execution only. Fresh inspection confirmed owner.fence already
+accepts one OR two same-owner SDK readsets; reuse the existing four-participant
+composition rather than inventing a missing pair API. Current SDK reader has no
+writer or explicit write budget. Investigate shared accounting, both original
+baselines, cross-SDK mutation refusals and owned-parent role separation before
+materialization. SDK pin registers protected input roots; do not hide/delete roots
+or introduce a second ledger merely to admit staging. Separate prototype owned
+parent endpoint observations are not a production ownership API. No legacy
+copy_to reuse, SDK trust/compatibility, private-clone or execution-ready claim.
+Required future staging criteria include exclusive/no-follow/nlink1 files, bounded
+192MiB+256 payload writes, deterministic private/read-only seal, source+clone+copy
+fences and uncertain-partial-scratch preservation. No actual SDK/analyzer/model
+execution, app/CLI/assets changes, install/deployment/stable replacement.
+#400/marketplace/F23-last unchanged.
+
+
+### 2026-11-22 — SDK staging readset admission investigation verified locally
+
+Four owned synthetic cases passed using current helper SHA256
+cf92c55c2479c8cbc6d2532f0f5414b2d0839b6b2506529e6a38658404344292.
+Two independently seeded equal SDK fixtures (NOT production copies) have equal
+subset labels except root. Existing public owner.fence(original_sdk,synthetic_sdk)
+passes with the original two copy readsets, one shared budget/FD ledger and retained
+original baselines.13retained FDs, all non-inheritable; charged peak31/128,
+metadata1055416B/16MiB, SDK reads116B/1GiB in these small fixtures. These are
+measured examples, not capacity-limit or output-write-budget proofs.
+
+A clone catalog hook changing original SDK version refuses input_changed; the
+reverse original catalog hook changing synthetic clone library also refuses
+input_changed. Only intentional fixture bytes changed; source/copy/journal data
+otherwise unchanged. Owner FDs/scans close, each runtime census3before/3after,
+known fixture mode-reset and cleanup confirmed; child execution trapped.
+
+Role check confirms owner.pin(parent) registers a PROTECTED INPUT root, so a
+descendant SDK constructor correctly refuses invalid_output. Do not remove/hide
+that input root or use a second ledger to admit staging. A prototype output-parent
+FD was separately tracked by owner.directory and explicitly endpoint/privacy-
+checked without treating it as an input. This is NOT a production owned-parent
+creation/adoption/sealing/recovery API; known-fixture cleanup is not uncertain
+partial-scratch deletion authority. Existing pair-fence support should be reused.
+
+No explicit write budget currently exists. The next coherent nonexecuting staging
+increment needs an owned output-parent lease, exclusive/no-follow/nlink1 creation,
+per-owner cumulative192MiB+256SDK payload writes (201326848B), read-only seal,
+original+clone+copy/parent fences and failure-safe partial-write/FD/close/Stop
+cleanup handling. Legacycopy_to lacks linked shared-owner semantics and is not
+adopted. Actual materialization, SDK trust/compatibility and analyzer lifecycle
+remain pending; no app/CLI/assets changes or execution enabling occurred.
+
+Probe `/tmp/asg404-linked-sdk-staging-admission-probe.py` SHA256
+7384df9ad1e66abb618f770746ea06f79026ccac96e14729d4d9d546ced8ba4b; report
+`/tmp/asg404-linked-sdk-staging-admission-probe.json` SHA256
+262c8cbbbc5a3992127156b9d012a5bfca2e6d238b3e5b841d8db2155c6103f9;
+log sameprefix.log. Local investigation checkpoint awaits a normal reviewed
+implementation increment; full linked diagnostics/#404 remains In progress,
+analysis false, #400/marketplace/F23-last unchanged.
+
+
+2026-11-22: admitted canonical404-linked-sdk-private-staging from existing full
+diagnostics acceptance. Scope/criteria live ONLY in REQUIREMENTS.md; source
+writer helper/tests disjoint from integration-owned shared history/inventory.
+No execution/CLI/app authority enabled; immutable private preparation and owned
+uncertain-cleanup boundaries must be verified before bounded delivery.
+
+
+### 2026-11-22 — Nonexecuting linked SDK subset staging locally verified
+
+Adopted the stopped, clean, released two-path source handoff
+b4360da727069b85df7f64002b3a6c6ccfddcecc as local5f577f6b. The integration owner
+reclaimed expanded scope before adoption; no writer scopes overlap. Internal
+OwnedJobScratchGrant requires a trusted caller which created and still owns the
+ASG job scratch, a held same-ledger descriptor and expected device/inode. Private
+mode, an empty path or a JSON flag cannot establish that provenance. No current
+host/CLI creates this capability. Only one grant per owner is admitted; the fresh
+asg-private-sdk child is exclusive and separate from protected input roots.
+
+stage_sdk streams only reviewed version/runtime/snapshot and complete lib subset,
+including empty directories, through no-follow single-link regular files. It
+shares the existing128FD/16MiBmetadata/1GiBread ledger, adds cumulative201326848B
+payload accounting, and conservatively charges the whole attempted remainder for
+unknown write results. It seals owner-only0500 directories/runtime and0400 data,
+then joins per-file raw-byte digests (including untrimmed version), exact catalogs,
+entry signatures, SDK labels and combined original/clone/copy/parent fences.
+The returned clone is provisional internal evidence, not a serialized receipt,
+SDK trust, consent, OS-enforced immutability or permission to execute.
+
+Cleanup is terminal for the whole preparation owner. It uses only retained output
+capabilities after Stop/deadline, verifies all catalogs/entries before removal,
+rechecks traversed inode/type and regular-file signature/nlink before changes or
+unlink, preserves foreign/replaced/uncertain partials, and attempts closure of all
+owned handles. It never clears Stop or reopens source inputs to clean output.
+These dated checks do not establish atomic filesystem deletion or crash/process-
+group cleanup. Caller parent entries are preserved and never adopted for deletion.
+
+Review fixes covered an acquired source descriptor before a failing parent open,
+late directory replacement before chmod, in-place file mutation before unlink,
+and raw-version whitespace corruption hidden by normalized SDK labels. The last
+case reproduced a failing regression before the streaming digest join. Independent
+root verification: linked SDK/helper72pass5.797s (24staging groups); strict
+ResourceWarning legacy discovery94pass67.135s and CI entry20pass21.788s;
+policy11pass1.336s; product32/inventory9pass. FullFlutter3510pass/13explicit skips,
+analysis clean3.3s and926file format unchanged. Four actual fixed SDKmetadata
+worker tests passed canonical/alias/actualOS scratch; no input SDK was executed.
+Mac debug and web builds passed, and all four fixed helper assets in BOTH bundles
+byte-match current source. Regenerated acceptance inventory is byte-identical;
+historical observations are not rewritten. Logs /tmp/asg404-sdk-stage-root-*.log.
+The source writer also passed117 combined relevant fixtures; its logs remain
+/tmp/asg404-sdk-staging-related-tested.log and /tmp/asg404-sdk-staging-version-red.log.
+
+Helper SHA25606665a764fac2ab93606e7bb5cb26a2d7d432b850e2486e7df12a8ffcce4280e;
+test SHA2560ce1aa568a46c43472a384f3ee5b375bf291f8e791b587d38f212afc28090028.
+Synthetic fixtures exercise real201326848B staging/seal/cleanup, exact counter
+boundary and +1refusal, pre-mkdir insufficient-capacity refusal, short/zero/error
+and prefix-write-then-error accounting, original/copy/clone mutations, parent
+retarget/foreign entries, acquired-fstat/close uncertainty, noninheritable actual
+FDs/shared peak and before/after descriptor census. No actual input SDK/analyzer,
+repository-authored program or model invocation occurred; owner processes remain.
+
+Canonical404-linked-sdk-private-staging remains In progress until final published
+revision review, required CI and verified protected merge. Full linked diagnostics
+and F20/CE01/#404 stay open; analysisSupported remains false. No app/CLI/policy
+staging dispatch, new asset manifest, install, download, manual signing, stable
+replacement or deployment. Selected SDK trust/compatibility, exact invocation/one-use consent,
+child descriptor exclusion and process/Stop/disposal/recovery integration remain
+pending. REQUIREMENTS.md is the only queue; #400/marketplace/F23-last unchanged.
