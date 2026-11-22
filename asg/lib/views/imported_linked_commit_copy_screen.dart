@@ -4,6 +4,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../controllers/imported_linked_commit_copy_recheck_controller.dart';
+import '../services/imported_linked_commit_copy_recheck_store.dart';
+import '../services/imported_linked_commit_copy_recheck_host_factory.dart';
+import 'imported_linked_commit_copy_recheck_screen.dart';
+
 import '../controllers/imported_linked_commit_copy_controller.dart';
 import '../models/imported_linked_commit_copy_record.dart';
 import '../models/imported_linked_commit_copy_request.dart';
@@ -174,6 +179,26 @@ class _ImportedLinkedCommitCopyScreenState
         'Whole-copy fingerprint: ${saved.observation!.fingerprint}',
       ),
       SelectableText('Original commit: ${saved.request.commit}'),
+      OutlinedButton(
+        onPressed: c.busy || history.needsRecovery
+            ? null
+            : () {
+                final controller = ImportedLinkedCommitCopyRecheckController(
+                  root: c.root,
+                  expectedHistoryDigest: history.digest,
+                  store: ImportedLinkedCommitCopyRecheckStore(c.store.records),
+                  host: createImportedLinkedCommitCopyRecheckHost(),
+                );
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ImportedLinkedCommitCopyRecheckScreen(
+                      controller: controller,
+                    ),
+                  ),
+                );
+              },
+        child: const Text('Review this saved copy for a read-only recheck'),
+      ),
     ],
     for (final attempt in history.attempts.reversed)
       ExpansionTile(
