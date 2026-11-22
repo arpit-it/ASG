@@ -105,6 +105,49 @@ class Tests(unittest.TestCase):
             if kind=='marker':(self.run/h.MARKERS[0]).unlink()
             if kind=='missing':(self.copy/'zero').write_bytes(b'')
 
+    @unittest.skipUnless(MAC,'Mac final complete root catalog fence')
+    def test_root_membership_change_during_last_final_catalog_refuses(self):
+        validate0=h.Observer.validate;catalog0=h.Observer.catalog;self.confirm()
+        for kind in ('file-add','directory-add','file-remove','directory-remove','empty-root-add'):
+            if kind=='empty-root-add':self.clear()
+            injected=False
+            def validate(o):o.final_catalog_count=0;return validate0(o)
+            def catalog(o,fd):
+                nonlocal injected
+                value=catalog0(o,fd)
+                if o.payload:
+                    o.final_catalog_count+=1
+                    if o.final_catalog_count==sum(len(c)for _,c in o.readsets)and not injected:
+                        injected=True
+                        if kind in ('file-add','empty-root-add'):(self.copy/'late').write_bytes(b'late')
+                        elif kind=='directory-add':(self.copy/'late').mkdir()
+                        elif kind=='file-remove':(self.copy/'zero').unlink()
+                        else:(self.copy/'empty').rmdir()
+                return value
+            with patch.object(h.Observer,'validate',validate),patch.object(h.Observer,'catalog',catalog):v=self.observe()
+            self.assertTrue(injected);self.refused(v,'input_changed')
+            if (self.copy/'late').is_dir():(self.copy/'late').rmdir()
+            elif (self.copy/'late').exists():(self.copy/'late').unlink()
+            if kind=='file-remove':(self.copy/'zero').write_bytes(b'')
+            if kind=='directory-remove':(self.copy/'empty').mkdir()
+
+    @unittest.skipUnless(MAC,'Mac final root after entry signature fence')
+    def test_root_membership_change_during_final_entry_refuses(self):
+        self.confirm();entry0=h.Observer.entry;catalog0=h.Observer.catalog;validate0=h.Observer.validate;injected=False
+        def validate(o):o.final_catalog_count=0;return validate0(o)
+        def catalog(o,fd):
+            value=catalog0(o,fd)
+            if o.payload:o.final_catalog_count+=1
+            return value
+        def entry(o,relative,directory=False):
+            nonlocal injected
+            fd=entry0(o,relative,directory)
+            if o.payload and not directory and o.final_catalog_count==sum(len(c)for _,c in o.readsets)and not injected:
+                injected=True;(self.copy/'late-entry').write_bytes(b'late')
+            return fd
+        with patch.object(h.Observer,'validate',validate),patch.object(h.Observer,'catalog',catalog),patch.object(h.Observer,'entry',entry):v=self.observe()
+        self.assertTrue(injected);self.refused(v,'input_changed');self.assertTrue((self.copy/'late-entry').exists())
+
     @unittest.skipUnless(MAC,'Mac alias/link')
     def test_case_alias_links_hardlinks(self):
         alias={**self.d,'copy_path':str(self.copy).replace('/output/','/OUTPUT/'),'destination':str(self.dest).replace('/output','/OUTPUT')}
