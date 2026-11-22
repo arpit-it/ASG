@@ -17711,3 +17711,289 @@ promoted to a new platform/runtime pass. No stable app replacement occurred.
 Source helperSHAd469dedde2d2a12f10675ca6e866d454830eb12351f0879369ab860be9b04761.
 Next resume this same owned task for exact publication, fresh PR review, requiredCI
 and verified protected merge. Task remains In progress; no delivered merge claim.
+
+
+### Bootstrap continuity verified merge; workspace grant admission started
+
+PR #886 protected-mergeda03ddb0340dd06f9101ef79c3b8a8209e3d9d11b; pluginmain,
+mergedPR/rawtree and fetchedorigin agree tree91067f835dd2684c3e641156a233fb251002496d,
+exact testedlocal048b0eb4/published84c7acaf. Fresh exact13file review/zero conversations,
+requiredCI45066713761 EVERYstep/poststep and positive LOCALREADY preceded merge.
+Flutter137344406104/Python137344406413 both success; decodedlogs0errors/Python0
+ResourceWarnings. Manual observedCI866s/providerdurationsunknown. LocalFlutter3519/
+13explicit skips,Python154/legacy94+20/policy11/native9/product32/inventory9,
+analysis/format/privateMacweb/all4asset identities pass. Scope-transition error is
+preserved above; no retroactive authorization claim. Coordinator merge/outcome
+recorded, integration/claim released. Bounded metadata-only startup hardening Done;
+full linked diagnostics/F20/CE01/#404 stays open, analysisdisabled.
+
+Immediately claimed404-linked-workspace-grant-admission under existing umbrella.
+Concrete next gap: fixed entry closes its original held root before calling the
+raw SDK snapshot runner. That runner takes only request/modules/deadline; current
+metadata route never constructs OwnedJobBootstrapGrant/NonexecutingJobWorkspace.
+Original tuple/nonce/private path alone cannot authorize a future grant. Inspect
+current actual-module dispatch lifetime and bounded owner/FD/budget/Stop transfer
+requirements in private inert fixtures, before proposing any production bridge.
+No new host/workspace/analyzer dispatch or consent/policy authority is admitted.
+
+
+Workspace grant admission started with FOUR new owned actual-module dispatch
+controls: normal metadata success, wrong original identity, early Stop and Stop
+at dispatch. Success reaches the existing SDK-only runner with all4trustedmodules
+loaded, zero entry-owned descriptors and the original root FD confirmed EBADF.
+Wrong identity/early Stop never dispatch. Dispatch Stop remains latched in entry
+and candidate, returns2 without promoting output; receipt may be absent. Initial
+private harness incorrectly required a stopped receipt, corrected to match bounded
+existing startup refusal; no product/source change was needed. All source/copy/
+journal/transport bytes remain identical, known session marker excluded, all entry
+handles close, runtimeFD3before/3after. Subprocess execution is trapped. This
+confirms the concrete missing retained-handle handoff, not a new grant capability.
+
+Private probe /tmp/asg404-workspace-grant-dispatch-probe.py SHA256
+ e19e12333295504a357e0fefc4db9f3d73fedfca3de9a7cda32fe929d17586ef;
+report .json SHAd69a87467d001be675954ea4d92a823187afc3659a6b7d2f08b912b9c9dcba85.
+The existing test harness mocks setsid; this is in-process actual-module evidence,
+NOT actual native ownership delegation/session/group/authentication. Current raw
+runner accepts request/modules/deadline only. Next define one-use retained handle
+transfer into SAME acquisition owner with bootstrap metadata/FD accounting, fixed
+transport catalog and Stop/close/retarget cases; never reopen/resample a path into
+creator authority. No workspace construction/dispatch or SDK/analyzer/model/child
+execution occurred. Admission remains In progress for coherent handoff design and
+its remaining controls, exact review/CI/verifiedmerge. Full404 stays open.
+
+
+### Workspace retained-handle admission: six private transfer controls
+
+Resumed5b1e6d4 with valid renewed ownership; guidelines unchanged, pluginmain
+ a03ddb03/no open PR. Inspected acquisition_owner_class constructor/runtime census,
+reserve/acquired/close and OwnedJobBootstrapGrant constructor. Same owner requires
+registered held FD, original identity/private literal, protected-root disjointness,
+duplicated tracked grant FD and charged metadata. Merely calling owner.directory
+on a current path would reopen/resample continuity and is not creator delegation.
+
+A PRIVATE fixed-caller transfer sketch passed SIX new controls. Caller exclusively
+mkdirs and immediately opens original NOFOLLOW directory, retains original identity
+and binds one-use bridge to the SAME owner object. owner.reserve checks budget/
+Stop BEFORE transfer; owner.acquired registers FD BEFORE fallible fstat. Entry
+relinquishes cleanup only when that FD is registered, even after acquisition error,
+so exactly one side closes. Positive transfer constructs existing bootstrap grant
+with tracked distinct non-inheritable duplicate, peak30. Wrong original identity,
+wrong owner, repeated transfer, Stop-before-transfer and acquired-fstat unknown
+refuse; unknown identity latches cleanup_uncertain and owner still closes the FD.
+All original source/copy/journal bytes unchanged, zero workspace outputs, no manager
+prepare, all owners closed/scanners empty, runtimeFD3before/3after. Children trapped.
+
+/tmp/asg404-workspace-handle-transfer-probe.py SHA256
+4e3258962baab2d681b121cfb9966fef8164bf14489bf93b8173fa542bd47262;
+report .json SHAbf1d659344ac537a6847b67c19f621599734297e21f548c25489f43eafd6a159.
+This is an IN-PROCESS trusted caller sketch, not production adoption API, native
+handoff, authentication, atomic FD movement or async cancellation proof. Original
+creator trust remains precondition; serialized tuple/path/nonce never confers it.
+Runtime baseline16 includes pre-existing startup handles conservatively; do not
+hide inherited descriptors or reset owner budget/census to admit a bridge. Still
+need explicit retarget/FD-reuse/unknown-close/failed-transfer retirement controls,
+fixed transport catalog/stamps and immutable data handoff, plus fresh design review
+before admitting any coherent production change. Current CLI/host route remains
+metadata-only, manager unreachable and analysisdisabled. Read-only second pass
+requested. No install/download/SDK/analyzer/model/child execution or stable output
+change; unrelated six primary-checkout edits preserved. Admission stays In progress.
+
+
+### Workspace grant admission: original private move sketch REJECTED
+
+Read-only second pass found two missing lifetime controls, now reproduced against
+the EXACT private Bridge sketch (not application code). (1) Close the original
+creator FD, open a different harness-owned canary at the reused integer, then move:
+owner.acquired registers that FOREIGN FD before original-identity comparison;
+identity refusal occurs, but bridge relinquishes it and finish_cleanup closes it.
+(2) Two independently constructed Bridge wrappers for the same live FD both move;
+owner.acquired overwrites an existing registration. Per-wrapper used flag is not
+one-use ownership. Both RED controls reproduced; canary file bytes preserved and
+runtimeFD3before/3after. Every touched descriptor belongs to the disposable harness.
+No current app route constructs Bridge; this is rejection of a PRIVATE proposed
+adoption contract, not an existing application exploit or regression. The prior
+six controls are narrower observations, NOT proof of safe handle adoption.
+
+/tmp/asg404-workspace-transfer-reuse-red.py SHA256
+7e8033197cafeabfefb72e1a4e8c2798c5aacff52682a9f7885dd525249c173c;
+report .json SHA5978e1ec403c84321ac9f2800dfe9f07d603f7c218f73bddfffcc7223fa1ceb1.
+
+Next design must use producer-only opaque LIVE original-handle ownership with
+original entry-ledger membership and single retirement; no arbitrary tuple/path/
+integer constructor or cloneable per-wrapper flag. Reject alreadyregistered/bound
+handles before effects. Investigate reserve→duplicate still-live original→register
+owned duplicate→validate original witness/literal/privacy→identity-checked original
+retirement. Failed duplicates may be owner-cleaned because ASG just acquired them;
+never close an unknown/reused foreign ORIGINAL integer. Unknown original close
+stays sticky; no success from a refreshed sample. Duplication is only a design
+option: single-threaded trusted creator lifetime, signal handler only latching,
+FD reuse between checks, both budget boundaries, retarget, Stop and close failure
+remain explicit obligations. No atomic descriptor transfer guarantee is inferred.
+
+Other concrete blockers: production entry closes root before metadata dispatch;
+current SDK runner constructs/closes its own owner and accepts raw SDK request,
+not a diagnostics/source join or retained grant. Existing grant snapshots arbitrary
+current parent names; a bridge must retain ORIGINAL fixed4asset/request/session
+catalog+hashes/stamps instead of blessing added siblings. Admission remains open;
+next eligible work is a revised private producer-owned duplication/retirement
+experiment under this SAME canonical task. No production files, dispatch/policy/
+consent, SDK/analyzer/model/child execution or stable outputs changed. Primary
+unrelated edits and owner processes preserved; #400/marketplace/F23-last unchanged.
+
+
+### Producer-owned duplication investigation — nine bounded controls
+
+Resumed6b660ca; guidelines unchanged, pluginmaina03ddb03/no open PR, clean
+registered worktree and valid renewed single investigation claim. Revised PRIVATE
+fixed creator exclusively mkdirs/opens original root and closes over FD/witness/
+entry-ledger and shared one-use state. No caller-supplied FD/identity constructor.
+Same-owner reserve→validate still-live original→owned duplicate→validate duplicate
+→existing grant→original retirement avoids moving an unknown original integer.
+Copied callable shares retirement state, not an independent cloneable token.
+Unknown/reused original or uncertain close latches BOTH producer and owner unknown.
+
+NINE new inert cases pass: normal grant construction; copied-callable replay;
+wrong owner; deliberately closed/reused original; held-root retarget; early Stop;
+capacity before duplication and during grant reservation; original close succeeds
+but acknowledgment errors. Positive tracked grant peak30, both capacity refusals
+peak128, foreign-reused handle stays OPEN and UNREGISTERED after owner cleanup;
+unknownoriginalclose dominates otherwise successful retirement. All source/copy/
+journal bytes unchanged, zero manager preparation/output, owner handles/scanners
+close and runtimeFD3before/3after. Every touched foreign resource/harness cleanup
+is disposable and owned by this fixture; children are trapped. Initial local sketch
+latched only producer uncertainty; tightened to owner uncertainty before recording
+final passing evidence. No production fix or authorizing transfer API was added.
+
+/tmp/asg404-workspace-producer-dup-probe.py SHA256
+ dbc3f190a2c49b775bc427a7b38cc3f28c34fded81a349506baac968d4e5df33;
+report .json SHAe3cfef421abeb6867f407bf1593aa6b1cbb168cf31c854c992eaf9aaacbe2b60.
+This is a synchronous trusted-producer experiment, NOT actual native delegation,
+atomic transfer, authentication, concurrency/signal safety, transport catalog proof
+or full admission. Existing two RED controls remain evidence against old move
+sketch; do not sum them into passing coverage. Retargeted original is deliberately
+preserved by producer and separately closed by owning test harness. Need fixed
+ORIGINAL4asset/request/session catalog+stamps/data binding, Stop/deadline at each
+transfer/retirement boundary and unknown duplicate/close controls before deciding
+on coherent production prerequisite. Read-only second pass requested. Continue
+SAME canonical404-linked-workspace-grant-admission, In progress; production
+metadata-only route/analysisdisabled/#404open/#400/marketplace/F23-last preserved.
+No SDK/analyzer/model/child execution, installs, stable replacement or deployment.
+
+
+### Retirement cancellation and original transport binding controls
+
+Read-only review found final-return gap in the PRIVATE producer sketch: Stop or
+deadline during original close/EBADF acknowledgment could still return a grant.
+FOUR-case comparative fixture reproduced both unsafe returns, then verified a
+final SAME-owner check after retirement refuses stopped/deadline while safely
+draining all owned handles. Inputs unchanged, no manager construction or output.
+Two original cases remain RED evidence, not passing adoption coverage. This is a
+private sketch correction, not a flaw/fix in a current production transfer route.
+
+SEVEN bounded private original-transport cases pass: fixed originals accepted;
+added sibling, removed request, changed helper, changed request, replaced session
+and hardlinked helper refuse. Six expected entries are original4Pythonmodules,
+request.json and sdk-session, bound to immutable original per-file stamps/hashes.
+Positive and refusal cases preserve all original source/copy/journal bytes and
+close handles, runtimeFD3before/3after. A calibration proves generic existing grant
+accepts added sibling as CURRENT baseline; that API intentionally models arbitrary
+caller parent entries and is NOT an original-transport validator. No current app
+bypass is claimed. Future bridge must separately bind exact original transport
+before grant construction and preserve that readset through final cleanup.
+
+/tmp/asg404-workspace-retirement-stop-probe.py SHA256
+7c26fab92ad70cd6b818eac9709506c0f6603022588e71fdc4acafc5750d9f3c;
+report .json SHAf6f9b840568308c7e08480d39db73917886d527a1695745b5777b12649a4dd98.
+/tmp/asg404-workspace-fixed-transport-probe.py SHA256
+220cb18fe945efdfc8da8d806f60954ba34d04123d88ba1a41aab718a0be0386;
+report .json SHAf9ce3d810122c55f080b32845a89de3f06cfb57e85f95ff0b55f43ee934b0588.
+Fixtures are synchronous trusted-caller sketches, not native delegation, immutable
+OS handles, concurrency/atomicity or production capacity acceptance. Small capture
+reads are fixture-bounded, NOT charged production readset acceptance. Retain actual
+worker deadline, existing owner128FD limit/global metadata+payload budgets and
+sticky Stop/uncertainty; do not reset budgets or rebaseline changed transport.
+Next close duplicate-race/unknown-duplicate/retirement boundary controls and state
+one coherent internal metadata-only transport ownership prerequisite. No public
+FD/path/JSON ownership API, workspace dispatch, SDK/analyzer/model/child execution,
+new consent/policy, install/stable replacement/cloud/deployment. Same admission
+remains In progress pending complete design review and exact publication/CI/merge.
+
+
+### Final duplication faults and bounded admission decision
+
+FOUR new private lifetime controls pass: replace original integer BETWEEN initial
+validation and duplication; fail acquired owned-duplicate fstat; interrupt original
+close BEFORE effect; acknowledge owned duplicate close with error AFTER effect.
+Late replacement refuses input_changed, leaves foreign original OPEN/unregistered,
+and producer retirement detects mismatch/marks owner unknown instead of closing
+it. Other faults refuse cleanup_uncertain; no owner handles/scanners remain,
+original inputs unchanged, runtimeFD3before/3after in each case. No manager prepares
+or output writes. Unknown original close remains sticky even after later bounded
+harness retirement; no return/success is relabeled. All FDs/canaries harness-owned.
+
+/tmp/asg404-workspace-duplication-fault-probe.py SHA256
+46524b8ae41361697374fb2573af5f6c982a91b8e478e9117cf7916a2055424b;
+report .json SHAe30b1d1a513f405dfaf71a9c13e9d626b831e787edf090fad077d9a5d58e0225.
+This remains single-threaded private evidence, not atomic signal/FS transfer,
+native delegation, authentication or full production acceptance. Earlier unsafe
+sketches/RED controls remain separately identified and must not be advertised as
+passing adoption. Read-only final admission review requested.
+
+Bounded decision: next coherent prerequisite is INTERNAL ownership of the existing
+METADATA-ONLY worker transport through the same acquisition owner. Do not connect
+the workspace manager yet. Fixed inline startup keeps its original live root and
+immutable captured six-entry transport observations in a producer-only, single-use
+closure bound to current request digest, exact4module objects, launch nonce and
+session. Runner constructs its SAME normal acquisition owner and copy readsets;
+only that trusted callback can duplicate/register/validate/retire into that owner,
+with final sticky Stop/deadline check. No from-path/from-FD/tuple/JSON ownership API.
+Bind exact original6catalog and file stamps/hashes; reject unknown/changed siblings,
+never snapshot them as fresh authority. Retain original comparison/SDK fences and
+fixed transport checks through cleanup under existing128FD/global read+metadata
+budgets and entry overall deadline; do not reset/reduce charges or hide inherited
+handles. Failure BEFORE transfer leaves producer cleanup; after owneddup acquisition
+that duplicate belongs to owner; unknown original is never closed/rebased. Explicit
+recovery and native postchecks/strict flat cleanup/last outputs remain mandatory.
+Ordinary public CLI without callback stays compatible. Selected SDK trust and
+actual nonexecuting-workspace native handoff remain later unmet acceptance.
+Admission work now has concrete design/evidence; publication, fresh exact review,
+requiredCI and verifiedmerge still needed before Done or dependent source edits.
+
+
+### Final read-only admission review constraints
+
+Second pass found no additional blocker to QUEUING the internal metadata-only
+transport task after this admission's verified merge. Private controls support
+synchronous lifetime design only; actual inline/native handoff remains unimplemented.
+Exact6baseline includes FINAL sdk-session stamp AFTER own link/unlink nlink changes,
+request bytes/hash, captured4module identities, launchnonce/currentrequest binding;
+pending marker absent. Root BIRTH identity remains original; later directory stamps
+may reflect only known own publication transitions, never foreign replacement.
+
+Resource admission must charge original held handle/headroom, ownedduplicate and
+grant acquisitions plus ancestry/scanner transients under existing128FD. Registration
+failure/unknown close stays sticky and attempted acquisitions close even if callback
+never returns. Retire original from entry ledger exactly once; NEVER call _root_check
+or _close on stale original integer afterward; use registered duplicate. Carry original
+Stop/deadline, final SAMEowner check before returning/exposing grant, no budget reset.
+
+If transport verification re-reads/hashes, do it BEFORE the complete GLOBAL entry
+signature pass. Ordering remains ALL catalogs→ALL entries→root/runtime/session/
+endpoints, with final ORIGINAL input+transport fences before exactly one confirmed
+owner close/resultfinalization. Never read transport body in a late endpoint callback
+after copy/SDK entry checks. Tests must cover changes during final validation/cleanup,
+entryfinally after successful/failed handoff with reused FD, both resource boundaries,
+and Stop/deadline at every grant/retirement/finalreturn. CLIwithoutcallback, native
+postchecks/strict flatcleanup and no workspace/analyzer/SDKtrust/consent authority
+remain mandatory. Read-only reviewer ran no tests or edits; root fixture outcomes
+above remain separately measured. Admission still In progress pending publication,
+exact PR review, all requiredCI and verifiedmerge. No production source changed.
+
+
+Admission publication checks passed: Flutter3519/13explicit skips (1m57s), clean
+analysis4.9s,929file format unchanged, web20.2s, product32/inventory9; logs
+/tmp/asg404-grant-admission-{flutter,analysis,format,web,product,inventory}.log.
+Final private duplicationfault4/retirementcomparative4/fixedtransport7 controls
+reran with strict ResourceWarnings; RED outcomes remain rejected-design evidence.
+Only4canonicaldocs changed from verifiedPR886; production runtime/assets/workflows
+unchanged. Exact PRreview/requiredCI/verifiedmerge remain pending before Done.
