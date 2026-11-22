@@ -17125,3 +17125,78 @@ No limit or acceptance was weakened. The helper assets are being rebuilt and the
 actual native probe rebound to the revised frozen source before exact PR review.
 The independent generated Flutter project fixture also passed. Earlier native/build
 observations remain dated to their source inputs until these refresh checks finish.
+
+
+### 2026-11-22 — PR #866 verified merge; linked isolated admission started
+
+The complete bounded linked-original-copy read-only recheck is verified merged in
+PR #866 (https://github.com/arpit-it/ASG/pull/866), protected squash
+aa98de02ce6499f8b39602f00add215d8bdf2260. Reviewed published
+b6bf8980343de7156f5219a1fac0c72b41bb23a3 and tested local
+ea32f0fbbfbb1b043187eca4f17bad9a2f714387 match merged tree
+df68e46d791aa94118b68b9e523da39486321b4c. Plugin main/merged PR/open #404
+and fetched main/tree verified. Required CI44976815323 Python137068439252 and
+Flutter137068439436 every step/poststep successful; both decoded logs inspected,
+zero error markers and no unresolved conversations. Fresh exact270198-character
+PR diff matched local reviewed contents; root-inclusive depth correction resolved
+its final blocker. Final actual native read-only probe was rerun on ea32f0f,
+matching/changed/all3marker refusals and database reopen passed with journal/source
+preserved. Both rebuilt helper assets exactly matched source in web/private Mac
+bundles. Earlier local3354Flutter/13skip,17Chrome,38Python/821cases/2skip,881format,
+clean analysis, transport/static/independent generation and startup evidence remain
+separately described above; no installed-app replacement or native UI launch.
+
+Coordinator merge/outcome recorded, integration and completed writer claim released.
+Manual integration-track start-to-merge1351.31s, observed CI wait586.79s, recorded
+review rework3, bounded verified outcome1; these are local manual observations,
+not provider CI timing or whole-F20 completion. Escaped-defect observations0 does
+not establish a known global total. Primary dirty main/unrelated edits preserved.
+F20/CE01/#404 remains OPEN for remaining acceptance; #400 platform deferrals,
+marketplace and F23-last gates remain unchanged.
+
+Immediately claimed queued `404-linked-isolated-proposal-admission` from verified
+merged main in the reused registered worktree. Initial read-only supplied-data
+investigation confirms legacy edit factories/stores are typed to legacy copy,
+comparison and recheck records. Separate linked history keys do not supply a legacy
+confirmed copy; moving new raw journal into the old key raises an explicit retained
+history error. Legacy edit/recheck decoders reject new linked request/receipt wires,
+even a scope-only projection; valid legacy edit control still restores without
+source/execution authority. These are namespace/codec boundaries, not a current
+app bypass or native isolated-replacement capability. Exact retained linked
+comparison/current journal bindings remain available for the next typed-join audit.
+
+Two pure groups PASS: `/tmp/asg404-linked-isolated-admission_test.dart`, SHA256
+ec67cd1b082f33a36d38d8e9030c5e6c5db47014341bab004779a9ae38f5afaa;
+log `/tmp/asg404-linked-isolated-admission-tests.log`. Fake records unchanged/no
+writes; no native host, Git/repository command, source/copy read, new output,
+execution or model dispatch. Implementation is not admitted by this checkpoint.
+Continue the canonical investigation with exact current approved plan/comparison/
+confirmed-copy/fresh-matching-recheck joins, stale/foreign/recovery failure cases
+and bounded physical/readset/empty-replacement prerequisites. Legacy helper uses
+Git discovery and wider scanner/marker assumptions, so do not delegate its writer
+unchanged. Record the separate linked profile and consent/Stop/recovery decision
+before implementation; prerequisite remains In progress, not Done.
+
+
+### 2026-11-22 — #404 linked isolated-replacement admission evidence
+
+The bounded prerequisite now has5supplied typed-boundary/join groups,14owned Mac
+preflight groups and42focused legacy/linked regressions passing. Canonical evidence,
+probe hashes/limitations and the separate linked profile contract are recorded in
+REQUIREMENTS only. Typed equality is necessary but not fresh owned execution or
+consent; preview can retain empty text without approving BOM/legal-header removal.
+The legacy writer discovers Git and uses broader scanner/marker assumptions; its
+later comparison refuses empty after-length. Guarded probes stopped discovery/
+children/writes/staging before product effects, and all observer operations remained
+read-only. This is unsupported linked admission, not a bypass or new writer.
+
+Decision: separate strict64KiB request/32KiB receipt and1MiB/16attempt retained-typed
+journal; exact current approval/comparison/confirmed copy/whole journal/fresh matching
+read joins; separate one-use read and create consent; durable pending before dispatch;
+command-free full original preflight and adjusted-byte budget before output creation;
+32KiB/file256KiB per-path aggregate2048files128dirs16root-inclusive levels128jointFD;
+full original/output readsets/exclusive publication; Stop/deadline/cleanup uncertainty
+never promotes output and preserves last confirmed history. Existing working files,
+legacy schemas, approvals and platform/marketplace/F23 gates remain unchanged.
+Required CI, fresh exact PR review and verified merge still gate prerequisite Done
+and the dependent coherent request/state/native/consent workspace.
