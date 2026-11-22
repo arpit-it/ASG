@@ -1,0 +1,834 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright 2026 Arpit Sinha
+"""Bounded supplied-data, SDK acquisition and fixed transport fixtures.
+
+Mac-only identity observations are separate from analyzer execution admission.
+"""
+import hashlib
+import io
+import time
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import unittest
+from unittest.mock import patch
+
+from imported_linked_dart_diagnostics import fence_readsets
+import imported_linked_dart_diagnostics as diagnostics
+import imported_linked_commit_edit_comparison as comparison
+import imported_linked_commit_copy_recheck as reader
+import test_imported_linked_commit_edit_comparison as owned_comparison_fixture
+
+
+class CompositeFenceTests(unittest.TestCase):
+    def fixture(self):
+        class Readset:
+            def __init__(self):
+                self.current = {'catalog': 0, 'entries': 0, 'root': 0}
+                self.original = dict(self.current)
+                self.hooks = {}
+
+            def verify(self, phase):
+                if phase in self.hooks:
+                    self.hooks[phase]()
+                if self.current[phase] != self.original[phase]:
+                    raise ValueError('input_changed')
+
+            def verify_catalogs(self):
+                self.verify('catalog')
+
+            def verify_entries(self):
+                self.verify('entries')
+
+            def verify_root_metadata(self):
+                self.verify('root')
+
+        return tuple(Readset() for _ in range(3))
+
+    def run_fence(self, readsets, **kwargs):
+        with patch.object(os, 'open', side_effect=AssertionError('No file acquisition')), \
+             patch.object(subprocess, 'Popen', side_effect=AssertionError('No child')):
+            fence_readsets(readsets, check=kwargs.get('check', lambda: None),
+                           verify_endpoints=kwargs.get('verify_endpoints', lambda: None))
+
+    def test_unchanged_three_or_four_readsets_pass_without_io(self):
+        readsets = self.fixture()
+        self.run_fence(readsets)
+        self.run_fence(readsets + self.fixture()[:1])
+
+    def test_sdk_catalog_mutation_of_already_cataloged_copy_entry_refuses(self):
+        original, proposed, sdk = self.fixture()
+        sdk.hooks['catalog'] = lambda: original.current.update(entries=1)
+        with self.assertRaisesRegex(ValueError, 'input_changed'):
+            self.run_fence((original, proposed, sdk))
+
+    def test_sdk_entry_mutation_of_empty_copy_root_refuses(self):
+        original, proposed, sdk = self.fixture()
+        sdk.hooks['entries'] = lambda: original.current.update(root=1)
+        with self.assertRaisesRegex(ValueError, 'input_changed'):
+            self.run_fence((original, proposed, sdk))
+
+    def test_late_endpoint_change_is_checked_after_all_roots(self):
+        readsets = self.fixture()
+        runtime = {'generation': 0}
+        readsets[-1].hooks['root'] = lambda: runtime.update(generation=1)
+        def endpoints():
+            if runtime['generation'] != 0:
+                raise ValueError('input_changed')
+        with self.assertRaisesRegex(ValueError, 'input_changed'):
+            self.run_fence(readsets, verify_endpoints=endpoints)
+
+    def test_cancellation_before_any_readset_does_not_validate_endpoints(self):
+        def stopped():
+            raise ValueError('stopped')
+        with self.assertRaisesRegex(ValueError, 'stopped'):
+            self.run_fence(self.fixture(), check=stopped,
+                           verify_endpoints=lambda: self.fail('No endpoint work after Stop'))
+
+    def test_internal_participant_bounds_refuse_before_callbacks(self):
+        for readsets in ((), self.fixture()[:2], self.fixture() + self.fixture(), list(self.fixture())):
+            with self.subTest(count=len(readsets)):
+                with self.assertRaisesRegex(ValueError, 'Invalid internal'):
+                    self.run_fence(readsets, check=lambda: self.fail('No work on invalid participants'))
+
+
+class BudgetTests(unittest.TestCase):
+    def test_exact_shared_budgets_refuse_overflow_without_reset(self):
+        budget = diagnostics.AcquisitionBudget(reader.Refusal)
+        for method, constant in ((budget.metadata, 'METADATA_BYTES'), (budget.read, 'SDK_READ_BYTES')):
+            with patch.object(diagnostics, constant, 4):
+                method(3); method(1)
+                with self.assertRaises(reader.Refusal) as failure: method(1)
+                self.assertEqual(failure.exception.reason, 'output_limit')
+        self.assertEqual((budget.metadata_bytes, budget.read_bytes), (4, 4))
+
+    def test_unsupported_host_does_not_inventory_or_acquire(self):
+        cls = diagnostics.acquisition_owner_class(comparison, reader)
+        with patch.object(diagnostics.sys, 'platform', 'linux'), patch.object(diagnostics, '_runtime_descriptors', side_effect=AssertionError('No host IO')):
+            with self.assertRaises(reader.Refusal) as failure: cls({}, object())
+        self.assertEqual(failure.exception.reason, 'unsupported_host')
+
+
+@unittest.skipUnless(sys.platform == 'darwin', 'Owned Mac descriptor/path identity fixtures')
+class SdkAcquisitionTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = owned_comparison_fixture.ComparisonTests()
+        self.fixture.setUp()
+        self.addCleanup(self.fixture.doCleanups)
+        self.sdk = self.make_sdk('sdk')
+        self.expected_uncertain = set()
+        trap = patch.object(subprocess, 'Popen', side_effect=AssertionError('No child execution'))
+        trap.start(); self.addCleanup(trap.stop)
+
+    def make_sdk(self, name):
+        sdk = self.fixture.f.base / name
+        (sdk / 'bin/snapshots').mkdir(parents=True)
+        (sdk / 'lib').mkdir()
+        (sdk / 'bin/dartaotruntime').write_bytes(b'owned synthetic runtime')
+        (sdk / 'bin/dartaotruntime').chmod(0o700)
+        (sdk / 'bin/snapshots/analysis_server_aot.dart.snapshot').write_bytes(b'owned snapshot')
+        (sdk / 'version').write_bytes(b'3.10.0\n')
+        (sdk / 'lib/core.dart').write_bytes(b'library core;\n')
+        return sdk
+
+    def owner(self):
+        data = self.fixture.data()
+        data = comparison.request(comparison.canonical(data), reader)
+        owner = diagnostics.acquisition_owner_class(comparison, reader)(data, self.fixture.c)
+        def cleanup():
+            try:
+                owner.finish_cleanup()
+            except reader.Refusal as error:
+                if id(owner) not in self.expected_uncertain:
+                    raise
+                self.assertEqual(error.reason, 'cleanup_uncertain')
+                self.assertFalse(owner.fds); self.assertFalse(owner.scans)
+        self.addCleanup(cleanup)
+        owner.acquire_copies_readonly()
+        return owner
+
+    def acquire(self, owner, root=None):
+        with patch.object(subprocess, 'Popen', side_effect=AssertionError('No child')):
+            sdk = diagnostics.SdkAcquisition(owner, str(root or self.sdk))
+            sample = sdk.acquire_readonly()
+            owner.fence(sdk)
+            return sdk, sample
+
+    def test_matching_pair_and_sdk_share_live_ownership_without_writes(self):
+        original_open = os.open
+        def readonly(name, flags, *args, **kwargs):
+            self.assertFalse(flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND))
+            return original_open(name, flags, *args, **kwargs)
+        before = {p: p.read_bytes() for p in self.fixture.f.base.rglob('*') if p.is_file()}
+        with patch.object(os, 'open', readonly), patch.object(subprocess, 'Popen', side_effect=AssertionError('No child')):
+            owner = self.owner(); sdk, sample = self.acquire(owner)
+            self.assertEqual(sample['runtime_sha256'], hashlib.sha256((self.sdk / 'bin/dartaotruntime').read_bytes()).hexdigest())
+            self.assertEqual((sample['library_files'], sample['library_bytes']), (1, 14))
+            self.assertTrue(owner.fds); self.assertGreater(owner.peak, diagnostics.BASELINE_FDS)
+            self.assertLessEqual(owner.peak, 128)
+            sample['runtime_sha256'] = 'f' * 64
+            self.assertNotEqual(sdk._sample['runtime_sha256'], sample['runtime_sha256'])
+            owner.finish_cleanup(); self.assertFalse(owner.fds); self.assertFalse(owner.scans)
+        self.assertEqual(before, {p: p.read_bytes() for p in before})
+
+    def test_changed_copy_refuses_before_sdk_root_acquisition(self):
+        owner = self.owner()
+        (self.fixture.copy / 'data.bin').write_bytes(b'changed')
+        with patch.object(owner, 'pin', side_effect=AssertionError('No SDK root IO')):
+            with self.assertRaises(reader.Refusal) as failure: diagnostics.SdkAcquisition(owner, str(self.sdk))
+        self.assertEqual(failure.exception.reason, 'input_changed')
+
+    def test_late_early_sdk_file_change_is_not_a_recaptured_baseline(self):
+        owner = self.owner(); sdk = diagnostics.SdkAcquisition(owner, str(self.sdk))
+        original_read = os.read; changed = False
+        def read(fd, count):
+            nonlocal changed
+            value = original_read(fd, count)
+            if value == b'3.10.0\n' and not changed:
+                (self.sdk / 'bin/dartaotruntime').write_bytes(b'changed runtime'); changed = True
+            return value
+        with patch.object(os, 'read', read): sample = sdk.acquire_readonly()
+        self.assertTrue(changed)
+        self.assertNotEqual(sample['runtime_sha256'], hashlib.sha256((self.sdk / 'bin/dartaotruntime').read_bytes()).hexdigest())
+        with self.assertRaises(reader.Refusal) as failure: owner.fence(sdk)
+        self.assertEqual(failure.exception.reason, 'input_changed')
+
+    def test_sdk_catalog_can_never_hide_later_copy_entry_mutation(self):
+        owner = self.owner(); sdk, _ = self.acquire(owner)
+        original = sdk.verify_catalogs
+        def changed():
+            original()
+            (self.fixture.f.copy / 'data.bin').write_bytes(b'changed')
+        with patch.object(sdk, 'verify_catalogs', changed):
+            with self.assertRaises(reader.Refusal) as failure: owner.fence(sdk)
+        self.assertEqual(failure.exception.reason, 'input_changed')
+
+    def test_sdk_entry_can_never_hide_empty_copy_root_metadata_change(self):
+        (self.fixture.f.copy / 'empty').mkdir(exist_ok=True); (self.fixture.copy / 'empty').mkdir(exist_ok=True)
+        owner = self.owner(); sdk, _ = self.acquire(owner)
+        original = sdk.verify_entries
+        def changed():
+            original(); (self.fixture.f.copy / 'empty/late').mkdir()
+        with patch.object(sdk, 'verify_entries', changed):
+            with self.assertRaises(reader.Refusal) as failure: owner.fence(sdk)
+        self.assertEqual(failure.exception.reason, 'input_changed')
+
+    def test_headroom_excess_refuses_before_copy_io(self):
+        data = self.fixture.data(); cls = diagnostics.acquisition_owner_class(comparison, reader)
+        with patch.object(diagnostics, '_runtime_descriptors', return_value=17), patch.object(os, 'open', side_effect=AssertionError('No root IO')):
+            with self.assertRaises(reader.Refusal) as failure: cls(data, self.fixture.c)
+        self.assertEqual(failure.exception.reason, 'descriptor_limit')
+
+    def test_sdk_alias_hardlink_and_protected_root_separation_refuse(self):
+        owner = self.owner(); alias = self.fixture.f.base / 'alias'; alias.symlink_to(self.sdk, target_is_directory=True)
+        with self.assertRaises((reader.Refusal, OSError)): diagnostics.SdkAcquisition(owner, str(alias))
+        for path in (owner.intent['root'], owner.intent['metadata_root'], owner.intent['common_root'], owner.intent['original_copy'], owner.intent['proposed_copy'], owner.intent['python']):
+            with self.subTest(path=path):
+                with self.assertRaises(reader.Refusal): diagnostics.SdkAcquisition(owner, path)
+        alias.unlink(); peer = self.fixture.f.base / 'runtime-peer'; os.link(self.sdk / 'bin/dartaotruntime', peer)
+        sdk = diagnostics.SdkAcquisition(owner, str(self.sdk))
+        with self.assertRaises(reader.Refusal) as failure: sdk.acquire_readonly()
+        self.assertEqual(failure.exception.reason, 'invalid_output')
+
+    def test_sdk_and_copies_use_one_exact_descriptor_limit(self):
+        owner = self.owner(); sdk, _ = self.acquire(owner); held = []
+        try:
+            while diagnostics.BASELINE_FDS + len(owner.fds) + len(owner.scans) < 128:
+                held.append(owner.open(self.sdk / 'version', os.O_RDONLY | os.O_NOFOLLOW))
+            self.assertEqual(owner.peak, 128)
+            original = os.open; count = 0
+            def opening(*args, **kwargs):
+                nonlocal count
+                count += 1; return original(*args, **kwargs)
+            with patch.object(os, 'open', opening):
+                with self.assertRaises(reader.Refusal) as failure: owner.open(self.sdk / 'version', os.O_RDONLY)
+            self.assertEqual(failure.exception.reason, 'descriptor_limit'); self.assertEqual(count, 0)
+        finally:
+            for fd in held: owner.close(fd)
+        owner.fence(sdk)
+
+
+    def test_natural_2048_library_files_and_first_excess_refuse(self):
+        (self.sdk / 'lib/core.dart').unlink()
+        for index in range(2048): (self.sdk / f'lib/f{index:04}.dart').write_bytes(b'')
+        with patch.object(reader.time, 'monotonic', return_value=0):
+            owner = self.owner(); _, sample = self.acquire(owner)
+            self.assertEqual((sample['library_files'], sample['library_bytes']), (2048, 0))
+            owner.finish_cleanup()
+            (self.sdk / 'lib/overflow.dart').write_bytes(b'')
+            owner = self.owner(); sdk = diagnostics.SdkAcquisition(owner, str(self.sdk))
+            with self.assertRaises(reader.Refusal) as failure: sdk.acquire_readonly()
+            self.assertEqual(failure.exception.reason, 'output_limit')
+
+    def test_natural_4096_aggregate_catalog_entries_and_first_excess(self):
+        # Six entries belong to root/bin/snapshot catalogs, not lib traversal.
+        for index in range(4089): (self.sdk / f'lib/d{index:04}').mkdir()
+        with patch.object(reader.time, 'monotonic', return_value=0):
+            owner = self.owner(); sdk, _ = self.acquire(owner)
+            self.assertEqual(sdk._catalog_entries, 4096); owner.finish_cleanup()
+            (self.sdk / 'lib/overflow').mkdir()
+            owner = self.owner(); sdk = diagnostics.SdkAcquisition(owner, str(self.sdk))
+            with self.assertRaises(reader.Refusal) as failure: sdk.acquire_readonly()
+            self.assertEqual(failure.exception.reason, 'output_limit')
+
+    def test_independent_scanner_stops_at_first_aggregate_overflow_and_closes(self):
+        owner = self.owner(); sdk = diagnostics.SdkAcquisition(owner, str(self.sdk))
+        original = os.scandir; identity = (self.sdk / 'lib').stat(); state = {'yielded': 0, 'closed': False}
+        class Scan:
+            def __iter__(self): return self
+            def __next__(self):
+                state['yielded'] += 1
+                if state['yielded'] > 4091: raise AssertionError('Consumed beyond first aggregate overflow')
+                return type('Entry', (), {'name': f'entry-{state["yielded"]:05}'})()
+            def close(self): state['closed'] = True
+        scan = Scan()
+        def scanning(fd):
+            if isinstance(fd, int):
+                info = os.fstat(fd)
+                if (info.st_dev, info.st_ino) == (identity.st_dev, identity.st_ino): return scan
+            return original(fd)
+        with patch.object(os, 'scandir', scanning), patch.object(reader.time, 'monotonic', return_value=0):
+            with self.assertRaises(reader.Refusal) as failure: sdk.acquire_readonly()
+        self.assertEqual(failure.exception.reason, 'output_limit')
+        self.assertEqual(state, {'yielded': 4091, 'closed': True}); self.assertFalse(owner.scans)
+
+    def test_natural_file_and_library_bytes_are_streamed_and_bounded(self):
+        (self.sdk / 'lib/core.dart').unlink()
+        files = [self.sdk / f'lib/f{index}.dart' for index in range(4)]
+        for file in files:
+            with file.open('wb') as stream: stream.truncate(32 * 1024 * 1024)
+        with patch.object(reader.time, 'monotonic', return_value=0):
+            owner = self.owner(); _, sample = self.acquire(owner)
+            self.assertEqual(sample['library_bytes'], 128 * 1024 * 1024)
+            self.assertGreater(owner.sdk_budget.read_bytes, sample['library_bytes'])
+            owner.finish_cleanup()
+            with files[0].open('r+b') as stream: stream.truncate(32 * 1024 * 1024 + 1)
+            owner = self.owner(); sdk = diagnostics.SdkAcquisition(owner, str(self.sdk))
+            with self.assertRaises(reader.Refusal) as failure: sdk.acquire_readonly()
+            self.assertEqual(failure.exception.reason, 'invalid_output'); owner.finish_cleanup()
+            with files[0].open('r+b') as stream: stream.truncate(32 * 1024 * 1024)
+            (self.sdk / 'lib/overflow.dart').write_bytes(b'x')
+            owner = self.owner(); sdk = diagnostics.SdkAcquisition(owner, str(self.sdk))
+            with self.assertRaises(reader.Refusal) as failure: sdk.acquire_readonly()
+            self.assertEqual(failure.exception.reason, 'output_limit')
+
+    def test_sdk_empty_root_inclusive_levels16_and17(self):
+        directory = self.sdk / 'lib'
+        for index in range(15): directory = directory / f'd{index}'; directory.mkdir()
+        owner = self.owner(); self.acquire(owner); owner.finish_cleanup()
+        (directory / 'overflow').mkdir()
+        owner = self.owner(); sdk = diagnostics.SdkAcquisition(owner, str(self.sdk))
+        with self.assertRaises(reader.Refusal) as failure: sdk.acquire_readonly()
+        self.assertEqual(failure.exception.reason, 'invalid_output')
+
+    def test_second_sdk_does_not_reset_shared_read_or_metadata_counters(self):
+        second = self.make_sdk('sdk-two'); owner = self.owner(); sdk, _ = self.acquire(owner)
+        spent = owner.sdk_budget.read_bytes; metadata = owner.sdk_budget.metadata_bytes
+        other = diagnostics.SdkAcquisition(owner, str(second)); self.assertIs(other.budget, sdk.budget)
+        self.assertGreater(other.budget.metadata_bytes, metadata)
+        with patch.object(diagnostics, 'SDK_READ_BYTES', spent), patch.object(os, 'read', side_effect=AssertionError('No read beyond shared budget')):
+            with self.assertRaises(reader.Refusal) as failure: other.acquire_readonly()
+        self.assertEqual(failure.exception.reason, 'output_limit'); self.assertEqual(other.budget.read_bytes, spent)
+
+    def test_original_sdk_literal_root_and_empty_directory_metadata_are_retained(self):
+        (self.sdk / 'lib/empty').mkdir(); owner = self.owner(); sdk, _ = self.acquire(owner)
+        (self.sdk / 'lib/empty/late').mkdir()
+        with self.assertRaises(reader.Refusal) as failure: owner.fence(sdk)
+        self.assertEqual(failure.exception.reason, 'input_changed'); owner.finish_cleanup()
+        owner = self.owner(); sdk, _ = self.acquire(owner); moved = self.sdk.with_name('sdk-moved')
+        self.sdk.rename(moved); self.sdk.mkdir()
+        with self.assertRaises(reader.Refusal) as failure: owner.fence(sdk)
+        self.assertEqual(failure.exception.reason, 'input_changed')
+
+    def test_deadline_and_stop_refuse_before_further_sdk_io(self):
+        owner = self.owner(); sdk = diagnostics.SdkAcquisition(owner, str(self.sdk))
+        owner.deadline = -1
+        with patch.object(os, 'open', side_effect=AssertionError('No expired IO')):
+            with self.assertRaises(reader.Refusal) as failure: sdk.acquire_readonly()
+        self.assertEqual(failure.exception.reason, 'deadline'); owner.finish_cleanup()
+        owner = self.owner(); sdk = diagnostics.SdkAcquisition(owner, str(self.sdk)); self.fixture.c._stop_requested = True
+        self.addCleanup(setattr, self.fixture.c, '_stop_requested', False)
+        with patch.object(os, 'open', side_effect=AssertionError('No stopped IO')):
+            with self.assertRaises(reader.Refusal) as failure: sdk.acquire_readonly()
+        self.assertEqual(failure.exception.reason, 'stopped')
+
+    def test_post_open_identity_failure_attempts_all_cleanup_and_dominates_stop(self):
+        owner = self.owner(); sdk = diagnostics.SdkAcquisition(owner, str(self.sdk)); original_open, original_stat = os.open, os.fstat
+        fault_fd = None; failed = False
+        def opening(name, *args, **kwargs):
+            nonlocal fault_fd
+            fd = original_open(name, *args, **kwargs)
+            if name == b'dartaotruntime': fault_fd = fd
+            return fd
+        def fstat(fd):
+            nonlocal failed
+            if fd == fault_fd and not failed:
+                failed = True; raise OSError('Owned post-open fault')
+            return original_stat(fd)
+        self.expected_uncertain.add(id(owner))
+        with patch.object(os, 'open', opening), patch.object(os, 'fstat', fstat):
+            with self.assertRaises(reader.Refusal) as failure: sdk.acquire_readonly()
+        self.assertTrue(failed); self.assertEqual(failure.exception.reason, 'cleanup_uncertain')
+        self.fixture.c._stop_requested = True; self.addCleanup(setattr, self.fixture.c, '_stop_requested', False)
+        for action in (owner.check, sdk.acquire_readonly, lambda: owner.fence(object()), owner.acquire_copies_readonly):
+            with self.assertRaises(reader.Refusal) as failure: action()
+            self.assertEqual(failure.exception.reason, 'cleanup_uncertain')
+        with self.assertRaises(reader.Refusal): owner.finish_cleanup()
+        self.assertFalse(owner.fds); self.assertFalse(owner.scans)
+
+    def test_scanner_iteration_and_close_faults_preserve_ownership(self):
+        for reason in ('iteration', 'close'):
+            with self.subTest(reason=reason):
+                owner = self.owner(); sdk = diagnostics.SdkAcquisition(owner, str(self.sdk)); original = os.scandir
+                state = {'fault': True}; identity = (self.sdk / 'lib').stat()
+                class Scan:
+                    def __init__(self, fd): self.scan = original(fd)
+                    def __iter__(self): return self
+                    def __next__(self):
+                        if reason == 'iteration' and state['fault']: raise OSError('Owned iteration fault')
+                        return next(self.scan)
+                    def close(self):
+                        if reason == 'close' and state['fault']: raise OSError('Owned close fault')
+                        self.scan.close()
+                def scanning(fd):
+                    if isinstance(fd, int):
+                        info = os.fstat(fd)
+                        if (info.st_dev, info.st_ino) == (identity.st_dev, identity.st_ino): return Scan(fd)
+                    return original(fd)
+                with patch.object(os, 'scandir', scanning):
+                    with self.assertRaises((OSError, reader.Refusal)): sdk.acquire_readonly()
+                self.assertIsNone(sdk._sample)
+                if reason == 'close':
+                    self.assertTrue(owner.scans); self.assertTrue(owner.uncertain); self.expected_uncertain.add(id(owner))
+                state['fault'] = False
+                if reason == 'close':
+                    with self.assertRaises(reader.Refusal): owner.finish_cleanup()
+                else: owner.finish_cleanup()
+                self.assertFalse(owner.fds); self.assertFalse(owner.scans)
+
+
+    def test_independent_actual_fd_peak_and_scanners_fit_shared_charged_peak(self):
+        original_open, original_dup, original_scan = os.open, os.dup, os.scandir
+        count = lambda: len(os.listdir('/dev/fd')) - 1
+        state = {'peak': count(), 'scans': 0, 'closed': 0}
+        def sample(): state['peak'] = max(state['peak'], count())
+        def opening(*args, **kwargs):
+            fd = original_open(*args, **kwargs); sample(); return fd
+        def dup(fd):
+            result = original_dup(fd); sample(); return result
+        class Scan:
+            def __init__(self, value):
+                self.scan = original_scan(value); self.closed = False
+                state['scans'] += 1; sample()
+            def __enter__(self): return self
+            def __exit__(self, *_): self.close()
+            def __iter__(self): return self
+            def __next__(self): return next(self.scan)
+            def close(self):
+                self.scan.close()
+                if not self.closed: self.closed = True; state['closed'] += 1
+        before = count()
+        with patch.object(os, 'open', opening), patch.object(os, 'dup', dup), patch.object(os, 'scandir', Scan):
+            owner = self.owner(); sdk, _ = self.acquire(owner)
+            held = []; library = sdk._open(b'lib', True)
+            try:
+                while diagnostics.BASELINE_FDS + len(owner.fds) + len(owner.scans) < 127:
+                    held.append(owner.open(self.sdk / 'version', os.O_RDONLY | os.O_NOFOLLOW))
+                sdk._catalog(library, b'lib', False)  # Scanner consumes the final charged slot.
+                held.append(owner.open(self.sdk / 'version', os.O_RDONLY | os.O_NOFOLLOW))
+                with patch.object(os, 'scandir', side_effect=AssertionError('No over-cap scanner')):
+                    with self.assertRaises(reader.Refusal) as failure: sdk._catalog(library, b'lib', False)
+                self.assertEqual(failure.exception.reason, 'descriptor_limit')
+                self.assertEqual(owner.peak, 128)
+            finally:
+                for fd in held: owner.close(fd)
+                owner.close(library)
+            self.assertLessEqual(state['peak'], owner.peak)
+            self.assertLessEqual(owner.peak, 128)
+            charged = owner.peak; owner.finish_cleanup()
+        self.assertEqual(count(), before); self.assertEqual(state['scans'], state['closed'])
+        self.fd_evidence = {'actual_peak': state['peak'], 'charged_peak': charged,
+                            'scanners_opened': state['scans'], 'scanners_closed': state['closed'],
+                            'descriptors_before': before, 'descriptors_after': count()}
+
+    def test_copy_catalog_phase_mutating_sdk_and_late_sdk_directory_metadata_refuse(self):
+        (self.sdk / 'lib/empty').mkdir()
+        owner = self.owner(); sdk, _ = self.acquire(owner)
+        original = owner._copy_fences[-1].verify_catalogs
+        def changed():
+            original(); (self.sdk / 'bin/dartaotruntime').write_bytes(b'late change')
+        with patch.object(owner._copy_fences[-1], 'verify_catalogs', changed):
+            with self.assertRaises(reader.Refusal) as failure: owner.fence(sdk)
+        self.assertEqual(failure.exception.reason, 'input_changed'); owner.finish_cleanup()
+        owner = self.owner(); sdk, _ = self.acquire(owner)
+        original = owner._copy_fences[-1].verify_root_metadata
+        def late():
+            original(); (self.sdk / 'bin/snapshots/new-empty').mkdir()
+        with patch.object(owner._copy_fences[-1], 'verify_root_metadata', late):
+            with self.assertRaises(reader.Refusal) as failure: owner.fence(sdk)
+        self.assertEqual(failure.exception.reason, 'input_changed')
+
+
+    def test_owner_revalidates_comparison_and_rejects_foreign_sdk_context(self):
+        data = self.fixture.data(); cls = diagnostics.acquisition_owner_class(comparison, reader)
+        for invalid in ({**data, 'version': True}, {**data, 'extra': 1}):
+            with patch.object(diagnostics, '_runtime_descriptors', side_effect=AssertionError('No invalid-input IO')):
+                with self.assertRaises(reader.Refusal) as failure: cls(invalid, self.fixture.c)
+            self.assertEqual(failure.exception.reason, 'invalid_output')
+        owner = self.owner(); sdk, _ = self.acquire(owner); owner.finish_cleanup()
+        other = self.owner()
+        with patch.object(other, 'verify_endpoints', side_effect=AssertionError('No foreign endpoint IO')):
+            with self.assertRaises(reader.Refusal) as failure: other.fence(sdk)
+        self.assertEqual(failure.exception.reason, 'invalid_output')
+        with self.assertRaises(reader.Refusal) as failure: other.fence(object())
+        self.assertEqual(failure.exception.reason, 'invalid_output')
+
+
+    def test_library_manifest_preserves_sorted_empty_directory_and_zero_file(self):
+        (self.sdk / 'lib/empty').mkdir(); (self.sdk / 'lib/zero.dart').write_bytes(b'')
+        body = (self.sdk / 'lib/core.dart').read_bytes()
+        expected = hashlib.sha256(b'ASG Dart SDK libraries v1\0'
+                                  + b'Fcore.dart\0' + hashlib.sha256(body).digest()
+                                  + b'Dempty\0'
+                                  + b'Fzero.dart\0' + hashlib.sha256(b'').digest()).hexdigest()
+        owner = self.owner(); _, sample = self.acquire(owner)
+        self.assertEqual(sample['library_manifest_sha256'], expected)
+        self.assertEqual((sample['library_files'], sample['library_bytes']), (2, len(body)))
+
+
+    def test_copy_baselines_are_frozen_even_if_source_record_is_accidentally_recaptured(self):
+        owner = self.owner(); sdk, _ = self.acquire(owner)
+        file = self.fixture.f.copy / 'data.bin'; file.write_bytes(b'changed')
+        # Simulate the forbidden replacement of a live observer's current record.
+        owner.groups[0]['sets'][0][0][b'data.bin'] = reader.signature(file.stat())
+        original_sdk_entries = dict(sdk._entries)
+        with self.assertRaises(reader.Refusal) as failure: owner.fence(sdk)
+        self.assertEqual(failure.exception.reason, 'input_changed')
+        self.assertEqual(sdk._entries, original_sdk_entries)
+
+
+    def test_confirmed_cleanup_closes_scope_before_any_future_sdk_io(self):
+        owner = self.owner(); sdk, _ = self.acquire(owner); owner.finish_cleanup()
+        with patch.object(os, 'open', side_effect=AssertionError('No closed-scope IO')):
+            for action in (lambda: owner.fence(sdk), sdk.acquire_readonly,
+                           lambda: owner.open(self.sdk / 'version', os.O_RDONLY),
+                           lambda: diagnostics.SdkAcquisition(owner, str(self.sdk))):
+                with self.assertRaises(reader.Refusal) as failure: action()
+                self.assertEqual(failure.exception.reason, 'invalid_output')
+
+
+    def sdk_wire(self):
+        return dict(version=1, scope='imported-linked-dart-sdk-review-request',
+                    diagnostics_profile=diagnostics.PROFILE,
+                    comparison_request=comparison.canonical(self.fixture.data()),
+                    comparison_receipt_sha256='c' * 64, sdk_root=str(self.sdk),
+                    review_id='e' * 32, source_verified=False,
+                    mutation_authorized=False, execution_authorized=False)
+
+    def test_sdk_review_receipt_is_bound_bounded_and_emitted_after_cleanup(self):
+        data = self.sdk_wire(); raw = reader.canonical(data); closed = []
+        cls = diagnostics.acquisition_owner_class(comparison, reader)
+        base_cleanup = cls.finish_cleanup
+        def cleanup(owner):
+            base_cleanup(owner); closed.append((not owner.fds, not owner.scans, owner._closed))
+        with patch.object(cls, 'finish_cleanup', cleanup), patch.object(diagnostics, 'acquisition_owner_class', return_value=cls):
+            value = diagnostics.review_sdk(raw, self.fixture.c, comparison, reader)
+        self.assertEqual(closed, [(True, True, True)])
+        self.assertEqual(value['status'], 'reviewed'); self.assertIsNone(value['reason'])
+        self.assertEqual(value['request_sha256'], hashlib.sha256(raw.encode()).hexdigest())
+        self.assertEqual(value['review_id'], data['review_id'])
+        self.assertEqual(value['comparison_receipt_sha256'], data['comparison_receipt_sha256'])
+        self.assertEqual(json.loads(value['sdk_identity'])['root'], str(self.sdk))
+        self.assertLessEqual(value['descriptor_peak'], 128)
+        self.assertLessEqual(len(reader.canonical(value).encode()), 32768)
+        self.assertFalse(value['source_verified']); self.assertFalse(value['project_verified'])
+        self.assertFalse(value['mutation_authorized']); self.assertFalse(value['execution_authorized'])
+
+    def test_sdk_review_protocol_refusal_clears_facts_and_late_stop_cannot_hide_cleanup(self):
+        data = self.sdk_wire(); raw = reader.canonical(data)
+        for cleanup_uncertain in (False, True):
+            with self.subTest(cleanup_uncertain=cleanup_uncertain):
+                cls = diagnostics.acquisition_owner_class(comparison, reader); base_cleanup = cls.finish_cleanup
+                def cleanup(owner):
+                    base_cleanup(owner); self.fixture.c._stop_requested = True
+                    if cleanup_uncertain: raise reader.Refusal('cleanup_uncertain')
+                try:
+                    with patch.object(cls, 'finish_cleanup', cleanup), patch.object(diagnostics, 'acquisition_owner_class', return_value=cls):
+                        value = diagnostics.review_sdk(raw, self.fixture.c, comparison, reader)
+                finally: self.fixture.c._stop_requested = False
+                self.assertEqual(value['status'], 'refused')
+                self.assertEqual(value['reason'], 'cleanup_uncertain' if cleanup_uncertain else 'stopped')
+                for key in ('sdk_identity', 'descriptor_peak', 'read_bytes', 'metadata_bytes'): self.assertIsNone(value[key])
+
+    def test_final_sdk_serialization_revokes_late_stop_and_deadline(self):
+        raw = reader.canonical(self.sdk_wire())
+        for late in ('stopped', 'deadline'):
+            with self.subTest(late=late):
+                cls = diagnostics.acquisition_owner_class(comparison, reader)
+                original_cleanup = cls.finish_cleanup
+                original_canonical = reader.canonical
+                owners = []; calls = [0]; expired = [False]; now = time.monotonic()
+                def cleanup(owner):
+                    original_cleanup(owner); owners.append(owner)
+                def encode(value):
+                    result = original_canonical(value)
+                    if isinstance(value, dict) and value.get('scope') == 'imported-linked-dart-sdk-review' and value.get('status') == 'reviewed':
+                        calls[0] += 1
+                        if calls[0] == 2:
+                            if late == 'stopped': self.fixture.c._stop_requested = True
+                            else: expired[0] = True
+                    return result
+                try:
+                    with patch.object(cls, 'finish_cleanup', cleanup), patch.object(diagnostics, 'acquisition_owner_class', return_value=cls), patch.object(reader, 'canonical', encode), patch.object(time, 'monotonic', side_effect=lambda: now + (1000 if expired[0] else 0)):
+                        value = diagnostics.review_sdk(raw, self.fixture.c, comparison, reader)
+                finally: self.fixture.c._stop_requested = False
+                self.assertGreaterEqual(calls[0], 2)
+                self.assertEqual((value['status'], value['reason']), ('refused', late))
+                for key in ('sdk_identity', 'descriptor_peak', 'read_bytes', 'metadata_bytes'): self.assertIsNone(value[key])
+
+    def test_final_utf8_size_work_is_inside_the_signal_fence(self):
+        raw = reader.canonical(self.sdk_wire())
+        value = diagnostics.review_sdk(raw, self.fixture.c, comparison, reader)
+        data, compared = diagnostics.sdk_review_request(raw, comparison, reader)
+        canonical = reader.canonical
+        candidate = self.fixture.c
+        class LatePayload(str):
+            def encode(self, *args, **kwargs):
+                result = super().encode(*args, **kwargs)
+                candidate._stop_requested = True
+                return result
+        def encode(item):
+            result = canonical(item)
+            return LatePayload(result) if item.get('status') == 'reviewed' else result
+        try:
+            with patch.object(reader, 'canonical', encode):
+                result, payload = diagnostics._final_sdk_review(value, data, compared, value['request_sha256'], reader, candidate, time.monotonic() + 30)
+        finally: candidate._stop_requested = False
+        self.assertEqual((result['status'], result['reason']), ('refused', 'stopped'))
+        self.assertEqual(json.loads(payload), result)
+        self.assertIsNone(result['sdk_identity'])
+
+    def test_cli_final_serialization_revokes_late_signals_and_preserves_cleanup(self):
+        raw = reader.canonical(self.sdk_wire())
+        baseline = diagnostics.review_sdk(raw, self.fixture.c, comparison, reader)
+        self.assertEqual(baseline['status'], 'reviewed')
+        payload = self.fixture.f.base / 'serialization-request.json'; payload.write_text(raw)
+        for late in ('stopped', 'deadline', 'cleanup_uncertain'):
+            with self.subTest(late=late):
+                value = dict(baseline); clock = [10.0]
+                if late == 'cleanup_uncertain':
+                    data, compared = diagnostics.sdk_review_request(raw, comparison, reader)
+                    value = diagnostics.sdk_review_response(data, compared, baseline['request_sha256'], reader, reason=late)
+                canonical = reader.canonical
+                def encode(item):
+                    result = canonical(item)
+                    if isinstance(item, dict) and item.get('scope') == 'imported-linked-dart-sdk-review':
+                        if late == 'deadline': clock[0] = 1000.0
+                        else: self.fixture.c._stop_requested = True
+                    return result
+                output, errors = io.StringIO(), io.StringIO()
+                modules = {'imported_linked_commit_edit_comparison': comparison, 'imported_linked_commit_copy_recheck': reader, 'prepare_self_candidate': self.fixture.c}
+                try:
+                    with patch.object(diagnostics, '_bundled', side_effect=lambda name: modules[name]), patch.object(diagnostics, 'review_sdk', return_value=value), patch.object(reader, 'canonical', encode), patch.object(time, 'monotonic', side_effect=lambda: clock[0]), patch('signal.signal'), patch.object(sys, 'stdout', output), patch.object(sys, 'stderr', errors):
+                        code = diagnostics.main([str(payload)])
+                finally: self.fixture.c._stop_requested = False
+                observed = json.loads(output.getvalue())
+                self.assertEqual(code, 2); self.assertEqual(errors.getvalue(), '')
+                self.assertEqual((observed['status'], observed['reason']), ('refused', late))
+                for key in ('sdk_identity', 'descriptor_peak', 'read_bytes', 'metadata_bytes'): self.assertIsNone(observed[key])
+
+    def test_sdk_review_revalidates_sdk_identity_before_returning_labels(self):
+        raw = reader.canonical(self.sdk_wire()); original = diagnostics.SdkAcquisition.acquire_readonly
+        def changed(sdk):
+            value = original(sdk); value['root'] = str(self.sdk) + '-foreign'; return value
+        with patch.object(diagnostics.SdkAcquisition, 'acquire_readonly', changed):
+            value = diagnostics.review_sdk(raw, self.fixture.c, comparison, reader)
+        self.assertEqual(value['status'], 'refused'); self.assertEqual(value['reason'], 'invalid_output')
+        self.assertIsNone(value['sdk_identity']); self.assertIsNone(value['descriptor_peak'])
+
+    def test_sdk_review_requests_reject_framing_unknown_types_and_overlap_before_io(self):
+        data = self.sdk_wire(); raw = reader.canonical(data)
+        self.assertEqual(diagnostics.sdk_review_request(raw, comparison, reader)[0], data)
+        variants = [reader.canonical({**data, **change}) for change in
+                    ({'version': True}, {'extra': 1}, {'execution_authorized': True},
+                     {'review_id': '0' * 32}, {'comparison_receipt_sha256': 'bad'},
+                     {'diagnostics_profile': 'legacy'}, {'sdk_root': self.fixture.data()['metadata_root']})]
+        variants += [raw + '\n', raw.replace('{', '{"version":1,', 1),
+                     reader.canonical(dict(reversed(list(data.items())))), ' ' * 65537]
+        with patch.object(os, 'open', side_effect=AssertionError('No malformed-request IO')):
+            for invalid in variants:
+                with self.subTest(length=len(invalid)):
+                    with self.assertRaises((ValueError, TypeError)): diagnostics.sdk_review_request(invalid, comparison, reader)
+
+    def test_sdk_review_unsupported_host_retains_bounded_full_refusal_without_io(self):
+        raw = reader.canonical(self.sdk_wire())
+        with patch.object(diagnostics.sys, 'platform', 'linux'), patch.object(os, 'open', side_effect=AssertionError('No unsupported-host IO')):
+            value = diagnostics.review_sdk(raw, self.fixture.c, comparison, reader)
+        self.assertEqual((value['status'], value['reason']), ('refused', 'unsupported_host'))
+        self.assertIsNone(value['sdk_identity']); self.assertIsNone(value['read_bytes'])
+        self.assertEqual(value['sdk_root'], str(self.sdk))
+
+
+class SdkWirePureTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = owned_comparison_fixture.ComparisonTests(); self.fixture.setUp()
+        self.addCleanup(self.fixture.doCleanups)
+        self.compared = self.fixture.data()
+        self.data = dict(version=1, scope='imported-linked-dart-sdk-review-request',
+                         diagnostics_profile=diagnostics.PROFILE,
+                         comparison_request=comparison.canonical(self.compared),
+                         comparison_receipt_sha256='c' * 64,
+                         sdk_root=str(self.fixture.f.base / 'unopened-sdk'), review_id='e' * 32,
+                         source_verified=False, mutation_authorized=False, execution_authorized=False)
+
+    def test_canonical_request_is_supplied_data_only_on_every_platform(self):
+        raw = reader.canonical(self.data)
+        with patch.object(os, 'open', side_effect=AssertionError('No request IO')), patch.object(subprocess, 'Popen', side_effect=AssertionError('No child')):
+            data, compared = diagnostics.sdk_review_request(raw, comparison, reader)
+        self.assertEqual(data, self.data); self.assertEqual(compared, self.compared)
+        digest = hashlib.sha256(raw.encode()).hexdigest()
+        refusal = diagnostics.sdk_review_response(data, compared, digest, reader, reason='cleanup_uncertain')
+        self.assertEqual(refusal['request_sha256'], digest)
+        self.assertEqual(refusal['comparison_request_sha256'], hashlib.sha256(data['comparison_request'].encode()).hexdigest())
+        self.assertEqual((refusal['metadata_root'], refusal['common_root']), (compared['metadata_root'], compared['common_root']))
+        self.assertTrue(all(refusal[key] is None for key in ('sdk_identity', 'descriptor_peak', 'read_bytes', 'metadata_bytes')))
+        self.assertFalse(refusal['execution_authorized']); self.assertLessEqual(len(reader.canonical(refusal).encode()), 32768)
+
+    def test_malformed_and_relabelled_wire_refuse_without_acquisition(self):
+        raw = reader.canonical(self.data)
+        variants = [raw + '\n', raw.replace('{', '{"review_id":"' + 'f' * 32 + '",', 1),
+                    reader.canonical(dict(reversed(list(self.data.items())))), 'x' * 65537]
+        variants += [reader.canonical({**self.data, **change}) for change in
+                     ({'version': True}, {'extra': 1}, {'review_id': '0' * 32},
+                      {'execution_authorized': True}, {'scope': 'imported-dart-sdk-review-request'},
+                      {'diagnostics_profile': 'legacy'}, {'comparison_receipt_sha256': 'bad'},
+                      {'sdk_root': str(self.fixture.f.base / 'service.xpc/sdk')})]
+        with patch.object(os, 'open', side_effect=AssertionError('No invalid request IO')):
+            for raw in variants:
+                with self.subTest(length=len(raw)):
+                    with self.assertRaises((ValueError, TypeError)): diagnostics.sdk_review_request(raw, comparison, reader)
+
+    def test_every_sdk_overlap_direction_refuses_before_any_effect(self):
+        protected = [self.compared[key] for key in ('root', 'metadata_root', 'common_root',
+                     'original_destination', 'original_copy', 'proposed_destination', 'proposed_copy', 'python')]
+        protected.append(os.path.dirname(self.compared['python']))
+        with patch.object(os, 'open', side_effect=AssertionError('No overlap IO')):
+            for root in protected:
+                for value in (root, root + '/nested'):
+                    with self.subTest(root=value):
+                        with self.assertRaises(ValueError): diagnostics.sdk_review_request(reader.canonical({**self.data, 'sdk_root': value}), comparison, reader)
+
+
+    def diagnostic_wire(self, empty=False):
+        compared = dict(self.compared)
+        text = (self.fixture.copy / compared['path']).read_bytes().decode('utf-8')
+        if empty:
+            text = ''; compared['after_byte_length'] = 0
+            compared['after_sha256'] = hashlib.sha256(b'').hexdigest()
+            compared['after_git_blob'] = hashlib.sha1(b'blob 0\0').hexdigest()
+            compared['proposed_bytes'] = compared['original_bytes'] - compared['before_byte_length']
+        reviewed = {**self.data, 'comparison_request': comparison.canonical(compared)}
+        sdk = dict(root=reviewed['sdk_root'], version='3.10.0', runtime_sha256='a' * 64,
+                   analyzer_sha256='b' * 64, library_manifest_sha256='c' * 64,
+                   library_files=1, library_bytes=0)
+        data = dict(version=1, scope='imported-linked-dart-diagnostics-request',
+                    diagnostics_profile=diagnostics.PROFILE,
+                    sdk_review_request=reader.canonical(reviewed), sdk_review_receipt_sha256='d' * 64,
+                    sdk_identity=reader.canonical(sdk), replacement=text, run_id='f' * 32,
+                    source_verified=False, project_verified=False, mutation_authorized=False, execution_authorized=False)
+        return data
+
+    def test_diagnostic_wire_preserves_zero_and_bom_bytes_but_never_dispatches(self):
+        for empty in (False, True):
+            with self.subTest(empty=empty):
+                data = self.diagnostic_wire(empty); raw = reader.canonical(data)
+                with patch.object(os, 'open', side_effect=AssertionError('No diagnostic IO')), patch.object(subprocess, 'Popen', side_effect=AssertionError('No analyzer')):
+                    parsed, reviewed, compared, _ = diagnostics.diagnostics_request(raw, comparison, reader)
+                    value = diagnostics.refuse_unadmitted_diagnostics(raw, comparison, reader)
+                self.assertEqual(parsed['replacement'].encode(), data['replacement'].encode())
+                self.assertEqual(compared['after_sha256'], hashlib.sha256(data['replacement'].encode()).hexdigest())
+                self.assertEqual((value['status'], value['reason']), ('unavailable', 'unavailable'))
+                self.assertEqual(value['diagnostics'], []); self.assertIsNone(value['protocol_version'])
+                self.assertFalse(value['execution_authorized']); self.assertLessEqual(len(reader.canonical(value).encode()), 32768)
+                if not empty: self.assertTrue(data['replacement'].startswith('\ufeff'))
+
+    def test_diagnostic_wire_rejects_tampered_nested_sdk_text_flags_and_frames(self):
+        data = self.diagnostic_wire(); raw = reader.canonical(data)
+        sdk = json.loads(data['sdk_identity'])
+        variants = [reader.canonical({**data, **change}) for change in
+                    ({'extra': 1}, {'version': True}, {'replacement': 'changed'},
+                     {'project_verified': True}, {'run_id': '0' * 32},
+                     {'sdk_review_receipt_sha256': 'bad'}, {'sdk_review_request': data['sdk_review_request'] + '\n'},
+                     {'sdk_identity': reader.canonical({**sdk, 'root': sdk['root'] + '-foreign'})},
+                     {'sdk_identity': reader.canonical({**sdk, 'runtime_sha256': 'bad'})},
+                     {'sdk_identity': json.dumps(sdk, indent=2)})]
+        variants += [raw + '\n', raw.replace('{', '{"version":1,', 1),
+                     reader.canonical(dict(reversed(list(data.items())))), ' ' * 65537]
+        with patch.object(os, 'open', side_effect=AssertionError('No malformed diagnostic IO')):
+            for invalid in variants:
+                with self.subTest(length=len(invalid)):
+                    with self.assertRaises((ValueError, TypeError)): diagnostics.diagnostics_request(invalid, comparison, reader)
+
+
+class FixedTransportTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = owned_comparison_fixture.ComparisonTests(); self.fixture.setUp()
+        self.addCleanup(self.fixture.doCleanups)
+        tools = self.fixture.f.base / 'fixed-tools'; tools.mkdir(mode=0o700)
+        source = Path(diagnostics.__file__).parent
+        for name in ('imported_linked_dart_diagnostics', 'imported_linked_commit_edit_comparison',
+                     'imported_linked_commit_copy_recheck', 'prepare_self_candidate'):
+            shutil.copyfile(source / (name + '.py'), tools / (name + '.py'))
+        self.tool = tools / 'imported_linked_dart_diagnostics.py'
+        proxy = type('Owned', (), {'fixture': self.fixture})()
+        self.sdk = SdkAcquisitionTests.make_sdk(proxy, 'sdk')
+        self.payload = self.fixture.f.base / 'fixed-request.json'
+
+    def run_helper(self, data):
+        self.payload.write_text(reader.canonical(data)); self.payload.chmod(0o600)
+        return subprocess.run([sys.executable, '-I', '-S', '-B', str(self.tool), str(self.payload)],
+                              capture_output=True, text=True, timeout=30)
+
+    def test_fixed_readonly_sdk_transport_does_not_execute_synthetic_sdk(self):
+        data = dict(version=1, scope='imported-linked-dart-sdk-review-request', diagnostics_profile=diagnostics.PROFILE,
+                    comparison_request=comparison.canonical(self.fixture.data()), comparison_receipt_sha256='c' * 64,
+                    sdk_root=str(self.sdk), review_id='e' * 32, source_verified=False,
+                    mutation_authorized=False, execution_authorized=False)
+        before = {p: p.read_bytes() for root in (self.sdk, self.fixture.f.copy, self.fixture.copy)
+                  for p in root.rglob('*') if p.is_file()}
+        result = self.run_helper(data); value = json.loads(result.stdout)
+        if sys.platform == 'darwin':
+            self.assertEqual(result.returncode, 0, result.stderr); self.assertEqual(value['status'], 'reviewed')
+            self.assertEqual(json.loads(value['sdk_identity'])['runtime_sha256'], hashlib.sha256(b'owned synthetic runtime').hexdigest())
+        else:
+            self.assertEqual(result.returncode, 2); self.assertEqual(value['reason'], 'unsupported_host')
+            self.assertIsNone(value['sdk_identity'])
+        self.assertFalse(value['execution_authorized'])
+        self.assertEqual(before, {p: p.read_bytes() for p in before})
+
+    def test_fixed_diagnostic_transport_refuses_without_sdk_reads(self):
+        proxy = SdkWirePureTests(); proxy.fixture = self.fixture
+        proxy.compared = self.fixture.data()
+        proxy.data = dict(version=1, scope='imported-linked-dart-sdk-review-request', diagnostics_profile=diagnostics.PROFILE,
+                          comparison_request=comparison.canonical(proxy.compared), comparison_receipt_sha256='c' * 64,
+                          sdk_root=str(self.fixture.f.base / 'does-not-exist'), review_id='e' * 32,
+                          source_verified=False, mutation_authorized=False, execution_authorized=False)
+        result = self.run_helper(proxy.diagnostic_wire())
+        self.assertEqual(result.returncode, 2, result.stderr); value = json.loads(result.stdout)
+        self.assertEqual((value['status'], value['reason']), ('unavailable', 'unavailable'))
+        self.assertIsNone(value['protocol_version']); self.assertEqual(value['diagnostics'], [])
+        self.assertFalse(value['execution_authorized'])
+
+    def test_request_link_and_malformed_frame_have_no_partial_receipt(self):
+        self.payload.write_text('{}'); alias = self.payload.with_name('request-alias'); alias.symlink_to(self.payload)
+        for path in (self.payload, alias):
+            result = subprocess.run([sys.executable, '-I', '-S', '-B', str(self.tool), str(path)], capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 2); self.assertEqual(result.stdout, '')
+            self.assertEqual(result.stderr, 'Linked SDK review unavailable.\n')
+
+
+if __name__ == '__main__':
+    unittest.main()

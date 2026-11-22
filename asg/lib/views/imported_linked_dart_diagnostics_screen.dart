@@ -1,0 +1,277 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../controllers/imported_linked_dart_diagnostics_controller.dart';
+import '../models/imported_linked_dart_diagnostics.dart';
+
+class ImportedLinkedDartDiagnosticsScreen extends StatefulWidget {
+  const ImportedLinkedDartDiagnosticsScreen({
+    super.key,
+    required this.controller,
+  });
+  final ImportedLinkedDartDiagnosticsController controller;
+  @override
+  State<ImportedLinkedDartDiagnosticsScreen> createState() =>
+      _ImportedLinkedDartDiagnosticsScreenState();
+}
+
+class _ImportedLinkedDartDiagnosticsScreenState
+    extends State<ImportedLinkedDartDiagnosticsScreen> {
+  final _sdk = TextEditingController();
+  ImportedLinkedDartDiagnosticsController get c => widget.controller;
+  @override
+  void initState() {
+    super.initState();
+    unawaited(c.load());
+  }
+
+  @override
+  void didUpdateWidget(covariant ImportedLinkedDartDiagnosticsScreen old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.controller, c)) {
+      old.controller.dispose();
+      _sdk.clear();
+      unawaited(c.load());
+    }
+  }
+
+  @override
+  void dispose() {
+    c.dispose();
+    _sdk.dispose();
+    super.dispose();
+  }
+
+  List<Widget> _scope(ImportedLinkedDartSdkReviewRequest r) => [
+    SelectableText('SDK folder: ${r.sdkRoot}'),
+    SelectableText('Original source: ${r.root}'),
+    SelectableText('Protected metadata: ${r.comparison.metadataRoot}'),
+    SelectableText('Protected common storage: ${r.comparison.commonRoot}'),
+    SelectableText('Original copy: ${r.comparison.originalCopy}'),
+    SelectableText('Proposed copy: ${r.comparison.proposedCopy}'),
+    SelectableText('Selected file: ${r.comparison.selectedPath}'),
+    SelectableText('Trusted Python: ${r.python}'),
+    SelectableText('Comparison SHA-256: ${r.comparison.digest}'),
+    SelectableText('Comparison receipt SHA-256: ${r.comparisonReceiptDigest}'),
+    SelectableText('SDK review SHA-256: ${r.digest}'),
+  ];
+
+  Future<void> _reviewSdk() async {
+    final owner = c;
+    final request = await owner.prepareSdkReview(_sdk.text);
+    if (!mounted || !identical(owner, c) || request == null) return;
+    final agreed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Read SDK identity and both saved copies?'),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ..._scope(request),
+            const Text(
+              'Allow one read of SDK runtime, analyzer snapshot, version and library bytes, BOTH complete copy trees, directory catalogs, protected-root metadata and trusted Python metadata. Original working-file bodies are not read. SDK programs are not executed.',
+            ),
+            const Text(
+              'Each copy is limited to 2048 files, 32 KiB per file, 256 KiB total, 128 directories and 16 levels. SDK bounds: 2048 library files, 32 MiB per file, 128 MiB libraries, 4096 catalog entries and 16 library levels. Shared helper limits: 128 descriptors, 16 MiB metadata and 1 GiB managed reads across repeated checks, with a 90-second deadline. These counters do not measure other processes or memory-mapped reads. Requests over 64 KiB or complete receipts over 32 KiB refuse.',
+            ),
+            const Text(
+              'Hashes identify observed bytes; they do not authenticate the SDK or grant analyzer execution, project verification, source edits or model sharing. No files or journals are changed.',
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Allow one SDK review read'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || !identical(owner, c)) return;
+    if (agreed != true) {
+      owner.clearReview();
+      return;
+    }
+    await owner.reviewSdk(request);
+  }
+
+  Future<void> _diagnose() async {
+    final owner = c, request = c.diagnosticRequest;
+    if (!owner.canDiagnose || request == null) return;
+    final agreed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Run isolated selected-file diagnostics?'),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ..._scope(request.sdkReviewRequest),
+            SelectableText('Diagnostic request SHA-256: ${request.digest}'),
+            SelectableText(
+              'Reviewed SDK receipt SHA-256: ${request.sdkReviewReceiptDigest}',
+            ),
+            const Text(
+              'Exact selected replacement (empty text remains an empty file):',
+            ),
+            SelectableText(request.replacement),
+            const Text(
+              'Allow one fixed isolated-file analysis of these exact saved bytes using the reviewed SDK. Both copies and SDK identity must be rechecked. Project configuration, hooks, dependency downloads and model requests are excluded. Missing imports mean incomplete evidence; a clean file does not verify the project. At most 16 KiB selected bytes and 100 findings; overflow refuses without partial results.',
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Allow one isolated analysis'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || !identical(owner, c) || agreed != true) return;
+    await owner.diagnose(request);
+  }
+
+  List<Widget> _review(
+    ImportedLinkedDartSdkReviewObservation value, {
+    required bool current,
+  }) => [
+    const Divider(),
+    Text(
+      '${current ? 'Current SDK read' : 'Historical SDK read'}: ${value.status.name}',
+    ),
+    SelectableText('Observed at: ${value.recordedAt.toIso8601String()}'),
+    SelectableText('SDK read request SHA-256: ${value.requestDigest}'),
+    if (value.reason != null) Text('Read refusal: ${value.reason}'),
+    if (value.sdk case final sdk?) ...[
+      SelectableText('Observed SDK: ${sdk.root}'),
+      Text('Observed Dart version: ${sdk.version}'),
+      SelectableText('Runtime SHA-256: ${sdk.runtimeHash}'),
+      SelectableText('Analyzer SHA-256: ${sdk.analyzerHash}'),
+      SelectableText('Library manifest SHA-256: ${sdk.libraryHash}'),
+      const Text(
+        'Observed hashes are identity labels, not SDK trust or execution permission.',
+      ),
+    ],
+  ];
+
+  List<Widget> _result(
+    ImportedLinkedDartDiagnosticsObservation value, {
+    required bool current,
+  }) => [
+    const Divider(),
+    Text(
+      '${current ? 'Current isolated-file result' : 'Historical isolated-file result'}: ${value.status.name}',
+    ),
+    SelectableText('Observed at: ${value.recordedAt.toIso8601String()}'),
+    SelectableText('Diagnostic request SHA-256: ${value.requestDigest}'),
+    if (value.reason != null) Text('Diagnostic reason: ${value.reason}'),
+    const Text(
+      'This result does not verify the project or authorize another operation.',
+    ),
+    for (final d in value.diagnostics)
+      SelectableText(
+        '${d.severity} ${d.code} at ${d.line}:${d.column}: ${d.message}',
+      ),
+  ];
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: c,
+    builder: (context, _) => Scaffold(
+      appBar: AppBar(title: const Text('Linked copy SDK review')),
+      body: ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          const Text(
+            'Review an installed SDK against the current linked copy comparison. Opening this screen or preparing a review performs no SDK read.',
+          ),
+          SelectableText('Selected file: ${c.compared.selectedPath}'),
+          if (!c.host.supported)
+            const Text('Native SDK review is unavailable on this platform.'),
+          if (!c.host.analysisSupported)
+            const Text(
+              'Isolated analysis is unavailable pending native confinement and SDK trust verification.',
+            ),
+          if (c.busy) const LinearProgressIndicator(),
+          if (c.error != null) SelectableText(c.error!),
+          if (c.workerBlocked)
+            const Text(
+              'Another source worker owns cleanup. Wait for confirmed cleanup.',
+            ),
+          if (c.cleanupUncertain)
+            const Text(
+              'Cleanup is unconfirmed; shared ownership remains held. New work is blocked until recovery succeeds.',
+            ),
+          TextField(
+            controller: _sdk,
+            enabled: c.canPrepareSdkReview,
+            decoration: const InputDecoration(
+              labelText: 'Installed Dart SDK folder',
+              hintText: '/path/to/dart-sdk',
+            ),
+            onChanged: (_) => c.clearReview(),
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton(
+                onPressed: c.canPrepareSdkReview ? _reviewSdk : null,
+                child: const Text('Review SDK read scope'),
+              ),
+              FilledButton(
+                onPressed: c.canDiagnose ? _diagnose : null,
+                child: const Text('Review isolated analysis scope'),
+              ),
+              OutlinedButton(
+                onPressed: c.busy || c.cleanupUncertain ? null : c.load,
+                child: const Text('Reload current comparison'),
+              ),
+              if (c.canStop)
+                FilledButton(
+                  onPressed: c.stop,
+                  child: const Text('Stop current work'),
+                ),
+              if (c.canRecover)
+                OutlinedButton(
+                  onPressed: c.recover,
+                  child: const Text('Recover owned cleanup'),
+                ),
+            ],
+          ),
+          if (c.sdkReview case final value?)
+            ..._review(value, current: c.sdkReviewCurrent),
+          if (c.lastSdkReview case final value?)
+            if (!identical(value, c.sdkReview))
+              ..._review(value, current: false),
+          if (c.result case final value?)
+            ..._result(value, current: c.resultCurrent),
+          if (c.lastObserved case final value?)
+            if (!identical(value, c.result)) ..._result(value, current: false),
+          if (c.stale)
+            const Text(
+              'Saved inputs changed or are unavailable. Reopen history and compare the copies again.',
+            ),
+          const Text(
+            'Original source, both copies, journals and last working outputs are preserved. Reviews and results are not saved as approval.',
+          ),
+        ],
+      ),
+    ),
+  );
+}

@@ -96,6 +96,9 @@ jobs:
       - name: Linked proposed-copy read-only comparison fixtures
         working-directory: asg
         run: python -B tools/test_imported_linked_commit_edit_comparison.py
+      - name: Linked SDK acquisition and refusal fixtures
+        working-directory: asg
+        run: python -B tools/test_imported_linked_dart_diagnostics.py
       - name: Verify read-only immutable copy rechecks
         run: python -B tools/test_imported_commit_copy_recheck.py
       - name: Verify bounded isolated imported proposals
