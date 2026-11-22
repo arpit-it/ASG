@@ -30,6 +30,10 @@ import '../controllers/imported_commit_copy_recheck_controller.dart';
 import '../services/imported_commit_copy_recheck_store.dart';
 import '../services/imported_commit_copy_recheck_host_factory.dart';
 import 'imported_commit_copy_recheck_screen.dart';
+import '../controllers/imported_linked_commit_copy_recheck_controller.dart';
+import '../services/imported_linked_commit_copy_recheck_store.dart';
+import '../services/imported_linked_commit_copy_recheck_host_factory.dart';
+import 'imported_linked_commit_copy_recheck_screen.dart';
 
 import '../controllers/imported_commit_copy_controller.dart';
 import '../services/imported_commit_copy_store.dart';
@@ -357,6 +361,24 @@ class ImportedProjectWorkspace extends StatelessWidget {
           },
           icon: const Icon(Icons.history),
           label: const Text('Open saved linked baseline-copy history'),
+        ),
+        OutlinedButton.icon(
+          onPressed: () {
+            final controller = ImportedLinkedCommitCopyRecheckController(
+              root: inspection.root,
+              store: ImportedLinkedCommitCopyRecheckStore(records),
+              host: createImportedLinkedCommitCopyRecheckHost(),
+            );
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ImportedLinkedCommitCopyRecheckScreen(
+                  controller: controller,
+                ),
+              ),
+            );
+          },
+          icon: const Icon(Icons.fact_check_outlined),
+          label: const Text('Review saved linked copy contents'),
         ),
         const SizedBox(height: 16),
         for (final limitation in ProjectInspection.limitations)

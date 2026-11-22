@@ -14437,3 +14437,220 @@ authored command, install, model request, source mutation, marker deletion, outp
 creation or permission expansion is part of this recheck.
 
 The implementation task and dependency are queued only in REQUIREMENTS.
+
+
+### 2026-11-22 — PR #865 verified merge; linked recheck request started
+
+The bounded linked-copy recheck prerequisite is verified merged in PR #865
+(https://github.com/arpit-it/ASG/pull/865), protected squash
+006e5c1d06cede17536535f914dd919b090a2474. Reviewed remote
+53f0ff6d5a5b809123311806923eb71a692f21f6 and tested local
+7de5fd6732637e41f7d34b8999e68c1815ca0d9d match merged tree
+e1cb110aabd8c6cae0662a1379aea1871b1c54e7. Plugin main, merged PR,
+fetched main/tree and still-open #404 verified. Required CI44972940442:
+Flutter137056454556 and Python137056454806 every step/poststep successful;
+both decoded logs inspected with zero error markers, no unresolved conversations.
+Fresh exact four-document review found no blocker. The two supplied boundary,
+nine owned read-only investigation groups and31focused regressions establish the
+bounded prerequisite, not a shipped recheck feature. Coordinator merge/outcome
+recorded and completed integration/claim released; primary dirty main preserved.
+
+Immediately claimed canonical `404-linked-original-copy-recheck` in the reused
+registered worktree from verified main. Initial pure typed request reconstructs
+all compact32KiB fields from strict retained confirmed linked-copy history and
+explicit current trusted Python. Pending/unconfirmed or newer unresolved recovery
+refuses. Acknowledged later uncertainty may select the older confirmed receipt,
+but binds the updated whole journal digest. Exact receipt/request/comparison and
+source/context/plan/proposal hashes, three protected roots, manifest/counts/bytes,
+full expected fingerprint and fresh-format recheck ID remain bound. Restoration
+requires exact typed history/runtime; opaque digest labels cannot substitute.
+
+No source bodies, full comparison or replacement text enter the host request;
+all mutation/execution/commit/model-sharing authority stays false and Git state
+unknown. Lexical runtime/nonce/output checks are supplied admission only, not
+physical identity or disk proof. Nineteen focused request/history/legacy/architecture
+regressions pass. This is a local model checkpoint within one coherent increment;
+receipt/store/controller/host/helper/UI, actual Mac read-only evidence, full checks,
+platform build, exact PR review, required CI and verified merge remain pending.
+No recheck host is wired or dispatched. F20/CE01/#404 remain open; #400 platform
+acceptance, marketplace and F23-last gates are unchanged.
+
+
+Checkpoint verification: Flutter analysis is clean, both new files formatted and
+whitespace checks pass. Fresh read-only model review found no blocker. Coordinator
+manual observations for the merged prerequisite: start-to-merge1747.21s,
+CI observation wait561.29s, review rework0, verified bounded outcome1. These are
+manual local measurements, not provider CI timing or whole-F20 completion;
+escaped-defect observations0 does not establish a known global defect total.
+Next continue request-bound receipts and app admission before native-helper scope
+agreement; keep one coherent recheck feature and preserve all canonical failure cases.
+
+
+### 2026-11-22 — #404 linked recheck receipt checkpoint
+
+Continued the same coherent `404-linked-original-copy-recheck` workspace under
+expanded coordinator track `404-linked-recheck-domain`. Separate strict canonical
+32KiB receipts bind exact request/current-runtime/three-root/history/copy identities
+and expected original tree/fingerprint/counts/bytes. Matching requires equal whole
+fingerprint and all expected facts. Changed permits bounded stable alternate content,
+including a zero-file empty tree or literal directory-only tree. Inconsistent equal
+fingerprints with contradictory tree/count labels refuse. Counts stay within2048
+files/128directories/256KiB and128descriptor peak; byte totals cannot exceed32KiB
+per reported file. These are supplied label checks, not proof of native traversal.
+
+Refused receipts require a finite reason and no observed tree/fingerprint/counts/
+bytes/descriptor facts. Cleanup uncertainty is explicit and cannot coexist with a
+matching result. All authority stays false, Git state unknown. Canonical ordering,
+duplicate/unknown fields, numeric types, UTC dates, byte caps and request binding
+are strict. Twenty-six focused linked/legacy/model/store/architecture regressions
+pass; Flutter analysis is clean after fixing two style findings. Fresh read-only
+receipt review found no blocker. No host dispatch, source/copy/journal mutation,
+model call or new permission occurred. Next continue zero-update durable admission
+and the disjoint read-only native helper using this agreed wire; full feature checks,
+Mac evidence/build, required CI, exact PR review and merge still pending. #404 stays
+open with #400/marketplace/F23-last gates preserved.
+
+
+### 2026-11-22 — #404 linked recheck durable admission checkpoint
+
+Expanded root ownership to `404-linked-recheck-state`; the separate recheck store
+admits only registered folder + exact strict linked-copy journal + current runtime,
+without requiring a still-current plan or source comparison to inspect historical
+output. Active read/verify requires the shared source-worker lease. Before/after
+future host dispatch, request reconstruction and zero-update CAS fence all three
+saved inputs with disposal/lease/authorization/final checks. No durable history,
+approval, acknowledgement or new record namespace is written. History-only access
+remains readable without runtime/registration or native IO; corrupt raw is retained.
+
+Thirty-one relevant linked/legacy/domain/store/architecture regressions pass and
+Flutter analysis is clean. Tests include exact clicked digest, missing/corrupt/
+unresolved history, all input changes, read-only maps, shared cross-feature ownership,
+transaction gaps, disposal, released lease, failed CAS and post-commit changes.
+Fresh read-only store review found no blocker. Native helper writer is active in
+its disjoint two-path claim using agreed a7882b67 wire; no integration/publication
+has started. Next controller one-use consent/Stop/currentness, native host/UI and
+actual read-only Mac evidence in the same coherent feature. Full checks/build/CI/
+exact review/verified merge remain pending; F20/CE01/#404 stays open and existing
+#400/marketplace/F23-last gates remain unchanged.
+
+
+### 2026-11-22 — #404 linked recheck controller checkpoint
+
+Expanded root ownership to `404-linked-recheck-controller`, with separate typed
+host interface and controller. Load takes a short shared lease and zero-update CAS;
+active reads consume the exact reviewed request object once, revalidate saved
+history/folder/runtime before and after dispatch, and keep current results separate
+from dated prior observations. Stop, changed inputs and disposal cannot make a late
+receipt current. Unknown cleanup and explicit cleanup_uncertain receipts retain
+worker ownership across reload, disposal and replacement controllers, even if a
+host optimistically reports cleanup complete. Unconfirmed cleanup cannot publish
+positive historical facts. No journal or output writes are introduced.
+
+Fresh review found a disposal-before-late-uncertain-receipt ownership race. Fixed by
+leaving lease release to the in-flight recheck until its receipt settles; added a
+gated regression proving replacement work remains blocked before and after the
+late uncertain receipt. Revised fresh controller review found no remaining blocker.
+Thirty-two focused linked/legacy/controller/store/domain/architecture tests pass;
+Flutter analysis is clean, files formatted and whitespace checks pass. Logs:
+`/tmp/asg404-linked-recheck-controller-tests.log` and
+`/tmp/asg404-linked-recheck-controller-analyze.log`.
+
+Disjoint writer `404-linked-recheck-helper` remains active in the registered helper
+worktree on branch404-linked-recheck-helper, from agreed wire a7882b67; it reported
+12 initial passing owned fixture groups and is extending descriptor/late-cancellation
+checks before handoff. Those reports are preliminary, not final integrated native
+acceptance. No app host/assets/UI is wired and no app recheck is dispatched. Next
+continue native host/consent UI, helper handoff and actual Mac/database/history
+verification in this same coherent increment; full regression/build/CI/exact PR
+review/verified merge remain mandatory. F20/CE01/#404 stays open; #400 platform,
+marketplace and F23-last gates and existing approvals/outputs remain preserved.
+
+
+### 2026-11-22 — #404 linked recheck native host/consent checkpoint
+
+Expanded root ownership to `404-linked-recheck-host-ui`. Added separate native
+host/factory/stub with exact two trusted assets, isolated private-session worker,
+bounded canonical stdout/stderr framing, three-root/runtime/output admission,
+all-three-marker final validation, reaping/Stop/deadline and sticky cleanup. Exit
+with open streams settles cancellation without waiting forever for EOF. Matching
+and changed use exit0; refusal uses2. Parent path checks are preliminary; held
+helper checks remain mandatory. Native host fixtures are injected process controls,
+not evidence of actual helper execution or production output observation.
+
+The new read-only screen discloses all-copy binary/nonselected bytes, executable
+bits/directory names, protected-root/runtime identity metadata, exact saved request
+and narrow32KiB/file/256KiB/2048files/128dirs/depth16/128FD limits. Explicit one-use
+read is the only dispatch action. Workspace/history routes create controllers
+outside builders; exact clicked journal is pinned and survives route rebuilds.
+History remains visible if runtime/native admission fails. Narrow enlarged text,
+Stop, historical results and copy-history regression controls pass. Thirty-four
+focused host/UI/controller/architecture regressions pass and analysis is clean;
+fresh host/UI review found no concrete blocker.
+
+Helper checkpoint1f5e5fcdd6fee63d687d89958bcceae2f43e6329 initially reported17new
+and194expanded passing fixtures, then its fresh review found a final-fence ordering
+gap reproducible by body/copy replacement during the last post-serialization
+catalog. It is NOT adopted or accepted. Writer reclaimed only the same two helper
+paths under404-linked-recheck-helper-final-fence to reorder catalogs before final
+entry/root/runtime/privacy/marker validation and add those negative regressions.
+Root has not bundled the helper asset or run actual native app evidence yet.
+Next adopt only the fixed reviewed helper, verify actual read-only native controller/
+database/history behavior and required builds/checks before PR/CI/exact review/merge.
+F20/CE01/#404 remains open; existing permission/output and #400/marketplace/F23 gates
+stay unchanged. No model inference or installed app replacement was needed.
+
+
+### 2026-11-22 — #404 linked recheck integrated validation candidate
+
+Adopted stopped/released helper checkpoints1f5e5fcdd6fee63d687d89958bcceae2f43e6329
+andab92a07365f63734adfdb24b8dad17fb299ca9b8 under expanded integration ownership.
+The fixed final fence validates all catalogs before a complete entry-signature
+pass, then protected/copy/root spelling, runtime, run privacy and markers, after
+receipt construction. Seven owned late-catalog mutation variants now refuse;
+20helper groups and197expanded helper/sibling cases pass. These are dated bounded
+fences, not an atomic filesystem transaction or perpetual content proof. All closes
+are attempted, persistent uncertainty retains accounting and suppresses facts.
+
+Actual disposable Mac native controller/database chain passed initially across
+packed then mixed source acquisition and real database reopen: strict confirmed
+copy→explicit recheck→matching; fixture-only copy mutation→changed; each of three
+pending markers→refused with no observed facts, preserving marker and unchanged
+journal. Source files, BOM/CRLF original bytes and durable app inputs were retained.
+No observer copy/source/journal writes, Git/repository commands or model requests.
+Probe `/tmp/asg404-linked-recheck-native-flow_test.dart`, receipt
+`/tmp/asg404-linked-recheck-native-flow-receipt.json` will be rerun against frozen
+final revision before final acceptance. A real trusted-runtime compatibility check
+found and fixed overbroad Python.framework rejection in request/helper; output
+bundle/physical storage protections remain intact, with added regressions.
+
+Local integrated checks pass:881formatted Dart files/no changes, Flutter analysis
+clean,3354Flutter passes/13explicit skips,17Chrome passes,38required Python commands
+821reported cases/2skips, actual browser transport and emitted static-template
+fixtures, web build and private unsigned Release Mac build. Private bundle identity
+com.arsinha.asg.linkedrecheckvalidation in `/tmp/asg404-linked-recheck-macos`; no
+installed app replacement or native UI launch. Both helper asset bytes match source
+in web and Mac bundles; receipt `/tmp/asg404-linked-recheck-assets-receipt.json`.
+IAB tab49 confirmed web startup on owned port57241; server stopped. This is startup
+only, not native recheck UI evidence. Narrow/large-text/Stop/pinned-route widget
+coverage is deterministic. Independent generated-project check and final exact
+review/required remote CI/protected merge still gate delivery. Historical inventory
+refreshed without changing historical observations; required CI gained the new
+command-free linked recheck fixture command, with security controls unchanged.
+
+F20/CE01/#404 remains open. No unavailable-platform, deployment, arbitrary execution,
+model sharing or perpetual output authority is claimed; #400/marketplace/F23-last
+limits remain. Next eligible gap after verified recheck merge is the unsupported
+linked isolated replacement-copy admission: legacy edit request/store accept only
+legacy copy/comparison/recheck records. This is a missing separate linked profile,
+not evidence that current linked inputs bypass old app admission.
+
+
+Final candidate review found a root-inclusive depth-bound mismatch for an empty
+last directory: the recheck could accept17directory levels while original copying
+permits16. Corrected at traversal entry and changed the natural-bound regression
+to assert16empty levels and a file at that boundary pass,17empty levels and a file
+beyond that boundary refuse. Twenty helper fixture groups pass on the correction.
+No limit or acceptance was weakened. The helper assets are being rebuilt and the
+actual native probe rebound to the revised frozen source before exact PR review.
+The independent generated Flutter project fixture also passed. Earlier native/build
+observations remain dated to their source inputs until these refresh checks finish.

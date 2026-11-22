@@ -89,6 +89,8 @@ jobs:
         run: python -B tools/test_imported_commit_copy.py
       - name: Verify bounded linked original-baseline copies
         run: python -B tools/test_imported_linked_commit_copy.py
+      - name: Verify read-only linked original-copy rechecks
+        run: python -B tools/test_imported_linked_commit_copy_recheck.py
       - name: Verify read-only immutable copy rechecks
         run: python -B tools/test_imported_commit_copy_recheck.py
       - name: Verify bounded isolated imported proposals
