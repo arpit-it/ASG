@@ -2,6 +2,11 @@
 // Copyright 2026 Arpit Sinha
 import 'dart:async';
 
+import '../controllers/imported_linked_commit_edit_controller.dart';
+import '../services/imported_linked_commit_edit_store.dart';
+import '../services/imported_linked_commit_edit_host_factory.dart';
+import 'imported_linked_commit_edit_screen.dart';
+
 import 'package:flutter/material.dart';
 
 import '../controllers/imported_linked_commit_copy_recheck_controller.dart';
@@ -198,6 +203,31 @@ class _ImportedLinkedCommitCopyScreenState
                 );
               },
         child: const Text('Review this saved copy for a read-only recheck'),
+      ),
+      OutlinedButton(
+        onPressed: c.busy || history.needsRecovery
+            ? null
+            : () {
+                final controller = ImportedLinkedCommitEditController(
+                  root: c.root,
+                  inspection: c.inspection,
+                  expectedCopyDigest: history.digest,
+                  store: ImportedLinkedCommitEditStore(c.store.records),
+                  host: createImportedLinkedCommitEditHost(),
+                  reader: createImportedLinkedCommitCopyRecheckHost(),
+                );
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        ImportedLinkedCommitEditScreen(controller: controller),
+                  ),
+                );
+              },
+        child: Text(
+          c.historyOnly
+              ? 'Open linked proposed-copy history'
+              : 'Review a separate linked proposed copy',
+        ),
       ),
     ],
     for (final attempt in history.attempts.reversed)
