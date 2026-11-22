@@ -17977,3 +17977,139 @@ remain passing on unchanged source. Full regression/build/publication/fresh revi
 requiredCI/verifiedmerge are still pending for this new task; no partial PR was
 published. One valid active claim remains, with no integration lock or live runtime
 assignment; the task must resume first next run.
+
+
+### 2026-11-22 — PR872 verified merge; SDK catalog-budget prerequisite started
+
+Protected PR872 verified merged `9efd0c13f43ec5bf30609565d2faf84b3c5ebb8e`, tree
+`dad9127277d6f9c9ba96f970452aa47163077148`. Plugin main/merged PR and fetched
+origin/main agree; exact tree equals reviewed published head
+`798404462a7f110192c20d73339fbf40f0334fa8` and tested local
+`8ada35a5fe9bf4dfbcd7545b7d6c40448979c47e`. Required CI44998692099 passed EVERY
+step/poststep in Flutter137135212265/Python137135212460, both decoded logs0errors,
+0unresolved threads and unchanged main/base4d562 before merge. CI3348tests/
+103platform skips,17browser tests, browser transport, static HTML, web build and
+actual generated-project verification passed. Local3441tests/13skips, focused30,
+Chrome5, inventory9, clean analysis/913format and web/IAB54startup passed.
+
+One pre-existing two-route controller-lifetime defect is fixed; no new IO,
+permission, schema, native host or execution capability. Earlier narrow-track
+baseline defect observation remains1; new escaped observations after fix0, global
+unknown. Integration-track manual task-to-merge1357.42seconds and CI observation
+697.90seconds; provider queue/execution durations unknown. One local caught
+review/analysis rework and one verified bounded user outcome recorded. Binding:
+`/tmp/asg404-saved-route-final-binding.json`; metrics:
+`/tmp/asg404-saved-route-merge-metrics.json`. Claim/lock released after verified
+outcome; unrelated primary main725f714 with6dirty paths remains untouched.
+
+Immediately inspected the next F20 linked-diagnostics prerequisite under existing
+#404. Four supplied-data scope probes pass in
+`/tmp/asg404-linked-diagnostics-scope-probe.log`: valid legacy control, linked
+request rejection despite exact supplied linked receipt digest, scope-relabel
+rejection and empty-text refusal. These establish no SDK physical identity,
+analysis result or new execution permission. Code review finds legacy-only typed
+joins/assets, no linked3root interface, zero-after semantics and combined SDK/
+copy-budget/policy decisions still needed; linked diagnostics are NOT admitted.
+
+Before extending that profile, read_sdk currently sorts its complete SDK-library
+catalog BEFORE checking the4096-entry counter. This concrete resource-bound gap
+can be investigated/fixed with tiny owned SDK fixtures and an independently counted
+scanner while trapping analyzer/process entrypoints. New canonical
+`404-sdk-review-catalog-budget` claimed on its direct issue branch in this same
+registered worktree before editing. Existing umbrella404 reused; no duplicate
+issue. Other SDK depth/readset/cleanup/policy observations remain investigation
+limits, not proved app bypasses or silently widened legacy behavior. #404 remains
+open; #400/platform, marketplace and F23-last gates remain unchanged.
+
+
+### 2026-11-22 — SDK catalog budget reproduced and focused fix started (#404)
+
+On the newly claimed task, independently counted SDK-library scanner regression
+reproduced consumption of entry4098 before the existing4096 counter is checked.
+The valid owned-SDK hash control passed; overflow regression failed as intended:
+`/tmp/asg404-sdk-catalog-budget-red.log`. No analyzer/project process was launched.
+
+Production read_sdk now owns the scanner with a context manager and polls current
+Stop/deadline plus charges each total library entry BEFORE retaining its name.
+Names are sorted only after bounded collection; processing does not double-count.
+Existing depth/path/protection semantics, file/byte limits, sorted manifest format,
+SDK identity and private-copy bytes are unchanged. Other linked-diagnostics
+admission gaps are neither addressed nor silently enabled by this fix.
+
+Five focused SDK read checks pass (6.80seconds), including independent first-overflow
+consumption/close, Stop/deadline/iteration-error closure, actual4096/4097-entry
+filesystem boundary, valid hash labels and exact private-copy control. Process
+entrypoints are trapped in the new observation/boundary tests. Log:
+`/tmp/asg404-sdk-catalog-budget-focused.log`. The fixture SDK contains owned
+synthetic bytes; no real SDK analyzer or imported project executes.
+
+This is an in-progress unpublished checkpoint. Broader existing SDK/diagnostic/
+copy fixture regressions, applicable app/build/asset checks, fresh exact PR review,
+required CI and verified merge remain pending before Done. Keep original files,
+current approvals/recovery/Stop and working outputs intact. #404/#400 and all
+marketplace/F23-last limits remain unchanged.
+
+
+SDK catalog checkpoint strengthened with a nested aggregate boundary: each
+individual root/child catalog is below4096, but4097combined entries still refuse;
+removing one empty entry allows the4096combined case with unchanged valid SDK
+labels. All5focused groups pass again (13.17seconds), with separate preserved log
+`/tmp/asg404-sdk-catalog-budget-nested-focused.log`; the earlier6.80second log is
+retained rather than overwritten. Fresh read-only exact helper/test review found
+no blocker: the nonlocal budget is charged once before retention across recursion,
+manifest sort order and existing profile semantics remain intact. Broader required
+checks/build/asset verification and publication remain pending; no partial PR or
+linked-diagnostics/execution admission is claimed.
+
+
+### 2026-11-22 — SDK validation resource audit and serial regression pass
+
+Resumed owned5d6d59e8 on clean branch; plugin main remains9efd0c13, #404open and
+no open PR. Guidelines/requirements/history and valid ownership rechecked. A
+parallel broad SDK/copy/app/build validation attempt encountered failures and was
+interrupted during host contention: unrelated owner-started tests/native build
+were active and measured swap usage exceeded16GiB. Stopped ONLY owned validation
+jobs; owner processes were preserved. Aborted logs are retained under
+`/tmp/asg404-sdk-budget-python-regression.log`,
+`/tmp/asg404-sdk-budget-full-tests.log` and build logs and are NOT passing evidence.
+The first affected unchanged comparison baseline passes alone (7.29seconds):
+`/tmp/asg404-sdk-budget-serial-baseline.log`.
+
+Serial SDK review then identified test coupling: the natural4096 capacity fixture
+legitimately hit the unchanged30second production deadline under load. Preserved
+failure log `/tmp/asg404-sdk-budget-serial-sdk.log`. ONLY capacity test clocks are
+now controlled, separating entry limits from host latency. All real filesystem,
+identity, mode, byte and global-counter checks remain; dedicated cancellation test
+still drives time0to31 and asserts deadline refusal plus scanner closure. No
+production timeout, limit or runtime code was relaxed. Fresh read-only test review
+finds this isolation sound; capacity results do not prove4096 entries complete
+within30seconds on a loaded host.
+
+All15SDK-specific methods pass serially (223.73seconds), covering read/hash labels,
+private-copy identity, links/overlaps/mutations, current-input revocation, exact
+staging, Stop/protocol refusal, strict SDK CLI, global catalog bounds and scanner
+closure. Imported-project analyzer behavior is mocked in existing staging tests;
+new budget tests trap process calls. No real SDK analyzer/imported project or
+model executes. Log `/tmp/asg404-sdk-budget-serial-sdk-controlled.log`. Broader
+application checks and web/private unsigned Mac builds are now serialized to
+respect available host resources. Final exact publication/review/requiredCI/
+verifiedmerge remain pending; task stays In progress and no PR is yet published.
+
+
+### 2026-11-22 — SDK catalog final local validation
+
+SDK catalog implementation/test revision `3f35c1017ee4f202440dec954d598ea8f3bb490d`
+passed all 15 direct SDK regression methods serially (223.731s), full Flutter
+tests (3441 passed,13 platform skips), clean analysis and formatting (913 files,
+0 changes), web release build and private unsigned macOS release build. Three
+SDK diagnostic helper assets match source/web/macOS byte for byte. IAB tab55
+verified the web startup at localhost57306; the owned server was stopped. No live
+inference, imported-project analyzer, install, stable app replacement or deployment
+was performed. Capacity tests isolate the clock; the separate 0-to-31-second
+fixture still verifies the unchanged production 30-second deadline. Earlier
+interrupted contention runs are not passes. Fresh read-only review approved the
+exact production/test diff against main `9efd0c13f43ec5bf30609565d2faf84b3c5ebb8e`
+with no blockers. This append changes documentation only; build/runtime source
+identity remains 3f35c101, not a new build claim for the documentation commit.
+Publication, exact published-diff review, required final-head CI and verified merge
+remain pending. #404 stays open; #400, marketplace and F23-last gates remain.

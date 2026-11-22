@@ -132,11 +132,17 @@ def read_sdk(root,comparison,candidate,reader,*,copy_to=None):
   def visit(parent,prefix,depth):
    nonlocal files,total,entries
    current();before=os.fstat(parent)
-   names=sorted(entry.name for entry in os.scandir(parent));seen=set()
+   names=[];seen=set()
+   # Charge the shared library budget before retaining or sorting each name.
+   # Explicit ownership also closes the scanner on overflow, Stop or deadline.
+   with os.scandir(parent) as scan:
+    for entry in scan:
+     current();entries+=1;name=entry.name
+     if entries>4096 or depth>=16 or re.fullmatch(r'[A-Za-z0-9_. @+()\-]{1,128}',name,re.ASCII) is None or name in ('.','..') or name.casefold() in seen:raise ValueError('Unsupported SDK library path.')
+     seen.add(name.casefold());names.append(name)
+   names.sort()
    for name in names:
-    current();entries+=1
-    if entries>4096 or depth>=16 or re.fullmatch(r'[A-Za-z0-9_. @+()\-]{1,128}',name,re.ASCII) is None or name in ('.','..') or name.casefold() in seen:raise ValueError('Unsupported SDK library path.')
-    seen.add(name.casefold());relative=prefix+name
+    current();relative=prefix+name
     info=os.stat(name,dir_fd=parent,follow_symlinks=False)
     if stat.S_ISDIR(info.st_mode):
      child=os.open(name,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=parent)

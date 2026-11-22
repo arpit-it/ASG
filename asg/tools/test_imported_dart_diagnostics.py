@@ -22,6 +22,76 @@ class SdkReviewTests(ComparisonTests):
    self.assertEqual(value['library_files'],2);self.assertEqual(value['library_bytes'],len(b'library core;\n'));forbidden.assert_not_called()
   self.assertEqual(diagnostics.sdk_labels(json.dumps(value),reader),value)
   (sdk/'lib/core/core.dart').write_text('changed');self.assertNotEqual(diagnostics.read_sdk(str(sdk),c,candidate,reader)['library_manifest_sha256'],value['library_manifest_sha256'])
+ def test_sdk_catalog_limit_precedes_materialization_and_closes_scanner(self):
+  sdk,c=self.sdk_fixture();identity=(sdk/'lib').stat();original=diagnostics.os.scandir
+  class CountedScan:
+   def __init__(self):self.yielded=0;self.closed=False
+   def __enter__(self):return self
+   def __exit__(self,*_):self.close()
+   def __iter__(self):return self
+   def __next__(self):
+    self.yielded+=1
+    if self.yielded>4097:raise AssertionError('SDK catalog consumed past first over-budget entry.')
+    return type('Entry',(),{'name':f'catalog-{self.yielded:05}'})()
+   def close(self):self.closed=True
+  scan=CountedScan()
+  def scandir(value):
+   if isinstance(value,int):
+    held=os.fstat(value)
+    if (held.st_dev,held.st_ino)==(identity.st_dev,identity.st_ino):return scan
+   return original(value)
+  # Isolate entry capacity from the independently exercised wall-clock guard.
+  with patch.object(diagnostics.time,'monotonic',return_value=0),patch.object(diagnostics.os,'scandir',scandir),patch('subprocess.Popen',side_effect=AssertionError('SDK budget review cannot launch')) as forbidden:
+   with self.assertRaises(ValueError):diagnostics.read_sdk(str(sdk),c,candidate,reader)
+   forbidden.assert_not_called()
+  self.assertEqual(scan.yielded,4097);self.assertTrue(scan.closed)
+ def test_sdk_catalog_stop_deadline_and_iteration_error_close_before_body_reads(self):
+  sdk,c=self.sdk_fixture();identity=(sdk/'lib').stat();original=diagnostics.os.scandir
+  for reason in ('stop','deadline','error'):
+   with self.subTest(reason=reason):
+    state={'yielded':0,'closed':False,'expired':False}
+    class Scan:
+     def __enter__(self):return self
+     def __exit__(self,*_):self.close()
+     def __iter__(self):return self
+     def __next__(self):
+      state['yielded']+=1
+      if state['yielded']>3:raise AssertionError('SDK enumeration ignored cancellation.')
+      if state['yielded']==3:
+       if reason=='stop':candidate._stop_requested=True
+       elif reason=='deadline':state['expired']=True
+       else:raise OSError('Owned scanner iteration fault.')
+      return type('Entry',(),{'name':f"catalog-{state['yielded']:05}"})()
+     def close(self):state['closed']=True
+    scan=Scan()
+    def scandir(value):
+     if isinstance(value,int):
+      held=os.fstat(value)
+      if (held.st_dev,held.st_ino)==(identity.st_dev,identity.st_ino):return scan
+     return original(value)
+    with patch.object(candidate,'_stop_requested',False),patch.object(diagnostics.time,'monotonic',lambda:31 if state['expired'] else 0),patch.object(diagnostics.os,'scandir',scandir),patch('subprocess.Popen',side_effect=AssertionError('SDK budget review cannot launch')) as forbidden:
+     with self.assertRaises((ValueError,OSError)):diagnostics.read_sdk(str(sdk),c,candidate,reader)
+     forbidden.assert_not_called()
+    self.assertEqual(state['yielded'],3);self.assertTrue(state['closed'])
+ def test_sdk_catalog_natural_4096_boundary_preserves_valid_identity(self):
+  sdk,c=self.sdk_fixture();library=sdk/'lib';shutil.rmtree(library);library.mkdir()
+  for index in range(2048):
+   (library/f'd{index:04}').mkdir();(library/f'f{index:04}.dart').write_bytes(b'')
+  # Slow hosts may legitimately time out; this test isolates the entry boundary.
+  with patch.object(diagnostics.time,'monotonic',return_value=0),patch('subprocess.Popen',side_effect=AssertionError('SDK budget review cannot launch')) as forbidden:
+   value=diagnostics.read_sdk(str(sdk),c,candidate,reader)
+   self.assertEqual(value['library_files'],2048);self.assertEqual(value['library_bytes'],0)
+   self.assertEqual(diagnostics.sdk_labels(json.dumps(value),reader),value)
+   (library/'overflow').mkdir()
+   with self.assertRaises(ValueError):diagnostics.read_sdk(str(sdk),c,candidate,reader)
+   # Every individual catalog is below the cap; the aggregate still exceeds it.
+   for index in range(2048):(library/f'f{index:04}.dart').rename(library/'overflow'/f'f{index:04}.dart')
+   with self.assertRaises(ValueError):diagnostics.read_sdk(str(sdk),c,candidate,reader)
+   (library/'d2047').rmdir()
+   nested=diagnostics.read_sdk(str(sdk),c,candidate,reader)
+   self.assertEqual(nested['library_files'],2048);self.assertEqual(nested['library_bytes'],0)
+   self.assertEqual(diagnostics.sdk_labels(json.dumps(nested),reader),nested)
+   forbidden.assert_not_called()
  def test_private_copy_is_exact_and_preserves_original(self):
   sdk,c=self.sdk_fixture();output=self.parent/'private-sdk';output.mkdir(mode=0o700)
   before={p:p.read_bytes() for p in sdk.rglob('*') if p.is_file()}
