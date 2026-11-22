@@ -80,7 +80,9 @@ class LinkedAnalyzerLayout:
 def linked_analyzer_profile(layout):
     """Emit a bounded fixed policy only; no caller command or extra allowances.
 
-    Explicit process-exec denial is independent of read denials.
+    Only the fixed derived staged runtime may execute. This path permission does
+    not bind argv, bytes, invocation count or establish SDK trust/consent.
+    Explicit protected process-exec denial is independent of read denials.
     The explicit metadata denial is required: generic file-read* denial does not
     defeat the specific global metadata allowance on the tested native host.
     Broad system reads are retained only for runtime startup; protected exclusions
@@ -95,8 +97,10 @@ def linked_analyzer_profile(layout):
     def subpath(value):
         return '(subpath ' + json.dumps(value, ensure_ascii=False) + ')'
 
+    runtime = _path(layout.private_sdk + '/bin/dartaotruntime')
     reads = (layout.private_sdk, layout.source, layout.work) + _SYSTEM_READS
-    lines = ['(version 1)', '(deny default)', '(allow process-exec sysctl-read)',
+    lines = ['(version 1)', '(deny default)', '(allow sysctl-read)',
+             '(allow process-exec (literal ' + json.dumps(runtime, ensure_ascii=False) + '))',
              '(deny syscall-unix (syscall-number SYS_setsid SYS_setpgid SYS_posix_spawn))',
              '(allow signal (target same-sandbox))',
              '(allow mach-lookup (global-name "com.apple.cfprefsd.daemon") '

@@ -19211,3 +19211,110 @@ allowlist, SDK trust/compatibility, physical staging, consent or process-lifecyc
 proof. Future child must exclude retained parent FDs; pathname rules do not
 revoke preopened capabilities. Full linked diagnostics/#404 remains open and
 analysisSupported remains false; #400/marketplace/F23-last unchanged.
+
+
+### 2026-11-22 — Protected-input exec exclusion verified; runtime allowlist investigation started
+
+PR #880 protected-merged `ce2d80f403b8e520bd4a99f0ee5e645f60b7c769`,
+verified plugin main/mergedPR/raw tree and fetched origin/main. Tree
+`102295b8d68633c5059cff582d7a4d573970b060` equals exact reviewed published
+`9abec9e0fd9e5b5112917d11b6ad91433eb87e9e` and tested local
+`f14482c0fc9d0843e7c0ce1d1fda3dabf413ed3b`. Fresh six-file review found no
+blocker, head/base unchanged, zero conversations. CI45034803576 Flutter
+137246056206/Python137246056386 every step/poststep success, decoded logs
+zero errors/Python zero ResourceWarnings. Linux3392pass/103explicit skips,
+Chrome17pass; Macnative10/72protected operations/three viable exec controls and
+related local checks passed. Manual observed CI635.172s, provider timings unknown.
+Bounded protected-exec task Done; integration/claim released. No app/CLI/assets
+wire this policy; full diagnostics/#404 stays open and analysis remains disabled.
+
+Immediately claimed `404-linked-executable-allowlist-investigation` WITHIN existing
+canonical linked diagnostics admission. Current policy still grants process-exec
+broadly outside the six excluded inputs. Compare broad reference with an
+experimental literal-only derived private_sdk/bin/dartaotruntime permission,
+retaining sysctl/read/write/protected rules. Fixed ASG-authored native print/errno
+canary only, compiled by existing Mac toolchain; original/copied reference controls
+AND intended runtime must work before interpreting other-image refusals. Measure
+SDK-other/source/work/sibling/System images, self-reexec and runtime aliases
+separately. Literal permission does not prove argv/hash/invocation-count/physical
+staging, SDK trust/compatibility or lifecycle constraints. Parent descriptor
+exclusion remains independent. No actual SDK/analyzer/repository-program/model
+execution, signing/install/unconfined canary fallback/stable replacement/deployment.
+#400/marketplace/F23-last unchanged.
+
+
+### 2026-11-22 — Literal-runtime native investigation passed
+
+Fixed compiled ASG print/errno canary: broad reference successfully executes
+intended staged runtime, compiler original, actual copy and original OS echo.
+Baseline also executes same-image SDK-other/source/work/sibling/System targets,
+while the previously protected input root remains denied. Experimental replacement
+of broad process-exec with a literal-only derived private_sdk/bin/dartaotruntime
+permission retains runtime startup and denies SDK-other/source/work/sibling/OS
+echo/protected-root attempts with EPERM. This changes only the experimental
+private probe, not ASG policy or app dispatch.
+
+Self-reexec remains allowed; a symlink resolving to the allowed image also runs.
+A deliberately made hardlink (runtime nlink2, invalid for future immutable staging)
+is denied. These observations do NOT bind argv/hash/invocation count or prove
+valid physical staging. Parent descriptor exclusion, source/SDK identity fences,
+SDK trust/compatibility, explicit consent and lifecycle remain independent gates.
+Owned image bytes unchanged, normal-return workers settled, fixture cleaned.
+Probe `/tmp/asg404-linked-runtime-allowlist-probe.py` SHA256
+534c37dfa4d445bde880c7e3af8a2a15ffe9ffa24d3044fd29648a8e9826c782; report
+SHA25690f0aebc43b5f4ef4c64aec1fb5939eb17db50b637bcb1ea65f696103da6ad12.
+
+### Canonical task: 404-linked-runtime-executable-allowlist — In progress
+
+Bounded implementation within existing full linked diagnostics confinement gate,
+under #404. Replace broad process-exec grant with only the fixed derived staged
+SDK runtime literal, retaining protected exclusions and sysctl/read/write limits.
+Validate derived path and quote it as data; no public command/extra allowance API.
+Acceptance: meaningful native broad-reference original/copy/OS controls, intended
+runtime startup and reexec, permission-errno denial of other private/SDK/System
+images and six direct/scratch-alias protected targets. Keep native file/privacy
+fixtures meaningful with an explicitly test-only trusted bootstrap allowance;
+the strict executable-boundary fixture must use unmodified production policy.
+No app/CLI/asset wiring or analyzer authority. Relevant pure/native/SDK/app checks,
+exact review/requiredCI/verifiedmerge before Done; full diagnostics stays pending.
+
+
+### 2026-11-22 — Fixed runtime executable allowlist locally implemented
+
+Removed broad process-exec grant, retained sysctl-read, derived and validated
+private_sdk/bin/dartaotruntime and emitted exactly one quoted executable literal.
+Six protected body/metadata/write/exec denials remain unchanged. Derived path
+length is checked independently; no extra-command/allowance API or FS IO. Rule
+is a pathname permission, not argv/bytes/invocation-count/SDK-trust authority.
+
+Tracked regression first reproduced one pure assertion and six other-image
+execution failures under the broad policy; `/tmp/asg404-runtime-allowlist-red.log`.
+Revised11pure/native tests pass0.676s. Strict native executable fixture uses EXACT
+unmodified production policy, including actual Unicode/quoted staged SDK path.
+Only a SEPARATE broad reference adds fixture read/exec permissions to calibrate
+OS/original/copied controls; intended runtime entry and self-reexec work. Other
+SDK/source/work/sibling/compiler-original/System images and six direct+six
+writable-scratch aliases to protected inputs deny EPERM/EACCES. Prior60protected
+file-operation denials remain, plus12protected exec and6other-image exec refusals
+(78negative operations total). The read/metadata property fixture alone adds an
+explicit test-only trusted Python bootstrap, never the strict exec fixture.
+Fresh review of final calibration/code found no remaining concrete blocker.
+
+Policy SHA256 `ff5091e4d8a008b44c39a604b373f71042cffcdcd620079fec138b5ec05b6fe4`;
+test SHA256 `a472ba04e63e53942ea6821dad3cbd3729aae56d4bd6407ef712f84de15a15e8`.
+Related linkedSDK48pass4.235s, strict ResourceWarning legacy20pass25.625s, product32/
+inventory9pass; fullFlutter3510pass/13explicit skips, analysis clean3.4s,926file
+format unchanged. Logs `/tmp/asg404-runtime-allowlist-{final-native,linked,legacy,
+product,inventory,analysis,format,flutter}.log`. App/runtime/assets/manifests are
+unchanged and policy still imported ONLY by tests; no new device/build claim.
+Native canary uses fixed ASG test code and existing toolchain, not repository or
+input-SDK/analyzer code. No model request, stable app replacement or deployment.
+
+This is a clean local checkpoint of404-linked-runtime-executable-allowlist, still
+In progress. Next publish exact tree, fresh PRreview/requiredCI/verifiedmerge before
+Done. Actual SDK trust/compatibility, physical immutable staging, exact argv/one-
+use consent and descendant/Stop/disposal/cleanup remain separate pending gates.
+Literal permission may admit symlinks to the same allowed image and permits
+self-reexec; future host must pin canonical paths, bytes and single-link staging
+and exclude retained parent descriptors from child. Full linked diagnostics/#404
+stays open, analysisSupported false, #400/marketplace/F23-last unchanged.
