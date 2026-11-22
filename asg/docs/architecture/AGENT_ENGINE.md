@@ -16435,3 +16435,112 @@ investigation after verified SDKreadmerge will establish those separate facts
 without silently widening permissions. Analysis remains disabled; full canonical
 diagnostics/#404/F20CE01 stays In progress. Required fresh final-head review/CI/
 verifiedmerge still pending, #400/marketplace/F23-last unchanged.
+
+
+### 2026-11-22 — PR876 verified merge and immediate default-scratch follow-up
+
+Protected PR876 mergec8ef8ab93fdce8451d87c04af30004c9f784f05a, tree
+27326b2e6b2402a6fb0f41fca6a74b9da04c9b40, verified through plugin main/mergedPR/
+open404/Git tree and fetchedorigin/main. Exact reviewed publishedbbd83807/local
+e2d323f4 share that tree. CI45020612141 both required jobs137202440764/137202441098
+passed EVERY step/poststep; decoded logs0GitHub error markers; Linux3392passes/
+103explicit platform skips,Chrome17passes.0reviewthreads and unchangedhead/base
+before expected-head protected merge. Local3505Flutter/13skips,185Python/48SDK,
+inventory9/product32,analysis927format,Mac/web4assetidentity and IAB59startup
+passed. Exact-final-source synthetic native metadata receipt renewed at
+`/tmp/asg404-linked-sdk-native-1795349511998394-receipt.json`,1PASS1s.
+
+Recorded one bounded SDKread workflow outcome and released completed claim/lock;
+full linked diagnostics/F20CE01 remains In progress. Two source review repairs
+and one generated-inventory CI correction occurred before merge; global escaped
+defects unknown. Manual final CI observation724seconds; current native-integration
+claim-to-verified-merge3590.398seconds includes review/check waits and is not full
+canonical task duration. Provider queue/execution durations and full task duration
+unknown. Binding `/tmp/asg404-sdk-final-binding.json`. Primary dirty main and owner
+processes preserved. Immediately reused clean registered worktree from verified
+main and claimed default SDK scratch admission under existing #404.
+
+### Canonical task: 404-linked-sdk-default-temp-admission — In progress
+
+F20/CE01/#404 bounded native scratch regression within the still-open linked
+diagnostics task; dependency verified PR876 above. Verify actual Mac default
+temp spelling and repair only default-owned scratch acquisition if necessary.
+Acceptance: canonical and OS-aliased default parents start exactly one fixed SDK
+metadata worker and confirm scratch cleanup; injected foreign/aliased/retargeted
+callbacks remain strict. A default parent inside3protected roots, either output
+destination, SDK or Python storage refuses BEFORE directory creation. Default
+parent/child identities remain observed across creation/resolution; changed or
+unknown ownership preserves scratch and blocks work/recovery. Source/copy/SDK/
+journal bytes and last outputs stay unchanged. No SDK program/analyzer/model
+request. Relevant checks/builds, exact published review/CI/merge beforeDone.
+
+### 2026-11-22 — Default SDK scratch defect reproduced and fixed locally
+
+At mergedc8ef, actual Mac reports /var/folders/.../T while canonical path is
+/private/var/folders/.../T. Owned2case fixed-metadata probe: canonical prefix
+reviewed/1start/cleanuptrue; aliasedprefix refused/0start/cleanupfalse.
+`/tmp/asg404-sdk-default-temp-probe.json` and `.log`. This is one observed
+postmerge SOURCE-level default-scratch defect family; no stable app was deployed
+or replaced. SDKsource remains safe by refusal, but default native UX requires
+this repair. #404 issue now links verified merge and this open follow-up.
+
+A disjoint comparison investigation corrected the initial same-pattern premise:
+unchanged comparison host already canonicalizes defaults. Its canonical, aliased
+and actual Mac default controls allmatch with1start/cleanuptrue in1second,
+binary/selected bytes and emptydirectories unchanged. No repo change needed;
+its claim released. `/tmp/asg404-linked-comparison-default-temp-probe.json`, SHA256
+ebde58dd89deccc2c2f5bda81e2c95ec70b02828b0c23986c510eba3b896d6d9.
+
+New SDK regressions first reproduced2failures: legitimate default alias refusal
+and empty scratch creation inside an owned protected SDK parent. Local fix resolves
+ONLY the OS default parent before creation, checks lexical/physical protected-root
+exclusions and parent identity, creates a private child, then verifies parent/child
+identity across resolution. Existing injected callback strict canonical admission
+is unchanged. Peer review caught missing post-create/post-resolve parent fences;
+2additional retarget tests reproduced emitted observations before that repair.
+Both now refuse with0starts,cleanupfalse and preserved scratch; recovery does not
+claim unknown ownership. These are dated identity fences, not atomic rename
+prevention or an OS sandbox.
+
+Final45SDKhost/controller/architecture regressions pass31s; actual fixed4asset
+metadata controls canonical/aliased/actualOS defaults allreviewed/1start/cleanuptrue
+in1s, with SDKprograms never executed. Nativehost SHA256
+06bc8f348e27fe36264b17cb375ae8e7f6360aa0bf9fa4bb4f3338dc5137015b.
+Logs `/tmp/asg404-sdk-default-temp-final-{regression,actual,analysis,format}.log`;
+scoped analysis clean2.0s and2file format/diff clean. Source fixes and evidence
+are a local checkpoint; broadened checks/build, generated inventory refresh,
+exact PRreview/CI/verifiedmerge pending. Analyzer admission remains next after
+this native prerequisite, analysis disabled, #400/marketplace/F23-last unchanged.
+
+
+### 22 November 2026 — default SDK scratch admission follow-up checkpoint
+
+Task `404-linked-sdk-default-temp-admission` remains In progress under #404.
+A further regression reproduced replacement of the default-created child during
+asynchronous outer admission. The host now retains the original child stamp
+through admission and refuses replacement before adoption or process startup;
+unknown scratch remains preserved and cleanup unconfirmed. The regression failed
+before repair and now passes. Parent identity fences remain observational, not
+an atomic rename guarantee or an OS sandbox.
+
+Settled native host SHA256
+`14152e3cf960c7c150e2706993ea22ad99715171eea72dd9f86d2b060097f9c4`:
+46 focused regressions pass; four tracked actual fixed-helper metadata fixtures
+pass for injected/canonical/aliased/actual-OS scratch, with no SDK program execution.
+Full Flutter suite: 3510 passed, 13 explicit platform skips. Analysis clean;
+three-file formatting unchanged; inventory 9 and product acceptance 32 pass.
+Logs `/tmp/asg404-sdk-default-temp-settled-{focused,native,full,analysis,product}.log`
+and `/tmp/asg404-sdk-default-temp-final-inventory.log`. Read-only peer review found
+no concrete blockers in the child handoff, parent fences or injection API.
+Platform builds and final publication/PR review/required CI/verified merge remain
+pending at this checkpoint. No new passing platform matrix or live-model result.
+Remote main rechecked through connected GitHub: PR #876 merge
+`c8ef8ab93fdce8451d87c04af30004c9f784f05a`. Full linked diagnostics, analyzer
+admission and native UI acceptance remain pending; analysis stays disabled.
+Resume this owned scratch prerequisite before the analyzer-confinement investigation.
+
+Settled-source macOS debug and web builds subsequently passed; all four bundled
+fixed helper assets match source bytes in both outputs. Build logs:
+`/tmp/asg404-sdk-default-temp-settled-{macos,web}.log`. These are build checks,
+not device/native UI acceptance. Publication, final exact PR review, required CI
+and verified merge still pending.

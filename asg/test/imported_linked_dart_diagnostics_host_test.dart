@@ -26,6 +26,25 @@ const sdkAssets = [
   'prepare_self_candidate.py',
 ];
 
+final class _PlatformIo extends IOOverrides {}
+
+class _InterceptedDirectory implements Directory {
+  _InterceptedDirectory(this.delegate, {this.creating, this.resolving});
+  final Directory delegate;
+  final Future<Directory> Function(String?)? creating;
+  final Future<String> Function()? resolving;
+  @override
+  String get path => delegate.path;
+  @override
+  Future<Directory> createTemp([String? prefix]) =>
+      creating?.call(prefix) ?? delegate.createTemp(prefix);
+  @override
+  Future<String> resolveSymbolicLinks() =>
+      resolving?.call() ?? delegate.resolveSymbolicLinks();
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class SdkFixture {
   SdkFixture(this.pair, this.sdk, this.request);
   final comparison.Fixture pair;
@@ -42,6 +61,7 @@ class SdkFixture {
   void Function(CopyProcess)? response;
   NativeImportedLinkedDartDiagnosticsHost host({
     bool supported = true,
+    bool defaultTemp = false,
     Duration deadline = const Duration(seconds: 10),
     Timer Function(Duration, void Function())? timer,
   }) => NativeImportedLinkedDartDiagnosticsHost(
@@ -64,15 +84,17 @@ class SdkFixture {
           ? {for (final name in sdkAssets) name: '# trusted fixed asset'}
           : await loading!();
     },
-    createTemp: () async {
-      tempCalls++;
-      if (temporary != null) return temporary!();
-      final d = await Directory('${pair.original.base.path}/sessions')
-          .create(recursive: true);
-      final temp = await d.createTemp('sdk-review-');
-      temps.add(temp);
-      return temp;
-    },
+    createTemp: defaultTemp
+        ? null
+        : () async {
+            tempCalls++;
+            if (temporary != null) return temporary!();
+            final d = await Directory('${pair.original.base.path}/sessions')
+                .create(recursive: true);
+            final temp = await d.createTemp('sdk-review-');
+            temps.add(temp);
+            return temp;
+          },
     startProcess:
         (
           python,
@@ -261,6 +283,158 @@ void main() {
     f = await sdkFixture();
   });
   tearDown(() async => f.clean());
+  test(
+    'default-owned scratch admits canonical and OS-aliased parent spellings',
+    () async {
+      final parent = await Directory(
+        '${f.pair.original.base.path}/default-scratch',
+      ).create();
+      final alias = await Link(
+        '${f.pair.original.base.path}/default-scratch-alias',
+      ).create(parent.path);
+      for (final prefix in [parent.path, alias.path]) {
+        final host = f.host(defaultTemp: true), starts = f.starts;
+        final value = await IOOverrides.runZoned(
+          () => host.reviewSdk(f.request),
+          getSystemTempDirectory: () => Directory(prefix),
+        );
+        expect(value.reason, 'unavailable');
+        expect(f.starts, starts + 1);
+        expect(f.tempCalls, 0);
+        expect(host.cleanupConfirmed, true);
+        expect(await parent.list().isEmpty, true);
+        await host.dispose();
+      }
+    },
+  );
+  test('default scratch parent inside protected roots refuses before directory creation', () async {
+    for (final parent in [
+      f.sdk.path,
+      f.request.root,
+      f.request.comparison.originalDestination,
+    ]) {
+      final before = await Directory(parent).list().map((e) => e.path).toList();
+      final host = f.host(defaultTemp: true), starts = f.starts;
+      await IOOverrides.runZoned(
+        () => expectLater(host.reviewSdk(f.request), throwsStateError),
+        getSystemTempDirectory: () => Directory(parent),
+      );
+      expect(f.starts, starts);
+      expect(
+        await Directory(parent).list().map((e) => e.path).toList(),
+        unorderedEquals(before),
+      );
+      expect(host.cleanupConfirmed, true);
+      await host.dispose();
+    }
+  });
+  for (final phase in ['create', 'resolve']) {
+    test(
+      'default parent replacement during $phase retains uncertain scratch',
+      () async {
+        final io = _PlatformIo();
+        final parent = await Directory(
+          '${f.pair.original.base.path}/retarget-parent',
+        ).create();
+        final moved = Directory('${parent.path}-moved');
+        final host = f.host(defaultTemp: true);
+        late Directory child;
+        final wrapped = _InterceptedDirectory(
+          parent,
+          creating: (prefix) async {
+            if (phase == 'create') {
+              await parent.rename(moved.path);
+              await io.createDirectory(parent.path).create();
+            }
+            child = await io.createDirectory(parent.path).createTemp(prefix);
+            if (phase == 'create') return child;
+            return _InterceptedDirectory(
+              child,
+              resolving: () async {
+                await parent.rename(moved.path);
+                await io.createLink(parent.path).create(moved.path);
+                return io.createDirectory(child.path).resolveSymbolicLinks();
+              },
+            );
+          },
+        );
+        try {
+          await IOOverrides.runZoned(
+            () => expectLater(host.reviewSdk(f.request), throwsStateError),
+            getSystemTempDirectory: () => parent,
+            createDirectory: (value) =>
+                value == parent.path ? wrapped : io.createDirectory(value),
+          );
+          expect(f.starts, 0);
+          expect(host.cleanupConfirmed, false);
+          expect(await moved.exists(), true);
+          final scratch = await io.createDirectory(parent.path).list().toList();
+          expect(scratch, hasLength(1));
+          expect(
+            scratch.single.path.split('/').last,
+            startsWith('asg-linked-sdk-review-'),
+          );
+          await expectLater(host.recover(), throwsStateError);
+          expect(await io.createDirectory(parent.path).list().length, 1);
+        } finally {
+          try {
+            await host.dispose();
+          } catch (_) {}
+        }
+      },
+    );
+  }
+  test(
+    'default child identity is not recaptured after admission-time replacement',
+    () async {
+      final io = _PlatformIo();
+      final parent = await Directory(
+        '${f.pair.original.base.path}/child-handoff',
+      ).create();
+      final host = f.host(defaultTemp: true);
+      Directory? child, moved;
+      var replaced = false;
+      final wrapped = _InterceptedDirectory(
+        parent,
+        creating: (prefix) async {
+          child = await io.createDirectory(parent.path).createTemp(prefix);
+          return child!;
+        },
+      );
+      try {
+        await IOOverrides.runZoned(
+          () => expectLater(host.reviewSdk(f.request), throwsStateError),
+          getSystemTempDirectory: () => parent,
+          createDirectory: (value) =>
+              value == parent.path ? wrapped : io.createDirectory(value),
+          fseIdentical: (a, b) async {
+            if (!replaced &&
+                child != null &&
+                (a == child!.path || b == child!.path)) {
+              replaced = true;
+              moved = await child!.rename('${child!.path}-original');
+              final replacement = await io
+                  .createDirectory(parent.path)
+                  .createTemp('replacement-');
+              await replacement.rename(child!.path);
+            }
+            return io.fseIdentical(a, b);
+          },
+        );
+        expect(replaced, true);
+        expect(f.starts, 0);
+        expect(host.cleanupConfirmed, false);
+        expect(await moved!.exists(), true);
+        expect(await child!.exists(), true);
+        await expectLater(host.recover(), throwsStateError);
+        expect(await child!.exists(), true);
+      } finally {
+        try {
+          await host.dispose();
+        } catch (_) {}
+      }
+    },
+  );
   test('fixed four-asset bounded refusal cleans before completion and factory admits read-only supported Mac', () async {
     final host = f.host();
     final o = await host.reviewSdk(f.request);
