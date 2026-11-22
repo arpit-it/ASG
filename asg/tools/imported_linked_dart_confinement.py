@@ -80,6 +80,7 @@ class LinkedAnalyzerLayout:
 def linked_analyzer_profile(layout):
     """Emit a bounded fixed policy only; no caller command or extra allowances.
 
+    Explicit process-exec denial is independent of read denials.
     The explicit metadata denial is required: generic file-read* denial does not
     defeat the specific global metadata allowance on the tested native host.
     Broad system reads are retained only for runtime startup; protected exclusions
@@ -108,7 +109,8 @@ def linked_analyzer_profile(layout):
         scope = subpath(value)
         lines.extend(('(deny file-read* ' + scope + ')',
                       '(deny file-read-metadata ' + scope + ')',
-                      '(deny file-write* ' + scope + ')'))
+                      '(deny file-write* ' + scope + ')',
+                      '(deny process-exec ' + scope + ')'))
     result = '\n'.join(lines) + '\n'
     if len(result.encode('utf-8')) > _PROFILE_BYTES:
         raise ValueError('Linked policy exceeds its bound.')

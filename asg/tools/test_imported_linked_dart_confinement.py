@@ -40,11 +40,11 @@ class PolicyTests(unittest.TestCase):
         self.assertNotIn('process-fork', first)
         self.assertIn('SYS_setsid SYS_setpgid SYS_posix_spawn', first)
 
-    def test_all_six_paths_have_explicit_body_metadata_and_write_denials(self):
+    def test_all_six_paths_have_explicit_body_metadata_write_and_exec_denials(self):
         value = layout('/Library/owned')
         text = policy.linked_analyzer_profile(value)
         for root in value.protected:
-            for operation in ('file-read*', 'file-read-metadata', 'file-write*'):
+            for operation in ('file-read*', 'file-read-metadata', 'file-write*', 'process-exec'):
                 self.assertIn('(deny ' + operation + ' (subpath ' + json.dumps(root) + '))', text)
         self.assertEqual(text.count('(deny file-read-metadata '), 6)
         self.assertIn('(allow file-write* (subpath "/Library/owned/work")', text)
@@ -205,6 +205,70 @@ class NativePolicyTests(unittest.TestCase):
             self.assertEqual(observed['network'], errno.EPERM)
             self.assertEqual((work / 'output').read_bytes(), b'OWNED')
             self.assertEqual({p: Path(p).read_bytes() for p in before}, before)
+        self.assertFalse(base.exists())
+
+
+    def test_protected_exec_and_scratch_aliases_refuse_with_viable_native_controls(self):
+        # Fixed authored fixture only, built by the existing Mac test toolchain.
+        # No repository/input-SDK code and no unconfined canary invocation.
+        source_text = ('extern int puts(const char *); '
+                       'int main(void) { return puts("ASG_NATIVE_CANARY") < 0; }\n')
+        launch = ("import json,os,sys\n"
+                  "try:os.execve(sys.argv[1],[sys.argv[1],'ASG_NATIVE_CANARY'],"
+                  "{'PATH':'/usr/bin:/bin','LANG':'en_US.UTF-8'})\n"
+                  "except OSError as e:print(json.dumps({'exec_errno':e.errno}))\n")
+        with tempfile.TemporaryDirectory(prefix='asg-linked-exec-policy-') as temp:
+            base = Path(temp).resolve()
+            supplied = layout(str(base))
+            source = base / 'canary.c';source.write_text(source_text)
+            original = base / 'compiler-produced-canary'
+            built = subprocess.run(['/usr/bin/xcrun', '--sdk', 'macosx', 'clang',
+                                    '-x', 'c', '-Wall', '-Wextra', '-Werror', '-Os',
+                                    str(source), '-o', str(original)],
+                                   capture_output=True, timeout=30, close_fds=True)
+            self.assertEqual(built.returncode, 0, built.stderr.decode(errors='replace')[:1024])
+            self.assertLessEqual(len(built.stdout) + len(built.stderr), 65536)
+            image = original.read_bytes();original.chmod(0o700)
+            self.assertTrue(image);self.assertLessEqual(len(image), 1024 * 1024)
+            sibling = base / 'allowed-copy-canary';sibling.write_bytes(image);sibling.chmod(0o700)
+            for folder in (supplied.private_sdk, supplied.source, supplied.work):
+                Path(folder).mkdir(mode=0o700)
+            protected, aliases = {}, {}
+            for i, root in enumerate(supplied.protected):
+                folder = Path(root);folder.mkdir(parents=True, exist_ok=True)
+                target = folder / 'owned-canary';target.write_bytes(image);target.chmod(0o700)
+                protected[str(i)] = target
+                link = Path(supplied.work) / ('escape-' + str(i));link.symlink_to(target)
+                aliases['alias-' + str(i)] = link
+            # Deliberately allow all fixture reads, preserving explicit exclusions.
+            with patch.object(policy, '_SYSTEM_READS', policy._SYSTEM_READS + (str(base),)):
+                text = policy.linked_analyzer_profile(supplied)
+            profile = base / 'policy.sb';profile.write_text(text);profile.chmod(0o600)
+            executable = Path(sys.base_prefix) / 'Resources/Python.app/Contents/MacOS/Python'
+            if not executable.is_file():
+                executable = Path(sys.executable).resolve()
+
+            def run(target):
+                result = subprocess.run(['/usr/bin/sandbox-exec', '-f', str(profile),
+                                         str(executable), '-I', '-S', '-B', '-c', launch,
+                                         str(target)], cwd=supplied.work,
+                                        env={'PATH': '/usr/bin:/bin', 'LANG': 'en_US.UTF-8'},
+                                        capture_output=True, timeout=8, close_fds=True,
+                                        start_new_session=True)
+                self.assertLessEqual(len(result.stdout) + len(result.stderr), 16384)
+                self.assertEqual(result.returncode, 0, result.stderr.decode(errors='replace')[:1024])
+                return result.stdout
+
+            # Original OS tool, newly built image and actual copied image must
+            # all work; failed startup is never accepted as a protected denial.
+            for target in (Path('/bin/echo'), original, sibling):
+                self.assertEqual(run(target), b'ASG_NATIVE_CANARY\n')
+            for name, target in {**protected, **aliases}.items():
+                with self.subTest(target=name):
+                    self.assertIn(json.loads(run(target))['exec_errno'],
+                                  (errno.EPERM, errno.EACCES))
+            for target in (original, sibling, *protected.values()):
+                self.assertEqual(target.read_bytes(), image)
         self.assertFalse(base.exists())
 
 
