@@ -381,4 +381,96 @@ void main() {
     skip: !Platform.isMacOS || !File(_python).existsSync(),
     timeout: const Timeout(Duration(minutes: 2)),
   );
+  for (final mode in ['canonical', 'alias', 'actual-os']) {
+    test(
+      'actual SDK metadata worker uses owned default scratch with $mode prefix',
+      () async {
+        final f = await syntheticSdkReviewFixture();
+        final actual = Directory.systemTemp.path;
+        final parent = await Directory('${f.base.path}/default-scratch')
+            .create();
+        final alias = await Link('${f.base.path}/default-scratch-alias')
+            .create(parent.path);
+        final prefix = mode == 'canonical'
+            ? parent.path
+            : mode == 'alias'
+            ? alias.path
+            : actual;
+        final scratch = <String>[];
+        final sdkBefore = <String, List<int>>{
+          for (final name in [
+            'version',
+            'bin/dartaotruntime',
+            'bin/snapshots/analysis_server_aot.dart.snapshot',
+            'lib/core.dart',
+          ])
+            name: await File('${f.sdk.path}/$name').readAsBytes(),
+        };
+        final host = NativeImportedLinkedDartDiagnosticsHost(
+          loadAssets: () async => {
+            for (final name in _assets)
+              name: await File('tools/$name').readAsString(),
+          },
+          startProcess:
+              (
+                executable,
+                arguments, {
+                required workingDirectory,
+                required runInShell,
+                required includeParentEnvironment,
+                required environment,
+              }) {
+                expect(executable, _python);
+                expect(executable.startsWith(f.sdk.path), false);
+                scratch.add(workingDirectory);
+                return Process.start(
+                  executable,
+                  arguments,
+                  workingDirectory: workingDirectory,
+                  runInShell: runInShell,
+                  includeParentEnvironment: includeParentEnvironment,
+                  environment: environment,
+                );
+              },
+        );
+        try {
+          final value = await IOOverrides.runZoned(
+            () => host.reviewSdk(f.request),
+            getSystemTempDirectory: () => Directory(prefix),
+          );
+          expect(value.reviewed, true);
+          expect(value.authorizesExecution, false);
+          expect(host.cleanupConfirmed, true);
+          expect(scratch, hasLength(1));
+          expect(await Directory(scratch.single).exists(), false);
+          for (final entry in sdkBefore.entries) {
+            expect(
+              await File('${f.sdk.path}/${entry.key}').readAsBytes(),
+              entry.value,
+            );
+          }
+          final c = f.request.comparison;
+          for (final entry in f.before.entries) {
+            expect(
+              await File('${c.originalCopy}/${entry.key}').readAsBytes(),
+              entry.value,
+            );
+          }
+          for (final entry in f.after.entries) {
+            expect(
+              await File('${c.proposedCopy}/${entry.key}').readAsBytes(),
+              entry.value,
+            );
+          }
+          expect(await Directory('${c.originalCopy}/empty').exists(), true);
+          expect(await Directory('${c.proposedCopy}/empty').exists(), true);
+        } finally {
+          await host.dispose();
+          await f.base.delete(recursive: true);
+        }
+      },
+      skip: !Platform.isMacOS || !File(_python).existsSync(),
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+  }
 }

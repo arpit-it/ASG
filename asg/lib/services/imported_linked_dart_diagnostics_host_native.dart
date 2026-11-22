@@ -94,7 +94,7 @@ class NativeImportedLinkedDartDiagnosticsHost
     implements ImportedLinkedDartDiagnosticsHost {
   NativeImportedLinkedDartDiagnosticsHost({
     Future<Map<String, String>> Function()? loadAssets,
-    Future<Directory> Function()? createTemp,
+    this._createTemp,
     ImportedLinkedDartDiagnosticsProcessStarter? startProcess,
     bool? platformSupported,
     Timer Function(Duration, void Function())? createTimer,
@@ -108,9 +108,6 @@ class NativeImportedLinkedDartDiagnosticsHost
              for (final name in _assets)
                name: await rootBundle.loadString('tools/$name'),
            }),
-       _createTemp =
-           createTemp ??
-           (() => Directory.systemTemp.createTemp('asg-linked-sdk-review-')),
        _startProcess = startProcess ?? _start,
        _supported = (platformSupported ?? Platform.isMacOS) && _Stamp.supported,
        _createTimer = createTimer ?? Timer.new,
@@ -118,7 +115,7 @@ class NativeImportedLinkedDartDiagnosticsHost
            groupExists ?? ((pid) => _ProcessGroups.instance.exists(pid));
 
   final Future<Map<String, String>> Function() _loadAssets;
-  final Future<Directory> Function() _createTemp;
+  final Future<Directory> Function()? _createTemp;
   final ImportedLinkedDartDiagnosticsProcessStarter _startProcess;
   final bool _supported;
   final Timer Function(Duration, void Function()) _createTimer;
@@ -226,6 +223,64 @@ class NativeImportedLinkedDartDiagnosticsHost
       throw const FormatException();
     }
     return _Stamp.read(value);
+  }
+
+  Future<(Directory, _Stamp)> _defaultTempParent(
+    ImportedLinkedDartSdkReviewRequest request,
+    String python,
+    _ReviewJob job,
+  ) async {
+    // Normalize the OS-provided parent before creating any scratch. Caller-
+    // supplied directory callbacks keep their separate strict admission below.
+    final parent = Directory(await Directory.systemTemp.resolveSymbolicLinks());
+    job.check();
+    final identity = await _directory(parent.path);
+    for (final protected in {
+      ...request.comparison.protectedRoots,
+      request.comparison.originalDestination,
+      request.comparison.proposedDestination,
+      request.sdkRoot,
+      path.dirname(python),
+      path.dirname(request.python),
+    }) {
+      if (_inside(protected, parent.path)) throw const FormatException();
+      var current = parent.path;
+      for (var depth = 0; depth < 2049; depth++) {
+        job.check();
+        if (await FileSystemEntity.identical(current, protected)) {
+          throw const FormatException();
+        }
+        final ancestor = path.dirname(current);
+        if (ancestor == current) break;
+        current = ancestor;
+        if (depth == 2048) throw const FormatException();
+      }
+    }
+    job.check();
+    return (parent, identity);
+  }
+
+  Future<(Directory, _Stamp)> _createDefaultTemp(
+    Directory parent,
+    _Stamp parentIdentity,
+  ) async {
+    if (!_Stamp.read(parent.path).sameIdentity(parentIdentity)) {
+      throw const FormatException();
+    }
+    final created = await parent.createTemp('asg-linked-sdk-review-');
+    if (!_Stamp.read(parent.path).sameIdentity(parentIdentity)) {
+      throw const FormatException();
+    }
+    final before = _Stamp.read(created.path);
+    final canonical = await created.resolveSymbolicLinks();
+    if (!_Stamp.read(parent.path).sameIdentity(parentIdentity) ||
+        before.mode & 0xf000 != 0x4000 ||
+        before.mode & 0x3f != 0 ||
+        !before.sameFile(_Stamp.read(canonical)) ||
+        !before.sameFile(_Stamp.read(created.path))) {
+      throw const FormatException();
+    }
+    return (Directory(canonical), before);
   }
 
   Future<void> _disjoint(String a, String b) async {
@@ -374,8 +429,23 @@ class NativeImportedLinkedDartDiagnosticsHost
         throw const FormatException();
       }
       job.check();
+      final defaultParent = _createTemp == null
+          ? await _defaultTempParent(request, python, job)
+          : null;
+      job.check();
       job.tempAttempted = true;
-      final created = await _createTemp();
+      final Directory created;
+      _Stamp? defaultIdentity;
+      if (defaultParent == null) {
+        created = await _createTemp!();
+      } else {
+        final owned = await _createDefaultTemp(
+          defaultParent.$1,
+          defaultParent.$2,
+        );
+        created = owned.$1;
+        defaultIdentity = owned.$2;
+      }
       // A rejected injected/foreign directory is never adopted for deletion.
       if (await FileSystemEntity.type(created.path, followLinks: false) !=
           FileSystemEntityType.directory) {
@@ -408,8 +478,15 @@ class NativeImportedLinkedDartDiagnosticsHost
           !await temp.list(followLinks: false).isEmpty) {
         throw const FormatException();
       }
+      final admittedIdentity = _Stamp.read(temp.path);
+      if (defaultIdentity != null &&
+          !admittedIdentity.sameFile(defaultIdentity)) {
+        throw const FormatException();
+      }
       job.temp = temp;
-      job.tempStamp = _Stamp.read(temp.path);
+      // Retain the original default-created child, never a replacement sampled
+      // after asynchronous path/scope admission.
+      job.tempStamp = defaultIdentity ?? admittedIdentity;
       job.check();
       for (final name in _assets) {
         final helper = File(path.join(temp.path, name));
