@@ -33850,7 +33850,7 @@ requirements in private inert fixtures, before proposing any production bridge.
 No new host/workspace/analyzer dispatch or consent/policy authority is admitted.
 
 
-### Canonical task: 404-linked-workspace-grant-admission — In progress
+### Canonical task: 404-linked-workspace-grant-admission — Done
 
 Existing full linked diagnostics/F20/#404 prerequisite, dependency verified PR886
 merge above. Outcome: define retained original-bootstrap handle and one-use owner
@@ -34090,7 +34090,7 @@ Admission work now has concrete design/evidence; publication, fresh exact review
 requiredCI and verifiedmerge still needed before Done or dependent source edits.
 
 
-### Canonical task: 404-linked-owned-bootstrap-transport — Queued
+### Canonical task: 404-linked-owned-bootstrap-transport — In progress
 
 Existing F20/#404 metadata-only prerequisite. Dependency: verified merge of
 404-linked-workspace-grant-admission, including final admission review. Observable
@@ -34150,3 +34150,134 @@ Final private duplicationfault4/retirementcomparative4/fixedtransport7 controls
 reran with strict ResourceWarnings; RED outcomes remain rejected-design evidence.
 Only4canonicaldocs changed from verifiedPR886; production runtime/assets/workflows
 unchanged. Exact PRreview/requiredCI/verifiedmerge remain pending before Done.
+
+
+### Workspace ownership admission merged; metadata transport implementation started
+
+PR #887 protected-merged650c8c6fa7bce9f0f8ce40c49dc87c08bea56b3d; pluginmain,
+mergedPR/rawtree/fetchedorigin agree treeeb8448df5d4a3d5894e60e06e2a5f275eac2256a,
+exact testedlocal045693f2/publishede45aad1. CI45075965442 Flutter137373123258/
+Python137373123528 EVERYstep/poststep success; decoded0errors/Python0ResourceWarnings.
+Fresh final exact4doc review/0threads/unchangedhead-base-tree and positiveLOCALREADY
+preceded protectedmerge. Manual observedCI939s/providerdurationsunknown. Local
+Flutter3519/13explicit skips/analyze/format/web/product32/inventory9/finalprivate
+controls pass. Admission Done; production transport ownership not yet delivered.
+Coordinator merge/outcome recorded and completed integration/claim released.
+
+Immediately claimed404-linked-owned-bootstrap-transport-integration with disjoint
+shared docs/inventory scope and assigned8path source track to ASG-transport in
+registered404-packed-head-helper, fresh verified-main branch requested. Contract
+/tmp/asg404-owned-bootstrap-transport-writer-contract.json carries complete final
+reviewed constraints/dependency evidence. Implement a TRANSPORT-ONLY readset,
+not manager-recognized creator grant; no workspace or diagnostics route. Original
+fixed6/currentlaunch/capturedmodule binding, one-use owneddup/retirement, shared
+budgets/deadline/Stop, globalvalidationordering and bothowner+unusedproducer cleanup
+BEFORE reply serialization remain required. Sourcewriter must claim before editing,
+renew, then exact scoped tested stop/release handoff before root adoption. Root
+owns final broad checks/builds/publication. No competing runtime/build/model work.
+Full diagnostics/F20/CE01/#404 remains open, analysisdisabled; #400/marketplace/
+F23-last/unrelated primary edits and owner-started processes preserved.
+
+
+### Metadata transport implementation: early-output review checkpoint
+
+Resumedebc891a; instructions unchanged, pluginmain650c8c6f/no open PR, registered
+worktrees and two disjoint valid claims, no integration lock. Root renewed shared
+integration lease; sourcewriter confirms architecture settled and source work begun
+under its8path claim. Current approach: transport-only producer/readset nested in
+fixed inline entry, optional INTERNAL SDK-snapshot lifecycle only, composite SDK+
+transport global phases; no public FD/path constructor or manager creator grant.
+No scoped handoff or new test result is claimed yet.
+
+Root inspected current _run_raw_sdk_transport/review_sdk/owner.fence/finish_cleanup.
+Two paths need explicit handling in the new ownership flow: parser/constructor or
+diagnostic-refusal can bypass SDK-owner construction, so unused producer cleanup
+must settle BEFORE those outputs; existing candidate-reply sizing canonicalizes
+before owner cleanup, so move sizing and SDK identity/reply serialization after
+BOTH owner/producer settlement as required. Writer acknowledged and is implementing
+these guards, including early failures. Transport rereads must occur in global
+catalog/acquisition phase BEFORE complete SDK/copy entry pass; never add late body
+checks to verify_endpoints. Exactly one shared owner and ≤4 global participants.
+
+Next continue same owned implementation through focused original6/currentlaunch/
+FDreuse/Stop/deadline/cleanup regressions, then stopped scoped handoff and root
+independent checks. No source adoption/publication/merge, workspace/analyzer enable,
+SDK/analyzer/model/importedrepo execution, install/deploy or stable replacement.
+Full F20/CE01/#404 remains open; #400/marketplace/F23-last and unrelated primary
+edits/owner-started processes preserved.
+
+
+### Owned transport source checkpoint and actual-diff review
+
+Resumed38e630f, guidelines unchanged, pluginmain650c8c6f/no open PR; root/source
+claims disjoint and valid, no integration lock. Sourcewriter reports implemented
+nested inline-only transport producer/readset, immutable original6/finalsession,
+sameowner composite global phases, earlyfailure drain and postcleanup reply/identity
+serialization. Current source changes4of8ownedpaths (entry/helper/Pythontests/native
+fixture); no manager grant/constructor/route or wire/schema widening.
+
+Focused writer evidence: bootstrap/capacity11groups PASS0.848s
+/tmp/asg404-transport-checkpoint.log; producer7groups PASS1.017s
+/tmp/asg404-transport-owned-first.log; expanded producer+serialization9groups
+PASS1.075s /tmp/asg404-transport-serialization.log. Sets overlap; do NOT sum counts.
+Initial full155run had two stale hook expectations after premature serialization
+was removed; revised hooks assert ownerclosed and firstpostcleanup encoding, with
+Stop/deadline revocation passing. Exact structural UTF8/JSONescape capacity counting
+retains refusal-space preflight WITHOUT serializing packets before cleanup; tests
+independently compare canonical byte lengths. Retainedroot correctly consumes one
+existing baseline16slot:15externalFD positive,16owner-census refusal,17startup refusal;
+no cap increase/census hiding. These are sourcewriter focused observations, not
+root final fullchecks or a delivered revision; source stillowned/unpublished.
+
+Root inspected actual helper/inline diff. Transport body/hash work is in catalog
+phase before global entries; separate transport-only composite/endpointchecks align
+with no workspace authority. Requested one acquisition-order improvement: reject
+failed transport adoption/fixed6 mismatch BEFORE sdk.acquire_readonly payload/library
+reads. If SDK constructor/pin is needed for SDK-root overlap proof, constructor→
+adopt→payloadacquire is acceptable; do not sacrifice root separation for ordering.
+Alternative adoptfirst requires explicit revalidation after SDK pin. Add regression
+showing rejected transfer does not acquire SDK payload. Native actualworker/broader
+regressions are next, then tested exact stop/release handoff and root integration.
+No source adoption/publication/merge, new native/fullacceptance claim, SDK/analyzer/
+model execution, stable replacement or deployment. Full404/analysisdisabled/#400/
+marketplace/F23-last and unrelated owner edits/processes preserved.
+
+
+### Owned bootstrap transport integrated and independently validated
+
+Clean stopped/released source92b0144465b76dc7f18c91a46d6192a403c73358 plus
+forwardbd6d825dce6168e2046553a3822785274b82316c (source treef0bec26c152a63902c71357d9684a4d30ff0960c)
+adopted asd9d23530 thenaf2df4c2 after verified release and expanded exclusive
+404-linked-owned-bootstrap-transport-publication claim. No same-task unmerged
+handoff dependency or shell-failure continuation; scope acquired BEFORE adoption.
+Exactly4sourcepaths changed; root owns inventory/sharedhistory. Private source
+branch preserved, no owned fixture processes remain.
+
+Root review reproduced a late-inserted owned-FD close mutation: initial worker
+returned0 rather than2 after transport had already drained. Red log
+/tmp/asg404-owned-transport-drain-order-red.log (0!=2). Forwardfix explicitly keeps
+transport duplicate LAST, regardless dict insertion/acquisition order; knownlaterFD
+mutation nowcleanup_uncertain/allfactscleared. Existing native postchecks remained
+mandatory; no escaped app acceptance claim. Early parser/constructor/diagnostic exits
+settle unusedproducer, exact structural capacity math preserves preflight refusal
+space without reply serialization, and SDKidentity/finalresponse encode only after
+BOTH cleanup domains. SDKroot pin preserves disjointness, rejectedtransfer before
+SDKpayload, fixedoriginal6body work before globalentries, metadata-only cleanup
+continuity and retainedlast drain. No manager-recognized grant/workspace route.
+
+Writer168Python/74Dart/native9/scopedanalysis/format pass. Root independent final
+checks: Flutter3519pass/13explicit skips2m09s; Python168pass18.825s; legacy94pass
+68.877s +20entrypass25.454s; policy11pass; native9pass7s; analysis clean4.3s;
+929fileformat unchanged2.38s; product32/inventory9pass; privateMac and web22.8s
+builds pass. All FOUR Python helpers byte-identical to source in BOTH builds.
+Generated inventory refreshed for changed source/tests before consistency check.
+Logs /tmp/asg404-owned-transport-root-{flutter,python,legacy,legacy-entry,policy,
+native,analysis,format,product,inventory,macos,web}.log. HelperSHA256
+59299ac972e263c6591e0ecd847b5f84c585f914fd0a8288b835351cac2deaed;
+entrySHA4cf4c7d96eb38c5655750579a93e01b5732cdea657fdabb5ed5ec272f83e24d8.
+Actual native currenthelper peak30/read517155/meta1056097 (not prior sourcebytes).
+Exact PRreview/requiredCI/verifiedmerge remain pending; canonical task In progress.
+Metadata continuity only, no authentication/atomicFD/currentness guarantee or actual
+workspace delegation, SDK/analyzer/model/inputrepo execution, policy/consent widening,
+stable app replacement or deployment. Full404/analysisdisabled/#400/marketplace/
+F23-last/unrelated owner edits and owner-started processes preserved.

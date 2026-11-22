@@ -578,7 +578,8 @@ class SdkAcquisitionTests(unittest.TestCase):
                     result = original_canonical(value)
                     if isinstance(value, dict) and value.get('scope') == 'imported-linked-dart-sdk-review' and value.get('status') == 'reviewed':
                         calls[0] += 1
-                        if calls[0] == 2:
+                        self.assertTrue(owners and owners[-1]._closed)
+                        if calls[0] == 1:
                             if late == 'stopped': self.fixture.c._stop_requested = True
                             else: expired[0] = True
                     return result
@@ -586,7 +587,7 @@ class SdkAcquisitionTests(unittest.TestCase):
                     with patch.object(cls, 'finish_cleanup', cleanup), patch.object(diagnostics, 'acquisition_owner_class', return_value=cls), patch.object(reader, 'canonical', encode), patch.object(time, 'monotonic', side_effect=lambda: now + (1000 if expired[0] else 0)):
                         value = diagnostics.review_sdk(raw, self.fixture.c, comparison, reader)
                 finally: self.fixture.c._stop_requested = False
-                self.assertGreaterEqual(calls[0], 2)
+                self.assertGreaterEqual(calls[0], 1)
                 self.assertEqual((value['status'], value['reason']), ('refused', late))
                 for key in ('sdk_identity', 'descriptor_peak', 'read_bytes', 'metadata_bytes'): self.assertIsNone(value[key])
 
@@ -1838,7 +1839,7 @@ class BootstrapSnapshotTests(unittest.TestCase):
         handler, dispatched, loaded, opened = [], [], [], []
         output, errors = io.StringIO(), io.StringIO()
         exec_, compile_, open_, read_ = builtins.exec, builtins.compile, os.open, os.read
-        close_, fstat_, link_, unlink_ = os.close, os.fstat, os.link, os.unlink
+        close_, fstat_, link_, unlink_, dup_ = os.close, os.fstat, os.link, os.unlink, os.dup
         previous = {name: module for name, module in sys.modules.items() if name.startswith('asg_snapshot_')}
         def event(name):
             if mutate is not None: mutate(name, namespace)
@@ -1848,8 +1849,16 @@ class BootstrapSnapshotTests(unittest.TestCase):
             event('handler')
         def opening(name, flags, *args, **kwargs):
             if namespace.get('_candidate', [None])[0] is not None:
-                if name in self.names or name == 'request.json' or str(name).startswith(str(root)):
-                    raise AssertionError('No bootstrap open after candidate load')
+                if name in (*self.names, 'request.json', 'sdk-session') or str(name).startswith(str(root)):
+                    producer = namespace.get('_producer')
+                    owner = getattr(producer, 'owner', None)
+                    parent = kwargs.get('dir_fd')
+                    allowed = (name in (*self.names, 'request.json', 'sdk-session')
+                        and owner is not None and parent in owner.fds
+                        and not flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC)
+                        and reader.signature(os.fstat(parent))[:2] ==
+                            (context['device'], context['inode']))
+                    if not allowed: raise AssertionError('No bootstrap code/request path fallback')
             result = open_(name, flags, *args, **kwargs)
             opened.append((name, result))
             event('open:' + str(name))
@@ -1858,19 +1867,41 @@ class BootstrapSnapshotTests(unittest.TestCase):
             value = read_(fd, count)
             name = next((str(name) for name, held in reversed(opened) if held == fd), '')
             event('read:' + name)
+            if namespace.get('_candidate', [None])[0] is not None and name in (*self.names, 'request.json', 'sdk-session'):
+                event('transport-read:' + name)
             return value
+        def duplicating(fd):
+            producer = namespace.get('_producer')
+            if producer is not None and fd == namespace.get('_root') and producer.owner is not None:
+                event('transport-dup-before')
+                value = dup_(fd)
+                namespace['_test_owned_duplicate'] = value
+                event('transport-dup-after')
+                return value
+            return dup_(fd)
         def closing(fd):
             name = next((str(name) for name, held in reversed(opened) if held == fd), '')
             event('close-before:' + name)
+            producer = namespace.get('_producer')
+            owner = getattr(producer, 'owner', None)
+            transport = getattr(owner, '_bootstrap_transport', None)
+            owned_transport = transport is not None and fd == transport.fd
+            if owned_transport: event('transport-owned-close-before')
             if name == str(root): event('root-close-before')
             result = close_(fd)
             event('close-after:' + name)
+            if owned_transport: event('transport-owned-close-after')
             if name == str(root): event('root-close-after')
             return result
         def identity(fd):
             if namespace.get('_fds', {}).get(fd, 'missing') is None:
                 name = next((str(name) for name, held in reversed(opened) if held == fd), '')
                 event('acquired-fstat:' + name)
+            producer = namespace.get('_producer')
+            owner = getattr(producer, 'owner', None)
+            if (owner is not None and fd == namespace.get('_test_owned_duplicate')
+                    and owner.fds.get(fd, 'missing') is None):
+                event('transport-acquired-fstat')
             return fstat_(fd)
         def linking(*args, **kwargs):
             event('link-before')
@@ -1912,7 +1943,7 @@ class BootstrapSnapshotTests(unittest.TestCase):
                  patch.object(signal, 'signal', install), patch.object(os, 'setsid'), \
                  patch.object(sys, 'stdout', output), patch.object(sys, 'stderr', errors), \
                  patch.object(os, 'open', opening), patch.object(os, 'read', reading), \
-                 patch.object(os, 'close', closing), patch.object(os, 'fstat', identity), \
+                 patch.object(os, 'close', closing), patch.object(os, 'fstat', identity), patch.object(os, 'dup', duplicating), \
                  patch.object(os, 'link', linking), patch.object(os, 'unlink', unlinking), \
                  patch.object(builtins, 'compile', compiling), patch.object(builtins, 'exec', executing):
                 with self.assertRaises(SystemExit) as exit_: exec_(code, namespace)
@@ -1975,7 +2006,7 @@ class BootstrapSnapshotTests(unittest.TestCase):
                 self.assertTrue(state['_stopped'][0]); self.assertFalse(state['_fds'])
                 if state['_candidate'][0] is not None:
                     self.assertTrue(state['_candidate'][0]._stop_requested)
-                if stage != 'dispatch': self.assertFalse(dispatched)
+                if stage not in ('dispatch', 'root-close-before', 'root-close-after'): self.assertFalse(dispatched)
 
     def test_original_root_retarget_and_wrong_context_never_creates_marker(self):
         for fault in ('identity', 'nonce', 'hash', 'budget', 'unknown', 'retarget'):
@@ -2042,8 +2073,8 @@ class BootstrapSnapshotTests(unittest.TestCase):
                 (root / 'request.json').write_bytes(b'changed after capture')
                 (root / self.names[1]).write_bytes(b'raise AssertionError("NEVER EXECUTE")')
         code, output, errors, state, dispatched, loaded = self.run_launch(root, context, mutate=changed)
-        self.assertEqual((code, errors), (0, ''))
-        self.assertEqual(json.loads(output)['status'], 'reviewed')
+        self.assertEqual((code, errors), (2, ''))
+        self.assertEqual(json.loads(output)['reason'], 'input_changed')
         self.assertTrue(fired); self.assertEqual(len(loaded), 4)
         # This is snapshot continuity only. Native postchecks MUST reject these
         # changed transport files, despite this worker using trusted originals.
@@ -2109,11 +2140,17 @@ class BootstrapSnapshotTests(unittest.TestCase):
         baseline = census()
         held = []
         try:
-            for _ in range(16 - baseline): held.append(os.open('/dev/null', os.O_RDONLY))
+            for _ in range(15 - baseline): held.append(os.open('/dev/null', os.O_RDONLY))
             root, context = self.fixture_launch()
             code, output, errors, state, dispatched, loaded = self.run_launch(root, context)
             self.assertEqual((code, errors), (0, ''))
             self.assertEqual(json.loads(output)['status'], 'reviewed')
+            held.append(os.open('/dev/null', os.O_RDONLY))
+            root, context = self.fixture_launch()
+            code, output, errors, state, dispatched, loaded = self.run_launch(root, context)
+            self.assertEqual((code, errors), (2, ''))
+            self.assertEqual(json.loads(output)['reason'], 'descriptor_limit')
+            self.assertTrue(state['_producer'].retired); self.assertFalse(state['_fds'])
             held.append(os.open('/dev/null', os.O_RDONLY))
             root, context = self.fixture_launch()
             code, output, errors, state, dispatched, loaded = self.run_launch(root, context)
@@ -2138,6 +2175,351 @@ class BootstrapSnapshotTests(unittest.TestCase):
         self.assertEqual(errors, 'Linked SDK bootstrap cleanup uncertain.\n')
         self.assertFalse(loaded); self.assertFalse((root / 'sdk-session').exists())
         self.assertEqual(census(), baseline)
+
+
+class ReplyCapacityTests(unittest.TestCase):
+    def test_exact_canonical_capacity_without_reply_packet_serialization(self):
+        for value in (None, True, False, 0, -12345, '', 'é😀\n\t"\\', [], [None, 'x'],
+                      {'first': '😀', 'second': None, 'flags': [False, 123]}):
+            expected = len(reader.canonical(value).encode('utf-8'))
+            with patch.object(reader, 'canonical', side_effect=AssertionError('No reply serialization')):
+                self.assertEqual(diagnostics._canonical_capacity(value), expected)
+
+@unittest.skipUnless(sys.platform == 'darwin', 'Mac retained transport')
+class OwnedTransportTests(unittest.TestCase):
+    setUp = BootstrapSnapshotTests.setUp
+    make_sdk = BootstrapSnapshotTests.make_sdk
+    sdk_wire = BootstrapSnapshotTests.sdk_wire
+    fixture_launch = BootstrapSnapshotTests.fixture_launch
+    run_launch = BootstrapSnapshotTests.run_launch
+    names = BootstrapSnapshotTests.names
+
+    def test_actual_producer_is_same_owner_readset_not_workspace_grant(self):
+        root, context = self.fixture_launch()
+        code, output, errors, state, dispatched, loaded = self.run_launch(root, context)
+        self.assertEqual((code, errors), (0, ''))
+        value = json.loads(output)
+        self.assertEqual(value['status'], 'reviewed')
+        producer = state['_producer']; owner = producer.owner
+        self.assertTrue(producer.retired); self.assertTrue(owner._closed)
+        self.assertFalse(owner.fds); self.assertFalse(owner.scans); self.assertFalse(state['_fds'])
+        self.assertIsNone(state['_root'])
+        self.assertIs(owner._bootstrap_transport.owner, owner)
+        self.assertIsNone(owner._bootstrap_grant); self.assertIsNone(owner._workspace_manager)
+        self.assertGreater(value['read_bytes'], 111)
+        self.assertLessEqual(value['descriptor_peak'], 128)
+        self.assertEqual(set(p.name for p in root.iterdir()), {*self.names, 'request.json', 'sdk-session'})
+        self.assertFalse((root / 'asg-linked-workspace').exists())
+
+    def test_reply_serialization_waits_for_both_cleanup_domains_even_on_early_failures(self):
+        for mode in ('success', 'constructor', 'diagnostic', 'invalid'):
+            with self.subTest(mode=mode):
+                root, context = self.fixture_launch()
+                if mode == 'diagnostic':
+                    reviewed = self.sdk_wire()
+                    data = dict(version=1, scope='imported-linked-dart-diagnostics-request',
+                        diagnostics_profile=diagnostics.PROFILE, sdk_review_request=reader.canonical(reviewed),
+                        sdk_review_receipt_sha256='d' * 64,
+                        sdk_identity=reader.canonical(dict(root=str(self.sdk), version='3.10.0',
+                            runtime_sha256='a'*64, analyzer_sha256='b'*64,
+                            library_manifest_sha256='c'*64, library_files=1, library_bytes=0)),
+                        replacement=(self.fixture.copy / 'lib/main.dart').read_bytes().decode(), run_id='f'*32,
+                        source_verified=False, project_verified=False, mutation_authorized=False, execution_authorized=False)
+                    body = reader.canonical(data).encode()
+                elif mode == 'invalid': body = b'{'
+                else: body = (root / 'request.json').read_bytes()
+                (root / 'request.json').write_bytes(body)
+                context['request_byte_length'] = len(body); context['request_sha256'] = hashlib.sha256(body).hexdigest()
+                serializations = []
+                def mutate(event, state):
+                    if event == 'exec-after:<asg-snapshot:imported_linked_dart_diagnostics>' and mode == 'constructor':
+                        module = sys.modules['asg_snapshot_imported_linked_dart_diagnostics']
+                        def factory(*args):
+                            class Refused:
+                                def __init__(self, *args):
+                                    raise sys.modules['asg_snapshot_imported_linked_commit_copy_recheck'].Refusal('unsupported_host')
+                            return Refused
+                        module.acquisition_owner_class = factory
+                    if event == 'exec-after:<asg-snapshot:imported_linked_commit_copy_recheck>':
+                        module = sys.modules['asg_snapshot_imported_linked_commit_copy_recheck']
+                        canonical = module.canonical
+                        def checked(value):
+                            if isinstance(value, dict) and value.get('scope') in (
+                                    'imported-linked-dart-sdk-review', 'imported-linked-dart-diagnostics'):
+                                producer = state['_producer']
+                                self.assertTrue(producer.retired)
+                                if producer.owner is not None:
+                                    self.assertTrue(producer.owner._closed)
+                                    self.assertFalse(producer.owner.fds); self.assertFalse(producer.owner.scans)
+                                serializations.append(True)
+                            return canonical(value)
+                        module.canonical = checked
+                code, output, errors, state, dispatched, loaded = self.run_launch(root, context, mutate=mutate)
+                self.assertTrue(state['_producer'].retired); self.assertFalse(state['_fds'])
+                if mode == 'invalid': self.assertEqual(output, '')
+                else:
+                    self.assertTrue(serializations)
+                    self.assertEqual(json.loads(output)['status'], 'reviewed' if mode == 'success' else 'refused' if mode == 'constructor' else 'unavailable')
+
+    def test_foreign_original_reuse_before_and_between_validation_duplicate_preserved(self):
+        for phase in ('dispatch', 'transport-dup-before'):
+            with self.subTest(phase=phase):
+                root, context = self.fixture_launch()
+                foreign = self.fixture.f.base / ('foreign-' + str(self.case))
+                foreign.write_bytes(b'foreign descriptor remains owned by harness')
+                held, fired = [], []
+                def mutate(event, state):
+                    if event == phase and not fired:
+                        fired.append(True)
+                        original = state['_root']
+                        os.close(original)
+                        value = os.open(foreign, os.O_RDONLY)
+                        self.assertEqual(value, original); held.append(value)
+                try:
+                    code, output, errors, state, dispatched, loaded = self.run_launch(root, context, mutate=mutate)
+                    self.assertEqual(code, 2); self.assertTrue(fired)
+                    self.assertTrue(os.fstat(held[0])); self.assertFalse(state['_fds'])
+                    self.assertIsNone(state['_root']); self.assertTrue(state['_quarantined'])
+                    self.assertEqual(json.loads(output)['reason'], 'cleanup_uncertain')
+                    self.assertTrue(state['_producer'].owner._closed)
+                    self.assertNotIn(held[0], state['_producer'].owner.fds)
+                finally:
+                    for fd in held: os.close(fd)
+
+    def test_duplicate_registration_and_original_retirement_unknown_close_dominates(self):
+        for phase in ('transport-acquired-fstat', 'root-close-before', 'root-close-after'):
+            root, context = self.fixture_launch()
+            fired = []
+            def mutate(event, state):
+                if event == phase and not fired:
+                    fired.append(True); raise OSError('unknown transfer operation')
+            code, output, errors, state, dispatched, loaded = self.run_launch(root, context, mutate=mutate)
+            self.assertTrue(fired); self.assertEqual(code, 2)
+            self.assertEqual(json.loads(output)['reason'], 'cleanup_uncertain')
+            self.assertFalse(state['_fds']); self.assertTrue(state['_producer'].retired)
+            self.assertTrue(state['_producer'].owner.uncertain)
+            self.assertFalse(state['_producer'].owner.fds)
+
+    def test_stop_and_deadline_during_duplicate_retirement_and_final_checks(self):
+        for phase in ('transport-dup-before', 'transport-dup-after', 'transport-acquired-fstat',
+                      'root-close-before', 'root-close-after'):
+            for signal in ('stop', 'deadline'):
+                root, context = self.fixture_launch()
+                fired = []
+                def mutate(event, state):
+                    if event == phase and not fired:
+                        fired.append(True)
+                        if signal == 'stop': state['_stop'](None, None)
+                        else:
+                            state['_deadline'] = 0
+                            state['_producer'].owner.deadline = 0
+                code, output, errors, state, dispatched, loaded = self.run_launch(root, context, mutate=mutate)
+                self.assertTrue(fired); self.assertEqual(code, 2)
+                if output: self.assertEqual(json.loads(output)['reason'], 'stopped' if signal == 'stop' else 'deadline')
+                self.assertFalse(state['_fds']); self.assertFalse(state['_producer'].owner.fds)
+                self.assertTrue(state['_producer'].retired)
+
+    def test_oneuse_copied_callback_wrong_owner_and_launch_binding(self):
+        for mode in ('copied', 'wrong-owner', 'raw', 'nonce'):
+            root, context = self.fixture_launch()
+            outcomes = []
+            def mutate(event, state):
+                if event != 'dispatch': return
+                producer = state['_producer']
+                bind, adopt = producer.bind, producer.adopt
+                if mode == 'nonce': state['_context']['nonce'] = 'b' * 32
+                elif mode == 'raw':
+                    producer.bind = lambda owner, raw, *args: bind(owner, raw + ' ', *args)
+                else:
+                    def bound(owner, *args):
+                        result = bind(owner, *args)
+                        if mode == 'wrong-owner':
+                            try: producer.adopt(object())
+                            except Exception as error: outcomes.append(str(error))
+                            else: self.fail('Wrong owner accepted')
+                        return result
+                    producer.bind = bound
+                    if mode == 'copied':
+                        def adopted(owner):
+                            result = adopt(owner)
+                            import copy
+                            try: copy.copy(adopt)(owner)
+                            except Exception as error: outcomes.append(str(error))
+                            else: self.fail('Copied callback reused')
+                            return result
+                        producer.adopt = adopted
+            code, output, errors, state, dispatched, loaded = self.run_launch(root, context, mutate=mutate)
+            self.assertEqual(code, 0 if mode in ('copied', 'wrong-owner') else 2)
+            self.assertTrue(state['_producer'].retired); self.assertFalse(state['_fds'])
+            if mode in ('copied', 'wrong-owner'): self.assertEqual(outcomes, ['invalid_output'])
+            else: self.assertEqual(json.loads(output)['reason'], 'invalid_output')
+
+    def test_exact_original_catalog_data_session_and_global_ordering(self):
+        for mode in ('add', 'remove', 'hardlink', 'request', 'session', 'late-copy'):
+            root, context = self.fixture_launch()
+            fired = []
+            def mutate(event, state):
+                if mode != 'late-copy' and event == 'transport-dup-before' and not fired:
+                    fired.append(True)
+                    if mode == 'add': (root / 'foreign').write_bytes(b'preserve')
+                    elif mode == 'remove': (root / 'request.json').unlink()
+                    elif mode == 'hardlink': os.link(root / self.names[1], root / 'linked')
+                    elif mode == 'request': (root / 'request.json').write_bytes(b'changed')
+                    else: (root / 'sdk-session').write_bytes(b'changed')
+                if mode == 'late-copy' and event == 'transport-read:sdk-session' and not fired:
+                    fired.append(True)
+                    (self.fixture.f.copy / 'data.bin').write_bytes(b'changed during transport body phase')
+            code, output, errors, state, dispatched, loaded = self.run_launch(root, context, mutate=mutate)
+            self.assertTrue(fired); self.assertEqual(code, 2)
+            self.assertEqual(json.loads(output)['reason'], 'input_changed')
+            self.assertFalse(state['_fds']); self.assertFalse(state['_producer'].owner.fds)
+            if mode == 'add': self.assertEqual((root / 'foreign').read_bytes(), b'preserve')
+
+
+
+    def test_rejected_transport_precedes_sdk_payload_acquisition(self):
+        for fault in ('catalog', 'raw', 'duplicate'):
+            root, context = self.fixture_launch()
+            reads, fired, duplicate_fault = [], [], []
+            def mutate(event, state):
+                if event == 'exec-after:<asg-snapshot:imported_linked_dart_diagnostics>':
+                    module = sys.modules['asg_snapshot_imported_linked_dart_diagnostics']
+                    acquire = module.SdkAcquisition.acquire_readonly
+                    def payload(value): reads.append(True); return acquire(value)
+                    module.SdkAcquisition.acquire_readonly = payload
+                if event == 'dispatch' and not fired:
+                    fired.append(True)
+                    if fault == 'catalog': (root / 'foreign').write_bytes(b'keep')
+                    elif fault == 'raw':
+                        producer = state['_producer']; bind = producer.bind
+                        producer.bind = lambda owner, raw, *args: bind(owner, raw + ' ', *args)
+                if fault == 'duplicate' and event == 'transport-acquired-fstat' and not duplicate_fault:
+                    duplicate_fault.append(True)
+                    raise OSError('owned duplicate unknown before SDK payload')
+            code, output, errors, state, dispatched, loaded = self.run_launch(root, context, mutate=mutate)
+            self.assertEqual(code, 2); self.assertFalse(reads)
+            self.assertTrue(state['_producer'].retired)
+            self.assertFalse(state['_fds']); self.assertFalse(state['_producer'].owner.fds if state['_producer'].owner else {})
+
+
+    def test_mutation_during_owned_cleanup_and_duplicate_close_unknown_clear_facts(self):
+        for mode in ('transport-mutation', 'duplicate-close'):
+            root, context = self.fixture_launch()
+            fired = []
+            def mutate(event, state):
+                producer = state.get('_producer')
+                owner = getattr(producer, 'owner', None)
+                if owner is None or not owner._closed or fired: return
+                if mode == 'transport-mutation' and event.startswith('close-before:'):
+                    fired.append(True)
+                    (root / 'request.json').write_bytes(b'changed DURING descriptor cleanup')
+                if mode == 'duplicate-close' and event == 'transport-owned-close-after':
+                    fired.append(True); raise OSError('owned duplicate close acknowledgement unknown')
+            code, output, errors, state, dispatched, loaded = self.run_launch(root, context, mutate=mutate)
+            self.assertTrue(fired); self.assertEqual(code, 2)
+            value = json.loads(output)
+            self.assertEqual(value['reason'], 'cleanup_uncertain')
+            for field in ('sdk_identity', 'descriptor_peak', 'read_bytes', 'metadata_bytes'): self.assertIsNone(value[field])
+            self.assertFalse(state['_fds']); self.assertFalse(state['_producer'].owner.fds)
+            if mode == 'transport-mutation':
+                self.assertEqual((root / 'request.json').read_bytes(), b'changed DURING descriptor cleanup')
+
+    def test_both_same_owner_capacity_points_refuse_without_sdk_payload(self):
+        for target in (112, 111):
+            root, context = self.fixture_launch()
+            peaks, reads = [], []
+            def mutate(event, state):
+                if event == 'exec-after:<asg-snapshot:imported_linked_dart_diagnostics>':
+                    module = sys.modules['asg_snapshot_imported_linked_dart_diagnostics']
+                    acquire = module.SdkAcquisition.acquire_readonly
+                    def payload(value): reads.append(True); return acquire(value)
+                    module.SdkAcquisition.acquire_readonly = payload
+                if event == 'dispatch':
+                    producer = state['_producer']; bind = producer.bind
+                    def filled(owner, *args):
+                        bind(owner, *args)
+                        while len(owner.fds) < target: owner.dup(state['_root'])
+                        peaks.append(16 + len(owner.fds))
+                    producer.bind = filled
+            code, output, errors, state, dispatched, loaded = self.run_launch(root, context, mutate=mutate)
+            self.assertEqual((code, errors), (2, ''))
+            self.assertEqual(json.loads(output)['reason'], 'descriptor_limit')
+            self.assertEqual(peaks, [16 + target]); self.assertFalse(reads)
+            self.assertTrue(state['_producer'].retired); self.assertFalse(state['_fds'])
+            self.assertEqual(state['_producer'].owner.peak, 128)
+            self.assertFalse(state['_producer'].owner.fds)
+
+
+    def test_final_transport_body_phase_rejects_every_original_entry_change(self):
+        for name in (*self.names, 'request.json', 'sdk-session'):
+            for fault in ('rewrite', 'replace', 'hardlink'):
+                with self.subTest(name=name, fault=fault):
+                    root, context = self.fixture_launch()
+                    final_phase, fired = [], []
+                    def mutate(event, state):
+                        if event == 'dispatch':
+                            producer = state['_producer']; adopt = producer.adopt
+                            def adopted(owner):
+                                value = adopt(owner); catalogs = value.verify_catalogs; phases = []
+                                def checked():
+                                    phases.append(True)
+                                    if len(phases) == 2: final_phase.append(True)
+                                    return catalogs()
+                                value.verify_catalogs = checked
+                                return value
+                            producer.adopt = adopted
+                        if final_phase and event == 'transport-read:' + name and not fired:
+                            fired.append(True); target = root / name
+                            if fault == 'rewrite': target.write_bytes(b'changed during FINAL body work')
+                            elif fault == 'replace':
+                                target.rename(root / (name + '.held'))
+                                target.write_bytes(b'foreign replacement preserved')
+                            else: os.link(target, self.fixture.f.base / ('final-link-' + str(self.case)))
+                    code, output, errors, state, dispatched, loaded = self.run_launch(root, context, mutate=mutate)
+                    self.assertTrue(fired); self.assertEqual(code, 2)
+                    self.assertEqual(json.loads(output)['reason'], 'cleanup_uncertain')
+                    for field in ('sdk_identity', 'descriptor_peak', 'read_bytes', 'metadata_bytes'):
+                        self.assertIsNone(json.loads(output)[field])
+                    self.assertFalse(state['_fds']); self.assertFalse(state['_producer'].owner.fds)
+                    if fault == 'replace': self.assertEqual((root / name).read_bytes(), b'foreign replacement preserved')
+
+    def test_module_frame_failure_and_unused_original_unknown_close_are_drained(self):
+        for close_fault in (False, True):
+            root, context = self.fixture_launch()
+            fired = []
+            def mutate(event, state):
+                if event == 'dispatch': state['modules'].pop('imported_linked_commit_copy_recheck')
+                if close_fault and event == 'root-close-after' and not fired:
+                    fired.append(True); raise OSError('unused original close acknowledgement unknown')
+            code, output, errors, state, dispatched, loaded = self.run_launch(root, context, mutate=mutate)
+            self.assertEqual((code, output), (2, ''))
+            self.assertTrue(state['_producer'].retired); self.assertFalse(state['_fds']); self.assertIsNone(state['_root'])
+            if close_fault: self.assertEqual(errors, 'Linked SDK bootstrap cleanup uncertain.\n')
+
+
+    def test_retained_transport_drains_last_after_later_owned_acquisition(self):
+        root, context = self.fixture_launch()
+        extra, changed = [], []
+        def mutate(event, state):
+            producer = state.get('_producer'); owner = getattr(producer, 'owner', None)
+            if owner is None: return
+            if (event == 'transport-read:sdk-session' and owner._bootstrap_transport is not None
+                    and not extra):
+                extra.append(owner.open('/dev/null', os.O_RDONLY | os.O_NOFOLLOW))
+                self.assertGreater(list(owner.fds).index(extra[0]),
+                                   list(owner.fds).index(owner._bootstrap_transport.fd))
+            if event == 'close-before:/dev/null' and owner._closed and not changed:
+                changed.append(True)
+                (root / 'request.json').write_bytes(b'changed while later owned FD drains')
+        code, output, errors, state, dispatched, loaded = self.run_launch(root, context, mutate=mutate)
+        self.assertTrue(extra); self.assertTrue(changed)
+        self.assertEqual(code, 2)
+        value = json.loads(output)
+        self.assertEqual(value['reason'], 'cleanup_uncertain')
+        for name in ('sdk_identity', 'descriptor_peak', 'read_bytes', 'metadata_bytes'): self.assertIsNone(value[name])
+        self.assertFalse(state['_fds']); self.assertFalse(state['_producer'].owner.fds)
+        self.assertIsNone(state['_root'])
+        self.assertEqual((root / 'request.json').read_bytes(), b'changed while later owned FD drains')
 
 if __name__ == '__main__':
     unittest.main()

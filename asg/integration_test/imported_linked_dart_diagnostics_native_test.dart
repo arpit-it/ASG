@@ -356,7 +356,14 @@ void main() {
               .toString(),
         );
         expect(o.descriptorPeak, inInclusiveRange(16, 128));
-        expect(o.readBytes!, greaterThan(0));
+        final fixedBytes =
+            (await Future.wait(
+              _assets.map((name) => File('tools/$name').length()),
+            )).fold<int>(0, (sum, size) => sum + size) +
+            utf8.encode(f.request.requestJson).length +
+            1;
+        // Adoption validation + two GLOBAL fences all charge the same budget.
+        expect(o.readBytes!, greaterThanOrEqualTo(3 * fixedBytes));
         expect(host.cleanupConfirmed, true);
         expect(temps.single.existsSync(), false);
         final c = f.request.comparison;
