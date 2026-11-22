@@ -67,6 +67,7 @@ class AcquisitionBudget:
         self.refusal = refusal
         self.metadata_bytes = 0
         self.read_bytes = 0
+        self.write_bytes = 0
 
     def metadata(self, count):
         if type(count) is not int or count < 0 or count > METADATA_BYTES - self.metadata_bytes:
@@ -77,6 +78,11 @@ class AcquisitionBudget:
         if type(count) is not int or count < 0 or count > SDK_READ_BYTES - self.read_bytes:
             raise self.refusal('output_limit')
         self.read_bytes += count
+
+    def write(self, count):
+        if type(count) is not int or count < 0 or count > SDK_WRITE_BYTES - self.write_bytes:
+            raise self.refusal('output_limit')
+        self.write_bytes += count
 
 
 def _record_bytes(value):
@@ -116,6 +122,7 @@ def acquisition_owner_class(comparison, reader):
             self._copies_matching = False
             self._copy_started = False
             self._closed = False
+            self._job_scratch = []
 
         def check(self):
             if self.uncertain:
@@ -198,6 +205,8 @@ def acquisition_owner_class(comparison, reader):
             if any(os.fstat(fd).st_mode & 0o077 for fd in self.runs):
                 raise reader.Refusal('input_changed')
             self.markers_all()
+            for grant in self._job_scratch:
+                grant.verify(catalog=False)
             self.check()
 
         def fence(self, *sdk_readsets):
@@ -296,7 +305,10 @@ def _sdk_path(value, reader):
 
 
 class SdkAcquisition:
-    """Owned read-only SDK sample and original readsets; no copy or process API.
+    """Read-only SDK sample and original readsets; no process API.
+
+    Internal staging uses an explicit caller-owned output role subclass; ordinary
+    construction always pins a protected input and never adopts writable output.
 
     Returned labels are provisional samples, not receipts, trust or consent.
     The caller must complete composite copy/SDK fences, endpoint validation and
@@ -536,6 +548,412 @@ class SdkAcquisition:
                     self.fail('input_changed')
             finally:
                 self.owner.close(fd)
+
+
+SDK_WRITE_BYTES = 192 * 1024 * 1024 + 256
+_SCRATCH_GRANT = object()
+
+
+class OwnedJobScratchGrant:
+    """Trusted caller capability, NEVER deserialized or inferred from a path.
+
+    Only ASG job setup which CREATED and still OWNS this scratch may call this
+    constructor. The registered descriptor and expected (device, inode) establish
+    continuity, not provenance: a private empty directory is not ownership proof.
+    No current CLI/host creates this capability. It owns only a fresh SDK child,
+    not the caller's parent or its pre-existing entries. Cleanup is terminal for
+    the preparation owner, and provides no crash/session/group cleanup proof.
+    """
+    def __init__(self, owner, *, held_fd, path, expected_identity):
+        owner.check()
+        # One output role per owner keeps the existing original+clone pair
+        # bounded. Failed preparations cannot obtain a reset/replacement grant.
+        if owner._job_scratch:
+            raise owner.sdk_reader.Refusal('invalid_output')
+        self.owner, self.reader = owner, owner.sdk_reader
+        if (held_fd not in owner.fds or not _sdk_path(path, self.reader)
+                or type(expected_identity) is not tuple or len(expected_identity) != 2
+                or any(type(value) is not int for value in expected_identity)):
+            raise self.reader.Refusal('invalid_output')
+        info = os.fstat(held_fd)
+        if (not stat.S_ISDIR(info.st_mode) or info.st_mode & 0o077
+                or self.reader.signature(info)[:2] != expected_identity
+                or owner.held_path(held_fd) != path):
+            raise self.reader.Refusal('input_changed')
+        protected = [item[0] for item in owner.roots]
+        protected += [owner.intent['python'], os.path.dirname(owner.intent['python']),
+                      owner.runtime_identity[0], os.path.dirname(owner.runtime_identity[0])]
+        if any(self.reader.overlaps(path, other) for other in protected):
+            raise self.reader.Refusal('invalid_output')
+        owner.disjoint(held_fd, [item[1] for item in owner.roots])
+        self.path, self.identity = path, expected_identity
+        self.fd = owner.dup(held_fd)
+        self._token, self._terminal = _SCRATCH_GRANT, False
+        self._child = None
+        self._records = {}
+        self._parent_names = self._names(self.fd, cleanup=False)
+        self._parent_signature = self.reader.signature(os.fstat(self.fd))
+        owner.sdk_budget.metadata(len(path.encode('utf-8')) * 6 + 256)
+        owner._job_scratch.append(self)
+        self.verify()
+
+    def _reserve_cleanup(self):
+        # Output-only acquisitions keep the SAME ledger, even after Stop. Never
+        # clear cancellation, deadlines or uncertainty to reopen source inputs.
+        if self.owner.uncertain or self.owner._closed:
+            raise self.reader.Refusal('cleanup_uncertain')
+        used = BASELINE_FDS + len(self.owner.fds) + len(self.owner.scans)
+        if used >= DESCRIPTORS:
+            raise self.reader.Refusal('cleanup_uncertain')
+        self.owner.peak = max(self.owner.peak, used + 1)
+
+    def _names(self, fd, *, cleanup):
+        if cleanup:
+            self._reserve_cleanup()
+        else:
+            self.owner.reserve()
+        scan = os.scandir(fd)
+        self.owner.scans.add(scan)
+        names = []
+        try:
+            for entry in scan:
+                if not cleanup:
+                    self.owner.check()
+                if len(names) >= CATALOG_ENTRIES:
+                    raise self.reader.Refusal('output_limit')
+                name = os.fsencode(entry.name)
+                self.owner.sdk_budget.metadata(len(name) + 64)
+                names.append(name)
+        finally:
+            self.owner.close_scan(scan)
+        return tuple(sorted(names))
+
+    def verify(self, *, catalog=True):
+        self.owner.check()
+        if self._terminal or self._token is not _SCRATCH_GRANT:
+            raise self.reader.Refusal('invalid_output')
+        protected = [item[0] for item in self.owner.roots]
+        protected += [self.owner.intent['python'], os.path.dirname(self.owner.intent['python']),
+                      self.owner.runtime_identity[0], os.path.dirname(self.owner.runtime_identity[0])]
+        if any(self.reader.overlaps(self.path, path) for path in protected):
+            raise self.reader.Refusal('input_changed')
+        self._parent_check(cleanup=False, catalog=catalog)
+
+    def _parent_check(self, *, cleanup, catalog=True):
+        if (self.fd not in self.owner.fds
+                or self.reader.signature(os.fstat(self.fd))[:2] != self.identity
+                or os.fstat(self.fd).st_mode & 0o077
+                or self.reader.signature(os.fstat(self.fd)) != self._parent_signature
+                or self.owner.held_path(self.fd) != self.path):
+            raise self.reader.Refusal('input_changed')
+        # F_GETPATH is checked on the held parent, not a resolved/adopted alias.
+        expected = self._parent_names + (() if self._child is None else (self._child,))
+        if catalog and self._names(self.fd, cleanup=cleanup) != tuple(sorted(expected)):
+            raise self.reader.Refusal('input_changed')
+        if self._child is not None:
+            actual = os.stat(self._child, dir_fd=self.fd, follow_symlinks=False)
+            if self.reader.signature(actual)[:2] != self._records[b''][:2]:
+                raise self.reader.Refusal('input_changed')
+        if self.reader.signature(os.fstat(self.fd)) != self._parent_signature:
+            raise self.reader.Refusal('input_changed')
+
+    def _output_open(self, relative, *, cleanup=False, directory=True):
+        if cleanup:
+            self._reserve_cleanup()
+            fd = self.owner.acquired(os.dup(self.fd))
+        else:
+            self.verify()
+            fd = self.owner.dup(self.fd)
+        try:
+            parts = (self._child,) + (() if not relative else tuple(relative.split(b'/')))
+            prefix = b''
+            for index, part in enumerate(parts):
+                flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+                if directory or index < len(parts) - 1:
+                    flags |= os.O_DIRECTORY
+                if cleanup:
+                    self._reserve_cleanup()
+                    child = self.owner.acquired(os.open(part, flags, dir_fd=fd))
+                else:
+                    child = self.owner.open(part, flags, fd)
+                self.owner.close(fd)
+                fd = child
+                if index:
+                    prefix += (b'/' if prefix else b'') + part
+                expected = self._records.get(prefix)
+                info = os.fstat(fd)
+                if (expected is None or self.reader.signature(info)[:2] != expected[:2]
+                        or stat.S_IFMT(info.st_mode) != stat.S_IFMT(expected[2])
+                        or stat.S_ISREG(info.st_mode) and info.st_nlink != 1):
+                    raise self.reader.Refusal('input_changed')
+            return fd
+        except BaseException:
+            if fd in self.owner.fds:
+                self.owner.close(fd)
+            raise
+
+    def cleanup(self):
+        """Verify ALL owned output before removal, then permanently close owner.
+
+        Unknown/foreign entries or uncertain acquisition/close preserve partials.
+        This dated descriptor/name check is not atomic OS cleanup or crash proof.
+        Stop alone does not prevent cleanup; no source input is reopened here.
+        """
+        if self._terminal:
+            raise self.reader.Refusal('invalid_output')
+        self._terminal = True
+        try:
+            self._parent_check(cleanup=True)
+            if self._child is not None:
+                # Complete catalogs first, then all entry identity checks. Do
+                # not progressively delete a tree before discovering a foreign
+                # entry in a different owned directory.
+                for relative, expected in self._records.items():
+                    if stat.S_ISDIR(expected[2]):
+                        fd = self._output_open(relative, cleanup=True)
+                        try:
+                            names = tuple(sorted(path.rsplit(b'/', 1)[-1]
+                                for path in self._records if path and
+                                (path.rsplit(b'/', 1)[0] if b'/' in path else b'') == relative))
+                            if self._names(fd, cleanup=True) != names:
+                                raise self.reader.Refusal('input_changed')
+                        finally:
+                            self.owner.close(fd)
+                for relative, expected in self._records.items():
+                    fd = self._output_open(relative, cleanup=True,
+                                           directory=stat.S_ISDIR(expected[2]))
+                    try:
+                        info = os.fstat(fd)
+                        if (self.reader.signature(info)[:2] != expected[:2]
+                                or stat.S_IFMT(info.st_mode) != stat.S_IFMT(expected[2])
+                                or stat.S_ISREG(info.st_mode) and (info.st_nlink != 1
+                                    or self.reader.signature(info) != expected)):
+                            raise self.reader.Refusal('input_changed')
+                    finally:
+                        self.owner.close(fd)
+                self._parent_check(cleanup=True)
+                # Known directories alone are made writable for terminal removal.
+                for relative, expected in self._records.items():
+                    if stat.S_ISDIR(expected[2]):
+                        fd = self._output_open(relative, cleanup=True)
+                        try: os.fchmod(fd, 0o700)
+                        finally: self.owner.close(fd)
+                for relative in sorted(self._records, key=lambda p: (p.count(b'/'), len(p)), reverse=True):
+                    expected = self._records[relative]
+                    parent = relative.rsplit(b'/', 1)[0] if b'/' in relative else b''
+                    fd = self.fd if not relative else self._output_open(parent, cleanup=True)
+                    name = self._child if not relative else relative.rsplit(b'/', 1)[-1]
+                    try:
+                        info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                        if (self.reader.signature(info)[:2] != expected[:2]
+                                or stat.S_IFMT(info.st_mode) != stat.S_IFMT(expected[2])
+                                or stat.S_ISREG(info.st_mode) and (info.st_nlink != 1
+                                    or self.reader.signature(info) != expected)):
+                            raise self.reader.Refusal('input_changed')
+                        if stat.S_ISDIR(expected[2]): os.rmdir(name, dir_fd=fd)
+                        else: os.unlink(name, dir_fd=fd)
+                    finally:
+                        if fd != self.fd: self.owner.close(fd)
+        except BaseException:
+            self.owner.uncertain = True
+        finally:
+            self.owner.finish_cleanup()
+
+
+class _StagedSdkAcquisition(SdkAcquisition):
+    """Same readset implementation with an explicit owned-output root role.
+
+    Never pin/remove a protected input root to pretend it is disposable output.
+    The caller must retain the grant, original SDK and both copies until cleanup.
+    """
+    def __init__(self, grant):
+        grant.verify()
+        self.owner, self.reader = grant.owner, grant.reader
+        self.budget = self.owner.sdk_budget
+        self.root = grant.path + '/' + os.fsdecode(grant._child)
+        self.root_fd = grant._output_open(b'')
+        self._root_identity = self.reader.signature(os.fstat(self.root_fd))[:2]
+        self._catalogs, self._entries = {}, {}
+        self._catalog_entries = self._library_files = self._library_bytes = 0
+        self._sample, self._started = None, False
+        self._grant = grant
+        self._file_digests = {}
+
+    def _file(self, relative, limit, executable=False, capture=False):
+        value = super()._file(relative, limit, executable=executable, capture=capture)
+        self.budget.metadata(_record_bytes([relative.decode('ascii'), value[0]]))
+        self._file_digests[relative] = value[0]
+        return value
+
+    def verify_catalogs(self):
+        self._grant.verify()
+        super().verify_catalogs()
+
+
+def stage_sdk(grant, original, expected_sdk):
+    """Nonexecuting preparation; no request/CLI/host currently dispatches it.
+
+    expected_sdk is the already reviewed canonical SDK identity string. Fresh
+    provenance comes ONLY from the trusted caller grant, not that string. Writes
+    count cumulatively per acquisition owner, including abandoned preparations.
+    """
+    if not isinstance(grant, OwnedJobScratchGrant) or grant._token is not _SCRATCH_GRANT:
+        raise ValueError('Trusted ASG scratch grant required.')
+    owner, reader = grant.owner, grant.reader
+    owner.check()
+    if (not isinstance(original, SdkAcquisition) or original.owner is not owner
+            or original._sample is None or grant._child is not None
+            or grant not in owner._job_scratch
+            or expected_sdk != _sdk_identity_json(original._sample, original.root, reader)):
+        raise reader.Refusal('invalid_output')
+    owner.fence(original)
+    grant.verify()
+    directories = sorted(path for path, sig in original._entries.items()
+                         if stat.S_ISDIR(sig[2]))
+    files = sorted(path for path, sig in original._entries.items() if stat.S_ISREG(sig[2]))
+    total = sum(original._entries[path][4] for path in files)
+    if total > SDK_WRITE_BYTES - owner.sdk_budget.write_bytes:
+        raise reader.Refusal('output_limit')
+    # Fixed name is safe because this is a one-use job capability and EXCL mkdir;
+    # pre-existing/linked/foreign child names are never adopted or removed.
+    child = b'asg-private-sdk'
+    if child in grant._parent_names:
+        raise reader.Refusal('invalid_output')
+    owner.check()
+    try:
+        os.mkdir(child, 0o700, dir_fd=grant.fd)
+    except FileExistsError:
+        raise reader.Refusal('input_changed') from None
+    except BaseException:
+        owner.uncertain = True
+        raise reader.Refusal('cleanup_uncertain') from None
+    grant._child = child
+    try:
+        # Record fresh identity before any later fallible operations. If opening
+        # or identifying a just-created entry fails, ownership is uncertain.
+        def created(path, parent_fd, name, directory):
+            try:
+                flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | (os.O_DIRECTORY if directory else 0)
+                fd = owner.open(name, flags, parent_fd)
+                info = os.fstat(fd)
+                if (directory and not stat.S_ISDIR(info.st_mode)
+                        or not directory and (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1)):
+                    raise reader.Refusal('input_changed')
+                owner.sdk_budget.metadata(_record_bytes([path.decode('ascii'), reader.signature(info)]))
+                grant._records[path] = reader.signature(info)
+                return fd
+            except BaseException:
+                owner.uncertain = True
+                raise reader.Refusal('cleanup_uncertain') from None
+        root = created(b'', grant.fd, child, True)
+        owner.close(root)
+        grant._parent_signature = reader.signature(os.fstat(grant.fd))
+        grant.verify()
+        for path in directories:
+            if not path: continue
+            owner.check()
+            parent = path.rsplit(b'/', 1)[0] if b'/' in path else b''
+            fd = grant._output_open(parent)
+            try:
+                try: os.mkdir(path.rsplit(b'/', 1)[-1], 0o700, dir_fd=fd)
+                except BaseException:
+                    owner.uncertain = True
+                    raise reader.Refusal('cleanup_uncertain') from None
+                new = created(path, fd, path.rsplit(b'/', 1)[-1], True)
+                owner.close(new)
+            finally: owner.close(fd)
+        expected_digests = {}
+        for path in files:
+            owner.check()
+            parent = path.rsplit(b'/', 1)[0] if b'/' in path else b''
+            source = fd = output = None
+            try:
+                source = original._open(path)
+                fd = grant._output_open(parent)
+                before = reader.signature(os.fstat(source))
+                if before != original._entries[path] or before[3] != 1:
+                    raise reader.Refusal('input_changed')
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK
+                try:
+                    owner.reserve()
+                    output = owner.acquired(os.open(path.rsplit(b'/', 1)[-1], flags, 0o600, dir_fd=fd))
+                    info = os.fstat(output)
+                    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                        raise reader.Refusal('input_changed')
+                    grant._records[path] = reader.signature(info)
+                    owner.sdk_budget.metadata(_record_bytes([path.decode('ascii'), reader.signature(info)]))
+                except BaseException:
+                    owner.uncertain = True
+                    raise reader.Refusal('cleanup_uncertain') from None
+                copied, digest = 0, hashlib.sha256()
+                while copied < before[4]:
+                    owner.check()
+                    count = min(65536, before[4] - copied)
+                    owner.sdk_budget.read(count)
+                    body = os.read(source, count)
+                    if not body: raise reader.Refusal('input_changed')
+                    digest.update(body)
+                    offset = 0
+                    while offset < len(body):
+                        owner.check()
+                        remaining = len(body) - offset
+                        if remaining > SDK_WRITE_BYTES - owner.sdk_budget.write_bytes:
+                            raise reader.Refusal('output_limit')
+                        try:
+                            count = os.write(output, body[offset:])
+                        except BaseException:
+                            # An unknown write result consumes its whole possible
+                            # payload, never a refund/retry budget reset.
+                            owner.sdk_budget.write(remaining)
+                            raise
+                        if not 0 < count <= remaining:
+                            raise reader.Refusal('invalid_output')
+                        # Monotonic accounting, never refund/reset across jobs.
+                        owner.sdk_budget.write(count)
+                        offset += count
+                    copied += len(body)
+                if reader.signature(os.fstat(source)) != before:
+                    raise reader.Refusal('input_changed')
+                owner.sdk_budget.metadata(_record_bytes([path.decode('ascii'), digest.hexdigest()]))
+                expected_digests[path] = digest.hexdigest()
+                os.fsync(output)
+                os.fchmod(output, 0o500 if path == b'bin/dartaotruntime' else 0o400)
+                grant._records[path] = reader.signature(os.fstat(output))
+            finally:
+                # Known partial files remain ours, even without completed bytes.
+                # Refresh ONLY the already held, verified fresh output inode for
+                # terminal cleanup, never a replacement looked up by pathname.
+                if output is not None and output in owner.fds and path in grant._records:
+                    try:
+                        info = os.fstat(output)
+                        if (reader.signature(info)[:2] != grant._records[path][:2]
+                                or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1):
+                            raise reader.Refusal('input_changed')
+                        grant._records[path] = reader.signature(info)
+                    except BaseException:
+                        owner.uncertain = True
+                for held in (output, fd, source):
+                    if held is not None and held in owner.fds: owner.close(held)
+        for path in sorted(directories, key=lambda p: (p.count(b'/'), len(p)), reverse=True):
+            fd = grant._output_open(path)
+            try:
+                os.fchmod(fd, 0o500)
+                grant._records[path] = reader.signature(os.fstat(fd))
+            finally: owner.close(fd)
+        clone = _StagedSdkAcquisition(grant)
+        sample = clone.acquire_readonly()
+        if clone._entries != grant._records or clone._file_digests != expected_digests:
+            raise reader.Refusal('input_changed')
+        grant._records = MappingProxyType(dict(grant._records))
+        if {k: v for k, v in sample.items() if k != 'root'} != {
+                k: v for k, v in original._sample.items() if k != 'root'}:
+            raise reader.Refusal('input_changed')
+        owner.fence(original, clone)
+        return clone
+    except BaseException:
+        if owner.uncertain:
+            raise reader.Refusal('cleanup_uncertain') from None
+        raise
 
 
 PROFILE = 'explicit-linked-isolated-dart-diagnostics-v1'
