@@ -28676,3 +28676,245 @@ never promotes output and preserves last confirmed history. Existing working fil
 legacy schemas, approvals and platform/marketplace/F23 gates remain unchanged.
 Required CI, fresh exact PR review and verified merge still gate prerequisite Done
 and the dependent coherent request/state/native/consent workspace.
+
+
+### 2026-11-22 — PR #867 verified merge; linked isolated-copy request started
+
+The bounded linked isolated-replacement admission prerequisite is verified merged
+in PR #867 (https://github.com/arpit-it/ASG/pull/867), protected squash
+6721c220be6f4505d5f1d62dd6db02e0a89a7098. Reviewed published
+077864202d6f9f15f55387aaac54328c653e254b and tested local
+bd9d94809da3117c40b7b4a6ae4014d9da23cdbc map to merged tree
+14af40e7990bd2a2b4dadfe57a881624e726d2a9. Plugin main, merged PR, still-open
+#404 and fetched main/tree verified. Required CI44978569420 Python137073850921
+and Flutter137073851110 every step/poststep successful, both decoded logs inspected
+with zero error markers and no unresolved conversations. Fresh exact37894-character
+four-document review found no blocker. Five supplied groups,14guarded owned Mac
+probes and42focused regressions establish the prerequisite boundaries/decision,
+not a native writer or new permission. Final read-only probe binding:
+`/tmp/asg404-linked-isolated-admission-binding.json` ties14groups/input hashes to
+bd9d948; original two-group fixture/hash retained separately.
+
+Coordinator merge/outcome recorded and completed integration/claim released.
+Manual start-to-merge1555.79s, observed CI wait695.71s, review rework0, verified
+bounded outcome1; not provider CI duration or full-F20 completion. Escaped-defect
+observations0 does not establish a known global total. Primary dirty main and all
+unrelated edits preserved. Full F20/CE01/#404 remains OPEN; #400 unavailable-platform,
+marketplace and F23-last gates stay unchanged.
+
+Immediately claimed canonical `404-linked-isolated-proposal-copy` from verified
+merged main, initial pure request/test scope only. New
+ImportedLinkedCommitEditRequest reparses strict frozen linked original-copy history,
+exact saved comparison/current approved plan, matching request-bound recheck and
+current trusted runtime. It selects only a confirmed original attempt, rejects
+unresolved recovery and cannot retarget old matching facts to a changed whole
+journal/current preview/plan/runtime. Selected path/mode/blob/hash/length are joined
+independently. Acknowledged later uncertainty may reuse only the older confirmed
+copy with a newly bound whole journal/read, never promote its uncertain receipt.
+
+Compact canonical64KiB wire binds all3protected roots, exact original run/copy,
+current runtime and separate destination/attempt, original and recheck proof hashes,
+current comparison/plan/context/proposal and exact replacement/after hashes/lengths.
+No full journal/plan/unselected body is sent. Restore requires the same strict typed
+proof inputs; valid new routing destination/attempt creates a different supplied
+intent, never restored one-use consent. Source/copy/mutation/commit/execution/model-
+sharing authority stays false and Git state unknown. Lexical scope checks are not
+physical filesystem or dispatch proof. Current proposed-journal recovery, shared
+worker/CAS, actual freshness and user consent remain future application integration.
+
+Factory separately enforces supported BOM/legal-header preservation and no-op
+refusal. Supported empty replacement leaves an existing zero-byte selected file;
+BOM/legal stripping refuses. Historical adjusted total original-before+replacement
+must fit256KiB before host work; the future native preflight must repeat this over
+actual per-path bytes. A valid nine-file supplied manifest exercises exact262144
+versus262145 adjusted totals without contradicting the32KiB per-file bound. Output
+ancestors/descendants of protected roots/runtime/original run and bundle/malformed
+paths refuse; configured Python.framework remains supported/protected.
+
+Six new model groups plus relevant legacy/linked/history/architecture regressions
+pass24; files formatted, whitespace clean, Flutter analysis clean. Fresh read-only
+model review found no concrete blocker. Logs `/tmp/asg404-linked-edit-request-tests.log`
+and `/tmp/asg404-linked-edit-request-analyze.log`. This is a clean unpublished local
+checkpoint of one coherent workspace, not feature delivery or Done. Continue with
+strict request-bound receipts and retained typed1MiB/16-attempt journal, then expand
+ownership for durable state/controller/native/helper/explicit consent/history UI.
+Agree wire before parallel writers. Full actual Mac read/write/recovery evidence,
+app/platform builds/assets, required regressions, exact PR review/CI/verified merge
+remain mandatory before completing the isolated-copy task. No native writer was
+wired or dispatched, no copy/source mutation, model request, installed replacement,
+cloud provisioning or deployment occurred in this checkpoint.
+
+
+### 2026-11-22 — #404 linked proposed-copy receipt/recovery checkpoint
+
+Expanded ownership to `404-linked-edit-domain` in the same coherent
+`404-linked-isolated-proposal-copy` workspace. Added separate strict canonical32KiB
+prepared/refused receipts binding exact request, all3roots/runtime/original copy,
+whole original history/read/comparison proof hashes and selected before/after facts.
+Prepared data requires a changed nonempty Git tree/full fingerprint, unchanged
+file/directory counts, exact adjusted materialized bytes,1modified/0added/removed/
+executable changes and bounded descriptor peak. These are supplied dated facts,
+not dispatch/current-disk/permission proof. Every refusal, including cleanup
+uncertainty, clears prepared facts and retains only optional inspectable run identity.
+
+The immutable1MiB/16-attempt journal retains each operation's strict whole original
+copy-history snapshot plus matching read request/receipt, then reconstructs the exact
+saved comparison/approved plan and isolated request on historical decode. It does
+not depend on later app state or runtime availability and revives no consent.
+Unresolved pending admission reserves6times32KiB+1024bytes for worst-case nested
+settlement/acknowledgement before any future host. Natural quote-rich input within
+the existing12000-character plan limit exercises overflow without changing caps or
+dropping history. Duplicate IDs/cross-attempt chronology/foreign nested proofs refuse;
+cleanup-uncertain and late prepared receipts remain unconfirmed, preserving older
+prepared output. Acknowledgement records inspection only and cannot settle/replay
+an acknowledged pending attempt or promote an uncertain receipt.
+
+Twenty-two focused linked/legacy/request/receipt/journal/architecture tests pass;
+Flutter analysis clean, files formatted and whitespace clean. Fresh read-only domain
+review found no concrete blocker. Logs `/tmp/asg404-linked-edit-domain-tests.log` and
+`/tmp/asg404-linked-edit-domain-analyze.log`. Native helper planning agrees a separate
+three-asset command-free writer using the held linked-reader budget and explicit
+original/stage/ready readset groups, complete preflight before run creation and exact
+new receipt wire. No helper is wired or dispatched at this checkpoint. Next durable
+pending-before-write app admission and disjoint bounded helper implementation,
+followed by consent/controller/native/UI/database/build/full checks/CI/exact review/
+verified merge. F20/CE01/#404 stays open; #400/marketplace/F23-last and current
+permission/output limits remain unchanged. No model inference or stable replacement.
+
+
+### 2026-11-22 — #404 linked proposed-copy durable-state checkpoint
+
+The active isolated proposed-copy task now has transactional pending-before-host
+state in a separate `studio.importedLinkedCommitEdit.v1.` namespace. The shared
+source worker lease and exact current folder/runtime/source/requirements/plan/
+comparison/original-copy/new-journal inputs are checked after asynchronous codec
+work and at the database transaction boundary. Failed settlement retains pending
+state; changed-input recovery records unconfirmed results only. Inspection and
+acknowledgement need no current runtime/plan and cannot promote uncertain output.
+New large journal decoding/mutations and persistence validation use native compute
+jobs containing data only. Scoped corrupt or foreign-root records remain retained;
+other database namespaces and existing keys remain unchanged.
+
+Twenty-nine focused state/domain/linked/legacy/architecture checks pass, including
+production Sembast close/reopen, codec and transaction input/disposal/lease races,
+write failure, recovery and raw-record retention. Flutter analysis and whitespace
+checks pass. Logs: `/tmp/asg404-linked-edit-state-tests.log` and
+`/tmp/asg404-linked-edit-state-analyze.log`. Fresh read-only store/database review
+found no concrete blocker. This is an unmerged implementation checkpoint: helper
+handoff, exact consent/controller/native/UI wiring and final full/build/CI/review/
+merge evidence remain required. No live inference or stable app replacement.
+F20/CE01/#404 remains open; #400, marketplace and F23-last gates remain unchanged.
+
+
+### 2026-11-22 — #404 linked proposed-copy native transport checkpoint
+
+Added a separate native linked-edit host/factory and unsupported-platform stub.
+The owned private process session accepts exactly the linked-edit, linked-recheck
+and candidate assets, strict typed intent and bounded canonical receipt framing.
+It checks canonical original/protected/output directories and resolved interpreter
+ancestry before dispatch; prepared receipt admission checks the proposed output
+path, private run and all four pending markers. The helper must still repeat its
+held-descriptor identity/readset admission. Stop/deadline/disposal settle exited
+workers with open streams, retain bounded receipts only for recovery and keep
+uncertain cleanup sticky. No source command execution or original-copy writes.
+
+Fourteen dedicated lifecycle tests and 36 combined transport/store/architecture
+regressions pass; analysis clean. Logs `/tmp/asg404-linked-edit-host-tests.log`,
+`/tmp/asg404-linked-edit-host-regression.log`, `/tmp/asg404-linked-edit-host-analyze.log`.
+Fresh read-only exact transport review found no concrete blocker. Helper writer
+handed off clean commit1ce1f18f6b087f298be52c6aa4912a8d74880d40 with28 new groups
+and188 combined regressions passing, edits stopped and claim released. Next bring
+that helper into the claimed integration scope, then consent/controller/UI/assets
+and final native/build/full checks/CI/review/merge. Feature remains unmerged and
+#404 open; unavailable platforms remain under#400 and other gates unchanged.
+
+
+### 2026-11-22 — #404 linked helper integration and consent controller checkpoint
+
+Clean released helper handoff1ce1f18f was adopted under the expanded exclusive
+404-linked-edit-integration claim asab1f939d. All28 helper groups pass again in
+the combined tree (`/tmp/asg404-linked-edit-integrated-helper.log`); the earlier
+root-directory invocation failed module discovery and supplied no validation.
+The controller now requires explicit original-read authorization before rereading,
+then a separate exact-object one-use create confirmation. It consumes the draft
+before asynchronous admission, persists pending before native dispatch, rechecks
+current inputs and retains changed-input results as unconfirmed. Historical-only
+loading and inspection acknowledgement grant no read/write or promotion authority.
+
+Fresh controller review found a concrete receipt/ownership gap: optimistic host
+cleanup flags could release ownership despite a cleanup_uncertain receipt. Fixed
+by latching reader/writer receipt uncertainty before generation/Stop/disposal
+checks, including late retained observations. Shared ownership remains sticky.
+Seven controller test groups include optimistic reader and writer flags plus late
+uncertain writer receipt after disposal while its clean flag remains true; exact
+confirmation, dispatch ordering, changed inputs and historical-only paths pass.
+Revised source review found no remaining blocker; its requested stronger late-
+disposal fixture was applied and rerun. Forty-three affected controller/transport/
+store/architecture checks and full analysis pass. Logs:
+`/tmp/asg404-linked-edit-controller-regression.log` and
+`/tmp/asg404-linked-edit-controller-analyze.log`.
+
+Next active step is the linked edit view with separate read and create dialogs,
+retained-history navigation, exact three-asset bundling and CI registration. Native
+end-to-end database reopen, relevant builds/full regression/PR review/CI/verified
+merge remain pending. Main remains6721c220, #404 open and noPR yet; no capability
+completion claimed. #400, marketplace and F23-last gates and owner runtime/output
+limits remain unchanged. No model inference, installs or stable app replacement.
+
+
+### 2026-11-22 — #404 linked proposed-copy UI and packaged app verification
+
+The coherent linked proposed-copy view is wired from a confirmed original copy;
+workspace history remains available without a current plan/runtime. Reading all
+original-copy bodies/catalogs requires its own dialog before native dispatch.
+Creation requires a separate exact one-use draft confirmation. Read confirmation
+captures the exact selection object and frozen current inputs, with original path,
+trusted Python and protected metadata/common scope displayed. Fresh UI review found
+that a valid runtime or copy-history change during the dialog could inherit earlier
+read consent; the controller now refuses changed inputs and reloaded selections
+before any reader dispatch. Twelve controller/widget groups pass, including valid
+changed runtime, cancellation at either stage, controller replacement and equal
+selection reload. Widget fixtures inject the pure codec runner; production native
+compute and actual database behavior are verified separately. No later linked
+proposed-copy comparison, diagnostics or execution action is enabled.
+
+Added the new helper asset and required CI fixture step; workflow permissions,
+pinned actions and required check names unchanged. The derived source inventory
+was regenerated. Full Flutter run passed3402 tests/13skips; analysis clean;898files
+formatted with0changes. Actual private unsigned macOS and web release builds pass;
+all3helper assets in both packages match source bytes. Private bundle:
+`/tmp/asg404-linked-edit-macos/Build/Products/Release/Automated Software Generator.app`.
+IAB startup50 on owned loopback57242 rendered the home screen; owned server stopped.
+Actual Mac source/index/HEAD/planning/comparison/original-copy/read/proposed-copy
+controllers with real Sembast close/reopen pass twice (packed then mixed objects),
+exact replacement bytes/BOM retained, original/protected files and prior copy history
+unchanged. Initial probe text assertion stripped BOM via Dart readAsString; corrected
+to compare bytes, then passed. Receipt `/tmp/asg404-linked-edit-native-flow-receipt.json`.
+Chrome required17 tests and actual independent generated-project check pass. Earlier
+wrong browser-test filename gave no evidence; the exact CI list was rerun. Required
+Python suites are being completed from the exact workflow, including inline and
+multiline commands omitted by the first29-suite extractor.
+
+Final documentation/source binding, final native probe and full-check reruns plus
+exact PR publication/review/required CI/verified merge remain required. This is
+still the active404-linked-edit-integration workspace, not Done. #404 remains open;
+#400 deferrals, marketplace and F23-last gates remain. No live inference, downloads,
+installs, stable app replacement or deployment.
+
+
+### 2026-11-22 — PR868 exact review stage-parent rework
+
+Published PR868 head07d8db5d (tree6556b56f) exactly matched the29-file tested
+local072d90f5 diff. Exact PR review then found a side-effect admission gap:
+marker flush/close could yield while the held output run was relocated below
+protected storage, followed by unguarded incomplete-stage mkdir before refusal.
+A targeted disposable regression reproduced the write (`stage_writes` contained
+incomplete). The helper now repeats held parent/path/protected-ancestry admission
+immediately after marker IO and before mkdir. All29helper groups pass, including
+no stage write after the relocation and retained pending marker. Red/green logs:
+`/tmp/asg404-linked-edit-stage-parent-red.log` and
+`/tmp/asg404-linked-edit-stage-parent-green.log`. First wrong unittest class name
+was corrected and was not regression evidence. Prior PRhead must not be merged;
+changed helper bytes invalidate earlier packages/native evidence and prior CI.
+Follow-up source commit, package/native revalidation, fresh exact revision review
+and required CI remain necessary. #404/F20/CE01 stays open and canonical task active.

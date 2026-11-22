@@ -3,6 +3,11 @@
 
 import 'package:flutter/material.dart';
 
+import '../controllers/imported_linked_commit_edit_controller.dart';
+import '../services/imported_linked_commit_edit_store.dart';
+import '../services/imported_linked_commit_edit_host_factory.dart';
+import 'imported_linked_commit_edit_screen.dart';
+
 import '../controllers/requirements_controller.dart';
 import '../models/project_inspection.dart';
 import 'imported_commit_proposal_screen.dart';
@@ -379,6 +384,24 @@ class ImportedProjectWorkspace extends StatelessWidget {
           },
           icon: const Icon(Icons.fact_check_outlined),
           label: const Text('Review saved linked copy contents'),
+        ),
+        OutlinedButton.icon(
+          onPressed: () {
+            final controller = ImportedLinkedCommitEditController(
+              root: inspection.root,
+              store: ImportedLinkedCommitEditStore(records),
+              host: createImportedLinkedCommitEditHost(),
+              reader: createImportedLinkedCommitCopyRecheckHost(),
+            );
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    ImportedLinkedCommitEditScreen(controller: controller),
+              ),
+            );
+          },
+          icon: const Icon(Icons.history),
+          label: const Text('Open saved linked proposed-copy history'),
         ),
         const SizedBox(height: 16),
         for (final limitation in ProjectInspection.limitations)

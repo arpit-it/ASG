@@ -9,6 +9,11 @@ import '../models/agent_task_decision.dart';
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
+import '../models/imported_linked_commit_edit_record.dart';
+import 'imported_linked_commit_edit_store.dart';
+
 import '../models/agent_execution_checkpoint.dart';
 import '../models/agent_session.dart';
 import '../models/imported_plan.dart';
@@ -106,7 +111,7 @@ class StudioDatabase implements ConditionalRecordStorage {
           if (value is! String) {
             throw FormatException('Invalid legacy record: $key');
           }
-          validate(key, value);
+          await _validateForPersistence(key, value);
           pending[key] = value;
         }
         for (final entry in pending.entries) {
@@ -114,7 +119,7 @@ class StudioDatabase implements ConditionalRecordStorage {
           if (await record.get(txn) == null) await record.put(txn, entry.value);
         }
         for (final record in await _records.find(txn)) {
-          validate(record.key, record.value);
+          await _validateForPersistence(record.key, record.value);
         }
         await _metadata.record('preferencesMigration').put(txn, 1);
         await beforeCommit?.call();
@@ -124,7 +129,7 @@ class StudioDatabase implements ConditionalRecordStorage {
     final errors = <String, FormatException>{};
     for (final record in await _records.find(db)) {
       try {
-        validate(record.key, record.value);
+        await _validateForPersistence(record.key, record.value);
       } catch (_) {
         if (record.key != AskStore.key &&
             record.key != HtmlStarterStore.key &&
@@ -162,6 +167,7 @@ class StudioDatabase implements ConditionalRecordStorage {
             !record.key.startsWith(ImportedCommitCopyStore.prefix) &&
             !record.key.startsWith(ImportedLinkedCommitCopyStore.prefix) &&
             !record.key.startsWith(ImportedCommitEditStore.prefix) &&
+            !record.key.startsWith(ImportedLinkedCommitEditStore.prefix) &&
             !record.key.startsWith(ImportedLinkedCommitSourceStore.prefix) &&
             !record.key.startsWith('studio.planApproval.v1.')) {
           rethrow;
@@ -199,6 +205,15 @@ class StudioDatabase implements ConditionalRecordStorage {
             history.latest.request.roots.root,
           )) {
         throw const FormatException('Linked source history identity changed.');
+      }
+      return;
+    }
+    if (key.startsWith(ImportedLinkedCommitEditStore.prefix)) {
+      final record = ImportedLinkedCommitEditRecord.decode(value);
+      if (key != ImportedLinkedCommitEditStore.key(record.root)) {
+        throw const FormatException(
+          'Linked proposed-copy history root does not match its key.',
+        );
       }
       return;
     }
@@ -405,6 +420,14 @@ class StudioDatabase implements ConditionalRecordStorage {
     }
   }
 
+  static Future<void> _validateForPersistence(String key, String value) async {
+    if (key.startsWith(ImportedLinkedCommitEditStore.prefix)) {
+      await compute(_validateLinkedEditRecord, (key, value));
+    } else {
+      validate(key, value);
+    }
+  }
+
   @override
   Future<void> commitRecords({
     required Map<String, String?> expected,
@@ -412,7 +435,7 @@ class StudioDatabase implements ConditionalRecordStorage {
     required void Function() authorize,
   }) async {
     for (final entry in updates.entries) {
-      validate(entry.key, entry.value);
+      await _validateForPersistence(entry.key, entry.value);
     }
     await database.transaction((txn) async {
       for (final entry in expected.entries) {
@@ -442,7 +465,7 @@ class StudioDatabase implements ConditionalRecordStorage {
 
   @override
   Future<bool> setString(String key, String value) async {
-    validate(key, value);
+    await _validateForPersistence(key, value);
     await database.transaction((txn) => _records.record(key).put(txn, value));
     _values[key] = value;
     _recordErrors.remove(key);
@@ -459,3 +482,6 @@ class _SingleRecord implements RecordStorage {
   Future<bool> setString(String key, String value) =>
       throw UnsupportedError('Read only');
 }
+
+void _validateLinkedEditRecord((String, String) entry) =>
+    StudioDatabase.validate(entry.$1, entry.$2);
