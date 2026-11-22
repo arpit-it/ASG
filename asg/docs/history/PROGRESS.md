@@ -29046,3 +29046,92 @@ requiredCI and verified merge remain pending. Existing outputs are never cleaned
 up by this fix; one escaped root-fence defect is observed, global count unknown.
 No model inference, install, stable replacement or deployment. #404/#400 and the
 marketplace/F23-last gates remain unchanged.
+
+
+### 2026-11-22 — PR869 verified merge; comparison admission resumed
+
+Priority root-catalog regression verified merged in PR869
+(https://github.com/arpit-it/ASG/pull/869), protected squash
+456f8550f9f376cdf870384b647ec5b05605a998. Reviewed published
+f232167fa72343b96c3f5d69cafeed4548aea2e1 and tested local
+619d7480ecfce1e18387f2e7ba6f497795214d2f equal merged tree
+927241714f26e4ce5dbac417549fa268335f6d90. RequiredCI44987510840:
+Flutter137101213382/Python137101213496 all steps and poststeps pass,
+both decoded logs0reported errors,0review threads. GitHub main, mergedPR,
+fetched exact tree and open404 verified. Final local3402Flutter/13skips,
+41Python suites,17Chrome, actual generated project,analysis898format,
+reader22/writer31/external55groups, actualMaccontroller+Sembast reopen,
+web/private unsignedMac exact3asset builds andIAB51 startup pass.
+Private bundle `/tmp/asg404-root-fence-macos/Build/Products/Release/Automated Software Generator.app`.
+Revision-specific receipt `/tmp/asg404-root-fence-native-receipt.json`;
+final binding `/tmp/asg404-root-fence-final-binding.json`.
+Earlier generic scratch native-receipt filename was reused during development;
+prior hash/log bindings remain dated, but that overwritten file is not treated as
+retained prior-revision receipt evidence. Current fix has a separate receipt path.
+
+Measured local task-to-merge1393.44seconds; full CI observation
+wait unknown,review rework0,one observed escaped root-fence defect fixed,
+no new defect observed afterfix/global count unknown;one verified bounded outcome.
+Metrics `/tmp/asg404-root-fence-metrics.json`. Completed regression claim/lock
+released. Owner primary checkout edits/processes, prior outputs and approval limits
+preserved; no model inference, installs, stable replacement or deployment.
+
+Immediately resumed canonical `404-linked-proposed-comparison-admission` under
+fresh track/claim `404-linked-comparison-admission-resume`, direct issue branch
+from verifiedmain in the registered worktree. The previous13-group prototype and
+receipt remain intact; v2 independently adds final full-root metadata fences after
+all catalogs/entries. Fifteen disposable Mac feasibility groups now pass, including
+late membership at BOTH roots and empty roots, plus final-entry root mutation;
+all earlier bounds/independent128FD/zero-after/binary/marker/Stop/close controls
+remain. Probe `/tmp/asg404_linked_two_copy_preflight_v2_probe.py` SHA256
+c6a807cf25c24859301730f0194f5dcccee602ba42dd18fd688e8167367e7852; receipt
+`/tmp/asg404-linked-two-copy-preflight-v2-receipt.json`,log
+`/tmp/asg404-linked-two-copy-preflight-v2.log`. Five pure typed admission controls
+also rerun andpass against merged prerequisites, log
+`/tmp/asg404-linked-comparison-typed-admission-resume.log`.
+
+Admission remains In progress: complete separate compact-wire/result bounds and
+exact historical-journal/current-folder-runtime consent/CAS decision next, then
+fresh exact admissionPR review/CI/verified merge before coherent implementation.
+No production comparison transport/UI, read grant or diagnostics/execution is
+inferred from prototypes. #404 remains open; #400/marketplace/F23-last unchanged.
+
+
+### 2026-11-22 — linked two-copy comparison bounded admission complete locally
+
+Recorded the separate `explicit-linked-proposed-copy-comparison-v1` admission
+decision in REQUIREMENTS/AGENT_ENGINE. Strict whole-original equality intentionally
+rejects later original journal advances; current whole proposed digest/exact
+prepared attempt and one-use dialog selection cannot retarget. Historical plan
+provenance does not renew active approval. Current folder/runtime/two journals
+require shared-lease zero-update CAS, with heavy codecs off native UI thread.
+Result bounds32KiB/100complete file rows/16384pathcharacters are independent;
+zero file bytes are not deletion, directory-only changes are changed and overflow
+refuses without truncation/partial facts. Late full-root, Stop/close and optimistic
+cleanup races remain mandatory; no copy/journal writes or execution grant.
+
+Ten supplied envelope/result groups pass in
+`/tmp/asg404_linked_comparison_result_bounds_probe.py` SHA256
+a9dd8fd062a3704466fee659384126d05a161ed2259edc727b21bb73d87e71c6, log
+`/tmp/asg404-linked-comparison-result-bounds.log`, receipt
+`/tmp/asg404-linked-comparison-result-bounds-receipt.json`. Added to previous5legacy,
+5typed and15actualMac feasibility groups, with no runtime feature claim.
+The prerequisite root-fence bug is verified fixed by PR869/456f8550. Fresh read-only
+decision review identified the long-envelope/directory-only/missing-selected cases,
+now explicit. Queued one coherent dependent workspace in the sole requirements
+file; it waits for THIS admissionPR's required review/CI/verified merge. Current
+admission remains In progress until that merge. #404/#400/gates unchanged; no live
+inference, install, stable app replacement or deployment.
+
+
+Admission local validation:21 focused existing legacy-comparison/linked request/
+journal/architecture checks pass, Flutter analysis clean and898Dartfiles formatted
+with0changes. Logs `/tmp/asg404-linked-comparison-admission-final-focused.log`,
+`/tmp/asg404-linked-comparison-admission-analyze.log` and
+`/tmp/asg404-linked-comparison-admission-format.log`. Fresh read-only full decision
+review found no blocker. This increment changes only the four claimed documents;
+no runtime files/assets/configuration changed, so unrelated local platform builds
+are not rerun under CODING_STANDARDS. Every existing required final CI check still
+runs, including web/generated-project/browser/runtime suites. No prior live device
+or model observation is relabeled as a pass for this admission. Exact published
+review, requiredCI and verified merge remain pending; dependent workspace waits.
