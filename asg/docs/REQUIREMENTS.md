@@ -33341,7 +33341,7 @@ until exact publication/review/required CI/verified merge; implementation waits 
 that merge. #400/marketplace/F23-last, stable app and owner processes are preserved.
 
 
-### Canonical task: 404-linked-nonexecuting-job-workspace — In progress
+### Canonical task: 404-linked-nonexecuting-job-workspace — Done
 
 Existing full404-linked-isolated-file-diagnostics/#404 prerequisite; dependency is
 verified merge of404-linked-job-layout-cleanup-admission above, NOT a local sketch.
@@ -33511,3 +33511,220 @@ runs, no new host/CLI/policy/manifest dispatch, install/download, manual signing
 stable replacement or deployment. Owner processes remain untouched. Canonical
 404-linked-nonexecuting-job-workspace remains In progress until exact PRreview,
 required CI and verified protected merge. #400/marketplace/F23-last unchanged.
+
+
+### 2026-11-22 — Internal workspace merged; bootstrap birth admission started
+
+PR #884 protected-merged84c6e11210a5e59ed9fbe1f8a9830b4b61a3241a. Plugin main,
+mergedPR/rawtree and fetchedorigin agree; tree5d5f4f6d90ef8bef097588ae5cf64ff60d9d2a7e
+matches tested local29137b9ae7b7ad9513f8b27026975302b0efa88d and exact reviewed
+published727081e8a7bae102d7580085767e1f51af660cd7. CI45053495191 Flutter137303566922/
+Python137303567237 EVERY step/poststep success, decodedlogs0errors/Python0
+ResourceWarnings; Linux3392pass/103explicit skips, Chrome17pass. Local144related
+strict/94legacy+20entry/11policy/product32/inventory9/3510Flutter13skips/native4/
+analysis/format/Macweb-all4asset identities pass. Fresh exact6file review0threads,
+head/base/main/tree unchanged; local READY positively passed BEFORE protectedmerge.
+Manual observed CI747s; provider queue/execution durations unknown. Bounded INTERNAL
+workspace preparation/cleanup task Done; actual diagnostics is NOT delivered.
+Merge/outcome recorded, integration/claim released. Root's pre-publication link-
+count and fresh-constructor fixes are included; no delivered escaped-defect claim.
+
+Immediately claimed404-linked-bootstrap-birth-admission under existing full linked
+diagnostics/F20/#404 on verified merged main. Native _createDefaultTemp captures
+the original child stamp BEFORE asynchronous canonicalization, checks both names
+against it and returns that original stamp. _execute retains it in job.tempStamp.
+Its fixed launch currently passes only entry+request paths (-I/-S/-B), empty env
+and no shell; the entry establishes the current session then invokes metadata-
+only main. No original birth witness or trusted creator capability crosses this
+boundary today; main never constructs the new internal manager. A resampled
+replacement's private mode/path/current identity is not creator provenance.
+
+Five NEW owned inert in-process birth-witness cases pass on exact merged helper
+SHA25682dc0e722e668b97fe54ce0131b5e63d59cb1f0a9f7fe6e83bed2dc1dc2a2fa5.
+A fixed caller factory observes exclusive mkdir and original device/inode, validates
+canonical continuity and retains an immutable in-process observation. Canonical
+and controlled ancestor-alias paths using that original witness prepare/fence/
+clean the whole workspace and preserve caller transport. Retargeting the parent
+after birth, forwarding a wrong identity, or using a noncanonical literal against
+a canonical held FD each refuses input_changed with mkdir trapped and zero
+workspace outputs. The witness is never refreshed to bless a replacement. All
+original synthetic source/copy/journal and creator-transport bytes stay exact;
+all owner FDs/scans close and runtimeFD3before/3after in every case. Charged peak33
+positive and29negative; known fixture leftovers only are removed by the harness.
+No SDK/analyzer/model/repository program executes; fixture setup traps children.
+
+The frozen fixture observation is NOT authentication, an unforgeable capability,
+a production serialization protocol or actual Dart/Python transfer. Positive
+cases rely on the fixed caller's witnessed creation precondition, not the tuple
+alone. Actual native handoff, async replacement/Stop/disposal races and trusted
+launch binding still need a coherent typed design and independent native cases
+before any worker dispatch. This probe deliberately does not fabricate ownership
+from a JSON flag or a newly sampled foreign inode. It is a local checkpoint, not
+completed admission or a newly enabled app route.
+
+Probe /tmp/asg404-linked-bootstrap-birth-probe.py SHA256
+ d6544a4f6bab3acc239a7e729b317bfca0efe94ba0bf34115f0ec579b35eaf16;
+report .json SHA2560270b4c60771ea2948ff8e4014a4c3ba30d36a51234b3224a4377a6375fcf182;
+log sameprefix.log. Next continue the owned investigation by defining how the
+trusted native creator's original witness is bound to its current fixed worker,
+request/session and retained literal endpoint without expanding request authority
+or weakening existing flat cleanup/Stop/recovery. No host/CLI/policy/config/
+manifest changes or execution enabling occurred. Full diagnostics/F20/CE01/#404
+stays open, analysisfalse, #400/marketplace/F23-last unchanged; owner processes
+and unrelated primary-checkout edits remain preserved.
+
+
+### Canonical task: 404-linked-bootstrap-birth-admission — In progress
+
+Bounded investigation under full404-linked-isolated-file-diagnostics/#404;
+dependency verified PR884 merge/tree above. Determine a trusted native-creator to
+fixed-worker birth-witness contract before any internal workspace host dispatch.
+Acceptance: inspect actual original-stamp lifetime and entry/request/session
+boundary, test owned canonical/alias/stale/wrong/literal identity consumption with
+unchanged inputs and closed descriptors, and identify coherent native transfer/
+Stop/disposal/retarget acceptance. Five in-process cases are observed above;
+actual cross-process handoff/design remains pending. Do not infer ownership from
+private paths/modes, JSON flags or refreshed replacement metadata. No new runtime
+route or SDK/analyzer/model/repository execution, installs/downloads, stable app
+replacement, cloud or deployment. Integration owner alone edits shared canonical
+history; normal exact review/CI/verifiedmerge governs publication.
+
+
+### 2026-11-23 — Native bootstrap launch admission: immutable control and snapshots
+
+Resumed5ed5ce8 under valid ownership, guidelines unchanged, plugin main84c6e112/
+#404open/noPR. The actual native host retains the default creator's original
+_Stamp before async canonicalization and later uses job.tempStamp. Its current
+fixed entry is a bootstrap-file path, receives only the request path, publishes
+PID session markers then runpy-loads the helper. SDK helper main reopens argv's
+request file and _bundled uses __file__/spec_from_file_location for dependencies.
+This inspection identifies the missing continuity/snapshot boundary; it is not a
+claim of an existing application exploit or enabled analyzer behavior.
+
+A private fixed Dart/Python native canary copied the exact _Stamp implementation
+from native host SHA25614152e3cf960c7c150e2706993ea22ad99715171eea72dd9f86d2b060097f9c4.
+Dart observes mkdir birth BEFORE async canonicalization, retains immutable original
+identity, launches the existing trusted Python with -I/-S/-B, empty env/no shell,
+and verifies current Process.pid, session PGID and nonce in bounded replies.
+Children settle and stdout/stderr drain; no saved-PID or unrelated process kill.
+The first12-case file-capsule variant had viable positive/Stop/deadline controls,
+but an explicit counterfactual replacement rewrote its own launch.json identity
+and the worker confirmed instead of refusing identity. The RED control remains:
+/tmp/asg404-bootstrap-launch-rebase-red.dart, log sameprefix.log. This is a rejected
+PRIVATE protocol candidate, not proof that current ASG uses that capsule design.
+
+Revised fixed inline Python -c code and the ORIGINAL native launch context passed
+directly in trusted process arguments prevent bootstrap entry/capsule replacement
+from choosing its own code or identity. A held NOFOLLOW directory FD is validated
+against original identity, exact canonical literal and privacy BEFORE marker
+writes. Request and fixed trusted source bytes are captured through that FD with
+regular/nlink1/bounded/pre-post-stat/hash checks. The worker consumes immutable
+snapshots after readiness; it never reopens those transport paths. Marker writes/
+removal use the held FD and known inode; retargeted or foreign entries are preserved.
+
+FINAL V3 native fixture17cases pass: canonical and creator-alias continuity;
+wrong birth, retarget before launch including a self-labelled foreign capsule,
+replaced on-disk entry (not executed), wrong nonce/request/asset, noncanonical
+literal, expired deadline, deadline after readiness, SIGTERM Stop after readiness,
+retarget after readiness and foreign marker preservation. A fixed ASG-authored
+literal-only stub VALUE='ASG_FIXED_STUB' is the ONLY extra code snapshotted/executed;
+its SHA256 is4c631f5d13b5b4a9098d84a916fa507e05dafa6d55e2ff8f2ddb9e7c6b64fdc3.
+It has no imports, IO or caller-program interface. No selected SDK/analyzer,
+imported repository program, model or network request executes. In after-ready
+request/asset mutations, worker uses ORIGINAL captured data/stub, but the caller's
+independent transport-stamp check rejects the observation as current. Thus worker
+snapshot success never erases subsequent native postchecks or cleanup uncertainty.
+All cases bind owned PID/session/nonce, exit0positive/2refusal, stderr0, bounded
+stdout, workerFD3before/3after and unchanged transport except explicit harness
+mutations; all created markers removed or foreign marker bytes preserved. Known
+harness-owned trees/replacements only are removed after settled observations.
+
+These are PRIVATE probes, not production host integration, authentication, nonce
+entropy/replay resistance, four-module loader coverage, SDK trust/compatibility,
+analyzer confinement, descendant/crash cleanup or atomic filesystem guarantees.
+The probe uses fixed nonces as binding controls, not a secret capability. JSON or
+argv data alone is not creator authority: native creation and current owned launch
+remain preconditions; ordinary SDK request fields cannot supply launch context.
+V1/V2/V3 are successive controls, not29or43independent scenarios. The initial dart
+wrapper tried inaccessible engine-cache writes; no engine install/update occurred;
+positive runs use the EXISTING Dart SDK binary directly. No stable app changed.
+
+Final artifacts /tmp/asg404-bootstrap-launch-probe-v3.dart SHA256
+ e4bdc7032e6f208705c012853c4f15aa0d287d8e8cd47c027864f555795a81b6;
+/tmp/asg404-bootstrap-launch-canary-v3.py SHA256
+409a7dc0bd149bdd4f0b63c614969edd801d2e16d06ce48f9c9140f2c225d556;
+report /tmp/asg404-bootstrap-launch-probe-v3.json SHA256
+ffdf751d89133735c98662ade4f0b9d801238da3498b5851431981830877751b;
+log sameprobe-prefix.log. Rejected rebase Dart SHA256
+2ea494c31400a40c4687208cd301800121e7b1724d4eb8ede45de2211f843e56;
+V1reportSHA7ee4b7178d7a8e2e2c9aa7d12e38596ee42b5abc236f7ff2387024d016100a14;
+V2reportSHA244f75193f0713a19d58be22cb51a589ecd0e7ca465b0df6a90da018997cb6db.
+Earlier five in-process birth cases remain separately identified evidence.
+
+Admission decision: next coherent task hardens EXISTING metadata-only SDK review
+startup, not workspace/analyzer dispatch. Native host builds bounded typed launch
+context from its ORIGINAL retained identity and trusted request/assets in memory,
+never a refreshed replacement or user request ownership flag. Use a fixed inline
+entry, not execution of a bootstrap entry file. Before markers/helper execution,
+validate held-root identity/literal/privacy and capture EXACT fixed four ASG helper
+modules plus request through it, with fixed name whitelist, single-link regular
+files, aggregate/per-file/UTF8/descriptor/deadline limits and original hashes.
+Consume those snapshots via an internal raw-request/fixed-module runner; prohibit
+both argv-request reopen and all later _bundled bootstrap filesystem loading.
+Normal public CLI and SDK request/receipt formats remain compatible; no arbitrary
+program/command/path or extra-asset API. Keep parent current-input/transport/session
+postchecks and existing strict flat cleanup. This is continuity within the trusted
+ASG launch, not a transferable/authenticated workspace capability or fresh consent.
+
+Read-only review found no additional design blocker but requires actual FOUR
+captured production modules with later path-open forbidden; symlink/hardlink/
+oversize/truncate/changed-during-read for each request/asset before writes/exec;
+parent rejection of changed transport even after snapshot worker success; and
+Stop latched in inline entry BEFORE capture/module loading, transferred into
+candidate's _stop_requested BEFORE runner dispatch. Candidate initialization must
+not erase startup Stop; test EVERY capture/load/handler-handoff boundary. Test
+native Stop/disposal/late-start, bootstrap retarget and foreign-marker cleanup
+without weakening PID/session ownership or killing unconfirmed groups. Injected
+creator callbacks are not upgraded from a Directory/current sample to birth
+provenance; retain explicit default-creation versus trusted-test assumptions.
+Existing original-context and helper safety checks remain mandatory.
+
+Admission remains In progress until exact publication/review/requiredCI/verified
+merge. Full linked diagnostics/F20/CE01/#404 remains open and analysisfalse;
+actual native-to-workspace creator delegation, selected SDK compatibility/trust,
+consent/policy/config/analyzer/process acceptance remain pending. No production
+runtime/CLI/host/policy/manifest changes occurred in this investigation. #400/
+marketplace/F23-last and owner-started processes/unrelated primary edits preserved.
+
+
+### Canonical task: 404-linked-sdk-bootstrap-continuity-fence — Queued
+
+Existing full linked diagnostics/F20/#404 bounded startup hardening; dependency
+verified merge of404-linked-bootstrap-birth-admission above, not a local sketch.
+Outcome: current metadata-only SDK review rejects replaced/mismatched bootstrap
+context before session writes/helper execution and consumes exact trusted helper/
+request snapshots, with safe Stop/cleanup and unchanged original input/history.
+
+Acceptance is the complete admission decision above: original retained native
+witness and current owned launch binding, bounded typed context from trusted
+memory (not user request/private mode/file self-label), fixed inline entry and
+held-root validation before writes/exec; exact FOUR fixed modules/request snapshot
+loading and no later mutable-path reopen; preserved public CLI/SDK wire; early
+Stop latch through module/candidate initialization; all read/link/size/mutation/
+retarget/capture/load/handoff/postcheck/Stop/disposal/foreign-marker cases. Preserve
+strict resource limits, current process ownership and flat cleanup; unknown state
+remains uncertain and prior accepted output/history remain intact. No arbitrary
+commands/modules, SDK/analyzer/model/repository program execution, workspace
+host dispatch, analysis enabling, new consent, install/download/stable replacement
+or deployment. One coherent source track with root-owned shared history/inventory;
+focused/full regressions, actual inert Mac native fixtures, exact built assets,
+fresh PRreview/requiredCI/positive readiness/verifiedmerge before Done. Full actual
+workspace ownership delegation and F20/CE01 acceptance remain open.
+
+
+Bootstrap admission local publication checks: Flutter3510pass/13explicit skips,
+analysis clean3.2s,926file format unchanged, web build16.6s and product32/inventory9
+pass. Logs /tmp/asg404-birth-admission-{flutter,analysis,format,web,product,inventory}.log.
+All production runtime/helper/host/asset/workflow bytes are unchanged; newly run
+private native V3 controls are the evidence, not a new production handoff pass.
+Exact PRreview/requiredCI/verifiedmerge remain pending before Done.
