@@ -490,7 +490,9 @@ void main() {
     () async {
       for (final mode in ['stop', 'deadline', 'dispose']) {
         void Function()? fireDeadline;
+        final listening = Completer<void>();
         final host = f.host(
+          deadline: const Duration(seconds: 15),
           createTimer: mode == 'deadline'
               ? (duration, fire) {
                   fireDeadline = fire;
@@ -499,6 +501,7 @@ void main() {
               : null,
         );
         f.respond = (p) {
+          p.output.onListen = listening.complete;
           p.output.add(
             utf8.encode(
               jsonEncode(copyObservationData(f.request, prepared: false)),
@@ -509,17 +512,8 @@ void main() {
         final initialStarts = f.starts;
         final result = host.prepare(f.request);
         final failed = expectLater(result, throwsStateError);
-        for (
-          var i = 0;
-          i < 100 &&
-              (f.starts == initialStarts ||
-                  !f.children.last.output.hasListener);
-          i++
-        ) {
-          await Future<void>.delayed(const Duration(milliseconds: 1));
-        }
+        await listening.future.timeout(const Duration(seconds: 10));
         expect(f.starts, initialStarts + 1);
-        expect(f.children.last.output.hasListener, true);
         await Future<void>.delayed(Duration.zero);
         if (mode == 'deadline') {
           fireDeadline!();

@@ -28265,3 +28265,17 @@ inspectable recovery evidence and never replay or promote themselves. Required
 remote CI, fresh exact PR review and verified protected merge still gate Done.
 The F20/CE01/#404 umbrellas remain open for remaining repository-workflow acceptance;
 marketplace/F23-last and all existing approval/working-output safeguards persist.
+
+
+### 2026-11-22 — #404 exact-PR CI fixture rework
+
+PR864 initial remote916292af83143ade53c9790cc8a129bcea066735 CI44969124226
+passed the Python job but failed two new Flutter fixture assumptions on Linux:
+a disabled native-copy destination remained empty, and a startup counter advanced
+before the fake child was registered. Tests now assert disabled controls on
+unsupported hosts and use an explicit output-stream-listening completion signal
+before Stop/deadline/disposal. Runtime behavior and platform availability did not
+change. Local format/analysis and all3313Flutter tests pass again /13 explicit
+skips; focused host/UI22 PASS. Fresh review found no blocker in the corrections.
+The superseded revision is not merge eligible; the revised exact head requires
+new required CI and fresh remote diff/review checks before protected merge.

@@ -312,7 +312,12 @@ void main() {
       expect(copy.canPrepare, false);
       expect(copy.host.lastObservation, isNull);
       await reveal(t, find.byType(TextField));
-      await t.enterText(find.byType(TextField), '/retained-output');
+      final supported = copy.host.supported;
+      if (supported) {
+        await t.enterText(find.byType(TextField), '/retained-output');
+      } else {
+        expect(t.widget<TextField>(find.byType(TextField)).enabled, false);
+      }
       ModalRoute.of(t.element(find.byType(ImportedLinkedCommitCopyScreen)))!
           .changedExternalState();
       await t.pumpAndSettle();
@@ -326,7 +331,7 @@ void main() {
       );
       expect(
         t.widget<TextField>(find.byType(TextField)).controller!.text,
-        '/retained-output',
+        supported ? '/retained-output' : '',
       );
       expect(linked_preview.hosts[records]!.calls, calls);
       expect(
