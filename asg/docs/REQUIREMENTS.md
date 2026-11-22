@@ -30780,3 +30780,21 @@ exact PR publication/review/required CI/verified merge remain required. This is
 still the active404-linked-edit-integration workspace, not Done. #404 remains open;
 #400 deferrals, marketplace and F23-last gates remain. No live inference, downloads,
 installs, stable app replacement or deployment.
+
+
+### 2026-11-22 — PR868 exact review stage-parent rework
+
+Published PR868 head07d8db5d (tree6556b56f) exactly matched the29-file tested
+local072d90f5 diff. Exact PR review then found a side-effect admission gap:
+marker flush/close could yield while the held output run was relocated below
+protected storage, followed by unguarded incomplete-stage mkdir before refusal.
+A targeted disposable regression reproduced the write (`stage_writes` contained
+incomplete). The helper now repeats held parent/path/protected-ancestry admission
+immediately after marker IO and before mkdir. All29helper groups pass, including
+no stage write after the relocation and retained pending marker. Red/green logs:
+`/tmp/asg404-linked-edit-stage-parent-red.log` and
+`/tmp/asg404-linked-edit-stage-parent-green.log`. First wrong unittest class name
+was corrected and was not regression evidence. Prior PRhead must not be merged;
+changed helper bytes invalidate earlier packages/native evidence and prior CI.
+Follow-up source commit, package/native revalidation, fresh exact revision review
+and required CI remain necessary. #404/F20/CE01 stays open and canonical task active.

@@ -388,6 +388,25 @@ class EditTests(unittest.TestCase):
         self.assertEqual(stream.getvalue(),canonical0(v));self.assertFalse(stream.getvalue().endswith('\n'))
 
 
+    @unittest.skipUnless(MAC,'Mac stage creation parent admission')
+    def test_run_relocated_during_marker_write_never_creates_stage_in_protected_storage(self):
+        d=self.data();cls=edit.attempt_class(reader);write0=cls.write_file;mkdir0=os.mkdir
+        moved=self.f.source/'moved-output';injected=False;stage_writes=[]
+        def write(o,parent,name,body,mode):
+            nonlocal injected
+            value=write0(o,parent,name,body,mode)
+            if name==edit.PENDING and not injected:
+                injected=True;Path(o.output_run).rename(moved)
+            return value
+        def mkdir(name,*a,**k):
+            if injected and name=='incomplete':stage_writes.append(name)
+            return mkdir0(name,*a,**k)
+        with patch.object(cls,'write_file',write),patch('os.mkdir',side_effect=mkdir):v=self.execute(d,cls)
+        self.assertTrue(injected);self.refused(v)
+        self.assertEqual(stage_writes,[])
+        self.assertFalse((moved/'incomplete').exists())
+        self.assertTrue((moved/edit.PENDING).exists())
+
     @unittest.skipUnless(MAC,'Mac newly allocated run identity')
     def test_replaced_destination_after_mkdir_refuses_before_marker_write(self):
         d=self.data();cls=edit.attempt_class(reader);mkdir0=os.mkdir;changed=False;old=self.f.base/'old-proposed'

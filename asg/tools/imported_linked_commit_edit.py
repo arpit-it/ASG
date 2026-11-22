@@ -351,6 +351,9 @@ def attempt_class(reader):
             self.fresh_root(self.output_run_fd,str(self.output_run))
             self.roots.append((str(self.output_run),self.output_run_fd,self.output_identity))
             self.write_file(self.output_run_fd,PENDING,self.digest.encode(),0o600)
+            # Marker flush/close can yield; re-admit the held parent before the
+            # next side effect if the run moved beneath protected storage.
+            self.writable_parent(self.output_run_fd,str(self.output_run))
             os.mkdir('incomplete',0o700,dir_fd=self.output_run_fd)
             stage=self.open('incomplete',os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,self.output_run_fd)
             self.output=dict(fd=stage,path=str(self.output_run/'incomplete'),sets=[],identity=reader.signature(os.fstat(stage))[:2])
