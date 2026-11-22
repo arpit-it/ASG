@@ -30923,7 +30923,7 @@ both whole journals still require exact clicked consent and zero-update CAS.
 Owner-started processes/last outputs and all approval/platform gates preserved.
 
 
-### Canonical task: 404-linked-final-root-catalog-fence — In progress
+### Canonical task: 404-linked-final-root-catalog-fence — Done
 
 Existing F20/CE01/#404 umbrella; immediate regression in the verified linked-copy
 read/write helpers from PR866/PR868, prerequisite to completing comparison admission.
@@ -30980,3 +30980,195 @@ requiredCI and verified merge remain pending. Existing outputs are never cleaned
 up by this fix; one escaped root-fence defect is observed, global count unknown.
 No model inference, install, stable replacement or deployment. #404/#400 and the
 marketplace/F23-last gates remain unchanged.
+
+
+### 2026-11-22 — PR869 verified merge; comparison admission resumed
+
+Priority root-catalog regression verified merged in PR869
+(https://github.com/arpit-it/ASG/pull/869), protected squash
+456f8550f9f376cdf870384b647ec5b05605a998. Reviewed published
+f232167fa72343b96c3f5d69cafeed4548aea2e1 and tested local
+619d7480ecfce1e18387f2e7ba6f497795214d2f equal merged tree
+927241714f26e4ce5dbac417549fa268335f6d90. RequiredCI44987510840:
+Flutter137101213382/Python137101213496 all steps and poststeps pass,
+both decoded logs0reported errors,0review threads. GitHub main, mergedPR,
+fetched exact tree and open404 verified. Final local3402Flutter/13skips,
+41Python suites,17Chrome, actual generated project,analysis898format,
+reader22/writer31/external55groups, actualMaccontroller+Sembast reopen,
+web/private unsignedMac exact3asset builds andIAB51 startup pass.
+Private bundle `/tmp/asg404-root-fence-macos/Build/Products/Release/Automated Software Generator.app`.
+Revision-specific receipt `/tmp/asg404-root-fence-native-receipt.json`;
+final binding `/tmp/asg404-root-fence-final-binding.json`.
+Earlier generic scratch native-receipt filename was reused during development;
+prior hash/log bindings remain dated, but that overwritten file is not treated as
+retained prior-revision receipt evidence. Current fix has a separate receipt path.
+
+Measured local task-to-merge1393.44seconds; full CI observation
+wait unknown,review rework0,one observed escaped root-fence defect fixed,
+no new defect observed afterfix/global count unknown;one verified bounded outcome.
+Metrics `/tmp/asg404-root-fence-metrics.json`. Completed regression claim/lock
+released. Owner primary checkout edits/processes, prior outputs and approval limits
+preserved; no model inference, installs, stable replacement or deployment.
+
+Immediately resumed canonical `404-linked-proposed-comparison-admission` under
+fresh track/claim `404-linked-comparison-admission-resume`, direct issue branch
+from verifiedmain in the registered worktree. The previous13-group prototype and
+receipt remain intact; v2 independently adds final full-root metadata fences after
+all catalogs/entries. Fifteen disposable Mac feasibility groups now pass, including
+late membership at BOTH roots and empty roots, plus final-entry root mutation;
+all earlier bounds/independent128FD/zero-after/binary/marker/Stop/close controls
+remain. Probe `/tmp/asg404_linked_two_copy_preflight_v2_probe.py` SHA256
+c6a807cf25c24859301730f0194f5dcccee602ba42dd18fd688e8167367e7852; receipt
+`/tmp/asg404-linked-two-copy-preflight-v2-receipt.json`,log
+`/tmp/asg404-linked-two-copy-preflight-v2.log`. Five pure typed admission controls
+also rerun andpass against merged prerequisites, log
+`/tmp/asg404-linked-comparison-typed-admission-resume.log`.
+
+Admission remains In progress: complete separate compact-wire/result bounds and
+exact historical-journal/current-folder-runtime consent/CAS decision next, then
+fresh exact admissionPR review/CI/verified merge before coherent implementation.
+No production comparison transport/UI, read grant or diagnostics/execution is
+inferred from prototypes. #404 remains open; #400/marketplace/F23-last unchanged.
+
+
+### 2026-11-22 — linked proposed-copy comparison admission decision
+
+Decision: admit one coherent separate linked read-only comparison workspace only
+after this admission decision's exactPR review, requiredCI and verified merge.
+Do not relabel legacy journals/receipts, widen the legacy scanner or ship a
+function-only runtime increment. Existing F20/CE01/#404 umbrella remains open.
+Profile: `explicit-linked-proposed-copy-comparison-v1`; request scope
+`imported-linked-commit-edit-comparison-request`, receipt scope
+`imported-linked-commit-edit-comparison`, version1. Both canonical UTF8 envelopes
+are at most32KiB. Reject duplicate/unknown members, wrong key order/types/version,
+noncanonical framing, invalid nonce/time/path and byte overflow before IO; booleans
+are not integers. Full nested typed journal decoding stays off the native UI thread.
+
+Typed and current-state admission:
+- Strictly decode current original/proposed linked journals and retained prepared
+  receipts. Neither journal may need recovery; use the explicitly clicked current
+  last durably prepared proposal attempt, never an implicit substituted attempt.
+- Initial conservative policy requires current WHOLE original journal digest equal
+  to the original journal frozen in that proposal request, plus exact original
+  attempt/request/receipt identity. Even an acknowledged later original attempt
+  invalidates this initial admission. A broader historical-attempt search is not
+  part of this slice. Proposed history may have acknowledged later failures, but
+  a fresh click must bind its entire current digest and still-selected prepared
+  attempt; an old dialog cannot inherit that selection or a newer prepared output.
+- Rebuild compact request/restore from BOTH strict current typed journals and
+  selected current Python. Bind full current journal digests, exact original/edit
+  attempt/request/receipt digests, retained source/context/manifest/plan/proposal
+  provenance, commit, both paths/runs/parents,3protected roots/current runtime,
+  both expected trees/fingerprints/file+directory+byte counts and selected path's
+  expected before/after mode/Gitblob/SHA256/length. After length0 is a preserved
+  regular file; it is not removal. Expected before<=32KiB, after<=16KiB and derived
+  adjusted total must match the prepared proposal receipt. Opaque labels, restored
+  data and supplied equality establish no current consent or physical integrity.
+- Historical approved plan/comparison stays within strict retained provenance;
+  a new active plan/source/requirements approval is unnecessary for historical
+  two-copy observation and is never revived. Current saved-folder membership,
+  current runtime and BOTH complete journal raw values are the mutable CAS inputs.
+- One exact one-use read dialog discloses BOTH complete copy trees including binary,
+  nonselected/empty files, catalogs, protected-root/runtime metadata and limits.
+  Freeze the selected object/digests/current inputs across the dialog and reload.
+  Shared source-worker lease plus zero-update transactional CAS precede dispatch
+  and result publication, including after async codec work. Do not write either
+  journal, acknowledge its recovery, or persist a new comparison record.
+
+Complete physical observation and lifecycle:
+- Separate command-free helper, owned process session and private request/assets;
+  proposed runtime set is new comparison helper + linked recheck reader + candidate
+  primitives. No legacy scanner/writer/Git discovery, repository-authored command,
+  source working-body read, model request or output mutation. Existing literal
+  copy paths must match held descriptors, be nonsymlink/private-run and mutually
+  disjoint in BOTH directions, also disjoint from3protected roots and resolved
+  Python/storage. Standard framework interpreter remains valid; output bundles do
+  not. All4pending markers are checked on BOTH runs, including dangling entries.
+- Per tree:32KiB/file,256KiB total,2048files,128directories,16root-inclusive levels,
+ 512-byte relative paths and case-collision/hardlink/symlink rejection. At most
+ 512KiB logical bytes across two trees per complete pass; any repeated passes are
+  explicitly bounded. One shared128FD budget covers ALL opens/dups/scans/traversal/
+  verification/close ownership, charged before fallible identity reads. Never use
+  two independent128FD ledgers or release uncertain descriptors optimistically.
+- Retain every original/proposed readset. After all catalog membership operations
+  across BOTH trees, verify all entry signatures, then FULL root catalog metadata
+  (including empty roots), literal roots/runtime/privacy and final markers through
+  serialization. Use retained snapshots, never bless recaptured baselines. These
+  are dated conservative fences, not atomic filesystem or authenticated Git proof.
+- One Stop/deadline domain spans acquisition through bounded serialization and all
+  closes. Failure/late race/output limit/Stop/EOF/close uncertainty clears ALL
+  observed trees/hashes/counts/selected facts/comparison/peak; retain only bound
+  request labels and generic reason/time. Cleanup uncertainty dominates. Controller
+  latches receipt-level uncertainty even with optimistic host flags, holds shared
+  ownership until late in-flight settlement afterdispose and retains prior samples
+  as historical. No saved PID kill, replay, cleanup, mutation or execution grant.
+
+Result semantics and bounds:
+- Helper derives both complete actual trees/fingerprints/counts/bytes, nullable
+  actually observed selected before/after metadata and complete file delta. Strict
+  request-bound canonical receipt exposes matching/changed/refused plus reason,
+  UTCtime, selected_matches and joint descriptor peak. Always source_verified,
+  mutation_authorized and execution_authorized false; Git/conflict state unknown.
+- Matching requires BOTH expected complete facts and expected selected identities,
+  exactly1modified selected file,0added/removed/executable changes and no truncation.
+  An expected fingerprint with inconsistent tree/count/bytes/selected data refuses.
+  Actual file counts/bytes and delta counts must be internally consistent.
+- Stable supported other changes are changed, including missing selected file,
+  binary/mode changes and directory-only differences with0file rows. Never call
+  a directory-only difference matching merely because file counts are equal.
+  Complete-tree fingerprint/directory counts cover topology; file rows describe
+  files only and do not pretend to enumerate directory changes.
+- Preserve CandidateComparison's existing100-row and16384 cumulative changed-path
+  character limits if reusing that pure model. Additionally enforce32KiB UTF8 on
+  the WHOLE receipt, independently of row count. Full counts/rows must agree and
+  truncated must be false for matching AND changed; over100rows/path budget or
+  envelope overflow refuses with no partial facts. Reserve room for a fully bound
+  refusal before dispatch; do not trim identity labels or silently drop rows.
+
+Evidence and admission limits:
+-5 legacy/scope/marker controls,5 strict typed-journal sketch groups and15 actual
+  disposable Mac two-tree feasibility groups pass. The latter includes natural
+  caps, independent128FD accounting, all4markers, late catalog/entry/full-root
+  mutations, binary/empty/zero, Stop/deadline and close uncertainty. Verified
+  prerequisite PR869 merge456f8550 fixed the observed root-catalog escape.
+-10 supplied envelope/result preflight groups now pass: exact32KiB and overflow
+  including multibyte UTF8;100/101rows; independent path/envelope overflow;
+  directory-only and missing-zero distinction; binary/mode changes; inconsistent
+  expected facts; fact-clear refusal. They are bounded admission sketches, NOT a
+  production parser, complete filesystem observation, app consent or host feature.
+- Full strict production request/receipt wire, asyncstore/CAS/controller/transport,
+  unsupported-host/history UI, exact asset bundling and final actualMac controller/
+  database reopen remain implementation acceptance. No evidence is reused as a
+  live model/device pass. Unavailable platforms stay under#400; marketplace and
+  F23-last gates remain. No later linked diagnostics/execution is admitted.
+
+
+### Canonical task: 404-linked-proposed-copy-comparison — Queued prerequisite pending
+
+Existing F20/CE01/#404 umbrella. Dependency: verified merge of the separate
+`404-linked-proposed-comparison-admission` decision above, not this local sketch.
+Observable outcome: after exact fresh permission, compare both entire confirmed
+linked original/proposed copies read-only and show matching intended replacement,
+stable supported changes or fact-clear refusal without modifying outputs/history.
+
+Acceptance: deliver the complete strict typed request/receipt, async journal/CAS
+selection service, one controller, owned-session three-asset command-free reader,
+focused consent/result/history views and unsupported-platform fallback together.
+Implement all identity, result, budget, lifecycle and failure rules above; preserve
+legacy flows and no diagnostic/execution authority. Relevant domain/controller/
+CAS/disposal/UI/helper regressions, full required checks, actualMac end-to-end
+controller+database reopen, exact built assets, fresh exactPR review/CI/verified
+merge before Done. Keep umbrella/platform/marketplace/F23-last acceptance open.
+
+
+Admission local validation:21 focused existing legacy-comparison/linked request/
+journal/architecture checks pass, Flutter analysis clean and898Dartfiles formatted
+with0changes. Logs `/tmp/asg404-linked-comparison-admission-final-focused.log`,
+`/tmp/asg404-linked-comparison-admission-analyze.log` and
+`/tmp/asg404-linked-comparison-admission-format.log`. Fresh read-only full decision
+review found no blocker. This increment changes only the four claimed documents;
+no runtime files/assets/configuration changed, so unrelated local platform builds
+are not rerun under CODING_STANDARDS. Every existing required final CI check still
+runs, including web/generated-project/browser/runtime suites. No prior live device
+or model observation is relabeled as a pass for this admission. Exact published
+review, requiredCI and verified merge remain pending; dependent workspace waits.
