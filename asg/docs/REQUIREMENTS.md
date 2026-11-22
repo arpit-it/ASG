@@ -32358,3 +32358,28 @@ remain pending. The next eligible same-umbrella work after a verified SDK-read
 merge is bounded analyzer confinement/installed-SDK admission investigation;
 execution stays disabled until that separate evidence and consent are established.
 Marketplace and F23-last gates unchanged; no full F20/CE01 completion claimed.
+
+
+### 2026-11-22 — PR876 inventory CI failure corrected before merge
+
+PR876 published head89744e2c80b40d66522d12e17f74b64f86532b5f/treebb5d4832
+matched tested locald6b08c54 exactly across25diffs; fresh published review found
+no remaining SDKread source blocker after serialization repair. Required CI
+45018697274 Python job137196573643 failed acceptance inventory regeneration:
+new runtime files were absent from checked-in historical source comparisons.
+The new SDK fixture step itself passed. Local inventory check reproduces the
+failure. No merge/ready was attempted; earlier review does not approve a revised
+head. App attachment failed with existing100-identity capacity limit; no unrelated
+attachments were removed. One transient blob transport disconnect was retried;
+every25blob SHA and the published tree matched local contents before PR creation.
+
+Regenerated acceptance_inventory.json using its existing tool: only current
+comparisonRuntimeSha256 and sourceComparison records change. All24historical
+identities, evidence hashes, observations, configured cells, schema/limitations
+and separate-historical-observations-only claim are preserved. No historical
+result is upgraded to current acceptance. Inventory9passes2.204s and product
+acceptance32passes0.294s; logs `/tmp/asg404-sdk-inventory-regenerated-tests.log`
+and `/tmp/asg404-sdk-product-regression.log`. Runtime/build/helper inputs remain
+byte-identical tocb21c866; this correction adds generated metadata and history
+only. Required final-head CI and fresh published review will be renewed.
+Full diagnostics/#404 remain In progress; no SDK executable/analyzer is enabled.
