@@ -18196,3 +18196,114 @@ preserved; fake reader liveness proves classification only, not leak recovery.
 This final append is documentation only; builds/runtime inputs remain8832f55e,
 not a relabeled build at the documentation commit. Exact published PR review,
 required final-head CI and verified merge remain pending. #404 stays open.
+
+
+### 2026-11-22 — PR874 verified merge; linked diagnostics admission started
+
+Protected PR874 merge `b5c2820643c6f80ddaa770d9217af5a07cd34cab`, tree`469512c10470bba911cf68fd0b79c6e138475929`,
+verified through plugin main/mergedPR/#404open and fetched origin/main. Tree equals
+reviewed published d0d24278/local100be786; source8832f55e local18SDK/146copy
+regressions,Flutter3441/13skips,analysis/913format,web/privateMac,3asset equality
+and IAB56startup pass. Final CI45005066986 passed EVERY step/poststep in Flutter
+137154700889/Python137154701121; decoded logs0error markers,0threads and unchanged
+head/base before protected merge. Cleanup uncertainty survives late signals in
+readers/staging; one bounded verified outcome. One delivered baseline defect
+pattern observed, global escaped count unknown;0blocking source-review rework,
+1validation module-selection correction. Manual CI observation824.644seconds;
+manual claim-to-merge observation1732.027seconds includes prior checkpoint
+interval; provider queue/execution durations unknown. Binding
+`/tmp/asg404-cleanup-final-binding.json`. Claim/lock released; primary dirty
+checkout and owner processes untouched.
+
+Immediately claimed `404-linked-diagnostics-profile-admission` on verified main
+under existing F20/CE01/#404. Legacy typed joins/native assets cannot consume
+linked3root/current-journal comparison identities by relabeling. Separate profile
+decisions need exact selected bytes including zero-byte,3roots/bothcopies/runtime/
+SDK separation, retained readsets, aggregate resource limits and cleanup. No
+linked profile or execution is admitted. First guarded probes renew supplied-data
+scope controls and test late SDK mutation with tiny owned fixtures. The initial
+canonical-document append used the Flutter cwd with root-relative paths and failed
+before any repository edit; corrected here in repository root. Probe observations
+remain tied to exact merged sourceb5c28206, not new runtime implementation.
+#404open; #400/platform, marketplace and F23-last remain unchanged.
+
+
+### 2026-11-22 — Admission investigation first guarded probes complete
+
+At exact merged sourceb5c28206, renewed4pure Dart supplied-data controls pass:
+valid legacy no-authority intent, linked receipt/request rejection despite exact
+digest, scope-relabel refusal and empty replacement refusal in the legacy wrapper.
+Log `/tmp/asg404-linked-diagnostics-admission-scope.log`; probe
+`/tmp/asg404-linked-diagnostics-admission-scope_test.dart`, SHA256
+`ef167196d98113e10ca3eaeccc32a5b988c4ff2db534c21a29f15b8a31c884fa`.
+These establish neither physical SDK identity nor analyzer execution authority.
+
+Tiny owned SDK copy_to=None probe baseline passes; mutating the already-hashed
+runtime while reading version leaves that call's earlier runtime sample, while
+a fresh recheck observes the changed bytes and revokes the earlier identity.
+Restored all fixture file contents and baseline labels; analyzer, staging and
+child entrypoints were trapped during SDK reviews. Fixture setup and final Git
+identity lookup occur outside that trap. Log
+`/tmp/asg404-linked-diagnostics-sdk-readset-probe.log`; probe SHA256
+`195076bdfebc4a5715ca1a64a10b0aa090800b7cbc5ce0a24597b6862d79b1cc`, helper SHA256
+`0b4f65f75f51e599c8e854b9bafee049c06268cacedb58d5af59819e2da26c54`.
+This is a linked-profile retained-readset prerequisite, not proof of a legacy
+execution bypass: existing later rechecks reject changed identities. No SDK copy,
+actual analyzer/project command or live model was run.
+
+Next: explicit3root+bothcopy/SDK separation probes, retained final SDK root/file
+fences, independent aggregate descriptor accounting while copy descriptors are
+held, zero-byte/full-envelope semantics and bounded decision. Those acceptance
+items remain pending; no profile admission/implementation or Done claim. One valid
+investigation claim remains, no integration lock; preserve all existing outputs,
+approvals, cleanup/Stop, #400, marketplace and F23-last gates.
+
+
+### 2026-11-22 — Linked diagnostic admission decision and remaining gates
+
+Owned investigation resumes a66df765 against unchanged plugin mainb5c28206,
+#404open/noPR and valid sole claim. SDK boundary/alias/depth/read-only projection
+probes pass; independent actual-FD observations peak7without and131with124owned
+copy-file handles. All scanners/descriptors close and SDK contents are restored.
+Initial assumed5-handle probe failed and was corrected, not treated as a pass.
+24typed-data checks pass, including empty selection/BOM/UTF16/current journals/
+receipt refusal and whole-wire bounds; initial invalid format-change control was
+correctly refused before a format-preserving positive control. Logs/hashes and
+evidence limits are in REQUIREMENTS and AGENT_ENGINE. No runtime source changed.
+
+Canonical decision defines a separate linked isolated-file profile, shared128FD
+helper ledger with reserved headroom, retained original SDK/copy readsets/global
+fences, explicit SDK/IO/readset/depth bounds,64/32KiBwhole envelopes, empty regular
+files, distinct fresh consents and cleanup dominance. Candidate limits need natural
+fixtures; hashes are not SDK trust. Read-only owned acquisition may be developed
+inside a coherent MVC diagnostics task AFTER decision merge. Actual analyzer
+compatibility/confinement and installed-SDK consent remain prerequisites, not
+admitted capabilities. No new runtime/profile is enabled. Exact published review,
+required CI and verified merge pending; #404open/#400/marketplace/F23-last unchanged.
+
+
+Admission SDK root control completed: owned hardlink and late whole-SDK root
+replacement both refuse; original root is restored, control identity/content
+returns, and independent FD/scanner/depth results remain7/131peaks,1/1scanners,
+0outstanding. Root replacement uses a disposable fixture mirror only; the helper
+still receives copy_to=None and analyzer/staging/child traps remain active.
+`/tmp/asg404-linked-diagnostics-sdk-boundaries-with-root.log`, probe SHA256
+`03c22b8dfdc43d7f99d06a6e69e01a44184331fbfb382eee995f370d167b6c58`. Earlier geometry/FD/depth log and its
+original hash remain preserved separately; no older observation is relabeled.
+
+All production runtime inputs are byte-unchanged from verified PR874/source
+b5c28206. This increment changes only the4claimed canonical documents; supporting
+probes live in private /tmp with recorded hashes. Existing full app/build evidence
+from PR874 remains historical at its exact source; no new build/live inference is
+claimed for this documentation revision. Required final-head CI is renewed for
+this decision PR. The next eligible work after verified merge is the owned
+non-executing SDK-acquisition checkpoint INSIDE one coherent linked isolated-file
+diagnostics implementation task; first prove ledger/readset/fences before any
+analyzer admission. No independent second writer is ready before interface proof.
+
+
+Fresh read-only decision review found two wording ambiguities, corrected before
+publication: SDK acquisition/hash/copy read and SDK-clone write counters are
+helper-managed, not child/mmap/cache or process-group IO limits; private staging
+is explicitly disjoint from the installed SDK while permitting its owned clone.
+Native child IO/confinement remains pending. No runtime/test source changed.
