@@ -30938,3 +30938,151 @@ staging dispatch, new asset manifest, install, download, manual signing, stable
 replacement or deployment. Selected SDK trust/compatibility, exact invocation/one-use consent,
 child descriptor exclusion and process/Stop/disposal/recovery integration remain
 pending. REQUIREMENTS.md is the only queue; #400/marketplace/F23-last unchanged.
+
+
+### 2026-11-22 — SDK subset preparation merged; job cleanup admission started
+
+PR #882 protected-merged fe7369c8369baa42c671e901922117ac0f10db1c. Plugin main,
+merged PR, raw Git tree and fetched origin/main agree: tree
+41bb04c3d0ca0852a8c0459c5d3cbe7e1b284e72 equals reviewed published
+62e36c31eeb374c788de86be7ca3a235018cc7bb and tested local
+0543d1ad22ab2d6b489616a9a6cc9b3fa824c26d. CI45043794361 Flutter137273805907/
+Python137273806173 passed EVERY step and poststep; decoded logs zero errors and
+Python zero ResourceWarnings. Linux3392pass/103explicit skips, Chrome17pass;
+local72SDK/24staging groups,94legacy plus20entry,11policy,3510Flutter/13skips,
+native4, analysis/format/product32/inventory9 and exact Mac/web helper assets pass.
+Manual observed CI858s; provider queue/execution durations unknown. The bounded
+SDK staging task is Done; full diagnostics/#404 remains open and analysis disabled.
+
+Audit discrepancy is retained explicitly. The operator logged earlier review
+rework AFTER its approval event, causing the pre-merge local ready check to reject
+event ordering. The orchestration failed to stop on the shell's nonzero result
+and continued to the protected merge. Actual fresh exact PR review, all required
+remote CI, unchanged head/base/tree and zero conversations had already been
+verified before merging; no source revision changed. A later approval record
+corrected local event ordering. A post-merge ready retry correctly refused because
+origin/main had advanced; no pre-merge local-ready pass is claimed. The merge
+recorder then validated matching final checks/review, recorded independently
+verified merge/outcome and released integration/claim. Future dependent shell
+results are explicitly checked before continuing. No protection was weakened,
+refs rewritten or readiness database edited. Primary dirty checkout remains
+untouched; its local main cannot safely fast-forward while unrelated edits remain.
+
+Immediately claimed404-linked-job-layout-cleanup-admission under existing full
+linked diagnostics/#404 and switched the same clean registered worktree to verified
+merged main. Current SDK grant is intentionally one output role and terminally
+closes its owner. Future source/work preparation therefore needs a coherent job
+ownership/cleanup protocol, not ad-hoc added/deleted siblings or ownership inferred
+from private paths. This is the concrete next prerequisite; no new issue required.
+
+Four owned inert Mac cases passed on exact merged helper SHA256
+06665a764fac2ab93606e7bb5cb26a2d7d432b850e2486e7df12a8ffcce4280e:
+SDK-only cleanup confirms and removes its child; pre-existing source/work siblings
+and their caller canaries remain untouched after SDK-only cleanup; adding siblings
+after grant or removing baseline siblings first returns cleanup_uncertain and
+preserves SDK output. Unknown cleanup dominates simultaneous Stop. All original
+synthetic source/copy/journal bytes remain exact. Every case retained14noninheritable
+FDs, charged peak32/128, closed all FDs/scans and measured runtimeFD3before/3after;
+known harness-only leftovers were removed after observation. No SDK/analyzer/model
+or repository program ran; test setup traps child execution. These cases establish
+SDK-role constraints, NOT whole-job cleanup, bootstrap provenance, atomic deletion,
+crash/group cleanup or an existing application vulnerability.
+
+Private probe /tmp/asg404-linked-job-layout-cleanup-probe.py SHA256
+c9e07d7ba205b6c0811baa9ce0f8647ce6675bb94f110eea678d9b45b99f31c4;
+report .json SHA2568405fed571cd79b5096272fcababf9977b7ed627c0d41e72d591af0594599381;
+log sameprefix.log. Next continue the owned admission investigation by mapping
+trusted bootstrap-created provenance and all SDK/source/work roles into one
+bounded same-ledger cleanup design before implementation. No runtime/CLI/policy/
+manifest changes or execution enabling. REQUIREMENTS.md remains the sole queue;
+#400/marketplace/F23-last and owner-started processes are preserved.
+
+
+### 2026-11-22 — Job bootstrap and hierarchical cleanup admission decision
+
+Resumed owned4b51c4b on verified plugin mainfe7369c8, #404open/noPR, one valid
+claim/no integration lock. Native host _execute owns the default-created canonical
+bootstrap temp and records four bundled helpers, request and fixed entry identities
+before starting trusted Python with -I/-S/-B, empty environment and no shell. The
+fixed entry creates an owned session marker then runs the metadata-only helper.
+Python main has no scratch-grant constructor or diagnostic staging dispatch; it
+still refuses diagnostics. Native _cleanFiles admits only the known flat regular
+transport/session files and refuses unknown nested directories. None of these
+paths currently transfers a workspace ownership capability from JSON or runs SDKs.
+
+The existing SDK-only grant binds its immediate parent catalog and signature, and
+cleanup terminally closes the whole acquisition owner. Refreshing that parent
+baseline, adding source/work siblings beside the SDK child, treating an arbitrary
+private path as creator provenance, opening a second128FD ledger or cleaning later
+through a closed owner are rejected designs. Flat-parent fixtures from the prior
+checkpoint remain historical evidence of those constraints, not a job manager.
+
+Four NEW owned inert hierarchy cases pass using the exact merged helper
+06665a764fac2ab93606e7bb5cb26a2d7d432b850e2486e7df12a8ffcce4280e. The trusted
+fixture explicitly creates workspace/sdk-slot, workspace/source and workspace/work
+through held same-ledger directory anchors, then gives only the SDK-slot parent
+to the existing SDK grant. Source/work body changes outside that parent preserve
+combined copy/original-SDK/clone fences. Removing fixture-owned source/work first
+also permits SDK-only cleanup. An unknown work canary survives successful SDK
+cleanup, proving that success is only SDK-role cleanup. Retargeting the slot parent
+refuses with cleanup_uncertain and preserves original SDK plus replacement canary,
+even with simultaneous Stop. All original synthetic source/copy/journal bytes stay
+exact. All acquired owner FDs/scans close, retained18FDs (16after sibling removal),
+all noninheritable, charged peak36/128 and runtimeFD3before/3after per case.
+
+These are harness controls: source/work byte writes and known-fixture removals are
+not production manager APIs, their counters do not establish whole-job IO/FD
+accounting, and the outer workspace/slot deliberately remain caller-owned after
+SDK cleanup. Every later owner access then refuses invalid_output (or sticky
+cleanup uncertainty). Known harness-only leftovers are removed after observation.
+No SDK/analyzer/model/repository program executes; fixture setup traps children.
+No atomic filesystem, crash/group cleanup, SDK trust/compatibility or existing app
+vulnerability is claimed. Private probe /tmp/asg404-linked-job-hierarchy-probe.py
+SHA256edc91521534a711bfb18fb1ff8ee5a117ff60a90ac99fdf1179e40e329c1870d;
+report .json SHA2563a2c3d5dfbc7180e7425b070510f78f1d60685099906a7166217b0495d91ac74;
+log sameprefix.log. Original four-case probe remains separately identified.
+
+Admission decision: one coherent INTERNAL NONEXECUTING workspace manager is the
+next bounded prerequisite. The trusted fixed caller must observe exclusive fresh
+workspace creation beneath a retained validated bootstrap anchor; a request path,
+private mode or ownership flag is not that provenance. Keep an SDK-only nested
+slot, exact source/lib/main.dart and initially empty work as separately recorded
+roles under the SAME owner. Bind strict canonical diagnostics_request, all nested
+comparison/SDK identities, owner.intent and exact replacement bytes BEFORE any
+mkdir. Preserve source zero bytes, BOM and UTF8 without normalization. Existing
+SDK201326848B counter stays unchanged; a separate cumulative16384B source-payload
+counter gives a total prepared payload bound201343232B. Do not reset counters or
+increase baseline/global128FD,16MiBmetadata or1GiBread limits. No policy/config/
+extra caller paths or analyzer files are admitted by this initial workspace slice.
+
+One manager must verify/remove every known role AND its containers before exactly
+one terminal owner closure. Retained parent-descriptor absence proofs must precede
+retiring output roles; do not remove/hide protected input roots or recapture input
+baselines. After owned output removal, original copy+SDK descriptors remain held
+for a final ORIGINAL-input fence; unexpected changes suppress success. Stop and
+phase failures still drain known output-only resources; unknown entries, replacement,
+post-create identity or close uncertainty preserve partials and dominate success/
+Stop. Successful cleanup removes the complete manager workspace but preserves the
+bootstrap transport and all original inputs. Earlier per-file raw digest, no-follow,
+nlink1, seal and late unlink checks remain mandatory. Current public SDK-only
+cleanup behavior and read-only CLI/receipt formats must remain compatible.
+
+Read-only second-perspective design review found this bounded admission coherent
+and requested pre-mkdir mismatch, every creation/registration failure, output
+absence/retarget, original-input mutation DURING cleanup, every cleanup-phase Stop/
+failure, full workspace removal and bootstrap preservation cases. No reviewer
+runtime tests are claimed. Current native cleanup/process assumptions are still
+metadata-worker-only; manager fixtures cannot admit analyzer descendants, native
+host dispatch, consent, SDK trust or compatibility. Full linked diagnostics/F20/
+CE01/#404 stays open and analysisSupported false. Admission task remains In progress
+until exact publication/review/required CI/verified merge; implementation waits for
+that merge. #400/marketplace/F23-last, stable app and owner processes are preserved.
+
+
+Cleanup admission publication checks: current local Flutter3510pass/13explicit
+skips, analysis clean2.8s,926file format unchanged, web build passed16.3s,
+product32/inventory9pass. Logs /tmp/asg404-job-admission-{flutter,analysis,format,
+web,product,inventory}.log. No runtime, helper, native host, asset manifest or
+workflow bytes change in this investigation; newly observed hierarchy fixtures
+and reviewed source constraints are the evidence, not a delivered manager or
+new native execution pass. Exact published review and required CI remain pending.
