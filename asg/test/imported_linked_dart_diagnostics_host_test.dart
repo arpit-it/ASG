@@ -109,16 +109,20 @@ class SdkFixture {
           expect(includeParentEnvironment, false);
           expect(environment, isEmpty);
           expect(args.take(3), ['-I', '-S', '-B']);
-          expect(await File(args.last).readAsString(), request.requestJson);
+          expect(args[3], '-c');
+          final launch = jsonDecode(args[5]) as Map<String, dynamic>;
+          expect(launch['root'], workingDirectory);
+          expect(launch['nonce'], args[6]);
+          expect(launch['request_sha256'], args[7]);
+          expect(
+            await File('$workingDirectory/request.json').readAsString(),
+            request.requestJson,
+          );
           final names = await Directory(workingDirectory)
               .list()
               .map((e) => e.path.split('/').last)
               .toList();
-          expect(names.toSet(), {
-            ...sdkAssets,
-            'request.json',
-            'imported_linked_dart_sdk_review_entry.py',
-          });
+          expect(names.toSet(), {...sdkAssets, 'request.json'});
           final process = CopyProcess();
           processes.add(process);
           await File('$workingDirectory/sdk-session')
@@ -537,6 +541,10 @@ void main() {
         p.finish(mode == 'exit' ? 0 : 2);
       };
       await expectLater(host.reviewSdk(f.request), throwsStateError);
+      if (mode == 'output' || mode == 'stderr') {
+        expect(host.cleanupConfirmed, false);
+        await host.recover();
+      }
       expect(host.cleanupConfirmed, true);
     }
     await host.dispose();
@@ -569,8 +577,14 @@ void main() {
           pending = host.reviewSdk(f.request),
           failed = expectLater(pending, throwsStateError);
       await until(() => f.starts == 1);
-      await host.cancel().timeout(const Duration(seconds: 1));
+      await expectLater(
+        host.cancel().timeout(const Duration(seconds: 1)),
+        throwsStateError,
+      );
       await failed;
+      expect(host.cleanupConfirmed, false);
+      f.processes.single.finish(2);
+      await host.recover();
       expect(host.cleanupConfirmed, true);
       await host.dispose();
     },
@@ -793,4 +807,103 @@ void main() {
     expect(host.cleanupConfirmed, true);
     await host.dispose();
   });
+  test(
+    'fixed bootstrap cleanup uncertainty stays blocked after transport exit',
+    () async {
+      final f = await sdkFixture();
+      final host = f.host();
+      f.response = (p) {
+        p.errors.add(utf8.encode('Linked SDK bootstrap cleanup uncertain.\n'));
+        p.finish(2);
+      };
+      try {
+        await expectLater(host.reviewSdk(f.request), throwsStateError);
+        expect(host.cleanupConfirmed, false);
+        expect(host.lastObservation, null);
+        expect(f.kills, isEmpty);
+        await host.recover();
+        expect(host.cleanupConfirmed, true);
+        expect(host.lastObservation, null);
+      } finally {
+        await host.dispose();
+        await f.clean();
+      }
+    },
+  );
+  for (final mode in ['chunked', 'late-stop', 'error', 'overflow']) {
+    test(
+      'partial or hidden bootstrap stderr uncertainty remains sticky $mode',
+      () async {
+        f.response = (p) {
+          if (mode == 'late-stop') {
+            p.exited.complete(2);
+            return;
+          }
+          if (mode == 'chunked') {
+            p.errors.add(utf8.encode('Linked SDK bootstrap clean'));
+            p.errors.add(utf8.encode('up uncertain.\n'));
+          } else if (mode == 'error') {
+            p.errors.addError(StateError('unknown stderr stream'));
+          } else {
+            p.errors.add(List.filled(4097, 120));
+          }
+          p.finish(2);
+        };
+        final host = f.host();
+        final failed = expectLater(host.reviewSdk(f.request), throwsStateError);
+        if (mode == 'late-stop') {
+          await until(() => f.starts == 1);
+          await expectLater(
+            host.cancel().timeout(const Duration(seconds: 1)),
+            throwsStateError,
+          );
+          // Borrowed stream may report only after bounded Stop cancelled listeners.
+          f.processes.single.errors.add(
+            utf8.encode('Linked SDK bootstrap cleanup uncertain.\n'),
+          );
+          f.processes.single.finish(2);
+        }
+        await failed;
+        expect(host.cleanupConfirmed, false);
+        expect(f.temps.single.existsSync(), true);
+        expect(host.lastObservation, null);
+        await expectLater(host.cancel(), throwsStateError);
+        await host.recover();
+        expect(host.cleanupConfirmed, true);
+        await host.dispose();
+      },
+    );
+  }
+  test(
+    'launch uses original trusted asset memory despite provider map mutation',
+    () async {
+      final supplied = {
+        for (final name in sdkAssets) name: '# ORIGINAL ASG asset',
+      };
+      f.loading = () async => supplied;
+      f.temporary = () async {
+        supplied[sdkAssets.first] = '# REPLACED provider value';
+        final parent = await Directory(
+          '${f.pair.original.base.path}/mutable-provider',
+        ).create();
+        final temp = await parent.createTemp('owned-');
+        f.temps.add(temp);
+        return temp;
+      };
+      f.startup = (p) async {
+        expect(
+          await File('${f.temps.single.path}/${sdkAssets.first}')
+              .readAsString(),
+          '# ORIGINAL ASG asset',
+        );
+        p.output.add(utf8.encode(jsonEncode(f.refusal())));
+        p.finish(2);
+        return p;
+      };
+      final host = f.host();
+      await host.reviewSdk(f.request);
+      expect(host.cleanupConfirmed, true);
+      await host.dispose();
+    },
+  );
 }
