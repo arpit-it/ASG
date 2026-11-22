@@ -10,6 +10,10 @@ import 'imported_linked_commit_proposal_screen.dart';
 import '../controllers/imported_linked_commit_proposal_controller.dart';
 import '../services/imported_linked_commit_proposal_store.dart';
 import 'imported_commit_copy_screen.dart';
+import 'imported_linked_commit_copy_screen.dart';
+import '../controllers/imported_linked_commit_copy_controller.dart';
+import '../services/imported_linked_commit_copy_store.dart';
+import '../services/imported_linked_commit_copy_host_factory.dart';
 import 'imported_commit_edit_screen.dart';
 import 'imported_commit_edit_comparison_screen.dart';
 import 'imported_dart_diagnostics_screen.dart';
@@ -311,13 +315,48 @@ class ImportedProjectWorkspace extends StatelessWidget {
             );
             Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) =>
-                    ImportedLinkedCommitProposalScreen(controller: history),
+                builder: (_) => ImportedLinkedCommitProposalScreen(
+                  controller: history,
+                  onPrepareCopy: (saved) {
+                    if (!context.mounted) return;
+                    final controller = ImportedLinkedCommitCopyController(
+                      root: inspection.root,
+                      inspection: inspection,
+                      expectedHistoryDigest: saved.digest,
+                      store: ImportedLinkedCommitCopyStore(records),
+                      host: createImportedLinkedCommitCopyHost(),
+                    );
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ImportedLinkedCommitCopyScreen(
+                          controller: controller,
+                        ),
+                      ),
+                    );
+                  },
+                ),
               ),
             );
           },
           icon: const Icon(Icons.history),
           label: const Text('Open saved linked comparison'),
+        ),
+        OutlinedButton.icon(
+          onPressed: () {
+            final controller = ImportedLinkedCommitCopyController(
+              root: inspection.root,
+              store: ImportedLinkedCommitCopyStore(records),
+              host: createImportedLinkedCommitCopyHost(),
+            );
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    ImportedLinkedCommitCopyScreen(controller: controller),
+              ),
+            );
+          },
+          icon: const Icon(Icons.history),
+          label: const Text('Open saved linked baseline-copy history'),
         ),
         const SizedBox(height: 16),
         for (final limitation in ProjectInspection.limitations)

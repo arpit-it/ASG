@@ -82,6 +82,7 @@ flutter:
     - tools/imported_head_index.py
     - tools/imported_linked_head_index.py
     - tools/imported_linked_commit_source.py
+    - tools/imported_linked_commit_copy.py
     - tools/imported_pack_objects.py
     - tools/project_metadata.py
     - tools/project_instruction_documents.py

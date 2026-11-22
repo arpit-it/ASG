@@ -12,8 +12,10 @@ class ImportedLinkedCommitProposalScreen extends StatefulWidget {
   const ImportedLinkedCommitProposalScreen({
     super.key,
     required this.controller,
+    this.onPrepareCopy,
   });
   final ImportedLinkedCommitProposalController controller;
+  final ValueChanged<ImportedLinkedCommitProposalRecord>? onPrepareCopy;
   @override
   State<ImportedLinkedCommitProposalScreen> createState() =>
       _ImportedLinkedCommitProposalScreenState();
@@ -132,6 +134,11 @@ class _ImportedLinkedCommitProposalScreenState
     SelectableText('Plan SHA-256: ${saved.proposal.planDigest}'),
     SelectableText('Historical file: ${saved.proposal.source.source.path}'),
     SelectableText('Saved comparison SHA-256: ${saved.digest}'),
+    if (widget.onPrepareCopy != null)
+      OutlinedButton(
+        onPressed: c.busy ? null : () => widget.onPrepareCopy!(saved),
+        child: const Text('Review linked original-baseline copy'),
+      ),
     SourceDiffView(diff: saved.proposal.diff),
   ];
 

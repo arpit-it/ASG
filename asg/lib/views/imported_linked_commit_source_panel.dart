@@ -8,6 +8,10 @@ import '../models/project_inspection.dart';
 import '../services/imported_plan_store.dart';
 import 'imported_plan_screen.dart';
 import 'imported_linked_commit_proposal_screen.dart';
+import 'imported_linked_commit_copy_screen.dart';
+import '../controllers/imported_linked_commit_copy_controller.dart';
+import '../services/imported_linked_commit_copy_store.dart';
+import '../services/imported_linked_commit_copy_host_factory.dart';
 import '../controllers/imported_linked_commit_proposal_controller.dart';
 import '../services/imported_linked_commit_proposal_store.dart';
 import '../controllers/imported_linked_commit_source_controller.dart';
@@ -251,8 +255,32 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
             );
             Navigator.of(planContext).push<void>(
               MaterialPageRoute(
-                builder: (_) =>
-                    ImportedLinkedCommitProposalScreen(controller: comparison),
+                builder: (comparisonContext) =>
+                    ImportedLinkedCommitProposalScreen(
+                      controller: comparison,
+                      onPrepareCopy: (saved) {
+                        if (!comparisonContext.mounted ||
+                            comparison.isDisposed ||
+                            comparison.busy ||
+                            comparison.saved?.digest != saved.digest) {
+                          return;
+                        }
+                        final copy = ImportedLinkedCommitCopyController(
+                          root: value.root,
+                          inspection: inspection,
+                          expectedHistoryDigest: saved.digest,
+                          store: ImportedLinkedCommitCopyStore(records),
+                          host: createImportedLinkedCommitCopyHost(),
+                        );
+                        Navigator.of(comparisonContext).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => ImportedLinkedCommitCopyScreen(
+                              controller: copy,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
               ),
             );
           },

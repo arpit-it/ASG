@@ -19,6 +19,8 @@ import '../models/imported_commit_proposal_record.dart';
 import '../models/imported_linked_commit_proposal_record.dart';
 import 'imported_linked_commit_proposal_store.dart';
 import '../models/imported_commit_copy_record.dart';
+import '../models/imported_linked_commit_copy_record.dart';
+import 'imported_linked_commit_copy_store.dart';
 import '../models/imported_commit_edit_record.dart';
 import 'imported_commit_edit_store.dart';
 import 'imported_commit_copy_store.dart';
@@ -158,6 +160,7 @@ class StudioDatabase implements ConditionalRecordStorage {
             !record.key.startsWith(ImportedCommitProposalStore.prefix) &&
             !record.key.startsWith(ImportedLinkedCommitProposalStore.prefix) &&
             !record.key.startsWith(ImportedCommitCopyStore.prefix) &&
+            !record.key.startsWith(ImportedLinkedCommitCopyStore.prefix) &&
             !record.key.startsWith(ImportedCommitEditStore.prefix) &&
             !record.key.startsWith(ImportedLinkedCommitSourceStore.prefix) &&
             !record.key.startsWith('studio.planApproval.v1.')) {
@@ -203,6 +206,15 @@ class StudioDatabase implements ConditionalRecordStorage {
       final record = ImportedCommitEditRecord.decode(value);
       if (key != ImportedCommitEditStore.key(record.root)) {
         throw const FormatException('Proposed-copy history identity changed.');
+      }
+      return;
+    }
+    if (key.startsWith(ImportedLinkedCommitCopyStore.prefix)) {
+      final record = ImportedLinkedCommitCopyRecord.decode(value);
+      if (key != ImportedLinkedCommitCopyStore.key(record.root)) {
+        throw const FormatException(
+          'Linked copy history root does not match its key.',
+        );
       }
       return;
     }

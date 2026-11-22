@@ -14044,3 +14044,254 @@ merge still gate dependent implementation. No product source or old schema chang
 The next coherent implementation is the queued original-baseline workspace,
 starting with a claimed pure typed request/test scope after that merge. Full
 F20/CE01/#404 stays OPEN; #400/marketplace/F23-last limits unchanged.
+
+
+### 2026-11-22 — PR #863 verified merge and original-copy request started
+
+Linked original-copy admission findings are verified merged in PR #863
+(https://github.com/arpit-it/ASG/pull/863), protected squash
+05d0086dd8c5ed3920119dcf39bc86ed95096420. Reviewed remote
+e95acbccde43b38142f610b5152470e8459594fd and tested local
+340df3141435c399aa4c27bc21b897140ea0a816 map to merged tree
+cba13f8165c255f6e8654277e400cf421139574a. Plugin main, fetched main/tree,
+merged PR and still-open #404 verified. Required CI44963745278:
+Python137028021763 and Flutter137028021569 all steps/poststeps pass; both decoded
+logs inspected with zero error markers. Linux3163 passes/103 explicit skips,
+Chrome17, transport/staticHTML/web/independent generated checks pass. Fresh exact
+review found no blocker/rework0. The4supplied identity+6actual read-only+2journal
+sketch probes and39regressions establish prerequisite findings, not native copy
+implementation or authority. No output copy/model/Git-child dispatch occurred.
+
+Coordinator merged/outcome recorded, integration and finished claim released.
+Manual task observations: start-to-merge1836.82s, CI wait562.61s, review rework0,
+bounded prerequisite outcomes1; not provider or full-F20 elapsed timing. Escaped
+defect total remains unknown. Primary dirty main and unrelated edits preserved.
+
+Immediately claimed canonical `404-linked-original-baseline-copy` on verified
+merged main, initial pure request/test scope. New ImportedLinkedCommitCopyRequest
+reparses strict saved linked comparison and derives a compact canonical64KiB host
+intent binding exact source request/hash, explicit root/private/common/interpreter,
+link/index proof, commit/tree/manifest/selected facts, source-record/context/plan/
+preview/history hashes, destination and fresh-format attempt ID. The original
+source request is retained verbatim; replacement/plan text and raw source contents
+are not sent in this host wire. The full strict comparison remains available for
+future journal retention. Standalone restoration requires that exact retained
+typed comparison and reconstructs every serialized fact; labels cannot replace it.
+
+Lexical path policy conservatively rejects BOTH-direction overlap with all3roots
+and the configured interpreter/its parent storage. App/framework/bundle/xctest/
+plugin/appex destination components, noncanonical paths, scalar/byte errors and
+invalid/zero attempts refuse; prefix-like but disjoint names remain valid. These
+are pure string admission checks, not existence, physical alias/race validation
+or copy consent. A native host must repeat protection using resolved interpreter
+storage and held directories. Fixed future-profile caps describe, but do not
+verify, all-blob/descriptor/materialized availability. Source/copy/write/commit/
+execution/model-sharing authority remains false and Git state unknown.
+
+Validation:6new model groups plus architecture pass7; expanded strict linked
+source/context/comparison and legacy-copy request regressions pass33; both files
+formatted, diff whitespace clean, flutter analyze clean. Fresh read-only pure-
+model review found no blocker. Identity-only read/parent/proof/receipt/history
+changes, one-use-format nonce/destination differences, retained-history mismatch,
+all serialized fact tampering, duplicate/unknown/noncanonical/oversized/Unicode/
+bundle/root cases, immutable facts and compact wire versus large comparison are
+covered. No IO, native helper, journal/controller/store/UI, copy output, execution,
+model request, install, stable replacement, provisioning or deployment is enabled
+by this model checkpoint. Legacy formats remain unchanged.
+
+This is a clean unpublished local checkpoint of the coherent original-baseline
+workspace, not a delivered copy capability or Done claim. Continue with strictly
+bound receipt/journal models retaining each attempt's comparison and independent
+512KiB/16 limits; expand ownership before native/state/UI/assets edits. Preserve
+all-blob readset/Stop/FD/scanner/empty-DAG/output/deadline/recovery acceptance from
+the canonical queue. Full workflow/build/native/requiredCI/fresh exact PR review/
+verified merge remains mandatory before delivery. Full F20/CE01/#404 stays OPEN;
+#400 platform deferrals, marketplace gate and F23-last ordering remain unchanged.
+
+
+### 2026-11-22 — #404 linked original-baseline copy domain checkpoint
+
+The active `404-linked-original-baseline-copy` increment now has separate strict
+request-bound receipt and retained-comparison recovery-journal models. The receipt
+binds all three roots, source/index/layout and saved comparison identities, exact
+manifest counts, bounded acquisition and materialized-byte/descriptor labels;
+labels remain supplied data, never proof of dispatch, current consent or output
+integrity. Nested acquisition JSON is canonical. Refusals retain an identifiable
+run only and cannot carry prepared facts. `cleanup_uncertain` settles unconfirmed.
+
+The immutable 512 KiB / 16-attempt journal restores every request from its own
+retained strict comparison, rejects duplicate IDs and cross-attempt time reversal,
+never settles acknowledged pending work, and preserves an earlier prepared result
+when a newer receipt is unconfirmed. Unresolved pending admission reserves six
+times the 32 KiB receipt cap plus 1024 bytes for nested JSON and settlement/ack
+metadata before any future host dispatch. A quote-rich valid-comparison regression
+naturally exhausts that reserve and proves prior history is unchanged. This is a
+conservative admission limit, not permission to prune retained comparisons.
+
+Focused linked/legacy model and architecture regressions, full Flutter analysis,
+and a read-only model review verify this local checkpoint. No native copy, host
+consent, database integration, execution, source replacement or model dispatch is
+enabled. Continue the same coherent increment with the command-free bounded native
+helper and state/UI integration before PR publication; required full regression,
+platform build, exact PR review and CI remain pending. F20/CE01/#404 remain open;
+unavailable-platform acceptance stays under #400 and marketplace/F23 gates persist.
+
+
+### 2026-11-22 — #404 linked copy persistence checkpoint
+
+The same original-baseline workspace now has a separate transactional linked-copy
+store and production database registration. Pending admission reconstructs the
+exact request from the selected retained comparison, checks current approved plan,
+source, runtime, requirements, folder, saved comparison and journal, reserves the
+receipt budget and commits before any future host dispatch. Every verification
+and mutation requires shared worker ownership plus compare-and-swap authorization.
+Normal completion fences all current inputs; recovery may outlive a changed plan
+but compares the exact pending journal and records unconfirmed evidence only.
+
+The 24 focused domain/state/production database/architecture regressions pass and
+full Flutter analysis reports no issues. Tests cover changed inputs, transaction
+races, disposal, released ownership, failed writes retaining pending history, and
+actual database close/reopen retaining the comparison while preserving scoped
+corrupt/foreign raw records. A read-only persistence review found no blocker.
+Native helper implementation has started in a disjoint second writer worktree;
+controller consent/Stop/cleanup, platform host/assets and UI integration remain
+pending within this same coherent increment. No copy host is wired or dispatched.
+F20/CE01/#404 remain open; no PR or feature completion is claimed at this checkpoint.
+
+
+### 2026-11-22 — #404 linked copy controller checkpoint
+
+The original-baseline workspace controller and separate typed host contract now
+bind exact one-use review to transactional pending-before-dispatch. Short-lived
+load/review leases and all begin/verify/complete/recover/acknowledgement CAS calls
+share source-worker ownership. Failed admission consumes the reviewed attempt;
+an equal reconstructed request cannot substitute for the displayed object.
+Stop/disposal prevent late promotion, changed inputs preserve unconfirmed recovery,
+and cleanup uncertainty retains ownership even across reload and replacement
+controllers. Acknowledgement requires explicit inspection, the exact displayed
+history and confirmed process cleanup; it never promotes or replays an attempt.
+
+Fifty focused linked/legacy controller, state, model, production database and
+architecture regressions pass; full Flutter analysis is clean. The read-only
+controller review found no blocker. Logs: `/tmp/asg404-linked-copy-controller-regressions.log`
+and `/tmp/asg404-linked-copy-controller-analyze.log`. These are deterministic
+controller/store fixtures, not actual native copy evidence. Native helper writer
+`404-linked-copy-helper` is active in its separate registered worktree with two
+exclusive helper/test paths; no integration lock or publication has been taken.
+Next: native host/assets, bounded helper integration, consent/recovery UI and full
+required checks/platform build before exact PR review, CI and protected merge.
+F20/CE01/#404 remain open; existing output/approval limits and #400 deferrals persist.
+
+
+### 2026-11-22 — #404 linked copy host/UI checkpoint
+
+Added the separate macOS native host/factory/stub protocol and explicit original-
+baseline copy/recovery screen. Saved linked comparisons open a controller pinned
+to the exact comparison digest; workspace history opens without current source or
+plan access. Consent identifies all three protected roots, exact destination and
+attempt, all-original-blob reads, the 32 KiB / 70-object / 256 KiB expanded and
+materialized / 128-descriptor limits, and full retained-comparison journal storage.
+Cancel, changed app inputs and replacement controllers do not inherit consent.
+
+The host admits canonical physical roots and resolved trusted-interpreter storage,
+bundles only ten audited siblings into an owned private process session, validates
+strict canonical receipt framing and preserves cleanup uncertainty over Stop.
+Interim review found an exited-process/open-output-stream Stop/deadline/disposal
+hang; it was fixed by settling capture after owned reaping without waiting for EOF,
+retaining only already-delivered bounded receipt evidence. The revised lifecycle
+review found no further blocker. Forty-nine focused host/UI/controller/store and
+architecture regressions pass; full Flutter analysis is clean. Native helper
+fixtures are still being extended in the disjoint writer; the helper asset is not
+yet bundled into the application and no actual end-to-end copy evidence is claimed.
+Next: helper handoff/integration, direct saved-live-comparison entry, actual native
+controller/database fixture, required builds/regressions, exact PR review and CI.
+F20/CE01/#404 remain open. Existing outputs and approval/#400/marketplace/F23 gates
+remain preserved; these internal checkpoints are not separate completed PRs.
+
+
+### 2026-11-22 — #404 direct linked comparison handoff
+
+A newly saved live linked comparison now opens the same exact-digest original-copy
+review route directly, with controller creation outside the route builder. The
+controller and typed destination survive route rebuilds; no review or host call is
+inherited merely by opening the screen. Thirty focused route/host/UI/architecture
+regressions pass and full Flutter analysis is clean. The native helper writer has
+reported sixteen passing fixture groups including a corrected post-open/dup fstat
+ownership gap (descriptors are registered before identity reads); final handoff and
+root integration are pending. The next verification is an actual native controller
+chain and production database reopen across packed and mixed object storage.
+This is still one in-progress original-baseline workspace under #404, not a merged
+feature or broader F20/CE01 completion. No live model inference was needed.
+
+
+### 2026-11-22 — #404 helper integrated; native chain verified initially
+
+Adopted stopped helper writer checkpoint 4c547d2ce605e133561a67aa08e9475825d8095f
+(two new helper/test paths; 16 copy groups and 123 sibling regressions), bundled the
+new helper asset, and regenerated the historical acceptance inventory without
+changing historical observations. The first actual native controller chain passed:
+index/working-file/HEAD/explicit linked source, approved local plan, saved manual
+comparison, exact original-baseline copy, then production database reopen and a
+second fresh plan/comparison/copy across packed then mixed object acquisition.
+Original BOM/CRLF source bytes and protected inputs remained unchanged; outputs
+contained original bytes, no replacement and no .git. This draft probe will be
+rerun against the frozen final revision before recording final acceptance.
+
+A further failure-path hardening keeps all retained source descriptors charged to
+the shared 128-descriptor budget if source closes cannot be confirmed. Seventeen
+helper regression groups pass, including a full retained-set uncertain-close
+refusal that cannot admit any additional descriptor. Cleanup uncertainty continues
+to suppress prepared facts and preserve inspectable state. File publication and
+durable journal confirmation remain non-atomic; no automatic replay or cleanup is
+introduced. Next: add the new cross-platform fixture command to existing required
+CI, run complete required checks/builds and final native probe, then exact PR review.
+F20/CE01/#404 remain open; no merge or broader acceptance is claimed yet.
+
+
+### 2026-11-22 — #404 original linked baseline copy ready for exact PR review
+
+The coherent increment now spans strict request/receipt/retained-comparison models,
+transactional pending and recovery state, explicit one-use controller/view consent,
+command-free complete original-blob preflight/materialization, native process-group
+Stop/cleanup ownership, and production database registration/reopen. Existing
+linked and legacy workflows retain their schemas; no proposal replacement, Git
+command, repository-authored execution or model sharing is authorized. The native
+writer is the bounded Mac profile; other platforms retain readable history and
+explicit unavailability, with unavailable-platform acceptance under #400.
+
+Local checks pass: format866files unchanged; full Flutter3313 PASS /13 explicit
+platform skips; full analysis clean; required Chrome17 PASS; browser redirect and
+JSON/SSE transport, static HTML and actual independent generated Flutter project
+checks PASS. All37 required Python fixture commands pass (801 reported unittest
+cases /2 explicit skips). Web build and separate unsigned macOS Release bundle
+pass. All10 source/web/Mac helper files are byte-identical. Private bundle:
+`/tmp/asg404-linked-copy-macos/Automated Software Generator.app`, independent ID
+`com.arsinha.asg.linkedcopyvalidation`; no installed stable replacement or native
+UI launch. IAB tab48 verified built production web startup at owned loopback57239;
+the temporary server was stopped. This is startup evidence only, not native copy
+support on web. Actual native controller/database packed/mixed copy probe passed
+initially and will be rerun against this frozen revision for final evidence.
+
+Review/test rework included the exited-process/open-stream Stop/deadline/disposal
+hang, post-open/dup descriptor registration, conservative ownership after uncertain
+source closes, and an existing off-screen history-navigation test assumption.
+The latter now scrolls fully before tapping; deadline tests use an injected timer.
+Final marker unlink and durable history remain non-atomic; uncertain outcomes keep
+inspectable recovery evidence and never replay or promote themselves. Required
+remote CI, fresh exact PR review and verified protected merge still gate Done.
+The F20/CE01/#404 umbrellas remain open for remaining repository-workflow acceptance;
+marketplace/F23-last and all existing approval/working-output safeguards persist.
+
+
+### 2026-11-22 — #404 exact-PR CI fixture rework
+
+PR864 initial remote916292af83143ade53c9790cc8a129bcea066735 CI44969124226
+passed the Python job but failed two new Flutter fixture assumptions on Linux:
+a disabled native-copy destination remained empty, and a startup counter advanced
+before the fake child was registered. Tests now assert disabled controls on
+unsupported hosts and use an explicit output-stream-listening completion signal
+before Stop/deadline/disposal. Runtime behavior and platform availability did not
+change. Local format/analysis and all3313Flutter tests pass again /13 explicit
+skips; focused host/UI22 PASS. Fresh review found no blocker in the corrections.
+The superseded revision is not merge eligible; the revised exact head requires
+new required CI and fresh remote diff/review checks before protected merge.
