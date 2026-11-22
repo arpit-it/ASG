@@ -19610,3 +19610,145 @@ web,product,inventory}.log. No runtime, helper, native host, asset manifest or
 workflow bytes change in this investigation; newly observed hierarchy fixtures
 and reviewed source constraints are the evidence, not a delivered manager or
 new native execution pass. Exact published review and required CI remain pending.
+
+
+### 2026-11-22 — Job cleanup admission merged; internal workspace implementation started
+
+PR #883 protected-merged17bb6b9f58d2aa1c142ac0bbbbedc66b0cb01350. Plugin main,
+mergedPR/rawtree and fetchedorigin agree; tree2bf7d0526d1ffe2f9dea7e16441583b35a430165
+matches exact reviewed publishedbb7a311a61115beebdf6fc465af139028975b95c and local
+2b8a6b6921c843e8b3a006023305ce24c5242555. CI45047330972 Python137284672525/
+Flutter137284672706 every step/poststep success, decodedlogs0errors/Python0
+ResourceWarnings; Linux3392pass/103explicit skips, Chrome17pass. Local3510Flutter/
+13skips, analysis/format/web/product32/inventory9 and four new inert hierarchy
+cases passed. Fresh exact4file review found no blocker and zero conversations;
+head/base/main/tree unchanged. This time local coordinator READY positively
+passed BEFORE the protected merge, and the dependent shell result was explicitly
+checked before continuing. Earlier PR882 audit discrepancy remains historical;
+no retroactive readiness pass is claimed. Manual observed CI723s, provider queue/
+execution durations unknown. Bounded cleanup-admission task Done, merge/outcome
+recorded, integration/claim released. No runtime capability was delivered.
+
+Immediately claimed404-linked-job-workspace-integration on verified merged main
+and assigned the now-eligible404-linked-nonexecuting-job-workspace source track.
+The existing registered source worktree must acquire its own fresh valid lease
+before edits; source scope is ONLY imported_linked_dart_diagnostics.py and its
+test. Root integration scope is four shared canonical docs plus inventory, with
+source adoption prohibited until stopped exact handoff/release and explicit scope
+expansion. No third writer, shared checkout or source lease borrowing. Current
+helper CLI/native host still refuse diagnostics; one bounded internal manager is
+being implemented, not an analyzer feature.
+
+Read-only API preparation proposed a trusted caller-only bootstrap/creator grant
+and a retained manager object before fallible prepare, so partial failures remain
+cleanable. Accepted constraints: strict canonical compared==owner.intent and fresh
+matching SDK/source joins before mkdir; one workspace manager/owner; SDK201326848B
+plus separate cumulative source16384B payload caps; exact raw source zero/BOM/UTF8;
+all workspace/source/work catalogs participate before global entries/root phases
+via a proper composite readset, never trailing an already completed input fence.
+Keep existing3-or4-readset validation or an equally strict compatible composer.
+
+Factor only a PRIVATE SDK-role removal primitive if needed: public SDK-only
+cleanup remains terminal. Prove SDK child absence under heldslot, then slot/source/
+work absence under heldworkspace, then workspace absence under heldbootstrap,
+retaining output retirement evidence and protected input roots. Final ORIGINAL
+copy+SDK fence occurs on the success path after output removal while input FDs
+remain held; Stop drains output-only cleanup without clearing Stop/reopening
+inputs or claiming success. Preserve bootstrap transport and all original bytes.
+No source/work unknown entry or reappearing output may be silently adopted.
+Bootstrap capability is trusted caller-only, not JSON/path/private-mode authority;
+this slice does not establish actual Dart-to-Python provenance handoff, native
+host dispatch, descendants/crash cleanup, SDK trust/compatibility or consent.
+
+Source writer starts with focused inert creation/join/budget/phase/fault/FD tests
+and existing helper/comparison/recheck regressions; root owns final independent
+Flutter/native/build/asset checks after handoff. No SDK/analyzer/model/repository
+program execution, policy/config/manifest dispatch, install/download, stable app
+replacement or deployment. Full diagnostics/F20/CE01/#404 stays open, analysisfalse;
+#400/marketplace/F23-last and owner-started processes are preserved. REQUIREMENTS.md
+remains the sole queue; implementation is In progress, not a delivered workspace.
+
+
+### 2026-11-22 — Internal nonexecuting workspace locally verified
+
+Adopted stopped/released clean source8135610ac37b5993422d91400f0aa7b8ac58afc7
+as3dcb56b2 only after releasing the docs-only integration claim and acquiring a
+fresh expanded publication scope. Source branch remains preserved. Added root
+review fixes in b587f725; no sourcewriter lease was borrowed or scope overlapped.
+Only existing SDK helper/test plus canonical history change; inventory regeneration
+is byte-identical. New API remains INTERNAL and current main CLI/nativehost still
+refuse diagnostics. Full F20/CE01/#404 stays open and analysisSupported false.
+
+OwnedJobBootstrapGrant is trusted creator-supplied outside JSON, not proof inferred
+from a private path, mode or run label. Retain NonexecutingJobWorkspace BEFORE
+prepare so partial failures remain available for cleanup. Constructor and prepare
+bind canonical compared==owner.intent, fresh matching copy readsets, same-owner
+acquired SDK/canonical identity and exact replacement bytes before mkdir. One
+manager per owner; source/lib/main.dart preserves zero/BOM/astral UTF8 bytes;
+work has an exact empty catalog. Shared128FD/16MiBmetadata/1GiBread limits remain,
+SDK201326848B cap is unchanged and source has a separate cumulative16384B counter.
+Unknown write completion conservatively consumes attempted payload, never refunds.
+
+Fresh workspace/sdk-slot/source/lib/work creation records stay in one owner;
+SDK subset streaming/raw-version digest checks/seals are reused. Source is freshly
+exclusive/no-follow/single-link regular, raw-byte readback matched and sealed0400;
+source directories0500, writable empty work/outer containers private. Workspace
+composite preserves3/4participant validation and places ALL output catalogs before
+ANY global entries/root phases. Records are frozen with metadata charged, protected
+input roots remain intact, and later role mutations cannot become recaptured input
+baselines. These are dated conservative observations, not atomic filesystem proof.
+
+Cleanup privately verifies/removes all known roles, records each absence under its
+held parent's identity, removes slot/workspace containers, then proves workspace
+absence under retained bootstrap. Output retirement delegates endpoint checks to
+that preserved absence proof; no protected input root is hidden/deleted. On the
+success path, final ORIGINAL copy+SDK fencing runs after outputs are gone while
+input descriptors remain open, then one terminal owner closure. Stop/deadline
+still drains output-only cleanup without clearing cancellation, reopening inputs
+or claiming success. Unknown/replaced/linked output, post-create identity or close
+uncertainty preserves partials and dominates Stop. Public standalone SDK cleanup
+remains terminal; managed per-role cleanup cannot close the owner prematurely.
+Bootstrap transport/parent remain caller-owned and are never adopted for removal.
+
+Review work before publication: sourcewriter's last-absence bootstrap-retarget
+control reproduced a missing post-stat endpoint check, then fixed it;140 related
+strict ResourceWarning fixtures passed11.217s at handoff. Root/read-only review
+then found existing-manager setup masked two valid-wire join controls: fresh
+first-construction foreign comparison and SDK cases now pass independently with
+mkdir forbidden, plus a valid nonzero diagnostic run label proves a label alone
+is neither comparison identity nor creator authority. A zero test nonce was first
+rejected by the intended wire guard; corrected that positive fixture, retaining
+the malformed-zero negative. This was a test correction, not a source-policy change.
+
+Root also reproduced a concrete NEW candidate pre-write gap: a hardlink created
+immediately after source O_EXCL open was observed with nlink2, but payload16B was
+written before final refusal. Red /tmp/asg404-job-workspace-root-hardlink-red.log.
+The helper now validates the exact _remember fstat as REG/nlink1 BEFORE first
+payload write. The regression proves zero writes and an empty outside alias
+through uncertain cleanup. Follow-up read-only review found no further concrete
+blocker; reviewer ran no tests. No delivered escaped-defect claim: all fixes
+precede this publication and analyzer dispatch has never been enabled.
+
+Final root focused99 SDK/workspace tests pass7.709s (27workspace groups); combined
+144 SDK/workspace/comparison/recheck pass14.544s, strict ResourceWarnings. Legacy
+94pass63.937s plus exact CI entry20pass23.991s; confinement11pass0.939s, product32/
+inventory9pass. FullFlutter3510pass/13explicit skips, analysis clean3.2s and926file
+format unchanged. Four actual fixed SDKmetadata worker tests pass, without SDK
+execution. Mac debug/web builds pass and ALL four bundled helpers byte-match
+current source in BOTH outputs. Inventory remains unchanged; historical evidence
+is not promoted. Logs /tmp/asg404-job-workspace-root-*.log. Helper SHA256
+82dc0e722e668b97fe54ce0131b5e63d59cb1f0a9f7fe6e83bed2dc1dc2a2fa5;
+test SHA25682e9e423ed1d2333820d93aa5462cb383f9bf9c361e7c0f14e53497429944bde.
+
+Inert fixtures cover creation9fault positions, Stop/deadline10creation and cleanup
+phase controls, exact16KiB/+1/zero/BOM/astral/lone-surrogate input, short/zero/prefix-
+error writes, every role replacement/link/foreign/reappearance, acquired identity/
+close uncertainty, original mutation DURING cleanup, last-catalog cross-role
+mutations, actual128FD cap, noninheritance and complete FD census. They do not
+prove actual Dart/Python bootstrap handoff, SDK/analyzer compatibility/trust,
+consent, policy/config generation, analyzer descendant/crash/Stop/recovery behavior
+or whole application diagnostics. No input SDK/analyzer/model/repository program
+runs, no new host/CLI/policy/manifest dispatch, install/download, manual signing,
+stable replacement or deployment. Owner processes remain untouched. Canonical
+404-linked-nonexecuting-job-workspace remains In progress until exact PRreview,
+required CI and verified protected merge. #400/marketplace/F23-last unchanged.
