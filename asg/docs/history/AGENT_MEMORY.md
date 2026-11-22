@@ -18840,3 +18840,159 @@ fixed helper assets match source bytes in both outputs. Build logs:
 `/tmp/asg404-sdk-default-temp-settled-{macos,web}.log`. These are build checks,
 not device/native UI acceptance. Publication, final exact PR review, required CI
 and verified merge still pending.
+
+
+### 2026-11-22 — Default SDK scratch prerequisite verified; confinement investigation started
+
+PR #877 protected squash merge `6ac0800a0a7a1f68652b780ab8a1bb77983e264c`
+verified through connected GitHub main/merged PR/raw Git commit tree and fetched
+origin/main. Tree `e2d2eb3d1338c7ade1be52b300647306f6806dc3` matches tested
+local `4fdefe34a5fb07d5a12fbb1e233079580d695553` and published/reviewed
+`2e81235095b136a07bd1f71b18857555adeff38d`. Exact eight-file published diff
+reviewed; no blocking finding, head/base unchanged, zero review conversations.
+CI `45026124348`: Python `137219430053` and Flutter `137219430179`, every
+step/poststep success, both decoded logs zero error markers. Local 3510 tests
+pass/13 explicit platform skips, focused46/native4, inventory9/product32, analyze
+clean,926-file format unchanged, Mac debug/web builds and four-asset byte equality.
+Manual CI observation wait759.709seconds; provider timings unknown. Bounded
+`404-linked-sdk-default-temp-admission` is Done. Its integration/claim released.
+#404 remains open; full `404-linked-isolated-file-diagnostics` is In progress.
+Primary dirty main checkout preserved; no stable app replacement or deployment.
+
+Immediately claimed `404-linked-analyzer-confinement-investigation` as the next
+prerequisite WITHIN existing canonical linked diagnostics acceptance, under #404;
+no new issue/backlog. Existing legacy policy allows broad system/global metadata
+reads and has no linked-root exclusions. Investigate experimental explicit dynamic
+exclusions with owned synthetic three roots, both copies and original-SDK stand-in
+beneath an intentionally allowed fixture prefix, plus allowed sibling/private SDK/
+selected-file positive controls. Fixed trusted Python under sandbox-exec only;
+bounded output/time, no SDK/analyzer/model/program source execution or capability
+enablement. Require protected body/metadata/write denials and scratch-only writes;
+startup failure is not confinement success. Record exact policy/probe/helper
+identities, cleanup and limitations. This is native policy evidence only, not
+installed SDK trust, analyzer compatibility or full diagnostics acceptance.
+#400 unavailable-platform, marketplace gate and F23-last remain unchanged.
+
+
+### 2026-11-22 — Native linked confinement canary investigation
+
+Within existing `404-linked-isolated-file-diagnostics` acceptance, ran only fixed
+trusted Python under sandbox-exec against owned synthetic three roots, both copies
+and an original-SDK stand-in beneath a deliberately allowed fixture prefix.
+Initial outer restriction prevented sandbox_apply (exit71), so that attempt proves
+no policy enforcement. The same bounded restricted child ran under the authorized
+native test context; no SDK/analyzer/source programs or model requests executed.
+
+Observed three real policies with successful sibling/private-SDK/selected-file
+body+metadata controls and scratch writes in every case. Legacy broad-prefix
+control permits protected body AND metadata reads. Generic `deny file-read*`
+blocks bodies but leaves protected metadata readable beneath the global metadata
+allowance; initial stricter expectation failed and is retained in
+`/tmp/asg404-linked-confinement-probe-native.log`. Adding explicit
+`deny file-read-metadata` blocks body+metadata+write (EPERM) for ALL SIX protected
+canaries. Thus a broad wildcard denial alone is insufficient for the linked
+metadata privacy contract. The experimental policy is NOT integrated into ASG.
+
+Final three worker exits0, all controls/assertions pass; protected bytes unchanged,
+workers settled, owned fixture cleanup confirmed. Final probe
+`/tmp/asg404-linked-confinement-probe.py` SHA256
+`dc48d4f0eb2d6d159f54ea65d5df51d4c40b39d807fc75f5b051d6e1ddc8f674`;
+report `/tmp/asg404-linked-confinement-probe.json` SHA256
+`cb4fa580fb7562d4b72bb3c0e07711644bd36cb2b13f9165ff41319715aa9aba`;
+final log `/tmp/asg404-linked-confinement-probe-native-final.log`. Legacy helper
+SHA256 `0b4f65f75f51e599c8e854b9bafee049c06268cacedb58d5af59819e2da26c54`.
+Experimental explicit-metadata policy SHA256
+`9da9c2052e91b00edbd03422720dac690502ead79fc18d1bb215af1669db6124` is tied
+to that disposable fixture's exact paths, not a reusable installed policy.
+
+This establishes only owned synthetic policy behavior; no arbitrary-root/system-
+prefix, alias/hardlink/retarget, selected SDK trust, analyzer compatibility, network,
+descendant, Stop or whole native lifecycle acceptance is inferred. Existing legacy
+workflow is unchanged; this is a new linked-adapter prerequisite finding, not a
+claim of a legacy exploitation path. Next: integrate a separate validated linked
+policy with explicit body+metadata exclusions and native canary regressions within
+the coherent diagnostics task, preserving disabled analysis until all independent
+SDK trust/compatibility/consent/lifecycle gates pass. Investigation evidence is a
+local checkpoint awaiting inclusion in a normal reviewed increment. #404 stays
+open; #400/marketplace/F23-last unchanged.
+
+Supplementary PR877 CI decoded results: Linux3392pass/103explicit skips and
+Chrome17pass, distinct from Mac3510pass/13skips. No live inference was used.
+
+
+### 2026-11-22 — Linked confinement policy prerequisite checkpoint
+
+Resumed `404-linked-isolated-file-diagnostics` after native canary evidence at
+061da1fc; plugin main6ac0800a/#404open/noPR, instruction hashes unchanged, existing
+registered worktree clean and valid ownership. Scope-expanded claim before adding
+`tools/imported_linked_dart_confinement.py` and its dedicated tests. No app/helper
+CLI/asset dispatch imports it. Frozen supplied layout validates canonical lexical
+UTF8/control/bundle bounds, exact linked private-metadata nesting, case-folded
+component overlaps and private source/SDK/work separation from six protected
+roots. This is NOT physical alias/hardlink/inherited-descriptor validation.
+
+Deterministic64KiB policy has default denial, existing fixed runtime system-read
+prefixes, scratch-only writes and explicit protected file-read*, metadata and
+write denials. Private source and SDK remain read-only; no network/fork grant.
+Nine pure/native tests pass0.040s on this Mac: noIO/launch projection, frozen
+layout, all6explicit denials even beneath /Library labels, quoting/Unicode input,
+every-member invalid paths, geometry/case/ancestor overlaps, reflected mutation,
+whole-policy overflow, and actual bounded fixed Python canary. Native fixture
+deliberately allows its whole parent prefix, verifies six protected body/file-
+metadata/directory-metadata/write denials, six target-following symlink denials,
+allowed sibling/privateSDK/selected-source reads and metadata, scratch output,
+staged-source write refusal and loopback network EPERM. Exact source/fixture
+bytes and cleanup retained; no SDK/analyzer/model/source-program execution.
+Log `/tmp/asg404-linked-policy-first.log`.
+
+This is an unconnected confinement prerequisite, not delivered diagnostics or
+authorization. Next add its pure checks to required CI, review boundary coverage
+and run relevant legacy/linked SDK/regression checks. Native canary is explicitly
+Mac-only; other platforms retain deferred acceptance under #400. Actual SDK trust,
+compatibility, source/SDK staging identities, descendant/Stop/disposal/output
+cleanup and exact consent gates remain pending before analysis can be enabled.
+Full canonical diagnostics/F20 stays In progress; #404/marketplace/F23-last unchanged.
+
+
+### Canonical task: 404-legacy-sdk-scanner-cleanup — Queued
+
+F20/#404 bounded independent regression found while validating linked confinement:
+unchanged `tools/imported_dart_diagnostics.py:83` emits ResourceWarning for
+`any(os.scandir(copy_fd))` in private SDK destination admission. Evidence
+`/tmp/asg404-linked-policy-regression.log`: all92legacy tests pass but early
+nonempty rejection leaves scanner lifetime implicit. Scope existing legacy SDK
+helper and its test only; no geometry/budget/authority or analyzer changes.
+Acceptance: every destination-admission scanner explicitly closes on empty,
+nonempty/first-entry rejection and iterator failure, preserving existing refusal
+and private-copy behavior. Add independent scanner lifecycle regression(s),
+reproduce before repair, run legacy/linked SDK regressions; no actual SDK program
+or model invocation. Integrate through normal reviewed checks/CI/verified merge
+before Done. Separate writer may proceed in a registered worktree because paths
+are disjoint and it does not depend on the unmerged new linked policy.
+
+
+### 2026-11-22 — Linked policy boundary final local verification
+
+Fresh peer review identified missing writable-scratch symlink coverage. Expanded
+the native fixture to twelve source/work aliases to all six protected canaries,
+requiring exact operation sets and denied body/metadata/write outcomes; original
+protected paths additionally require directory metadata denial. Final9pure/native
+tests pass with60explicit protected operations denied, actual Unicode/quote paths
+accepted, sibling/private source+SDK reads and scratch output allowed, source
+writes and loopback network denied. No repository or SDK program executed.
+Policy SHA256 `4e73bf35ea9a0de5477092dec2c235453c22a074eec604906ad954aa0dcbb942`;
+test SHA256 `b65106ca6f2acfc4a867d88eacaabb125cf41a85af288df3e7b917ccb56ff638`.
+Native log `/tmp/asg404-linked-policy-final-native.log`; linked SDK48pass in
+`/tmp/asg404-linked-policy-final-sdk.log`. Legacy92pass46.395s but an unchanged
+legacy destination scanner ResourceWarning exposed the independent narrowly
+queued scanner-cleanup task; do not mislabel that warning as new policy cleanup.
+
+Full Flutter3510pass/13explicit skips, analyze clean3.7s,926file format unchanged,
+product32/inventory9/coordinator20pass. Logs `/tmp/asg404-linked-policy-*.log`.
+App runtime Dart/assets/manifests are unchanged; this pure unconnected helper
+adds no runtime build input and does not enable diagnostics. Existing required
+Flutter/web/generated and Python CI remain mandatory on the final PR revision.
+Added one dedicated policy fixture step to existing Python CI, with native fixture
+explicitly Mac-only; actions/pins/permissions/protections unchanged. Publication,
+fresh exact PRreview/CI/verifiedmerge remain pending. Full canonical linked
+diagnostics and SDK trust/compatibility/consent/staging/lifecycle remain open.
