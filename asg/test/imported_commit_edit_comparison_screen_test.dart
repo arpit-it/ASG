@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/views/imported_commit_edit_comparison_screen.dart';
 import 'package:asg/views/imported_project_workspace.dart';
+import 'package:asg/views/imported_dart_diagnostics_screen.dart';
+import 'package:asg/models/imported_commit_edit_comparison.dart';
 import 'package:asg/views/imported_commit_edit_comparison_screen.dart' as view;
 
 import 'imported_commit_edit_comparison_controller_test.dart' as fixture;
@@ -105,7 +108,65 @@ void main() {
       );
       expect(screen.controller.expectedEditHistoryDigest, isNotNull);
       expect(screen.controller.result, isNull);
+      final selected = screen.controller.request;
+      ModalRoute.of(
+        tester.element(find.byType(view.ImportedCommitEditComparisonScreen)),
+      )!.changedExternalState();
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<view.ImportedCommitEditComparisonScreen>(
+              find.byType(view.ImportedCommitEditComparisonScreen),
+            )
+            .controller,
+        same(screen.controller),
+      );
+      expect(screen.controller.isDisposed, false);
+      expect(screen.controller.request, same(selected));
       expect(r.updatesSeen.every((v) => v.isEmpty), true);
+    },
+  );
+  testWidgets(
+    'workspace diagnostic review preserves controller across external route rebuild',
+    (tester) async {
+      final records = await fixture.comparisonRecords();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ImportedProjectWorkspace(
+            inspection: finding(),
+            records: records,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await reveal(tester, find.text('Open proposed-copy history'));
+      await tester.tap(find.text('Open proposed-copy history'));
+      await tester.pumpAndSettle();
+      await reveal(tester, find.text('Compare saved proposed copy'));
+      await tester.tap(find.text('Compare saved proposed copy'));
+      await tester.pumpAndSettle();
+      final screen = tester.widget<view.ImportedCommitEditComparisonScreen>(
+        find.byType(view.ImportedCommitEditComparisonScreen),
+      );
+      final request = fixture.sampleComparisonRequest();
+      final observed = ImportedCommitEditComparisonObservation.fromJson(
+        jsonEncode(fixture.comparisonData(request)),
+        request: request,
+      );
+      screen.onDiagnostics!(request, observed);
+      await tester.pumpAndSettle();
+      final diagnostic = find.byType(ImportedDartDiagnosticsScreen);
+      final before = tester
+          .widget<ImportedDartDiagnosticsScreen>(diagnostic)
+          .controller;
+      ModalRoute.of(tester.element(diagnostic))!.changedExternalState();
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<ImportedDartDiagnosticsScreen>(diagnostic).controller,
+        same(before),
+      );
+      expect(before.isDisposed, false);
+      expect(records.updatesSeen.every((v) => v.isEmpty), true);
     },
   );
 }
