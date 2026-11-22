@@ -12,8 +12,14 @@ class ImportedLinkedCommitEditComparisonScreen extends StatefulWidget {
   const ImportedLinkedCommitEditComparisonScreen({
     super.key,
     required this.controller,
+    this.onReviewSdk,
   });
   final ImportedLinkedCommitEditComparisonController controller;
+  final void Function(
+    ImportedLinkedCommitEditComparisonRequest,
+    ImportedLinkedCommitEditComparisonObservation,
+  )?
+  onReviewSdk;
   @override
   State<ImportedLinkedCommitEditComparisonScreen> createState() =>
       _ImportedLinkedCommitEditComparisonScreenState();
@@ -189,6 +195,19 @@ class _ImportedLinkedCommitEditComparisonScreenState
                 onPressed: c.canCompare ? _compare : null,
                 child: const Text('Compare current copies'),
               ),
+              if (widget.onReviewSdk != null)
+                OutlinedButton(
+                  onPressed:
+                      c.resultCurrent &&
+                          c.result?.status ==
+                              ImportedLinkedCommitEditComparisonStatus
+                                  .matching &&
+                          !c.busy &&
+                          !c.cleanupUncertain
+                      ? () => widget.onReviewSdk!(c.request!, c.result!)
+                      : null,
+                  child: const Text('Review linked SDK read'),
+                ),
               if (c.canStop)
                 FilledButton(
                   onPressed: c.stop,

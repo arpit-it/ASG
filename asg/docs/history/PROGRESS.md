@@ -29783,3 +29783,427 @@ publication: SDK acquisition/hash/copy read and SDK-clone write counters are
 helper-managed, not child/mmap/cache or process-group IO limits; private staging
 is explicitly disjoint from the installed SDK while permitting its owned clone.
 Native child IO/confinement remains pending. No runtime/test source changed.
+
+
+### 2026-11-22 — PR875 verified merge; coherent linked diagnostics task started
+
+Verified protected PR875 merge `fc2e9205fcc68dccb63614b3ca70dff330f2427a`, tree
+`624945fa6425b0fd50821c0f3b43a5804eef31e9` via plugin main/mergedPR/#404open and fetched
+origin/main. Exact tree equals reviewed83144ed6/local9a1326e. Required CI45007592971
+passed EVERY step/poststep in Python137162539743/Flutter137162539972, both decoded
+logs0error markers,0threads and unchanged main/base before merge. One bounded
+implementation decision delivered, not runtime/analyzer admission. Local24typed
+checks and guarded SDK geometry/alias/hardlink/latefile+root/depth/FD/scanner probes
+pass with limitations recorded above. Runtime remains sourceb5c28206 unchanged; no
+new native/build claim. One reviewpass clarified2wordings; no new escaped runtime
+defect claimed, globalunknown. Manual CI observation667.840seconds; manual
+claim-to-merge observation1777.304seconds includes previous checkpoint
+interval; provider durations unknown. Binding `/tmp/asg404-admission-final-binding.json`.
+Claim/integration released; dirty primary and owner-started processes untouched.
+
+Immediately claimed `404-linked-isolated-file-diagnostics` under existing#404 on
+verified main. First non-executing owned SDK checkpoint belongs INSIDE this coherent
+MVC diagnostics task, not a function-only delivered runner. One live comparison
+owner must retain both copies while SDK readsets extend the SAME descriptor/record
+budgets. Do not run then reuse run_comparison, which closes ownership. SDK record
+limits stay distinct from copy32KiB/file,128dirs,2176entries and1.5MiBread counter.
+Global fence phases must cover all copy/SDK catalogs, all entries, empty-root
+metadata, literal roots/runtime/SDK/privacy/markers and cancellation/cleanup.
+Sequential full-component validation can invalidate earlier roots. Interfaces are
+not stable for a second writer yet; continue one writer plus read-only research.
+No SDK reader, staging or analyzer is admitted by this starting checkpoint.
+
+
+### 2026-11-22 — Coherent diagnostics first internal checkpoint
+
+Added new unconnected Python acquisition module with a typed3-or4-readset phase
+protocol: global catalogs, entries, root metadata, then owner endpoint checks, with
+cancellation between participants. Six independent pure fixtures pass0.002seconds:
+unchanged3/4sets; SDK catalog mutating earlier copy entry; SDK entry mutating empty
+copy-root metadata; SDK root phase mutating runtime binding; early Stop; invalid
+participant budget. File-open and child entrypoints are trapped during fences.
+`/tmp/asg404-linked-diagnostics-composite-fence-focused.log`. These are synthetic
+phase hazards, not actual SDK acquisition, filesystem race elimination, FD/cleanup
+proof or native compatibility. Original snapshots and ownership must be provided
+by future readset implementations; the orchestrator alone cannot establish them.
+
+No CLI, app call, asset, reader, SDK copy/staging or analyzer option exists in this
+checkpoint. Next implement bounded SDK acquisition/readset under ONE live owner
+and global ledger, then integrate typed MVC/host/UI and separate native acceptance
+under the canonical coherent task. No function-only PR is published or completed;
+this is a clean local checkpoint. Full required final checks/review/CI/verifiedmerge
+remain pending for the implementation. One valid claim, no integration lock;
+#404open/#400/marketplace/F23-last and all existing approvals/output recovery remain.
+
+
+### 2026-11-22 — Linked SDK read-only acquisition checkpoint implemented locally
+
+Resumed owned b09c331e, plugin mainfc2e9205/#404open/noPR; instructions unchanged
+and lease renewed before edits. Only2claimed Python files plus canonical history
+change. New acquisition owner extends one LIVE comparison observer: strict input
+revalidation before IO, freshly matching both copies, reserved16baseline FD slots
+(actual runtime baseline must fit), shared128FD/scanner accounting and shared SDK
+metadata/read counters. Original copy snapshots are frozen before SDK retention.
+SDK acquisition has no copy_to, process/analyzer option, CLI, asset or app caller.
+Returned SDK labels remain PROVISIONAL internal samples, not trust/consent/receipts.
+
+Pinned SDK root is bidirectionally disjoint from all3source roots, both destination/
+run/copy anchors and Python storage. Header/bin/snapshot/lib catalogs are bounded
+before retention;4096aggregate SDK names INCLUDE fixed header catalogs, not4096
+additional lib entries. SDK root-inclusive16directory levels,2048library files,
+32MiBfile,128MiBlibraries,256version bytes; bodies stream in64KiBchunks. Shared
+16MiBencoded metadata/work accounting conservatively includes existing copy
+records, frozen copies, reserved copy-catalog scratch and SDK/fence records; shared
+1GiBhelper SDK-read reservation never resets on another SDK object. These are
+helper counters, not heap, analyzer/mmap/cache or group-wide IO measurements.
+
+Global phases validate all copy/SDK catalogs, original entries, full directory
+metadata INCLUDING empty nested directories, then literal roots/runtime/privacy/
+markers and cancellation. They do not silently recapture originals. No claim of
+atomic filesystem snapshots/race elimination. Cleanup attempts EVERY owned scan/
+FD; uncertainty stays sticky above Stop/invalid retries. Cleanup closes the owner
+scope before release, so confirmed cleanup cannot permit later SDK IO/reuse.
+
+Final32focused tests pass3.638seconds: positive zero-product-write sample, independent
+manifest with empty directory/zero-byte file, typed preflight/foreign-owner refusal,
+actual SDK/copy mutations in both directions, original-baseline recapture defense,
+SDK literal/empty-root changes, aliases/hardlinks, natural2048/2049files and4096/
+4097aggregate entries,32MiB/+1file and128MiB/+1library bounds, empty depths16/17,
+first-overflow independent scanner, exact FD/scanner cap, cumulative budgets,
+Stop/deadline and post-open/iteration/close faults. Capacity tests isolate clocks;
+separate Stop/deadline tests preserve timing refusal. Logs
+`/tmp/asg404-linked-diagnostics-sdk-closed-final.log` and earlier named logs retained.
+Independent actual FD measurement at the charged limit: peak115≤charged128,
+70/70scanners close, OSFD3before/3after; owned synthetic SDK/copy only.
+`/tmp/asg404-linked-diagnostics-sdk-fd-final.json`; helper SHA256
+`4b925cdbfa93941a4b822a39316f6cada0e32af10645aaea7dbe516b0a44728d`.
+
+Existing comparison23tests2.951s, copy-recheck22tests0.827s and legacy SDK18tests
+21.289s pass on unchanged inputs. First SDK run39tests had2errors: unsupported-host
+guard happened after facade construction, and an already-existing empty fixture
+was recreated; imported fixture class also duplicated baseline discovery. Fixed
+preflight/fixture selection before final passes; failed logs are not pass evidence.
+Later internal review also caught closed-owner reuse and strengthened retry
+cleanup precedence before publication. No delivered escaped defect is claimed.
+
+This remains an UNPUBLISHED internal checkpoint inside the coherent diagnostics
+task. No application/analyzer capability, SDK trust, installed-SDK compatibility,
+new native confinement or build/live inference is established. Whole SDK review/
+diagnostic wire envelopes and typed current-journal/store/CAS/controller/host/UI
+remain to implement; private-clone/analyzer/cleanup-proof admission needs separate
+native evidence. Next freeze exact wire/readset interfaces, expand scoped ownership
+for coherent MVC tracks, and only then delegate a second disjoint writer. Required
+full final checks/builds/review/CI/verifiedmerge remain pending. One valid claim,
+no integration lock; #404open/#400/marketplace/F23-last and owner processes intact.
+
+
+Final read-only ownership review verified helper SHA2564b925cdb above and found
+no blocker: uncertainty precedes closed/retry-invalid/Stop checks, cleanup closes
+scope before attempting every retained resource, and later acquisition/fencing
+refuses. Review supports only this unconnected foundation; no reviewer tests,
+new execution, external SDK receipt or application acceptance was claimed.
+
+
+### 2026-11-22 — Linked diagnostic typed-wire tracks admitted
+
+Resumed clean eef77a32; plugin mainfc2e9205/#404open/noPR and coordinator ownership
+rechecked, guidelines hashes unchanged. The next dependency-ready work is the
+model/wire layer and Python protocol integration in the SAME canonical coherent
+task. Fixing the wire interface now permits two disjoint writers. Root retains
+SDK/Python and shared docs; model track owns only a new pure domain file and its
+regression test in another clean registered worktree. One integration owner will
+serialize handoff/publication; no extra issue or speculative queue is created.
+
+Wire v1 operational specification `/tmp/asg404-linked-diagnostics-wire-v1.json`: SDK
+review request binds canonical linked comparison JSON, exact matching receipt
+digest, SDKroot and reviewnonce; review receipt binds all3roots/bothcopies/runtime,
+whole journal/attempt IDs and SDKroot with reviewed/refused status. Success carries
+canonical SDK identity plus helper descriptor/read/metadata counts; refusal clears
+all facts. Diagnostic intent nests the exact SDK review request, review receipt
+digest and SDKidentity with exact replacement bytes and a distinct runnonce.
+Receipt additionally binds comparison/review digests, selected path/text hash and
+full pair identities. Fixed profile explicit-linked-isolated-dart-diagnostics-v1,
+64KiBwhole requests,32KiBwhole receipts including nested escaping; full bounded
+refusal capacity reserved before effects. All source/project/mutation/execution
+flags remain false. SDK hashes remain labels, not trust. Empty selected text
+is preserved; BOM/CRLF/UTF16 and journal/current-runtime joins remain strict.
+
+Types rebuild from current whole journals and matching comparison plus reviewed
+SDK inputs even on restore; canonical bytes/unknown/duplicate/type/frame errors
+refuse. SDK/diagnostic native dispatch and application integration remain pending,
+with no analyzer permission conferred by this wire/model track.
+
+
+### 2026-11-22 — Linked SDK/diagnostic wire checkpoint and model handoff
+
+Two disjoint writers used the agreed v1 wire: root Python/shared docs, model writer
+in reused clean registered404-packed-head-helper worktree on direct404-linked-
+diagnostics-models branch. Previous5ccdf94e branch/commit preserved. Model claim
+ASG-models scopes onlynewdomainfile/test. Handoff f5b86993efd3b4a3959c65554a148b07cb2daab5
+contains exactlythose2files, clean/stopped writer;43combined model/legacy/comparison/
+history/architecture checks, scoped analysis,format/diff pass. Initial focused
+Flutter invocation included dependency-resolution prelude; no manifest/lock changes
+and subsequent checks use --no-pub. Bundle.xctest guard omission was caught/fixed
+beforehandoff; .xpc alignsnativeSDKguards. No model/nativeSDK/analyzer runs.
+
+Root now validates strict canonical SDKreview requests and reserves full cleanup
+refusal before effects. Read-only review reacquires fresh matching copies and SDK,
+checks complete response capacity/global original fences, confirms all resource
+cleanup, then emits bound SDKlabels. LateStop clears SDK/count facts; cleanup
+uncertainty dominates. Whole SDK/diagnostic packets follow exactagreed64/32KiBwire,
+all3roots/copies/runtime/journal/attempt/review bindings and false authorityflags.
+Diagnostic request preflight preserves exactzero/BOM bytes and SDKroot/hash/length
+labels; diagnostic dispatch is explicitly unavailable BEFORE any read/stage/process
+or analyzer. Native SDK trust and execution remain unadmitted.
+
+42Pythonfocused tests pass3.675s (finalbundlealignment run40tests3.679s, then2pure
+diagnostic groups); logs `/tmp/asg404-linked-diagnostics-wire-final-focused.log`.
+Dart-created golden SDKreview/diagnostic requests andsuccess/refusal bindings
+independently matchPython canonical bytes/SDKidentity/field order, with no native
+effects: `/tmp/asg404-linked-diagnostics-wire-interop.log`. Models vector file
+`/tmp/asg404-linked-diagnostics-model-wire-vectors.json`, SHA256
+fd7f92ede8760238e076f5a5cba83e8957516bb17618cc65df3f11eec7d55d00. These are supplied
+data checks, not current SDK trust or physical observations. Modelhandoff will be
+integrated onlyafterclaim release and expanded rootownership; no publication or
+completed coherent feature is claimed. #404open/#400/marketplace/F23-last intact.
+
+
+### 2026-11-22 — Fixed linked SDK transport checkpoint
+
+F20/CE01/#404 remains In progress. Integrated model handoff f5b86993 as
+6469e400; root independently passed43 model/comparison/history/architecture tests
+in27seconds. Host contract checkpoint8654bcd3 keeps native and web factories
+unsupported; analysis dispatch remains unavailable. The separate controller
+writer owns only its four store/controller/test paths under a valid claim.
+
+Fixed Python transport now reads one bounded regular non-linked request, loads
+only the four packaged helper modules, and emits a complete bounded receipt.
+Owned synthetic SDK transport succeeds without executing SDK bytes. Diagnostic
+requests refuse before SDK access, including a nonexistent SDK control; malformed
+and linked payloads emit no partial receipt.45 focused Python tests pass4.066s:
+`/tmp/asg404-linked-diagnostics-fixed-transport-recheck.log`. These are fixture
+transport checks, not application-native wiring, installed SDK trust, analyzer
+confinement or live inference. Plugin main remainsfc2e9205. No PR/publication or
+feature completion is claimed. Next owned work: integrate the tested controller
+handoff, then wire and verify read-only SDK native ownership and recovery before
+UI admission. Actual diagnostic execution stays disabled pending native proof.
+#404open; #400/platform, marketplace and F23-last gates unchanged.
+
+
+### 2026-11-22 — Linked SDK consent view and controller integration
+
+Same-feature controller handoff1e66967a (exact4paths) integrated as e2e33dce
+after owning writer stopped/released; root independent42combined regressions
+pass28seconds, `/tmp/asg404-linked-diagnostics-integrated-controller.log`.
+Source lease/current whole-journal checks, exact one-use review objects,
+capability gating, Stop/dispose/frame settlement and recovery remain enforced.
+Temporary handoff integration lock released; canonical task stays In progress.
+
+Added SDK read scope screen and matching-current-comparison-only route. SDK
+read and isolated analysis have separate exact-object dialogs; canceled SDK
+review clears intent. Read dialog states both copy limits, SDK/helper budgets,
+all protected roots/copies/runtime, exact comparison/receipt/request labels and
+no SDK execution/trust claim. Native factory remains unsupported, analysis
+unavailable pending separate confinement and trust evidence. No SDK effect on
+open/prepare/cancel. Stale-input consent refuses. View11focused/route/architecture
+checks pass7seconds; whole-app analyze clean6.2seconds; web build passes18.9seconds
+and packaged helper SHA25631f006b0c7f7bbc41bed699665601221eb500fc779185988a892b1ba673b42c5
+equals source. Logs `/tmp/asg404-linked-sdk-view-final-v4.log`,
+`/tmp/asg404-linked-sdk-view-full-analysis.log`,
+`/tmp/asg404-linked-sdk-view-web-build.log`. Initial test used a nonexistent
+folder-key name; corrected before checks. Two subsequent scrolling assertions
+were corrected without changing product behavior. Full Flutter regression is
+running; no fresh IAB/native UI/device evidence claimed for this checkpoint.
+
+Registered the fixed helper asset and focused Python CI command; permissions,
+action versions and branch protection unchanged. New disjoint writer claim
+404-linked-diagnostics-native-sdk owns only native implementation/host/native
+tests, on preserved helper worktree from e2e33dce. Root view-integration claim
+excludes those3paths. Next: native read-only SDK worker ownership/cleanup/recovery
+handoff and renewed whole-feature checks; diagnostic execution remains disabled.
+No PR publication, merge or full feature acceptance claimed. #404 stays open;
+#400, marketplace and F23-last gates unchanged.
+
+
+### 2026-11-22 — Linked SDK view full regression checkpoint
+
+At runtime source f93f7ad7, full Flutter suite passes3482 with13explicit opt-in
+skips in3m15s; `/tmp/asg404-linked-sdk-view-full-tests.log`. Whole-app analyze
+clean, web build and helper asset equality are recorded above. IAB tab57 renders
+production startup controls at owned localhost8197 after accessibility enabled;
+startup-only observation, zero app record writes or SDK/analyzer operations.
+This does not establish native SDK review or new-route browser interactions.
+Owned preview server53266 stopped after exact command/port identity check;
+owner-started processes and six unrelated dirty primary paths preserved.
+
+Native worker writer continues under disjoint claim. Read-only review requested
+late-header hardlink revocation and consistent identity metadata before handoff.
+Explicit recovery may clear a read-only helper descriptor uncertainty only after
+original frame settlement, exact owned session/group proof, confirmed process
+exit/group absence and verified owned scratch cleanup; it returns no SDK result
+or consent. Failed ownership/cleanup proof stays blocked. No native factory
+enabling, analyzer admission, publication, merge or completed feature is claimed.
+Next eligible work remains the owned native SDK handoff and whole-feature
+verification; #404/F20/CE01 open, #400/marketplace/F23-last unchanged.
+
+
+### 2026-11-22 — Native SDK ownership review and confinement prerequisite
+
+Resumed clean e7d3134c; plugin mainfc2e9205/#404open/noPR, unchanged instruction
+blob identities and two valid disjoint claims. Read-only native review identified
+late hardlink-count revocation, consistency of Darwin metadata identity, timer
+factory failure settlement and delayed PID/PGID reuse risks. Native writer is
+fixing/testing these before handoff. Initial positive fixtures exposed incorrect
+Apple Silicon symbol selection; corrected against installed Apple SDK headers:
+arm64 plain lstat, x64 lstat$INODE64 with guarded144-byte Darwin64 layout. No
+Linux ABI is inferred; non-Mac remains failclosed. Initial14Mac fake-process
+groups pass9seconds, but revised source and actual4asset fixture are still under
+validation. No installed SDK bytes or SDK programs were executed by this track.
+
+Useful same-task analyzer prerequisite probe is pure supplied-path projection at
+legacy helper SHA2560b4f65f75f51e599c8e854b9bafee049c06268cacedb58d5af59819e2da26c54.
+Its analyzer_profile(sdk,source,work) defaults deny but allows broad /Library
+reads and accepts no dynamic3root exclusions; owned example root labels beneath
+/Library are absent from emitted policy. `/tmp/asg404-linked-diagnostics-confinement-profile-gap.json`.
+This is not sandbox execution or a legacy bypass finding. The new linked analyzer
+requires separate dynamic source/metadata/common/original-SDK exclusions that
+remain effective beneath broad system prefixes, plus actual restricted native
+canary denial/positive-runtime/Stop/cleanup evidence before analysisSupported may
+be enabled. Existing profile cannot substitute for that proof.
+
+Corrected new helper header to describe its fixed read-only SDK CLI and unavailable
+diagnostic dispatch (the old internal-only/no-CLI description was stale).45Python
+regressions pass3.906s, `/tmp/asg404-linked-sdk-transport-header-regression.log`.
+This comment changes packaged bytes; earlier web asset SHA/startup observations
+remain tied to f93f7ad7, not relabeled as this revision. Native handoff and renewed
+final-source checks remain next. #404open, #400/marketplace/F23-last unchanged.
+
+
+### 2026-11-22 — Coherent read-only SDK review ready for bounded publication
+
+Publishable user outcome is READ-ONLY SDK identity review for current linked
+saved copies, not delivered isolated diagnostics. Full canonical task
+404-linked-isolated-file-diagnostics remains In progress; #404 stays open.
+The increment now includes strict typed joins, leased current-input store/CAS,
+one-use SDK-read confirmation, dated identity/refusal presentation, native/stub
+factory, Stop, disposal, sticky cleanup and explicit recovery. No helper-only
+delivery claim. Diagnostic request/parser scaffolding remains failclosed, with
+analysisSupported=false and diagnose refusing before any asset/temp/process IO.
+Actual analyzer compatibility, dynamic3root/original-SDK confinement, installed
+SDK trust/consent and new-route native UI acceptance remain pending. Mac arm64
+synthetic metadata behavior is verified; x64 layout inspection is not execution
+evidence and other unavailable-platform acceptance remains under #400.
+
+Stopped native handoff5c9dc30b (exact3paths) adopted as7bd83306 after owning
+writer released its claim, expanded root ownership and exclusive handoff lock.
+Root independent47host/controller/comparison/architecture regressions pass28s;
+actual4asset synthetic SDK fixture passes1s with charged descriptor_peak29,
+SDKread111bytes and retained metadata1053198bytes. Configured/resolved runtime,
+3roots, both copies/runs/destinations, SDK and scratch physical identities are
+checked; no SDK program is executed. Unknown temp/start/stream/group/file cleanup
+stays blocked. Delayed PID/PGID reuse never authorizes group signals; explicit
+recovery proves settled owned frame, process exit/group absence and scratch
+cleanup and never relabels an uncertain receipt as success.
+
+Fresh source review found a final-serialization signal gap. Four failure cases
+were reproduced against pre-fix7bd83306 helper with new canonical hooks and
+monotonic expiry, `/tmp/asg404-sdk-serialization-updated-before-fix.log`. Fixed
+sourcecb21c866 bounds finalization to3passes AFTER canonical/UTF8-size work,
+revokes SDK/count facts on lateStop/deadline, preserves cleanup_uncertain and
+avoids redundant unfenced SDK CLI encoding. Added UTF8-size signal regression.
+Final48SDK fixtures pass4.674s; final185relevant Python regressions pass68.821s.
+One initial deadline probe mutated an internal deadline after argument capture;
+corrected to actual monotonic expiry, then renewed before-fix reproduction.
+Two initial unittest module invocations used root rather than tools cwd and did
+not run tests; corrected invocations and their logs are distinct from passes.
+Read-only re-review of revised finalizer found no remaining blocker.
+
+All final runtime inputs are sourcecb21c866: fullFlutter3503PASS/13explicit
+opt-in skips in1m58s, whole-app analysis clean3.3s,927files format/diff clean,
+web build20.7s and isolated worktree Mac debug build pass. Xcode reported a stale
+external prior native_assets path outside allowed roots; no cleanup/removal of
+that unrelated artifact was performed. Actual root-native fixture renewed on
+final4assets passes1s, receipt `/tmp/asg404-linked-sdk-native-1795347307272518-receipt.json`.
+Final SDKhelper SHA256cf92c55c2479c8cbc6d2532f0f5414b2d0839b6b2506529e6a38658404344292;
+all4Mac/web packaged assets equal sources,
+`/tmp/asg404-sdk-serialization-bundle-identity.json`. Logs use prefix
+`/tmp/asg404-sdk-serialization-`: final-v2,python-regressions,full-flutter,
+analysis,format,native-actual,macos-build,web-build. IAB58 final production web
+startup verified on owned localhost8199, zero app writes/SDK/analyzer effects;
+startup is not new-route native acceptance. Owned preview85346 stopped; primary
+checkout/owner processes preserved. No live inference, installs or deployment.
+
+Required published exact-revision review, final CI and verified protected merge
+remain pending. The next eligible same-umbrella work after a verified SDK-read
+merge is bounded analyzer confinement/installed-SDK admission investigation;
+execution stays disabled until that separate evidence and consent are established.
+Marketplace and F23-last gates unchanged; no full F20/CE01 completion claimed.
+
+
+### 2026-11-22 — PR876 inventory CI failure corrected before merge
+
+PR876 published head89744e2c80b40d66522d12e17f74b64f86532b5f/treebb5d4832
+matched tested locald6b08c54 exactly across25diffs; fresh published review found
+no remaining SDKread source blocker after serialization repair. Required CI
+45018697274 Python job137196573643 failed acceptance inventory regeneration:
+new runtime files were absent from checked-in historical source comparisons.
+The new SDK fixture step itself passed. Local inventory check reproduces the
+failure. No merge/ready was attempted; earlier review does not approve a revised
+head. App attachment failed with existing100-identity capacity limit; no unrelated
+attachments were removed. One transient blob transport disconnect was retried;
+every25blob SHA and the published tree matched local contents before PR creation.
+
+Regenerated acceptance_inventory.json using its existing tool: only current
+comparisonRuntimeSha256 and sourceComparison records change. All24historical
+identities, evidence hashes, observations, configured cells, schema/limitations
+and separate-historical-observations-only claim are preserved. No historical
+result is upgraded to current acceptance. Inventory9passes2.204s and product
+acceptance32passes0.294s; logs `/tmp/asg404-sdk-inventory-regenerated-tests.log`
+and `/tmp/asg404-sdk-product-regression.log`. Runtime/build/helper inputs remain
+byte-identical tocb21c866; this correction adds generated metadata and history
+only. Required final-head CI and fresh published review will be renewed.
+Full diagnostics/#404 remain In progress; no SDK executable/analyzer is enabled.
+
+
+### 2026-11-22 — SDK confirmation separated from unavailable analysis
+
+Revised PR876head73eb168a/tree4ce86141 had exact26diff review and regenerated
+inventory9/product32passes; requiredCI45019221486 passed the complete Python
+job137198248594, including inventory. A ref-update run was not initially observed;
+same PR was closed/reopened to request checks, and concurrency cancelled
+superseded45019218943. Source changes below invalidate73eb review/CI for merging.
+
+Final bounded-scope review found SDK-read confirmation still depended on preparing
+a future analysis request. A nonce/bounds preparation failure could demote an
+otherwise confirmed read, including when analysisSupported=false. Two regressions
+reproduced both capability-state failures,
+`/tmp/asg404-sdk-independent-review-before-fix.log`. Source d4c123be confirms the
+SDK independently after current-input/cleanup checks and skips ALL analysis-scope
+preparation when unsupported. Preparation failure on a supported test host keeps
+SDK evidence current only after alive/current-input checks, leaves no diagnostic
+intent and presents a distinct recoverable analysis error. Stop/staleness/disposal
+and cleanup uncertainty still revoke current SDK status; no consent is revived.
+Read-only revised review found no blocker.
+
+Final local checks at runtime source d4c123be:30focused controller/store/view/
+architecture passes29s; fullFlutter3505PASS/13explicit opt-in skips1m59s; whole-app
+analyze clean2.1s;927file format/diff clean; inventory9passes2.286s and product32
+passes. Mac debug and web21.0s rebuilds pass. Logs prefix
+`/tmp/asg404-sdk-independent-`: review-regression,full-flutter,analysis,format,
+inventory,product,macos-build,web-build,bundle-identity. All4packaged helpers equal
+source; SDKhelpercf92c55c above unchanged. Earlier actual native metadata fixture
+is retained only for its byte-unchanged host/models/helpers, not relabeled as
+a new whole-controller/device observation. IAB59 current rebuilt production web
+startup verified, zero app writes/SDK/analyzer effects; not native SDK UI proof.
+Owned preview96001 stopped; owner processes/dirty primary remain untouched.
+
+While CI waited, independent metadata-only reconnaissance of installed Flutter
+Dart SDK (no body hashes/copy/program execution) found502library files/94894377B,
+67directories/568entries/depth5/largest10985848B, runtime4809744B and analyzer
+snapshot29287984B. Metadata fits declared size/count/depth candidates, but proves
+neither current-byte identity, SDK trust nor analyzer compatibility/confinement.
+`/tmp/asg404-installed-sdk-metadata-prerequisite.json`; next owned admission
+investigation after verified SDKreadmerge will establish those separate facts
+without silently widening permissions. Analysis remains disabled; full canonical
+diagnostics/#404/F20CE01 stays In progress. Required fresh final-head review/CI/
+verifiedmerge still pending, #400/marketplace/F23-last unchanged.

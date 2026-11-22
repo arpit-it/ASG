@@ -1,0 +1,562 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:asg/controllers/imported_linked_dart_diagnostics_controller.dart';
+import 'package:asg/models/imported_linked_dart_diagnostics.dart';
+import 'package:asg/services/imported_linked_dart_diagnostics_host.dart';
+import 'package:asg/services/inspected_folder_store.dart';
+import 'package:asg/services/imported_linked_commit_edit_comparison_store.dart';
+
+import 'imported_linked_dart_diagnostics_test.dart'
+    show Fixture, reviewData, diagnosticsData;
+import 'imported_linked_dart_diagnostics_store_test.dart' show storeFor;
+import 'imported_linked_commit_edit_comparison_store_test.dart'
+    show Records, ready;
+
+class Host implements ImportedLinkedDartDiagnosticsHost {
+  @override
+  bool supported = true;
+  @override
+  bool analysisSupported = true;
+  @override
+  bool cleanupConfirmed = true;
+  int reviews = 0, analyses = 0, cancels = 0, recoveries = 0, disposals = 0;
+  Future<ImportedLinkedDartSdkReviewObservation> Function(
+    ImportedLinkedDartSdkReviewRequest,
+  )?
+  review;
+  Future<ImportedLinkedDartDiagnosticsObservation> Function(
+    ImportedLinkedDartDiagnosticsRequest,
+  )?
+  analysis;
+  Future<void> Function()? cancelling, recovering, disposing;
+  @override
+  Future<ImportedLinkedDartSdkReviewObservation> reviewSdk(
+    ImportedLinkedDartSdkReviewRequest r,
+  ) async {
+    reviews++;
+    return await (review?.call(r) ?? Future.value(reviewed(r)));
+  }
+
+  @override
+  Future<ImportedLinkedDartDiagnosticsObservation> diagnose(
+    ImportedLinkedDartDiagnosticsRequest r,
+  ) async {
+    analyses++;
+    return await (analysis?.call(r) ?? Future.value(analyzed(r)));
+  }
+
+  @override
+  Future<void> cancel() async {
+    cancels++;
+    await cancelling?.call();
+  }
+
+  @override
+  Future<void> recover() async {
+    recoveries++;
+    await recovering?.call();
+    cleanupConfirmed = true;
+  }
+
+  @override
+  Future<void> dispose() async {
+    disposals++;
+    await disposing?.call();
+  }
+}
+
+ImportedLinkedDartSdkReviewObservation reviewed(
+  ImportedLinkedDartSdkReviewRequest r, {
+  String? reason,
+}) {
+  final data = reviewData(r);
+  if (reason != null) {
+    data['status'] = 'refused';
+    data['reason'] = reason;
+    for (final k in [
+      'sdk_identity',
+      'descriptor_peak',
+      'read_bytes',
+      'metadata_bytes',
+    ]) {
+      data[k] = null;
+    }
+  }
+  return ImportedLinkedDartSdkReviewObservation.fromJson(
+    jsonEncode(data),
+    request: r,
+  );
+}
+
+ImportedLinkedDartDiagnosticsObservation analyzed(
+  ImportedLinkedDartDiagnosticsRequest r, {
+  String? reason,
+}) {
+  final data = diagnosticsData(r);
+  if (reason != null) {
+    data['status'] = reason == 'stopped' ? 'stopped' : 'unavailable';
+    data['reason'] = reason;
+    data['protocol_version'] = null;
+  }
+  return ImportedLinkedDartDiagnosticsObservation.fromJson(
+    jsonEncode(data),
+    request: r,
+  );
+}
+
+ImportedLinkedDartDiagnosticsController controller(Records records, Host host) {
+  final f = Fixture();
+  var review = 0, run = 100;
+  return ImportedLinkedDartDiagnosticsController(
+    compared: f.compared,
+    observation: f.observed,
+    store: storeFor(records),
+    host: host,
+    reviewId: () => (++review).toRadixString(16).padLeft(32, '0'),
+    runId: () => (++run).toRadixString(16).padLeft(32, '0'),
+  );
+}
+
+Future<void> until(bool Function() check) async {
+  for (var i = 0; i < 1000 && !check(); i++) {
+    await Future<void>.delayed(Duration.zero);
+  }
+  expect(check(), true);
+}
+
+Future<void> sdkReady(ImportedLinkedDartDiagnosticsController c) async {
+  await c.load();
+  final r = await c.prepareSdkReview('/installed/dart-sdk');
+  expect(r, isNotNull);
+  await c.reviewSdk(r!);
+}
+
+Future<void> close(ImportedLinkedDartDiagnosticsController c) async {
+  c.dispose();
+  await c.cleanupFuture;
+}
+
+void main() {
+  test('load prepare and dialog cancellation perform no SDK IO; exact review and diagnostic are single-use', () async {
+    final records = ready(),
+        host = Host(),
+        c = controller(records, host),
+        before = Map.of(records.values);
+    await c.load();
+    final old = await c.prepareSdkReview('/installed/dart-sdk');
+    expect(host.reviews, 0);
+    expect(host.analyses, 0);
+    c.clearReview();
+    await c.reviewSdk(old!);
+    expect(host.reviews, 0);
+    final r = await c.prepareSdkReview('/installed/dart-sdk');
+    await c.reviewSdk(r!);
+    expect(c.sdkReviewCurrent, true);
+    final d = c.diagnosticRequest!;
+    await c.diagnose(d);
+    expect(c.resultCurrent, true);
+    expect(c.lastObserved, c.result);
+    await c.diagnose(d);
+    await c.reviewSdk(r);
+    expect(host.reviews, 1);
+    expect(host.analyses, 1);
+    expect(records.values, before);
+    expect(records.writes, everyElement(isEmpty));
+    await close(c);
+  });
+  test(
+    'equal-wire reprepare and reload revoke stale dialog object identities',
+    () async {
+      final host = Host(), c = controller(ready(), host);
+      await c.load();
+      final old = await c.prepareSdkReview('/installed/dart-sdk');
+      await c.load();
+      await c.prepareSdkReview('/installed/dart-sdk');
+      await c.reviewSdk(old!);
+      expect(host.reviews, 0);
+      await close(c);
+    },
+  );
+  test(
+    'unsupported SDK and analysis-disabled hosts never dispatch native methods',
+    () async {
+      final unsupported = Host()..supported = false,
+          c = controller(ready(), unsupported);
+      await c.load();
+      expect(await c.prepareSdkReview('/sdk'), isNull);
+      expect(unsupported.reviews, 0);
+      await close(c);
+      final host = Host()..analysisSupported = false,
+          other = controller(ready(), host);
+      await sdkReady(other);
+      expect(other.diagnosticRequest, isNull);
+      expect(other.sdkReviewCurrent, true);
+      expect(other.canDiagnose, false);
+      await other.diagnose(Fixture().diagnostics());
+      expect(host.analyses, 0);
+      await close(other);
+    },
+  );
+  test(
+    'durable mutations before and during SDK read discard current facts',
+    () async {
+      final records = ready(), host = Host(), c = controller(records, host);
+      await c.load();
+      final r = await c.prepareSdkReview('/sdk');
+      records.values[InspectedFolderStore.key] = '[]';
+      await c.reviewSdk(r!);
+      expect(host.reviews, 0);
+      await close(c);
+      final next = ready(),
+          gate = Completer<ImportedLinkedDartSdkReviewObservation>(),
+          h = Host()..review = (r) => gate.future,
+          other = controller(next, h);
+      await other.load();
+      final scope = (await other.prepareSdkReview('/sdk'))!;
+      final pending = other.reviewSdk(scope);
+      await until(() => h.reviews == 1);
+      next.values[InspectedFolderStore.key] = '[]';
+      gate.complete(reviewed(scope));
+      await pending;
+      expect(other.sdkReviewCurrent, false);
+      expect(other.diagnosticRequest, isNull);
+      expect(other.lastSdkReview, isNull);
+      expect(other.store.readBusy, false);
+      await close(other);
+    },
+  );
+  test('SDK refusal and later diagnostic failure preserve last successful history without current authority', () async {
+    final host = Host(), c = controller(ready(), host);
+    await sdkReady(c);
+    final sdk = c.lastSdkReview;
+    await c.diagnose(c.diagnosticRequest!);
+    final previous = c.lastObserved;
+    host.review = (r) async => reviewed(r, reason: 'unsupported_sdk');
+    final fresh = (await c.prepareSdkReview('/installed/dart-sdk'))!;
+    await c.reviewSdk(fresh);
+    expect(c.sdkReviewCurrent, false);
+    expect(c.lastSdkReview, sdk);
+    expect(c.lastObserved, previous);
+    expect(c.resultCurrent, false);
+    expect(c.diagnosticRequest, isNull);
+    host.review = null;
+    await c.prepareSdkReview('/installed/dart-sdk');
+    await c.reviewSdk(c.preparedSdkRequest!);
+    host.analysis = (r) async => analyzed(r, reason: 'protocol');
+    await c.diagnose(c.diagnosticRequest!);
+    expect(c.result!.completed, false);
+    expect(c.lastObserved, previous);
+    await close(c);
+  });
+  test('Stop consumes intent and late SDK completion cannot publish or release during pending cancel', () async {
+    final gate = Completer<ImportedLinkedDartSdkReviewObservation>(),
+        cancel = Completer<void>(),
+        host = Host()
+          ..review = ((r) => gate.future)
+          ..cancelling = () => cancel.future;
+    final c = controller(ready(), host);
+    await c.load();
+    final r = (await c.prepareSdkReview('/sdk'))!;
+    final pending = c.reviewSdk(r);
+    await until(() => host.reviews == 1);
+    final stopping = c.stop();
+    gate.complete(reviewed(r));
+    await pending;
+    expect(c.store.readBusy, true);
+    expect(c.diagnosticRequest, isNull);
+    expect(c.lastSdkReview, isNull);
+    cancel.complete();
+    await stopping;
+    expect(c.store.readBusy, false);
+    await close(c);
+  });
+  test('cleanup receipt latches ownership despite host flag; explicit recovery reloads fresh state', () async {
+    final host = Host()
+          ..review = (r) async => reviewed(r, reason: 'cleanup_uncertain'),
+        c = controller(ready(), host);
+    await sdkReady(c);
+    expect(c.cleanupUncertain, true);
+    expect(c.store.readBusy, true);
+    expect(c.canPrepareSdkReview, false);
+    expect(() => c.store.acquire(), throwsStateError);
+    await c.load();
+    expect(host.reviews, 1);
+    await c.recover();
+    expect(host.recoveries, 1);
+    expect(c.cleanupUncertain, false);
+    expect(c.store.readBusy, false);
+    expect(c.canPrepareSdkReview, true);
+    expect(c.preparedSdkRequest, isNull);
+    await close(c);
+  });
+  test('throw after uncertain native cleanup retains global ownership until explicit recovery', () async {
+    final host = Host();
+    host.review = (r) async {
+      host.cleanupConfirmed = false;
+      throw StateError('Owned worker failure');
+    };
+    final c = controller(ready(), host);
+    await c.load();
+    final r = (await c.prepareSdkReview('/sdk'))!;
+    await c.reviewSdk(r);
+    expect(host.reviews, 1);
+    expect(c.cleanupUncertain, true);
+    expect(c.store.readBusy, true);
+    host.recovering = () async {
+      throw StateError('Unknown cleanup');
+    };
+    await c.recover();
+    expect(c.cleanupUncertain, true);
+    expect(c.store.readBusy, true);
+    host.recovering = null;
+    await c.recover();
+    expect(c.cleanupUncertain, false);
+    expect(c.store.readBusy, false);
+    await close(c);
+  });
+  test('dispose holds lease until both host cleanup and pending SDK frame settle, with no late notifications', () async {
+    final gate = Completer<ImportedLinkedDartSdkReviewObservation>(),
+        disposed = Completer<void>(),
+        host = Host()
+          ..review = ((r) => gate.future)
+          ..disposing = () => disposed.future;
+    final c = controller(ready(), host);
+    await c.load();
+    final r = (await c.prepareSdkReview('/sdk'))!;
+    var notifications = 0;
+    c.addListener(() => notifications++);
+    final pending = c.reviewSdk(r);
+    await until(() => host.reviews == 1);
+    c.dispose();
+    final count = notifications;
+    disposed.complete();
+    await c.cleanupFuture;
+    expect(c.store.readBusy, true);
+    gate.complete(reviewed(r));
+    await pending;
+    expect(c.store.readBusy, false);
+    expect(c.lastSdkReview, isNull);
+    expect(notifications, count);
+  });
+  test('late uncertain receipt after dispose keeps lease even when dispose cleanup completed first', () async {
+    final gate = Completer<ImportedLinkedDartSdkReviewObservation>(),
+        host = Host()..review = (r) => gate.future,
+        c = controller(ready(), host);
+    await c.load();
+    final r = (await c.prepareSdkReview('/sdk'))!;
+    final pending = c.reviewSdk(r);
+    await until(() => host.reviews == 1);
+    c.dispose();
+    await c.cleanupFuture;
+    gate.complete(reviewed(r, reason: 'cleanup_uncertain'));
+    await pending;
+    expect(c.cleanupUncertain, true);
+    expect(c.store.readBusy, true);
+    // A disposed owner cannot recover on behalf of a new controller. Explicit test reconciliation only.
+    // This disposable in-memory fixture deliberately retains uncertain ownership.
+  });
+  test('late diagnostic input changes discard new result and preserve prior completed history', () async {
+    final records = ready(), host = Host(), c = controller(records, host);
+    await sdkReady(c);
+    await c.diagnose(c.diagnosticRequest!);
+    final old = c.lastObserved;
+    final r = (await c.prepareSdkReview('/installed/dart-sdk'))!;
+    await c.reviewSdk(r);
+    final gate = Completer<ImportedLinkedDartDiagnosticsObservation>();
+    host.analysis = (r) => gate.future;
+    final scope = c.diagnosticRequest!,
+        pending = c.diagnose(c.diagnosticRequest!);
+    await until(() => host.analyses == 2);
+    records.values[InspectedFolderStore.key] = '[]';
+    gate.complete(analyzed(scope));
+    await pending;
+    expect(c.lastObserved, old);
+    expect(c.resultCurrent, false);
+    expect(c.diagnosticRequest, isNull);
+    expect(c.store.readBusy, false);
+    await close(c);
+  });
+  test('failed cancel retains ownership after late completion until explicit recovery', () async {
+    final gate = Completer<ImportedLinkedDartSdkReviewObservation>(),
+        host = Host();
+    host.review = (r) => gate.future;
+    host.cancelling = () async {
+      throw StateError('Cancel uncertain');
+    };
+    final c = controller(ready(), host);
+    await c.load();
+    final r = (await c.prepareSdkReview('/sdk'))!;
+    final pending = c.reviewSdk(r);
+    await until(() => host.reviews == 1);
+    await c.stop();
+    gate.complete(reviewed(r));
+    await pending;
+    expect(c.cleanupUncertain, true);
+    expect(c.store.readBusy, true);
+    await c.recover();
+    expect(c.store.readBusy, false);
+    await close(c);
+  });
+  test('dispose failure retains idle cleanup lease and never emits late notifications', () async {
+    final host = Host()
+          ..disposing = () async {
+            throw StateError('Disposal uncertain');
+          },
+        c = controller(ready(), host);
+    await c.load();
+    c.dispose();
+    await c.cleanupFuture;
+    expect(c.cleanupUncertain, true);
+    expect(c.store.readBusy, true);
+  });
+  test(
+    'recovery cannot clear a concurrent disposal failure or late Stop',
+    () async {
+      for (final dispose in [false, true]) {
+        final host = Host()
+              ..review = (r) async => reviewed(r, reason: 'cleanup_uncertain'),
+            c = controller(ready(), host);
+        await sdkReady(c);
+        final recovery = Completer<void>();
+        host.recovering = () => recovery.future;
+        final pending = c.recover();
+        await until(() => host.recoveries == 1);
+        if (dispose) {
+          host.disposing = () async {
+            throw StateError('Disposal uncertain');
+          };
+          c.dispose();
+          await c.cleanupFuture;
+        } else {
+          await c.stop();
+        }
+        recovery.complete();
+        await pending;
+        expect(c.cleanupUncertain, true);
+        expect(c.store.readBusy, true);
+        if (!dispose) {
+          await c.recover();
+          expect(c.cleanupUncertain, false);
+          await close(c);
+        }
+      }
+    },
+  );
+  test('dispose during async selection has zero host reads and retains lease until codec settles', () async {
+    final f = Fixture(),
+        records = ready(),
+        gate = Completer<void>(),
+        host = Host();
+    final store = storeFor(
+      records,
+      runner: (job) async {
+        await gate.future;
+        return runLinkedComparisonSelectionJob(job);
+      },
+    );
+    final c = ImportedLinkedDartDiagnosticsController(
+      compared: f.compared,
+      observation: f.observed,
+      store: store,
+      host: host,
+    );
+    final pending = c.load();
+    await until(() => c.busy);
+    c.dispose();
+    await c.cleanupFuture;
+    expect(store.readBusy, true);
+    gate.complete();
+    await pending;
+    expect(store.readBusy, false);
+    expect(host.reviews, 0);
+    expect(host.analyses, 0);
+  });
+  test('equal canonical cloned SDK and diagnostic requests cannot substitute consent objects', () async {
+    final records = ready(),
+        host = Host(),
+        c = controller(records, host),
+        f = Fixture();
+    await c.load();
+    final r = (await c.prepareSdkReview('/installed/dart-sdk'))!;
+    final clone = f.restoreReview(r.requestJson);
+    expect(clone.matches(r), true);
+    await c.reviewSdk(clone);
+    expect(host.reviews, 0);
+    await c.reviewSdk(r);
+    final d = c.diagnosticRequest!;
+    final dclone = ImportedLinkedDartDiagnosticsRequest.restore(
+      d.requestJson,
+      copyHistory: c.compared.copyHistory,
+      editHistory: c.compared.editHistory,
+      compared: c.compared,
+      observation: c.observation,
+      python: c.compared.python,
+      sdkReviewRequest: r,
+      sdkReviewObservation: c.sdkReview!,
+    );
+    expect(dclone.matches(d), true);
+    await c.diagnose(dclone);
+    expect(host.analyses, 0);
+    await c.diagnose(d);
+    expect(host.analyses, 1);
+    await close(c);
+  });
+  test('a failed dispatch attempt consumes its exact scope even if durable inputs or capability later revert', () async {
+    final records = ready(), host = Host(), c = controller(records, host);
+    await c.load();
+    final r = (await c.prepareSdkReview('/sdk'))!;
+    final folders = records.values[InspectedFolderStore.key]!;
+    records.values[InspectedFolderStore.key] = '[]';
+    await c.reviewSdk(r);
+    records.values[InspectedFolderStore.key] = folders;
+    expect(c.preparedSdkRequest, isNull);
+    await c.reviewSdk(r);
+    expect(host.reviews, 0);
+    final fresh = (await c.prepareSdkReview('/sdk'))!;
+    await c.reviewSdk(fresh);
+    final d = c.diagnosticRequest!;
+    host.analysisSupported = false;
+    await c.diagnose(d);
+    host.analysisSupported = true;
+    expect(c.diagnosticRequest, isNull);
+    await c.diagnose(d);
+    expect(host.analyses, 0);
+    await close(c);
+  });
+  for (final analysisSupported in [false, true]) {
+    test(
+      'analysis preparation cannot revoke a confirmed SDK read (supported=$analysisSupported)',
+      () async {
+        final fixture = Fixture(),
+            records = ready(),
+            host = Host()..analysisSupported = analysisSupported;
+        var preparations = 0;
+        final c = ImportedLinkedDartDiagnosticsController(
+          compared: fixture.compared,
+          observation: fixture.observed,
+          store: storeFor(records),
+          host: host,
+          reviewId: () => 'e' * 32,
+          runId: () {
+            preparations++;
+            throw StateError('Analysis scope cannot be prepared');
+          },
+        );
+        await sdkReady(c);
+        expect(c.sdkReviewCurrent, true);
+        expect(c.lastSdkReview, same(c.sdkReview));
+        expect(c.diagnosticRequest, isNull);
+        expect(preparations, analysisSupported ? 1 : 0);
+        expect(c.error, analysisSupported ? isNotNull : isNull);
+        expect(c.canDiagnose, false);
+        expect(host.analyses, 0);
+        expect(c.store.readBusy, false);
+        await close(c);
+      },
+    );
+  }
+}

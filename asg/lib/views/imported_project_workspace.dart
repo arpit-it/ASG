@@ -8,6 +8,10 @@ import '../services/imported_linked_commit_edit_store.dart';
 import '../services/imported_linked_commit_edit_host_factory.dart';
 import 'imported_linked_commit_edit_screen.dart';
 import 'imported_linked_commit_edit_comparison_screen.dart';
+import 'imported_linked_dart_diagnostics_screen.dart';
+import '../controllers/imported_linked_dart_diagnostics_controller.dart';
+import '../services/imported_linked_dart_diagnostics_store.dart';
+import '../services/imported_linked_dart_diagnostics_host_factory.dart';
 import '../controllers/imported_linked_commit_edit_comparison_controller.dart';
 import '../services/imported_linked_commit_edit_comparison_store.dart';
 import '../services/imported_linked_commit_edit_comparison_host_factory.dart';
@@ -415,10 +419,29 @@ class ImportedProjectWorkspace extends StatelessWidget {
                         );
                     Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) =>
-                            ImportedLinkedCommitEditComparisonScreen(
-                              controller: comparison,
-                            ),
+                        builder: (_) => ImportedLinkedCommitEditComparisonScreen(
+                          controller: comparison,
+                          onReviewSdk: (request, observation) {
+                            final diagnostics =
+                                ImportedLinkedDartDiagnosticsController(
+                                  compared: request,
+                                  observation: observation,
+                                  store: ImportedLinkedDartDiagnosticsStore(
+                                    records,
+                                  ),
+                                  host:
+                                      createImportedLinkedDartDiagnosticsHost(),
+                                );
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    ImportedLinkedDartDiagnosticsScreen(
+                                      controller: diagnostics,
+                                    ),
+                              ),
+                            );
+                          },
+                        ),
                       ),
                     );
                   },

@@ -222,4 +222,53 @@ void main() {
       expect(records.writes, everyElement(isEmpty));
     },
   );
+  testWidgets(
+    'SDK handoff requires a current matching comparison and preserves exact objects',
+    (tester) async {
+      final host = f.Host(), records = ready();
+      final c = f.controller(records, host);
+      var calls = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ImportedLinkedCommitEditComparisonScreen(
+            controller: c,
+            onReviewSdk: (request, observation) {
+              calls++;
+              expect(request, same(c.request));
+              expect(observation, same(c.result));
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await reveal(tester, find.text('Review linked SDK read'));
+      expect(
+        tester
+            .widget<OutlinedButton>(
+              find.widgetWithText(OutlinedButton, 'Review linked SDK read'),
+            )
+            .onPressed,
+        isNull,
+      );
+      await c.compare(c.request!);
+      await tester.pumpAndSettle();
+      await reveal(tester, find.text('Review linked SDK read'));
+      await tester.tap(find.text('Review linked SDK read'));
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+      await c.load();
+      await tester.pumpAndSettle();
+      await reveal(tester, find.text('Review linked SDK read'));
+      expect(
+        tester
+            .widget<OutlinedButton>(
+              find.widgetWithText(OutlinedButton, 'Review linked SDK read'),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(records.writes, everyElement(isEmpty));
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
