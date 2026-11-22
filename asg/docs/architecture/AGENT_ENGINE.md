@@ -15486,3 +15486,30 @@ published review must be renewed for the revised source. Old CI44994952957 and
 initial headad700fbb cannot authorize its merge. PR871/#404 remain open; no
 execution/model/source-write grant, install, stable replacement or deployment.
 #400/platform deferrals, marketplace gate and F23-last remain unchanged.
+
+
+### 2026-11-22 — required-CI platform expectation correction (#404)
+
+Revised head `e046660c8f4bfc6a564394098eefbc39d3897720` required workflow44995527093
+failed the new workspace widget's dialog assertion on Linux. Its real native host
+is intentionally unavailable there, so Compare is correctly disabled; the test
+incorrectly expected a Mac-only consent dialog. Python job137125675700 passed all
+steps/poststeps with0decoded error markers. Flutter job137125675476 reported
+3346passed/1failed/103platform skips. Neither failure nor old local passes authorize
+merge. Coordinator correction/rework observation recorded; no runtime failure or
+unapproved platform support inferred.
+
+Adjusted ONLY the test: stable controller/request identity after route rebuild is
+still asserted on every platform. Supported-host cases additionally rebuild while
+the dialog is open; unsupported-host cases assert disabled Compare and no dialog.
+All5widget groups pass on Mac and all5pass in Chrome (53seconds), including the
+actual browser stub branch. Logs:
+`/tmp/asg404-linked-comparison-platform-widget-tests.log` and
+`/tmp/asg404-linked-comparison-platform-chrome-tests.log`.
+
+Production runtime/imports/dependencies/platform configuration are byte-unchanged
+from local0f635a0d. Preserve its successful web/privateMac/IAB observations under
+that source identity without relabeling them as a new live/build pass. New local
+full checks, revision-bound native flow and required final-head CI are renewed;
+all required CI remains mandatory. PR871/#404 stay open. Existing approval limits,
+#400/platform deferrals, marketplace and F23-last remain unchanged.

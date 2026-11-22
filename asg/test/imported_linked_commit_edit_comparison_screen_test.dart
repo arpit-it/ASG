@@ -196,15 +196,29 @@ void main() {
       expect(comparison.isDisposed, false);
       expect(comparison.request, same(selected));
       await reveal(tester, find.text('Compare current copies'));
-      await tester.tap(find.text('Compare current copies'));
-      await tester.pumpAndSettle();
-      route.changedExternalState();
-      await tester.pump();
-      expect(comparison.isDisposed, false);
-      expect(comparison.request, same(selected));
-      expect(find.text('Read both complete saved copies?'), findsOneWidget);
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
+      if (comparison.host.supported) {
+        await tester.tap(find.text('Compare current copies'));
+        await tester.pumpAndSettle();
+        route.changedExternalState();
+        await tester.pump();
+        expect(comparison.isDisposed, false);
+        expect(comparison.request, same(selected));
+        expect(find.text('Read both complete saved copies?'), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+      } else {
+        // Linux/web keep the real native host unavailable. Route lifetime still
+        // has to remain stable without manufacturing a native read grant.
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Compare current copies'),
+              )
+              .onPressed,
+          isNull,
+        );
+        expect(find.text('Read both complete saved copies?'), findsNothing);
+      }
       expect(records.writes, everyElement(isEmpty));
     },
   );
