@@ -16391,3 +16391,47 @@ and `/tmp/asg404-sdk-product-regression.log`. Runtime/build/helper inputs remain
 byte-identical tocb21c866; this correction adds generated metadata and history
 only. Required final-head CI and fresh published review will be renewed.
 Full diagnostics/#404 remain In progress; no SDK executable/analyzer is enabled.
+
+
+### 2026-11-22 — SDK confirmation separated from unavailable analysis
+
+Revised PR876head73eb168a/tree4ce86141 had exact26diff review and regenerated
+inventory9/product32passes; requiredCI45019221486 passed the complete Python
+job137198248594, including inventory. A ref-update run was not initially observed;
+same PR was closed/reopened to request checks, and concurrency cancelled
+superseded45019218943. Source changes below invalidate73eb review/CI for merging.
+
+Final bounded-scope review found SDK-read confirmation still depended on preparing
+a future analysis request. A nonce/bounds preparation failure could demote an
+otherwise confirmed read, including when analysisSupported=false. Two regressions
+reproduced both capability-state failures,
+`/tmp/asg404-sdk-independent-review-before-fix.log`. Source d4c123be confirms the
+SDK independently after current-input/cleanup checks and skips ALL analysis-scope
+preparation when unsupported. Preparation failure on a supported test host keeps
+SDK evidence current only after alive/current-input checks, leaves no diagnostic
+intent and presents a distinct recoverable analysis error. Stop/staleness/disposal
+and cleanup uncertainty still revoke current SDK status; no consent is revived.
+Read-only revised review found no blocker.
+
+Final local checks at runtime source d4c123be:30focused controller/store/view/
+architecture passes29s; fullFlutter3505PASS/13explicit opt-in skips1m59s; whole-app
+analyze clean2.1s;927file format/diff clean; inventory9passes2.286s and product32
+passes. Mac debug and web21.0s rebuilds pass. Logs prefix
+`/tmp/asg404-sdk-independent-`: review-regression,full-flutter,analysis,format,
+inventory,product,macos-build,web-build,bundle-identity. All4packaged helpers equal
+source; SDKhelpercf92c55c above unchanged. Earlier actual native metadata fixture
+is retained only for its byte-unchanged host/models/helpers, not relabeled as
+a new whole-controller/device observation. IAB59 current rebuilt production web
+startup verified, zero app writes/SDK/analyzer effects; not native SDK UI proof.
+Owned preview96001 stopped; owner processes/dirty primary remain untouched.
+
+While CI waited, independent metadata-only reconnaissance of installed Flutter
+Dart SDK (no body hashes/copy/program execution) found502library files/94894377B,
+67directories/568entries/depth5/largest10985848B, runtime4809744B and analyzer
+snapshot29287984B. Metadata fits declared size/count/depth candidates, but proves
+neither current-byte identity, SDK trust nor analyzer compatibility/confinement.
+`/tmp/asg404-installed-sdk-metadata-prerequisite.json`; next owned admission
+investigation after verified SDKreadmerge will establish those separate facts
+without silently widening permissions. Analysis remains disabled; full canonical
+diagnostics/#404/F20CE01 stays In progress. Required fresh final-head review/CI/
+verifiedmerge still pending, #400/marketplace/F23-last unchanged.

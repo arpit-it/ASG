@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "claim": "separate-historical-observations-only",
   "manifestSha256": "0505c640aa4a9170a73946648bd6205062942bcc3a2a37704e7a37fa0cbcbe1c",
-  "comparisonRuntimeSha256": "611c0f18c6c510bd976a06d5bdb87bc4430d547d03a5ef6c767071bcbcf79c7b",
+  "comparisonRuntimeSha256": "a23d61215353db43324773b910ae87ee85db23fa2c07a91315f63e224ac83070",
   "limitations": [
     "No combined identity, current pass, support verdict or authenticated observation.",
     "Recorded source hashes do not prove bundle equivalence or unaffected behavior.",

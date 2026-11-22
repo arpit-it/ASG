@@ -193,9 +193,10 @@ void main() {
       final host = Host()..analysisSupported = false,
           other = controller(ready(), host);
       await sdkReady(other);
-      expect(other.diagnosticRequest, isNotNull);
+      expect(other.diagnosticRequest, isNull);
+      expect(other.sdkReviewCurrent, true);
       expect(other.canDiagnose, false);
-      await other.diagnose(other.diagnosticRequest!);
+      await other.diagnose(Fixture().diagnostics());
       expect(host.analyses, 0);
       await close(other);
     },
@@ -526,4 +527,36 @@ void main() {
     expect(host.analyses, 0);
     await close(c);
   });
+  for (final analysisSupported in [false, true]) {
+    test(
+      'analysis preparation cannot revoke a confirmed SDK read (supported=$analysisSupported)',
+      () async {
+        final fixture = Fixture(),
+            records = ready(),
+            host = Host()..analysisSupported = analysisSupported;
+        var preparations = 0;
+        final c = ImportedLinkedDartDiagnosticsController(
+          compared: fixture.compared,
+          observation: fixture.observed,
+          store: storeFor(records),
+          host: host,
+          reviewId: () => 'e' * 32,
+          runId: () {
+            preparations++;
+            throw StateError('Analysis scope cannot be prepared');
+          },
+        );
+        await sdkReady(c);
+        expect(c.sdkReviewCurrent, true);
+        expect(c.lastSdkReview, same(c.sdkReview));
+        expect(c.diagnosticRequest, isNull);
+        expect(preparations, analysisSupported ? 1 : 0);
+        expect(c.error, analysisSupported ? isNotNull : isNull);
+        expect(c.canDiagnose, false);
+        expect(host.analyses, 0);
+        expect(c.store.readBusy, false);
+        await close(c);
+      },
+    );
+  }
 }

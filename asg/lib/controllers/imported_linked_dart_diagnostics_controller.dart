@@ -79,7 +79,12 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
   bool get canPrepareSdkReview => _idle && host.supported;
   bool get canReviewSdk => canPrepareSdkReview && _preparedSdkRequest != null;
   bool get sdkReviewCurrent =>
-      _sdkValid && !_stopped && !stale && _sdkReview?.reviewed == true;
+      _sdkValid &&
+      !isDisposed &&
+      !_stopped &&
+      !cleanupUncertain &&
+      !stale &&
+      _sdkReview?.reviewed == true;
   bool get canDiagnose =>
       _idle &&
       host.supported &&
@@ -254,21 +259,31 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
       _sdkReview = value;
       if (value.reviewed) {
         _lastSdkReview = value;
-        final id = _runId();
-        if (_usedRuns.contains(id)) {
-          throw StateError('Diagnostic nonce already used.');
-        }
-        final request = store.diagnosticsRequest(
-          selected,
-          sdkReviewRequest: expected,
-          sdkReviewObservation: value,
-          runId: id,
-          lease: _lease!,
-        );
-        _alive(generation);
-        store.requireInputs(selected.inputs);
+        // SDK evidence is independent of a future analysis capability/scope.
         _sdkValid = true;
-        _diagnosticRequest = request;
+        if (!host.analysisSupported) return;
+        try {
+          final id = _runId();
+          if (_usedRuns.contains(id)) {
+            throw StateError('Diagnostic nonce already used.');
+          }
+          final request = store.diagnosticsRequest(
+            selected,
+            sdkReviewRequest: expected,
+            sdkReviewObservation: value,
+            runId: id,
+            lease: _lease!,
+          );
+          _alive(generation);
+          store.requireInputs(selected.inputs);
+          _diagnosticRequest = request;
+        } catch (_) {
+          // Stale/disposed inputs still revoke SDK evidence through _work.
+          _alive(generation);
+          store.requireInputs(selected.inputs);
+          _diagnosticRequest = null;
+          _error = 'SDK read confirmed. An isolated analysis scope could not be prepared. Review again to retry analysis.';
+        }
       } else {
         _error = 'No SDK review was confirmed. Prepare a fresh review before continuing.';
       }
