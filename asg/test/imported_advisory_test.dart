@@ -12,6 +12,7 @@ import 'package:asg/services/imported_advisory_store.dart';
 import 'package:asg/services/inspected_folder_store.dart';
 import 'package:asg/services/model_settings_store.dart';
 import 'package:asg/services/model_provider.dart';
+import 'package:asg/services/local_model.dart' show ModelOutputLimitFailure;
 import 'package:asg/services/record_storage.dart';
 import 'package:asg/services/requirements_store.dart';
 import 'package:asg/services/studio_database.dart';
@@ -414,6 +415,50 @@ void main() {
     await next.ask('Next', confirm: (_) async => true);
     expect(other.calls, 1);
   });
+  for (final source in [false, true]) {
+    test(
+      'output limit gives safe guidance and retains saved answer source=$source',
+      () async {
+        final records = Records(), p = AdvisoryProvider();
+        final c = await controller(records, p, source: source);
+        addTearDown(c.dispose);
+        await c.ask('First', confirm: (_) async => true);
+        final saved = c.saved!.encode();
+        final raw = records.values[ImportedAdvisoryStore.key('/project')];
+        final writes = records.writes;
+        p.source = Stream<String>.multi((events) {
+          events.add('private unfinished draft');
+          events.addError(ModelOutputLimitFailure());
+          events.close();
+        });
+        await c.ask('Next', confirm: (_) async => true);
+        expect(c.error, contains('reached the answer limit'));
+        expect(c.error, contains('Shorten the question'));
+        expect(c.error, isNot(contains('private unfinished draft')));
+        expect(c.saved!.encode(), saved);
+        expect(records.values[ImportedAdvisoryStore.key('/project')], raw);
+        expect(records.writes, writes);
+        expect(c.draft, isEmpty);
+        expect(c.unsaved, isNull);
+        expect(c.canAsk, true);
+        expect(p.calls, 2);
+        p.source = Stream.error(StateError('private-server-error'));
+        await c.ask('Again', confirm: (_) async => true);
+        expect(c.error, contains('Advisory request failed'));
+        expect(c.error, isNot(contains('private-server-error')));
+        expect(c.error, isNot(contains('reached the answer limit')));
+        expect(c.saved!.encode(), saved);
+        expect(records.writes, writes);
+        expect(p.calls, 3);
+        p.source = null;
+        p.text = 'Explicit retry answer';
+        await c.ask('Retry', confirm: (_) async => true);
+        expect(c.error, isNull);
+        expect(c.saved!.answer, 'Explicit retry answer');
+        expect(p.calls, 4);
+      },
+    );
+  }
   test('transport failure overflow and input changes never replace the last record', () async {
     final records = Records(),
         p = AdvisoryProvider(),

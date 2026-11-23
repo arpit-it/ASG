@@ -122,11 +122,9 @@ class ImportedAdvisoryController extends BaseController {
               draft = buffer.toString();
               update();
             },
-            onError: (Object _, StackTrace _) {
+            onError: (Object failure, StackTrace stack) {
               if (!completed.isCompleted) {
-                completed.completeError(
-                  StateError('Advisory transport failed.'),
-                );
+                completed.completeError(failure, stack);
               }
             },
             onDone: () {
@@ -149,11 +147,15 @@ class ImportedAdvisoryController extends BaseController {
       );
       draft = '';
       await _persist();
-    } catch (_) {
+    } catch (failure) {
       if (!isDisposed && !_stopped) {
-        error = unsaved == null
-            ? 'Advisory request failed or inputs changed. Check the captured context, local model, limits and response identity, then retry. Previous saved answer remains.'
-            : 'Answer completed but could not be saved. Previous saved answer remains. Retry saving without another model request.';
+        if (unsaved != null) {
+          error = 'Answer completed but could not be saved. Previous saved answer remains. Retry saving without another model request.';
+        } else if (failure is ModelOutputLimitFailure) {
+          error = 'The local model reached the answer limit. Shorten the question or choose a higher supported output budget, then retry. Previous saved answer remains.';
+        } else {
+          error = 'Advisory request failed or inputs changed. Check the captured context, local model, limits and response identity, then retry. Previous saved answer remains.';
+        }
       }
     } finally {
       if (_done?.isCompleted == false) _done!.complete();

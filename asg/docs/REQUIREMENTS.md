@@ -36401,7 +36401,7 @@ passed; diffcheck clean and production/test/tools/workflow unchanged from4c98be0
 Required remoteCI/freshreview/verifiedmerge still pending before boundedtask Done.
 
 
-### Canonical task: 404-source-advisory-live-browser — In progress
+### Canonical task: 404-source-advisory-live-browser — Done
 
 PR902 verifiedmerge850f8f768bff3d5b908225748745e402479b663a, pluginmain/
 mergedPR/fetchedorigin match testedtree8e1cda7873de6b2d16d61f71bba3dd42741cbea2.
@@ -36482,3 +36482,76 @@ product32/inventory9 pass; final privatewebbuild14.8s pass; diffcheck clean;
 production/test/tools/workflow unchanged against verifiedmain850f8f76. Ownedpreview
 port8411 confirmed closed; Qwenruntime still readyidle. RequiredremoteCI/finalreview/
 verifiedmerge remain before this boundedbrowser task Done.
+
+
+### Canonical task: 404-live-advisory-stop — In progress
+
+PR903 verifiedmergec123bf854045a62968a69560f4029be51fe0cf68. Pluginmain/
+mergedPR/fetchedorigin match testedtree9e54e6b3e554d9f9ddb81559206d91ee881d8f8f.
+CI45216539270 Flutter/Python every step/poststep success/log0errors, fresh exact
+fourdocreview/0threads before merge. Bounded404-source-advisory-live-browser Done:
+actual local transport/consentcancel0/oneapprovedgeneration/exactresponsemodel and
+same-answer route-reopen with unchanged computed recordfingerprint. No nativeGit,
+durablebrowserrestart, semanticquality or fullF20 claim. Coordinator merge/outcome
+recorded, integration/claim released; runtime leftavailable and preview8411closed.
+
+Immediately claimed next existing F20/#404 Stop/recovery acceptance gap in same
+registered worktree/directissuebranch, root solewriter/runtimeworker; no duplicate
+issue/newfeature. Original syntheticpendingprovider Stop proof and successfulactual
+normalrequest do not verify realrequest cancellation/lastsavedanswer retention/retry.
+Existing controller.stop revokes pendingdraft, preserves savedanswer, and discloses
+serverinference maycontinue; cleanup mustsettle or remain uncertain before newrequest.
+Read source stop/_cleanup/retryStop and existing tests before privatefixture extension.
+
+Acceptance: currentactualUI/controller/store/LocalModelProvider with suppliedowned
+source/memoryrecords. At most3serializedactualrequests,512outputtokens/180s each:
+establish actualsavedanswer; second request then explicitIABStop while visiblypending;
+retain exactsavedrecord and exclude lateanswer; wait exactruntime healthidle before
+separateexplicitretry, then matchingresponsemodel/newsave. Exclusiveworker andfresh
+health/inventory exactQwen3.8-27B-4bit/MLXMetal before eachrequest. If response winsrace,
+no cancellationpass; no blindunbounded retries. ActualIAB counters/hash/screenshots,
+focusedStop/retention tests and requiredCI/freshreview/verifiedmerge before Done.
+No ownerrepo/nativefile/Git/sourcewrite/planapproval/durablewebrestart or broadprocess
+control claim. Never kill/restart model or ownerprocesses to fakeStop; preserve busy,
+requesttimeouts/uncertaincleanup and lastworkinganswer. Ownedpreviewcleanup only.
+Full404open/creatorBlocked/SDKtrust/analysisdisabled/#400/marketplace/F23last unchanged.
+
+
+### F20/#404 live Stop result and output-limit diagnostic prerequisite — 23 November 2026
+
+Actual IAB run on source c123bf85 used the supplied owned-source host, memory
+records and existing exact Qwen3.8-27B-4bit MLX/Metal runtime. Three sequential
+requests, each512tokens/180s, with readyidle health/model inventory before dispatch.
+Baseline completed and saved. Second request was confirmed server writing before
+explicit UI Stop. Partial answer discarded, baseline retained, no late replacement
+after runtime returned idle. Third explicit retry of the stopped question failed
+and retained the baseline. Retry acceptance remains pending; cause unverified.
+Counts1capture/3factories/3generations/3cancels; unchanged savedrecord SHA256
+b7066acb30a69700c1196f4ee0ee5642aca96f9281faa637a5b260ccc1195bde.
+Private receipt /tmp/asg404-stop-result.json binds screenshots and finalhealth;
+owned8412preview stopped, runtimeworker released, existing model left running.
+No fourth request, no durablebrowser/nativeGit/semanticquality claim.
+
+Next admitted bounded prerequisite:404-advisory-output-limit-guidance, under existing
+F20/#404. Concrete code gap: controller replaces typed provider errors with a generic
+StateError and cannot present its known ModelOutputLimitFailure recovery guidance.
+Acceptance: preserve typed errors internally, display only fixed allowlisted output-
+limit guidance (smaller question or supported larger budget), retain previous saved
+answer and discard draft; unknown errors remain generic and private. Save-failure
+retry, Stop and disposal precedence remain intact. Deterministic controller
+regressions, analyze/test/relevant web build and required CI/fresh exact review before
+merge. This does not identify the failed live retry's cause or close its acceptance.
+Full404open/creatorBlocked/SDKtrust/analysisdisabled/#400/marketplace/F23last unchanged.
+
+
+Output-limit diagnostic implementation: preserve stream error type/stack internally;
+only ModelOutputLimitFailure maps to fixed local recovery guidance. Unknown failures
+remain generic, completed-unsaved save recovery keeps priority. New source/document
+regressions stream a partial draft then typed failure, verify unchanged durable/raw
+record and no writes/automatic retry, then unknown-error privacy and explicit retry.
+Focused controller/screen34pass; full Flutter3521pass/13opt-in skips (1m58s); analyze
+noissues/3.0s; required format clean; webrelease build17.6s. Existing Stop/disposal/
+failed-save and architecture tests passed in the full suite. Source/transport APIs,
+record formats and execution permissions unchanged. These deterministic tests do not
+prove the earlier live retry's cause or complete pending live-retry acceptance.
+Required remote CI, exact revision review and verified merge remain before Done.
