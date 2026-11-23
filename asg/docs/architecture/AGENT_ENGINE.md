@@ -19777,3 +19777,55 @@ changed. Publish this exacttestedtree as DRAFT for current404acceptance/readines
 privateaccess/PRworkflowclarification evidence. Draftpublication is not liveacceptance,
 requiredCIpass, protectedmerge or Done. Runtime-ready and enforcedmerge prerequisites
 remain separately pending; neither prevents an authorized issuebranch/draftPR.
+
+
+### Canonical task: 404-local-runtime-availability — In progress
+
+Owner independently merged PR899 b20db0ecd8d327a350537de68586aea82c3fd7ed;
+connectedplugin mergedPR/main and fetchedorigin match testedtree
+9dfee6a6de32f9e46f1832775201cbd4ee9e4ced. PRCI45160307134 passed. This delivers
+readiness/documentation, NOT pending source-advisory live acceptance/fullF20. The
+coordinator records actual owner merge as review_changes evidence; its agent-merged
+attestation was not fabricated when posthoc final-revision checks/review were absent.
+Old claim released. Main checkout/unrelated edits preserved. Current registered
+worktree/direct issuebranch404-local-runtime-availability is claimed, root solewriter.
+Existing #404 covers this bounded prerequisite; no duplicate issue/dependentfeature.
+
+Gap: repeated /health and /v1/models refusals prevented live acceptance. Acceptance
+for this investigation: bounded static checkpoint metadata/shard inventory and
+existing interpreter/package metadata, compare app launcher/setup guidance, identify
+next owner action without executing imports/models, reading weights, downloading,
+installing, modifying settings or starting/stopping/replacing processes. No saved
+app configuration read; no claim that its current interpreter choice is wrong.
+
+Dated23Nov2026 13:51UTC observation: checkpoint root is an existing nonsymlink
+folder; config4932B SHA25614b65a0ee06517060a6bbd979bb1a8ff54e7b304b1a1f01d54344b88b8285e85;
+index218281B SHA25613b840162b4cb35c66fef7df072f7dbb4717908204364f5e5d9f9655a2758fa8.
+Both regular files had unchanged device/inode/size/mtime around bounded JSON reads.
+Index2180tensor entries references exactly3 flat regular nonsymlink shard names:
+model-00001-of-00003.safetensors5343268662B,00002 5354185130B,00003 5357087557B.
+Config declares qwen3_5/Qwen3_5ForConditionalGeneration/affine4bit/group64. No weight
+bytes read, no shard integrity/completeness/model compatibility claim from size alone.
+
+Existing interpreter /Users/arpitsinha/AndroidStudioProjects/ASG/asg/tools/.mlx-venv/bin/python
+is present and resolves to installed Python3.12. Static package metadata names:
+mlx0.32.4,mlx_lm0.32.2,mlx_metal0.32.4,transformers5.20.2,tokenizers0.23.3,
+safetensors0.8.0. No imports/device checks/load/inference executed; distribution
+metadata does not prove working imports, Metal availability, RAM fit or compatibility.
+The separately documented older ComfyUI Python environment exists but its inspected
+package inventory did not include MLX; do not infer it is currently selected in ASG.
+
+runtime_host_native.dart launcher uses selected setup.python, explicit backend/model,
+port/modelID and parentPID with runInShell:false and fixed-port check before loading.
+Existing app guidance remains: choose Local files/existing checkpoint, select the
+existing MLX interpreter, save setup and explicitly Start selected model, then require
+ready MLX/Metal and exact Qwen3.8-27B-4bit at8765 before a separate inference test.
+No runtime-start remediation or automatic fallback admitted by this static study.
+Private receipt /tmp/asg404-local-runtime-availability.json; no credentials or weights
+published. Next: owner-managed startup/currenthealth, then existing bounded advisory
+fixture, responsemodel identity and native persistence acceptance. If unavailable,
+keep live acceptance pending rather than repeat synthetic evidence as live success.
+Full404open/creatorBlocked/analysisdisabled/#400/marketplace/F23last unchanged.
+Report remains In progress until publication/checks/freshreview/verifiedmerge; no
+claim of runtime repair or live-model success. PR900 postmerge run45158267644 fully
+passed Flutter/Python and actual web/generated-project builds, separately from live.
