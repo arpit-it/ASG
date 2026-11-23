@@ -37037,3 +37037,24 @@ No controller/host execution rules or storage schema changed. Full regressions,
 web build, final exact review/publication/requiredCI/verifiedmerge pending.
 No new issue, model calls, installs or runtime changes. Full404/CE01 remains open;
 SDK/creator confinement/#400/marketplace/F23 order retained. Not Done.
+
+
+### 2026-11-23 — F20/#404 recovery lifecycle delivered; candidate consent reset
+
+PR911 Done for bounded lifecycle acceptance: verified merge
+f5c394eb96d69a4c23b117efbeecb6e891bf1a84, remote main tree
+8c5b077be32e6a6afe785eb069769eb8b42e3918 equals tested tree. CI45279455704
+all required jobs/steps passed, exact fresh review and no unresolved threads.
+Coordinator merge/outcome recorded, integration/claim released; umbrella404 open.
+
+Next task404-candidate-view-consent claimed on verified main, registered branch
+404-candidate-view-consent. SourceCandidateView kept consent bool across controller
+replacement. Regression using two distinct production recovered candidate controllers
+FAILED before fix: expected unchecked false, actualtrue. Same-controller rebuild
+retains current consent; replacement must clear it and disable Verify until fresh
+checkbox approval. Added didUpdateWidget reset only on changed controller identity.
+Focused new+recovery widget tests4pass; analyze clean3.0s; derivedinventory refreshed.
+Logs /tmp/asg404-candidate-consent-before.log and after.log. No model/host/store
+authority changed. Full regressions/webbuild/remoteCI/freshreview/merge pending.
+Not Done; no new issue, no inference/install/runtimechanges; #400/marketplace/F23
+constraints preserved.
