@@ -21417,3 +21417,137 @@ Only4canonicaldocs differ from main95de21d1; production code/assets/policy uncha
 Normal Flutter checks use existing developmenttoolchain separately and do NOT prove
 imported/stagedSDK execution authority or signature validity. ExactPRreview/required
 finalCI/verifiedmerge remain before dated observation Done/dependentcalibration.
+
+
+### SDK signature observation verified merge; inert calibration started
+
+PR #894 protected-merged37bf592376970adc05be616c63a322350b2743dc; pluginmain,
+mergedPR/rawtree/fetchedorigin agree tree9e5c397d7440fbe65df7af581f1451d7924ef7d2,
+exact testedlocalba51fae2/published65d42f52. CI45108822970 Python137476229690/
+Flutter137476230054 EVERYstep/poststep success; decoded0errors/Python0ResourceWarnings.
+Fresh exact4doc review/0threads/unchangedhead-base-tree and positiveLOCALREADY preceded
+protectedmerge. Manual observedCI631seconds/providerdurationunknown. LocalFlutter
+3519/13explicit skips/analyze/format/web/product32/inventory9 and fresh bounded6tool
+observations pass AS OBSERVATIONS, not signaturevalidity. Source/copy/tool bytes/IDs
+unchanged/FD3to3/harnessgone. Task Done only for dated report; no calibratedSDK
+validity, authenticatedpublisher/ownertrust/ABI/confinement or executionauthority.
+Coordinator merged/outcome recorded and integration/claim released. CreatorBlocked,
+analysisdisabled/full404/#400/marketplace/F23last preserved.
+
+Immediately claimed404-linked-signature-verifier-calibration on verifiedmain, same
+registeredworktree/directissuebranch,4docscope/rootsoleworker. Only fixed authored
+inert C/existing xcrunclang explicitarm64, never execute program, no manualsigning.
+First matching automaticallyadhoc-signed staticverify positive REQUIRED before any
+mutation inference; failure staysinconclusive. Local SDK cs_blobs.h/loader.h read-only
+declarations prepared mutation-selection design: strictly bound thin64 commands,
+CodeDirectory codeLimit, executable filebacked __TEXT,__text and signature extents.
+No parser/sourceimplementation or negativeimage yet. Initial owned step is fixed
+compiler/output/tool identity and unmodified readonly staticverify; user/SDK code
+execution and all production routes remain unchanged. Exact onebyte negative and
+malformed-bound controls remain next after viable positive.
+
+
+### Inert thinarm64 static verifier positive established
+
+Initial calibration now has viable AUTOMATIC adhoc thinarm64 positive, no image
+execution. Existing xcrunclang compiles ONLY fixed26byte C intmain returning7, explicit
+-archarm64, no headers/userdeps/linkerscripts/signflags/manualcodesign. Compiler
+output16856bytes, mode0400 original+exactcopy, display0/verify0 for BOTH; flags
+0x20002(adhoc,linker-signed), CodeDirectoryv20400/sha256, TeamIdentifier notset.
+This calibrates only authored adhoc integrity under this context, NOT CMS/current
+SDKsignature validity, publisher provenance/trust, ABI/confinement or executionconsent.
+No signedcode corruption negative or malformed-extraction controls yet; nextsame task.
+
+First compiler invocation could not make default temporary file (xcrunconfstr error,
+Operationnotpermitted), before any output validation. No context/permission/signature
+widening: set compiler-only TMPDIR to its ALREADYOWNED private fixture, so temporary
+writes stay within allowedroot; codesign env remains empty. Same execution restrictions
+and fixedargv. Failure source/log preserved as*-default-temp-failure. This is bounded
+scratch selection, not signing/remediation or unrestricted fallback. No outputprogram
+was ever invoked. Tool find/version/compile each0; staticdisplay/verify4operations0.
+All source/output/copy/tool IDs/stamps/hash checks unchanged, FD3to3/harnessremoved;
+only owned primaryprocess cleanup observed, OSservice/network guarantee not inferred.
+
+Private /tmp/asg404-signature-calibration-positive.py SHA256
+5da46acef3f8df5fc56679250f0c2e4e49c5d11694dbd75e5a907b577249e5ca;
+.json SHAf7940852891de39ec334e7c7706b4f7fc8b4d0ff35624206e39421c429eb906a.
+FixedsourceSHA8675c27347ea84e3c65730b611864894536f5254b16ad58d045003a7b03107f0;
+imageSHA5ee71e97f89d703230859152ee0810c52ad0978e5a6461fa0d0ca46bbb4a18d9.
+xcrun199024bytes SHA bbe7671518a3905f9d3fce54312fbc77c2876b0d62aca74a0688fa869d31a8a9;
+codesign973408bytes SHA d517c9be608ffd266ec106c685e880cda71abc94001450e36d2476016406dd1e;
+selected existing Xcode clang124676976bytes (within distinct256MiB trustedtool hashcap)
+SHA1590ac950a3d627817d09ade5cb60b2115f17a72182a3141e010b4bcc482a0c9.
+No SDKartifact cap changed; compilerpath/version/output recorded in private report.
+Current canary targets newer defaultOS/CodeDirectory than inspectedSDK and no CMS;
+matching thinarm64 is not full signature-class/version equivalence.
+
+Next owned step: strict private mutation-site extraction from local loader.h/
+cs_blobs.h declarations, malformed/bounds refusals, then ONE byte in covered
+executable __TEXT,__text with all metadata/signature bytes preserved. Require valid
+baseline + integrity-negative diagnostics, no malformedformat or missing-signature
+inference. Canonicalcalibration In progress; no completion/fullchecks/PR/merge claimed.
+CreatorBlocked/full404/analysisdisabled/#400/marketplace/F23last/ownerprocesses retained.
+
+
+### Covered-byte static integrity negative and selector controls
+
+Private strict selector is ONLY for current authored thinarm64/v20400 adhoc fixture,
+not a production/generalSDK/MachO validator. Based on local loader.h/cs_blobs.h:
+<=1MiB image,64commands/16KiB commandbytes/16sections, checked64bitvirtual/file
+extents, unique executable regular __TEXT,__text outside headers, <=64KiB signature
+SuperBlob/8entries/nonoverlap, unique primary20400adhoc SHA256/4KiBpage/non-scattered
+CodeDirectory with no specialslots/team/alternate layout, bounded identifier/hash
+arrays and effectivecodeLimit. Ordinary page hashes verified before site selection.
+ONE synthetic positive+42malformed/unsupported/type/size/pagecorruption refusals pass
+before actual image mutation. This is private mutation selection, not SDK trust.
+
+Fresh fixed compiler output16856bytes/copy BOTH display0/verify0; sameautomatic
+adhoc/linkersigned thinarm64class. Actual selected offset808 inside executabletext
+[808,816), after commandend776, below signedcodeLimit/signatureoffset16560; signature
+extent296bytes. Flip EXACTLY one byte808. Every otherbyte and all headers/commands/
+signaturecontainer identical; selector independently flags ordinarypage mismatch.
+Corrupted image display0 with SAME metadata but verify1 and exact code-modification
+integritydiagnostic/arm64, not missing signature/unsupported/format/timeout/signal.
+This supplies positive+integritynegative ONLY for authored20400adhoc control. No
+image ever executed, no signingorcontext widening, all code/tool/source/copy IDs/
+bytes/stamps unchanged after preparation, FD3to3/knownharnessgone. Hostservices/
+network and crash/closefault cleanup are not separately proven. Creator staysBlocked.
+Earlier narrative called fixedsource24bytes; exact source is26bytes, same recorded
+sourceSHA and actual probe/output identities; corrected literalcount only.
+
+/tmp/asg404_signature_site.py SHA256
+e85e749264e386105c48aa00be62428667c3f59a7d36d9f4347b2b35404f2019;
+/tmp/asg404-signature-calibration-integrity.py SHA256
+e02fb73fc0c898366bb504f4da9f58956bcd8f70561b8e3359c0e09a9f130d0b;
+.json SHAfdab69e9ae11a4c434e71f8cf2f272bdbfdf20ae92f7d6dfc01a85df6598cfa5.
+Source/header/section/CodeDirectory offsets and tool/compiler/output/corruption hashes
+recorded in private report; earlier positive receipts preserved. Read-only review
+found no blocking extraction/probe defect. Reported CMSDigest even on adhoc is NOT
+CMS authentication. ActualSDKv20500/CMS/designatedrequirements/OStrust remain
+uncalibrated; no SDKvalidity/publisher/compatibility/authority inferred. Current
+calibration awaits requiredchecks/exactPRreview/CI/verifiedmerge before Done.
+
+Concrete next independent local question, admitted by read-only review only AFTER
+current calibration merge: do current SDK20500 ordinary signed-page bytes agree with
+embedded ordinaryhash slots? Prior opaque verificationerror cannot isolate this.
+Separate bounded PRIVATE readonly profile/parser and synthetic controls, not expansion
+of authored-fixture selector or a productionvalidator. Specialslots/CMS/certs/internal
+requirements/ownertrust/exec and creatorboundaries remain explicitly unverified.
+No duplicate issue or speculative capability; this is one precise missing static
+self-consistency observation, NOT signature authentication or a corruption diagnosis.
+
+
+Calibration publication checks passed: Flutter3519/13explicit skips1m59s, analyze
+clean3.0s,929fileformat unchanged2.17s, web16.7s, product32/inventory9pass. Logs
+/tmp/asg404-signature-calibration-{flutter,analyze,format,web,product,inventory}.log.
+Separate publication-specific probe preserves prior receipts, pins boundedrunner
+helperSHA00038ae4/selectorSHAe85e7492 before load and checks both through toolops.
+Fresh positiveoriginal/copy verify0, exactbyte808 integritynegative verify1/display0,
+synthetic1positive/42refusals reproduced, FD3to3/inputs+toolsunchanged/harnessgone.
+/tmp/asg404-signature-calibration-publication.py SHA256
+a3201188a202090ddcc715a762e5f54a85cd589af8029fb1dcf7166543dc0cac;
+.json SHAfd927e56bf2a586c51213acf4d51fb7f87e84d9b2fb6c04fbef2c3906055640c.
+Only4canonicaldocs differ from main37bf5923; production code/policy/assets unchanged.
+No SDK/canary image execution/manualsigning, normal requiredFlutter toolchain is
+separate validation, not importedSDKauthority. Fresh exactPRreview/requiredfinalCI/
+verifiedmerge remain before boundedcalibration Done/dependentSDKpageobservation.
