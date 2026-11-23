@@ -22,6 +22,14 @@ class SourceCandidateView extends StatefulWidget {
 class _SourceCandidateViewState extends State<SourceCandidateView> {
   bool consent = false;
   @override
+  void didUpdateWidget(covariant SourceCandidateView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      consent = false;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
     final result = controller.result;

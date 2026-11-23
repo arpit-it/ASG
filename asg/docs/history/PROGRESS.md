@@ -34434,3 +34434,31 @@ web build17.1s; focused24pass and analyze clean. Before/after regression preserv
 Exact diff reviewed: only controller replacement lifecycle changes; unchanged
 controller/host/store authority, no model or process actions added. Required remote
 CI and final review/merge pending.
+
+
+### 2026-11-23 — F20/#404 recovery lifecycle delivered; candidate consent reset
+
+PR911 Done for bounded lifecycle acceptance: verified merge
+f5c394eb96d69a4c23b117efbeecb6e891bf1a84, remote main tree
+8c5b077be32e6a6afe785eb069769eb8b42e3918 equals tested tree. CI45279455704
+all required jobs/steps passed, exact fresh review and no unresolved threads.
+Coordinator merge/outcome recorded, integration/claim released; umbrella404 open.
+
+Next task404-candidate-view-consent claimed on verified main, registered branch
+404-candidate-view-consent. SourceCandidateView kept consent bool across controller
+replacement. Regression using two distinct production recovered candidate controllers
+FAILED before fix: expected unchecked false, actualtrue. Same-controller rebuild
+retains current consent; replacement must clear it and disable Verify until fresh
+checkbox approval. Added didUpdateWidget reset only on changed controller identity.
+Focused new+recovery widget tests4pass; analyze clean3.0s; derivedinventory refreshed.
+Logs /tmp/asg404-candidate-consent-before.log and after.log. No model/host/store
+authority changed. Full regressions/webbuild/remoteCI/freshreview/merge pending.
+Not Done; no new issue, no inference/install/runtimechanges; #400/marketplace/F23
+constraints preserved.
+
+
+2026-11-23 candidate consent reset final local validation: full3528passed/13skip
+114s; webbuild16.9s; focused4pass; analysis clean. Exact source diff resets only
+view consent on changed controller identity; existing current owner rebuild
+retains its choice. Before-fix regression expectedfalse/actualtrue reproduced.
+Ready for publication; required remoteCI/freshreview/merge remain pending.
