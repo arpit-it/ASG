@@ -35975,7 +35975,7 @@ exactreview/CI/verifiedmerge; Done only bounded capability audit, full404/SDKtru
 creatorBlocked/analysisdisabled/#400/marketplace/F23last remain pending.
 
 
-### Canonical task: 404-source-advisory-live-acceptance — In progress
+### Canonical task: 404-source-advisory-live-acceptance — Done
 
 Existing F20/#404 unmet Mac-local operation acceptance, crosscutting F22 exactmodel/
 operation evidence; not a new feature or #396 profileclaim. Dependency currentCMS
@@ -36340,7 +36340,7 @@ claim of runtime repair or live-model success. PR900 postmerge run45158267644 fu
 passed Flutter/Python and actual web/generated-project builds, separately from live.
 
 
-### Canonical task: 404-advisory-live-runtime — In progress
+### Canonical task: 404-advisory-live-runtime — Done
 
 Owner standing instruction supersedes waiting on missing private-plan merge protections:
 treat authorized private repository development as normal owned work; autonomously
@@ -36399,3 +36399,86 @@ focused imported_advisory_test.dart26pass/2s; product32/inventory9pass;
 receipt assertions exactresponsemodel/onegeneration/deniedconsentzero/nativeDBreopen
 passed; diffcheck clean and production/test/tools/workflow unchanged from4c98be0c.
 Required remoteCI/freshreview/verifiedmerge still pending before boundedtask Done.
+
+
+### Canonical task: 404-source-advisory-live-browser — In progress
+
+PR902 verifiedmerge850f8f768bff3d5b908225748745e402479b663a, pluginmain/
+mergedPR/fetchedorigin match testedtree8e1cda7873de6b2d16d61f71bba3dd42741cbea2.
+RequiredCI45208256618 Flutter/Python every step/poststep success/log0errors,
+fresh exactreview/0threads preceded merge. Actual bounded sourceadvisory controller/
+provider/nativeDB acceptance is delivered; mark404-advisory-live-runtime and earlier
+404-source-advisory-live-acceptance Done only for that operation, not fullF20 or UI.
+Coordinator merged/outcome recorded, integration/claim released; runtime left available.
+Immediately claimed this existing F20/#404 actual-browser acceptance continuation in
+registered worktree/directissuebranch, root solewriter/exclusive inferenceworker.
+
+Concrete nextgap: REQ22700 original source-advisory IAB proof used syntheticprovider
+and memoryrecords with zero model requests. Native liveprovider/DB receipt does not
+verify actual browser CORS/transport/sharingdialog/answer rendering. Current actual
+controller/store/view and LocalModelProvider already support this supplied-data slice;
+no feature/prerequisite execution authority is added. Build private owned source-host/
+MemoryRecords fixture using realprovider/exactQwen512token budget180s and existingview.
+Use IAB: cancelsharing→0generations, then explicitsend→1boundedactualrequest with
+exactresponsemodel; verify savedanswer route-reopen and literal capturedsource. Bind
+freshhealth/inventory/source/build/responseidentity and screenshots. No source/ownerrepo
+reads/writes/nativeGit/device/durablebrowserrestart claim from supplied host/memorydata.
+Stop/error/cancel retain existing limits; no installs/downloads/settings/ownerprocess
+changes. Previewloopback isolated and ownedcleanup; existing Qwenserver left running.
+Currenttask In progress; no liveUIpass until actualobserved. Full404open/creatorBlocked/
+SDKtrust/analysisdisabled/#400/marketplace/F23last unchanged.
+
+
+### Actual IAB source-advisory live acceptance — 23 November 2026
+
+Built private supplied-data fixture from unchanged app/test/runtime source at verified
+main850f8f76. Actual ProjectSourcePanel/ImportedAdvisoryScreen/controller/store plus
+LocalModelProvider; supplied owned source host and in-memory records are explicit
+fixture boundaries. Source41B int ownedDouble(int value)=>value*2, literal lib/owned.dart;
+no actual/native file/Git reads. Existing Qwen server retained, root exclusiveworker.
+Fresh /health readyidle/MLXMetal/streaming and /v1/models exactQwen3.8-27B-4bit with
+input/output4096limits immediately before one explicit IAB send.512outputbudget/180s
+requestdeadline; no performance claim from polling/screenshot timestamps.
+
+IAB observed separate capturedsource literal review and sharing dialog with exact
+localhost8765destination/model/question/context/request identities and512budget.
+Cancelsharing then returnhome showed0factories/0generations/0cancels/noanswerrecord.
+Reopened existingcapture, explicit Send question produced1actualprovider/1generation/
+1cancel, savedanswer shown as historical/unverified, exact requested/server-reported
+Qwen3.8-27B-4bit. Returnedhome displayed responseidentity and computed recordSHA256
+4ceb26e9209ef58beb0fa31d757b361c7e007ba1d5e3bb04e6ae53d6913d0238.
+Reopened route showed same savedanswer/question/provenance, no automaticquestion or
+provider; returninghome kept same recordhash and counts1/1/1/captures3. Route reopen
+in same memorysession only, NOT browserrestart/durablewebDB or nativeUI acceptance.
+No ownerrepo/source changes, sourceexecution, planapproval, semanticquality/injection
+immunity/generalF20 or underlyingcheckpoint authentication claim.
+
+Preparation corrections are not product defects: initial privatefixture used const
+with nonconst ProjectInspection; corrected finalbuild14.8s success, initiallog retained.
+IAB AX setValue did not send Flutter input events; used actual selectall/typing. First
+path appended to default and an emptyquestion was refused before dispatch; corrected
+ownedpath/read and explicitquestion before measuredsharingcase. Three suppliedhost
+captures are visible, not nativehelpercalls; zero modelgenerations until approvedsend.
+No syntheticprovider substituted for this LIVEbrowser result. FinalfixtureSHA256
+90640e5d66d54c8141ca31521adc097be2ce4cdc7364213fd6f0225b1c8f8591;
+mainJS e8b3379324bb1917768f1c1b7ea9225fce77ae77709735a44f2f6bb0ddf32a5d.
+Contexta7fd66435e07ca78e8b3a93492d6efd0032833cdd7b73551dc5caaede79cd619;
+request26508ca447e138a029baa698ff5a6e25d31ab2b36d5418f071388291bb5154f1.
+
+Private receipt /tmp/asg404-live-browser-result.json and screenshot series
+/tmp/asg404-live-browser-{consent,approved-consent,cancel-zero,answer,
+counts-before-reopen,answer-reopened}.jpg bind manual IAB observations and rendered
+wrapper counters/fingerprint; these are not provider CI metrics. Build log
+/tmp/asg404-source-advisory-live-browser-build.log; initialfailure separate-initial log.
+Owned loopback8411preview stop requested after matching owned command; existingmodel
+left readyidle/MLXMetal/exactID, runtimeworker released. No ownerprocess stopped or
+replaced, no installs/downloads/settings changes. Full404open/creatorBlocked/SDKtrust/
+analysisdisabled/#400/marketplace/F23last unchanged. Boundedbrowser acceptance observed;
+required reportchecks/freshreview/CI/verifiedmerge before task Done.
+
+
+Browser-acceptance publication checks:6advisoryscreen regressions pass/1s,
+product32/inventory9 pass; final privatewebbuild14.8s pass; diffcheck clean;
+production/test/tools/workflow unchanged against verifiedmain850f8f76. Ownedpreview
+port8411 confirmed closed; Qwenruntime still readyidle. RequiredremoteCI/finalreview/
+verifiedmerge remain before this boundedbrowser task Done.
