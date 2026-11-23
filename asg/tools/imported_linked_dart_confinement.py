@@ -82,6 +82,9 @@ def linked_analyzer_profile(layout):
 
     Only the fixed derived staged runtime may execute. This path permission does
     not bind argv, bytes, invocation count or establish SDK trust/consent.
+    Executable image mapping is independently narrowed to the runtime, fixed
+    snapshot and inertly tested system dependency locations. This is path-only
+    permission, not image identity, signature or full SDK dependency validation.
     Explicit protected process-exec denial is independent of read denials.
     The explicit metadata denial is required: generic file-read* denial does not
     defeat the specific global metadata allowance on the tested native host.
@@ -115,6 +118,16 @@ def linked_analyzer_profile(layout):
                       '(deny file-read-metadata ' + scope + ')',
                       '(deny file-write* ' + scope + ')',
                       '(deny process-exec ' + scope + ')'))
+    # Read permission can also permit executable image loading. Add a denial,
+    # rather than an allow-only rule, so broad data reads do not grant mapping.
+    # These exceptions do not grant reads or override protected exclusions.
+    snapshot = _path(layout.private_sdk + '/bin/snapshots/analysis_server_aot.dart.snapshot')
+    images = (('literal', runtime), ('literal', snapshot),
+              ('subpath', '/System/Library'), ('subpath', '/usr/lib'))
+    exclusions = ' '.join('(require-not (' + kind + ' ' +
+                          json.dumps(value, ensure_ascii=False) + '))'
+                          for kind, value in images)
+    lines.append('(deny file-map-executable (require-all ' + exclusions + '))')
     result = '\n'.join(lines) + '\n'
     if len(result.encode('utf-8')) > _PROFILE_BYTES:
         raise ValueError('Linked policy exceeds its bound.')

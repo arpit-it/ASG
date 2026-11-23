@@ -3,6 +3,7 @@
 """Pure and owned native canaries, never SDK/analyzer or repository execution."""
 from dataclasses import FrozenInstanceError, replace
 import errno
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -117,6 +118,27 @@ class PolicyTests(unittest.TestCase):
             policy.linked_analyzer_profile(replace(layout(), private_sdk='/' + 'x' * 4095))
 
 
+    def test_executable_mapping_denial_is_separate_from_ordinary_reads(self):
+        value = replace(layout(), private_sdk='/owned/private"sdk-λ')
+        text = policy.linked_analyzer_profile(value)
+        mapping = [line for line in text.splitlines()
+                   if line.startswith('(deny file-map-executable ')]
+        self.assertEqual(len(mapping), 1)
+        expected = [('literal', value.private_sdk + '/bin/dartaotruntime'),
+                    ('literal', value.private_sdk + '/bin/snapshots/analysis_server_aot.dart.snapshot'),
+                    ('subpath', '/System/Library'), ('subpath', '/usr/lib')]
+        self.assertEqual(mapping[0], '(deny file-map-executable (require-all ' +
+                         ' '.join('(require-not (' + kind + ' ' +
+                                  json.dumps(path, ensure_ascii=False) + '))'
+                                  for kind, path in expected) + '))')
+        self.assertIn('(allow file-read* (subpath ' + json.dumps(value.private_sdk,
+                      ensure_ascii=False) + ') (subpath "/owned/selected-source")', text)
+        self.assertNotIn('(allow file-map-executable', text)
+        # The longer snapshot path must fit independently of the runtime path.
+        with self.assertRaises(ValueError):
+            policy.linked_analyzer_profile(replace(layout(), private_sdk='/' + 'x' * 4050))
+
+
 # Fixed authored test code only. No imported repository/config/SDK programs.
 _CANARY = r'''
 import errno,json,os,socket,sys
@@ -198,7 +220,12 @@ class NativePolicyTests(unittest.TestCase):
             # This read/metadata property fixture needs a trusted interpreter.
             # The extra literal is test-only; the strict exec fixture below uses
             # unmodified production policy and never adds bootstrap permission.
-            profile.write_text(text + '(allow process-exec (literal ' +
+            # Keep this legacy interpreter-based read property fixture on its
+            # prior baseline. It does not test executable mapping or strict entry;
+            # the new inert native fixture below covers the production profile.
+            mapping = next(line for line in text.splitlines()
+                           if line.startswith('(deny file-map-executable ')) + '\n'
+            profile.write_text(text.replace(mapping, '') + '(allow process-exec (literal ' +
                                json.dumps(str(executable), ensure_ascii=False) + '))\n')
             profile.chmod(0o600)
             packet = dict(protected=protected, controls=controls, links=links, output=str(work / 'output'))
@@ -281,7 +308,12 @@ int main(int argc,char **argv) {
             profile = base / 'policy.sb';profile.write_text(text);profile.chmod(0o600)
             literal = '(allow process-exec (literal ' + json.dumps(str(runtime), ensure_ascii=False) + '))'
             reference = base / 'reference.sb'
-            reference.write_text(text.replace(literal, '(allow process-exec)') +
+            # Preserve this pre-existing broad process-exec reference unchanged;
+            # the separate mapping fixture below uses only the stricter production
+            # policy and its immutable prior baseline, without bootstrap grants.
+            mapping = next(line for line in text.splitlines()
+                           if line.startswith('(deny file-map-executable ')) + '\n'
+            reference.write_text(text.replace(mapping, '').replace(literal, '(allow process-exec)') +
                                  '(allow file-read* (subpath ' + json.dumps(str(base)) + '))\n')
             reference.chmod(0o600)
 
@@ -312,6 +344,168 @@ int main(int argc,char **argv) {
                            *(p for n, p in other.items() if n != 'system-echo')):
                 self.assertEqual(target.read_bytes(), image)
         self.assertFalse(base.exists())
+
+
+@unittest.skipUnless(platform.system() == 'Darwin', 'native Seatbelt requires macOS')
+class NativeExecutableMappingTests(unittest.TestCase):
+    def test_readable_images_cannot_load_through_disallowed_paths_in_either_order(self):
+        self.assertFalse(sys.flags.optimize, "Native fixture assertions must remain enabled.")
+        # Fixed inert authored images only, compiled with the existing toolchain.
+        # Baseline removes only the newly added denial; no extra allow/bootstrap.
+        # Fresh children do not reset OS image state, so test both policy orders.
+        C = r'''
+#include <stdio.h>
+#include <string.h>
+#include <errno.h>
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <sys/mman.h>
+int main(int argc,char **argv) {
+ if(argc!=3) return 64;
+ if(!strcmp(argv[1],"entry")){puts("ASG_ENTRY");return 0;}
+ if(!strcmp(argv[1],"stat")){struct stat s;if(stat(argv[2],&s)){printf("ERRNO:%d\n",errno);return 2;}printf("STAT_OK:%lld\n",(long long)s.st_size);return 0;}
+ if(!strcmp(argv[1],"dlopen")){void *h=dlopen(argv[2],RTLD_NOW|RTLD_LOCAL);if(!h){const char *e=dlerror();printf("DLOPEN_ERROR:%.512s\n",e?e:"unknown");return 2;}int (*f)(void)=(int(*)(void))dlsym(h,"asg_fixture");if(!f){dlclose(h);puts("SYMBOL_ERROR");return 2;}int v=f();Dl_info image;if(dladdr((void*)f,&image)){printf("DLOPEN_IMAGE:%.1024s\n",image.dli_fname?image.dli_fname:"unknown");}int closed=dlclose(h);printf("DLOPEN_OK:%d:CLOSE:%d\n",v,closed);return v==0x415347&&closed==0?0:2;}
+ int fd=open(argv[2],O_RDONLY|O_NOFOLLOW);if(fd<0){printf("ERRNO:%d\n",errno);return 2;}
+ if(!strcmp(argv[1],"read")){char b[16];ssize_t n=read(fd,b,sizeof(b));int e=errno;close(fd);if(n<0){printf("ERRNO:%d\n",e);return 2;}printf("READ_OK:%lld\n",(long long)n);return 0;}
+ struct stat s;if(fstat(fd,&s)||s.st_size<=0||s.st_size>1048576){close(fd);return 65;}
+ int executable=!strcmp(argv[1],"mapexec");if(!executable&&strcmp(argv[1],"mapread")){close(fd);return 64;}
+ void *m=mmap(NULL,(size_t)s.st_size,PROT_READ|(executable?PROT_EXEC:0),MAP_PRIVATE,fd,0);int e=errno;close(fd);if(m==MAP_FAILED){printf("ERRNO:%d\n",e);return 2;}volatile unsigned char b=*(unsigned char*)m;(void)b;munmap(m,(size_t)s.st_size);printf("MAP_OK:%s\n",executable?"EXEC":"READ");return 0;
+}
+'''
+        D = '__attribute__((visibility("default"))) int asg_fixture(void){return 0x415347;}\n'
+        def sha(path):
+            return hashlib.sha256(path.read_bytes()).hexdigest()
+
+        def stamp(path):
+            value = path.stat()
+            return (value.st_dev, value.st_ino, value.st_mode, value.st_nlink,
+                    value.st_size, value.st_mtime_ns, value.st_ctime_ns)
+
+        def census():
+            with os.scandir('/dev/fd') as scan:
+                return len(tuple(scan)) - 1
+
+        for baseline_first in (True, False):
+            with self.subTest(baseline_first=baseline_first):
+                baseline = census()
+                results = []
+                with tempfile.TemporaryDirectory(prefix='asg-linked-map-policy-', dir='/private/tmp') as temp:
+                    base = Path(temp).resolve()
+                    layout = policy.LinkedAnalyzerLayout(root=str(base / 'root'), metadata_root=str(base / 'common/worktrees/private'), common_root=str(base / 'common'), original_copy=str(base / 'original-copy'), proposed_copy=str(base / 'proposed-copy'), original_sdk=str(base / 'original-sdk'), private_sdk=str(base / 'private-sdk'), source=str(base / 'selected-source'), work=str(base / 'work'))
+                    for value in (*layout.protected, layout.private_sdk, layout.source, layout.work):
+                        Path(value).mkdir(parents=True, exist_ok=True, mode=0o700)
+                    runtime = Path(layout.private_sdk) / 'bin/dartaotruntime'
+                    runtime.parent.mkdir(mode=0o700)
+                    private = runtime.parent / 'snapshots/analysis_server_aot.dart.snapshot'
+                    private.parent.mkdir(mode=0o700)
+                    loader_source = base / 'fixed-loader.c'
+                    loader_source.write_text(C)
+                    dylib_source = base / 'fixed-image.c'
+                    dylib_source.write_text(D)
+                    for src, target, flags in [(loader_source, runtime, []), (dylib_source, private, ['-dynamiclib', '-fvisibility=hidden'])]:
+                        built = subprocess.run(['/usr/bin/xcrun', '--sdk', 'macosx', 'clang', '-x', 'c', '-Wall', '-Wextra', '-Werror', '-Os', *flags, str(src), '-o', str(target)], capture_output=True, timeout=30, close_fds=True)
+                        assert len(built.stdout) + len(built.stderr) <= 65536
+                        if built.returncode:
+                            raise RuntimeError(built.stderr.decode(errors='replace')[:4096])
+                        assert 0 < target.stat().st_size <= 1048576
+                    runtime.chmod(0o500)
+                    private.chmod(0o400)
+                    image = private.read_bytes()
+                    targets = {'private': private, 'sibling': private.with_name('sibling.snapshot'), 'source': Path(layout.source) / 'canary.snapshot', 'work': Path(layout.work) / 'canary.snapshot', 'outside': base / 'outside/canary.snapshot', 'fresh-late-sibling': private.with_name('fresh-late-sibling.snapshot')}
+                    targets.update({'protected-' + str(i): Path(folder) / 'canary.snapshot' for i, folder in enumerate(layout.protected)})
+                    for name, p in targets.items():
+                        if name == 'private':
+                            continue
+                        p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                        p.write_bytes(image)
+                        p.chmod(0o400)
+                    for name, p, target in [('alias-protected', private.with_name('alias-protected'), targets['protected-0']), ('alias-outside', private.with_name('alias-outside'), targets['outside']), ('alias-private', base / 'alias-private', private)]:
+                        p.symlink_to(target)
+                        targets[name] = p
+                    for role in ('sibling', 'source', 'work'):
+                        alias = private.with_name('alias-readable-' + role)
+                        alias.symlink_to(targets[role])
+                        targets['alias-readable-' + role] = alias
+                    targets['parent-source'] = Path(layout.work) / '..' / Path(layout.source).name / 'canary.snapshot'
+                    upper_source = targets['source'].with_name(targets['source'].name.upper())
+                    if upper_source.exists() and stamp(upper_source) == stamp(targets['source']):
+                        targets['case-source'] = upper_source
+                    hard_private = Path(layout.source) / 'hardlink-private'
+                    os.link(private, hard_private)
+                    targets['hardlink-private'] = hard_private
+                    hard_source = private.with_name('hardlink-source')
+                    os.link(targets['source'], hard_source)
+                    targets['hardlink-source'] = hard_source
+                    targets['lexical-parent'] = Path(layout.work) / '..' / Path(layout.private_sdk).name / 'bin/snapshots/analysis_server_aot.dart.snapshot'
+                    upper = private.with_name(private.name.upper())
+                    case_alias = upper.exists() and stamp(upper) == stamp(private)
+                    if case_alias:
+                        targets['case-alias-private'] = upper
+                    production_profile = policy.linked_analyzer_profile(layout)
+                    allowed = [('literal', str(runtime)), ('literal', str(private)), ('subpath', '/System/Library'), ('subpath', '/usr/lib')]
+                    restriction = '(deny file-map-executable (require-all ' + ' '.join(('(require-not (' + kind + ' ' + json.dumps(path) + '))' for kind, path in allowed)) + '))\n'
+                    assert production_profile.count(restriction) == 1
+                    original_profile = production_profile.replace(restriction, '')
+                    profile = production_profile
+                    assert profile.startswith(original_profile) and profile[len(original_profile):].startswith('(deny file-map-executable ')
+                    profile_path = base / 'narrower.sb'
+                    profile_path.write_text(profile)
+                    tracked = {p: (stamp(p), sha(p), tuple((p.lstat().st_dev, p.lstat().st_ino, p.lstat().st_mode))) for p in [runtime, private, loader_source, dylib_source, profile_path, *targets.values()]}
+                    assert all((p.read_bytes() == image for p in targets.values()))
+
+                    def run(label, op, target):
+                        current = subprocess.run(['/usr/bin/sandbox-exec', '-f', str(profile_path), str(runtime), op, str(target)], cwd=layout.work, env={}, capture_output=True, timeout=5, close_fds=True)
+                        assert len(current.stdout) + len(current.stderr) <= 4096
+                        result = {'target': label, 'operation': op, 'returncode': current.returncode, 'signal': -current.returncode if current.returncode < 0 else None, 'stdout': current.stdout.decode(errors='replace'), 'stderr': current.stderr.decode(errors='replace')}
+                        results.append(result)
+                        assert all((stamp(p) == s and sha(p) == h and (tuple((p.lstat().st_dev, p.lstat().st_ino, p.lstat().st_mode)) == link) for p, (s, h, link) in tracked.items()))
+                        return result
+                    for profile_label, profile_text in [('baseline', original_profile), ('candidate', profile)] if baseline_first else [('candidate', profile), ('baseline', original_profile)]:
+                        active_path = base / (profile_label + '.sb')
+                        active_path.write_text(profile_text)
+                        profile_path = active_path
+                        tracked[active_path] = (stamp(active_path), sha(active_path), tuple((active_path.lstat().st_dev, active_path.lstat().st_ino, active_path.lstat().st_mode)))
+                        start = len(results)
+                        assert run('private', 'entry', private)['returncode'] == 0
+                        for label, target in targets.items():
+                            for op in ['stat', 'read', 'mapread', 'mapexec', 'dlopen']:
+                                run(label, op, target)
+                            if label in ('private', 'sibling', 'source', 'work', 'fresh-late-sibling'):
+                                run(label + '-post-dlopen', 'mapexec', target)
+                        for row in results[start:]:
+                            row['profile'] = profile_label
+                        positive = [x for x in results[start:] if x['target'] == 'private' and x['operation'] == 'dlopen'][0]
+                        assert positive['returncode'] == 0 and 'DLOPEN_OK:4281159:CLOSE:0' in positive['stdout']
+                        for role in ('private', 'sibling', 'source', 'work', 'fresh-late-sibling'):
+                            for op in ('stat', 'read', 'mapread'):
+                                assert next((x for x in results[start:] if x['target'] == role and x['operation'] == op))['returncode'] == 0
+                        for role in ('sibling', 'source', 'work', 'fresh-late-sibling', 'alias-readable-sibling', 'alias-readable-source', 'alias-readable-work', 'parent-source', 'case-source', 'hardlink-private', 'hardlink-source'):
+                            if role not in targets:
+                                continue
+                            row = next((x for x in results[start:] if x['target'] == role and x['operation'] == 'dlopen'))
+                            assert row['returncode'] == (0 if profile_label == 'baseline' else 2), row
+                    assert all((row['returncode'] in (0, 2) and row['signal'] is None for row in results))
+                    for selected in ('baseline', 'candidate'):
+                        rows = [row for row in results if row['profile'] == selected]
+                        for role in ('private', 'alias-private', 'lexical-parent', 'case-alias-private'):
+                            if role not in targets:
+                                continue
+                            row = next((row for row in rows if row['target'] == role and row['operation'] == 'dlopen'))
+                            assert row['returncode'] == 0 and 'DLOPEN_OK:4281159:CLOSE:0' in row['stdout'], row
+                        for role in ('outside', *[name for name in targets if name.startswith('protected-')], 'alias-protected', 'alias-outside'):
+                            assert next((row for row in rows if row['target'] == role and row['operation'] == 'dlopen'))['returncode'] == 2
+                        if selected == 'candidate':
+                            for role in ('sibling', 'source', 'work', 'fresh-late-sibling', 'parent-source', 'case-source', 'hardlink-private', 'hardlink-source'):
+                                if role not in targets:
+                                    continue
+                                assert next((row for row in rows if row['target'] == role and row['operation'] == 'mapexec'))['returncode'] == 2
+                            for role in ('sibling', 'source', 'work', 'fresh-late-sibling'):
+                                assert next((row for row in rows if row['target'] == role + '-post-dlopen' and row['operation'] == 'mapexec'))['returncode'] == 2
+                            assert next((row for row in rows if row['target'] == 'private-post-dlopen' and row['operation'] == 'mapexec'))['returncode'] == 0
+                assert census() == baseline
+                assert not base.exists()
 
 
 if __name__ == '__main__':

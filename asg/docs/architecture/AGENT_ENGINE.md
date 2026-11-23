@@ -18481,3 +18481,130 @@ Only4canonicaldocs differ from main6b43d916; production code/assets/policy uncha
 Inspected DartSDK/analyzer artifacts not invoked by probes; ordinary requiredFlutter
 validation uses existing developmenttoolchain separately, not stagedSDK evidence.
 Exact PRreview/allrequiredCI/verifiedmerge remain pending before Done/dependentwork.
+
+
+### Mapping admission verified merge; executable image restriction started
+
+PR #890 protected-merged4dbde3d6e8b416ec0fe5398b67ac5fd62a0fd311; pluginmain,
+mergedPR/rawtree/fetchedorigin agree treea4fb73920aa0326f9ea8ecead7893c324c8edd95,
+exact testedlocalc99fac81/published69f0a527. RequiredCI45091097514 Python137420582609/
+Flutter137420582863 EVERYstep/poststep success; decoded0errors/Python0ResourceWarnings.
+Fresh exact4doc review/0threads/unchangedhead-base-tree and positiveLOCALREADY preceded
+protectedmerge. Manual observedCI approximately14minutes; providerduration unmeasured.
+LocalFlutter3519/13explicit skips/analyze/format929unchanged/web/product32/inventory9
+and fresh91observation/17target inert matrix pass. Bounded admission Done only;
+rawmap order/state cause not established, source/work/sibling dlopen success applies
+only to unused policy. Full404/SDKtrust/compatibility/app analysis remain pending.
+Coordinator merged/outcome recorded and integration/claim released.
+
+Immediately claimed404-linked-executable-map-restriction on verifiedmain in same
+registeredworktree/directissuebranch, root solewriter/nativeworker. Scoped6paths:
+purepolicy/test plus4canonicaldocs. Existing local Apple profiles demonstrate a
+separate file-map-executable operation; its exact filtering/precedence for this
+profile is NOT established. First PRIVATE STRICTER candidate must preserve inert
+runtime/snapshot/Systemdependency startup and ordinary stat/read/PROT_READ while
+source/work/SDKsiblings executable loads fail. No source change before viable
+native positives. Immutable baseline/candidate receipts, canonical/alias/order
+controls and independent input identities required; fresh child alone does not
+reset OS image state. No widening/bootstrapallow/manualsign/SDKexecution/app route.
+Next owned step is bounded private narrowing calibration. Failedpositive remains
+inconclusive; no forced success. #400/marketplace/F23-last/unrelated edits and
+ownerstartedprocesses preserved. Current task In progress, not completed acceptance.
+
+
+### Private executable mapping narrowing calibration
+
+Resumeeeaf7e72, instruction blobs unchanged, pluginmain4dbde3d6/#404open/no ready
+independent writer; valid soleclaim renewed. Private deny-only candidate appends
+file-map-executable require-all exclusions for exact stagedruntime/exactsnapshot,
+/System/Library and /usr/lib. It adds NO allow/read/process permissions, preserves
+immutable originalprofile, and is NOT yet production source. Existing local Apple
+profiles establish operation spelling only; actual native calibration below is the
+behavior evidence. Root soleworker, ASG inert loader+fixedsymbol dylib only, emptyenv,
+fresh owned children per operation, fixedfinite targets, no SDK/analyzer execution.
+
+Initial91observations passed candidate entry/snapshot dlopen, ordinary stat/read/
+PROT_READ private/sibling/source/work, and sibling/source/work dlopen refusal. Then
+SAME compiled image bytes/identities tested against separate immutable baseline and
+candidate in BOTH policyorders:182observations each. Baseline sibling/source/work/
+freshlate dlopen0 versus candidate2; snapshot dlopen0 in both. Candidate rawexecmap
+stays2 for disallowed copies even after baseline dlopen warms their images. Private
+snapshot still has coldrawmap2/postdlopen0; no claim that policy explains coldEPERM.
+Each order has distinct actual artifact/policy hashes; do not reuse across runs.
+FD3before/3after, inputbytes/IDs/stamps unchanged, all children reaped/knownharnessgone.
+
+Private paired baseline-first scriptSHAafc69581db93b1b9fdc486488353cba1c89b16a5d68dbd6442b1a9902cc7b82a;
+reportSHAa2f67c8b041cba97cb5bcf653f9410fa29caa90fd0082e47c39d97ea762e31f7.
+Candidate-first scriptSHA8e8d92bcb468f30d301b478657c7c59b9f48eaba46e23a7ccb859ed60ae75e66;
+reportSHA4b27dec2c4ed70addad77d04640bdee414b8dba61bd40bd573fa03f058a70f79.
+Paths /tmp/asg404-executable-map-paired-{baseline-first,candidate-first}.{py,json}.
+Read-only secondpass found no blocker to scoped source/test implementation but
+identified missing aliases to READABLE disallowed copies, not merely protectedfiles.
+
+Closed that native calibration gap with252observations/24targets, SAME images across
+baseline-first/candidate profiles, source/work/sibling symlinks located beside allowed
+snapshot, parent/case source aliases, sourcehardlink-to-private and private-directory
+hardlink-to-source. Baseline dlopen0 versus candidate2 for ALL these readable but
+nonliteral placements; allowed snapshot/private aliases still0. Canonical ordinary
+reads unchanged; alias O_NOFOLLOW/ELOOP remains opener semantics, not policy denial.
+All IDs/bytes/stamps unchanged, FD3to3, ownedchildren settled/knownharness removed.
+/tmp/asg404-executable-map-alias-calibration.py SHAd7650eec72f1414a1fabaac33a3ee9c9ffd295f450b2b13747888841d957a78f;
+.json SHA568255cf2a6cc807d9a077b8ce17f0140e8a8533512e6ae4993343f07863de9c.
+ImageSHA4e57ad5e318e494dd5d1ecb97c217fd4e4ee5ea29369850446cd2d753ad2c1bb;
+loaderSHA43cf7d544f52772cd93a1b8342db5f4296b887a0075c01c8013541d642419f7c;
+baselinepolicySHA6bb30b0e34fc5121bc167019a2f559bf769e685f77962231a03ecc96c7464417;
+candidatepolicySHA01e9592e78b8ee4900c03fa64b603e3dc76ab93522e395aeb60f2a33747f1fc5.
+
+Next same-task owned step: implement this calibrated deny-only rule in pure unconnected
+policy with tracked native alias/order/read/startup regressions and pure escaping/
+capacity/protected exclusions, then full requiredchecks/freshreview/CI/verifiedmerge.
+No production policy change or completed acceptance claimed yet. Literal mapping
+permission is NOT bytes/argv/invocation authentication; future caller identity/sealing
+still required. Inert Systemdependency startup is not fullSDK closure/trust. No wider
+policy, manual signing/install/download, SDKexecution/app route/analysisenable/stable
+replacement/deployment. Full404/#400/marketplace/F23-last/ownerprocesses preserved.
+
+
+### Deny-only executable mapping policy implementation and regressions
+
+Implemented calibrated append-only file-map-executable denial in pure unconnected
+linkedpolicy. Exceptions are ONLY exact derived runtime/fixedsnapshot and existing
+/System/Library,/usr/lib data-readable dependency locations; no new allow/read/
+process grant. Existing protected exclusions remain; runtime/snapshot derived paths
+and totalprofile bounds validated. Permission remains path-based, not image identity,
+argv/invocation/signature authentication or fullSDK dependency validation.
+
+Tracked native regression compiles fixed inert loader+symbol dylib only and uses
+UNMODIFIED production candidate plus separate immutable prior baseline (removing
+only this new denial, no added allow/bootstrap). Both policyorders, private snapshot
+positive, ordinary reads, sibling/source/work/freshsibling dlopen+rawexecmap refusal,
+protected/outside and readable-target symlink/parent/case/hardlink paths, sameimage
+identity preservation, post-dlopen state and FD/harnesscleanup are checked. Conditional
+case aliases require observed sameinode; no universal filesystem case behavior claim.
+Assertion-enabled execution is explicit; -O refuses before nativefixture effects.
+Pre-existing Python read-property and broadprocess-exec reference preserve their
+PR890 baseline by removing only newdeny; these legacy controls do NOT test the new
+mapping boundary. Strict inert mapping/entry fixtures use actual candidate unchanged.
+
+Initial fixture extraction syntax error was caught before native execution and
+corrected. Existing interpreter read-fixture startup then correctly failed when the
+new mapping restriction denied its /Library Python library; restored ONLY that
+legacy fixture's previous baseline, not production permissions. A wrong working-
+directory edit attempt failed before any mutation; dependent checks stopped. Final
+source native13tests PASS5.772s with ResourceWarnings errors; priorfocused13pass7.398s,
+linked123pass12.970s, legacy20pass23.204s, product32/inventory9 pass. Flutter3519/
+13explicit skips, analyze clean3.1s,929fileformat unchanged2.09s, web16.3s pass.
+Logs /tmp/asg404-map-restriction-{native-final,linked,legacy,product,inventory,flutter,
+analyze,format,web}.log. Source review found no blocker; improved octalmode readability
+and explicit nonoptimized assertion guard. Exact final PRreview/requiredCI/verified
+merge still pending. No SDK/analyzer/model/importedrepo execution or app enable.
+
+Concrete next local gap remains original DEFAULT native creator to nonexecuting
+manager authority: host retained creation witness is explicitly continuity-only;
+OwnedJobBootstrapGrant/NonexecutingJobWorkspace are separate unconnected APIs. Current
+read-only transport cannot be reclassified as creator capability, nor may request
+JSON/path/nonce/devino samples mint one. Prior grant admission predated implemented
+owned transport; next admission examines actual CURRENT default/injected creation
+and retained original handle through this transport boundary, not a repeat claim
+that continuity alone grants a workspace. Separate diagnostics intent/SDK-review/
+current comparison joins and owner consent remain mandatory before any preparation.
