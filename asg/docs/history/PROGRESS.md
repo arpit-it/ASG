@@ -32755,3 +32755,141 @@ SHAs unchanged, including retained red outcomes. Only4canonicaldocs changed, no
 production source/policy/assets/route. Fresh reportreview/required finalCI/verified
 merge needed to publish evidence; prototype remains Blocked/unadopted irrespective
 of report checks. No taskacceptance Done, no weaker threatmodel approved.
+
+
+### Blocked investigation report verified merge and claim closeout
+
+PR #893 protected-merged95de21d1fbade817ad9a9c1839bf9be8dda031a3; pluginmain,
+mergedPR/rawtree/fetchedorigin agree tree06e99a3a0101d4bd53912963c91bfb1c0cd674fc,
+exact testedlocal7896a89b/published74337a41. FinalCI45104022095 Python137461076047/
+Flutter137461076325 EVERYstep/poststep success; decoded0errors/Python0ResourceWarnings.
+Fresh final4doc reportreview/0threads/unchangedhead-base-tree and positiveLOCALREADY
+preceded protectedmerge. Manual observedCI826seconds/providerdurationunknown. Local
+Flutter3519/13explicit skips/analyze/format/web/product32/inventory9 and sevenprivate
+probes reran matchingreportSHAs. Verified outcome ONLY BLOCKED investigation report;
+prototype remains Blocked/notDone/unadopted, both replacementcriteria unmet. No
+production source/SDKtrust/consent/manager/analysis route changed; full404 open.
+Coordinator merged/outcome recorded. Publication integration/claim release follows
+this canonical history checkpoint; postmerge log necessarily awaits next normal
+reviewed increment. No further unsupported-primitive retries or weaker model assumed.
+
+Immediately revisited next-eligible CE01 source/state journals and requirement
+prerequisites. A candidate AgentSessionController._save predispatch-disposal case
+was tested privately: commit count1 despite disposedflag, BUT trigger calls dispose
+DURING notifyListeners, explicitly unsupported by Flutter's notification-depth
+assertion. BaseController sets flag before that assertion, producing misleading
+red. Actual _save update→action has no await and controller is final; no supported
+predispatch interleaving found. Existing legal disposal-after-dispatch test correctly
+preserves committed storage. Read-only recommender retracted candidate. NO source
+fix, newtask or issue admitted from this unsupported-caller case. Evidence private
+/tmp/asg404-session-predispatch-dispose_test.dart and red.log; not product regression
+or acceptance proof. This prevents speculative backlog, not a declared session bug.
+
+F19/F21 prerequisites, #400 unavailablehost evidence, F23last and marketplace remain
+unchanged. No verified independent local implementation task emerged from current
+F11/CE01 audit. Concrete next creator prerequisite is independently demonstrated
+stronger creation/removal authority or owner-explicit accepted/enforced exclusive
+namespace covering BOTH windows; repeated samples/locks/exclusiverename insufficient.
+Do not claim no stronger mechanism exists. Preserve currentmetadata/lastworking
+outputs, originalinputs and unrelated ownerprocesses/edits. Investigation publication
+complete; unmet F20 prototype stays Blocked in solequeue. Future new evidence may
+resume it through a freshly scoped claim; no completion or consent inferred.
+
+
+### Independent SDK signature observation started
+
+After creator blocked-report closeout, inspected next F20 acceptance evidence rather
+than repeating failed namespace primitives or duplicating CE01 studies. Concrete
+gap in PR889/staticlayout requirements: LC_CODE_SIGNATURE extents validated=false,
+no actual code-signature observation exists. Existing SDKtrust/provenance remains
+separate pending gate. This read-only prerequisite is independent of creatorblocked
+track. Re-read mergedPR8896b43d916 via plugin and verified ancestry/currentmain95de21d1,
+#404open/no openPRs/activeclaims; claimed404-linked-sdk-signature-observation in same
+registeredworktree/directissuebranch before edits. Prior postmerge history checkpoint
+6b584c73 preserved as8f19ca30 within4docscope. No duplicate issue; existingumbrella.
+
+Observe only bounded existingversion/runtime/analyzer and exact owned plainfile
+copies, with nofollow/root/file SHA/stamp fences. Use fixed trusted codesign display
+and separate staticverify only, no selected SDK execution or signing. Local manual:
+display metadata, verify internal integrity/own designated requirement by default,
+ad-hoc uses NO signing identity; omitted check-notarization does NOT prove offline
+behavior or prohibit Security/trust-service effects. Keep default execution/network
+restrictions, no unrestricted escalation to force success. Any unavailable tool or
+verification stays inconclusive. Static validity/ad-hoc is not publisher provenance,
+ownertrust, actualSDK compatibility/confinement or execution/consent/analysis authority.
+Root soleworker, no live inference needed, ownerprocesses/unrelatededits preserved.
+
+
+### Exact SDK signature display and uncalibrated static verification
+
+Current original SDK version3.13.5/runtime/analyzer hashes match PR889 exactly;
+anchored nofollow regular/nlink1 sources held through alloperations, existing32MiB
+caps unchanged. Exact private plainfile copies mode0400/noexecute, no bundled
+resources staged. Trusted /usr/bin/codesign toolSHA256
+d517c9be608ffd266ec106c685e880cda71abc94001450e36d2476016406dd1e, rootowned/nonwritable
+bygroup/others, toolbyte/stat checks beforeafter. Fixed separate display/verify argv,
+emptyenv,5s deadline/65536capturebound after4096reads, ownedprimary reaped/pipesclosed;
+no sign/force/deep/notarization/detached/database/extract/remove-signature flags.
+No selected SDK/analyzer or control image executed, no manual signing or escalation.
+
+Both SDK copies display0: MachO thinarm64, CodeDirectoryv20500/runtimeflag0x10000,
+embeddedsha256 metadata, signature9048bytes, displayedTeamIdentifier S8QB4VV633 and
+Authority=(unavailable). Runtime Identifierdartaotruntime, analyzer Identifier
+analysis_server_aot.dart. These are UNAUTHENTICATED metadata labels; not publisher
+identity. Snapshot's earlier dylibID text 'unsigned' still is not signature status.
+Initial display-only/adHoc-gated guard preserved separately; actual artifacts are
+NOT labeled Signature=adhoc, so no adHoc inference made. Existing contract already
+allows static verification with explicit network/service limitations; subsequent
+verify kept SAME default restrictions, no forcedonline requests/context widening.
+
+Both SDKcopy --verify --strict --verbose=2 return1 with 'invalid signature (code or
+signature have been modified)'/arm64 diagnostic. Exact readonly COPY of trusted
+OS codesign binary used as separate calibration target (NEVER executed) displays0
+but verify1/CSSMERR_TP_NOT_TRUSTED/arm64e.x1. OS binary is universal/default allarch,
+so this is NOT successful matchingarchitecture positive and failure causes must NOT
+be equated. Bytecopies omit externalsignature/xattr/environment context. Accurate
+conclusion: NO successful signature-validation calibration under these restrictions;
+no originalSDKcorruption, unsigned status, valid chain, authenticated publisher or
+trust determination established. Report exactdiagnostics only. No retry against
+originalSDK/unrestrictedcontext/signing to force positive. OSservice/network side
+effects are not measured/guaranteedabsent; cleanup covers owned primaryprocess only.
+
+All original/copy/tool IDs/bytes/stamps unchanged, FD3before/3after, privateharness
+removed, no ownerprocess effects. Original artifactSHAs PR889 unchanged; report
+includes actual copy sizes/hashes/tool identity and bounded results. Currentprivate
+/tmp/asg404-sdk-signature-observation.py SHA256
+00038ae4383ca58062d1aeeb51c3358e90b186572996b7f5b28c5be30f0d6cb7;
+.json SHA51e68681f3b371653dfc13b111bb1c7a15b03c82b31a2aa14bc33775b7e53aab.
+Initialdisplay script/report preserved as*-display-initial (originalscriptSHA
+02a755eec856cde0795b4b66f9048ae8913454fcd40b9f88d3c4b09d1e792b6d,
+reportSHAf557bf7760542aaf49e7be42da974d0f158b6f038df6f221721e7645f95e4c27).
+Intermediate no-positive-control CMSverify preserved as*-uncontrolled-verify
+(scriptSHAa826cc9772a43349c59b525651e1c2167eb43a03fafbcaed7e672c5084f5228d,
+reportSHA53a42b36d81ae13afe9a9aaee8216988cab8a72c34ce90fb64ed54df6a22c5eb).
+Read-only source/report review found no blocker to bounded observation, with the
+above constraints. Current task awaits requiredchecks/exactPRreview/CI/verifiedmerge;
+Done only for dated observation, not SDKvalidation/trust or creator acceptance.
+
+Specific useful next prerequisite: matching thinarm64 ASG inert compiler output
+with automatic adHoc signature, successful staticverify and a precise in-code
+singlebyte-corruption negative. NEVER execute canary/SDK; no manual signing if
+positive fails. Read-only review admits this bounded calibration ONLY after current
+observation verifiedmerge. This avoids an unnecessary new production signature
+parser and cannot establish CMS/publisher/SDKtrust/ABI/confinement. Creator remains
+Blocked, analysisdisabled/full404/#400/marketplace/F23last/unrelatededits retained.
+
+
+Signature-observation publication checks passed: Flutter3519/13explicit skips1m55s,
+analyze clean3.0s,929fileformat unchanged2.13s, web16.4s, product32/inventory9pass.
+Logs /tmp/asg404-sdk-signature-{flutter,analyze,format,web,product,inventory}.log.
+Separate fresh publication probe preserves earlier receipts; same six boundedtool
+operations reproduce display0/verify1 for bothSDKcopies and OS-toolcopy, same
+interpretation limits/no viable verificationpositive. Original3artifact hashes,
+copy/tool bytes/IDs/stamps unchanged, FD3to3/knownharnessremoved.
+/tmp/asg404-sdk-signature-publication.py SHA256
+541a7705290930ee9ef9b629921d2d0db8ffb2863c5a9c75b9fc510f3a567818;
+.json SHA4b7fa647c955562991b63423c58a52ccb1830ab7b74a1bac5255c657f0801400.
+Only4canonicaldocs differ from main95de21d1; production code/assets/policy unchanged.
+Normal Flutter checks use existing developmenttoolchain separately and do NOT prove
+imported/stagedSDK execution authority or signature validity. ExactPRreview/required
+finalCI/verifiedmerge remain before dated observation Done/dependentcalibration.
