@@ -21674,3 +21674,123 @@ reportSHAf919ce783e6f3054ee0d4378e408dc1fd7d91c35f76927cbe006c8a9e763be23.
 Only4canonicaldocs differ from main0790b750; no production/policy/assets changes.
 ExactPRreview/requiredCI/verifiedmerge remain before datedcomparison Done and
 specialslotfollowup start. All matching ordinarypages remain unauthenticated.
+
+
+### Ordinary-page report verified merge; embedded special-slot controls started
+
+PR #896 protected-merged24df86c60c7c1d95b7ac4ecd466e35ff6852fbf0; pluginmain,
+mergedPR/rawtree/fetchedorigin agree testedtree5797516caab20b46e18adb4da3aaf2d8a82b4243.
+Local4b1facb9/published83528926, finalCI45114723010 Python137494824203/
+Flutter137494824522 EVERYstep/poststep success; decoded0errors/Python0ResourceWarnings.
+Fresh exact4docreview/unchangedhead-base-tree/0threads and positive coordinatorready
+preceded protectedmerge. Manual observedCI861seconds, providerdurationunknown.
+Coordinator merged/outcome recorded and integration/claim released. Done ONLY for
+bounded dated ordinarypage comparison:1161/1161 runtime and7091/7091 analyzer match,
+embeddedhashes unauthenticated. Initialpaddingrefusal/diagnostic/profile revision and
+allcontrols preserved. No signature/CMS/publisher/SDKtrust or priorfailure diagnosis;
+full404open/creatorBlocked/analysisdisabled/#400/marketplace/F23last retained.
+
+Immediately claimed queued404-linked-sdk-specialslot-observation on verified main
+in same registeredworktree/directissuebranch, root soleworker/fourdocscope. Existing
+#404 reused; no second dependency-ready independent writer. Initial PRIVATE purebytes
+negative-slot core passed9named controls (wholeblobheader-included match, independent
+payload/hash tamper mismatches, coherent rewrittenhash match, payload-onlydigest
+mismatch, nonzeroexternal unavailable, missingembedded versus zeroabsence, present
+notcovered and presentwithoutdigest distinctions) and10malformed/unsupported/type/
+duplicate refusals. No newSDKreads or program/model/image execution. Initial code is
+not complete20500profile/container/alternate/acquisition acceptance; those remain to
+implement/test BEFORE heldSDKread. No special-slot acceptance Done inferred.
+
+Connected-plugin Apple Security reference reads: codedirectory.h getSlot uses negative
+indices before hashOffset; codedirectory.cpp validates suppliedbuffer and marks native
+requirements/entitlements/DER slots cdComponentIsBlob; sigblob.cpp component/blobData
+returns nativeblob data, StaticCode.cpp supplies componentbytes/length to validateSlot.
+These support wholeblob comparison including8Bheader for the narrow futureprofile,
+NOT interpretation of requirements/CMS or authenticated OS validation. No external
+Info/resources read, no signing/repair/permission widening or execution approval.
+Private /tmp/asg404_sdk_specialslots_initial.py SHA256
+ce5c4f465b8990ea3bed3b8488eedba9cec93e2892fb3c10a8ed77203f96916b;
+/tmp/asg404-sdk-specialslot-initial.json
+6dbbacc8f8af3bd8e9edc8bc889a0e37190122a108f999962171c75061b30388.
+Current newtask In progress, not published/merged; localcheckpoint preserves prior
+merge closeout and actual initial start. Requiredfullchecks/exactreview/CI/verified
+merge remain before bounded specialslotobservation Done. Production/API/manager/
+policy/creator/consent/analysis routes unchanged; ownerprocesses/unrelatededits safe.
+
+
+### Bounded embedded special-slot byte comparison, 23 November 2026
+
+Separate PRIVATE module composes pinned prior strict20500/container profile with
+negative-slot core; no production parser/API/manager/creator/policy/analysis route.
+Before originalSDK opens, reruns prior35container/15core refusals, initialspecial
+9named controls/10refusals,13new composition refusals/inconclusive controls. Native
+slots2requirements/5entitlements/7DER independently positive,8/65536bytewholeblob
+bounds, specialcount0/16, primary+alternate and alternate-only mismatch, unsupported
+version/hash/scatter/nonzero unknownspecial/embeddedtypes inconclusive. Missing
+nonzeroexternal1/3 unavailable, missingembedded/presentnotcovered/presentzerodigest/
+absentzero distinct; no overall all-special-valid boolean. Coherent payload+digest
+rewrite matches and CMSmutation leaves specialresult unchanged, proving boundaries.
+Prior ordinary-page mismatch does not suppress distinct specialcomparison, and neither
+proves whole-signature success. Requirements is an opaque nestedblob here: only
+outerheader/declaredlength/cap and exactwholebytes, NOT nested structure/semantics.
+
+Exact SDK3.13.5 hashes unchanged from prior observations. Runtime primarypresent
+slots2/5/7 each wholeblobSHA256 matches corresponding negativeCodeDirectoryhashslot;
+slots1/3/4/6 report absent_zero_digest. Analyzer primarypresent slot2 matches;
+slot1 absent_zero_digest. No alternates present. Do NOT interpret zero as a validated
+externalfile or permission; no externalInfo/resources read. OpaqueCMSslot65536 is
+9056bytes INCLUDING8Bwrapper for each artifact, remains UNVERIFIED. No requirement/
+entitlement/DER semantics, CMSsignature/certificates/designatedrequirement/linkage/
+publisher/ownertrust/compatibility validity or cause of earlier codesign rc1 inferred.
+All four presentblob matches still use unauthenticated embeddedhashes. No signing,
+repair, key/cert generation, trust bypass, SDK/program/model/image execution.
+
+Held originalroot-to-file nofollow directory descriptors, regular nlink1 files opened
+nonblocking, exact source SHA/fullfile stamps and every held directory pathidentity
+agree before/after;68195470bytes under160MiB aggregate readcap,32MiB/artifact retained.
+Sequential observed fences, not atomic crossfile snapshot/crashproof guarantee or
+exclusion of changes after finalfence. FDs4to4, no childprocess/privateharnessdirectory
+for observation. Trusted private wrapper/cores pinned before load and after read;
+prior narrow20500/SHA256/4KiB/contiguous/no-scatter/no-preencrypt profile/caps unchanged.
+Additional acquisitionfixture positive+8refusals (perartifact/aggregatecap, nonblocking
+FIFO,directory,nofollowsymlink,multilink,empty,duringreadchange), FD4to4/fixturegone,
+noSDKread. Current privateidentities:
+/tmp/asg404_sdk_specialslots.py SHA256
+a0a0314c9f27f5252569bef5ae9067a4c733c97d8996c7dca7b86d31ced40f4d;
+controls.json5d696b0934e045ba7ccde308c32b042b0ecc48f5ed083c426b93402fa07d145b;
+/tmp/asg404-sdk-specialslot-observe.py
+64a74afc792ea15314fca8b6178ad830a943442db36a0dcc9549a0d141ca786c;
+observation.json56e18cdabfd1e6948190eda16c223d4f5073bf05605019c9148a00ef720bf912;
+acquisitioncontrols.pyec043688db8fb8efc4c4520c991fd442f469fc18a5bd531bbc0f50449fd8c4f7/
+.json0202835673571ac891fae554fe83d0234b3636dacf92c5cff0c2f748f9f78be6.
+Pinned initialspecialce5c4f46/priorwrapper9583b1fd/ordinarycore68de2263 preserved.
+Read-only source/report review no blocker to this bounded observation, with limits.
+Current task In progress pending requiredchecks/exactreview/CI/verifiedmerge before
+boundedobservation Done. Full404open/creatorBlocked/analysisdisabled/#400/marketplace/
+F23last/ownerprocesses/lastoutputs/unrelatededits retained.
+
+
+Fresh read-only review found no blocker in specialslot source/report: runtime2/5/7
+and analyzer2 wholeblob matches only, zeroabsence not externalvalidation, CMSopaque,
+no alternates, sequentialobservedfences only. A distinct narrowly scoped installed
+verifier capability/admission study is solequeue-admitted AFTER verifiedmerge, fixed
+trustedOS toolidentity/version/help+primarydocs ONLY. No CMS/SDKpayload ingestion,
+crypto/sign/key/cert creation or chain-check overrides authorized by that research.
+Availability cannot establish calibration, trust or permission to run SDK. No general
+CMS/trust parser or automatic futurepayloadverification queued. Root solewriter;
+no second dependency-ready track or duplicate issue.
+
+
+Publication checks passed: Flutter3519/13explicit skips2m01s, analyze clean3.5s,
+929fileformat0changes2.23s, web17.7s, product32/inventory9pass. Logs
+/tmp/asg404-specialslot-{flutter,analyze,format,web,product,inventory}.log.
+Separate fresh publicationobserver preserves originalreceipt, same13newcontainer/
+10specialcore/35priorcontainer/15priorcore precontrols, all4presentnativeblobmatches,
+zeroabsence rows and opaqueCMS exclusion. Exact sources/pathidentities/stamps agree,
+68195470bytes/160MiBcap/FD4to4/nochildren/noexternalresource or SDKexecution.
+/tmp/asg404-sdk-specialslot-publication.py SHA256
+01b0131b356e8fed992eabe96b3634cf67ca1b26d23c14f1567dff24329f301e;
+report56e18cdabfd1e6948190eda16c223d4f5073bf05605019c9148a00ef720bf912.
+Only4canonicaldocs differ from main24df86c6; production/policy/assets unchanged.
+ExactPRreview/requiredCI/verifiedmerge remain before boundedcomparison Done and
+help-only verifieradmission start. Availability/bytehash matches imply no trust.
