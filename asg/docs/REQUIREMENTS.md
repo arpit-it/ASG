@@ -36288,7 +36288,7 @@ requirement/issue. Prepared ownedfixture remains preserved. Next is runtime read
 and safe currentmain integration before any revised publication; no inference claimed.
 
 
-### Canonical task: 404-local-runtime-availability — In progress
+### Canonical task: 404-local-runtime-availability — Done
 
 Owner independently merged PR899 b20db0ecd8d327a350537de68586aea82c3fd7ed;
 connectedplugin mergedPR/main and fetchedorigin match testedtree
@@ -36338,3 +36338,64 @@ Full404open/creatorBlocked/analysisdisabled/#400/marketplace/F23last unchanged.
 Report remains In progress until publication/checks/freshreview/verifiedmerge; no
 claim of runtime repair or live-model success. PR900 postmerge run45158267644 fully
 passed Flutter/Python and actual web/generated-project builds, separately from live.
+
+
+### Canonical task: 404-advisory-live-runtime — In progress
+
+Owner standing instruction supersedes waiting on missing private-plan merge protections:
+treat authorized private repository development as normal owned work; autonomously
+review/test/publish/merge completed in-scope PRs without repeated owner attention.
+Continue actualchecks/freshreview/exacthead/0unresolved conversations and GitHub
+permissions; never change billing/visibility/access/protection settings, bypass an
+actually enforced rule, install/download models or deploy without authorization.
+Existing runtime startup using installed checkpoint/environment is authorized for
+this development; earlier report-only no-start bounds remain historical observations.
+
+PR901 merged4c98be0c6cfa79d19fe76e008649c2e1fbfd6cb4 after fresh exactreview,
+CI45188541374 Flutter/Python every step/poststep success and0threads. PluginmergedPR/
+main/fetchedorigin match testedtree83fb2738ae4b2202c965a69de435b590b093454a.
+404-local-runtime-availability static report Done only; coordinator merge/outcome
+recorded and claim/integration released. Immediately claimed currentexisting F20
+advisorylive continuation from verifiedmain, root sole runtimeworker/fourdocscope.
+No newissue/feature; existing #404 and pending404-source-advisory-live-acceptance.
+
+Confirmed port8765 free, existing interpreter/checkpoint present, then started ONE
+reviewed existing qwen_server.py with explicit --backend mlx --model existingfolder
+--model-id Qwen3.8-27B-4bit --port8765, loopback127.0.0.1, offline flags, stdinDEVNULL,
+private log and detached ownedprocess. No downloads/installs/fallback/globalsettings/
+ownerprocess changes; no unrestricted command interface. Server reported readyidle,
+MLX/Metal/streaming and inventory singleexactmodel with typed input/output4096limits.
+Source hashes qwen_server.py3cff1cb7387a164f7ff1b3c76c88681972635456c249a05520d4d8c178f620f1,
+qwen_backends.py61d9a1b52306c8a23f80d551ffc8089747de2ac540211300cacfc8a39c2e033c.
+Receipt /tmp/asg404-existing-qwen-runtime.json; log /tmp/asg404-existing-qwen-runtime.log.
+Server assertions identify configured endpoint, not authenticated checkpoint weights.
+
+Actual LIVE ownedfixture on23Nov2026 at15:39UTC passed2tests in11seconds, using
+unchanged production/test source at verified4c98be0c (this report changes docs only).
+Prepared fixture SHA2567779a321f95fbb6d2bd40b7be9106a79988a9aafeec897de14ac860401fcd242.
+Fresh strict health/inventory guard precedes exactly ONE real provider generation,
+explicit owned synthetic captured-source question,512outputtoken budget,total180s.
+Actual ImportedAdvisoryController/Store/LocalModelProvider and isolated nativeSembast:
+deniedconsent0dispatch,1providerfactory/1generation/1cancel, exact completed response
+modelQwen3.8-27B-4bit captured beforecleanup;650answerchars. Owned nativeDB close/reopen
+preserved exactsavedrecord and constructed no newprovider; ownedtemporaryDB cleanup.
+Local request interval10973ms, not server/provider performance metric or benchmark.
+AnswerSHAe91c472c66f2cfa49896f0cd77dd39c616195aaee90b85af78e8fe1175e098cc;
+recordSHA6c22b600c617a4bb9029489a720223be921c28b7ab14df95325f8dba6012aca1.
+Receipt /tmp/asg404-source-advisory-owned-live.json, log sameprefix.log. No ownerrepo
+read/write, sourceexecution, toolauthority, planapproval, semanticquality/injection
+immunity/fullcontext or general F20 completion inferred. Existing SDKtrust/creator
+Blocked/analysisdisabled/#400/marketplace/F23last limits unchanged. Runtime left
+running for subsequent serialized work; no owner-started process stopped/replaced.
+
+Bounded liveoperation acceptance is observed, but task/oldlivequeue remain In progress
+until reportchecks/freshPRreview/requiredCI/verifiedmerge. Preserve immutable dated
+synthetic/unavailable observations as their original evidence, not relabeled passes.
+Next eligible gap audit follows verifiedmerge; do not invent a speculative queue.
+
+
+Live-advisory publication validation: prepared actual LIVE fixture2pass/11s;
+focused imported_advisory_test.dart26pass/2s; product32/inventory9pass;
+receipt assertions exactresponsemodel/onegeneration/deniedconsentzero/nativeDBreopen
+passed; diffcheck clean and production/test/tools/workflow unchanged from4c98be0c.
+Required remoteCI/freshreview/verifiedmerge still pending before boundedtask Done.
