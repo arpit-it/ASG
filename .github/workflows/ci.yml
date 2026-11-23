@@ -35,6 +35,25 @@ jobs:
         run: python3 -B tools/test_browser_model_transport.py
       - name: Verify independent static HTML source template
         run: python3 -B tools/test_html_site_template.py
+  builds:
+    name: Post-merge web and generated-project builds
+    # Builds run after main updates or an explicit manual run, never on PRs.
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: [flutter, runtime]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: asg
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: stable
+          flutter-version: '3.47.6'
+      - run: flutter pub get --enforce-lockfile
       - run: flutter build web --no-pub
       - name: Verify independent generated Flutter project
         run: flutter test --no-pub test/source_generation_test.dart --dart-define=ASG_REAL_GENERATION=true --plain-name 'real independent generated Flutter project'
