@@ -31930,3 +31930,189 @@ Metadata continuity only, no authentication/atomicFD/currentness guarantee or ac
 workspace delegation, SDK/analyzer/model/inputrepo execution, policy/consent widening,
 stable app replacement or deployment. Full404/analysisdisabled/#400/marketplace/
 F23-last/unrelated owner edits and owner-started processes preserved.
+
+
+### Owned transport verified merge; SDK runtime layout investigation started
+
+PR #888 protected-mergedc120c43104e95749ea80ee0a856ed5b3fdfbe692; pluginmain,
+mergedPR/rawtree/fetchedorigin agree treee99db2e6cec5bb1ba9817e42e5b16b95b4e3b34c,
+exact testedlocal46e2708c/publishedd7cd0cb3. RequiredCI45081661354 Flutter137390963928/
+Python137390964180 EVERYstep/poststep success; decoded0errors/Python0ResourceWarnings.
+Fresh final9file review/0threads/unchangedhead-base-tree and positiveLOCALREADY
+preceded protectedmerge. Manual observedCI953s/providerdurationsunknown. Local
+Flutter3519/13explicit skips,Python168/legacy94+20/policy11/native9/analyze/format/
+product32/inventory9/privateMacweb/all4assetidentities pass. Reviewforwardfix retains
+transportlast and clearsfacts on observedlateclosemutation. Metadata-only ownership
+delivered; no workspace creator grant/SDKexecution authority. Coordinator merge/
+outcome recorded and integration/claim released. Full404/analysisdisabled preserved.
+
+Immediately claimed404-linked-sdk-runtime-layout-admission under existing F20/#404.
+Concrete gap: staged SDK subset expects bin/dartaotruntime, analyzer AOT snapshot
+and lib/version, but current reader validates version syntax/readset identity and
+32MiB perruntime/snapshot cap, not actual artifact architecture/loader dependency
+layout, compatibility or authenticated provenance. Inspect existing owner's Mac
+Flutter-cache Dart SDK ONLY with bounded nofollow read-only metadata/header/hash
+observations. No selected SDK program or analyzer may execute. Current-file SHA or
+local installation alone never establishes trust. Oversize/unknown/changed/link
+observations stay pending; no silent cap increase, install/download or signing.
+
+
+SDK runtime layout investigation started with anchored read-only existing artifacts
+at /Users/arpitsinha/flutter/bin/cache/dart-sdk. Held NOFOLLOW directory chain/root,
+rootpath/stat checks around every artifact, regular/nlink1 leaves, exact per-file
+pre/post stamps and final name checks preserved. Read34097735bytes total under
+existing caps; all handles close, runtimeFD3before/3after; SDKroot/file stamps unchanged.
+Observed version3.13.5 (7bytes), dartaotruntime4809744bytes and analyzer AOT snapshot
+29287984bytes; BOTH artifact sizes fit current33554432 per-file limit. Both headers
+are little-endian MachO64, cpu_type16777228/subtype0; runtimefiletype2 with26commands/
+3192commandbytes, snapshotfiletype6 with11commands/1152commandbytes. Raw header
+observations only; load-command dependency interpretation is the next owned step.
+
+Exact artifactSHA256: versione72b03ed5b70312f2782f2b05055c55b24670e126d50e24c4f2c559bf288f810;
+runtime258c7b7a5bca8d0244083eb218c08eda7c3f7ad6f5eb82a8e9ca3935ebdbc466;
+snapshot7003f07dcf398654663d20daed6f93607b64a53a4ecc49761bee7c0514f81d97.
+Privateprobe /tmp/asg404-sdk-runtime-layout-probe.py SHA256
+47bed41b1c6d802e88b1bd686a974235390b499278c94d140920756f635eb047;
+report .json SHA67f515e1decc91c8b52f78d27f6985eb2cd2bd6ff77302360d38e75855f9069f.
+Initial per-file draft was tightened to one retained root and rootstat/path checks
+before recording final evidence; filehashes/observed fields unchanged. These are
+current artifact observations, NOT provenance/authentication, lib-directory/fullSDK
+identity, ABI/analyzer compatibility, loader-dependency/confinement or execution
+proof. No SDK/analyzer/model/repository program executed; SDK files stayed read-only.
+Next inspect declared MachO load commands with strict bounded malformed/truncated
+controls and original artifact identity; identify extra dependency/trust evidence
+needed before future execution eligibility. Same canonical task stays In progress;
+no SDKtrust/host/policy/consent/analysis enable or platform acceptance inferred.
+
+
+### Static declared MachO load-layout observation and parser controls
+
+Resumedebe0a92, guidelines unchanged, pluginmainc120c431/no open PR, clean registered
+worktree and renewed single admission claim. Read Apple local loader.h mach_header_64,
+load_command/dylib/rpath/build_version declarations under existing CommandLineTools
+SDK (no SDK program execution). PRIVATE bounded parser permits only32MiB artifact/
+65568capturedbytes/128commands/65536commandbytes, checked8byte command alignment,
+string offsets/NUL/UTF8/1024byte names, buildtool extents and signature ranges.
+One positive fixture,17malformed and5capacity/type refusals pass. A generated
+wrapper indentation error was corrected BEFORE SDK observation; final evidence
+is the successfully rerun anchored probe with prior exact artifactSHA equality.
+
+Existing runtime declares SIX LC_LOAD_DYLIB paths: /usr/lib/libSystem.B.dylib,
+Security/CoreFoundation/Foundation/CoreServices frameworks under /System/Library,
+and /usr/lib/libobjc.A.dylib. Dylinker /usr/lib/dyld. THREE RPATH strings:
+@loader_path/., @loader_path/../../.., @executable_path/Frameworks.
+Runtime LC_BUILD_VERSION platform1/minimum917504 (14.0)/sdk918528 (14.4).
+Analyzer declares ONE /usr/lib/libSystem.B.dylib dependency, NO RPATH; dylibID
+analysis_server_aot_product.dart.snapshot.unsigned and minimum659200 (10.15).
+Both LC_CODE_SIGNATURE records merely declare bounded extents; validated=false.
+The ID's 'unsigned' text is not a signature-validation result. Root/files/stat/SHA
+unchanged,34097735bytes read, runtimeFD3before/3after. No SDK/library paths resolved
+by a loader and no code signed/loaded/executed.
+
+/tmp/asg404_macho_layout.py SHA752486b051fe882d9a9d8d3ef0b4cec8400405b0edee5e8e80b83085c7e31b88;
+/tmp/asg404-sdk-runtime-loadcommands-probe.py SHA256
+6ba29407cc03a11051db3ff6d219290e322c0edbda6ca4de51fdcbe6db32e3ed;
+report .json SHA0670175fd0f8afa8c8be92d807a4c20ae3cc84550df8d1534fd5530b0237a851;
+log sameprefix.log. Read-only second pass found no blocker for this PRIVATE selected
+command observer, and explicitly did not execute tests or SDK programs.
+
+Limits: actualcapture4096bytes fits THESE3192/1152command regions, but larger valid
+regions fail/incomplete, not proof of malformed images. Unknown commands only listed;
+DYLD_ENVIRONMENT/older minOS/segment-section/bind/fixup/transitive/dlopen/cache/env
+semantics are not interpreted. Architecture/type/minOS are declarations, not host
+checks. Signature extents may overlap/be empty and do not prove trust. No wholeSDK
+identity, provenance, portable staging, full128FD owner accounting or compatibility/
+confinement claim. Existing32MiB cap unmodified; libraries/OSdependencies not copied.
+
+Concrete next same-task work: PURE lexical original-versus-minimal-staged path
+expansion matrix with rawtokens retained. @loader_path/../../.. can leave staged
+privateSDK; @executable_path/Frameworks denotes a location not captured by minimal
+subset. Presence alone does NOT show use: currently listed direct dependencies are
+absolute. Classify inside/privateescape/System/unknown with escape/token/relative/
+duplicate/case controls; do not resolve filesystem, rewrite binaries/RPATHs, grant
+reads or widen policy. Actual trusted provenance, loader resolution/signature and
+fixed analyzer compatibility/confinement still need independent evidence before
+future execution eligibility. Same task In progress; full404/analysisdisabled/#400/
+marketplace/F23-last, unrelated edits and ownerstartedprocesses preserved.
+
+
+### Original/staged SDK lexical path matrix
+
+Resumedceecb6c; guidelines unchanged, pluginmainc120c431/no open PR, valid renewed
+single claim/registeredworktree. PURE string-only matrix passed46controls plus
+explicit duplicate preservation,20observations over original/proposedminimal layouts.
+Controls include token boundary/case variants, relative/@rpath/unknown/double-slash
+absolute labels, parent escapes, prefix-neighbor/Systemcase distinctions, NUL/empty/
+oversize/invalidUnicode, separate snapshot @loader_path versus runtime @executable_path.
+No filesystem resolution, permission, process execution or stage directory creation.
+Rawstrings and duplicate/order observations retained; classification is NOT an allowlist.
+
+Original @loader_path/../../.. expands lexically to ownerFlutter/bin. Proposed
+asg-linked-workspace/sdk-slot/asg-private-sdk/bin runtime expands the SAME rawtoken
+to asg-linked-workspace, outsideprivateSDK. @loader_path/. stays privateSDK/bin;
+@executable_path/Frameworks stays insideprivateSDK/bin/Frameworks but that directory
+is not in minimalstage's listed directory set. Known direct runtime6/analyzer1
+imports stay absolute System/usr strings in both layouts. RPATH presence does NOT
+prove use by these direct imports; no transitive/dlopen/search-order/cache/env or
+realpath/case-insensitive-volume semantics inferred. The fixture stage path is only
+a string and was never created; all SDKartifact bytes unchanged/not reread bymatrix.
+
+/tmp/asg404-sdk-lexical-layout-probe.py SHA256
+cb98d013e3a9ec56c850adb89aa04394ee154c47496b7c22e113fbde622b27a2;
+report .json SHA14e81550d35099d94f524d940b331a6272eb38667c1ca60cd101e120410f2b51;
+log sameprefix.log. Initial38controls expanded to46 with Unicode/double-slash/path
+normalization negatives before final evidence. No production parser/path/policy
+changes, grants, binary/RPATH rewrite, signing, installs/downloads or SDKexecution.
+
+Concrete remaining compatibility gap: current snapshot declares MH_DYLIB while
+existing linked policy tests establish literal PROCESS execution and protected
+read/write/metadata/exec denials, not actual fixed snapshot DYLIB mapping/loading.
+Policy text allows privateSDK/source/work/systemreads and literalruntime process,
+but has no explicit file-map rule; do not infer actual allow/deny mapping behavior
+from text alone. Proposed next bounded prerequisite after this admission merge:
+ASG-authored inert loader+dylib under EXACT existing production linked policy and
+minimal owned layout, testing private snapshot versus protected/outside/sibling/
+alias mappings. No input SDK/analyzer/model/repository program, unrestricted policy,
+manual signing, stable app replacement or deployment. This remains a proposal for
+read-only review, not an execution grant or newqueueentry yet. SDK provenance,
+actual analyzer compatibility/confinement and fresh consent remain unmet. Same
+canonical admission In progress pending final bounded decision/review/publication/
+requiredCI/verifiedmerge; full404/analysisdisabled/#400/marketplace/F23-last preserved.
+
+
+### Final static-layout admission review and mapping experiment decision
+
+Read-only second pass considers this admission complete for its bounded static
+observations/limitations; no blocker to QUEUING an inert mapping investigation
+AFTER this admission's verified merge. It ran no tests or SDK programs. Current
+policy source presence/absence of map rules is not an observed mapping decision;
+literal process-exec allowance does not establish dlopen confinement. Actual SDK
+trust/compatibility/dyld closure remain unresolved, not assumed from current hashes.
+
+Next experiment must directly launch ONLY an ASG-authored fixed inert loader at
+allowed privateSDK/bin/dartaotruntime under EXACT UNMODIFIED production linked
+policy, using compiler-produced inert dylib/fixed return symbol at minimal snapshot
+slot. Separate loader-entry, metadata/read, PROT_READ mapping, executable mapping
+and dlopen outcomes; collect exit/signal/errno/dlerror and viable positives. Denial
+without viable control is inconclusive: format/signature/library validation may
+also fail. No manual signing, policy relaxation/bootstrap allow or unrestricted
+profile/realSDK execution. Owned protected/outside/sibling copies and lexical/
+symlink aliases retain original bytes/IDs; settle every owned process/FD. A mapping
+success proves only that inert boundary, not SDK ABI/authenticity or an app bypass;
+policy remains unconnected, analysisdisabled. Failure must not be 'fixed' by widening
+policy. Final static admission now awaits exact publication/review/requiredCI/merge;
+implementation/execution of the dependent experiment waits for that verified merge.
+
+
+Static-layout admission publication checks passed: Flutter3519/13explicit skips
+1m56s, analysis clean5.5s,929file format unchanged2.28s, web19.9s, product32 and
+inventory9pass. Logs /tmp/asg404-sdk-layout-{flutter,analysis,format,web,product,
+inventory}.log. Final anchored static/lexical probes reran with prior artifactSHA
+equality and strict ResourceWarnings: parser1positive/17malformed/5capacity-type,
+lexical46controls plus duplicate preservation. Probe/report hashes above unchanged.
+Only4canonicaldocs differ from mainc120c431; production code/assets/policy unchanged.
+The static probes did NOT invoke inspected runtime/analyzer artifacts. Required
+Flutter validation uses the owner's EXISTING development toolchain separately;
+it is NOT evidence of staged SDK execution or candidate confinement/compatibility.
+No install/download/manualsign/stable replacement/deploy or new permission occurred.
+Fresh exact PRreview/requiredCI/verifiedmerge still required before admission Done.
