@@ -34976,7 +34976,7 @@ Current admission awaits final checks/exactPRreview/requiredCI/verifiedmerge bef
 Done; dependent privateprototype waits verifiedmerge. No production source changed.
 
 
-### Canonical task: 404-linked-private-child-creator-prototype — In progress
+### Canonical task: 404-linked-private-child-creator-prototype — Blocked
 
 Existing F20/#404 local nonexecuting prerequisite; dependency verified merge of
 404-linked-native-creator-authority-admission including explicit trust limits.
@@ -35176,3 +35176,52 @@ for either race or replacement-safe cleanup. Only4canonicaldocs differ from main
 8c629c00; production source/policy/assets/hostroute unchanged. Draft remains incomplete,
 no reviewapproval/readiness/merge/Done; stronger namespace/creation/removal evidence
 still required. Keep full404 open and current outputs/ownerprocesses untouched.
+
+
+### Exclusive rename calibration and blocked investigation scope
+
+PRIVATE exact native renameatx_np(RENAME_EXCL=0x4) calibrated THREE cases against
+local sys/stdio.h declaration and rename.2: matching source moves with same held
+identity; destinationcollision returns-1/EEXIST17 preserving bothsource/destination;
+retargeted SOURCE still moves replacement despite exclusive destination, mismatching
+originalheldchildFD. No deletion; bothowned fixtures retained until independent
+harness teardown, FD3to3/knownharnessgone. Destination nonoverwrite does NOT bind
+source identity, so quarantine/rename alone cannot satisfy foreignentry preservation
+or fix either creation/removal authority interval. No actual foreign path affected,
+no production source/API/manager/SDK/process or app adoption.
+/tmp/asg404-private-child-exclusive-rename-controls.py SHA256
+80ee07ed6f3c087403be69316d56e885a8f1857028081522de8049f89269ec22;
+.json SHAe7923e48ed8d9946c9a7ef46b76daf105ce138a8c689a44b1d33922e1185080c.
+
+Read-only queue/dependency audit found NO verified independent implementation gap:
+F19/F21 retain prerequisites; unavailable-host acceptance stays #400; F23last and
+marketplace gate remain. A potential F11scanner extension was inspected but no
+concrete failing fixture/gap found, so no speculative task/issue was created.
+
+Canonical private-child prototype is now BLOCKED, not Done. Both replacement-
+resistant criteria remain unmet; transport/analysisSupported=false unchanged. Further
+creator implementation needs independently demonstrated stronger creation/removal
+authority, or owner-explicit acceptance of a demonstrably enforced exclusive-
+namespace assumption covering BOTH intervals. No weaker sameUID/no-other-writer
+threat model approved or inferred. SDKtrust/provenance/realanalyzer compatibility
+remain separate unmet gates. Stop repeated experiments on already-insufficient
+primitives; resume if concrete new mechanism/authorization evidence becomes available.
+
+PR893 scope is revised to publish this COHERENT BLOCKED INVESTIGATION REPORT only,
+NOT to adopt/complete prototype. Earlier draft forbade merge while appearing to
+represent pending implementation; finalreport may merge after fresh exact review,
+allrequiredchecks/CI and verifiedtree with Blocked status preserved. No prototype
+acceptance or authority becomes Done on report merge. Record actual bounded
+investigation outcome, preserve private red receipts and close publication claim;
+full#404 remains open. This changes reporting scope, NOT safety acceptance. Existing
+ownerprocesses/unrelatededits/lastworkingoutputs/#400/marketplace/F23last preserved.
+
+
+Final BLOCKED-report local checks passed: Flutter3519/13explicit skips2m02s,
+analyze clean2.9s,929fileformat unchanged2.05s, web16.8s, product32/inventory9pass.
+Logs /tmp/asg404-child-blocked-{flutter,analyze,format,web,product,inventory}.log.
+All seven private probes reran with ResourceWarnings errors and original exactreport
+SHAs unchanged, including retained red outcomes. Only4canonicaldocs changed, no
+production source/policy/assets/route. Fresh reportreview/required finalCI/verified
+merge needed to publish evidence; prototype remains Blocked/unadopted irrespective
+of report checks. No taskacceptance Done, no weaker threatmodel approved.
