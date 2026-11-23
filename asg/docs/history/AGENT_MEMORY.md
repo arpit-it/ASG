@@ -21551,3 +21551,126 @@ Only4canonicaldocs differ from main37bf5923; production code/policy/assets uncha
 No SDK/canary image execution/manualsigning, normal requiredFlutter toolchain is
 separate validation, not importedSDKauthority. Fresh exactPRreview/requiredfinalCI/
 verifiedmerge remain before boundedcalibration Done/dependentSDKpageobservation.
+
+
+### Signature calibration verified merge; SDK code-page investigation started
+
+PR #895 protected-merged 0790b7503c5b407c3428d502834f29d4c576ff5c; plugin main,
+merged PR/raw tree and fetched origin/main agree tested tree
+ eed1310818b9de8bd63a6864731277e548847554. Local e91f196f/published d25555a0,
+required CI45111848296 Python137485748028/Flutter137485747819 every step/poststep
+success; decoded logs zero errors/Python zero ResourceWarnings. Fresh exact four-doc
+review, unchanged head/base/tree, zero review threads and positive coordinator ready
+preceded merge. Manual CI observation interval901seconds, provider duration unknown.
+Coordinator merged/outcome recorded and integration/claim released. Done applies
+ONLY to authored thinarm64 adhoc20400 calibration: original/copy staticverify0,
+exact signed-text byte808 corruption display0/verify1 integrity diagnostic and42
+selector refusals, no image execution. Actual SDK20500/CMS/publisher trust remains
+unverified; creator remains Blocked/full404open/analysisdisabled. No production
+source change or authority grant, #400/marketplace/F23last unchanged.
+
+Immediately claimed queued404-linked-sdk-codepage-observation on the verified merge
+in registered404-ce01-evidence-ledger/direct issue branch, root sole worker and four
+doc literal scope. Existing #404 reused. Initial PRIVATE purebytes20500 core controls
+passed: four positives (partial tail123bytes, exact4096page, nonzero64-bit limit
+precedence, coherent content+hash rewrite), two independent page/hash mismatch
+controls,15 malformed/unsupported refusals. Coherent rewrite matching explicitly
+shows embedded hashes are unauthenticated, not publisher/signature/SDK trust.
+No SDK file was read by this new probe, no program/model/canary execution.
+
+Apple local cs_blobs.h declarations and connected-plugin read of Apple Security
+OSX/libsecurity_codesigning/lib/codedirectory.h signingLimit clarify nonzero64-bit
+limit precedence on supported versions. This is reference evidence, not OS execution
+or general validation. Initial private probe /tmp/asg404_sdk_codepages_initial.py
+SHA25668de22631526b37a8e0a4139f6974f01ba67f75f21e992fb029e9d6d1b6dc7c9;
+report /tmp/asg404-sdk-codepage-initial.json
+SHA256899f16de90f7337eb82a70f22263c833394dbe4ba3f7b669014c7b98a1d82f1a.
+These are INITIAL isolated CodeDirectory controls only: bounded Mach-O/superblob,
+duplicate/overlap/alternate handling and anchored file acquisition remain to implement
+and test BEFORE real SDK observation. Full required checks/exactreview/CI/verified
+merge still required for this task Done. No production parser/API/creator/manager/
+policy/consent/analysis route, signing/repair/install/download/context widening/cloud/
+deploy/stable replacement. Owner processes and unrelated edits preserved.
+
+
+### Bounded ordinary SDK code-page observation, 23 November 2026
+
+PRIVATE separate20500 byte profile, no production validator/API/manager/creator/
+policy/consent/analysis route. Controls run BEFORE each new originalSDK open:
+initial core4positives/2tamper mismatches/15refusals; wrapper35malformed/type/bounds/
+overlap/duplicate/missingprimary/unknownslot/padding refusals. Primary+alternate
+compared independently, alternate-only mismatch retained; unsupported alternate
+makes artifact inconclusive, no preferred-directory fallback. Partialtail and
+32/64-bit nonzero-limit precedence tested. Exact32MiB/8192slots boundary applies to
+core payload, NOT complete signature-bearing artifact; wrapper32MiB includes blob.
+OpaqueCMS and special-slot mutation still matches ordinary pages, explicitly proving
+those are outside this observation. Coherent content+digest rewrite also matches;
+embedded hashes themselves are unauthenticated. Not general Mach-O validation:
+unknown load commands structurally bounded only, accepted profile thinarm64 executable/
+dylib, exact20500 SHA256/4KiB, contiguous/no scatter/preencrypt. At most6directories
+(primary+5alternates), bounded6x32MiB ordinary hashing; signatureblob<=1MiB/16entries.
+
+Preserved first inconclusive result: private parser initially imposed arbitrary
+<=15zero residual bytes after declaredSuperBlob. Bounded diagnostic on exact unchanged
+artifacts found runtime8958/analyzer8944zero residual bytes. This was an unsupported
+private-profile assumption, not corrupted signature evidence. Preserved initial
+parser/observer/report and padding-diagnostic versions under /tmp/asg404-sdk-codepage-
+{observation-initial,observation-padding-diagnostic}.json and corresponding scripts.
+Revised profile accepts ONLY zero residual within existing1MiB signature cap;
+synthetic16/32768/exactcap padding positives and nonzero/overcap/childintopadding/
+tablepasttotal refusals passed BEFORE revised SDKread. Childbounds still use declared
+SuperBlob.total, signedpages stop before signatureoffset; no cap/trust/policy widening.
+
+Exact existing SDK3.13.5/version/runtime/analyzer hashes unchanged from PR889/894.
+Runtime primary1161/1161 ordinarypages match,0mismatch, codeLimit4753008/partialtail1648;
+analyzer primary7091/7091match,0mismatch, codeLimit29042656/partialtail2016. No alternate
+directories present. Runtime signatureextent56736/SuperBlob47778/zeroreserve8958;
+analyzer245328/236384/8944. Embedded opaque slots runtime2requirements/5entitlements/
+7DER/65536CMS; analyzer2requirements/65536CMS structurally bounded, NOT validated.
+Special-slot digests/CMS/certs/requirements semantics/linkage/publisher/ownertrust/
+compatibility remain unverified. Does NOT isolate cause of prior codesign rc1, validate
+signature or approve SDK execution. No program/image/model run or signing/repair.
+
+Anchored root-to-file O_NOFOLLOW directory descriptors, regular nlink1 files opened
+O_NONBLOCK, exact source SHA/fullfile stamps and every held directory pathidentity
+checked before/after. Streaming rereads total68195470bytes <=160MiB aggregatecap,
+existing32MiB/artifact retained. FDs4to4, no childprocesses or privateharnessdirectory;
+no cleanup of owner files/processes. Core/wrapper hashes checked before+after.
+Private /tmp/asg404_sdk_codepages.py SHA256
+9583b1fdf835b1fb093db3aa7a55224c8cfef31c5d1c645593b6e1747ed460a1;
+controls.json fab90a3d4f498840fd3d7fa792c05cd34984a82c3681fd241bda86047ddc04a2;
+/tmp/asg404-sdk-codepage-observe.py
+c58dedcbd2c39cbcd04de4ce3b5cff446fa47dfc5e5d77f5323523d7ab56ec82;
+observation.json f919ce783e6f3054ee0d4378e408dc1fd7d91c35f76927cbe006c8a9e763be23.
+Pinned initialcore68de2263 remains unchanged; prior receipts retained. Read-only review
+has no blocker to bounded comparison, with stated profile/authentication limits.
+Current task remains In progress pending requiredchecks/exactreview/CI/verifiedmerge;
+full404/creatorBlocked/analysisdisabled/#400/marketplace/F23last unchanged.
+
+
+Final read-only review found no blocker to current ordinary-page report. Preservation
+is sequential observed byte/path/FD agreement, NOT an atomic cross-file snapshot or
+crash-proof guarantee; no claim excludes changes after the last fence. Full core
+32MiB payload boundary is distinct from wrapper's completeartifact32MiB cap. Next
+concrete distinct question is already-present specialblob bytes versus negative
+CodeDirectoryhashslots; solequeue admits one bounded private observation ONLY after
+current verifiedmerge. No CMS/requirements semantics/externalresources/trust parser
+or capability expansion. No second dependency-ready writer; root retains sole claim.
+
+
+Publication checks passed: Flutter3519/13explicit skips2m02s, analyze clean2.9s,
+929fileformat0changes2.16s, web16.8s, product32/inventory9pass; logs
+/tmp/asg404-codepage-{flutter,analyze,format,web,product,inventory}.log. Additional
+private acquisition controls positive regular +8refusals (artifact/totalcap, nonblocking
+FIFO, directory, nofollow symlink, multilink, empty, during-read identitychange),
+FD4to4/knownfixturegone/noSDKread. Acquisitioncontrol scriptSHA
+ a7ba0671097c0323cc7c6e1276d187360e97fd41cefa3ff973c162526c8eb827;
+report0202835673571ac891fae554fe83d0234b3636dacf92c5cff0c2f748f9f78be6.
+Separate fresh publicationprobe preserves earlier receipts, reproduces both complete
+ordinarypage match counts and unchanged source/path/file identities,68195470bytes/
+160MiBcap/FD4to4/nochildren. /tmp/asg404-sdk-codepage-publication.py SHA
+04a4fccdf9d44ab6e50305c1d3c19c8acdc66718567e547a2a8d899c6937ff8f;
+reportSHAf919ce783e6f3054ee0d4378e408dc1fd7d91c35f76927cbe006c8a9e763be23.
+Only4canonicaldocs differ from main0790b750; no production/policy/assets changes.
+ExactPRreview/requiredCI/verifiedmerge remain before datedcomparison Done and
+specialslotfollowup start. All matching ordinarypages remain unauthenticated.
