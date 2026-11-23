@@ -33398,3 +33398,32 @@ and version-family mapping https://github.com/libressl/portable/blob/v3.3.6/OPEN
 Only4canonicaldocs differ from mainfa24564c, production/policy/assets unchanged.
 ExactPRreview/requiredCI/verifiedmerge remain before bounded capabilityreport Done
 and captured-source advisorylive taskstart. No payload/trust/SDKexecution admitted.
+
+
+### Canonical task: 404-private-ci-runtime-budget — In progress
+
+Existing F20/#404 delivery prerequisite, independent of pending source-advisory live
+acceptance/PR899. Root integration owner released that writer claim with its draft,
+owned fixture and unresolved acceptance preserved, then claimed this task in the same
+registered worktree from verified main08808c5f. No dependent feature or duplicate issue.
+
+Concrete gap: PR899 CI45138918004 Flutter attempts1 and2 both cancelled at the unchanged
+20minute job budget during the main test suite. Attempt2 ran08:50:12–09:10:24UTC;
+tests still reported passes immediately before cancellation (3179 passing log lines,
+not a complete suite count); only error marker was cancellation. Browser/build steps
+were skipped, so neither attempt is a pass. Prior public PR898 run45120910488 completed
+all checks on identical app/test sources; observed primary suite began05:57:47UTC and
+browser transport began06:06:58UTC. Host/visibility timing correlation is not a proven
+hardware diagnosis; no paid runner, billing or platform change is authorized/inferred.
+
+Bounded implementation: change ONLY Flutter job timeout20→40minutes, a finite budget
+for the observed slower progress plus remaining checks. Preserve every test/build,
+required job name, pinned action, read-only permission, trigger/concurrency policy and
+Python5minute budget. Acceptance: structural diff permits exactly that scalar change,
+product/inventory checks, fresh exact PR review and actual required remote CI success.
+Timeout increase is a scheduling hypothesis until measured; no skipped test or local
+pass substitutes for GitHub CI. Keep draft if protection/other merge gates unmet.
+No model request/runtimestart/download/ownerdata/native creator/SDK authority changes.
+Full404open/creatorBlocked/analysisdisabled/#400/marketplace/F23last remain unchanged.
+Source-advisory live acceptance stays pending in PR899; localmodel unavailable at last
+0919UTC GETs, zero inference. No unprotected merge or Done claim.
