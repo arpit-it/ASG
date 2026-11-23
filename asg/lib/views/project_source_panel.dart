@@ -3,6 +3,9 @@
 import 'package:flutter/material.dart';
 
 import '../controllers/project_source_controller.dart';
+import '../controllers/imported_advisory_history_controller.dart';
+import '../services/imported_advisory_store.dart';
+import 'imported_advisory_history_screen.dart';
 import '../models/project_source_observation.dart';
 import '../models/imported_source_context.dart';
 import '../models/project_inspection.dart';
@@ -178,6 +181,18 @@ class _ProjectSourcePanelState extends State<ProjectSourcePanel> {
     widget.onProposal?.call(captured);
   }
 
+  void _history() {
+    final controller = ImportedAdvisoryHistoryController(
+      root: widget.root,
+      store: ImportedAdvisoryStore(widget.records),
+    );
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => ImportedAdvisoryHistoryScreen(controller: controller),
+      ),
+    );
+  }
+
   void _advisory() {
     final owner = _controller, inspection = widget.inspection;
     if (inspection == null || widget.onAdvisory == null) return;
@@ -261,6 +276,10 @@ class _ProjectSourcePanelState extends State<ProjectSourcePanel> {
                     onPressed: c.canPreparePlan ? _plan : null,
                     child: const Text('Plan with captured source'),
                   ),
+                OutlinedButton(
+                  onPressed: _history,
+                  child: const Text('View saved advisory answer'),
+                ),
                 if (widget.inspection != null && widget.onAdvisory != null)
                   OutlinedButton(
                     onPressed: c.canPrepareAdvisory ? _advisory : null,

@@ -36958,3 +36958,30 @@ all matrix statuses remain to be measured. Required CI/fresh exactreview/verifie
 merge before Done; task-to-merge/CI observation wait pending, no guaranteed latency
 or cost reduction claim. No model calls/purchases/settings/protection changes.
 Full404open/creatorBlocked/SDKtrust/analysisdisabled/#400/marketplace/F23last unchanged.
+
+
+### 2026-11-23 — F20/#404: verified CI partition delivery; saved-answer access admitted
+
+PR #909 verified merged as c51ee3361f72dcb057835c25aaa18879ceaa3128;
+remote main tree 52c1be678b5b46913dd2b413f147fa6804dadc31 equals tested tree.
+CI 45263365047: all required jobs/steps passed, no unresolved review threads;
+Linux passing test identity multiset exactly matches prior unsharded 3397 passed,
+103 skipped. Required job span 525 seconds (8m45), versus observed prior
+1431/1394/1074 seconds. One run is not a future latency guarantee; summed job
+wall time is not billing or CPU usage. Full #404 remains open. Claim and integration
+lock released after recording exact review, checks, merge and outcome.
+
+Next bounded task 404-advisory-history-access-v2 (F20, existing umbrella #404)
+is claimed in registered worktree on verified main, branch404-advisory-history-access.
+Concrete gap: ProjectSourcePanel requires canPrepareAdvisory before opening the
+only saved-answer route; ImportedAdvisoryController requires inspection/context,
+although ImportedAdvisoryStore.load(root) needs neither source capture nor model.
+Acceptance: saved history accessible independently of fresh capture/host support;
+read-only root-scoped storage, zero source/provider calls or writes, explicit
+historical/unverified provenance, private corrupt-record errors preserving last
+loaded answer, safe controller/view lifecycle. Validate controller/widget failure
+regressions, derived inventory, format/analyze/tests/web build, IAB and required CI
+before exact review/merge. No schema changes, replay, execution, approvals or live
+inference implied. Marketplace/#400/F23 order unchanged. Implementation started;
+not Done and no feature acceptance claimed. Initial claim had a wrong inventory
+path; released without edits and corrected exclusive scope acquired before work.
