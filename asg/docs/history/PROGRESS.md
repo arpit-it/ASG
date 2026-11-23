@@ -34325,3 +34325,53 @@ all matrix statuses remain to be measured. Required CI/fresh exactreview/verifie
 merge before Done; task-to-merge/CI observation wait pending, no guaranteed latency
 or cost reduction claim. No model calls/purchases/settings/protection changes.
 Full404open/creatorBlocked/SDKtrust/analysisdisabled/#400/marketplace/F23last unchanged.
+
+
+### 2026-11-23 — F20/#404: verified CI partition delivery; saved-answer access admitted
+
+PR #909 verified merged as c51ee3361f72dcb057835c25aaa18879ceaa3128;
+remote main tree 52c1be678b5b46913dd2b413f147fa6804dadc31 equals tested tree.
+CI 45263365047: all required jobs/steps passed, no unresolved review threads;
+Linux passing test identity multiset exactly matches prior unsharded 3397 passed,
+103 skipped. Required job span 525 seconds (8m45), versus observed prior
+1431/1394/1074 seconds. One run is not a future latency guarantee; summed job
+wall time is not billing or CPU usage. Full #404 remains open. Claim and integration
+lock released after recording exact review, checks, merge and outcome.
+
+Next bounded task 404-advisory-history-access-v2 (F20, existing umbrella #404)
+is claimed in registered worktree on verified main, branch404-advisory-history-access.
+Concrete gap: ProjectSourcePanel requires canPrepareAdvisory before opening the
+only saved-answer route; ImportedAdvisoryController requires inspection/context,
+although ImportedAdvisoryStore.load(root) needs neither source capture nor model.
+Acceptance: saved history accessible independently of fresh capture/host support;
+read-only root-scoped storage, zero source/provider calls or writes, explicit
+historical/unverified provenance, private corrupt-record errors preserving last
+loaded answer, safe controller/view lifecycle. Validate controller/widget failure
+regressions, derived inventory, format/analyze/tests/web build, IAB and required CI
+before exact review/merge. No schema changes, replay, execution, approvals or live
+inference implied. Marketplace/#400/F23 order unchanged. Implementation started;
+not Done and no feature acceptance claimed. Initial claim had a wrong inventory
+path; released without edits and corrected exclusive scope acquired before work.
+
+
+2026-11-23 F20/#404 history-access implementation checkpoint: added dedicated
+read-only controller/screen and always-available ProjectSourcePanel history route.
+Controller has no source/provider dependencies; route snapshots one controller.
+14 focused controller/view/source-panel tests pass, including actual saved-answer
+render before capture, corrupt reload retaining previous answer, no storage writes,
+and replacement/disposal. Initial fixture endpoint lacked canonical trailing slash;
+corrected fixture, retained production record validation and reran all14 successfully.
+Analysis passed; web build passed18.4s; derived inventory refreshed; diffcheck clean.
+Full regressions running in /tmp/asg404-history-full-tests.log. Browser validation,
+final source review, publication and required CI remain pending. Not Done.
+
+
+2026-11-23 F20/#404 final local history-access verification: full Flutter suite
+3526passed/13skipped (129s); analyze clean; production web build18.4s. IAB
+isolated fixture at127.0.0.1:8415 used production ProjectSourcePanel/history route
+with read-only injected saved record, no inspection/context/source provider/model
+client. Source-read button disabled on web; saved-history button enabled and
+rendered retained question/answer/digest/model labels and historical/unverified
+notice. Fixture answer deterministic, not live inference or persistence evidence.
+No new live-model acceptance claimed. Focused14pass; corrupt reload preserves
+last good record. Ready for exact review/publication; CI/merge still pending.
