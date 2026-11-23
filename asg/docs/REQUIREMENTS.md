@@ -36031,3 +36031,54 @@ and version-family mapping https://github.com/libressl/portable/blob/v3.3.6/OPEN
 Only4canonicaldocs differ from mainfa24564c, production/policy/assets unchanged.
 ExactPRreview/requiredCI/verifiedmerge remain before bounded capabilityreport Done
 and captured-source advisorylive taskstart. No payload/trust/SDKexecution admitted.
+
+
+### Canonical task: 404-private-ci-runtime-budget — In progress
+
+Existing F20/#404 delivery prerequisite, independent of pending source-advisory live
+acceptance/PR899. Root integration owner released that writer claim with its draft,
+owned fixture and unresolved acceptance preserved, then claimed this task in the same
+registered worktree from verified main08808c5f. No dependent feature or duplicate issue.
+
+Concrete gap: PR899 CI45138918004 Flutter attempts1 and2 both cancelled at the unchanged
+20minute job budget during the main test suite. Attempt2 ran08:50:12–09:10:24UTC;
+tests still reported passes immediately before cancellation (3179 passing log lines,
+not a complete suite count); only error marker was cancellation. Browser/build steps
+were skipped, so neither attempt is a pass. Prior public PR898 run45120910488 completed
+all checks on identical app/test sources; observed primary suite began05:57:47UTC and
+browser transport began06:06:58UTC. Host/visibility timing correlation is not a proven
+hardware diagnosis; no paid runner, billing or platform change is authorized/inferred.
+
+Bounded implementation: change ONLY Flutter job timeout20→40minutes, a finite budget
+for the observed slower progress plus remaining checks. Preserve every test/build,
+required job name, pinned action, read-only permission, trigger/concurrency policy and
+Python5minute budget. Acceptance: structural diff permits exactly that scalar change,
+product/inventory checks, fresh exact PR review and actual required remote CI success.
+Timeout increase is a scheduling hypothesis until measured; no skipped test or local
+pass substitutes for GitHub CI. Keep draft if protection/other merge gates unmet.
+No model request/runtimestart/download/ownerdata/native creator/SDK authority changes.
+Full404open/creatorBlocked/analysisdisabled/#400/marketplace/F23last remain unchanged.
+Source-advisory live acceptance stays pending in PR899; localmodel unavailable at last
+0919UTC GETs, zero inference. No unprotected merge or Done claim.
+
+
+### Owner-requested revision: run generation builds after merge or manually
+
+Owner explicitly requested moving build generation out of the PR/merge wait. This
+supersedes the earlier per-PR platform-build requirement for the two named CI build
+commands only. Current404-private-ci-runtime-budget scope/PR900 is revised coherently:
+PRs retain formatting, analysis, complete unit tests, Chrome storage/UI tests, actual
+browser transport fixture, static HTML template fixture and all Python fixtures.
+Keep historical required Flutter/Python job names to avoid silently changing required
+status contexts. Move flutter build web and the ASG_REAL_GENERATION=true independent
+Flutter-project build test to a distinct builds job gated to main push or manual
+workflow_dispatch, after flutter/runtime success. No PR triggers that build job.
+Finite budgets: Flutter checks40minutes, post-merge builds20, Python5. Same pinned
+actions/read-only permissions/checkout credentials disabled/triggers/concurrency.
+Build failures become post-merge feedback; PR checks no longer prove build success.
+No deployment, release publication, paid runner or protection/settings changes.
+The observed prior20minute cancellations happened during unit tests BEFORE builds;
+this removes later build time but does not prove the test-suite slowdown is solved.
+Keep actual CI pending until observed; no skipped tests or fake merge readiness.
+Source-advisory live acceptance/PR899 and restored merge protections remain separate
+pending prerequisites. Full404open/creatorBlocked/#400/marketplace/F23last unchanged.
