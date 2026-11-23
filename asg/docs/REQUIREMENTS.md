@@ -36760,3 +36760,87 @@ Full404open/creatorBlocked/SDKtrust/analysisdisabled/#400/marketplace/F23last un
 Report validation: advisory controller/screen34pass/2s; complete Chrome storage7pass;
 diffcheck clean; production/test/tools/workflow unchanged from verifiedmainac4cecfd.
 Ownedpreview8414 confirmed closed. Existing model left running, runtimeworker released.
+
+
+### Live IndexedDB report Done; CI test-latency prerequisite investigation started — 23 November 2026
+
+PR907 verified merge37eadecfd706a138c4c498c32f1fce15d0ceea60,
+tree3580643c42e307496721f3d7819cbb78a36d1742 matches reviewed2bcbfa10/
+local2923ebd9. CI45249434716 Flutter137954830651/Python137954838498 allsteps
+pass/log0errors; PRbuild skipped. Fresh exactreview/0threads and expectedhead merge;
+plugin mergedPR/main/fetchedorigin match; #404open. Coordinator merge/outcome recorded,
+bounded live page-reload task Done. Named isolated testDB retained; preview8414closed,
+existing Qwen running; broader platform/browserprocessrestart/nativeGit limits remain.
+
+Next canonical F20/#404 task404-ci-test-timing, In progress: bounded prerequisite
+investigation for the owner's slow PR/merge request, continuing existing PR900 CI
+workflow work. PR900 already moved generation builds after merge and explicitly
+left test-suite slowness unresolved. Concrete current evidence: GitHub CI45241644306
+Flutter137927565966 main test step18:46:15–19:06:13UTC,1198providerseconds; no PR
+build runs. Recent local full suite is113seconds on this Mac, a different host and
+not causal evidence. No other open PR after907; reuse404, no speculative feature.
+
+Acceptance: bind step timing from at least2passed PR runs to exact revisions and
+existing required command/check coverage; perform one opt-in profiling execution of
+current full Flutter regressions locally with machine events and explicit host/
+reporter/source identity. Derive measured per-test durations/counts/skips and state
+parallel timing limits; identify a bounded, check-preserving next action only if
+evidence supports it. No reduced checks/cases/skips, timeouts, runner purchase,
+action/dependency changes, workflow/protection/settings change or live inference.
+Scope four canonical docs, profiling artifacts private outside repo; tests execute
+unchanged approved source. Provider/local wall/per-test metrics remain distinct;
+no claimed CI speedup from local timings. Validate report data and existing product/
+inventory checks; requiredCI/freshreview/verifiedmerge before investigation Done.
+Full404open/creatorBlocked/SDKtrust/analysisdisabled/#400/marketplace/F23last unchanged.
+
+
+### CI test timing investigation: measured remaining PR wait — 23 November 2026
+
+Existing workflow unchanged (Git bloba58406b6a5b8467c52712f2c674d3acfdf24af26).
+Three passed pull-request runs, exact heads and provider-reported step elapsed seconds:
+
+| Run / published head | Main Flutter tests | Chrome checks | Format | Analyze | Browser transport | HTML fixture |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 45229684434 / 26538491 | 1230 | 83 | 5 | 21 | 36 | 2 |
+| 45241644306 / 69a9f9a6 | 1198 | 79 | 5 | 18 | 33 | 2 |
+| 45249434716 / 2bcbfa10 | 909 | 68 | 3 | 16 | 26 | 1 |
+
+All required Flutter/Python job step-name sequences identical and every executed
+step successful; separate generation-build job skipped on all three PRs. This
+confirms the remaining measured wait is dominated by the main regression command,
+not PR build generation. It does not diagnose CPU, cache, reporter or runner cause.
+CI label ubuntu-latest; latest907 log imageubuntu-26.04. Hardware limits unmeasured.
+Latest907 CI reported3397pass/103skip, Chrome18pass. These are distinct from Mac
+counts; platform-conditionals/#400 are not promoted or silently removed.
+
+One unchanged-source local profiling execution: flutter test --no-pub --machine,
+source480e3707 (admissiondocs only, app/test/tool/lock trees identical to main37eadecf).
+Darwin/arm64/14logicalprocessors; existing Flutter3.47.6/Dart3.13.5. Local wall
+116.448seconds, return0,3521visiblepassed/13skipped,397hiddenloader events and
+397non-test daemon frames. All test starts completed once, no malformed JSON, final
+runner success; hidden loaders excluded from visible counts. Raw machineeventSHA256
+6fe72b55c7945c12a1ff063f195c54a6c160e5e78487542d90ec4306d0c96483.
+
+Largest measured non-skipped local case durations: linked commit comparison strict
+malformed-wire matrix18.991s; linked edit-record sixteen-attempt retention13.127s;
+actual isolated diagnostics/nativecopies/database reopen10.798s. Largest observed
+file case span linked diagnostics controller31.617s, comparison request28.734s.
+These include awaiting/setup/scheduling and overlap across suites; not CPU cost or
+exclusive attributed cost, and sums are not walltime. Different Mac/CI platforms,
+reporters and selected conditional cases prevent causal or speedup comparison.
+
+Evidence-backed next prerequisite: experiment with existing Flutter --total-shards
+and --shard-index flags before any workflow change. Installed Flutter command/runner
+source advertises/forwards both. A bounded two-shard coverage experiment must prove
+complete baseline case multiset, disjoint suite assignment, pass/skip parity and
+record wall timings on identical source/host. It cannot claim CI acceleration from
+local data. No test/case/check removal, skip changes, timeout reduction, runner
+purchase/action/dependency/workflow/protection change proposed as a delivered fix.
+No new experiment is executed under this one-profile contract.
+
+Private /tmp/asg404-ci-test-timing-report.json binds provider timing JSON, local
+metadata/events/summary, exact source trees and workflow SHA. Parser invariant and
+required command-sequence checks pass; product32/inventory9pass; diffcheck clean.
+All production/test/tools/workflow files unchanged; no live inference or model
+changes. Required report CI/freshreview/verifiedmerge remain before task Done.
+Full404open/creatorBlocked/SDKtrust/analysisdisabled/#400/marketplace/F23last unchanged.
