@@ -20130,3 +20130,54 @@ Full404open/creatorBlocked/SDKtrust/analysisdisabled/#400/marketplace/F23last un
 Report validation: focused advisory controller/screen34pass/2s; diffcheck clean.
 Production source/tests/tools/workflows unchanged from verifiedmain6f49dc13.
 Ownedpreview8413 confirmed closed; all3preflights/build identities bound in receipt.
+
+
+### Live retry report Done; browser advisory persistence prerequisite started — 23 November 2026
+
+PR905 verified mergeac567e592ea48beaa0cb617a27dd012c5cda61f1,
+treeb82f28146a6b2af5972bfa0e6b29280fed286d14 matches reviewed candidate
+d4d8a0e1/locale2a7807e. RequiredCI45236034857 Flutter137907893831 and
+Python137907893382 allsteps/poststeps pass/log0errors, PRbuildskipped. Fresh exact
+review/0threads and expectedhead merge; plugin mergedPR/main/fetchedorigin agree;
+404 remains open. Coordinator merged/outcome recorded; bounded retry-diagnostics
+report Done. Earlier same-question success/cause remains unproved. Prior PR904 main
+CI45234880943 actual web/generatedproject build137918551785 pass/log0errors.
+
+Next canonical F20/#404 task404-advisory-browser-storage, In progress. Concrete
+acceptance gap: native advisory database reopen/conditional durability tests exist,
+but browser_storage_test.dart has no imported advisory coverage; actual IAB fixtures
+used MemoryRecords and cannot establish IndexedDB persistence. Add bounded Chrome
+regressions using real isolated databaseFactoryWeb/StudioDatabase and actual advisory
+controller/store with deterministic provider. Verify completed answer/provenance
+survives close/reopen exactly; load does not construct/dispatch a provider; stale
+durable settings after reopen refuse dispatch without overwriting savedanswer.
+Test database has unique disposable name; preserve ownerdata and production formats.
+Existing browser CI already runs browser_storage_test.dart. Focused Chrome tests,
+product/inventory checks, required CI/fresh exact review/verified merge before Done.
+Scope: browser_storage_test.dart, derived acceptance_inventory.json if regeneration
+requires it, and four canonical docs; no production/workflow or nativehelper claims.
+No live inference needed for deterministic storage regressions; existing model left
+running and no runtimeworker assigned. Broader durable livebrowser/nativeGit/general
+F20/CE01 acceptance remains pending; creatorBlocked/SDKtrust/analysisdisabled/#400/
+marketplace/F23last unchanged.
+
+
+Browser advisory storage implementation: added one actual Chrome IndexedDB flow in
+the existing browser_storage_test.dart CI entry. Production StudioDatabase, advisory
+controller/store and captured-source context; deterministic identity-bearing provider.
+Save completed answer, close database, reopen/migrate, load exact encoded answer and
+raw record/provenance, assert providerfactory/generation count stays1. Change durable
+model settings directly behind reopened cache; next separately confirmed question
+refuses before provider construction/dispatch, retaining exact saved/raw durable
+answer and no unsaved result. Dispose controllers, close DB, delete only unique
+asg-advisory timestamp test DB. No network/model inference/nativefile effects.
+Initial fixture compilation used an unavailable config.toJson method; corrected to
+existing settings JSON. Final focused Chrome1pass, full Chrome storage7pass; full
+Flutter3521pass/13opt-in skips1m53s; analyze noissues3.1s; format929files0changes;
+product32/inventory9pass and diffcheck clean. Derived inventory unchanged. Production
+source/tools/workflows unchanged; no runtime/platform build required for test-only
+change. This verifies database close/reopen with synthetic reply, not full browser
+restart/live IndexedDB advisory/nativeGit/general F20 acceptance. Required remoteCI/
+fresh exact review/verified merge before task Done. Existing Qwen left running; no
+runtimeworker needed. Full404open/creatorBlocked/SDKtrust/analysisdisabled/#400/
+marketplace/F23last unchanged.
