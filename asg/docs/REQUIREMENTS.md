@@ -35820,7 +35820,7 @@ boundedobservation Done. Full404open/creatorBlocked/analysisdisabled/#400/market
 F23last/ownerprocesses/lastoutputs/unrelatededits retained.
 
 
-### Canonical task: 404-linked-sdk-cms-verifier-admission — In progress
+### Canonical task: 404-linked-sdk-cms-verifier-admission — Done
 
 Existing F20/#404 precise local prerequisite. Dependency verified merge/finalreview
 of404-linked-sdk-specialslot-observation. Gap: ordinary and presentnative specialhash
@@ -35975,7 +35975,7 @@ exactreview/CI/verifiedmerge; Done only bounded capability audit, full404/SDKtru
 creatorBlocked/analysisdisabled/#400/marketplace/F23last remain pending.
 
 
-### Canonical task: 404-source-advisory-live-acceptance — Queued
+### Canonical task: 404-source-advisory-live-acceptance — In progress
 
 Existing F20/#404 unmet Mac-local operation acceptance, crosscutting F22 exactmodel/
 operation evidence; not a new feature or #396 profileclaim. Dependency currentCMS
@@ -36082,3 +36082,207 @@ this removes later build time but does not prove the test-suite slowdown is solv
 Keep actual CI pending until observed; no skipped tests or fake merge readiness.
 Source-advisory live acceptance/PR899 and restored merge protections remain separate
 pending prerequisites. Full404open/creatorBlocked/#400/marketplace/F23last unchanged.
+
+
+### Verifier capability report verified merge; live advisory preflight pending
+
+PR #898 protected-merged08808c5faaece3aa00def276cd7a8d28908a3347; pluginmain,
+mergedPR/rawtree/fetchedorigin agree testedtreee0beb964d92982d66edb6a985832426b963e5f1d.
+Local2a234a94/publishedfa3a0644; CI45120910488 Python137514215348/
+Flutter137514215557 EVERYstep/poststep success, decoded0errors/Python0ResourceWarnings.
+Fresh exact4docreview/unchangedhead-base-tree/0threads and positive coordinatorready
+preceded protectedmerge. Manual observedCI738seconds, providerdurationunknown.
+Coordinator merged/outcome recorded and integration/claim released. Done ONLY for
+bounded installedtool capability audit/privateprobe fault controls. No CMS/SDKpayload
+processing/calibrated signatureverification/chaintrust/publisher/creator/analysis
+admission follows from documentedhelp. Full404open/SDKtrust/creatorBlocked/#400/
+marketplace/F23last retained.
+
+Immediately claimed queued404-source-advisory-live-acceptance from verifiedmain in
+same registeredworktree/directissuebranch, existing404/no duplicateissue. Root was
+recorded in issue404 as sole runtimeworker BEFORE current preflight. Current newtask
+is independent existing captured-source operation acceptance (PR804 zero-live), not
+permission from CMSaudit. Read-only fixed GET /health and /v1/models at127.0.0.1:8765,
+3s/65536bytecap/no redirects/proxy/alternatehost. First normalcontext attempt at
+2026-11-23T06:11:59.941450Z returned URLError errno1 Operation not permitted forboth;
+this is networkpermission failure, NOT evidence serverunavailable. Preserved receipt
+/tmp/asg404-source-advisory-live-preflight-restricted-context.json
+SHA256e044d0a337e52c0e9c5a42efb0e6246e0c2919c0b0def2e55e6e9990443e0816.
+
+Automatic review approved narrowly scoped readonly loopback recheck of exact
+hash-pinned preflightscript (no inference or serveraction). At
+2026-11-23T06:12:49.975427Z BOTH endpoints returned errno61 Connection refused. Thus
+no current readyidleMLXMetal health/modelinventory/responseidentity/live acceptance
+established. Zero inference requests; no runtime start/replace/kill/download or owner
+process effects. Script /tmp/asg404-source-advisory-live-preflight.py SHA256
+87fc98128bed2241e6b4c8829f6b7f6daffc1a71e61a3fed1881f4253929d584;
+current.jsonf03e38816095ed428b031c7c274b0fe5d5d66de847f72e6fba06ff8518358027.
+Knownpreflight requests settled; root releases runtimeassignment with NO owned live
+request, taskclaim retained for continuation. No unrestricted payload/inference or
+alternate runtime was authorized/attempted by that networkcheck.
+
+Useful local prerequisite completed same run: actual imported_advisory_test.dart
+26PASS/2seconds, including sourceconsent/responseidentity refusals, persistence/CAS,
+failed-save/previousanswer and actual isolatednativeDB close/reopen cases. Providers
+are SYNTHETIC, not live acceptance or semanticquality. Log
+/tmp/asg404-source-advisory-live-readiness.log SHA256
+38d43784b9b77f25adf1731a335a82a2247453d44bbe94a4ee4e6724e358a20d.
+No ownerrepo/globalsettings/source/tool/SDK execution or stableapp change. Live task
+In progress with runtime prerequisite Pending; needs existing owner-managed endpoint
+readyidle/exactQwen3.8-27B-4bit/MLXMetal health+inventory before ONE explicitconsent
+ownedsource actualprovider/nativeDBreopen request. Do not start/replace runtime or
+substitute synthetic evidence. Newtask notDone/notpublished; current localcheckpoint
+preserves prior mergecloseout and actual startedwork. Ownerprocesses/lastoutputs/
+Stop/cleanupuncertainty and fullF20/creator/SDKtrust boundaries preserved.
+
+
+### Captured-source advisory owned end-to-end fixture readiness
+
+Resumed owned404-source-advisory-live-acceptance from local93363d71; pluginmain still
+08808c5f,404open/no openPRs, registeredworktree/cleaninitialstate/validclaim. Read
+canonical instructions/solequeue/recenthistory; no independent secondreadywriter.
+Prepared PRIVATE /tmp/asg404_source_advisory_owned_fixture_test.dart using actual
+ImportedAdvisoryController/Store and isolated nativeSembast/SharedPreferences mocks.
+Owned synthetic int ownedDouble source is injected typedcapture DATA, not a filesystem
+read, nativecreator credential or SDKexecution. Own temp rootlabel/records only;
+private config exact8765/Qwen3.8-27B-4bit/512outputtokens, finite180s request/2s cleanup.
+Default SYNTHETIC_READINESS_ONLY path verifies explicitconsentfalse0provider/0generation/
+noanswerwrite, then1syntheticprovider generation, source/request/context/config and
+responseidentity preservation, byteidentical nativeDBclose/reopen with providerfactory
+forbidden duringreopen, knownownedfixture cleanup. Syntheticmodel label is supplied
+data, NOT measured runtimeidentity or livepass. Schema privacy asserts no rawcapture
+fields; an advisoryanswer may legitimately quote ownedsource.
+
+Read-only review corrected future LIVE guard before any modelrequest: requires status
+ready and streamingtrue, not merelyidle/backend/model; entire status+body read has
+3s deadline/16384bytecap/directloopback/noredirect/duplicateJSON refusal, not an idle
+stream-only timeout. Reuses existing requireSourceRequestLiveReadiness with exact
+MLXMetal/idlesingleQwen inventory/typed schema1 input/output4096 budget metadata.
+Pure guard positive+7rejections and nativefixture give2PASS/0seconds, no HTTP/model
+request in testedmode. LIVE opt-in branch remains UNEXECUTED; future confirmation
+still needs fresh runtime checks/exclusiveworker/one actualprovider response identity.
+Private recovery retains ownedDB/unsavedrecord on future error/cleanupuncertainty;
+that futurefailure path not claimed live-tested or crashproof. No model/source/tool/
+SDK execution, semanticquality/injectionimmunity/fullcontext/UI/device/Done claim.
+FixtureSHA2567779a321f95fbb6d2bd40b7be9106a79988a9aafeec897de14ac860401fcd242;
+log/tmp/asg404-source-advisory-owned-readiness.log
+6ef759a2aee08c03fc755582aa057c37a19216993f7e163f18356f03ce9ec4dc;
+SYNTHETIC report/tmp/asg404-source-advisory-owned-readiness.json
+5ff492f0967f0a970df803f46353c6240d6765b45f1ac95e401ef42e11cc17ae.
+
+Root runtimeworker reassigned in issue404 BEFORE fresh approvedreadonly loopback
+GETpreflight, no inferenceauthorization shortcut. At2026-11-23T06:23:04.240285Z,
+/health and/v1/models BOTH errno61 Connection refused, eligible=false. Zero inference,
+no serverstart/replace/kill/download/ownerprocess action. Strengthened duplicate/type/
+ready/streaming/singleinventory/budget preflightscriptSHA
+7a1ebbe484666312c6bdd1b871db52913780b9ba5efabf78071e3f422d625775;
+/tmp/asg404-source-advisory-live-preflight-current.json
+253432f1ec590dfaac79157aa4b750ce73576e39f084013c989d8c7e5af2e06c.
+Old87fc9812 script preserved as*-preflight-initial.py; earlier permission-only and
+connectionrefused receipts retained. Currentreadrequests settled, root runtime
+assignment RELEASED with no ownedlive request; taskclaim retained for continuation.
+Liveacceptance remains Pending/Inprogress, not Done: owner-managed exactQwen8765
+ready/streaming/MLXMetal/idle health and matchinginventory required before one actual
+consented sourceadvisory/nativeDBreopen run. No automatic runtime remediation or
+synthetic substitute. Current localcheckpoint only; requiredfullchecks/exactreview/
+CI/verifiedmerge remain before eventual acceptance Done. Parent404/creatorBlocked/
+SDKtrust/analysisdisabled/#400/marketplace/F23last and unrelatedownerdata remain.
+
+
+### Owner private-visibility change: access verified; protected-merge gate unavailable
+
+Owner explicitly reports ASGmadeprivate and requests continued work/access verification,
+with signed-in IAB available for settings. Connected GitHub plugin get_repo confirms
+visibility private/id1432655522 and reported pull/push/admin permissions; private main
+08808c5f, issue404open and PRlisting read successfully. This verifies private read
+access and REPORTED writepermission, not a new published mutation. IABsignedin as
+owner independently shows Privatebadge and opens repository/settings. No credential,
+permission, billing, visibility or account settings changed; no purchase/upgrade.
+
+Material external constraint: branch API reports main protected=false, protection
+required_status_checks enforcement_level=off/contexts[]/checks[]. Rulesets API403 says
+upgrade to GitHubPro ormakepublic; branch-protection API403 integrationadministration
+access unavailable. Used IABfallback for this unsupported administration check:
+Settings→Branches lists no rules, Settings→Rulesets says no rulesets and explicitly
+rules will NOT be enforced on this private repository under currentplan (UI offers
+Teamorganization move). This is a plan/visibility effect, not loss of private code
+access. DO NOT treat absence of enforcement as permission to merge or bypassAGENTS.
+Local implementation/checks and PRpreparation remain possible; protectedmerges MUST
+wait until owner chooses a plan supporting privateprotection and actual enforcement
+is restored/verified (personal GitHubPro or suitableorganizationplan), or explicitly
+changes visibility. No implicit billing/subscription or weakening of review/CI gates.
+Future verification must check exact requiredPR/CI/up-to-date/conversations/adminno-
+bypass/forcepush-delete limits, not assume upgrade alone restored oldrules. No feature
+Done/merge/remote mutation claimed from today's accesscheck.
+
+Resumed currentowned live-advisorytask in registeredworktree/directissuebranch;
+model preflight remains independent of GitHubvisibility. At
+2026-11-23T08:01:25.217591Z approvedbounded GET /health and/v1/models on8765 both
+ConnectionRefused errno61. Zero inference/serveractions, no runtime start/replace/
+kill/download, ownerprocesses preserved. Currentprivate receipt
+/tmp/asg404-private-access-runtime-preflight.json; root workerassigned beforeGETs
+and released aftersettledpreflight, no ownedlive request. Prepared SYNTHETIC owned
+fixture/2PASS consent-nativeDBreopen/strictreadyguard evidence retained, NOT livepass.
+LiveF20 prerequisite remains exactQwen3.8-27B-4bit/MLXMetal/readyidle/streaming and
+matchinginventory before one consented actualprovider request. Task Inprogress,
+notDone; currentlocalcheckpoint only. #404/#400/creatorBlocked/SDKtrust/marketplace/
+F23last remain unchanged. Repositoryprotection gates protected MERGING only, not branch/PR publication;
+private access itself does not block local development. Unrelated primarycheckout
+edits, lastworkingoutputs and approvallimits preserved. Claim renewed; no integration
+lock or PRmerge attempted.
+
+
+### Owner clarification: private access permits branch and PR publication
+
+Owner explicitly requests fixing PRgeneration for any given task. Branchprotection
+is a MERGE requirement, not a prerequisite for featurebranch pushes or PRcreation.
+Correct the previous unmerged wording accordingly: absent private-plan enforcement
+must NOT stall reviewable issuebranches or draftPRs. Existing GitHub app can read
+private code/issues and reports writepermission; actual currentpublication will
+verify permitted writes rather than infer them from publicaccess. Keep private
+visibility/billing/settings unchanged. Never buy an upgrade or waive protectedmerge
+rules as an implicit consequence of this request.
+
+For an issue-scoped, claimed, reviewable increment, run appropriate localchecks,
+publish only its testedtree through connectedGitHub, and open a PR to main. Use a
+DRAFT when realacceptance/runtime/prerequisites remain pending; name those limits
+and retain issueopen/Doneunchecked. Separate PRpublication/access, localvalidation,
+requiredCI and mergeeligibility in reports. No waiting for paidbranchprotection to
+CREATE a PR; no unprotectedmerge or completionclaim. This applies to futuretasks,
+with canonicalqueue/dependencies/pathownership and normalreview/checks preserved.
+Current404-source-advisory-live-acceptance will publish its prepared-ownedfixture/
+readiness/network/protection evidence as draft, not syntheticlivepass. No production
+source/model/runtime/settings change; currenttask remains Inprogress/Pendinglive.
+
+
+Private draft-PR publication localchecks passed: Flutter3519/13explicit skips2m05s,
+analyze clean3.7s,929fileformat0changes2.23s, web16.8s, product32/inventory9pass;
+logs /tmp/asg404-pr-publication-{flutter,analyze,format,web,product,inventory}.log.
+Only4ownedcanonicaldocs differ from main08808c5f; no production code or ownerdata
+changed. Publish this exacttestedtree as DRAFT for current404acceptance/readiness/
+privateaccess/PRworkflowclarification evidence. Draftpublication is not liveacceptance,
+requiredCIpass, protectedmerge or Done. Runtime-ready and enforcedmerge prerequisites
+remain separately pending; neither prevents an authorized issuebranch/draftPR.
+
+
+### PR900 verified IAB merge; pending advisory acceptance resumed
+
+Owner explicitly requested merging PR900 through GitHub IAB after known disabled
+private-plan protection. Fresh exacthead ea8e63e3/local425bd191 review and successful
+CI45150646583 (Flutter/Python every step/poststep, decoded0errors) preceded marking
+ready and squashmerge. IAB shows merged/closed8da44dcee83400483274f04723510413bbd6d2af;
+connectedplugin main/mergedPR and fetchedorigin agree testedtree
+1fc82c68194d08e0fcf8f78263364723fe0bf376. No protection/settings changes or general
+future bypass authorization; owner instruction applies to this PR900 merge.
+Bounded404-private-ci-runtime-budget scheduling implementation Done: PR tests remain,
+web/generated-project builds run mainpush/manual after checks; postmerge45158267644
+started, actualbuildsuccess still pending. Umbrella404 stays open; no fullF20/livepass.
+Coordinator merged/outcome recorded, integration/claim released. Owner maincheckout
+and unrelated edits untouched. Runtime Qwen live advisory acceptance/PR899 not waived.
+
+Immediately resumed existing404-source-advisory-live-acceptance under fresh bounded
+coordinator track404-source-advisory-live-resume, same dedicatedissuebranch and registered
+worktree/fourdocscope. Released task IDs cannot be reclaimed; coordinator refused old
+ID before any edit, so the newtrack records explicit continuation, not a duplicate
+requirement/issue. Prepared ownedfixture remains preserved. Next is runtime readiness
+and safe currentmain integration before any revised publication; no inference claimed.
