@@ -32544,3 +32544,165 @@ Live probe/reportSHA above unchanged. Only4canonicaldocs differ from mainc086224
 production source/assets/policy unchanged. Synthetic fixtureSDK bytes were READ ONLY,
 never executed; normal Flutter checks use existing developmenttoolchain separately.
 ExactPRreview/requiredCI/verifiedmerge remain before admission Done/dependentprototype.
+
+
+### Native creator admission verified merge; private lifecycle prototype started
+
+PR #892 protected-merged8c629c00d74841db4b69be26fef94e8478fd60b1; pluginmain,
+mergedPR/rawtree/fetchedorigin agree tree8711b36bd3274e3fd98dae613ea1ce0ab46b30ad,
+exact testedlocal1527f7af/publishedd89a73dc. CI45098916692 Python137444959519/
+Flutter137444959829 EVERYstep/poststep success; decoded0errors/Python0ResourceWarnings.
+Fresh exact4doc review/0threads/unchangedhead-base-tree and positiveLOCALREADY preceded
+protectedmerge. Manual observedCI569seconds, providerduration unknown. Local
+Flutter3519/13explicit skips/analyze/format/web/product32/inventory9 and nine shape+
+two actual liveproducer/readonlytransport refusal controls passed. Admission Done
+ONLY for bounded current-boundary decision, no creator authority delivered. Current
+metadata route/source unchanged; actual native invocation/consent/SDKtrust remain
+unmet. Coordinator merged/outcome recorded and integration/claim released.
+
+Immediately claimed404-linked-private-child-creator-prototype on verifiedmain, same
+registeredworktree/directissuebranch,4docscope/rootsoleworker. First PRIVATE fixed
+prototype establishes viable OWNED-PARENT positive: sameharness exclusive parent
+creation/held descriptor, fixed child mkdir returned, nofollow open+registration
+BEFORE first childidentity, parent/child join and child-only removal/absence proof
+with parent retained. Wrongpermit/owner/request/role refuse before childcreation;
+replay refused after successfulcleanup. FD3before/3after, every ownedFD closed and
+knownharness removed. Synthetic permit identity is only trusted control flow, NOT
+native authentication/security boundary or independent defaultcreation proof; no
+current readonlytransport or real SDK/manager/process/hostroute used.
+/tmp/asg404-private-child-creator-initial.py SHA256
+5cf47db70f20cf944d6204837490b6c6a46d64d1da1ce6e83dfd27d4043b61b7;
+.json SHA81728f6153d1a122b4294391ac4b5263575e7c48b616a3ecc052d4474f93a2db.
+Firstpositive only; replacement/FDreuse/Stop/deadline/unknownclose and foreignentry
+preservation are NEXT same-task controls, not inferred passes. No general inputpath
+adoption, SDKacquisition/copy/runtime/analyzer/model/inputrepo execution, subprocess,
+policy/signing/consent/analysisenable/stable replacement/cloud/deployment. Canonical
+prototype In progress; full404/#400/marketplace/F23-last/ownerprocesses preserved.
+
+
+### Private creator replacement red control and held-identity guards
+
+Resumede8e9645a, instructionblobs unchanged, pluginmain8c629c00/#404open/no ready
+independent writer, registeredcleanworktree/currentsoleclaim renewed. PRIVATE red
+control replaces fixed-child AFTER successful exclusive mkdir but BEFORE FIRST open.
+Initial algorithm's sampled childfd/name and heldparent checks ALL pass for the
+REPLACEMENT, not originalcreated directory. Independent harness records original
+identity solely to demonstrate mismatch; this observation is NOT a fix. This is
+an actual FAILED replacement-resistant criterion in private prototype, not a current
+app bypass. Do NOT promote initial positive/first-open stamp into creator authority.
+Prototype cleanup deliberately NOT called: it would target replacement. Both displaced
+original and replacement preserved until independent owning harness tears down its
+OWN finite fixtures; no actual foreignfile affected. All FDs closed3to3/knownharness
+removed. No source/host/manager/SDK/policy route or consent change.
+/tmp/asg404-private-child-creator-preopen-gap.py SHA256
+f267f31c6e31c163659cc7f401e01431650e853c42c8abebbc4502f90c67a298;
+.json SHA7a7abd9eca9ecefef3c0221fcc16a9d09cccb5d0c6683854c55a08890177112d.
+
+Read-only local SDK review: sys/stat.h385/394/420 declare mkdir/mkdirat/mkdirx_np
+returning int STATUS, not retainednewdirectoryFD. mkdtemp.3 declares mkdtemp variants
+returning pathname, unlike regular-file mkstemp's descriptor. open.2 documents
+O_DIRECTORY existingtargettype/O_NOFOLLOW link refusal, not historical mkdir identity.
+Heldparent/mkdirat remove ancestorpath discovery, not entryreplacement by another
+sameparent writer. These reviewed APIs do NOT close demonstrated gap; this is NOT
+proof that no stronger macOS primitive exists. More path/stat samples, randomnames,
+post-open secret or rename alone do not provide missing originalcreation witness.
+Existing private0700 and cooperative serialization do not authenticate exclusion of
+sameUID owner-process writers. Reviewer independently agrees prototype must remain
+UNADOPTED under canonical replacement-resistant requirement; do not silently weaken
+that requirement to a trusted no-other-writer assumption.
+Local files /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/sys/stat.h
+SHA31c8f252b05785343ca577c007657c0fbab45a182b60fc5b73994c621dc318d4;
+usr/share/man/man3/mkdtemp.3 SHA6cb79fb31d8008cba8a5fcfb6d271a493e3f917197f7eb6b25391d12a74cd06c;
+usr/share/man/man2/open.2 SHA24e55f53cda30e0a4499c0285813fe5cc13b018eaada8ac8c2552e7bfecaaf69.
+
+Useful independent HELD-IDENTITY controls also ran: parent name retarget after its
+identity is held refuses before childmkdir; childFD closed/reused for harness-owned
+foreigndirectory (SAME fdnumber observed) refuses identity before close/rmdir.
+Foreignhandle/bothnames remain until separate harness cleanup. Both ownharnesses
+removed and FD3to3. These are private initial assertion-guard observations, NOT
+product refusal integration or a repair for before-first-open gap. Strict Resource-
+Warnings checks pass; no SDK/runtime/analyzer/model/inputrepo program or subprocess.
+/tmp/asg404-private-child-held-identity-controls.py SHA256
+292b1f9a284e590cbdf9495a4f8f4597e681bd784a9fa36ea6232f8747e2d23c;
+.json SHA424c9830951bfaec2708401eaf4d0062499824574cd374bf7b7ea560470d0dea.
+
+Specific F20/private-child-creator prerequisite preventing adoption: demonstrably
+retained ORIGINAL newly-created directory identity/handle, or demonstrably enforced
+exclusive namespace authority covering creation through firstopen (including parent
+rename). Reviewed primitives currently supply neither against injected replacement.
+Do not mint managergrant or claim cleanupauthority on this basis. Next useful local
+work is stronger creation/exclusive-namespace mechanism investigation plus remaining
+Stop/deadline/uncertainclose guards evaluated ONLY as conditional held-identity
+mechanics; they cannot erase this blocker. No owner approval or weaker threat model
+inferred. Current canonicalprototype In progress/acceptance UNMET, not Done; no PR/
+merge/fullchecks claimed for this checkpoint. Preserve current metadata-only app,
+analysisdisabled/full404/#400/marketplace/F23-last and ownerstartedprocesses.
+
+
+### Namespace locks, conditional lifecycle controls and removal red
+
+Resumedd6e918d3, pluginmain8c629c00, soleownedprototype lease renewed and no open ready
+independenttask. Local flock.2 explicitly describes ADVISORY locking. PRIVATE native
+parentdir flock(LOCK_EX|LOCK_NB) and O_EXLOCK|O_NONBLOCK BOTH succeed, but harness
+namespace rename+replacement still succeeds while lock held and firstopen matches
+replacement. Original/replacement preserved; no prototypecleanup, FD3to3/harnessgone.
+Sameprocess namespace operations only, not crossprocess scheduling/alllocks proof.
+These locks do NOT supply the missing demonstrated exclusive-parent namespace.
+/tmp/asg404-private-child-lock-controls.py SHA256
+8d43b4896a27d135bd68d78e9d7f244f9d3b1ca9adc4b15e0c3f1cad30e6b8d1;
+.json SHAdfe6e4bdd204cc171029fbde34df0ed7f65cbfaf19a0e0a8f1cb689bf0b2c420.
+[Apple directory-option documentation](https://developer.apple.com/documentation/system/filedescriptor/openoptions/directory) only promises target
+IS-directory checking, not creation identity. No full OS primitive impossibility
+claim, kernel APIs not user-mode authority and no new native bridge/infrastructure.
+
+Useful PRIVATE CONDITIONAL held-identity lifecycle matrix13controls: success;
+Stop/deadline beforemkdir, afteropen and duringcleanup; closefailure BEFORE/AFTER
+actualclose; foreignentry, child/parentretarget and same-numberFDreuse. Success alone
+performs final originalinput fence. Cancellation drains known output-only cleanup
+then refuses, with ZERO owner input-fence work; uncertainty dominates Stop, preserves
+names/foreignhandle and prevents retry, ZERO inputfences/rmdir. All original fixed
+inputbytes/IDs unchanged, originalparent retained, owningharness separately reconciles
+ONLY its known injections/FDs; FD3to3/allknownharnessesgone. Stable creation interval
+is ASSUMED in these conditionalcontrols, not proven. No currentproducer/SDK/manager/
+nativehandoff or subprocess. These are prototype mechanics, NOT product authority.
+Private first draft incorrectly performed final input fence AFTER Stop; source
+review corrected check-BEFORE-fence and explicit assertion that every noncompleted
+case has0ownerfences. Precheck draft/receipt preserved; do not reuse its weaker
+behavior as final evidence. Strict ResourceWarnings final13controls pass.
+/tmp/asg404-private-child-conditional-lifecycle.py SHA256
+a8beb713b041badb074b8f4072f5eb678e640f8a4f85055637ac2ac90fcfe13c;
+.json SHA2effc90dee7b35a09ce7ff3e44749e89c63ee1e56c0198c6780bf20f45216577.
+Precheck .py SHA34f5f4b602110d8b0ef06d79ff362e2e53ae2e2e6bd9fb86e3ab7bb3cb6906e0;
+.json SHA722d7ae9eb6bff1bb9c1dd07ef948f95217be72d9f01d85cda7ad4c375d8bea2.
+
+Read-only review found SECOND concrete gap: conditionalcleanup closes child, invokes
+afterclosehook, then rmdir(name) WITHOUT rechecking name identity. Replacement after
+close would target foreignname; earlier retarget case is BEFORE cleanup and does
+not cover this interval. New PRIVATE redcontrol joins originalchild, closes its FD,
+then replaces name. rmdir attempt is INTERCEPTED BEFORE deletion and confirms target
+is replacement, not originallycreated child. Both original/replacement preserved
+until independent harness teardown; no actualforeignfile removed, FD3to3/harnessgone.
+Even another pathidentity sample would not establish atomic compare-and-remove.
+/tmp/asg404-private-child-close-remove-gap.py SHA256
+d5c33f8299826c9397eb363d69480f4feea2cc250cb77fe8a19aa834ec59c466;
+.json SHA1db057125ff43b7b4eb537345c22cdccb73280b598bd7a00fba4849e3601cf3b.
+
+Current task acceptance remains UNMET at BOTH creation-to-firstopen and close-to-
+removal identity intervals. Keep prototype UNADOPTED, no source/API/manager/native
+route/consent/SDKtrust or analysisenablement. Required next evidence is a stronger
+creation/removal mechanism or demonstrably enforced exclusive namespace spanning
+both intervals; repeated stat/readonly transport/advisory lock is insufficient.
+No weaker sameUID/no-other-writer threat model approved or inferred. Conditional
+controls remain useful failure/lifecycle evidence only. Prepare DRAFT evidence PR
+with passing requiredchecks and explicit blocked criteria; no Done/merge claim.
+Full404/#400/marketplace/F23-last/unrelated edits and ownerprocesses retained.
+
+
+Private prototype DRAFT publication checks: Flutter3519/13explicit skips1m55s,
+analyze clean3.3s,929fileformat unchanged2.08s, web16.2s, product32/inventory9pass.
+Logs /tmp/asg404-child-prototype-{flutter,analyze,format,web,product,inventory}.log.
+Private lock2/conditional13/controlred receipts above are scoped evidence, NOT fixes
+for either race or replacement-safe cleanup. Only4canonicaldocs differ from main
+8c629c00; production source/policy/assets/hostroute unchanged. Draft remains incomplete,
+no reviewapproval/readiness/merge/Done; stronger namespace/creation/removal evidence
+still required. Keep full404 open and current outputs/ownerprocesses untouched.
