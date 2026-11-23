@@ -4,6 +4,15 @@
 @TestOn('browser')
 library;
 
+import 'package:asg/controllers/imported_advisory_controller.dart';
+import 'package:asg/models/imported_source_context.dart';
+import 'package:asg/models/project_inspection.dart';
+import 'package:asg/models/project_source_observation.dart';
+import 'package:asg/services/imported_advisory_store.dart';
+import 'package:asg/services/inspected_folder_store.dart';
+import 'package:asg/services/model_provider.dart';
+import 'package:crypto/crypto.dart';
+
 import 'package:asg/models/chat_message.dart';
 import 'package:asg/models/project.dart';
 import 'package:asg/services/application_store.dart';
@@ -29,8 +38,123 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sembast_web/sembast_web.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+class _BrowserAdvisoryProvider implements ModelResponseIdentityProvider {
+  int calls = 0;
+  @override
+  String? get completedResponseModel => LocalModelConfig.defaultModel;
+  @override
+  Stream<String> generate(String prompt) {
+    calls++;
+    return Stream.value('Synthetic browser advisory answer');
+  }
+
+  @override
+  Future<void> cancel() async {}
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('IndexedDB advisory reopen retains answer without replay and rejects stale durable settings', () async {
+    final name = 'asg-advisory-${DateTime.now().microsecondsSinceEpoch}';
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    var db = await databaseFactoryWeb.openDatabase(name);
+    ImportedAdvisoryController? current;
+    final provider = _BrowserAdvisoryProvider();
+    var factories = 0;
+    final inspection = ProjectInspection(
+      root: '/browser-advisory',
+      packageName: 'browser_advisory',
+      dartSdk: '^3.0.0',
+      runners: ['web'],
+    );
+    final bytes = utf8.encode('int ownedDouble(int value) => value * 2;');
+    final context = ImportedSourceContext.capture(
+      inspection: inspection,
+      requirements: RequirementsBoard(),
+      request: ProjectSourceReadRequest(
+        root: inspection.root,
+        python: '/unused-fixture-python',
+        selectedPaths: ['lib/owned.dart'],
+      ),
+      observation: ProjectSourceObservation.fromJson(
+        jsonEncode({
+          'version': 1,
+          'scope': 'project-source-files',
+          'status': 'observed',
+          'reason': null,
+          'source_verified': false,
+          'selected_paths': ['lib/owned.dart'],
+          'files': [
+            {
+              'path': 'lib/owned.dart',
+              'byte_length': bytes.length,
+              'sha256': sha256.convert(bytes).toString(),
+              'content_base64': base64Encode(bytes),
+            },
+          ],
+        }),
+      ),
+    );
+    ImportedAdvisoryController create(StudioDatabase records) =>
+        ImportedAdvisoryController(
+          inspection: inspection,
+          context: context,
+          store: ImportedAdvisoryStore(records),
+          createProvider: (_) {
+            factories++;
+            return provider;
+          },
+        )..load();
+    try {
+      var records = await StudioDatabase.migrate(db, prefs);
+      await InspectedFolderStore(records).save(inspection.root);
+      await ModelSettingsStore(records).save(const LocalModelConfig());
+      current = create(records);
+      expect(factories, 0);
+      await current.ask('Explain the source', confirm: (_) async => true);
+      expect(current.error, isNull);
+      final saved = current.saved!.encode();
+      final key = ImportedAdvisoryStore.key(inspection.root);
+      final raw = records.getString(key);
+      expect(factories, 1);
+      expect(provider.calls, 1);
+      current.dispose();
+      current = null;
+      await db.close();
+      db = await databaseFactoryWeb.openDatabase(name);
+      records = await StudioDatabase.migrate(db, prefs);
+      current = create(records);
+      expect(current.ready, true);
+      expect(current.saved!.encode(), saved);
+      expect(records.getString(key), raw);
+      expect(factories, 1);
+      expect(provider.calls, 1);
+      final store = StoreRef<String, String>('records');
+      await store
+          .record('studio.localModel.v1')
+          .put(
+            db,
+            jsonEncode({
+              'baseUrl': 'http://127.0.0.1:8765/v1',
+              'model': 'changed-browser-model',
+              'chatOutputTokens': 512,
+            }),
+          );
+      await current.ask('Next', confirm: (_) async => true);
+      expect(current.error, isNotNull);
+      expect(current.unsaved, isNull);
+      expect(current.saved!.encode(), saved);
+      expect(await store.record(key).get(db), raw);
+      expect(factories, 1);
+      expect(provider.calls, 1);
+    } finally {
+      current?.dispose();
+      await db.close();
+      await databaseFactoryWeb.deleteDatabase(name);
+    }
+  });
+
   test('IndexedDB connection presets survive reopen without changing active config', () async {
     final name = 'asg-presets-${DateTime.now().microsecondsSinceEpoch}';
     SharedPreferences.setMockInitialValues({});
