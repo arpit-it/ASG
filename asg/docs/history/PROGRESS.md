@@ -32410,3 +32410,137 @@ owned transport; next admission examines actual CURRENT default/injected creatio
 and retained original handle through this transport boundary, not a repeat claim
 that continuity alone grants a workspace. Separate diagnostics intent/SDK-review/
 current comparison joins and owner consent remain mandatory before any preparation.
+
+
+### Executable mapping restriction verified merge; native creator admission started
+
+PR #891 protected-mergedc086224e19961308405ee2b3c890d230eb0921f5; pluginmain,
+mergedPR/rawtree/fetchedorigin agree tree643e02f13f677bde3a8f3623888f007c1a5dd872,
+exact testedlocalf5f1efe9/published1a797f4a. RequiredCI45095142013 Python137433193857/
+Flutter137433194058 EVERYstep/poststep success; decoded0errors/Python0ResourceWarnings.
+Linux policy13tests includes3explicit Macnative skips; SAME13allpass currentMac.
+Fresh exact6file review/0threads/unchangedhead-base-tree and positiveLOCALREADY
+preceded protectedmerge. ManualobservedCI approximately15minutes; providerduration
+unmeasured. Local native13/linked123/legacy20/product32/inventory9/Flutter3519+
+13explicit skips/analyze/format/web pass. Deny-only executable mapping restriction
+Done ONLY for inertly calibrated unconnected policy, not SDKtrust/compatibility or
+app execution. Coordinator merged/outcome recorded and integration/claim released.
+Full404/analysisdisabled/#400/marketplace/F23-last retained.
+
+Immediately claimed404-linked-native-creator-authority-admission on verifiedmain,
+same registeredworktree/directissuebranch and4docscope; root sole privatefixtureworker.
+Current host defaultcreation witness explicitly grants continuity only; current
+run_sdk_review_snapshot dispatch still SDKreview-only and always retires transport.
+Manager constructor requires distinct OwnedJobBootstrapGrant before owner/request/
+SDK joins. No existing native manager grant/construction or consent upgrade found.
+
+Started with NINE synthetic CURRENT-module constructor refusals: None, JSON creator/
+devino/nonce shape, tuple, path, bool, opaqueobject, continuity-shaped object, namespace
+and actualgrantclass with wrongtoken. ALL reject with explicit bootstrap-capability
+ValueError before patched mkdir/open/child effects; FD3before/3after. No workspace,
+SDKacquisition or child launched. This checks missing/invalid capability refusal,
+NOT actual inline producer/defaultcreator provenance, sameowner transfer or consent.
+/tmp/asg404-native-creator-shape-refusal.py SHAc0ab7664ef4035015b575c4363cc70181b246fc02a7568d0cad397ae001ff067;
+.json SHA26304c420ca48bc0ff6cef6cebf022ca5f7905286a70c1ca0efebc7636eb084a; actualhelperSHA59299ac972e263c6591e0ecd847b5f84c585f914fd0a8288b835351cac2deaed.
+Next SAME admission step: trace actual default versus injected creator and original
+handle/inline producer lifecycle with fixedmodule synthetic controls, then identify
+precise missing originalcreation handshake and oneuse retirement/Stop/FDreuse gates.
+No inference of authority from this refusal-only control or serialized identities.
+Source implementation/manager route/SDKexecution remain unauthorized by this
+admission; current canonical task In progress, no completed acceptance claimed.
+
+
+### Current native creator boundary and actual transport refusal evidence
+
+Resumedf0d96108, pluginmainc086224e/#404open, clean registeredworktree/current sole
+admission claim renewed. NativeHost default versus injected branch is LOCAL at
+lines446-461; default _createDefaultTemp records current creation witness and parent/
+child checks, then BOTH routes call SAME BootstrapLaunch.create. Its exact context
+and inline parser contain root/devino/nonce/request/assets/budget labels only, NO
+independently observed creation history. Adding a JSON default_created bool would
+remain an assertion, not independent provenance. Existing tests already cover these
+continuity/schema/startup/retained-handle/Stop checks; repeating them cannot prove
+creator authority. Read-only specialist independently reached same bounded finding.
+Current fixed inline Transport explicitly readonly, helper manager requires distinct
+OwnedJobBootstrapGrant; no route constructs that grant from transport today.
+
+New private actual-FOUR-module synthetic SDK-review probe rejects BOTH LIVE producer
+and owned readonly transport at NonexecutingJobWorkspace constructor BEFORE patched
+mkdir/open effects. This is stronger than nine prior shape-only refusals, but still
+NOT native defaultcreation authentication. Normal synthetic review remains reviewed0,
+all4fixedmodules loaded, original inputs identical, no workspace directory, owner
+closed/allfds/scans drained, producer retired, FD3before/3after and fixture removed.
+Subprocess execution trapped; setsid remains mocked by existing in-process harness.
+No realSDK/analyzer/inputrepo program, child/OSsession delegation, consent or trust
+upgrade. Private initial observer incorrectly required producer NOT retired during
+owned transport reads and was refused before controls; inspection showed adopt
+already retires original producer BEFORE returning live readonly transport. Corrected
+observer now requires retiredproducer plus registered live ownertransport; two clean
+successful reruns. Temporary diagnostic trace removed before final evidence; umask
+restored after fixture. Refusal-only evidence never establishes positive authority.
+/tmp/asg404-native-creator-live-transport-refusal.py SHA256
+1a89f042fd6f29c54935956cc22e7d223b7e348437ef065ced2fa84b0194c8eb;
+.json SHA75376cae44e1a4284c27367dfef96798053d042d6f73022d1c6066dc4d6c9c7d.
+
+Specific unmet prerequisite for F20 native workspace preparation: a DISTINCT trusted
+fixed creator operation/protocol whose authority derives from its OWN original
+exclusive creation plus retained one-use handle, and explicit diagnostics/workspace
+intent/SDKreview/current comparison joins. Current continuity packet cannot supply
+this historical witness. A future fixed creator-owned CHILD may provide its own
+creation lineage, but cannot silently infer parent write permission from a readonly
+transport or accept injected/foreign roots. Parent authorization/trust assumptions,
+original handle admission, wrongowner/replay/FDreuse/Stop/deadline/closeuncertainty and
+output-only cleanup before any mkdir need a bounded design/review BEFORE source
+handoff. No new bool/tuple factory, current manager construction or host execution
+route admitted here. Next same-task step: review that precise creator/parent boundary
+and bounded nonexecuting next increment decision; current admission In progress,
+full requiredchecks/publication/CI/verifiedmerge not yet claimed. Preserve current
+metadata-only/analysisdisabled, full404/#400/marketplace/F23-last and ownerprocesses.
+
+
+### Native creator admission decision and precise trust boundary
+
+Read-only design review supports ONLY a bounded PRIVATE fixed-child creator prototype
+after this admission's verified merge. Current default creator awaits Directory.
+createTemp then samples path-based _Stamp and returns (Directory,_Stamp); it does NOT
+retain/transfer a native creation FD. IOOverrides/injected creators remain trusted
+TEST assumptions, not independently observed physical OS creation. Both paths still
+serialize the same continuity context. Therefore current producer/transport cannot
+mint a historical default-creation or workspace capability; this refusal is preserved.
+
+A future NONSERIALIZED default-creator object may gate trusted native control flow
+against accidental reuse, but is NOT independent cross-process provenance or a
+security boundary against hostile same-process code. A distinct fixed invocation
+would need explicit workspace/diagnostics authorization and original parent/current
+request joins; Python can then establish ONLY its OWN exclusive child creation,
+nofollow opened/registered retained handle and oneuse lifecycle. No parent write
+permission may be inferred from readonly transport, JSON/default_created bool,
+nonce/path/devino or a copied object shape. If independently attested physical native
+creation is required instead of a trusted native invocation assumption, a separate
+native descriptor bridge is needed; no such bridge exists or is claimed here.
+
+Decision is bounded admission, not production handoff. Next prototype MUST use only
+fresh harness-owned parent with authority rooted in its own creator operation;
+synthetic trusted-invocation assumption stated explicitly, no current app entry or
+manager route. Separate originalparent witness/child creation and child-only cleanup,
+no adoption/deletion of parent or foreign names. Oneuse owner/request/role checks,
+registration before fallible identities, replacement/FDreuse/Stop/deadline/unknown
+close refusals and outputabsence/final fences are required. Do not copy realSDK,
+construct actual SDK diagnostics workspace or dispatch execution. This tests local
+creator-lifecycle mechanics only; actual native invocation/consent/SDKtrust remain
+unmet. Read-only reviewer found this bounded prototype coherent with these limits.
+Current admission awaits final checks/exactPRreview/requiredCI/verifiedmerge before
+Done; dependent privateprototype waits verifiedmerge. No production source changed.
+
+
+Creator-authority admission publication checks passed: Flutter3519/13explicit skips,
+analyze clean3.5s,929fileformat unchanged2.23s, web17.4s, product32/inventory9pass.
+Logs /tmp/asg404-creator-admission-{flutter,analyze,format,web,product,inventory}.log.
+Nine shape refusals and actual liveproducer/readonlytransport two refusals reran
+with ResourceWarnings errors, original reports/probes sameSHA and FD3to3/knownfixture
+cleanup. Final shape scriptSHA c0ab7664ef4035015b575c4363cc70181b246fc02a7568d0cad397ae001ff067;
+reportSHA26304c420ca48bc0ff6cef6cebf022ca5f7905286a70c1ca0efebc7636eb084a.
+Live probe/reportSHA above unchanged. Only4canonicaldocs differ from mainc086224e;
+production source/assets/policy unchanged. Synthetic fixtureSDK bytes were READ ONLY,
+never executed; normal Flutter checks use existing developmenttoolchain separately.
+ExactPRreview/requiredCI/verifiedmerge remain before admission Done/dependentprototype.
