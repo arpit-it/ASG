@@ -34462,3 +34462,82 @@ constraints preserved.
 view consent on changed controller identity; existing current owner rebuild
 retains its choice. Before-fix regression expectedfalse/actualtrue reproduced.
 Ready for publication; required remoteCI/freshreview/merge remain pending.
+
+
+### 2026-11-23 — F20/#404 candidate consent delivered; source bounds investigation
+
+PR912 Done for bounded consent acceptance: verified merge
+ba2304e2f60f826d268b22e54afe69aec9c65cf1, remote main tree
+40b570e9a0eaee01e01735956a65c70556f26787 equals tested tree. CI45284130637
+all required jobs/steps pass, exact fresh review/no threads. Coordinator recorded
+merge/outcome and released integration/claim. Full umbrella404 remains open.
+
+Next404-recovery-source-bounds claimed in registered branch of same name on
+verified main. Acceptance: trace native fingerprint/source inspection callers and
+existing adverse fixtures, establish real refusal guarantees and specify a bounded
+next implementation without speculative authority. NativeGenerationHost.fingerprints
+(lines224–264) runs Isolate.run, recursively visits nonlinked directories and
+readAsBytes each regular file. It has no explicit entry/depth/per-file/total-byte
+limit or cancellation callback; the command time/output limits elsewhere do not
+bound this read-only phase. Recovery checks working then candidate via checkSources.
+checkSources checks open before fingerprints; dispose sets closed/stops owned
+process and preview but does not own a cancellable fingerprint isolate. Existing
+source fixtures verify modified/missing source and linked outputs refuse, retaining
+files; these checks do not establish resource bounds or race-proof containment.
+Relevant source_generation_test.dart running in /tmp/asg404-source-bounds-existing-
+tests.log (includes existing bounded resistant-helper Stop/dispose tests).
+No owner repositories read, large allocation stress, runtime changes or inference.
+Investigate shared source/output fingerprint compatibility before choosing limits;
+output bundles and source templates have different sizes. No new implementation
+or Done claim yet. #400/marketplace/F23 and creator/SDK trust pending unchanged.
+
+Source-bounds investigation existing source_generation_test.dart completed: 00:13 +44 ~1: All tests passed!. Existing fixture evidence only; new bounds remain unimplemented.
+
+
+2026-11-23 source-bounds compatibility investigation: owned current web build
+metadata73regularfiles/44,526,983bytes/largest7,284,602bytes/maxdepth6. Source
+proposal policy max8replacements/max32000characters each; output bundles require
+a separate larger ceiling. No owner source or checkpoint bytes read. Existing
+44generation tests pass/1optin skip. Concrete next bounded implementation:
+stream file hashes; fixed source8MiB/file32MiBtotal, output64MiB/file256MiBtotal,
+4096entries including directories and depth32. Refuse oversize metadata before
+read and enforce actual streamed byte budgets against growth. Preserve exact
+SHA256/relative keys and source build/.dart_tool/pubspec.lock exclusions, link
+refusal and existing fixed-template behavior. These are conservative product
+limits, not timing guarantees, cancellation or race-proof path confinement.
+Bounded fixtures should cover oversize/count/depth/exclusion/hash compatibility
+and current owned web output. No new model/platform acceptance.
+
+
+2026-11-23 admitted404-bounded-generation-fingerprints implementation underF20/404:
+completed source-bounds investigation preserved in local commit before clean
+claim; new literal host/test/inventory/history scope claimed before edits.
+Sparse8MiB+1source regression FAILED on old fingerprints returning hashes rather
+than refusal; now passes with fixed source8MiB/file32MiBtotal/output64MiB/file
+256MiBtotal,4096entries/depth32 caps. Metadata checked before openRead and actual
+streamed bytes checked during SHA256. Whole-file readAsBytes replaced by stream
+hashing. Source exclusions/link refusal/relative keys retained. No cancellable
+isolate/deadline/raceproof containment claim. More boundary/hash compatibility
+fixtures, ownedweboutput parity and full validation remain before publication.
+Not Done. No new issue/install/model/runtimechanges.
+
+
+2026-11-23 bounded fingerprints verification: new7boundary fixtures plus existing
+source_generation_test.dart total51pass/1existingoptin skip. Covers source oversize
+metadata refusal, source cumulative budget, output larger allowance/64MiB refusal,
+4096directory count, depth32accept/33refuse, link refusal, multichunk byte-exact hash
+and source exclusions. Independent disposable test compared all73ownedweboutput
+hashes (44,526,983bytes) against old whole-file reference: exact parity,1passed.
+No ownerfiles read. Stream growth budgets implemented but not deterministically
+race-injected; no cancellation/time guarantee/raceproof containment claim.
+Full regressions and native macOS debug build started; no installed app replacement.
+Logs /tmp/asg404-fingerprint-bounds-focused.log, owned-fingerprint-parity.log,
+fingerprint-bounds-full.log and fingerprint-bounds-macos.log. Publication pending.
+
+
+2026-11-23 bounded fingerprint final local verification: analyze clean; full3535
+passed/13skip117s; macOS debug application build passed without launch/replacement.
+Focused51pass/1existingoptin skip and owned73file output hash parity retained.
+Exact host diff reviewed: fixed byte/entry/depth budgets and streamed SHA256 only;
+source exclusions/link refusal/keys unchanged. No deadline/cancellable-isolate or
+raceproof containment claim. RequiredCI/finalreview/verifiedmerge pending.

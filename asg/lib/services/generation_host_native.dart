@@ -230,6 +230,9 @@ class NativeGenerationHost
       throw StateError('Generated project path changed.');
     }
     final values = <String, String>{};
+    final fileLimit = (source ? 8 : 64) * 1024 * 1024;
+    final totalLimit = (source ? 32 : 256) * 1024 * 1024;
+    var entries = 0, totalBytes = 0;
     Future<void> visit(Directory folder) async {
       await for (final entity in folder.list(followLinks: false)) {
         final relative = path
@@ -241,6 +244,11 @@ class NativeGenerationHost
                 relative == 'pubspec.lock')) {
           continue;
         }
+        if (++entries > 4096 || relative.split('/').length > 32) {
+          throw StateError(
+            'Generated fingerprint tree exceeds inspection limits.',
+          );
+        }
         if (entity is Link) {
           throw StateError(
             'Symbolic links are not accepted in generated output.',
@@ -249,9 +257,28 @@ class NativeGenerationHost
         if (entity is Directory) {
           await visit(entity);
         } else if (entity is File) {
-          values[relative] = sha256
-              .convert(await entity.readAsBytes())
-              .toString();
+          final length = await entity.length();
+          if (length > fileLimit || length > totalLimit - totalBytes) {
+            throw StateError(
+              'Generated fingerprint bytes exceed inspection limits.',
+            );
+          }
+          var fileBytes = 0;
+          final digest = await sha256
+              .bind(
+                entity.openRead().map((chunk) {
+                  fileBytes += chunk.length;
+                  totalBytes += chunk.length;
+                  if (fileBytes > fileLimit || totalBytes > totalLimit) {
+                    throw StateError(
+                      'Generated fingerprint bytes exceed inspection limits.',
+                    );
+                  }
+                  return chunk;
+                }),
+              )
+              .first;
+          values[relative] = digest.toString();
         } else {
           throw StateError('Unsupported generated filesystem entry.');
         }
