@@ -20061,3 +20061,72 @@ pending and its cause unverified.
 Inventory correction changes only comparisonRuntimeSha256; local product32/inventory9
 regressions pass. Original local Flutter source/tests/build inputs unchanged from
 27ebd094; revised candidate still requires fresh remote CI and exact review.
+
+
+### F20/#404 diagnostic prerequisite Done; live retry investigation started — 23 November 2026
+
+PR904 verified merge6f49dc13210ca121fb4bf8267b7e00c21cb71004,
+tree1d80fb2f0ccebcffcb5f7aea7cd41c6732c3fbe7 matches reviewed/tested candidate.
+Published26538491/localf53a15ae. CI45229684434 Flutter137885694270 and
+Python137885695131 every step/poststep success/log0errors; PR builds skipped as
+intended. Fresh exact diff review, unchanged head/base and0threads before expected-
+head merge. Plugin mergedPR/main and fetchedorigin agree; umbrella404 stays open.
+Bounded output-limit guidance/inventory correction Done; coordinator merge/outcome
+recorded. First candidate CI inventory failure was fixed, not bypassed. Existing
+actual Stop result preserved; historical failed retry cause remains unverified.
+
+Next canonical task404-live-advisory-retry-diagnostics (F20/#404), In progress:
+repeat the unresolved bounded live retry using the now-merged diagnostic controller.
+Existing supplied-owned-source actual UI/controller/provider, memory records; no
+nativeGit/durablebrowser claim. At most3sequential explicit requests512tokens/180s:
+baseline, prior stopped-question retry, then explicit smaller-question recovery only
+if needed. Fresh health readyidle and /v1/models exactQwen3.8-27B-4bit/MLXMetal
+before each request; verify each successful saved response model. Report typed
+output-limit/generic errors exactly, retain baseline and no automatic retries.
+Root exclusive runtime worker, preserve model/owner processes, ownedpreview cleanup.
+Build prepared from exact merged tree: private fixture unchanged90640e5d; mainJS
+72df31c64b0e1ad6efb6727161510b0a6f31bc24aeea4e0f4ad3e45895b3def1,
+12.7s build success. No request yet. Actual IAB/counter/fingerprint evidence and
+required checks/fresh review/verified merge before report task Done.
+Full404open/creatorBlocked/SDKtrust/analysisdisabled/#400/marketplace/F23last unchanged.
+
+
+### Actual live retry diagnostics and explicit recovery — 23 November 2026
+
+On verified merged6f49dc13/tree1d80fb2f, actual IAB source/advisory UI/controller/
+LocalModelProvider with unchanged supplied41B owned source and memory records.
+Root exclusive worker; fresh strict /health readyidle/MLXMetal and /v1/models exact
+Qwen3.8-27B-4bit before each of3sequential explicit requests512tokens/180s.
+Baseline completed/saved with exact requested/server-reported response identity.
+RecordSHA2568c08efa990efafe7da3023f48e1381752c5ca8ed165baa4f16845d266c4ad2c3.
+Second question exactly repeats the prior stopped-question text: Explain the function
+carefully, including types, edge cases, and uncertainties. Do not execute or change
+anything. This run visibly reached the answer limit and displayed the new fixed
+shorter-question/supported-budget guidance. Partial draft discarded; baseline
+question/answer/provenance and computed recordfingerprint remained unchanged.
+No claim that the earlier historical failure had this cause.
+
+Third separate explicit consent: What does ownedDouble(3) return? Reply in one short
+sentence. Do not execute or change anything. Actual completed answer saved, requested/
+server-reported Qwen3.8-27B-4bit shown. NewrecordSHA256
+a3e7c82765056b8a692101e6a64040b04f74b318aa49a0c074c1306dfb4370d3.
+Home counters capture1/factories3/generations3/cancels3; no automatic retry/fourth
+request. The generated answer says6; this is an unverified advisory text observation,
+not code execution, semantic certification or approved plan. Original same-question
+success at512tokens remains unproved; explicit shorter-question recovery observed.
+
+Private /tmp/asg404-retry-result.json binds source/build/preflight and screenshots
+/tmp/asg404-retry-{baseline-answer,baseline-counts,question-consent,output-limit-
+retained,output-limit-counts,shorter-consent,recovery-answer}.jpg. Browser wait-for-
+selector15s timeout while inference pending was a tool wait, not app180s deadline;
+subsequent UI settled with typed output-limit guidance. No overlapping requests.
+Owned8413preview stopped after command identity check; worker released and existing
+model left readyidle/exactQwen/MLXMetal. No settings/install/download/runtime restart.
+Memorysession/suppliedsource boundaries remain: not durablebrowserrestart/nativeGit
+or general F20/platform acceptance. Focused regressions/required CI/fresh review/
+verified report merge remain before this bounded diagnostic task Done.
+Full404open/creatorBlocked/SDKtrust/analysisdisabled/#400/marketplace/F23last unchanged.
+
+Report validation: focused advisory controller/screen34pass/2s; diffcheck clean.
+Production source/tests/tools/workflows unchanged from verifiedmain6f49dc13.
+Ownedpreview8413 confirmed closed; all3preflights/build identities bound in receipt.
