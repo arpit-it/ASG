@@ -34057,3 +34057,73 @@ restart/live IndexedDB advisory/nativeGit/general F20 acceptance. Required remot
 fresh exact review/verified merge before task Done. Existing Qwen left running; no
 runtimeworker needed. Full404open/creatorBlocked/SDKtrust/analysisdisabled/#400/
 marketplace/F23last unchanged.
+
+
+### Browser advisory storage Done; live IndexedDB page-reload acceptance started — 23 November 2026
+
+PR906 verified mergeac4cecfdd9f6b22532c2df0a3c59a59931dc6d74,
+tree67ca6330f1df95e8a54cf406a2637c0110eebee6 matches reviewed69a9f9a6/
+local9dcb34af. CI45241644306 Flutter137927565966/Python137927565411 allsteps
+pass/log0errors; PRbuild skipped. Fresh exactreview/0threads and expectedhead merge.
+Plugin mergedPR/main/fetchedorigin match; #404open. Coordinator merge/outcome recorded;
+bounded404-advisory-browser-storage Done. This deterministic realIndexedDB close/
+reopen coverage does not establish live reply persistence across a page reload.
+
+Next canonical F20/#404 task404-advisory-live-indexeddb-reload, In progress. Concrete
+gap: earlier actualIAB/liveQwen fixtures used MemoryRecords; they cannot prove durable
+browser saved-answer recovery. Extend private supplied-owned-source UI fixture to
+real isolated databaseFactoryWeb/StudioDatabase with uniquely named owned test DB
+and loopback8414 origin. Do not use production default DB or overwrite existing
+records on reload. One explicit live request maximum512tokens/180s, after root
+exclusive-worker fresh health/inventory exactQwen3.8-27B-4bit/MLXMetal readyidle.
+Actual savedanswer exact responseidentity and rawrecord fingerprint; page reload
+then reopen advisory, same saved question/answer/provenance/fingerprint and0new
+provider/generation calls after reload. No automatic request or source reread.
+Report IndexedDB page-reload only, not nativeGit/browserprocessrestart/semanticproof.
+Preserve owner/model processes; ownedpreview cleanup and isolate retained test DB.
+Scope four canonical docs; private fixture/build/receipts outside repo. Focused
+Chrome/advisory regressions, actualIAB evidence and requiredCI/freshreview/verified
+report merge before Done. Full404open/creatorBlocked/SDKtrust/analysisdisabled/#400/
+marketplace/F23last unchanged.
+
+
+### Actual IAB live answer retained across IndexedDB page reload — 23 November 2026
+
+Verified sourceac4cecfd/tree67ca6330, private fixture uses production StudioDatabase
+over databaseFactoryWeb, uniquely owned asg-owned-advisory-live-20261123-1924 at
+loopback8414. Empty mocked legacy preferences only; existing DB records migrate
+through production validation. Setup/model/folder seed only ifmodelsettingsabsent,
+never clear or overwrite answer on reload. Supplied owned41Bsource host explicit;
+no nativefile/Git. Exact fixture/build identities in /tmp/asg404-live-db-result.json,
+mainJS046375d338a3e65c359e28097be8fe00cbb3fe104bea4d52510ccf2d0e009c40;
+private releasebuild15.9s pass. Initial UI allcounts0/recordnone confirmed.
+
+Root exclusiveworker, strict fresh health/inventory exactQwen3.8-27B-4bit/MLXMetal/
+readyidle immediately before the single explicit approvedrequest512tokens/180s.
+Question: What does ownedDouble(3) return? Reply in one short sentence. Do not execute
+or change anything. Actual completed answer saved with requested/server-reported
+exactmodelidentity. Home capture1/factory1/generation1/cancel1 and rawrecordSHA256
+0962776ab3502a43a36899ae0a5bcd97872f3639690112f934250ca5eef886ac.
+
+Actual IAB page reload reset app globals: capture0/factory0/generation0/cancel0/
+responseModelnone; SAME durable recordfingerprint displayed. No automatic source
+read, provider or model request. Source capture is intentionally ephemeral: separate
+explicit source-read consent recaptured supplied lib/owned.dart before reopening
+production advisory route. Saved question/answer/context/provenance/exactmodel shown
+unchanged; finalcapture1/factory0/generation0/cancel0, SAME recordfingerprint. This
+manual recapture is not automatic read or model replay. No second inference request.
+
+Screenshot series /tmp/asg404-live-db-{consent,saved-answer,before-reload-counts,
+after-reload-zero,reopened-answer,final-zero-counts}.jpg. A15s selectorwait expired
+while requestpending; actual app180s deadline did not expire and request completed.
+Owned8414preview stopped after commandidentitycheck; runtimeworker released and
+existing model left readyidle/MLXMetal/exactQwen. Named isolated testDB retained for
+evidence; defaultproduction DB/preexistingownerdata untouched. No install/download/
+settings/modelrestart. Page reload only, not browserprocessrestart/general durable
+platform/nativeGit/semantic quality or weight authentication claim. Required report
+checks/freshreview/CI/verifiedmerge remain before bounded task Done.
+Full404open/creatorBlocked/SDKtrust/analysisdisabled/#400/marketplace/F23last unchanged.
+
+Report validation: advisory controller/screen34pass/2s; complete Chrome storage7pass;
+diffcheck clean; production/test/tools/workflow unchanged from verifiedmainac4cecfd.
+Ownedpreview8414 confirmed closed. Existing model left running, runtimeworker released.
