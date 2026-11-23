@@ -33270,3 +33270,131 @@ report56e18cdabfd1e6948190eda16c223d4f5073bf05605019c9148a00ef720bf912.
 Only4canonicaldocs differ from main24df86c6; production/policy/assets unchanged.
 ExactPRreview/requiredCI/verifiedmerge remain before boundedcomparison Done and
 help-only verifieradmission start. Availability/bytehash matches imply no trust.
+
+
+### Special-slot report verified merge; help-only verifier study started
+
+PR #897 protected-mergedfa24564c9e7f36dffa62e02dfea1dabc49e6d094; pluginmain,
+mergedPR/rawtree/fetchedorigin agree testedtreeda675401335eaa78c2c8a20ba6a62e36089f5bd8.
+Local346fa66e/published513a32bb; CI45117553282 Python137503741011/
+Flutter137503741394 EVERYstep/poststep success, decoded0errors/Python0ResourceWarnings.
+Fresh exact4docreview/unchangedhead-base-tree/0threads and positive coordinatorready
+preceded protectedmerge. Manual observedCI867seconds, providerdurationunknown.
+Coordinator merged/outcome recorded and integration/claim released. Done ONLY for
+boundeddated embedded nativewholeblob comparison: runtime2/5/7/analyzer2 match,
+otherreportedslotszeroabsent, CMSunverified. No semantics/signature/CMS/publisher/
+SDKtrust or earliercodesignfailure cause inferred; full404open/creatorBlocked/
+analysisdisabled/#400/marketplace/F23last unchanged.
+
+Immediately claimed queued404-linked-sdk-cms-verifier-admission on verified main in
+same registeredworktree/directissuebranch, rootsoleworker/fourdocscope. Existing404
+reused, no second dependency-ready track. Actual initial fixedOS-tool observation:
+/usr/bin/openssl regularrootowned/nlink1/notgrouporotherwritable,1704416bytes,
+SHA25649db04c17e3a8c169ebc48a1149d78c165a86c04913203f46b2a14ce7f4a14fc.
+Anchored nofollow ancestry/toolpath, byte/fullstamp fences agree around each literal
+version/help/cms -help call. Version0 prints LibreSSL3.3.6. 'help' returns0 BUT
+prints invalid-command plus commandlisting; 'cms -help' returns1 BUT prints CMSusage.
+Thus exitcode alone establishes neither failure nor audited capability. No CMS/
+SDK/signature/certificate/privatekey payload, signing/verification/decryption/key/
+certgeneration, chain-check overrides or SDK/model execution. Only fixed toolversion/
+help ran, stdinDEVNULL/emptyenv/defaultrestrictions,5s/65536combinedoutputcap, owned
+primaryreaped/pipesclosed/FD4to4. Toolidentity reads11930912bytes under256MiB finite
+aggregatecap,32MiB/tool unchanged; NOT an expanded SDKartifact cap or payload route.
+No OSservice/networkabsence/crash/descendant guarantee, ownedprimarycleanup only.
+
+Initial /tmp/asg404-cms-verifier-admission-initial.py SHA256
+25e0ba1a6ef82211bc5488ca51de9c9c67844a12f227b3d5db3c438643ed0438;
+.jsona5249cce38ee849fd2eb5f82f31532cc9d2b271e1d8df0c2cec6f3b9b47ff146.
+Next remains primarylocal/upstream documentation/semantics audit and bounded runner
+failure controls before admissionreport acceptance, not actual CMS verification.
+Helpavailability is not calibrated contentbinding, chain/revocation/policy validity,
+authenticatedpublisher/ownertrust, compatibility, consent or execution authority.
+Any futurepayload work needs separately scoped acceptance/fixtures/provenance decision;
+no signing/trustoverride/SDK execution follows from printed options. Newtask In progress,
+localcheckpoint only; fullrequiredchecks/exactreview/CI/verifiedmerge before bounded
+admissionreport Done. Production/API/manager/creator/policy/consent/analysis routes,
+ownerprocesses/lastworkingoutputs/unrelatededits preserved.
+
+
+### Installed verifier capability audit and private runner fault controls
+
+Fixed installed LibreSSL3.3.6 version/help observations only, no CMS/SDK/signature/
+cert/key payload or cryptographic signature operation. Tool1704416bytes/SHA256
+49db04c17e3a8c169ebc48a1149d78c165a86c04913203f46b2a14ce7f4a14fc and rootowned/
+regular/nlink1/nofollow path/fullstamp fences unchanged. Exact allowed argv remains
+version/help/cms -help, emptyenv/stdinDEVNULL/defaultrestrictions. Versionrc0; help
+rc0+invalidcommand and cms-helprc1+usage remain observed, not a generic exit-status
+success predicate. Operation deadline5s, combinedoutput65536bytes, bounded1s primary
+cleanup wait after termination; NOT hard end-to-end syscall/crash guarantee. Tool
+identity reads11930912bytes/256MiB finite cap,32MiB/tool; noSDK cap enlargement.
+FD4to4; cleanup covers ownedprimary/pipes, no service/descendant/networkabsence proof.
+
+Read-only review found a real PRIVATE runner fault-path gap: selector.close exception
+could skip primary/pipes; kill/wait or firstpipe-close error could skip latercleanup.
+Initial successfulhelp/FD receipt remains valid, initial25e0ba1a script/report preserved.
+Revised private probe attempts every acquired selector/primary/stdout/stderr cleanup
+independently. Any cleanup error dominates operation reason as cleanup_uncertain;
+no complete=true when exit/pipe/selector cleanup unknown. No production code changed.
+Pure mocks (ZERO realchildren)17cases cover success, launch/register1/register2/read
+errors, exact65536/overcap output, deadline beforeevent/afterEOF, waittimeoutthenkill,
+kill/wait/poll/selectorclose/eachpipeclose and combinedcleanup failures;3 forbiddenargv controls refuse
+BEFORE Popen. Source/probe /tmp/asg404-cms-verifier-admission.py SHA256
+e22ee5c2a821b3eec1f4a8a0a4beabc1f579ff1c5e786afde65fb634e753981f;
+.json223382664b4840faf5d9e48f7eba5ed675ba9090746ad2abb96f4e68662aee53;
+runner-controls.py29e953fb69129624131f5667b494412bbdbea675bfd1790c56cec4cf4acce443/
+.json9c451ecd7b958da632d72a2cf694218d91760af2bbd67c72377b702d5350006f.
+Fresh allowedhelp rerun preserved toolidentity/observedoutputs/FD4to4, no payload.
+
+No matching CMS/openssl local manfiles found in searched /usr/share/man and Command
+LineTools man roots (bounded filename search; not proof none exists elsewhere).
+Primary origin: libressl/portable v3.3.6 OPENBSD_BRANCH=OPENBSD_6_9; update.sh names
+historical mirror subsequently relocated to libressl/openbsd. Pinned actual source
+revision15f3857c4527a0091bfd5e9bf62cf9d16e9e42f3, paths src/usr.bin/openssl/{cms.c,
+openssl.1}, src/lib/libcrypto/cms/{cms_smime.c,cms_sd.c}, and man/CMS_verify.3.
+This version-family source/documentation is NOT a reproduced/attested Applebinary
+build or proof every localpatch/compiledalgorithm matches it. GitHub reads used plugin;
+no clone/build/install/downloaded executable or source execution.
+
+Documented candidate interface has detached DER input and separately supplied binary
+content; defaults locate signercertificates and apply smimesign certificate purpose,
+store/chain and configuredCRL policy. This is NOT Apple code-signing policy/ownertrust.
+Signed-attribute signature checking and content-digest verification are separate
+from signer-certificate checking in auditedsource. CLI noverify maps to skipping
+signercertification, NOT nosigs/noattrverify/nocontentverify; NONE were invoked or
+admitted. Source cms_sd compares streamed digest to signed messageDigest attribute,
+or verifies content signature when attributes absent; unsupported algorithms/errors
+can fail. No actualSDKalgorithm compatibility, CMS calibration, chain/revocation/
+policy result or opaqueCMS validity established. Help/source audit does NOT admit
+payload processing: a future calibrated payload/contentbinding/provenance contract
+would need independent acceptance/fixtures/owner decision. No trustoverride/SDKexec
+route or general CMSparser queued. Current report In progress until requiredchecks/
+exactreview/CI/verifiedmerge; Done only bounded capability audit, full404/SDKtrust/
+creatorBlocked/analysisdisabled/#400/marketplace/F23last remain pending.
+
+
+Next eligibility read-only audit found a concrete existing pending Mac-local operation:
+captured-source advisory live acceptance, explicitly zero at PR804 runtimeunavailable
+observation. Current controller/store/responseidentity tests support owned typedsource
+fixture, explicitconsent and isolatednativeDB reopen without creator/SDK authority.
+No later live sourceadvisory success found; ordinary Ask/planning/edit not substitutes.
+Solequeue admits bounded existingop acceptance after currentverifiedmerge, exclusive
+runtimeassignment and exact health/inventory/responseID. No modelstart/download/
+ownerdata/globalsettings/crypto payload route; unavailable endpoint stayspending.
+Root solewriter; no second dependency-ready independent track.
+
+
+Publication checks passed: Flutter3519/13explicit skips1m57s, analyze clean3.2s,
+929fileformat0changes1.99s, web16.9s, product32/inventory9pass; logs
+/tmp/asg404-cms-admission-{flutter,analyze,format,web,product,inventory}.log.
+Fresh read-only source/report review no blocker:17puremockrunnercases+3forbiddenargv,
+actual3literalhelp calls only, cleanupuncertainty precedence/no verifierexitcode claim.
+Separate fresh publicationprobe preserves priorreceipts, same toolSHA/path/stamps,
+version/help/cmshelp outputs and FD4to4; no CMS/SDKpayload or signature operation.
+/tmp/asg404-cms-verifier-admission-publication.py SHA256
+c7d6d2d0497fc63762674376294f349de64b58270ba346f85f404b4ad67d301d;
+report8338e4d345df53d4590adea8b8b8ddba681b9f985e9c322091607cf197d104ae.
+Primarysources pinned at https://github.com/libressl/openbsd/tree/15f3857c4527a0091bfd5e9bf62cf9d16e9e42f3/src
+and version-family mapping https://github.com/libressl/portable/blob/v3.3.6/OPENBSD_BRANCH.
+Only4canonicaldocs differ from mainfa24564c, production/policy/assets unchanged.
+ExactPRreview/requiredCI/verifiedmerge remain before bounded capabilityreport Done
+and captured-source advisorylive taskstart. No payload/trust/SDKexecution admitted.
