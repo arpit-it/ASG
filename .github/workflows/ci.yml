@@ -11,8 +11,34 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  flutter:
-    name: Flutter checks and web build
+  # Fixed disjoint file partitions together cover the complete regression suite.
+  flutter_unit:
+    name: Flutter regression shard ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: [0, 1]
+    defaults:
+      run:
+        working-directory: asg
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: stable
+          flutter-version: '3.47.6'
+      - run: flutter pub get --enforce-lockfile
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - run: python -B ../.github/scripts/flutter_test_shard.py --total-shards=2 --shard-index=${{ matrix.shard }}
+  flutter_checks:
+    name: Flutter formatting and browser checks
     runs-on: ubuntu-latest
     timeout-minutes: 40
     defaults:
@@ -29,12 +55,25 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - run: dart format --output=none --set-exit-if-changed lib test
       - run: flutter analyze --no-pub
-      - run: flutter test --no-pub
       - run: flutter test --no-pub --platform chrome test/browser_storage_test.dart test/browser_ask_storage_test.dart test/ask_screen_test.dart test/browser_build_history_test.dart test/browser_archive_file_test.dart test/browser_generation_capability_test.dart
       - name: Verify actual browser local model transport
         run: python3 -B tools/test_browser_model_transport.py
       - name: Verify independent static HTML source template
         run: python3 -B tools/test_html_site_template.py
+  # Preserve the required check name; skipped or failed prerequisites must fail it.
+  flutter:
+    name: Flutter checks and web build
+    if: ${{ always() }}
+    needs: [flutter_unit, flutter_checks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Require every Flutter check
+        env:
+          UNIT_RESULT: ${{ needs.flutter_unit.result }}
+          CHECK_RESULT: ${{ needs.flutter_checks.result }}
+        run: |
+          test "$UNIT_RESULT" = success && test "$CHECK_RESULT" = success
   builds:
     name: Post-merge web and generated-project builds
     # Builds run after main updates or an explicit manual run, never on PRs.
@@ -150,3 +189,5 @@ jobs:
         run: python -B tools/test_f12_runner_adapters.py
       - name: Verify stock test event fixture contracts
         run: python -B tools/test_f12_stock_test_events.py
+      - name: Verify complete Flutter file shard selection
+        run: python -B ../.github/scripts/test_flutter_test_shard.py

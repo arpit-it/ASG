@@ -22735,3 +22735,117 @@ required command-sequence checks pass; product32/inventory9pass; diffcheck clean
 All production/test/tools/workflow files unchanged; no live inference or model
 changes. Required report CI/freshreview/verifiedmerge remain before task Done.
 Full404open/creatorBlocked/SDKtrust/analysisdisabled/#400/marketplace/F23last unchanged.
+
+
+### CI timing investigation Done; complete-regression shard proof and guarded CI work started — 23 November 2026
+
+PR908 verified merge56267f4a317f7989d66d61193910fb143d2ed79f,
+tree9077d7a030063aed25b688a0ad9ff0ab02287014 matches reviewed2cfece91/
+local5be7e127. CI45254865530 Flutter137973905183/Python137973904654 allsteps
+pass/log0errors; PRbuild skipped. Fresh exactreview/0threads/expectedhead merge;
+plugin mergedPR/main/fetchedorigin match;404open. Coordinator merge/outcome recorded;
+bounded404-ci-test-timing Done. Existing model remains running, no runtimeworker.
+
+Next canonical F20/#404 task404-ci-regression-shards, In progress, continuing the
+owner-requested slow PR workflow work from900/908. Phase1: before editing workflow,
+run the existing Flutter two shards sequentially on this Mac against unchanged
+app/test/tool/lock inputs. Machine-event proof must show both successful, complete
+baseline case multiset and pass/skip parity, disjoint suite membership, and local
+wall timings. Reuse the bound unsharded116.448s baseline only for unchanged inputs;
+no CI speedup inference from local data. No live inference or competing localbuild.
+
+Only if proof passes, phase2 may update .github/workflows/ci.yml: two regression
+shards with fixed indices0/1,total2,maxparallel2,failfastfalse and existing pinned
+actions/read-only permissions. Preserve all unit cases, format/analyze, complete
+Chrome/browsertransport/HTML and Python commands, versions/timeouts and postmerge
+build guard. Existing required Flutter check name remains a fail-closed aggregate,
+using always() and explicit success checks on both full-unit matrix and formatting/
+browser job; failure/cancellation/skips must not satisfy gate. Python required check
+and build dependencies remain. No continue-on-error, check removals, weaker branch
+controls, runner purchase/action upgrades/deployments.
+
+Scope workflow plus four canonical docs; private coverage/negative gate/YAML checks
+outside repo, no application/test implementation change. Validate exact coverage,
+all aggregate status combinations and workflow invariants against prior version,
+product/inventory checks, actual requiredCI/all matrix results, fresh exactreview/
+verifiedmerge; measure actual provider timing before any latency improvement claim.
+If proof fails, keep workflow unchanged and record evidence. Full404open/creator
+Blocked/SDKtrust/analysisdisabled/#400/marketplace/F23last unchanged.
+
+
+Native shard proof correction: both --total-shards/--shard-index runs passed, with
+1871pass/5skip (78.650s) and1650pass/8skip (84.770s). Combined visible case multiset
+EXACTLY equals unsharded3521pass/13skip. However, both announce/load all397suites;
+visible cases span397files in shard0 and377files in shard1, overlapping377files.
+The installed runner splits cases inside files, not disjoint file assignment.
+Initial validator wrongly treated every discovered suite as assigned; inspecting
+actual case/file membership still confirms substantial overlap. The contract's
+file-isolation proof fails, so repository workflow remains byte-identical; no CI
+change or speedup claimed. Private candidate/gate validation is not publication.
+
+Implementation track rescope: release404-ci-regression-shards and claim
+404-ci-file-shards under the same F20/#404 outcome and merged908 prerequisite.
+Add a small reviewed stdlib CI helper selecting all recursively discovered Dart
+test files in sorted, disjoint file partitions; reject invalid/empty selections
+rather than accidentally invoke an unfiltered suite. Fixed Flutter argument-vector
+execution, deterministic inventory, failure-status propagation and adversarial path/
+selection tests. Add helper and tests only under .github/scripts, outside app/test/
+tool source inputs so the bound unsharded Flutter baseline remains applicable.
+Before workflow edit, two sequential file-partition runs must prove complete case
+multiset/passskip parity AND disjoint complete file assignment. Then preserve all
+checks through mandatory always-run aggregate, existing approved Python setup pin
+for helper execution, and add helper regression check to existing Python job. No
+existing Python/Chrome/check command removed; permissions/actions/versions/timeouts/
+postmerge build guard retained. No purchases/modelcalls/installs/protection changes.
+New literal scope claimed before helper edits; old track not falsely marked merged
+or Done. If file proof fails, keep workflow unchanged and report evidence.
+
+
+### Complete explicit-file regression shards implemented after coverage proof — 23 November 2026
+
+New stdlib .github/scripts/flutter_test_shard.py enumerates sorted regular Dart test
+files, assigns alternating file indices, and invokes fixed Flutter argument vectors.
+Invalid/empty partitions fail instead of running an unfiltered suite; linked paths,
+controls and Flutter '?' test-filter syntax refuse selection. Failure exit statuses
+propagate. --list is read-only and --machine changes reporting only.12helper
+regressions pass: complete/disjoint odd inventory, invalid/empty/missing selections,
+links/control/query paths, no-process listing, fixed argv/nonzero propagation and
+missing executable. Query-path witness failed before refusal was added; an initial
+Mac path-alias expectation was corrected to resolved fixture roots. No escaped defect
+observed; broader outcomes unknown.
+
+Before editing repository workflow, final-helper explicit file runs both passed:
+shard0 1747pass/7skip,199eligiblefiles,202assignedpaths,57.820s localwall;
+shard1 1774pass/6skip,198eligiblefiles,201assignedpaths,51.993s localwall.
+Complete visible case multiset EXACTLY equals bound unsharded3521pass/13skip.
+Eligible file sets disjoint and union397matches baseline; assigned path sets
+disjoint and union403matches git-tracked *_test.dart inventory. Six browser-only
+paths are filtered by Flutter VM platform selection as before, not dropped by the
+helper; existing Chrome/transport checks remain. Source app/test/tool/lock trees
+unchanged. Final helperSHA256ec1f2f0bf1d4dd44a3c10d6a65fd934395aa0683c372468210d5fe1f6b5e4093;
+case multisetSHA256f645cacd26e5c2b15bc8c77809593b5ddf6aebc6af9f4962f609b157537a24c0.
+Runs were sequential to preserve local artifact ownership; no measured parallel
+CI speedup is claimed from these timings. Earlier native-flag results are retained
+separately and are not used as the disjoint-file proof.
+
+Only after proof, workflow changed to fixed file-shard matrix0/1,total2,maxparallel2,
+failfastfalse. Approved existing pinned Python3.12setup is reused for helper jobs;
+Flutter3.47.6/pins/read-only permissions/persistcredentialsfalse unchanged. Formatting,
+analysis, all Chrome/browsertransport/HTML checks run independently and are preserved
+exactly. Existing required Flutter check name/id is an always-run aggregate requiring
+both unit matrix and formatting/browser job success. Its real shell guard passes
+only success/success across all16failure/cancel/skip combinations;3unsafe guard
+variants and9unsafe YAML mutations rejected in private validation. Duplicate YAML
+keys rejected. All previous Python commands preserved and mandatory helper regression
+added. Existing Python required name, timeouts40/20/5 and postmerge/manual-only build
+job/needs unchanged. GitHub dependency semantics reference:
+https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-jobs
+
+Private /tmp/asg404-ci-file-shards-coverage.json and workflow-validation.json bind
+raw events/manifests/inputs/guard evidence. Product32/inventory9pass; format929files
+0changes; analyze noissues3.1s; diffcheck clean. Production/Darttests/tools/lockfiles
+unchanged. Additional CI workers duplicate setup; actual provider elapsed/usage and
+all matrix statuses remain to be measured. Required CI/fresh exactreview/verified
+merge before Done; task-to-merge/CI observation wait pending, no guaranteed latency
+or cost reduction claim. No model calls/purchases/settings/protection changes.
+Full404open/creatorBlocked/SDKtrust/analysisdisabled/#400/marketplace/F23last unchanged.
