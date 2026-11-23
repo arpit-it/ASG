@@ -20640,3 +20640,170 @@ Flutter validation uses the owner's EXISTING development toolchain separately;
 it is NOT evidence of staged SDK execution or candidate confinement/compatibility.
 No install/download/manualsign/stable replacement/deploy or new permission occurred.
 Fresh exact PRreview/requiredCI/verifiedmerge still required before admission Done.
+
+
+### Static SDK layout verified merge; inert mapping investigation started
+
+PR #889 protected-merged6b43d916d6f93314b6a36a21f053239084f72a34; pluginmain,
+mergedPR/rawtree/fetchedorigin agree tree50cd3671bb79e8f7d4be17a32d9e8c485d1dc9da,
+exact testedlocal16bfc942/publishedf75be959. CI45086821436 Python137407239420/
+Flutter137407239630 EVERYstep/poststep success; decoded0errors/Python0ResourceWarnings.
+Fresh final4doc review/0threads/unchangedhead-base-tree and positiveLOCALREADY
+preceded protectedmerge. ManualobservedCI921s/providerdurationsunknown. Local
+Flutter3519/13explicit skips/analyze/format/web/product32/inventory9/finalstatic+
+lexicalcontrols pass. Admission Done only for bounded static observations/decision;
+SDK provenance, loader resolution, compatibility and confinement remain unproven.
+Coordinator merge/outcome recorded and integration/claim released.
+
+Immediately claimed404-linked-sdk-dylib-mapping-admission on verifiedmain in same
+registeredworktree, privatecontract /tmp/asg404-sdk-dylib-mapping-admission-contract.json.
+Root sole nativefixtureworker. Compile ONLY fixed ASG inert loader+dylib using
+existing toolchain, direct launch only allowed stagedruntime path under EXACT
+unmodified linkedpolicy, emptyenv/no unrestrictedreference/bootstrapallow/signing.
+First establish private-slot loaderentry positive before mapping inferences; then
+separate metadata/read/PROT_READ/mapexec/dlopen with bounded failure facts. No
+inspected DartSDK/analyzer/model/repository program, new policy/consent/hostroute,
+stable replacement or deployment. All finite privatefixtures/processes/FDs owned,
+preserved input bytes/IDs and cleanup required; failedcontrol stays inconclusive.
+Full404/analysisdisabled/#400/marketplace/F23-last/unrelated owner edits/processes
+preserved. SDK runtime/hash observation alone never grants execution authority.
+
+
+Inert mapping investigation now has a VIABLE private-slot control. Fixed ASG C
+loader/plugin compiled with existing toolchain only, no manual signing. Loader
+placed at allowed privateSDK/bin/dartaotruntime, inert plugin at minimal analyzer
+snapshot slot. EXACT unmodified linked_analyzer_profile, emptyenv, no shell, bounded
+finite operations/stdout/stderr/timeouts; protected roots are distinct harness-owned
+empty fixtures, not real repository/SDK inputs. No inspected Dart runtime/analyzer,
+model/repository program or production route executed.
+
+First restricted tool-environment attempt: all6 operations exited71 at sandbox_apply
+Operation not permitted BEFORE loaderentry. Preserved as INCONCLUSIVE environment
+refusal; NOT mapping denial. Same authored fixture retried through approved normal
+host tool context, still with EXACT child policy unchanged. Entry0/ASG_ENTRY,
+stat0/16816B, read0/16B, read-onlymap0, rawPROT_READ|PROT_EXECmap2/errno1, and
+dlopen0/fixedsymbol4281159/dlclose0; allstderr empty/no signals. RawmapEPERM is not
+attributed to confinement without a viable SAME-operation control; format/code-sign
+mapping mechanics may differ from dyld. dlopen positive proves ONLY this inert
+private snapshot boundary, not fullSDK ABI/authenticity/confinement or app authority.
+
+All input bytes/IDs/stamps unchanged; owned subprocesses returned/reaped, FD3before/
+3after, known privateharness removed. Current loaderSHA
+3ed5a1c9152ee12076f1ed526ddf8a858643940c93c049fc1d33aff681376a90;
+pluginSHA608ac73151726af8656b701cad100844013a3ce3d287242c3ef5e6d36dd866ad;
+policySHA015447a4550495b69b6877e0a3493513989dbb51cf9a17180b027ebfbdb26693;
+unmodified policy sourceSHAff5091e4d8a008b44c39a604b373f71042cffcdcd620079fec138b5ec05b6fe4.
+Restrictedattempt had its own plugin/policy hashes; do not reuse across artifacts.
+Privateprobe /tmp/asg404-sdk-dylib-entry-probe.py SHA256
+fddac1cc421c139f645f3e696bf9c6127157e1a6c78acb6592a1277a68283aef;
+report .json SHA9e6a199b653d10e66a3d5a16af7478a669f2dfb2b95e8fb958ca03d5e9a6a297;
+restrictedreport /tmp/asg404-sdk-dylib-entry-restricted.json SHA256
+bf9d61b9bfe51fe76c2af1de8b792e5c09b02b19713c2caa14e0bef1ee62542b.
+
+Next same-task work: protected/outside/sibling/owned alias controls with SAME canary
+bytes and exactpolicy; distinguish metadata/read/map/dlopen failure facts and retain
+all originals. No policy adjustment/read grant/bootstrapallow/unrestrictedprofile/
+SDK execution to force positive results. Full404/analysisdisabled and SDKtrust,
+actual analyzercompatibility/consent/nativeworkspacehandoff remain unmet. Canonical
+mapping task In progress; publication/review/CI/merge not yet claimed.
+
+
+### Exact-policy inert mapping matrix and operation-order calibration
+
+Resumedd350526, guidelines unchanged, pluginmain6b43d916/no open PR, clean registered
+worktree and renewed single mapping claim. Fixed ASG loader adds dladdr-reported
+image name (not kernel identity proof). SAME compiled inert dylib bytes copied to
+private snapshot, SDKsibling, source, work, outside and6protected harness locations;
+owned symlink/lexicalparent/sameinodecase aliases included. Exact baseline policy
+unchanged, emptyenv, fresh reaped owned child per bounded operation, no SDK programs.
+
+Initial81observations/16targets had viable private dlopen. Private/sibling/source/
+work dlopen all succeeded with fixed4281159 symbol and reported selected paths;
+6protected/outside/aliases-to-them failed with sandbox/dlopen diagnostics. Allowed
+private aliases/lexicalparent/case alias loaded canonicalprivate image. Ordinary
+protectedmetadata/read were denied; outside metadata succeeded but data/readmap/
+dlopen failed. Alias read/map operations use O_NOFOLLOW and errno62/ELOOP failures
+are opener behavior, NOT attributed to policy. Source/work/SDKsibling stat/read/
+read-onlymap successes were independently observed.
+
+Evidence correction from read-only review: initial receipt's textual limit said
+rawmapexec lacked positive, but actual rows included successful lexicalparent and
+case-alias private mappings. Initial SOURCE/JSON preserved; do not use that text as
+proof of blanket denial or alias-only cause. Extended91observations/17targets with
+before/after SAME canonical path+inode+bytes: private rawmapexec first2/EPERM, then
+0 in fresh child AFTER its successful dlopen. Same paired change for SDKsibling,
+source/work and freshlate sibling. Later lexical/case positives persist. This is
+observed OPERATION-ORDER/STATE sensitivity; cause (e.g. validation/cache mechanics)
+is not established. Policy-only/path-only or overall rawmapping-denial claims are
+unsupported. Fixed canonical dlopen positives and source/work/sibling dlopen results
+remain calibrated, separate from raw mapping semantics.
+
+All input hashes/IDs/stamps unchanged; no signals/unsettled ownedchildren, FD3before/
+3after, knownharness removed. CurrentloaderSHA43cf7d544f52772cd93a1b8342db5f4296b887a0075c01c8013541d642419f7c;
+currentimageSHAf65ee7f973991645a9d32cfe2e64e917c89290b10664c42f0f7e6fab49e189fe;
+policySHAe3b1a0afb48ce5a7d16eb1c7d7e2044c468cf3209bfdb6288ed0fddc2d3dd8f0;
+unmodifiedpolicysourceSHAff5091e4d8a008b44c39a604b373f71042cffcdcd620079fec138b5ec05b6fe4.
+Private /tmp/asg404-sdk-dylib-matrix-probe.py SHA256
+a4498b5b803d3cf7f0182a467fced4a867639e28a11054bd4d2b490e521298bb;
+report .json SHAbf2c5ecdc41f65a2035f10aecd21b02c221a6d264fa995944ee0365aa08fd2a6.
+Initial .initial.py SHA64d66e9927267be15a14c21bf8011d06e523b19ebfdb94c71fa05e2b7206f267;
+.initial.json SHA3b2161b53bb2d55a3d5f78ef54ffc416816cb9ab7c79063a0755edd268785f8a.
+Images/policies differ by fixturepaths across runs; no evidence reused across them.
+
+Concrete implication: literal process-exec restriction alone does not restrict
+executable LIBRARY loading from currently readable source/work/SDKsiblings in this
+UNCONNECTED policy. No current app bypass is claimed; metadata-only app still has
+analysisdisabled and no SDK/analyzer route. Read-only reviewer supports a separate
+bounded executable-image mapping restriction prerequisite, keeping immutablebaseline
+and stricter candidate receipts separate; current contract permits EXACT baseline
+only, so NO experimental policy was run/changed here. Future task needs private
+runtime/snapshot and System startup positives, source/work/sibling executable-load
+negatives while retaining ordinaryreads, and canonical/alias/order controls. SDK
+trust/signatures/compatibility/fullconfinement remain unproven; no signing, permission
+widening, unrestricted profile, installs, stable replacement or deployment. Same
+mapping admission In progress for final bounded decision/review/publication/CI/merge.
+
+
+### Mapping admission decision for next coherent policy increment
+
+The calibrated baseline dlopen results support a separate EXECUTABLE-IMAGE mapping
+restriction, distinct from process-exec and ordinaryread permission. Admit no source
+change under this current exact-baseline investigation. After its verified merge,
+next coherent task may test a PRIVATE STRICTER candidate (never relax/widen reads,
+bootstrapallow/sign code), then tighten the still-unconnected policy and regressions
+only if private-runtime/snapshot/System startup remain viable while source/work/
+SDKsibling executable loads fail and ordinaryread controls remain positive.
+Keep baseline/candidate policybytes, images, order and receipts distinct. Verify
+canonical/symlink/parent/case aliases and before/after-dlopen mapping state. Fail or
+remain inconclusive if positivecontrol dies or datareads regress; do not force success
+with wider policy. No actual SDK compatibility/trust, consent, app execution route
+or general loaderclosure claim. Current mapping admission has evidence and bounded
+decision; exact review/requiredchecks/publication/CI/verifiedmerge still needed.
+
+
+Final read-only admission review found no blocker in current decision/queued task:
+corrected order/state evidence, ELOOP-versus-policy distinction, baseline-only
+current scope and separate stricter future candidate are explicit. RequiredSystem
+startup means ONLY inert fixture dependency startup, NOT full SDK dependency closure.
+It performed no new tests/edits. Runtime/snapshot/read positives remain gating before
+future purepolicy source changes; actualSDK/app trust/route remain disabled.
+
+Fresh publication-specific native matrix reran under EXACT unchanged policy:
+91observations/17targets reproduced calibrated dlopen and SAMEcanonical before2/
+afterdlopen0 mapping pairs, including freshlate sibling. All IDs/bytes/stamps
+unchanged, FD3before/3after, ownedprocesses reaped and knownharnessremoved. Prior
+receipts preserved and verified by hash; do not reuse images/policy from priorrun.
+/tmp/asg404-sdk-dylib-matrix-publication.py SHA256
+82a93beba55f42c2b89ef5f4fc93403bba8512961a86b04698c1634be509a66b;
+.json SHA389af0689894da68d9b0a90e0fa84d20c3482887c0554ce5ef74ca8ce43b3b50;
+currentloaderSHA43cf7d544f52772cd93a1b8342db5f4296b887a0075c01c8013541d642419f7c;
+imageSHA87493270a8cd056c4bddbbefe81e6cf267741de2b48b9b1aee22dde4d7330f22;
+policySHAb6cb481ef3ea0e51a0bfb293181c45609af104cdb904b7093261ec6cd199be28.
+
+Publication checks: Flutter3519/13explicit skips1m56s, analysis clean4.8s,
+929fileformat unchanged2.26s, web19.9s, product32/inventory9pass. Logs
+/tmp/asg404-mapping-admission-{flutter,analysis,format,web,product,inventory}.log.
+Only4canonicaldocs differ from main6b43d916; production code/assets/policy unchanged.
+Inspected DartSDK/analyzer artifacts not invoked by probes; ordinary requiredFlutter
+validation uses existing developmenttoolchain separately, not stagedSDK evidence.
+Exact PRreview/allrequiredCI/verifiedmerge remain pending before Done/dependentwork.
