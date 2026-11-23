@@ -22899,3 +22899,62 @@ rendered retained question/answer/digest/model labels and historical/unverified
 notice. Fixture answer deterministic, not live inference or persistence evidence.
 No new live-model acceptance claimed. Focused14pass; corrupt reload preserves
 last good record. Ready for exact review/publication; CI/merge still pending.
+
+
+### 2026-11-23 — F20/#404 history access delivered; CE01 recovery investigation started
+
+Saved advisory history access Done for its bounded acceptance: PR #910 merged
+8db0fe1aba9d3e7faf0bb08a2a1a9859bc173a88; verified remote main tree
+29d22f2ac5f4cb378f362b674a9e2f1695bb5b77 equals tested/published tree.
+CI45272151481 all required jobs/steps passed; exact9-file fresh review found no
+blocking issues; no unresolved threads. Full3526passed/13skipped, focused14,
+analyze/web build/IAB evidence retained. Coordinator merged/outcome recorded,
+integration lock and writer released. Full umbrella404 remains open.
+
+Next claimed task404-session-recovery-investigation under canonicalF20/CE01,
+registered branch404-session-recovery-investigation on verified main. Acceptance:
+trace retained session/run-status/candidate recovery boundaries and identify one
+locally testable remaining coding-loop gap or precise prerequisite with evidence.
+No new issue or authority expansion. Initial CE01-only contract was rejected by
+canonical-ID validation before edits; corrected to F20 before successful claim.
+Read AgentSessionController.open/selectForSourceReview/canOpenCandidate and
+AgentSessionRunStatusStore.load/_load: history deliberately remains readable after
+revocation/cancellation; execution selection separately requires current admission;
+run-status reads guard unchanged storage and return unavailable on inconsistency.
+Existing agent_session_controller_test.dart:13passed on merged910 source.
+This rules out treating historical readability itself as permission regression;
+it does not verify multiple-tool execution/reconciliation. Continue tracing the
+SavedCandidateRecoveryController/checkpoint integration and its adverse tests
+before admitting implementation. Investigation in progress, no new gap invented.
+Unverified SDK/creator confinement and platform acceptance remain pending; no
+model calls/process changes. Marketplace/#400/F23 constraints retained.
+
+
+### 2026-11-23 — F20/#404 recovery-screen lifecycle regression
+
+Task404-session-recovery-investigation identified a concrete view lifecycle gap:
+SavedCandidateRecoveryScreen lacked didUpdateWidget. Replacing its controller
+kept old ownership/listener and failed to open/subscribe the replacement. Existing
+13session and23recovery/checkpoint tests passed and lacked this scenario.
+Investigation claim released; bounded404-recovery-view-lifecycle scope acquired
+on registered404-recovery-view-lifecycle branch before view/test edits. Clean
+claim initially refused pending owned documentation; preserved those exact notes
+in local77304440 before successful claim, without discarding unrelated work.
+
+Acceptance: reproduce replacement failure first; detach/dispose old, subscribe/open
+new once, same-controller rebuild stable, final removal disposes new, preserve
+existing explicit consent and recovery authority. Added regression FAILED on old
+screen (expected first.isDisposed true, actualfalse), retained /tmp/asg404-recovery-
+lifecycle-before.log. Fixed didUpdateWidget ownership handoff. Focused24recovery/
+checkpoint tests now pass; analyze clean3.4s, derived inventory refreshed.
+No controller/host execution rules or storage schema changed. Full regressions,
+web build, final exact review/publication/requiredCI/verifiedmerge pending.
+No new issue, model calls, installs or runtime changes. Full404/CE01 remains open;
+SDK/creator confinement/#400/marketplace/F23 order retained. Not Done.
+
+
+2026-11-23 recovery lifecycle final local checks: full3527passed/13skipped114s;
+web build17.1s; focused24pass and analyze clean. Before/after regression preserved.
+Exact diff reviewed: only controller replacement lifecycle changes; unchanged
+controller/host/store authority, no model or process actions added. Required remote
+CI and final review/merge pending.
