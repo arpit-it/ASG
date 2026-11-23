@@ -2,6 +2,8 @@
 // Copyright 2026 Arpit Sinha
 
 import 'package:asg/controllers/agent_session_controller.dart';
+import 'package:asg/models/agent_session.dart';
+import 'package:asg/services/record_storage.dart';
 import 'package:asg/controllers/saved_candidate_recovery_controller.dart';
 import 'package:asg/services/agent_session_store.dart';
 import 'package:asg/services/candidate_verification_store.dart';
@@ -16,7 +18,47 @@ import 'planning_conversation_test.dart' show project;
 import 'saved_candidate_recovery_controller_test.dart'
     show ReopenInspectionHost;
 
+class LifecycleRecovery extends SavedCandidateRecoveryController {
+  LifecycleRecovery(ConditionalRecordStorage records, AgentSession session)
+    : super(
+        project: project,
+        records: records,
+        selectedSession: session,
+        runNumber: 1,
+      );
+  int opens = 0;
+  @override
+  Future<void> open() async {
+    opens++;
+  }
+}
+
 void main() {
+  testWidgets(
+    'replacement releases old recovery and opens the new owner once',
+    (tester) async {
+      final f = await reopenFixture();
+      final journal = CandidateVerificationStore(f.records, project.id);
+      await startReopen(f, journal);
+      final first = LifecycleRecovery(f.records, journal.admittedSession!);
+      final second = LifecycleRecovery(f.records, journal.admittedSession!);
+      await tester.pumpWidget(
+        MaterialApp(home: SavedCandidateRecoveryScreen(controller: first)),
+      );
+      expect(first.opens, 1);
+      await tester.pumpWidget(
+        MaterialApp(home: SavedCandidateRecoveryScreen(controller: second)),
+      );
+      expect(first.isDisposed, isTrue);
+      expect(second.opens, 1);
+      await tester.pumpWidget(
+        MaterialApp(home: SavedCandidateRecoveryScreen(controller: second)),
+      );
+      expect(second.opens, 1);
+      await tester.pumpWidget(const SizedBox());
+      expect(second.isDisposed, isTrue);
+    },
+  );
   testWidgets(
     'latest session entry opens production recovery read-only and retains consent at narrow high text',
     (tester) async {

@@ -27,6 +27,17 @@ class _SavedCandidateRecoveryScreenState
     unawaited(controller.open());
   }
 
+  @override
+  void didUpdateWidget(covariant SavedCandidateRecoveryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, controller)) {
+      oldWidget.controller.removeListener(_changed);
+      oldWidget.controller.dispose();
+      controller.addListener(_changed);
+      unawaited(controller.open());
+    }
+  }
+
   void _changed() {
     if (mounted) setState(() {});
   }
