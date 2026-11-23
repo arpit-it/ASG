@@ -20046,3 +20046,18 @@ failed-save and architecture tests passed in the full suite. Source/transport AP
 record formats and execution permissions unchanged. These deterministic tests do not
 prove the earlier live retry's cause or complete pending live-retry acceptance.
 Required remote CI, exact revision review and verified merge remain before Done.
+
+
+PR904 first candidate08304764/tree63ee3506: required Python CI45229147058
+failed inventory regeneration equality after the controller source changed. No merge.
+Integration lock and original diagnostic claim released; clean checkout reclaimed as
+404-advisory-output-limit-inventory with original six literal paths plus derived
+asg/docs/development/acceptance_inventory.json. Same existing F20/#404/PR904 outcome.
+Regenerate runtime-source comparison digest; never promote historical acceptance or
+change recorded evidence. Run product/inventory regressions locally, then publish
+revised tree and repeat required CI/fresh exact review. Original live retry remains
+pending and its cause unverified.
+
+Inventory correction changes only comparisonRuntimeSha256; local product32/inventory9
+regressions pass. Original local Flutter source/tests/build inputs unchanged from
+27ebd094; revised candidate still requires fresh remote CI and exact review.
