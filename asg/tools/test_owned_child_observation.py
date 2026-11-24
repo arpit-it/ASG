@@ -20,10 +20,15 @@ class Backend:
         self.current = identity
         self.result = None
         self.calls = []
+        self.pids = (identity.pid,)
 
     def identity(self, pid):
         self.calls.append(('identity', pid))
         return self.current
+
+    def members(self, group):
+        self.calls.append(('members', group))
+        return self.pids
 
     def exit(self, pid):
         self.calls.append(('exit', pid))
@@ -148,6 +153,80 @@ class ObservationTests(unittest.TestCase):
                 module.OwnedChildObservation.capture(self.process)
 
 
+class MembershipTests(unittest.TestCase):
+    setUp = ObservationTests.setUp
+    capture = ObservationTests.capture
+    def test_sorted_immutable_membership_and_root_exit(self):
+        lease = self.capture()
+        self.backend.pids = (12346, 12345)
+        result = lease.observe_membership()
+        self.assertEqual(result, module.GroupMembership((12345, 12346), None))
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            result.pids = ()
+        self.backend.current = None
+        self.backend.result = module.ChildExit(17)
+        self.assertEqual(lease.observe_membership().root_exit, module.ChildExit(17))
+        self.assertIsNone(self.process.returncode)
+
+    def test_malformed_or_missing_root_membership_refuses(self):
+        for value in ((), [12345], (12345, 12345), (12346,), (12345, True),
+                      (12345, 0), (12345, 1 << 32), tuple(range(12345, 12475))):
+            with self.subTest(value=value):
+                lease = self.capture()
+                self.backend.pids = value
+                with self.assertRaises(module.OwnedChildObservationError):
+                    lease.observe_membership()
+                with self.assertRaises(module.OwnedChildObservationError):
+                    lease.observe_exit()
+
+    def test_changed_membership_or_root_exit_refuses(self):
+        lease = self.capture()
+        self.backend.members = mock.Mock(side_effect=[(12345,), (12345, 12346)])
+        with self.assertRaises(module.OwnedChildObservationError):
+            lease.observe_membership()
+        self.backend.members = mock.Mock(return_value=(12345,))
+        lease = self.capture()
+        self.backend.exit = mock.Mock(side_effect=[None, module.ChildExit(17)])
+        with self.assertRaises(module.OwnedChildObservationError):
+            lease.observe_membership()
+
+    def test_close_reap_and_native_refusal_during_membership_refuse(self):
+        for effect in ('close', 'reap', 'refuse'):
+            lease = self.capture()
+            def read(group):
+                if effect == 'close': lease.close()
+                if effect == 'reap': self.process.returncode = 0
+                if effect == 'refuse': raise OSError('refused')
+                return (12345,)
+            self.backend.members = read
+            with self.assertRaises((module.OwnedChildObservationError, OSError)):
+                lease.observe_membership()
+            self.process.returncode = None
+
+    def test_closed_lease_does_not_query_group(self):
+        lease = self.capture()
+        lease.close()
+        self.backend.calls.clear()
+        with self.assertRaises(module.OwnedChildObservationError):
+            lease.observe_membership()
+        self.assertEqual(self.backend.calls, [])
+
+
+class MembershipDecodeTests(unittest.TestCase):
+    def test_raw_pid_bytes_and_saturation_fail_closed(self):
+        backend = object.__new__(module._DarwinBackend)
+        for count in (-1, 0, 3, 4 * (module.MAX_GROUP_MEMBERS + 1), 999999):
+            backend.proc = SimpleNamespace(proc_listpids=mock.Mock(return_value=count))
+            with self.subTest(count=count), self.assertRaises(module.OwnedChildObservationError):
+                backend.members(12345)
+        def read(kind, group, data, size):
+            self.assertEqual((kind, group, size), (2, 12345, 4 * (module.MAX_GROUP_MEMBERS + 1)))
+            data[0], data[1] = 12345, 12346
+            return 8
+        backend.proc = SimpleNamespace(proc_listpids=read)
+        self.assertEqual(backend.members(12345), (12345, 12346))
+
+
 class NativeDecodeTests(unittest.TestCase):
     def decode(self, *, reported_pid=12345, code=1, status=17, success=True):
         backend = object.__new__(module._DarwinBackend)
@@ -232,6 +311,71 @@ class ConfinedNativeTests(unittest.TestCase):
                         process.wait(timeout=3)
                     except subprocess.TimeoutExpired:
                         process.kill(); process.wait(timeout=3)
+
+
+    def test_confined_descendant_membership_survives_root_exit(self):
+        from generation_command import candidate_profile
+        from test_candidate_confinement import native_python
+        def until(test, seconds=4):
+            deadline = time.monotonic() + seconds
+            while time.monotonic() < deadline:
+                if test():
+                    return
+                time.sleep(.01)
+            self.fail('Bounded confined membership deadline')
+        with tempfile.TemporaryDirectory(prefix='asg-owned-membership-') as temporary:
+            root = Path(temporary).resolve()
+            candidate, scratch = root/'candidate', root/'scratch'
+            candidate.mkdir(); scratch.mkdir()
+            profile = root/'candidate.sb'
+            profile.write_text(candidate_profile(candidate, '/sdk', '/cache', scratch))
+            ready, root_release = candidate/'ready', candidate/'root-release'
+            child_release, done = candidate/'child-release', candidate/'done'
+            code = ('import os,time\nfrom pathlib import Path\nbase=Path(' + repr(str(candidate)) + ')\n'
+                    'def wait(name):\n deadline=time.monotonic()+8\n'
+                    ' while not (base/name).exists() and time.monotonic()<deadline:time.sleep(.01)\n'
+                    'child=os.fork()\nif child==0:\n'
+                    ' (base/"ready").write_text(str(os.getpid()))\n wait("child-release")\n'
+                    ' (base/"done").write_text("done")\n os._exit(0)\n'
+                    'wait("root-release")\nos._exit(17)\n')
+            process = subprocess.Popen(['/usr/bin/sandbox-exec', '-f', str(profile), native_python(), '-I', '-B', '-c', code],
+                                       cwd=candidate, start_new_session=True, stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            lease = None
+            try:
+                until(ready.exists)
+                child = int(ready.read_text())
+                lease = module.OwnedChildObservation.capture(process)
+                live = lease.observe_membership()
+                self.assertEqual(live.pids, tuple(sorted((process.pid, child))))
+                self.assertIsNone(live.root_exit)
+                root_release.write_text('release')
+                until(lambda: lease.observe_exit() == module.ChildExit(17))
+                exited = lease.observe_membership()
+                self.assertIn(child, exited.pids)
+                self.assertEqual(exited.root_exit, module.ChildExit(17))
+                self.assertIsNone(process.returncode)
+                child_release.write_text('release')
+                until(done.exists)
+                # Wait only for this owned group to settle, without reaping its
+                # root. A production observation itself never retries changes.
+                until(lambda: lease._backend.members(process.pid) == (process.pid,))
+                settled = lease.observe_membership()
+                self.assertEqual(settled, module.GroupMembership((process.pid,), module.ChildExit(17)))
+                process.wait(timeout=2)
+                self.assertEqual(process.returncode, 17)
+                with self.assertRaises(module.OwnedChildObservationError):
+                    lease.observe_membership()
+            finally:
+                root_release.write_text('release'); child_release.write_text('release')
+                if lease is not None:
+                    lease.close()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill(); process.wait(timeout=2)
+                if ready.exists():
+                    until(done.exists, seconds=10)
 
 
 if __name__ == '__main__':
