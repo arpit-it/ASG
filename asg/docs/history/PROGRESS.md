@@ -34855,3 +34855,94 @@ macOS debug build succeeded using existing Flutter3.47.6;41 focused tests,
 analysis and937-file formatting clean. These checks establish this Mac revision,
 not unavailable-platform or live-model acceptance. Required GitHub CI, fresh
 exact-revision review and verified merge remain pending publication.
+
+
+24 November 2026 F20/#404 verified delivery:404-await-native-fingerprint-cleanup
+Done for its bounded acceptance in PR916, merge a7b71b00238a8609f0baf47600d3caf139f12e9d;
+remote main and merged tree37de352f6c05faacabddc1571de230415ab9b355 verified.
+Published head d8c0048ba20da778834e3eaa2b15807af9a44bde matched tested local
+b7a434867c01725446e4b685d812e63b30f2c1d0 by complete diff/tree. Actual CI45362697933
+09:10:40–09:20:02UTC passed all7 jobs: scope, Python fixtures, format/analyze/
+Chrome18+transport+HTML, shards1810/6skip+1742/7skip=3552/13skip, required Flutter
+gate, ASG web and real generated-project analyze/test/build/serve. Local native
+macOS debug build passed. Fresh same-agent reviews6036465583/6036596316 checked
+exact final head/base and0threads. Coordinator merge/outcome recorded; integration
+and claim released. All7 approved single-use workers32–38 exited0; IAB confirmed
+0configured runners, ps0Runner.Listener/Worker, temporary credentials removed.
+No Actions budget/settings, runtime/model, stable app or deployment changes.
+Full #404 stays open; pending native I/O does not establish a hard Stop deadline.
+
+Next admitted bounded F20/#404 prerequisite:404-preview-byte-bounds-probe.
+Static inspection found verifiedBytes calls File.readAsBytes before checking its
+digest, without the fingerprint reader's64MiB output cap. A preview file can
+change after initial output inspection. Acceptance: use private owned regular
+fixtures for small match/mismatch and at most65MiB oversize data to establish
+actual behavior on this exact merged revision; retain bytes/last working output,
+record bounded evidence and scope one coherent fix if confirmed. No product-code
+edit, unbounded fixture, FIFO experiment, external project execution, model call,
+new dependency/platform claim or Actions run. Investigation In progress under
+exclusive three-record scope; no bookkeeping-only PR.
+
+
+404-preview-byte-bounds-probe actual result on a7b71b00238a8609f0baf47600d3caf139f12e9d:
+private test passed its four observation controls. Small matching bytes returned;
+small mismatch returned null; matching65MiB regular fixture returned68157440bytes
+(above64MiB fingerprint cap); the same oversized fixture with the prior small
+digest returned null only after read. File length and streamed SHA256 unchanged;
+owned fixture deleted and harness settled. Probe /tmp/asg404_preview_byte_bounds_probe_test.dart
+SHA256683fef08c4326b894f19bd8ce9d61383649010932cebac2657701761834aaa35;
+log /tmp/asg404-preview-byte-bounds-probe.log. Static request-path inspection
+confirms verifiedBytes reads before hash comparison, after initial preview
+inspection; no direct verifiedBytes regression exists. This confirms a bounded
+prerequisite gap, not a full HTTP/device acceptance or a memory benchmark.
+
+Next bounded #404 implementation admitted:404-bound-native-preview-bytes.
+Outcome: preview verification must reject nonregular/oversize entries before
+buffering and enforce64MiB against actual streamed growth before retaining or
+returning bytes; preserve exact bytes/hash decisions for ordinary output and
+last working output. Validation: before/after actual oversize reproduction,
+normal/mismatch/missing/kind and deterministic streamed-growth controls, existing
+source-generation/preview regressions, full required checks/native build and
+exact published-tree zero-budget CI/fresh review/verified merge. Native pending
+I/O, atomic path replacement and preview request cancellation remain distinct
+unmet boundaries; no hard deadline or containment claim. No source fix yet.
+Research evidence will travel with the coherent fix, without a docs-only CI run.
+
+
+404-bound-native-preview-bytes started in the same run after verified PR916 merge.
+Investigation claim released with evidence preserved in81566a41; implementation
+claim owns host/test/inventory plus canonical records in registered worktree on
+branch404-bound-native-preview-bytes. Actual new regression file
+asg/test/generation_preview_byte_bounds_test.dart is intentionally red before
+implementation: ordinary bytes/digest mismatch control passes; oversize matching
+fixture expects null but actual length68157440. Log /tmp/asg404-preview-byte-bounds-before.log.
+Fixture removed and test process settled. Test file remains owned/uncommitted;
+no production fix or final checks claimed. Next: implement pre-open kind/length
+and actual streamed-byte cap, add growth/failure controls, then focused/full
+checks and one coherent reviewed PR. No additional Actions dispatch or spend.
+
+
+24 November2026 F20/#404 bounded native preview implementation pending delivery:
+404-bound-native-preview-bytes now prechecks non-followed file kind and metadata
+size, then retains at most64MiB of actual stream chunks before digest comparison.
+Copying the chunks preserves hash/byte identity when a stream reuses a buffer.
+An early over-limit return awaits stream cancellation; missing files retain typed
+filesystem errors. Kind/size/hash refusals never modify source or output.
+Actual oversize regression failed before fix with68157440returned bytes and now
+passes.8new tests cover ordinary match/mismatch,65MiB refusal, typed missing-file,
+link/FIFO pre-open refusal, exact64MiB boundary, mutable chunks, streamed growth
+and delayed cancellation, stream errors, and actual loopback preview409/empty
+response followed by restored original200bytes. Initial combined native/source
+suite75passes/1opt-in skip; final8preview tests and analysis pass. Full suite,
+native build and final exact-tree GitHub checks/review/merge remain pending.
+No hard pending-I/O deadline, atomic path confinement or preview-worker disposal
+claim. Existing last working outputs, tool approvals, saved schemas and all
+unavailable-platform/#400/marketplace/F23 gates remain unchanged.
+
+Final preview-bound local suite:3560 Flutter tests passed/13 expected skips;
+938-file formatting unchanged and final analysis clean. Eight new preview tests
+pass, including actual loopback replacement/refusal/restoration. Native build
+and final GitHub checks/review are still pending; no merged delivery claimed.
+
+Native macOS debug build also succeeded on the final source. Required local
+checks now pass; publication/actual GitHub CI/fresh final review/merge remain.
