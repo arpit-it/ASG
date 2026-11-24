@@ -186,6 +186,17 @@ class _AgentSessionScreenState extends State<AgentSessionScreen> {
                   Text('${task.id} (${task.requirementId})'),
                 if (selected.dispatches.isEmpty)
                   const Text('No recorded runs for this session.'),
+                if (controller.recoverySummary case final summary?)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text(
+                      'Saved recovery summary: ${summary.unresolved} unresolved runs; '
+                      '${summary.unavailable} runs with unavailable evidence. '
+                      '${selected.cancellationRequested ? 'Cancellation is requested; this does not prove processes stopped. ' : ''}'
+                      'Review saved run evidence before any fresh attempt.',
+                      key: const ValueKey('session-recovery-summary'),
+                    ),
+                  ),
                 for (final status in controller.runStatuses)
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
