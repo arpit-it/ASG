@@ -19,9 +19,16 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 class RetainedRootTests(unittest.TestCase):
-    def execute(self, *, query=None, signal_effect=None, timeout=5, factory_error=None):
+    def execute(self, *, query=None, signal_effect=None, timeout=5, factory_error=None, close_error=False):
         events = []
-        process = mock.Mock(pid=12345, returncode=None, stdout=io.BytesIO(b'finished'))
+        class BrokenClose(io.BytesIO):
+            def close(self):
+                if self.closed:
+                    return
+                super().close()
+                raise OSError('owned output close failed')
+        output = BrokenClose(b'finished') if close_error else io.BytesIO(b'finished')
+        process = mock.Mock(pid=12345, returncode=None, stdout=output)
         process.poll.side_effect = AssertionError('Root must not be reaped by poll')
         def wait(timeout):
             events.append('reap')
@@ -51,6 +58,34 @@ class RetainedRootTests(unittest.TestCase):
             except Exception as error:
                 return error, events, process, launch.call_count, kill.call_count
         return result, events, process, launch.call_count, kill.call_count
+
+    def test_output_close_failure_restores_stop_handlers_after_reap(self):
+        previous = {sig: module.signal.getsignal(sig) for sig in (module.signal.SIGTERM, module.signal.SIGINT)}
+        try:
+            result, events, process, _, signals = self.execute(close_error=True)
+            self.assertIsInstance(result, OSError)
+            self.assertEqual(str(result), 'owned output close failed')
+            self.assertEqual(signals, 2)
+            self.assertEqual(events[-1], 'reap')
+            self.assertTrue(process.stdout.closed)
+            self.assertEqual({sig: module.signal.getsignal(sig) for sig in previous}, previous)
+        finally:
+            for sig, handler in previous.items():
+                module.signal.signal(sig, handler)
+
+    def test_output_close_failure_restores_stop_handlers_after_lost_ownership(self):
+        previous = {sig: module.signal.getsignal(sig) for sig in (module.signal.SIGTERM, module.signal.SIGINT)}
+        def lost():
+            raise ChildProcessError('not waitable')
+        try:
+            result, _, process, _, signals = self.execute(query=lost, close_error=True)
+            self.assertIsInstance(result, OSError)
+            self.assertEqual(signals, 0)
+            process.wait.assert_not_called()
+            self.assertEqual({sig: module.signal.getsignal(sig) for sig in previous}, previous)
+        finally:
+            for sig, handler in previous.items():
+                module.signal.signal(sig, handler)
 
     def test_fast_exit_is_reaped_only_after_last_group_signal(self):
         result, events, process, launched, signals = self.execute()
