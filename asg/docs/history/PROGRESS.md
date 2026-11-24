@@ -34580,3 +34580,64 @@ and skips toolchain-install actions only on that explicitly approved local route
 Normal PRs/forks cannot select it. One ephemeral worker/job, serialized.
 CI_POLICY.md records exact policy and limitations. Remote actual checks still
 required; synthetic/local statuses never replace them. No merge yet.
+
+
+### 2026-11-24 — PR913 verified delivery; zero-budget CI operational
+
+Bounded fingerprints and CI usage optimization Done for scoped acceptance via
+PR913 merge d0a649f149c84c320bed4c62fee518fb9f87585a. Connected plugin verified
+remote main tree52de592c847a885567da3c3c332d6f2fc0a86147 equals tested/reviewed
+published tree. Exact11file final review/no unresolved threads. Actual owner-
+manual GitHub CI45346405016 ALL7jobs passed: policy, both fullshards1679+1856=3535
+passed/13skipped, Pythonfixtures, formatting/analyze/Chrome18/transport/HTML,
+legacyFluttergate, web and actualindependentgeneratedprojectbuilds. Logs0errors.
+Original localmacOSbuild and73fileoutputhashparity retained; macOS evidence does
+not claim new Linux/device acceptance. Initial local setup exposed absentpython
+alias; officialconfiguration rewrote runnerPATH, so final workflow invokespython3
+explicitly preserving every script/argument. Allpins/permissions/timeouts retained.
+No synthetic statuses or protection/budget/visibility changes. AccountActions$0
+Usageblocked remains; approved local execution resolves CI without paid usage.
+
+Main no longer repeats full PR regressions; separate postmerge build workflow
+retained. Exact3modifiedhistoryMarkdownfastpath, allunknown/code/workflow/manual
+full. Classifier7/helper12/product32/inventory9 pass;192+16realguardstatesverified;
+realcommittedtempGitdiff proof historyonlycheap/mixedsourcefull. Automation prompt
+updated via managementtool, schedule/status preserved, to batch coherent work and
+use approved single-use local CI instead of repeated unchanged billing polls.
+
+Owner explicitly approved official2.338.2repo-scoped ephemeralrunner and GitHub
+agreement. One worker/job serialized, existingFlutter3.47.6/Python3.12/Chrome, no
+service or modelchanges. Allworkers exited; ownprocesscheck and IAB verify0runner
+registrations; temporary registrationcredentials removed. Build artifacts stay
+outsidecommits/installedapp unchanged. Coordinator merge/outcome recorded and
+priorclaim/integration released. Fullumbrella404 open; marketplace/#400/F23 kept.
+
+Next404-source-inspection-cancellation claimed on verifiedmain in registeredbranch
+ofsamename. Native fingerprints remains staticIsolate.run with byte/treecaps but
+no parent-owned killhandle; checkSources checks open only before awaiting it.
+SavedCandidateRecoveryController disposal increments epoch and prevents adoption,
+but hosts awaiting sourceinspection are localvariables and disposed in finally
+after the read settles. Existing disposal-gate test checks latepublication refusal,
+not physicalread cancellation. Trace host/isolate ownership and focuseddisposal
+regression before admitting a bounded cancellation implementation. No new issue,
+unrestrictedexecution or ownerprocess changes. Investigation inprogress/notDone.
+
+Next-task source cancellation investigation: existing focused disposal regression passed1test on merged913 source; confirms late-adoption suppression only. Evidence /tmp/asg404-source-cancellation-investigation.log.
+
+
+## Pending source inspection disposal — 24 November 2026
+
+Active #404 / F20 track `404-disposed-source-inspection` follows verified
+PR #913 merge d0a649f149c84c320bed4c62fee518fb9f87585a. Two deterministic
+regressions failed before implementation: native checkSources returned success
+after host disposal, and recovery retained its pending hosts until a gated source
+read completed. Native checks now recheck liveness after asynchronous inspection;
+recovery tracks pending host ownership, releases it promptly on disposal and
+avoids duplicate cleanup when the read settles. Successful adoption transfers
+ownership to the child controllers. Physical fingerprint isolate cancellation
+remains deferred: bounded background reads may continue after closure.
+
+Focused suites passed 25 tests; flutter analyze and native macOS debug build
+passed. Full regression passed 3,536 tests / 13 skips: /tmp/asg404-disposal-full.log. Publication, exact-head
+GitHub checks and fresh PR review remain pending; this increment is not Done.
+No live inference, budget, installed application or owner process changes.
