@@ -34946,3 +34946,112 @@ and final GitHub checks/review are still pending; no merged delivery claimed.
 
 Native macOS debug build also succeeded on the final source. Required local
 checks now pass; publication/actual GitHub CI/fresh final review/merge remain.
+
+
+24 November2026 F20/#404 bounded preview delivery Done for admitted acceptance:
+PR917 merge f298a927fdb54555acacee92526fcb9187935137; remote main and merged
+tree32a219bf686688a31f61713b1f51b21c5dcd3c93 verified identical to tested local
+ea26550469f3766156bf17c30e2648b8903c0541 / remote headca56860fcfb76d77d6234a5ac6e05b07a39be664.
+Actual GitHub CI45366456318 09:34:17–09:43:52UTC passed all7jobs: scope, Python,
+938-file format/analyze/Chrome18+transport+HTML, shards1692/9skip+1868/4skip=
+3560/13skip, required Flutter gate, ASG web and real generated analyze/test/build/
+serve. Eight new preview tests pass, including exact64MiB, growth/cancel/failure,
+kind/missing and actual65MiB409/empty→restored200bytes; native macOS debug build
+passed. Fresh same-agent reviews6036773599/6036916318, unchanged head/base,
+complete exact diff and0threads. Coordinator merge/outcome recorded; integration
+and claim released. Workers39–45 exited0; IAB0configured runners, ps0owned worker/
+listener and temporary credentials removed. No budget/settings, model/runtime,
+stable-app or deployment change. #404 remains open; pending I/O/path replacement/
+preview request worker ownership remain distinct unmet boundaries.
+
+Next admitted bounded F20/#404 investigation:404-resolution-read-bounds-probe.
+Static resolutionFiles reads pubspec.lock and two .dart_tool metadata files via
+readAsBytes+hash before verification commands. Source fingerprint exclusions do
+not establish a bound for these three reads. Existing tests guard changed metadata
+and command ordering but not read-size retention. Acceptance: inspect callers and
+compatibility (current own metadata sizes18180/15549/13565bytes); use owned missing,
+small, at most three9MiB regular fixtures and direct-link refusal controls; confirm
+unchanged bytes and scope a coherent fix only after evidence. Do not assume the
+8MiB source cap is already a metadata contract. No product edit, FIFO/blocking
+experiment, external execution/model request or CI run. Claim active in registered
+worktree; evidence will travel with the next coherent implementation.
+
+
+404-resolution-read-bounds-probe observed baseline on f298a927fdb54555acacee92526fcb9187935137:
+private Flutter control passed: missing optional metadata returns empty map; three
+small fixed records hash correctly; all three9MiB regular records are accepted
+and hash correctly, with unchanged length/streamed SHA256; direct final-file link
+is refused. Probe /tmp/asg404_resolution_read_bounds_probe_test.dart SHA256
+f764501b0d5d27e74bd19f37a88ab7f6e2235e80a98288ad3cd69ba923481072;
+log /tmp/asg404-resolution-read-bounds-probe.log. All disposable fixtures removed
+and harness settled. Actual own supported-toolchain records18180/15549/13565bytes
+are far below8MiB. Static code confirms full readAsBytes+UI-isolate hash and no
+owned cancellation for these reads; source fingerprint exclusions bypass this
+metadata, so the source limit is not an existing enforced metadata policy.
+No memory benchmark, path confinement, execution or new platform claim.
+
+Next admitted coherent F20/#404 prerequisite:404-owned-bounded-resolution-reader.
+Outcome: dependency evidence reads use a fixed builtin-Dart owned worker and
+streamed hashing, with an explicit8MiB per fixed metadata file /32MiB total safety
+ceiling before helper dispatch. Preserve optional-missing behavior, exact hashes,
+fixed three paths, typed failures, saved schemas and all source/last working output.
+Reuse the fingerprint reader lifecycle for startup/cancellation/close ownership;
+instance resolution checks must reject completion after disposal, and unknown
+cleanup must refuse overlap. Final links/nonregular metadata refuse before read;
+root/.dart_tool path observations remain bounded and do not claim atomic path
+replacement. Previously saved oversized metadata remains retained but executable
+verification refuses recoverably, with no commands dispatched. Validate actual
+before/after9MiB refusal, normal/missing/kind/growth/error/late-dispose controls,
+existing source/recovery ordering, full analyze/tests/native build, inventory,
+exact-tree actual zero-budget CI/fresh review/verified merge. No kill, external
+helper authority, model request or additional platform acceptance. Not Done.
+Evidence travels with coherent implementation; no docs-only CI.
+
+
+404-owned-bounded-resolution-reader started after verified preview merge/probe.
+Probe evidence preserved in236aa519; probe claim released. Implementation claim
+active in the same registered worktree on404-owned-bounded-resolution-reader.
+New owned uncommitted generation_resolution_bounds_test.dart is intentionally
+red before implementation:9MiB pubspec.lock emits a digest rather than refusing
+the newly admitted8MiB ceiling. Actual log /tmp/asg404-resolution-bounds-before.log;
+fixture removed and test process settled. No production fix/final checks claimed.
+Next resume worker mode for fixed metadata paths, owned instance checks, streaming
+limits and compatibility/error/disposal tests. No extra Actions dispatch or spend.
+
+
+24 November2026 current404-owned-bounded-resolution-reader implementation checkpoint:
+Fixed metadata mode now shares NativeGenerationFingerprintReader startup, exclusive
+reservation, Stop/closure/exit ownership with source/output reads. It reads only
+three optional fixed records, refuses nonregular/final-link and unsupported cache
+parents, hashes streamed chunks off the UI isolate with8MiB/file32MiBtotal checks,
+and never buffers whole metadata. Instance checkResolution checks host liveness
+before/after await; resolve completion uses the owned reader. Static compatibility
+wrapper disposes its one-off reader. No worker kill or new execution authority.
+Actual9MiB red regression now passes. New controls cover missing/normal3hashes,
+exact8MiB, link/FIFO/directory/cache-link refusal before reads, immediate post-
+dispose settlement, shared late-start/cancel reservation, oversized metadata with
+0verification operations/0record publications, unchanged source/output, and exact
+production chunk-path growth/remaining-total refusal. Final focused95passes/1opt-in
+skip, analysis clean. Earlier full3569/13skip and native debug build passed BEFORE
+the last chunk-helper extraction/growth test, so they are not final-revision proof.
+
+Final exact-input checks are running in owned exec session96149: inventory refreshed,
+format/analyze, full Flutter suite then macOS debug build. Logs /tmp/asg404-resolution-
+format-final.log, /tmp/asg404-resolution-analyze-exact.log,
+/tmp/asg404-resolution-full-exact.log, /tmp/asg404-resolution-macos-exact.log.
+No further source/test edits after that run started. Next resume: inspect completion,
+fix/retest any failure, fresh full diff/staged review, commit only claimed paths,
+acquire integration, exact-tree plugin publication/actual zero-budget GitHub CI,
+fresh PR review and verified merge. No PR published or Actions run started this
+turn; budget/settings unchanged. Claim valid; preserve owned dirty test/source/docs.
+Pending native I/O and atomic path replacement remain distinct limitations;
+full #404/#400/unavailable-platform/marketplace/F23 gates stay open/unchanged.
+
+
+Final exact metadata-reader local checks completed:3570 Flutter tests passed/
+13expected skips;939-file formatting unchanged; analysis clean; macOS debug
+build succeeded. These supersede the earlier pre-refactor full-run observation.
+Reviewed complete source/test diff: fixed paths and bounds, stream ownership,
+optional-missing compatibility, no-dispatch refusal, late-dispose and shared
+reservation controls. Required GitHub CI/fresh exact-PR review/merge still pending.
+No source/test edits after final exact run; only this canonical evidence update.

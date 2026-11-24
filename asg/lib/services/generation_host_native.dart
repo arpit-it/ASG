@@ -262,29 +262,21 @@ class NativeGenerationHost
     }
   }
 
-  static Future<Map<String, String>> resolutionFiles(
-    GeneratedProject project,
-  ) async {
-    final values = <String, String>{};
-    for (final relative in [
-      'pubspec.lock',
-      '.dart_tool/package_config.json',
-      '.dart_tool/package_graph.json',
-    ]) {
-      final file = File(path.join(project.directory, relative));
-      if (await FileSystemEntity.type(file.path, followLinks: false) ==
-          FileSystemEntityType.link) {
-        throw StateError('Linked dependency metadata is not accepted.');
-      }
-      if (await file.exists()) {
-        values[relative] = sha256.convert(await file.readAsBytes()).toString();
-      }
-    }
-    return values;
+  static Future<Map<String, String>> resolutionFiles(GeneratedProject project) {
+    final reader = NativeGenerationFingerprintReader();
+    return reader
+        .readResolution(project.directory)
+        .whenComplete(reader.dispose);
   }
 
+  Future<Map<String, String>> _resolutionFiles(GeneratedProject project) =>
+      _fingerprintReader.readResolution(project.directory);
+
   Future<void> checkResolution(GeneratedProject project) async {
-    if (!sameFiles(project.resolution, await resolutionFiles(project))) {
+    checkOpen();
+    final actual = await _resolutionFiles(project);
+    checkOpen();
+    if (!sameFiles(project.resolution, actual)) {
       throw StateError(
         'Dependency resolution metadata changed or was interrupted. Generate a new folder instead of executing changed inputs.',
       );
@@ -417,7 +409,7 @@ class NativeGenerationHost
       }
       if (operation == 'resolve') {
         try {
-          current = current.copy(resolution: await resolutionFiles(project));
+          current = current.copy(resolution: await _resolutionFiles(project));
         } catch (_) {
           // Metadata rejection must retain the command's actual result. Keep
           // the prior fingerprint so a retry cannot trust the rejected input.
