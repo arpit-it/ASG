@@ -23,6 +23,7 @@ import '../models/source_generation.dart';
 import 'flutter_source_template.dart';
 import 'generation_host.dart';
 import 'generation_process_capture.dart';
+import 'generation_fingerprint_reader_native.dart';
 import 'candidate_receipt_native.dart';
 import '../models/candidate_verification_run.dart';
 import '../models/candidate_operation_receipt.dart';
@@ -75,6 +76,7 @@ class NativeGenerationHost
     CandidateVerificationRun run,
   ) => _receiptFiles.read(run);
 
+  final _fingerprintReader = NativeGenerationFingerprintReader();
   bool _closed = false;
   Process? _activeProcess;
   Completer<void>? _activeCaptureCancellation;
@@ -82,6 +84,7 @@ class NativeGenerationHost
   @override
   void cancelVerification() {
     _verificationCancelled = true;
+    unawaited(_fingerprintReader.cancel().catchError((Object _) {}));
     _stopCapture();
     _activeProcess?.kill(ProcessSignal.sigterm);
   }
@@ -217,88 +220,29 @@ class NativeGenerationHost
       directory: destination,
       sdk: canonicalSdk,
       python: python,
-      sources: await fingerprints(destination, source: true),
+      sources: await _fingerprints(destination, source: true),
     );
   }
 
   static Future<Map<String, String>> fingerprints(
     String directory, {
     required bool source,
-  }) => Isolate.run(() async {
-    final root = Directory(directory);
-    if (await root.resolveSymbolicLinks() != directory) {
-      throw StateError('Generated project path changed.');
-    }
-    final values = <String, String>{};
-    final fileLimit = (source ? 8 : 64) * 1024 * 1024;
-    final totalLimit = (source ? 32 : 256) * 1024 * 1024;
-    var entries = 0, totalBytes = 0;
-    Future<void> visit(Directory folder) async {
-      await for (final entity in folder.list(followLinks: false)) {
-        final relative = path
-            .relative(entity.path, from: directory)
-            .replaceAll(path.separator, '/');
-        if (source &&
-            (relative == 'build' ||
-                relative == '.dart_tool' ||
-                relative == 'pubspec.lock')) {
-          continue;
-        }
-        if (++entries > 4096 || relative.split('/').length > 32) {
-          throw StateError(
-            'Generated fingerprint tree exceeds inspection limits.',
-          );
-        }
-        if (entity is Link) {
-          throw StateError(
-            'Symbolic links are not accepted in generated output.',
-          );
-        }
-        if (entity is Directory) {
-          await visit(entity);
-        } else if (entity is File) {
-          final metadata = await entity.stat();
-          if (metadata.type != FileSystemEntityType.file) {
-            throw StateError('Unsupported generated filesystem entry.');
-          }
-          final length = metadata.size;
-          if (length > fileLimit || length > totalLimit - totalBytes) {
-            throw StateError(
-              'Generated fingerprint bytes exceed inspection limits.',
-            );
-          }
-          var fileBytes = 0;
-          final digest = await sha256
-              .bind(
-                entity.openRead().map((chunk) {
-                  fileBytes += chunk.length;
-                  totalBytes += chunk.length;
-                  if (fileBytes > fileLimit || totalBytes > totalLimit) {
-                    throw StateError(
-                      'Generated fingerprint bytes exceed inspection limits.',
-                    );
-                  }
-                  return chunk;
-                }),
-              )
-              .first;
-          values[relative] = digest.toString();
-        } else {
-          throw StateError('Unsupported generated filesystem entry.');
-        }
-      }
-    }
+  }) {
+    final reader = NativeGenerationFingerprintReader();
+    return reader.read(directory, source: source).whenComplete(reader.dispose);
+  }
 
-    await visit(root);
-    return values;
-  });
+  Future<Map<String, String>> _fingerprints(
+    String directory, {
+    required bool source,
+  }) => _fingerprintReader.read(directory, source: source);
 
   static bool sameFiles(Map<String, String> a, Map<String, String> b) =>
       a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
   @override
   Future<void> checkSources(GeneratedProject project) async {
     checkOpen();
-    final actual = await fingerprints(project.directory, source: true);
+    final actual = await _fingerprints(project.directory, source: true);
     checkOpen();
     if (!sameFiles(project.sources, actual)) {
       throw StateError(
@@ -485,7 +429,7 @@ class NativeGenerationHost
     checkVerification();
     await checkSources(project);
     final output = path.join(project.directory, 'build', 'web');
-    final outputs = await fingerprints(output, source: false);
+    final outputs = await _fingerprints(output, source: false);
     if (!outputs.containsKey('index.html') ||
         !outputs.containsKey('main.dart.js')) {
       throw StateError('Flutter did not produce a complete web build.');
@@ -702,8 +646,8 @@ class NativeGenerationHost
     }
     try {
       checkOpen();
-      final sources = await fingerprints(project.directory, source: true);
-      final outputs = await fingerprints(
+      final sources = await _fingerprints(project.directory, source: true);
+      final outputs = await _fingerprints(
         path.join(project.directory, 'build', 'web'),
         source: false,
       );
@@ -741,7 +685,7 @@ class NativeGenerationHost
     final output = path.join(project.directory, 'build', 'web');
     if (!sameFiles(
       project.outputs,
-      await fingerprints(output, source: false),
+      await _fingerprints(output, source: false),
     )) {
       throw StateError('Built output changed. Verify again before previewing.');
     }
@@ -860,9 +804,10 @@ class NativeGenerationHost
   @override
   Future<void> dispose() async {
     _closed = true;
+    final fingerprintCleanup = _fingerprintReader.dispose();
     _stopCapture();
     _activeProcess?.kill(ProcessSignal.sigterm);
-    await stopPreview();
+    await Future.wait([fingerprintCleanup, stopPreview()]);
   }
 
   @override
