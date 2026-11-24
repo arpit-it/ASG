@@ -23065,3 +23065,42 @@ Focused51pass/1existingoptin skip and owned73file output hash parity retained.
 Exact host diff reviewed: fixed byte/entry/depth budgets and streamed SHA256 only;
 source exclusions/link refusal/keys unchanged. No deadline/cancellable-isolate or
 raceproof containment claim. RequiredCI/finalreview/verifiedmerge pending.
+
+
+2026-11-24 PR913 CI45293370177 external prerequisite: all required jobs refused
+before starting (no steps). Connected diagnostics annotations138107515857 and
+138107515870 identify recent account payment failure or spending-limit increase
+required in GitHub Billing & plans. Not a failing code regression. Head739e9df5
+unchanged/no threads; local3535tests13skip/analyze/macOSbuild remain valid local
+evidence only. Required CI not passed, no merge or billing/settings changes.
+Coordinator records failed attempt; integration lock released, owned task renewed.
+Exact host diff read again: streamed-byte and tree bounds preserve fixed keys
+and exclusions; no new authority. Owner billing correction needed to start jobs,
+then rerun failed jobs on the exact head and fresh review before merge.
+
+
+### 2026-11-24 — F20/#404 CI usage optimization and zero-budget unblock
+
+Owner explicitly requested less redundant CI without losing important checks and
+no budget increase. Preserved PR913 fingerprint changes and claimed expanded
+404-ci-usage-optimization scope before editing workflow/scripts/policy. Account
+billing UI confirms Actions budget$0, Usage blocked; grossASG69.95 is fully
+discounted/net0. No billing/visibility/control changes. Owner separately approved
+repository-only single-use official runner installation and GitHub Customer
+Agreement acceptance. Official ARM64runner2.338.2 archive SHA256 verified against
+GitHub setup value25a065af409ffa317ab4d5a3b614dd15fc9c40f2172bc1b35a1b1258e919a388.
+No permanent service or inference worker changes authorized/performed.
+
+CI candidate removes main-push duplicate full regressions; separate main workflow
+retains web and independent generated-project builds. Exact3modified requirements/
+history Markdown paths alone can take cheap classifier/diff validation; all code,
+tests, tools, workflows, dependencies, adds/deletes/renames/unknown/missingbase and
+manual runs retain full existing Flutter/Python commands. Legacy required names
+remain fail-closed. Existingpins/permissions/timeouts/commands retained. Classifier
+7tests pass, including192Fluttergate and16Pythongate status combinations;12shard
+helper tests pass. Manual owner-only local_runner defaultsfalse, targets ephemeral
+macOSARM64asg-single-use worker, verifies installedFlutter3.47.6/Python3.12/Chrome
+and skips toolchain-install actions only on that explicitly approved local route.
+Normal PRs/forks cannot select it. One ephemeral worker/job, serialized.
+CI_POLICY.md records exact policy and limitations. Remote actual checks still
+required; synthetic/local statuses never replace them. No merge yet.
