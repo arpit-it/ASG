@@ -34641,3 +34641,99 @@ Focused suites passed 25 tests; flutter analyze and native macOS debug build
 passed. Full regression passed 3,536 tests / 13 skips: /tmp/asg404-disposal-full.log. Publication, exact-head
 GitHub checks and fresh PR review remain pending; this increment is not Done.
 No live inference, budget, installed application or owner process changes.
+
+
+## Verified disposal fix and cancellation prerequisite — 24 November 2026
+
+PR #914 merged ba3c9fde96cf4b57cc120d899b4eb2ccccc3ca51. Connected GitHub
+verification confirms merged tree and remote main53f3ffaf3a526a891cc793c7c609bfeed8ce31e6
+match tested local contents. Fresh exact eight-file review6035503188 found no
+blocker; zero unresolved threads/head/base changes. Actual owner-manual CI
+45349939776 all seven jobs and executed steps/poststeps passed: shards1679+1857
+=3536passed/13skipped, Python fixtures, formatter/analyzer, Chrome18 and browser
+transport/HTML fixtures, required aggregate, web and independent generated-project
+builds. Local25focused/full3536/analyze/macOSdebugbuild passed. Before-fix tests
+reproduced both late native success and delayed pending-host cleanup. Done only
+for refusal of late results and prompt owned-host disposal; physical file-read
+cancellation remains unverified. Full #404 remains open; #400/marketplace/F23-last
+and consent/last-working-output boundaries retained.
+
+All seven ephemeral workers exited; IAB reports no runner registrations and
+process inspection finds no Runner.Listener/Runner.Worker. Temporary registration
+credentials removed; no service, budget/visibility/control/model changes. Main
+checkout has unrelated IDE/history edits and was preserved; only local origin/main
+was fetched, then the clean registered writer checkout started the next task.
+Coordinator records verified merge/outcome and released prior integration/claim.
+
+Immediately claimed `404-fingerprint-cancellation-probe` under F20/#404 on verified
+merged main. Existing Isolate.run discards the spawn handle. Installed SDK
+Isolate.spawn supports preinstalled onExit/onError and paused start; kill requests
+termination, with no universal hard filesystem I/O deadline. A private bounded
+Dart probe passed40 lifecycle controls (10iterations of normalresult, cancellation
+before handle, cancellation while gated, uncaught workererror), each observing
+exit and closing parent ports; no late result accepted after cancellation/error.
+No filesystem read or production host integration occurred. Evidence:
+/tmp/asg404-fingerprint-cancellation-probe.log; probe SHA256 704f0e1c367bf30df986191689261cced67f15e95e2ee733eb059291bd4cc707.
+Investigation remains In progress: validate spawn failure/late-handle cleanup and
+actual stream/native-I/O ownership before production integration or stronger
+cancellation claims. No docs-only evidence PR; retain this in the next coherent
+reviewed increment. No new tracking issue, installation or inference required.
+
+
+### F20/#404 cancellation findings and admitted file-kind guard — 24 November 2026
+
+Continued owned404-fingerprint-cancellation-probe on main ba3c9fde. Parent-owned
+isolate exit is NOT evidence of file cleanup: a real held regular openRead stream
+retained1owned FD after acknowledged worker exit; pending FIFO retained2(read+
+writer), then1after own writer release. Both bounded probe processes exited/reaped,
+own harnesses removed and regular bytes unchanged. Initial RAF probe likewise
+refused a false cleanup claim. Logs /tmp/asg404-fingerprint-io-probe-initial-red.log
+and /tmp/asg404-fingerprint-stream-probe.log. No production isolate-kill adoption.
+
+Cooperative StreamSubscription.cancel closed a held regular stream (FD1to0),
+but a pending FIFO cancellation stayed incomplete/FD2 until its own writer supplied
+one byte+EOF, then completed/FD0. Installed SDK _FileStream._closeFile waits for
+_readInProgress; this explains why cancellation request is not completion. Log
+/tmp/asg404-fingerprint-stream-cancel-probe.log. No hard native-I/O deadline,
+GC-timing, cross-platform or owner-process claim.
+
+A bounded actual NativeGenerationHost.fingerprints probe then accepted a FIFO
+as key pipe once an owned writer supplied EOF, despite FileStat.type==pipe.
+Private Flutter probe1PASS/log /tmp/asg404-fifo-fingerprint-admission.log establishes
+this concrete admission gap, not successful cancellation. Isolate/stream probes
+used existing Dart/lsof and only disposable owned paths; no app/runtime/settings
+or source inputs changed.
+
+Next eligible bounded fix admitted under existing F20/#404:
+`404-reject-nonregular-fingerprints`. Acceptance: FileStat must identify a regular
+file before openRead; source and output FIFO regressions fail before fix and
+refuse before open afterward. Preserve exact regular hashes, byte/tree budgets,
+exclusions and link refusal. Use owned writer rescue only to release the old
+implementation during before-fix tests. No path-race confinement/hard cancellation
+claim. Run focused/native/controller/full/analyze/relevant build, exact-head real
+zero-budget CI and fresh review before merge. Investigation evidence travels with
+this coherent implementation, not a bookkeeping-only PR. Further parent-worker
+spawn failure/late-handle and cleanup ownership remain deferred before any
+cancellation-worker adoption. In progress, not Done.
+
+
+### F20/#404 non-regular fingerprint guard implementation — 24 November 2026
+
+Claimed `404-reject-nonregular-fingerprints` before editing host/test/inventory.
+Both real source/output FIFO regressions failed before fix with TimeoutException;
+owned writer rescue supplied EOF and allowed each old read to settle before
+teardown. Native fingerprints now acquires FileStat once, requires regular file
+kind before openRead, and uses that same metadata size for existing byte bounds.
+No whole-file buffering, dependencies, command authority or output mutations added.
+Fixed regular hashes, source exclusions, link refusal and tree/stream budgets stay.
+An entry disappearing during metadata acquisition remains refused; no availability
+or path-race containment inferred from a metadata sample.
+
+Focused fingerprint+recovery27PASS; final fingerprint10PASS; final analyzer clean.
+Full final revision regression3538PASS/13skips at /tmp/asg404-file-kind-full-final.log;
+macOSdebugbuild passed at /tmp/asg404-file-kind-build.log. Corrected one unused
+callback-parameter lint before the final full run. Derived inventory regenerated.
+Private isolate/stream observations explain remaining cancellation limits; none
+of the unsafe kill prototypes is adopted. Exact-head GitHub CI, fresh PR review
+and verified merge remain required; not Done. No live inference, stable app
+replacement, budget/settings changes or extra documentation-only PR.

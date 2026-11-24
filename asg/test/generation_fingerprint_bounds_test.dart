@@ -63,6 +63,50 @@ void main() {
     await checking;
   });
 
+  for (final source in [true, false]) {
+    test('FIFO is refused before source=$source stream acquisition', () async {
+      final d = await temporary();
+      final pipe = File('${d.path}/pipe');
+      final created = await Process.run('/usr/bin/mkfifo', [pipe.path]);
+      expect(created.exitCode, 0);
+      expect((await pipe.stat()).type, FileSystemEntityType.pipe);
+      final checking = NativeGenerationHost.fingerprints(
+        d.path,
+        source: source,
+      );
+      var settled = false;
+      final observed = checking.then<void>(
+        (_) {
+          settled = true;
+        },
+        onError: (Object _, StackTrace _) {
+          settled = true;
+        },
+      );
+      try {
+        await expectLater(
+          checking.timeout(const Duration(seconds: 1)),
+          throwsA(
+            isA<StateError>().having(
+              (error) => error.message,
+              'message',
+              'Unsupported generated filesystem entry.',
+            ),
+          ),
+        );
+      } finally {
+        // Release the old reader when reproducing the pre-fix failure.
+        if (!settled) {
+          final writer = await pipe
+              .open(mode: FileMode.write)
+              .timeout(const Duration(seconds: 3));
+          await writer.close();
+        }
+        await observed.timeout(const Duration(seconds: 3));
+      }
+    });
+  }
+
   test('streamed hashes preserve bytes and source exclusions', () async {
     final d = await temporary();
     final bytes = List<int>.generate(150000, (i) => i % 251);
