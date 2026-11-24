@@ -126,5 +126,62 @@ class PolicyTests(unittest.TestCase):
                         self.assertFalse(late.exists(), 'candidate descendant escaped after ' + mode + ': ' + variant)
 
 
+    @unittest.skipUnless(platform.system() == 'Darwin', 'native Seatbelt requires macOS')
+    def test_parent_loss_preserves_inherited_confinement_and_cancels(self):
+        with tempfile.TemporaryDirectory(prefix='asg-confined-parent-loss-') as temp:
+            root = Path(temp).resolve()
+            candidate, scratch = root / 'candidate', root / 'scratch'
+            candidate.mkdir(); scratch.mkdir()
+            profile = root / 'candidate.sb'
+            profile.write_text(candidate_profile(candidate, '/sdk', '/cache', scratch))
+            ready, late, result_path = candidate / 'ready', candidate / 'late', root / 'result.json'
+            child_ready = candidate / 'child-ready'
+            child = ("import time; from pathlib import Path; Path(" +
+                     repr(str(child_ready)) + ").write_text('started'); time.sleep(2); Path(" +
+                     repr(str(late)) + ").write_text('late')")
+            target = ("import subprocess,time\nfrom pathlib import Path\nsubprocess.Popen(" +
+                      repr([native_python(), '-I', '-B', '-c', child]) +
+                      ",stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)\n" +
+                      "deadline=time.monotonic()+2\n" +
+                      "while not Path(" + repr(str(child_ready)) + ").exists() and time.monotonic()<deadline: time.sleep(.01)\n" +
+                      "if not Path(" + repr(str(child_ready)) + ").exists(): raise SystemExit(2)\n" +
+                      "Path(" + repr(str(ready)) + ").write_text('ready')\ntime.sleep(5)\n")
+            helper = root / 'helper.py'
+            helper.write_text(
+                'import json,sys; from pathlib import Path\n'
+                'sys.path.insert(0,' + repr(str(Path(__file__).resolve().parent)) + ')\n'
+                'from generation_command import run\n'
+                'result=run("/usr/bin/sandbox-exec",' +
+                repr(['-f', str(profile), native_python(), '-I', '-B', '-c', target]) +
+                ',' + repr(str(candidate)) + ',3,parent_pid=int(sys.argv[1]))\n'
+                'temporary=Path(' + repr(str(result_path.with_suffix('.tmp'))) + ')\n'
+                'temporary.write_text(json.dumps(result)); temporary.replace(' + repr(str(result_path)) + ')\n')
+            supervisor = root / 'supervisor.py'
+            supervisor.write_text(
+                'import os,subprocess,time; from pathlib import Path\n'
+                'helper=subprocess.Popen(' + repr([native_python(), '-I', '-B', str(helper)]) +
+                '+[str(os.getpid())],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)\n'
+                'deadline=time.monotonic()+4\n'
+                'while not Path(' + repr(str(ready)) + ').exists():\n'
+                ' if helper.poll() is not None or time.monotonic()>deadline:\n'
+                '  helper.terminate(); helper.wait(timeout=8); raise SystemExit(2)\n'
+                ' time.sleep(.01)\n'
+                'os._exit(0)\n')
+            completed = subprocess.run([native_python(), '-I', '-B', str(supervisor)],
+                                       capture_output=True, text=True, timeout=15)
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertTrue(child_ready.is_file(), 'Confined descendant never started')
+            deadline = time.monotonic() + 12
+            while not result_path.exists() and time.monotonic() < deadline:
+                time.sleep(.02)
+            self.assertTrue(result_path.exists(), 'Confined helper did not finish within its bound')
+            result = json.loads(result_path.read_text())
+            self.assertTrue(result['cancelled'], result)
+            self.assertFalse(result['timedOut'], result)
+            self.assertNotEqual(result['exitCode'], 0, result)
+            time.sleep(2.2)
+            self.assertFalse(late.exists(), 'Confined descendant wrote after caller loss')
+
+
 if __name__ == '__main__':
     unittest.main()
