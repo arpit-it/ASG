@@ -4,11 +4,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
 import 'dart:math';
-import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as path;
 
@@ -46,8 +43,11 @@ class NativeGenerationHost
   NativeGenerationHost({
     this.loadAsset = _loadAsset,
     CandidateReceiptFiles? receiptFiles,
+    NativeGenerationFingerprintReader Function()? createPreviewReader,
     Future<GenerationStep> Function(GeneratedProject, String)? runOperation,
   }) : _operationOverride = runOperation,
+       _createPreviewReader =
+           createPreviewReader ?? NativeGenerationFingerprintReader.new,
        _receiptFiles = receiptFiles ?? CandidateReceiptFiles();
   final Future<String> Function(String) loadAsset;
   final Future<GenerationStep> Function(GeneratedProject, String)?
@@ -78,6 +78,7 @@ class NativeGenerationHost
   ) => _receiptFiles.read(run);
 
   final _fingerprintReader = NativeGenerationFingerprintReader();
+  final _previewInspectionReader = NativeGenerationFingerprintReader();
   bool _closed = false;
   Process? _activeProcess;
   Completer<void>? _activeCaptureCancellation;
@@ -110,6 +111,14 @@ class NativeGenerationHost
     if (_closed) throw StateError('Generation session closed.');
   }
 
+  final NativeGenerationFingerprintReader Function() _createPreviewReader;
+  final _previewReaders = <NativeGenerationFingerprintReader>{};
+  final _previewRequests = <Future<void>>{};
+  final _previewStarts = <Future<void>>{};
+  StreamSubscription<HttpRequest>? _previewSubscription;
+  Future<void>? _previewCloseFuture, _previewStopFuture;
+  var _previewIntent = 0;
+  bool _previewCleanupUnknown = false;
   HttpServer? _server;
   Uri? _preview;
   @override
@@ -241,9 +250,15 @@ class NativeGenerationHost
   static bool sameFiles(Map<String, String> a, Map<String, String> b) =>
       a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
   @override
-  Future<void> checkSources(GeneratedProject project) async {
+  Future<void> checkSources(GeneratedProject project) =>
+      _checkSourcesWith(project, _fingerprintReader);
+
+  Future<void> _checkSourcesWith(
+    GeneratedProject project,
+    NativeGenerationFingerprintReader reader,
+  ) async {
     checkOpen();
-    final actual = await _fingerprints(project.directory, source: true);
+    final actual = await reader.read(project.directory, source: true);
     checkOpen();
     if (!sameFiles(project.sources, actual)) {
       throw StateError(
@@ -663,151 +678,219 @@ class NativeGenerationHost
     }
   }
 
-  static Future<List<int>?> verifiedBytes(String filename, String digest) =>
-      Isolate.run(() async {
-        final file = File(filename);
-        final kind = await FileSystemEntity.type(filename, followLinks: false);
-        if (kind == FileSystemEntityType.notFound) {
-          // Preserve the typed filesystem error for unavailable output.
-          await file.length();
-        }
-        if (kind != FileSystemEntityType.file) return null;
-        final metadata = await file.stat();
-        if (metadata.type != FileSystemEntityType.file ||
-            metadata.size > 64 * 1024 * 1024) {
-          return null;
-        }
-        return verifiedStreamBytes(file.openRead(), digest);
-      });
+  static Future<List<int>?> verifiedBytes(String filename, String digest) {
+    final reader = NativeGenerationFingerprintReader();
+    return reader
+        .readVerifiedBytes(filename, digest)
+        .whenComplete(reader.dispose);
+  }
 
-  /// Retains at most 64 MiB, including when a file grows after its stat check.
-  /// Early refusal awaits stream cancellation; native I/O can remain pending.
+  /// Compatibility entry point; production worker uses the same bounded chunks.
   static Future<List<int>?> verifiedStreamBytes(
     Stream<List<int>> chunks,
     String digest,
   ) async {
-    const limit = 64 * 1024 * 1024;
-    final retained = BytesBuilder();
-    await for (final chunk in chunks) {
-      if (chunk.length > limit - retained.length) return null;
-      retained.add(chunk);
+    final iterator = StreamIterator(chunks);
+    try {
+      return await readBoundedPreviewChunks(iterator, digest);
+    } finally {
+      await iterator.cancel();
     }
-    final bytes = retained.takeBytes();
-    return sha256.convert(bytes).toString() == digest ? bytes : null;
   }
 
   @override
-  Future<Uri> startPreview(GeneratedProject project) async {
+  Future<Uri> startPreview(GeneratedProject project) {
+    final intent = ++_previewIntent;
+    final result = _startPreview(project, intent);
+    final settled = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    _previewStarts.add(settled);
+    unawaited(settled.whenComplete(() => _previewStarts.remove(settled)));
+    return result;
+  }
+
+  void _checkPreviewIntent(int intent) {
+    checkOpen();
+    if (intent != _previewIntent || _previewCleanupUnknown) {
+      throw StateError(
+        'Preview stopped or its cleanup could not be confirmed.',
+      );
+    }
+  }
+
+  Future<Uri> _startPreview(GeneratedProject project, int intent) async {
+    final stopping = _previewStopFuture;
+    if (stopping != null) await stopping;
+    _checkPreviewIntent(intent);
     if (project.phase != SourceGenerationPhase.ready) {
       throw StateError('A successful build is required.');
     }
-    await checkSources(project);
+    await _checkSourcesWith(project, _previewInspectionReader);
+    _checkPreviewIntent(intent);
     final output = path.join(project.directory, 'build', 'web');
     if (!sameFiles(
       project.outputs,
-      await _fingerprints(output, source: false),
+      await _previewInspectionReader.read(output, source: false),
     )) {
       throw StateError('Built output changed. Verify again before previewing.');
     }
-    await stopPreview();
+    _checkPreviewIntent(intent);
+    await _closePreview();
+    _checkPreviewIntent(intent);
     final token = List.generate(
       24,
       (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'),
     ).join();
     checkOpen();
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    if (_closed) {
+    if (_closed || intent != _previewIntent) {
       await server.close(force: true);
       throw StateError('Generation session closed.');
     }
     _server = server;
     final origin = 'http://127.0.0.1:${server.port}';
     _preview = Uri.parse('$origin/$token/');
-    server.listen((request) async {
-      try {
-        final segments = request.uri.pathSegments;
-        if (!['GET', 'HEAD'].contains(request.method) ||
-            segments.isEmpty ||
-            segments.first != token ||
-            (request.headers.value('sec-fetch-site') == 'cross-site' &&
-                !(request.headers.value('sec-fetch-mode') == 'navigate' &&
-                    request.headers.value('sec-fetch-dest') == 'document')) ||
-            (request.headers.value('origin') != null &&
-                request.headers.value('origin') != origin)) {
-          request.response.statusCode = HttpStatus.forbidden;
-          return;
-        }
-        final relative = segments.skip(1).where((s) => s.isNotEmpty).join('/');
-        if (segments.any(
-          (s) =>
-              s == '..' ||
-              s == '.' ||
-              s.contains('\\') ||
-              s.contains('/') ||
-              s.contains('\u0000'),
-        )) {
-          request.response.statusCode = 403;
-          return;
-        }
-        final fileName = relative.isEmpty ? 'index.html' : relative;
-        if (!project.outputs.containsKey(fileName)) {
-          request.response.statusCode = 404;
-          return;
-        }
-        final file = File(path.join(output, fileName));
-        if (!path.isWithin(output, await file.resolveSymbolicLinks())) {
-          request.response.statusCode = 403;
-          return;
-        }
-        final bytes = await verifiedBytes(
-          file.path,
-          project.outputs[fileName]!,
-        );
-        if (bytes == null) {
-          request.response.statusCode = 409;
-          return;
-        }
-        request.response.headers.set('Cache-Control', 'no-store');
-        if (project.confined) {
-          request.response.headers.set(
-            'Content-Security-Policy',
-            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
-                "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
-                "font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; "
-                "base-uri 'self'; frame-ancestors 'none'; form-action 'none'",
-          );
-        }
-        request.response.headers.set('X-Content-Type-Options', 'nosniff');
-        request.response.headers.contentType = ContentType.parse(switch (path
-            .extension(fileName)) {
-          '.html' => 'text/html; charset=utf-8',
-          '.js' || '.mjs' => 'application/javascript',
-          '.json' => 'application/json',
-          '.wasm' => 'application/wasm',
-          '.css' => 'text/css',
-          '.ttf' => 'font/ttf',
-          '.woff2' => 'font/woff2',
-          '.png' => 'image/png',
-          _ => 'application/octet-stream',
-        });
-        if (request.method == 'GET') {
-          if (fileName == 'index.html') {
-            request.response.write(
-              utf8
-                  .decode(bytes)
-                  .replaceFirst('<base href="/">', '<base href="/$token/">'),
-            );
-          } else {
-            request.response.add(bytes);
-          }
-        }
-      } catch (_) {
-        request.response.statusCode = 500;
-      } finally {
-        await request.response.close().catchError((Object _) {});
-      }
+    _previewSubscription = server.listen((request) {
+      final serving = _servePreviewRequest(
+        request,
+        project,
+        output,
+        origin,
+        token,
+        server,
+        intent,
+      );
+      _previewRequests.add(serving);
+      unawaited(serving.whenComplete(() => _previewRequests.remove(serving)));
     });
     return _preview!;
+  }
+
+  void _checkServingPreview(HttpServer server, int intent) {
+    _checkPreviewIntent(intent);
+    if (!identical(_server, server)) throw StateError('Preview stopped.');
+  }
+
+  Future<List<int>?> _readPreviewBytes(String filename, String digest) async {
+    final reader = _createPreviewReader();
+    _previewReaders.add(reader);
+    try {
+      return await reader.readVerifiedBytes(filename, digest);
+    } finally {
+      try {
+        await reader.dispose();
+      } catch (_) {
+        _previewCleanupUnknown = true;
+        rethrow;
+      } finally {
+        if (reader.cleanupConfirmed) _previewReaders.remove(reader);
+      }
+    }
+  }
+
+  Future<void> _servePreviewRequest(
+    HttpRequest request,
+    GeneratedProject project,
+    String output,
+    String origin,
+    String token,
+    HttpServer server,
+    int intent,
+  ) async {
+    try {
+      _checkServingPreview(server, intent);
+      final segments = request.uri.pathSegments;
+      if (!['GET', 'HEAD'].contains(request.method) ||
+          segments.isEmpty ||
+          segments.first != token ||
+          (request.headers.value('sec-fetch-site') == 'cross-site' &&
+              !(request.headers.value('sec-fetch-mode') == 'navigate' &&
+                  request.headers.value('sec-fetch-dest') == 'document')) ||
+          (request.headers.value('origin') != null &&
+              request.headers.value('origin') != origin)) {
+        request.response.statusCode = HttpStatus.forbidden;
+        return;
+      }
+      final relative = segments.skip(1).where((s) => s.isNotEmpty).join('/');
+      if (segments.any(
+        (s) =>
+            s == '..' ||
+            s == '.' ||
+            s.contains('\\') ||
+            s.contains('/') ||
+            s.contains('\u0000'),
+      )) {
+        request.response.statusCode = 403;
+        return;
+      }
+      final fileName = relative.isEmpty ? 'index.html' : relative;
+      if (!project.outputs.containsKey(fileName)) {
+        request.response.statusCode = 404;
+        return;
+      }
+      final file = File(path.join(output, fileName));
+      if (!path.isWithin(output, await file.resolveSymbolicLinks())) {
+        request.response.statusCode = 403;
+        return;
+      }
+      _checkServingPreview(server, intent);
+      if (_previewCleanupUnknown || _previewReaders.length >= 6) {
+        request.response.statusCode = HttpStatus.serviceUnavailable;
+        return;
+      }
+      final bytes = await _readPreviewBytes(
+        file.path,
+        project.outputs[fileName]!,
+      );
+      _checkServingPreview(server, intent);
+      if (bytes == null) {
+        request.response.statusCode = 409;
+        return;
+      }
+      request.response.headers.set('Cache-Control', 'no-store');
+      if (project.confined) {
+        request.response.headers.set(
+          'Content-Security-Policy',
+          "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
+              "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+              "font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; "
+              "base-uri 'self'; frame-ancestors 'none'; form-action 'none'",
+        );
+      }
+      request.response.headers.set('X-Content-Type-Options', 'nosniff');
+      request.response.headers.contentType = ContentType.parse(switch (path
+          .extension(fileName)) {
+        '.html' => 'text/html; charset=utf-8',
+        '.js' || '.mjs' => 'application/javascript',
+        '.json' => 'application/json',
+        '.wasm' => 'application/wasm',
+        '.css' => 'text/css',
+        '.ttf' => 'font/ttf',
+        '.woff2' => 'font/woff2',
+        '.png' => 'image/png',
+        _ => 'application/octet-stream',
+      });
+      if (request.method == 'GET') {
+        if (fileName == 'index.html') {
+          request.response.write(
+            utf8
+                .decode(bytes)
+                .replaceFirst('<base href="/">', '<base href="/$token/">'),
+          );
+        } else {
+          request.response.add(bytes);
+        }
+      }
+    } catch (_) {
+      // Stop may already have closed this response. Never publish late bytes.
+      try {
+        request.response.statusCode = 500;
+      } catch (_) {}
+    } finally {
+      await request.response.close().catchError((Object _) {});
+    }
   }
 
   @override
@@ -825,16 +908,68 @@ class NativeGenerationHost
   Future<void> dispose() async {
     _closed = true;
     final fingerprintCleanup = _fingerprintReader.dispose();
+    final previewInspectionCleanup = _previewInspectionReader.dispose();
     _stopCapture();
     _activeProcess?.kill(ProcessSignal.sigterm);
-    await Future.wait([fingerprintCleanup, stopPreview()]);
+    await Future.wait([
+      fingerprintCleanup,
+      previewInspectionCleanup,
+      stopPreview(),
+    ]);
   }
 
   @override
-  Future<void> stopPreview() async {
-    final server = _server;
+  Future<void> stopPreview() {
+    ++_previewIntent;
+    final existing = _previewStopFuture;
+    if (existing != null) return existing;
+    final stopping = _stopPreviewAndStarts();
+    _previewStopFuture = stopping;
+    unawaited(
+      stopping.then<void>((_) {
+        if (identical(_previewStopFuture, stopping)) _previewStopFuture = null;
+      }, onError: (Object _, StackTrace _) {}),
+    );
+    return stopping;
+  }
+
+  Future<void> _stopPreviewAndStarts() async {
+    final starts = _previewStarts.toList();
+    final inspection = starts.isEmpty
+        ? Future<void>.value()
+        : _previewInspectionReader.cancel();
+    final closing = _closePreview();
+    await Future.wait([inspection, closing, ...starts]);
+  }
+
+  Future<void> _closePreview() {
+    final existing = _previewCloseFuture;
+    if (existing != null) return existing;
+    final closing = _closePreviewResources();
+    _previewCloseFuture = closing;
+    unawaited(
+      closing.then<void>((_) {
+        if (identical(_previewCloseFuture, closing)) _previewCloseFuture = null;
+      }, onError: (Object _, StackTrace _) {}),
+    );
+    return closing;
+  }
+
+  Future<void> _closePreviewResources() async {
+    final server = _server, subscription = _previewSubscription;
     _server = null;
     _preview = null;
-    await server?.close(force: true);
+    _previewSubscription = null;
+    final readers = _previewReaders.toList();
+    final requests = _previewRequests.toList();
+    await Future.wait<void>([
+      if (subscription != null) subscription.cancel(),
+      if (server != null) server.close(force: true).then<void>((_) {}),
+      ...readers.map((reader) => reader.dispose()),
+      ...requests,
+    ]);
+    if (_previewCleanupUnknown) {
+      throw StateError('Preview read cleanup could not be confirmed.');
+    }
   }
 }

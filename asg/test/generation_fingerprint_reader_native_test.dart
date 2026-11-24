@@ -6,6 +6,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:asg/services/generation_fingerprint_reader_native.dart';
 import 'package:crypto/crypto.dart';
@@ -60,6 +61,26 @@ void closedButAliveWorker(List<Object?> request) async {
     if (command == 'begin') {
       events.send(['closed', <String, String>{}, null, null]);
       witness.send('candidate-closed');
+    } else if (command == 'cancel') {
+      commands.close();
+      return;
+    }
+  }
+}
+
+void previewCandidateWorker(List<Object?> request) async {
+  final events = request[0] as SendPort, witness = request[1] as SendPort;
+  final commands = ReceivePort();
+  events.send(['ready', commands.sendPort]);
+  await for (final command in commands) {
+    if (command == 'begin') {
+      events.send([
+        'closed',
+        Uint8List.fromList([1]),
+        null,
+        null,
+      ]);
+      witness.send('candidate');
     } else if (command == 'cancel') {
       commands.close();
       return;
@@ -377,6 +398,110 @@ void main() {
       await cleanup;
       await checking;
       expect(reader.cleanupConfirmed, isTrue);
+    },
+  );
+  test('actual owned preview bytes preserve digest decisions and typed failures across modes', () async {
+    final root = await temporary(),
+        reader = NativeGenerationFingerprintReader();
+    own(reader);
+    final filename = '${root.path}/main.dart';
+    expect(
+      await reader.readVerifiedBytes(
+        filename,
+        sha256.convert('owned'.codeUnits).toString(),
+      ),
+      'owned'.codeUnits,
+    );
+    expect(reader.cleanupConfirmed, isTrue);
+    expect(await reader.readVerifiedBytes(filename, '0' * 64), isNull);
+    await expectLater(
+      reader.readVerifiedBytes('${root.path}/missing', '0' * 64),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(reader.cleanupConfirmed, isTrue);
+    expect(await reader.read(root.path, source: true), isNotEmpty);
+  });
+  test(
+    'preview mode refuses special and oversized files before acquisition',
+    () async {
+      final root = await temporary(),
+          reader = NativeGenerationFingerprintReader();
+      own(reader);
+      final pipe = '${root.path}/pipe';
+      expect((await Process.run('/usr/bin/mkfifo', [pipe])).exitCode, 0);
+      expect(
+        await reader
+            .readVerifiedBytes(pipe, '0' * 64)
+            .timeout(const Duration(seconds: 3)),
+        isNull,
+      );
+      final file = File('${root.path}/large');
+      final handle = await file.open(mode: FileMode.write);
+      try {
+        await handle.truncate(65 * 1024 * 1024);
+      } finally {
+        await handle.close();
+      }
+      expect(await reader.readVerifiedBytes(file.path, '0' * 64), isNull);
+      expect(reader.cleanupConfirmed, isTrue);
+      expect(await file.length(), 65 * 1024 * 1024);
+    },
+  );
+  test(
+    'preview candidate remains quarantined until exit and cancellation wins',
+    () async {
+      final root = await temporary(), witness = ReceivePort();
+      addTearDown(witness.close);
+      final reader = NativeGenerationFingerprintReader.forTesting(
+        (launch) => Isolate.spawn(
+          previewCandidateWorker,
+          [launch.events, witness.sendPort],
+          onExit: launch.events,
+          onError: launch.errors,
+          errorsAreFatal: true,
+        ),
+      );
+      own(reader);
+      var settled = false;
+      final checked = expectLater(
+        reader
+            .readVerifiedBytes('${root.path}/main.dart', '0' * 64)
+            .whenComplete(() => settled = true),
+        throwsStateError,
+      );
+      expect(
+        await witness.first.timeout(const Duration(seconds: 3)),
+        'candidate',
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(settled, isFalse);
+      await expectLater(reader.readResolution(root.path), throwsStateError);
+      await reader.cancel();
+      await checked;
+      expect(reader.cleanupConfirmed, isTrue);
+    },
+  );
+  test(
+    'a map acknowledgment never authorizes preview bytes or confirmed cleanup',
+    () async {
+      final root = await temporary(), witness = ReceivePort();
+      addTearDown(witness.close);
+      final reader = NativeGenerationFingerprintReader.forTesting(
+        (launch) => Isolate.spawn(
+          closedButAliveWorker,
+          [launch.events, witness.sendPort],
+          onExit: launch.events,
+          onError: launch.errors,
+          errorsAreFatal: true,
+        ),
+      );
+      own(reader, uncertain: true);
+      await expectLater(
+        reader.readVerifiedBytes('${root.path}/main.dart', '0' * 64),
+        throwsStateError,
+      );
+      expect(reader.cleanupConfirmed, isFalse);
+      await expectLater(reader.read(root.path, source: true), throwsStateError);
     },
   );
 }
