@@ -33,6 +33,16 @@ class ChildExit:
     returncode: int
 
 
+@dataclass(frozen=True)
+class GroupMembership:
+    """Two matching bounded reads, not an atomic snapshot or cessation proof."""
+    pids: tuple[int, ...]
+    root_exit: ChildExit | None
+
+
+MAX_GROUP_MEMBERS = 128
+
+
 class _SigValue(ctypes.Union):
     _fields_ = [('integer', ctypes.c_int), ('pointer', ctypes.c_void_p)]
 
@@ -60,13 +70,16 @@ class _DarwinBackend:
     def __init__(self):
         if (sys.platform != 'darwin' or platform.machine() != 'arm64' or
                 ctypes.sizeof(ctypes.c_void_p) != 8 or
-                ctypes.sizeof(ctypes.c_long) != 8 or
+                ctypes.sizeof(ctypes.c_long) != 8 or ctypes.sizeof(ctypes.c_int) != 4 or
                 ctypes.sizeof(_SigInfo) != 104 or ctypes.sizeof(_BSDInfo) != 136):
             raise OwnedChildObservationError('Owned-child observation is unsupported on this host.')
         self.proc = ctypes.CDLL('/usr/lib/libproc.dylib', use_errno=True)
         self.proc.proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int,
                                           ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
         self.proc.proc_pidinfo.restype = ctypes.c_int
+        self.proc.proc_listpids.argtypes = [ctypes.c_uint, ctypes.c_uint,
+                                           ctypes.c_void_p, ctypes.c_int]
+        self.proc.proc_listpids.restype = ctypes.c_int
         self.system = ctypes.CDLL('/usr/lib/libSystem.B.dylib', use_errno=True)
         self.system.waitid.argtypes = [ctypes.c_int, ctypes.c_uint,
                                       ctypes.POINTER(_SigInfo), ctypes.c_int]
@@ -80,6 +93,15 @@ class _DarwinBackend:
             return None
         return ChildIdentity(value.pid, value.parent, value.uid, value.group,
                              value.start_seconds, value.start_microseconds)
+
+    def members(self, group):
+        # One extra slot detects saturation at the supported bound. The raw API
+        # returns bytes; proc_listpgrppids instead returns a PID count.
+        data = (ctypes.c_int * (MAX_GROUP_MEMBERS + 1))()
+        count = self.proc.proc_listpids(2, group, data, ctypes.sizeof(data))
+        if count <= 0 or count >= ctypes.sizeof(data) or count % ctypes.sizeof(ctypes.c_int):
+            raise OwnedChildObservationError('Group membership is unavailable or incomplete.')
+        return tuple(data[:count // ctypes.sizeof(ctypes.c_int)])
 
     def exit(self, pid):
         info = _SigInfo()
@@ -159,6 +181,34 @@ class OwnedChildObservation:
                 raise OwnedChildObservationError('Owned-child exit observation changed.')
             self._exit = result
             return result
+        except Exception:
+            self._closed = True
+            raise
+
+    def observe_membership(self):
+        """Return matching bounded group reads under the exclusive root lease.
+
+        Equal reads cannot prove atomic completeness or containment. Callers must
+        not turn root-only membership into a cleanup receipt or restart authority.
+        A changing group is unavailable; this method never retries or signals it.
+        """
+        try:
+            before = self.observe_exit()
+            first = self._backend.members(self.identity.group)
+            self._require_open()
+            second = self._backend.members(self.identity.group)
+            self._require_open()
+            after = self.observe_exit()
+            def validate(value):
+                if (type(value) is not tuple or not 1 <= len(value) <= MAX_GROUP_MEMBERS or
+                        any(type(pid) is not int or not 1 < pid <= 2147483647 for pid in value) or
+                        len(set(value)) != len(value) or self.identity.pid not in value):
+                    raise OwnedChildObservationError('Group membership is malformed or unavailable.')
+                return tuple(sorted(value))
+            first, second = validate(first), validate(second)
+            if first != second or before != after:
+                raise OwnedChildObservationError('Group membership changed during observation.')
+            return GroupMembership(first, after)
         except Exception:
             self._closed = True
             raise
