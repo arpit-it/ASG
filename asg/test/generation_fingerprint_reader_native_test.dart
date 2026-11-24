@@ -345,4 +345,38 @@ void main() {
       expect(reader.cleanupConfirmed, isTrue);
     },
   );
+  test(
+    'metadata shares startup reservation and cancellation with source reads',
+    () async {
+      final root = await temporary();
+      final entered = Completer<void>(), release = Completer<void>();
+      final reader = NativeGenerationFingerprintReader.forTesting((
+        launch,
+      ) async {
+        entered.complete();
+        await release.future;
+        return launch.start();
+      });
+      own(reader);
+      addTearDown(() {
+        if (!release.isCompleted) release.complete();
+      });
+      final checking = expectLater(
+        reader.readResolution(root.path),
+        throwsStateError,
+      );
+      await entered.future;
+      await expectLater(reader.read(root.path, source: true), throwsStateError);
+      var settled = false;
+      final cleanup = reader.cancel().then((_) {
+        settled = true;
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(settled, isFalse);
+      release.complete();
+      await cleanup;
+      await checking;
+      expect(reader.cleanupConfirmed, isTrue);
+    },
+  );
 }

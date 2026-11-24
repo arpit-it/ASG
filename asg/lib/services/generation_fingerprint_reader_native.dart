@@ -38,13 +38,14 @@ class GenerationFingerprintWorkerLaunch {
     this.errors,
     this.directory,
     this.source,
+    this.metadata,
   );
   final SendPort events, errors;
   final String directory;
-  final bool source;
+  final bool source, metadata;
   Future<Isolate> start() => Isolate.spawn(
     _readWorker,
-    _ReadRequest(events, directory, source),
+    _ReadRequest(events, directory, source, metadata),
     onExit: events,
     onError: errors,
     errorsAreFatal: true,
@@ -66,7 +67,18 @@ class NativeGenerationFingerprintReader {
 
   bool get cleanupConfirmed => _job == null;
 
-  Future<Map<String, String>> read(String directory, {required bool source}) {
+  Future<Map<String, String>> read(String directory, {required bool source}) =>
+      _read(directory, source: source, metadata: false);
+
+  /// Fixed optional dependency records, sharing this reader's exclusive lease.
+  Future<Map<String, String>> readResolution(String directory) =>
+      _read(directory, source: true, metadata: true);
+
+  Future<Map<String, String>> _read(
+    String directory, {
+    required bool source,
+    required bool metadata,
+  }) {
     if (_disposed || _job != null) {
       return Future.error(
         StateError('Generated fingerprint reader is unavailable.'),
@@ -74,11 +86,16 @@ class NativeGenerationFingerprintReader {
     }
     final job = _ReadJob();
     _job = job;
-    unawaited(_start(job, directory, source));
+    unawaited(_start(job, directory, source, metadata));
     return job.result.future;
   }
 
-  Future<void> _start(_ReadJob job, String directory, bool source) async {
+  Future<void> _start(
+    _ReadJob job,
+    String directory,
+    bool source,
+    bool metadata,
+  ) async {
     // Closure and the exit notification use the same ordered mailbox.
     job.messages.listen((message) {
       if (message == null) {
@@ -131,6 +148,7 @@ class NativeGenerationFingerprintReader {
           job.errors.sendPort,
           directory,
           source,
+          metadata,
         ),
       );
       job.started = true;
@@ -223,10 +241,10 @@ class _ReadJob {
 }
 
 class _ReadRequest {
-  const _ReadRequest(this.events, this.directory, this.source);
+  const _ReadRequest(this.events, this.directory, this.source, this.metadata);
   final SendPort events;
   final String directory;
-  final bool source;
+  final bool source, metadata;
 }
 
 class _Resource {
@@ -245,6 +263,41 @@ class _DigestSink implements Sink<Digest> {
 
   @override
   void close() {}
+}
+
+/// Hashes bounded chunks without retaining file bytes. The caller owns and must
+/// cancel the iterator on every outcome; worker reads do so before closure ack.
+Future<({String digest, int bytes})> hashFingerprintChunks(
+  StreamIterator<List<int>> chunks, {
+  required int fileLimit,
+  required int remainingTotalBytes,
+  void Function()? check,
+}) async {
+  final digest = _DigestSink();
+  final hashing = sha256.startChunkedConversion(digest);
+  var consumed = 0;
+  try {
+    while (await chunks.moveNext()) {
+      check?.call();
+      final bytes = chunks.current;
+      if (bytes.length > fileLimit - consumed ||
+          bytes.length > remainingTotalBytes - consumed) {
+        throw StateError(
+          'Generated fingerprint bytes exceed inspection limits.',
+        );
+      }
+      consumed += bytes.length;
+      hashing.add(bytes);
+    }
+  } finally {
+    hashing.close();
+  }
+  check?.call();
+  return (digest: digest.value!.toString(), bytes: consumed);
+}
+
+class _ByteBudget {
+  int used = 0;
 }
 
 class _Worker {
@@ -266,6 +319,78 @@ class _Worker {
     resources.remove(resource);
   }
 
+  Future<String> hashFile(
+    File entity, {
+    required int fileLimit,
+    required int totalLimit,
+    required _ByteBudget budget,
+  }) async {
+    check();
+    final metadata = await entity.stat();
+    check();
+    if (metadata.type != FileSystemEntityType.file) {
+      throw StateError('Unsupported generated filesystem entry.');
+    }
+    if (metadata.size > fileLimit || metadata.size > totalLimit - budget.used) {
+      throw StateError('Generated fingerprint bytes exceed inspection limits.');
+    }
+    final chunks = StreamIterator(entity.openRead());
+    final stream = _Resource(chunks.cancel);
+    resources.add(stream);
+    try {
+      final result = await hashFingerprintChunks(
+        chunks,
+        fileLimit: fileLimit,
+        remainingTotalBytes: totalLimit - budget.used,
+        check: check,
+      );
+      budget.used += result.bytes;
+      return result.digest;
+    } finally {
+      await release(stream);
+    }
+  }
+
+  Future<Map<String, String>> inspectResolution(String directory) async {
+    check();
+    if (await Directory(directory).resolveSymbolicLinks() != directory) {
+      throw StateError('Generated project path changed.');
+    }
+    check();
+    final cacheKind = await FileSystemEntity.type(
+      path.join(directory, '.dart_tool'),
+      followLinks: false,
+    );
+    check();
+    if (cacheKind != FileSystemEntityType.notFound &&
+        cacheKind != FileSystemEntityType.directory) {
+      throw StateError('Unsupported dependency metadata directory.');
+    }
+    final values = <String, String>{}, budget = _ByteBudget();
+    for (final relative in [
+      'pubspec.lock',
+      '.dart_tool/package_config.json',
+      '.dart_tool/package_graph.json',
+    ]) {
+      check();
+      final file = File(path.join(directory, relative));
+      final kind = await FileSystemEntity.type(file.path, followLinks: false);
+      check();
+      if (kind == FileSystemEntityType.notFound) continue;
+      if (kind != FileSystemEntityType.file) {
+        throw StateError('Unsupported dependency metadata entry.');
+      }
+      values[relative] = await hashFile(
+        file,
+        fileLimit: 8 * 1024 * 1024,
+        totalLimit: 32 * 1024 * 1024,
+        budget: budget,
+      );
+    }
+    check();
+    return values;
+  }
+
   Future<Map<String, String>> inspect(String directory, bool source) async {
     check();
     final root = Directory(directory);
@@ -276,7 +401,8 @@ class _Worker {
     final values = <String, String>{};
     final fileLimit = (source ? 8 : 64) * 1024 * 1024;
     final totalLimit = (source ? 32 : 256) * 1024 * 1024;
-    var entries = 0, totalBytes = 0;
+    var entries = 0;
+    final budget = _ByteBudget();
     Future<void> visit(Directory folder) async {
       check();
       final iterator = StreamIterator(folder.list(followLinks: false));
@@ -308,42 +434,12 @@ class _Worker {
           if (entity is Directory) {
             await visit(entity);
           } else if (entity is File) {
-            final metadata = await entity.stat();
-            check();
-            if (metadata.type != FileSystemEntityType.file) {
-              throw StateError('Unsupported generated filesystem entry.');
-            }
-            final length = metadata.size;
-            if (length > fileLimit || length > totalLimit - totalBytes) {
-              throw StateError(
-                'Generated fingerprint bytes exceed inspection limits.',
-              );
-            }
-            final chunks = StreamIterator(entity.openRead());
-            final stream = _Resource(chunks.cancel);
-            resources.add(stream);
-            final digest = _DigestSink();
-            final hashing = sha256.startChunkedConversion(digest);
-            var fileBytes = 0;
-            try {
-              while (await chunks.moveNext()) {
-                check();
-                final bytes = chunks.current;
-                fileBytes += bytes.length;
-                totalBytes += bytes.length;
-                if (fileBytes > fileLimit || totalBytes > totalLimit) {
-                  throw StateError(
-                    'Generated fingerprint bytes exceed inspection limits.',
-                  );
-                }
-                hashing.add(bytes);
-              }
-            } finally {
-              hashing.close();
-              await release(stream);
-            }
-            check();
-            values[relative] = digest.value!.toString();
+            values[relative] = await hashFile(
+              entity,
+              fileLimit: fileLimit,
+              totalLimit: totalLimit,
+              budget: budget,
+            );
           } else {
             throw StateError('Unsupported generated filesystem entry.');
           }
@@ -380,7 +476,9 @@ void _readWorker(_ReadRequest request) async {
   StackTrace? stack;
   try {
     await begin.future;
-    value = await worker.inspect(request.directory, request.source);
+    value = request.metadata
+        ? await worker.inspectResolution(request.directory)
+        : await worker.inspect(request.directory, request.source);
   } catch (error, trace) {
     failure = error;
     stack = trace;
