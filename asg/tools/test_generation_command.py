@@ -574,5 +574,50 @@ class CommandTests(unittest.TestCase):
         self.assertIn('--offline', module.OPERATIONS['resolve'])
         self.assertIn('--no-pub', module.OPERATIONS['build'])
 
+
+class BrowserCleanupTests(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location(
+            'browser_transport_fixture', Path(__file__).with_name('test_browser_model_transport.py'))
+        self.fixture = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.fixture)
+        self.process = mock.Mock(pid=12345)
+
+    def test_darwin_exited_root_permission_error_does_not_mask_browser_success(self):
+        self.process.poll.return_value = 0
+        with mock.patch.object(self.fixture.sys, 'platform', 'darwin'), \
+                mock.patch.object(self.fixture.os, 'killpg', side_effect=PermissionError(self.fixture.errno.EPERM, 'fixture')):
+            self.fixture.cleanup_owned_process_group(self.process)
+        self.process.wait.assert_called_once_with(timeout=5)
+
+    def test_live_root_permission_error_still_fails_closed(self):
+        self.process.poll.return_value = None
+        with mock.patch.object(self.fixture.sys, 'platform', 'darwin'), \
+                mock.patch.object(self.fixture.os, 'killpg', side_effect=PermissionError(self.fixture.errno.EPERM, 'fixture')):
+            with self.assertRaises(PermissionError):
+                self.fixture.cleanup_owned_process_group(self.process)
+        self.process.wait.assert_not_called()
+
+    def test_other_platform_permission_error_is_not_reclassified(self):
+        self.process.poll.return_value = 0
+        with mock.patch.object(self.fixture.sys, 'platform', 'linux'), \
+                mock.patch.object(self.fixture.os, 'killpg', side_effect=PermissionError(self.fixture.errno.EPERM, 'fixture')):
+            with self.assertRaises(PermissionError):
+                self.fixture.cleanup_owned_process_group(self.process)
+        self.process.wait.assert_not_called()
+
+    def test_other_permission_errno_is_not_reclassified(self):
+        self.process.poll.return_value = 0
+        with mock.patch.object(self.fixture.sys, 'platform', 'darwin'), \
+                mock.patch.object(self.fixture.os, 'killpg', side_effect=PermissionError(self.fixture.errno.EACCES, 'fixture')):
+            with self.assertRaises(PermissionError):
+                self.fixture.cleanup_owned_process_group(self.process)
+        self.process.wait.assert_not_called()
+
+    def test_missing_group_still_reaps_owned_process(self):
+        with mock.patch.object(self.fixture.os, 'killpg', side_effect=ProcessLookupError):
+            self.fixture.cleanup_owned_process_group(self.process)
+        self.process.wait.assert_called_once_with(timeout=5)
+
 if __name__ == '__main__':
     unittest.main()

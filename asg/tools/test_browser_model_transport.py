@@ -4,11 +4,13 @@
 
 No model is loaded. The servers accept only the fixed public test payload.
 """
+import errno
 import json
 import os
 import signal
 from pathlib import Path
 import subprocess
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -16,6 +18,22 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PROMPT = 'Disposable browser transport probe'
 MODEL = 'browser-selected'
 CODES = (301, 302, 303, 307, 308)
+
+
+
+def cleanup_owned_process_group(process):
+    """Clean only the fixture group; an exited root is not cessation proof."""
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except PermissionError as error:
+        # Darwin may report EPERM for an empty group after its root was reaped.
+        # Never ignore a permission failure while the owned root is still live,
+        # or infer a successful group cleanup from this platform quirk.
+        if error.errno != errno.EPERM or sys.platform != 'darwin' or process.poll() is None:
+            raise
+    process.wait(timeout=5)
 
 
 def main():
@@ -109,11 +127,7 @@ def main():
         finally:
             # Confine cleanup to this disposable test process group. Never kill
             # a pre-existing browser, model server or installed application.
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            process.wait(timeout=5)
+            cleanup_owned_process_group(process)
         if result:
             raise SystemExit(result)
         expected = {str(code): 1 for code in CODES} | {'json': 2, 'sse': 1, 'target': 0}
