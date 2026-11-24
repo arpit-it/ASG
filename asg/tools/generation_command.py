@@ -161,10 +161,14 @@ def run(executable, arguments, cwd, timeout, parent_pid=None, environment=None):
                 signal_group(signal.SIGKILL)
                 process.wait(timeout=2)
         finally:
-            if process is not None:
-                process.stdout.close()
-            for sig, handler in previous.items():
-                signal.signal(sig, handler)
+            try:
+                if process is not None:
+                    process.stdout.close()
+            finally:
+                # Pipe teardown can raise; never leave this run's Stop handlers
+                # installed after the command has settled or ownership was lost.
+                for sig, handler in previous.items():
+                    signal.signal(sig, handler)
 
 
 def candidate_profile(directory, sdk, pub_cache, temporary, *, offline=False, preserved_outputs=()):
