@@ -28,7 +28,61 @@ OPERATIONS = {
     'build': ['build', 'web', '--no-pub', '--no-web-resources-cdn'],
 }
 
+def _nonreaping_wait():
+    """Exact-child exit only; no identity stamp, containment or cleanup proof.
+
+    This helper is shipped as one standalone asset, so its stdlib-only Darwin
+    binding stays here rather than importing development observation modules.
+    """
+    if sys.platform == 'darwin':
+        import ctypes
+        if platform.machine() != 'arm64' or ctypes.sizeof(ctypes.c_void_p) != 8:
+            raise RuntimeError('Non-reaping supervision is unsupported on this host')
+        class SigValue(ctypes.Union):
+            _fields_ = [('integer', ctypes.c_int), ('pointer', ctypes.c_void_p)]
+        class SigInfo(ctypes.Structure):
+            _fields_ = [('signo', ctypes.c_int), ('error', ctypes.c_int),
+                        ('code', ctypes.c_int), ('pid', ctypes.c_int),
+                        ('uid', ctypes.c_uint), ('status', ctypes.c_int),
+                        ('address', ctypes.c_void_p), ('value', SigValue),
+                        ('band', ctypes.c_long), ('padding', ctypes.c_ulong * 7)]
+        if ctypes.sizeof(SigInfo) != 104:
+            raise RuntimeError('Unsupported non-reaping wait ABI')
+        system = ctypes.CDLL('/usr/lib/libSystem.B.dylib', use_errno=True)
+        system.waitid.argtypes = [ctypes.c_int, ctypes.c_uint, ctypes.POINTER(SigInfo), ctypes.c_int]
+        system.waitid.restype = ctypes.c_int
+        def query(pid):
+            info = SigInfo()
+            if system.waitid(1, pid, ctypes.byref(info), 0x25) != 0:
+                raise ChildProcessError('Owned root is no longer waitable')
+            if info.pid == 0:
+                return None
+            if info.signo != signal.SIGCHLD:
+                raise ChildProcessError('Unexpected child event')
+            return decode(pid, info.pid, info.code, info.status)
+    else:
+        if not all(hasattr(os, name) for name in ('waitid', 'P_PID', 'WEXITED', 'WNOHANG', 'WNOWAIT')):
+            raise RuntimeError('Non-reaping supervision is unsupported on this host')
+        def query(pid):
+            info = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            if info is None:
+                return None
+            return decode(pid, info.si_pid, info.si_code, info.si_status)
+    def decode(pid, reported, code, status):
+        if reported != pid:
+            raise ChildProcessError('Owned root exit identity changed')
+        if code == 1 and 0 <= status <= 255:
+            return status
+        if code in (2, 3) and 0 < status < signal.NSIG:
+            return -status
+        raise ChildProcessError('Owned root exit is unavailable')
+    return query
+
+
 def run(executable, arguments, cwd, timeout, parent_pid=None, environment=None):
+    query_exit = _nonreaping_wait()  # Refuse unavailable capability before launch.
+    owner = os.getpid()
+    owned_pid = None
     captured = bytearray()
     lock = threading.Lock()
     cancelled = threading.Event()
@@ -39,15 +93,25 @@ def run(executable, arguments, cwd, timeout, parent_pid=None, environment=None):
             previous[sig] = signal.signal(sig, lambda *_: cancelled.set())
     process = None
     timed_out = False
+    def root_exit():
+        def require_owned():
+            if (os.getpid() != owner or process.pid != owned_pid or
+                    process.returncode is not None):
+                raise ChildProcessError('Exclusive root ownership is unavailable')
+        require_owned()
+        result = query_exit(owned_pid)
+        require_owned()
+        return result
     def signal_group(sig):
+        # A successful exact-child WNOWAIT query pins ownership even for a fast
+        # exited root. Never use poll/wait to decide whether signaling is safe.
+        root_exit()
         try:
-            os.killpg(process.pid, sig)
+            os.killpg(owned_pid, sig)
         except ProcessLookupError:
             pass
         except PermissionError:
-            # Darwin can report EPERM for an already reaped/empty group.
-            # A live owned root must never be treated as successfully cleaned.
-            if process.poll() is None:
+            if root_exit() is None:
                 raise
     try:
         environment = environment if environment is not None else dict(os.environ, FLUTTER_SUPPRESS_ANALYTICS='true', DART_SUPPRESS_ANALYTICS='true', FLUTTER_STORAGE_BASE_URL='http://127.0.0.1:1')
@@ -55,6 +119,7 @@ def run(executable, arguments, cwd, timeout, parent_pid=None, environment=None):
             raise InterruptedError('Generation caller exited before launch')
         process = subprocess.Popen([executable, *arguments], cwd=cwd, env=environment, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, start_new_session=True)
+        owned_pid = process.pid
         def consume():
             while True:
                 chunk = process.stdout.read1(4096)
@@ -69,7 +134,7 @@ def run(executable, arguments, cwd, timeout, parent_pid=None, environment=None):
         reader = threading.Thread(target=consume, daemon=True)
         reader.start()
         deadline = time.monotonic() + timeout
-        while process.poll() is None:
+        while root_exit() is None:
             if parent_pid and os.getppid() != parent_pid:
                 cancelled.set()
             if output_limit_exceeded.is_set() or cancelled.is_set() or time.monotonic() >= deadline:
@@ -78,11 +143,11 @@ def run(executable, arguments, cwd, timeout, parent_pid=None, environment=None):
             time.sleep(0.05)
         # Always clean descendants too, even if a parent exited leaving workers.
         signal_group(signal.SIGTERM)
-        try:
-            process.wait(timeout=2)
-        except subprocess.TimeoutExpired:
-            pass
+        grace_deadline = time.monotonic() + 2
+        while root_exit() is None and time.monotonic() < grace_deadline:
+            time.sleep(.01)
         signal_group(signal.SIGKILL)
+        process.wait(timeout=2)  # Final group signal precedes the only normal reap.
         reader.join(timeout=2)
         if parent_pid and os.getppid() != parent_pid:
             cancelled.set()
@@ -91,12 +156,16 @@ def run(executable, arguments, cwd, timeout, parent_pid=None, environment=None):
         return {'exitCode': -1 if timed_out or cancelled.is_set() or output_limit_exceeded.is_set() else process.returncode,
                 'cancelled': cancelled.is_set(), 'timedOut': timed_out, 'outputLimitExceeded': output_limit_exceeded.is_set(), 'output': output}
     finally:
-        if process is not None:
-            signal_group(signal.SIGKILL)
-            process.wait(timeout=2)
-            process.stdout.close()
-        for sig, handler in previous.items():
-            signal.signal(sig, handler)
+        try:
+            if process is not None and process.returncode is None:
+                signal_group(signal.SIGKILL)
+                process.wait(timeout=2)
+        finally:
+            if process is not None:
+                process.stdout.close()
+            for sig, handler in previous.items():
+                signal.signal(sig, handler)
+
 
 def candidate_profile(directory, sdk, pub_cache, temporary, *, offline=False, preserved_outputs=()):
     # Seatbelt restrictions are inherited by all spawned tool/test processes.
