@@ -63,6 +63,46 @@ void main() {
     await checking;
   });
 
+  test(
+    'successful host disposal waits for pending source inspection to settle',
+    () async {
+      final d = await temporary();
+      final bytes = [7];
+      await File('${d.path}/main.dart').writeAsBytes(bytes);
+      final host = NativeGenerationHost();
+      final project = GeneratedProject(
+        directory: d.path,
+        sdk: '/sdk',
+        python: 'python3',
+        sources: {'main.dart': sha256.convert(bytes).toString()},
+      );
+      var settled = false;
+      Object? failure;
+      final observed = host
+          .checkSources(project)
+          .then<void>(
+            (_) {
+              settled = true;
+            },
+            onError: (Object error, StackTrace _) {
+              failure = error;
+              settled = true;
+            },
+          );
+      try {
+        await host.dispose();
+        expect(
+          settled,
+          isTrue,
+          reason: 'Successful disposal must not abandon its owned inspection.',
+        );
+        expect(failure, isA<StateError>());
+      } finally {
+        await observed;
+      }
+    },
+  );
+
   for (final source in [true, false]) {
     test('FIFO is refused before source=$source stream acquisition', () async {
       final d = await temporary();

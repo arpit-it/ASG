@@ -37298,3 +37298,191 @@ Private isolate/stream observations explain remaining cancellation limits; none
 of the unsafe kill prototypes is adopted. Exact-head GitHub CI, fresh PR review
 and verified merge remain required; not Done. No live inference, stable app
 replacement, budget/settings changes or extra documentation-only PR.
+
+
+### Verified file-kind delivery and next cleanup prerequisite — 24 November 2026
+
+PR #915 verified merged db7eaa9881d91a6cc675d6c81cb6ce97002a013b; connected
+GitHub main and merged treeb7b37ad48e02eb0cf3c8e340be1dea0ebbfb3277 match tested
+source. Fresh six-file review6035820838/no threads/no head-base change preceded
+merge. Actual owner-manual CI45353694473 all7jobs/steps/poststeps passed: shards
+1679+1859=3538passed/13skips, Python fixtures, format/analyze, Chrome18/transport/
+HTML, required aggregate, web and actual independent generated-project builds.
+Final local3538/13skips, focused27/finalfingerprint10/analyze/macOSbuild passed.
+Source/output FIFO regressions failed before fix and pass after metadata guard.
+Done only for rejecting observed non-regular kinds before stream acquisition;
+physical hard cancellation and atomic path containment remain unverified.
+
+All seven approved ephemeral workers exited/unregistered; IAB confirms0runners,
+process check0listeners/workers, temporary registrationcredentials removed.
+Budget$0/settings/visibility/protections/model/installedapp unchanged. Coordinator
+recorded merge/outcome and released task/integration. Unrelated main-checkout
+IDE/history edits remain preserved; only origin/main and own writer branch moved.
+Full404 and unavailable-platform400 stay open; marketplace/F23-last gates retained.
+
+Immediately admitted/claimed `404-reader-process-cleanup-probe` under F20/#404 on
+verified merged main. Fixed private Dart reader will read only an owned disposable
+FIFO; observe readiness+owned FD, terminate/reap only its owned child, then require
+writer EPIPE as cleanup witness for separate TERM/KILL controls. Unknown exit or
+failed cleanup cannot pass. This is a lifecycle prerequisite, not a sandbox,
+production helper admission, arbitrary execution authority or universal I/O
+cancellation guarantee. Existing read-only inspection contract still enables no
+generation tools. No owner source/model input, installation or inference needed.
+Investigation In progress; no separate documentation-only PR.
+
+
+Next-task owned-process cleanup controls passed for separate TERM/KILL on this
+Mac: each fixed private Dart child held exactly1owned FIFO reader FD with read
+pending; only its retained process handle was signalled. Exact reaped statuses
+-15/-9 and parent writer EPIPE witnessed absence of that reader after reap. Both
+owned harnesses removed; no owner source/model data, process, SDK replacement or
+production route touched. Unknown exit is explicitly rejected, not a pass.
+Evidence /tmp/asg404-reader-process-cleanup-probe.log and
+/tmp/asg404-reader-process-cleanup-result.json. Private fixture hashes:
+cf1a2458454ab3e6f63ca6f80389399000a3fecef5cb3f13f56154a050527d35 (reader), 9925c7d9c560d12d0ebb5a69cd5f5eb5c0a55a968a8c3f3f414eed8377258aeb (orchestrator).
+
+These are two bounded Mac lifecycle observations, not universal kill deadlines,
+path confinement, a security sandbox or production helper admission. Existing
+read-only source-inspection contract and all generation/approval limits stay.
+Next within this owned investigation: validate negative cleanup/readiness/exit
+controls and define the narrow reader dispatch/budget/result/unknown-cleanup
+contract before any proposed production integration. Current task In progress;
+keep evidence with the next coherent reviewed increment, no bookkeeping-only CI.
+
+
+### F20/#404 read-worker cleanup admission — 24 November 2026
+
+Owned `404-reader-process-cleanup-probe` progressed with two real TERM/KILL
+positives and six real refusals: silent, partial, oversized, wrong readiness,
+unexpected stderr tail, and an extra owned reader that prevented writer EPIPE.
+Every owned child was reaped and fixture removed. Eighteen strict evidence
+mutations (unknown/incorrect exit, missing readiness/FD, bool-as-int, wrong tail
+and absent EPIPE) were refused; five actual pipe controls confirmed line/tail
+byte ceilings and deadlines. Private readiness/tail readers were hardened so a
+partial line or inherited open pipe cannot wait unboundedly. Evidence:
+/tmp/asg404-reader-cleanup-adverse.log; fixed fixture hashes d9bed4f998fb6709736f4f647b84f6a9dac847c3fa2a5822921071f3156f488d / 6b07ae8a561562148789073f69c5a77c32056da24e707294d184836bed6e01a6.
+These are lifecycle observations only; no process-reader production route.
+
+Read-only code audit: NativeImportedWorkspaceInventoryHost already separates
+result from cleanup, owns late starts, and retains a sticky job when reaping or
+owned temporary cleanup is uncertain. Its explicit external interpreter/request
+admission cannot be silently inherited by fingerprinting. GenerationProcessCapture
+bounds wire/EOF but explicitly delegates process ownership. A reaped private Dart
+child is not approval to execute a stored project.python during history reopening.
+CandidateSourceInspectionHost still enables no generation tools. No new runtime,
+SDK execution, model request, product configuration or main change occurred.
+
+Next bounded prerequisite `404-fingerprint-cooperative-cleanup-probe` is admitted
+under existing F20/#404 on PR915 main db7eaa98. Use only a fixed builtin-Dart
+worker and owned regular/FIFO fixtures; do not adopt Isolate.kill as cleanup.
+Acceptance: attach cancellation before acquisition; cancelled-before-open does
+zero reads; regular-stream cancellation sends closed only after cancel completes
+and FD0; pending FIFO keeps cleanup pending until own writer releases it, then
+closed+exit/FD0. Hold the job through delayed resource acquisition and close;
+late results after cancellation never become successful evidence. False close,
+malformed wire, worker error/exit and delayed-handle controls still need admission.
+
+Candidate contract for later production review (not implemented): fixed typed
+root/source request and unchanged byte/tree/hash limits; no shell, SDK/project
+code, arbitrary callable or external interpreter from saved state. Keep result
+and cleanup futures separate, track ownership before any await, recheck host and
+operation identity before publication, and reserve the read job until stream
+closure is confirmed. Stop may reject a result immediately but cannot claim
+cleanup completion while native I/O is pending. A cleanup observation deadline
+means unknown cleanup with new overlapping reads refused, never a synthetic
+success or unsafe isolate kill. Preserve source/candidate/history and working
+outputs; no automatic replay. Exact shared-lease ownership and error/late-start
+admission must be proven before integration; this probe grants no production
+capability, OS sandbox, atomic path containment or universal cancellation deadline.
+Process-probe evidence awaits a coherent reviewed implementation; not Done and
+no documentation-only CI PR. Next cooperative probe In progress after claim.
+
+
+24 November F20/#404 cooperative read-cleanup probe: three actual builtin-Dart
+worker controls passed on this Mac without Isolate.kill. Cancel-before-open
+reported no stream acquisition/FD0; held regular stream cancellation completed
+before closed acknowledgment and FD1to0; blocked FIFO retained cleanup-pending
+until its own writer supplied one byte+EOF, then closed+normal exit/FD2to0. Parent
+checked the owned paths with a self-contained bounded lsof observer and never
+signalled an already-reaped observer. Regular fixture bytes unchanged; all owned
+isolates, observer processes, descriptors and harness settled before CLI exit.
+Evidence /tmp/asg404-cooperative-reader-probe.log, fixed probe SHA256 ad54c42d5ae516d47178f1ef59c4ba9e9158a549897d77147b60eb0500ad0cb6.
+
+Current404-fingerprint-cooperative-cleanup-probe remains In progress. Before
+production integration: prove malformed-message, worker-error/exit-before-close,
+late acquisition/cancellation and sticky unknown-cleanup/shared-read-lease controls.
+Explicit close acknowledgment must come after actual resource cancellation;
+isolate exit alone is insufficient. These are private lifecycle observations,
+not application delivery, production helper authority, race-proof path containment,
+new platform acceptance or hard native-I/O deadlines. Existing source/output
+bounds and all user approval/working-output/history protections stay unchanged.
+No app source change, build rerun, Actions dispatch, installation, runtime/model
+request, owner process signal or budget/settings change this turn. Evidence is
+kept with the next coherent implementation; no bookkeeping-only PR.
+
+
+### F20/#404 cooperative worker admission controls — 24 November 2026
+
+Eight actual private builtin-Dart lifecycle controls passed: error after stream
+open closes FD but rejects result; fatal pre-open exit has no close acknowledgment
+and retains unknown lease; foreign/malformed job frame and premature false-close
+retain unknown lease despite later harness FD0; cancelled late acquisition holds
+FD1 until the resource future delivers then closes to FD0; candidate value before
+close is rejected when cancellation arrives; delayed paused spawn handoff preserves
+reservation and then closes normally without opening a stream; actual unsendable
+spawn rejection occurs before entry/FD0. Unknown states rejected overlapping
+read admission. No Isolate.kill, foreign interpreter or production route used.
+Evidence /tmp/asg404-cooperative-adverse.log (probe SHA256 cd33f0c37916c72fc7fafc674634f721b337210715c26eaed3506587fcfd4bef).
+The candidate-before-close case corrected a private witness label that had omitted
+cancellation from result rejection; final controls require rejection for Stop.
+
+A separate actual paused Directory.list with2048owned entries held1directory FD
+before cancellation, then closed to FD0 and exited normally after subscription
+cancellation. Evidence /tmp/asg404-directory-cleanup-probe.log (SHA256 f4cbc7410413d89477087087991d30958a2cfed9eb690f10f7fcf4a0b004407d).
+Together with previous regular/FIFO controls, ownership must include directory
+subscriptions and delayed acquisition, not just file streams. All owned harnesses,
+observers and worker isolates settled; fixture bytes unchanged. Mac lifecycle
+observations only; no OS sandbox, atomic path confinement or hard I/O deadline.
+Research evidence awaits coherent implementation/review/CI/merge, not Done.
+
+Next admitted bounded F20/#404 implementation:
+`404-await-native-fingerprint-cleanup`. User outcome: successful native-host
+disposal must wait for its owned fingerprint inspection to settle; Stop rejects
+late results, and cleanup remains unconfirmed while native I/O is pending.
+Acceptance: reproduce current dispose returning before pending checkSources
+settles; implement a fixed builtin-Dart cooperative reader tracking ownership
+before startup/acquisition, file AND directory cancellation and actual close/exit.
+Preserve source/output hashes, exclusions, regular-file/byte/tree limits, typed
+missing-file behavior, existing tool/process/preview cancellation and all saved
+formats/working outputs. No worker kill, external interpreter/tool execution,
+new app dependency or platform acceptance. Keep result and cleanup futures
+separate; late starts stay owned and same-reader overlap remains refused while
+cleanup is unknown. Caller disposal must request existing process/preview stops
+before awaiting read cleanup. Protocol/failure/late-start tests and existing
+fingerprint/recovery regressions, full analyze/tests/native build, exact-tree
+real zero-budget GitHub CI and fresh review are required before merger. No
+bookkeeping-only PR; private evidence travels with this coherent fix. Not Done.
+
+
+24 November 2026 F20/#404 native fingerprint cleanup implementation (pending PR):
+Reproduced successful NativeGenerationHost.dispose returning before its pending
+checkSources settled; the new regression failed on the previous implementation.
+The fixed builtin-Dart reader reserves ownership before spawn, cooperatively
+cancels tracked directory and file subscriptions, quarantines results until a
+validated closure acknowledgment and normal worker exit, and retains unknown
+cleanup as an overlap-blocking reservation. Stop dominates late values; delayed
+startup stays owned. Existing process/preview stops are requested before awaiting
+fingerprint cleanup. No isolate kill, external helper authority, dependency,
+saved-format or working-output changes. Typed filesystem failures, exclusions,
+regular-file guards and source/output byte/tree limits are preserved.
+13 reader lifecycle/protocol tests plus bounds/recovery regressions:41 passed;
+analysis clean and all937 Dart files formatted unchanged. Full regression/native
+build and exact published-tree GitHub checks/review remain required. Native I/O
+can remain pending: no hard cancellation deadline, atomic path confinement,
+OS sandbox or additional platform acceptance is claimed. #404 stays open.
+
+Final local implementation checks:3552 Flutter tests passed/13 expected skips;
+macOS debug build succeeded using existing Flutter3.47.6;41 focused tests,
+analysis and937-file formatting clean. These checks establish this Mac revision,
+not unavailable-platform or live-model acceptance. Required GitHub CI, fresh
+exact-revision review and verified merge remain pending publication.
