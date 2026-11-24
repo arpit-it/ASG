@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
@@ -672,9 +673,36 @@ class NativeGenerationHost
 
   static Future<List<int>?> verifiedBytes(String filename, String digest) =>
       Isolate.run(() async {
-        final bytes = await File(filename).readAsBytes();
-        return sha256.convert(bytes).toString() == digest ? bytes : null;
+        final file = File(filename);
+        final kind = await FileSystemEntity.type(filename, followLinks: false);
+        if (kind == FileSystemEntityType.notFound) {
+          // Preserve the typed filesystem error for unavailable output.
+          await file.length();
+        }
+        if (kind != FileSystemEntityType.file) return null;
+        final metadata = await file.stat();
+        if (metadata.type != FileSystemEntityType.file ||
+            metadata.size > 64 * 1024 * 1024) {
+          return null;
+        }
+        return verifiedStreamBytes(file.openRead(), digest);
       });
+
+  /// Retains at most 64 MiB, including when a file grows after its stat check.
+  /// Early refusal awaits stream cancellation; native I/O can remain pending.
+  static Future<List<int>?> verifiedStreamBytes(
+    Stream<List<int>> chunks,
+    String digest,
+  ) async {
+    const limit = 64 * 1024 * 1024;
+    final retained = BytesBuilder();
+    await for (final chunk in chunks) {
+      if (chunk.length > limit - retained.length) return null;
+      retained.add(chunk);
+    }
+    final bytes = retained.takeBytes();
+    return sha256.convert(bytes).toString() == digest ? bytes : null;
+  }
 
   @override
   Future<Uri> startPreview(GeneratedProject project) async {
