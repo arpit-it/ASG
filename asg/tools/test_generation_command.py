@@ -18,6 +18,93 @@ spec = importlib.util.spec_from_file_location('generation_command', Path(__file_
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
+class RetainedRootTests(unittest.TestCase):
+    def execute(self, *, query=None, signal_effect=None, timeout=5, factory_error=None):
+        events = []
+        process = mock.Mock(pid=12345, returncode=None, stdout=io.BytesIO(b'finished'))
+        process.poll.side_effect = AssertionError('Root must not be reaped by poll')
+        def wait(timeout):
+            events.append('reap')
+            process.returncode = 17
+            return 17
+        process.wait.side_effect = wait
+        def observe(pid):
+            self.assertEqual(pid, 12345)
+            self.assertIsNone(process.returncode)
+            events.append('observe')
+            return 17 if query is None else query()
+        def send(pid, sig):
+            self.assertEqual(pid, 12345)
+            self.assertIsNone(process.returncode, 'Group signal after root reap')
+            events.append(('signal', sig))
+            if signal_effect:
+                signal_effect()
+        def thread(*, target, daemon):
+            return mock.Mock(start=target, join=lambda timeout: None)
+        with mock.patch.object(module, '_nonreaping_wait',
+                               side_effect=factory_error, return_value=observe), \
+                mock.patch.object(module.subprocess, 'Popen', return_value=process) as launch, \
+                mock.patch.object(module.os, 'killpg', side_effect=send) as kill, \
+                mock.patch.object(module.threading, 'Thread', side_effect=thread):
+            try:
+                result = module.run('fixed-tool', ['fixed-argument'], '/candidate', timeout)
+            except Exception as error:
+                return error, events, process, launch.call_count, kill.call_count
+        return result, events, process, launch.call_count, kill.call_count
+
+    def test_fast_exit_is_reaped_only_after_last_group_signal(self):
+        result, events, process, launched, signals = self.execute()
+        self.assertEqual(result['exitCode'], 17)
+        self.assertEqual(result['output'], 'finished')
+        self.assertEqual((launched, signals), (1, 2))
+        self.assertEqual(events[-1], 'reap')
+        self.assertEqual(process.wait.call_count, 1)
+        process.poll.assert_not_called()
+
+    def test_exited_group_permission_error_never_polls_or_signals_after_reap(self):
+        def refused():
+            raise PermissionError('empty group')
+        result, events, process, _, signals = self.execute(signal_effect=refused)
+        self.assertEqual(result['exitCode'], 17)
+        self.assertEqual(signals, 2)
+        self.assertEqual(events[-1], 'reap')
+        process.poll.assert_not_called()
+
+    def test_lost_kernel_ownership_prevents_group_signals(self):
+        def lost():
+            raise ChildProcessError('not waitable')
+        result, _, process, _, signals = self.execute(query=lost)
+        self.assertIsInstance(result, ChildProcessError)
+        self.assertEqual(signals, 0)
+        process.wait.assert_not_called()
+        process.poll.assert_not_called()
+        self.assertTrue(process.stdout.closed)
+
+    def test_unsupported_wait_refuses_before_launch(self):
+        result, _, _, launched, signals = self.execute(factory_error=RuntimeError('unsupported'))
+        self.assertIsInstance(result, RuntimeError)
+        self.assertEqual((launched, signals), (0, 0))
+
+    def test_deadline_preserves_failure_and_reaps_after_cleanup(self):
+        values = iter((None, 17, 17, 17))
+        result, events, _, _, signals = self.execute(query=lambda: next(values), timeout=0)
+        self.assertTrue(result['timedOut'])
+        self.assertEqual(result['exitCode'], -1)
+        self.assertEqual(signals, 2)
+        self.assertEqual(events[-1], 'reap')
+
+    def test_posix_wait_uses_exact_nonreaping_flags_and_decodes_exit(self):
+        info = mock.Mock(si_pid=12345, si_code=1, si_status=17)
+        with mock.patch.object(module.sys, 'platform', 'linux'), \
+                mock.patch.object(module.os, 'waitid', return_value=info, create=True) as wait, \
+                mock.patch.object(module.os, 'P_PID', 1, create=True):
+            self.assertEqual(module._nonreaping_wait()(12345), 17)
+            wait.assert_called_once_with(os.P_PID, 12345, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            info.si_pid = 999
+            with self.assertRaises(ChildProcessError):
+                module._nonreaping_wait()(12345)
+
+
 @unittest.skipUnless(os.name == "posix", "POSIX process groups required")
 class CommandTests(unittest.TestCase):
     def test_success_failure_and_exact_output_boundary(self):
