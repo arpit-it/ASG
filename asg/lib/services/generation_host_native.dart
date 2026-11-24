@@ -114,6 +114,7 @@ class NativeGenerationHost
   final NativeGenerationFingerprintReader Function() _createPreviewReader;
   final _previewReaders = <NativeGenerationFingerprintReader>{};
   final _previewRequests = <Future<void>>{};
+  int _previewActiveRequests = 0;
   final _previewStarts = <Future<void>>{};
   StreamSubscription<HttpRequest>? _previewSubscription;
   Future<void>? _previewCloseFuture, _previewStopFuture;
@@ -799,6 +800,7 @@ class NativeGenerationHost
     HttpServer server,
     int intent,
   ) async {
+    var admitted = false;
     try {
       _checkServingPreview(server, intent);
       final segments = request.uri.pathSegments;
@@ -830,6 +832,13 @@ class NativeGenerationHost
         request.response.statusCode = 404;
         return;
       }
+      // Retain admission through transport cleanup, not just worker exit.
+      if (_previewCleanupUnknown || _previewActiveRequests >= 6) {
+        request.response.statusCode = HttpStatus.serviceUnavailable;
+        return;
+      }
+      _previewActiveRequests++;
+      admitted = true;
       final file = File(path.join(output, fileName));
       if (!path.isWithin(output, await file.resolveSymbolicLinks())) {
         request.response.statusCode = 403;
@@ -889,7 +898,11 @@ class NativeGenerationHost
         request.response.statusCode = 500;
       } catch (_) {}
     } finally {
-      await request.response.close().catchError((Object _) {});
+      try {
+        await request.response.close().catchError((Object _) {});
+      } finally {
+        if (admitted) _previewActiveRequests--;
+      }
     }
   }
 
