@@ -27,6 +27,9 @@ final class AgentExecutionCheckpoint {
       id.length <= 128 &&
       !RegExp(r'[^a-zA-Z0-9_-]').hasMatch(id);
 
+  /// Largest integer revision represented exactly by both native and web.
+  static const maxRevision = 9007199254740991;
+
   final String taskId;
   final int revision;
   final AgentExecutionPhase phase;
@@ -81,6 +84,9 @@ final class AgentExecutionCheckpoint {
     if (!allowed.contains(next)) {
       throw StateError('Invalid execution transition.');
     }
+    if (revision >= maxRevision) {
+      throw StateError('Execution checkpoint revision exhausted.');
+    }
     return AgentExecutionCheckpoint._(taskId, revision + 1, next);
   }
 
@@ -99,7 +105,10 @@ final class AgentExecutionCheckpoint {
           'revision': final int revision,
           'phase': final String phaseName,
         }
-        when value.length == 4 && isValidTaskId(taskId) && revision >= 0) {
+        when value.length == 4 &&
+            isValidTaskId(taskId) &&
+            revision >= 0 &&
+            revision <= maxRevision) {
       for (final phase in AgentExecutionPhase.values) {
         // Version one has short initial gaps before retry/recovery cycles
         // make every later revision possible. Possibility is not an
