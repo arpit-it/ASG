@@ -37058,3 +37058,98 @@ Logs /tmp/asg404-candidate-consent-before.log and after.log. No model/host/store
 authority changed. Full regressions/webbuild/remoteCI/freshreview/merge pending.
 Not Done; no new issue, no inference/install/runtimechanges; #400/marketplace/F23
 constraints preserved.
+
+
+### 2026-11-23 — F20/#404 candidate consent delivered; source bounds investigation
+
+PR912 Done for bounded consent acceptance: verified merge
+ba2304e2f60f826d268b22e54afe69aec9c65cf1, remote main tree
+40b570e9a0eaee01e01735956a65c70556f26787 equals tested tree. CI45284130637
+all required jobs/steps pass, exact fresh review/no threads. Coordinator recorded
+merge/outcome and released integration/claim. Full umbrella404 remains open.
+
+Next404-recovery-source-bounds claimed in registered branch of same name on
+verified main. Acceptance: trace native fingerprint/source inspection callers and
+existing adverse fixtures, establish real refusal guarantees and specify a bounded
+next implementation without speculative authority. NativeGenerationHost.fingerprints
+(lines224–264) runs Isolate.run, recursively visits nonlinked directories and
+readAsBytes each regular file. It has no explicit entry/depth/per-file/total-byte
+limit or cancellation callback; the command time/output limits elsewhere do not
+bound this read-only phase. Recovery checks working then candidate via checkSources.
+checkSources checks open before fingerprints; dispose sets closed/stops owned
+process and preview but does not own a cancellable fingerprint isolate. Existing
+source fixtures verify modified/missing source and linked outputs refuse, retaining
+files; these checks do not establish resource bounds or race-proof containment.
+Relevant source_generation_test.dart running in /tmp/asg404-source-bounds-existing-
+tests.log (includes existing bounded resistant-helper Stop/dispose tests).
+No owner repositories read, large allocation stress, runtime changes or inference.
+Investigate shared source/output fingerprint compatibility before choosing limits;
+output bundles and source templates have different sizes. No new implementation
+or Done claim yet. #400/marketplace/F23 and creator/SDK trust pending unchanged.
+
+
+2026-11-23 source-bounds compatibility investigation: owned current web build
+metadata73regularfiles/44,526,983bytes/largest7,284,602bytes/maxdepth6. Source
+proposal policy max8replacements/max32000characters each; output bundles require
+a separate larger ceiling. No owner source or checkpoint bytes read. Existing
+44generation tests pass/1optin skip. Concrete next bounded implementation:
+stream file hashes; fixed source8MiB/file32MiBtotal, output64MiB/file256MiBtotal,
+4096entries including directories and depth32. Refuse oversize metadata before
+read and enforce actual streamed byte budgets against growth. Preserve exact
+SHA256/relative keys and source build/.dart_tool/pubspec.lock exclusions, link
+refusal and existing fixed-template behavior. These are conservative product
+limits, not timing guarantees, cancellation or race-proof path confinement.
+Bounded fixtures should cover oversize/count/depth/exclusion/hash compatibility
+and current owned web output. No new model/platform acceptance.
+
+
+2026-11-23 admitted404-bounded-generation-fingerprints implementation underF20/404:
+completed source-bounds investigation preserved in local commit before clean
+claim; new literal host/test/inventory/history scope claimed before edits.
+Sparse8MiB+1source regression FAILED on old fingerprints returning hashes rather
+than refusal; now passes with fixed source8MiB/file32MiBtotal/output64MiB/file
+256MiBtotal,4096entries/depth32 caps. Metadata checked before openRead and actual
+streamed bytes checked during SHA256. Whole-file readAsBytes replaced by stream
+hashing. Source exclusions/link refusal/relative keys retained. No cancellable
+isolate/deadline/raceproof containment claim. More boundary/hash compatibility
+fixtures, ownedweboutput parity and full validation remain before publication.
+Not Done. No new issue/install/model/runtimechanges.
+
+
+2026-11-24 PR913 CI45293370177 external prerequisite: all required jobs refused
+before starting (no steps). Connected diagnostics annotations138107515857 and
+138107515870 identify recent account payment failure or spending-limit increase
+required in GitHub Billing & plans. Not a failing code regression. Head739e9df5
+unchanged/no threads; local3535tests13skip/analyze/macOSbuild remain valid local
+evidence only. Required CI not passed, no merge or billing/settings changes.
+Coordinator records failed attempt; integration lock released, owned task renewed.
+Exact host diff read again: streamed-byte and tree bounds preserve fixed keys
+and exclusions; no new authority. Owner billing correction needed to start jobs,
+then rerun failed jobs on the exact head and fresh review before merge.
+
+
+### 2026-11-24 — F20/#404 CI usage optimization and zero-budget unblock
+
+Owner explicitly requested less redundant CI without losing important checks and
+no budget increase. Preserved PR913 fingerprint changes and claimed expanded
+404-ci-usage-optimization scope before editing workflow/scripts/policy. Account
+billing UI confirms Actions budget$0, Usage blocked; grossASG69.95 is fully
+discounted/net0. No billing/visibility/control changes. Owner separately approved
+repository-only single-use official runner installation and GitHub Customer
+Agreement acceptance. Official ARM64runner2.338.2 archive SHA256 verified against
+GitHub setup value25a065af409ffa317ab4d5a3b614dd15fc9c40f2172bc1b35a1b1258e919a388.
+No permanent service or inference worker changes authorized/performed.
+
+CI candidate removes main-push duplicate full regressions; separate main workflow
+retains web and independent generated-project builds. Exact3modified requirements/
+history Markdown paths alone can take cheap classifier/diff validation; all code,
+tests, tools, workflows, dependencies, adds/deletes/renames/unknown/missingbase and
+manual runs retain full existing Flutter/Python commands. Legacy required names
+remain fail-closed. Existingpins/permissions/timeouts/commands retained. Classifier
+7tests pass, including192Fluttergate and16Pythongate status combinations;12shard
+helper tests pass. Manual owner-only local_runner defaultsfalse, targets ephemeral
+macOSARM64asg-single-use worker, verifies installedFlutter3.47.6/Python3.12/Chrome
+and skips toolchain-install actions only on that explicitly approved local route.
+Normal PRs/forks cannot select it. One ephemeral worker/job, serialized.
+CI_POLICY.md records exact policy and limitations. Remote actual checks still
+required; synthetic/local statuses never replace them. No merge yet.
