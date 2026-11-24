@@ -37922,3 +37922,71 @@ GitHub required CI/fresh review/verified merge remain pending.
 
 Final macOS debug build succeeded. Exact local checks complete; ready for
 publication of the coherent Stop controller/view/diagnostics change under #404.
+
+
+### 2026-11-24 — F20 preview Stop delivery and response lifetime investigation
+
+PR #920 verified merged as f8d779a4c20fd57d5ed5af4cae6755ad2b9623f9, remote
+main tree eb60e27d6ba892252e7c539b6ee05ba4a578516d matches tested contents.
+Actual corrected CI45388644043 all7jobs passed (11:55:34–12:05:03UTC):3587
+regression/13expected skips,18browser,format/analyze,completePythonfixtures
+including9inventoryregenerationtests,ASGweb and independent generated-project
+build/serve. LocalmacOSdebugbuild passed. Freshfinalreview6038878197; no
+unresolved conversations. EarlierCI45386656002 caught staleinventory after
+finaldiagnosticstestchanges; corrected and complete exact-headCIrerun passed.
+IAB verified no registered runners; alltemporarycredentials and runner processes
+absent. Coordinator merge/outcome recorded and claims/integration released.
+Budget0/security/visibility unchanged; #404 remainsopen for unmetacceptance.
+
+Next admitted/claimed task404-preview-response-admission-probe underF20/#404.
+Static concrete question: reader ownership ends before response.close completes;
+six-reader admission may not bound retained slow-client responses. Investigate
+actual loopback HTTP with maximum7clients and8MiBfixedasset, trusted instrumented
+readerfactory, boundedtimeouts and joinedcleanup. Observe admission before client
+bodies are drained and Stop cleanup. This is investigation, not a claimed
+production defect or memory measurement. Preserve nativeI/O/lastoutput/approval
+limits; no inference/installs/toolchaindownloads needed. If demonstrated, admit
+a bounded full-response lifetime fix as the next coherent implementation.
+
+Actual bounded response-admission probe passed on this Mac: seven separate
+loopbackHTTPclients each obtained200headers for the fixed8MiBasset before any
+responsebody was drained; trustedfactory observed7readers. Allownedclients
+closed, Stop and dispose settled within10s, fixturetree removed. Evidence
+/tmp/asg404-preview-response-admission-probe.log; deterministic test
+asg/test/generation_preview_response_admission_test.dart. This confirms the
+six-reader threshold does not cap requests across the complete client-body
+lifetime, but does not prove seven server response.close futures remained
+pending or quantify retained serverheap. Do not present it as that stronger
+proof. Next inspect/instrument response-close settlement with a bounded
+control before admitting any production request-lifetime change. Currentprobe
+claim retained; no production source changes or furtherCI dispatch. No new
+platform/model/device acceptance.
+
+2026-11-24 investigation preserved in localcommit7e86dfb3; probeclaimreleased
+from cleancheckout and implementationtask404-bound-preview-response-lifetimes
+claimed with exact service/test/inventory/historyscope. Observable admission
+gap: seventhslow8MiBrequest receives200 before anybodydrain. New acceptance
+bounds atmost6admitted assetrequests before pathresolution through responseclose;
+excess503 before readeracquisition, drainedslotreuse and Stop with unreadclients.
+This bounds expensive admittedrequest lifetimes, not all sockets/OSheap/nativeIO
+deadlines. Existingauth/path/byte/cleanupguardsremainmandatory. Regressionfirst
+changes seventh expectation to503 on unchangedservice, then test productionfix;
+fullrequiredchecks/CI/review/merge beforeDone. No new issue: existingF20/#404.
+
+2026-11-24 bounded-response implementation: reserves one of6admittedrequest
+slots after authenticated/path/name checks and before asynchronouspathresolution.
+Reservation remains through byteworkercleanup and response.close; finally releases
+on known completion/error. Existing6reader/unknowncleanup and token/origin/path/
+CSP/HEAD/64MiBguards retained. Empty503refusals remaintrackedforStop; no global
+socket/OSheap bound claimed. ActualHTTP regression failedbefore(expected503,
+actual200) then passedafter: six8MiBslowresponses, seventh503without7threader,
+drainoneslot and retry200, Stopsettles with otherbodiesunread. This confirms
+actualresponsebackpressure exercises the retainedadmissionpath on thisMac;
+no numericalheapmeasurement. NinecombinedHTTPownershipcontrols pass;9inventory
+regenerationtests pass after finaledits.941fileformat unchanged, analysisclean,
+full3588tests passed/13expectedskips. Nativebuildrunning exec64882; logs
+/tmp/asg404-response-lifetime-{format,analyze,full,macos}.log. No source/test edits
+after exactchecksstarted. Nextinspectbuild, full/stageddiff, integratepublish
+exacttree, approvedzero-budget actualCI/freshPRreview/verifiedmerge.
+
+Final native macOS debug build succeeded; exact local checkscomplete. Ready for coherent implementation publication; required remoteCI/review/merge pending.
