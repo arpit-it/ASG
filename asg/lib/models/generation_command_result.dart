@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'named_flutter_test_result.dart';
 import 'requirements_board.dart';
 import 'source_generation.dart';
+import 'structured_proposal_json.dart';
 
 /// Validated helper evidence, separate from approval and artifact integrity.
 class GenerationCommandResult {
@@ -35,6 +36,7 @@ class GenerationCommandResult {
     const invalid = FormatException('Invalid generation helper result.');
     try {
       final data = jsonDecode(source);
+      rejectDuplicateJsonMembers(source);
       const fields = {
         'exitCode',
         'output',

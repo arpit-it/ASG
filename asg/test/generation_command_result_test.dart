@@ -17,6 +17,106 @@ Map<String, Object?> result() => {
 };
 
 void main() {
+  test('raw ordinary helper results reject duplicate decoded keys', () {
+    final raw = jsonEncode(result());
+    for (final duplicate in [
+      '"exitCode":9,',
+      r'"exit\u0043ode":9,',
+      '"cancelled":true,',
+      '"output":"private conflicting output",',
+    ]) {
+      final payload = '{$duplicate${raw.substring(1)}';
+      expect(
+        () => GenerationCommandResult.decode(payload),
+        throwsA(
+          isA<FormatException>()
+              .having((e) => e.source, 'no payload', isNull)
+              .having(
+                (e) => e.message,
+                'sanitized',
+                'Invalid generation helper result.',
+              ),
+        ),
+      );
+    }
+    final output =
+        'quoted "exitCode":9, braces {}, array [] and escaped \\ text';
+    expect(
+      GenerationCommandResult.decode(
+        jsonEncode({...result(), 'output': output}),
+      ).output,
+      output,
+    );
+  });
+
+  test(
+    'raw named evidence rejects nested duplicate status and target keys',
+    () {
+      const target = FlutterTestTarget(
+        file: 'test/app_test.dart',
+        name: 'works',
+      );
+      final raw = jsonEncode({
+        ...result(),
+        'targetedTest': {
+          'file': target.file,
+          'name': target.name,
+          'status': 'passed',
+          'reason': 'executedExactTest',
+        },
+      });
+      for (final payload in [
+        raw.replaceFirst(
+          '"status":"passed"',
+          '"status":"failed","status":"passed"',
+        ),
+        raw.replaceFirst(
+          '"name":"works"',
+          r'"na\u006de":"other","name":"works"',
+        ),
+      ]) {
+        expect(
+          () => GenerationCommandResult.decode(payload, target: target),
+          throwsFormatException,
+        );
+      }
+      expect(
+        GenerationCommandResult.decode(raw, target: target).namedTest!.passed,
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'raw web artifact evidence rejects duplicate artifact and exit fields',
+    () {
+      final raw = jsonEncode({
+        ...result(),
+        'artifactPath': 'build/asg-web-abcdefgh',
+      });
+      for (final payload in [
+        raw.replaceFirst(
+          '"artifactPath":',
+          '"artifactPath":"../private", "artifactPath":',
+        ),
+        '{"exitCode":9,${raw.substring(1)}',
+      ]) {
+        expect(
+          () =>
+              GenerationCommandResult.decode(payload, expectWebArtifact: true),
+          throwsFormatException,
+        );
+      }
+      expect(
+        GenerationCommandResult.decode(
+          raw,
+          expectWebArtifact: true,
+        ).artifactPath,
+        'build/asg-web-abcdefgh',
+      );
+    },
+  );
+
   test(
     'maximum escaped output remains durable and flags never imply success',
     () {
