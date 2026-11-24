@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 
+import 'package:asg/models/source_generation.dart';
 import 'package:asg/services/generation_host_native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -45,6 +46,22 @@ void main() {
       await f.close();
     }
   }
+
+  test('source inspection refuses completion after host disposal', () async {
+    final d = await temporary();
+    final bytes = [1, 2, 3];
+    await File('${d.path}/main.dart').writeAsBytes(bytes);
+    final host = NativeGenerationHost();
+    final project = GeneratedProject(
+      directory: d.path,
+      sdk: '/sdk',
+      python: 'python3',
+      sources: {'main.dart': sha256.convert(bytes).toString()},
+    );
+    final checking = expectLater(host.checkSources(project), throwsStateError);
+    await host.dispose();
+    await checking;
+  });
 
   test('streamed hashes preserve bytes and source exclusions', () async {
     final d = await temporary();

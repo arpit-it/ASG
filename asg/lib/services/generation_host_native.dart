@@ -294,10 +294,9 @@ class NativeGenerationHost
   @override
   Future<void> checkSources(GeneratedProject project) async {
     checkOpen();
-    if (!sameFiles(
-      project.sources,
-      await fingerprints(project.directory, source: true),
-    )) {
+    final actual = await fingerprints(project.directory, source: true);
+    checkOpen();
+    if (!sameFiles(project.sources, actual)) {
       throw StateError(
         'Generated source changed. Verification will not execute modified or unexpected source. Generate into a new folder instead.',
       );
@@ -310,6 +309,7 @@ class NativeGenerationHost
           FileSystemEntityType.link) {
         throw StateError('Linked build/cache directories are not accepted.');
       }
+      checkOpen();
     }
   }
 

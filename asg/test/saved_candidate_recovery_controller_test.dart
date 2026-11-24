@@ -597,6 +597,8 @@ void main() {
     await tick();
     c.dispose();
     final count = notifications;
+    await tick();
+    expect(hosts.every((h) => h.disposals == 1), isTrue);
     gate.complete();
     await opening;
     expect(c.candidate, isNull);

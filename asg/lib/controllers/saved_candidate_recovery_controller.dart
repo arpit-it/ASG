@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'dart:async';
 import 'dart:convert';
 
 import '../models/agent_session.dart';
@@ -41,6 +42,7 @@ class SavedCandidateRecoveryController extends BaseController {
   final int runNumber;
   // An injected factory must return distinct, newly owned hosts.
   final GenerationHost Function() _createHost;
+  final Set<GenerationHost> _openingHosts = Set.identity();
   bool _busy = false;
   String? _error;
   int _epoch = 0;
@@ -144,7 +146,9 @@ class SavedCandidateRecoveryController extends BaseController {
         // Optional absent/unreadable/conflicting proof grants no inferred origin.
       }
       workingHost = _createHost();
+      _openingHosts.add(workingHost);
       candidateHost = _createHost();
+      _openingHosts.add(candidateHost);
       if (identical(workingHost, candidateHost) ||
           !workingHost.supported ||
           !candidateHost.supported ||
@@ -237,6 +241,8 @@ class SavedCandidateRecoveryController extends BaseController {
       _candidate = candidate;
       working.addListener(_changed);
       candidate.addListener(_changed);
+      _openingHosts.remove(workingHost);
+      _openingHosts.remove(candidateHost);
       adopted = true;
     } catch (_) {
       if (!isDisposed && epoch == _epoch) {
@@ -247,14 +253,16 @@ class SavedCandidateRecoveryController extends BaseController {
     } finally {
       if (!adopted) {
         if (candidate != null) {
+          _openingHosts.remove(candidateHost);
           candidate.dispose();
         } else {
-          await _disposeHost(candidateHost);
+          await _disposeOpeningHost(candidateHost);
         }
         if (working != null) {
+          _openingHosts.remove(workingHost);
           working.dispose();
         } else if (!identical(workingHost, candidateHost)) {
-          await _disposeHost(workingHost);
+          await _disposeOpeningHost(workingHost);
         }
         if (!isDisposed) {
           _working = null;
@@ -271,6 +279,12 @@ class SavedCandidateRecoveryController extends BaseController {
     }
   }
 
+  Future<void> _disposeOpeningHost(GenerationHost? host) async {
+    if (host != null && _openingHosts.remove(host)) {
+      await _disposeHost(host);
+    }
+  }
+
   static Future<void> _disposeHost(GenerationHost? host) async {
     try {
       await host?.dispose();
@@ -283,6 +297,11 @@ class SavedCandidateRecoveryController extends BaseController {
   @override
   void dispose() {
     _epoch++;
+    final opening = _openingHosts.toList();
+    _openingHosts.clear();
+    for (final host in opening) {
+      unawaited(_disposeHost(host));
+    }
     _candidate?.removeListener(_changed);
     _working?.removeListener(_changed);
     _candidate?.dispose();
