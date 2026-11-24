@@ -101,21 +101,25 @@ final class AgentExecutionCheckpoint {
         }
         when value.length == 4 && isValidTaskId(taskId) && revision >= 0) {
       for (final phase in AgentExecutionPhase.values) {
-        final minimumRevision = switch (phase) {
-          AgentExecutionPhase.created => 0,
-          AgentExecutionPhase.planning || AgentExecutionPhase.cancelled => 1,
-          AgentExecutionPhase.awaitingApproval => 2,
-          AgentExecutionPhase.executing => 3,
-          AgentExecutionPhase.recovering || AgentExecutionPhase.verifying => 4,
-          AgentExecutionPhase.reviewing => 5,
-          AgentExecutionPhase.completed => 6,
+        // Version one has short initial gaps before retry/recovery cycles
+        // make every later revision possible. Possibility is not an
+        // authenticated transition history or permission to replay work.
+        final reachable = switch (phase) {
+          AgentExecutionPhase.created => revision == 0,
+          AgentExecutionPhase.planning => revision == 1,
+          AgentExecutionPhase.awaitingApproval =>
+            revision == 2 || revision >= 5,
+          AgentExecutionPhase.executing => revision == 3 || revision >= 6,
+          AgentExecutionPhase.recovering => revision == 4 || revision >= 7,
+          AgentExecutionPhase.verifying =>
+            revision == 4 || revision == 5 || revision >= 7,
+          AgentExecutionPhase.reviewing =>
+            revision == 5 || revision == 6 || revision >= 8,
+          AgentExecutionPhase.completed =>
+            revision == 6 || revision == 7 || revision >= 9,
+          AgentExecutionPhase.cancelled => revision >= 1 && revision != 4,
         };
-        // A bound is not an authenticated transition history. It rejects
-        // impossible early phases while retaining later recovery/retry loops.
-        if (phase.name == phaseName &&
-            revision >= minimumRevision &&
-            (phase != AgentExecutionPhase.planning || revision == 1) &&
-            (revision == 0) == (phase == AgentExecutionPhase.created)) {
+        if (phase.name == phaseName && reachable) {
           return AgentExecutionCheckpoint._(taskId, revision, phase);
         }
       }

@@ -56,6 +56,73 @@ void main() {
     }
   });
 
+  test('saved phases match reachable version one lifecycle states', () {
+    var frontier = [AgentExecutionCheckpoint.create('task')];
+    for (var revision = 0; revision <= 32; revision++) {
+      final reachable = frontier.map((c) => c.phase).toSet();
+      for (final phase in AgentExecutionPhase.values) {
+        final raw = {
+          'version': 1,
+          'taskId': 'task',
+          'revision': revision,
+          'phase': phase.name,
+        };
+        if (reachable.contains(phase)) {
+          expect(AgentExecutionCheckpoint.fromJson(raw).toJson(), raw);
+        } else {
+          expect(
+            () => AgentExecutionCheckpoint.fromJson(raw),
+            throwsFormatException,
+            reason: '${phase.name} at $revision',
+          );
+        }
+      }
+      final next = <AgentExecutionPhase, AgentExecutionCheckpoint>{};
+      for (final checkpoint in frontier) {
+        for (final phase in AgentExecutionPhase.values) {
+          try {
+            final advanced = checkpoint.advance(phase);
+            next[advanced.phase] = advanced;
+          } on StateError {
+            // Compare parsing against actual legal transitions, not thresholds.
+          }
+        }
+      }
+      frontier = next.values.toList();
+    }
+  });
+
+  test(
+    'large legal revisions preserve identities without revision-sized work',
+    () {
+      const revision = 1000000000000;
+      for (final phase in AgentExecutionPhase.values) {
+        final raw = {
+          'version': 1,
+          'taskId': 'task',
+          'revision': revision,
+          'phase': phase.name,
+        };
+        if (phase == AgentExecutionPhase.created ||
+            phase == AgentExecutionPhase.planning) {
+          expect(
+            () => AgentExecutionCheckpoint.fromJson(raw),
+            throwsFormatException,
+          );
+        } else {
+          final checkpoint = AgentExecutionCheckpoint.fromJson(raw);
+          expect(checkpoint.toJson(), raw);
+          if (phase == AgentExecutionPhase.executing) {
+            expect(checkpoint.dispatchId, 'task:$revision');
+          }
+          if (phase == AgentExecutionPhase.recovering) {
+            expect(checkpoint.dispatchId, 'task:${revision - 1}');
+          }
+        }
+      }
+    },
+  );
+
   test('legal retry and recovery transition paths still round-trip', () {
     var frontier = [AgentExecutionCheckpoint.create('task')];
     final seen = <String>{};
@@ -99,11 +166,24 @@ void main() {
       await AgentExecutionCheckpointStore(initialRecords).create('unrelated');
       final key = 'studio.agentExecution.v1.task';
       final rawStore = StoreRef<String, String>('records').record(key);
-      for (final phase in ['recovering', 'completed']) {
+      for (final (phase, revision) in [
+        ('recovering', 1),
+        ('completed', 1),
+        ('awaitingApproval', 3),
+        ('awaitingApproval', 4),
+        ('executing', 4),
+        ('executing', 5),
+        ('recovering', 5),
+        ('recovering', 6),
+        ('verifying', 6),
+        ('reviewing', 7),
+        ('completed', 8),
+        ('cancelled', 4),
+      ]) {
         final raw = jsonEncode({
           'version': 1,
           'taskId': 'task',
-          'revision': 1,
+          'revision': revision,
           'phase': phase,
         });
         await rawStore.put(db, raw);
