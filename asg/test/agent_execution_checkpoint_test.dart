@@ -154,7 +154,7 @@ void main() {
     expect(seen, contains('7:recovering'));
   });
 
-  test('native impossible phase remains preserved and cannot reopen', () async {
+  test('native corrupt or exhausted records stay preserved', () async {
     SharedPreferences.setMockInitialValues({});
     final folder = await Directory.systemTemp.createTemp('asg-corrupt-phase-');
     var db = await databaseFactoryIo.openDatabase('${folder.path}/studio.db');
@@ -179,6 +179,9 @@ void main() {
         ('reviewing', 7),
         ('completed', 8),
         ('cancelled', 4),
+        ('executing', AgentExecutionCheckpoint.maxRevision),
+        ('executing', AgentExecutionCheckpoint.maxRevision + 1),
+        ('recovering', 0x7fffffffffffffff),
       ]) {
         final raw = jsonEncode({
           'version': 1,
@@ -195,7 +198,9 @@ void main() {
         );
         await expectLater(
           AgentExecutionCheckpointStore(records).reopen('task'),
-          throwsFormatException,
+          revision == AgentExecutionCheckpoint.maxRevision
+              ? throwsStateError
+              : throwsFormatException,
         );
         expect(await rawStore.get(db), raw);
         expect(

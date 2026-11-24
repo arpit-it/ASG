@@ -38075,3 +38075,70 @@ succeeded. Logs /tmp/asg404-checkpoint-{format,analyze,full,macos}.log. No sourc
 edits after finalchecksstarted. Next exactpublication/realzero-budgetCI/fresh
 review/verifiedmerge. This is structuralpossibility, not authenticatedhistory,
 automaticreconciliation or retry/processauthority.
+
+
+### 2026-11-24 — CE01 checkpoint reachability delivery and numeric boundary audit
+
+PR922 verified merged6a88cb8d191e65091d5c2fcd1ee04612310f2c69, main
+treedc623042dbea228fd30fa1bd62bf4c3be7be1b93 matches testedfiles. Actual
+CI45396743928 all7success (12:46:19–12:55:25UTC):3590regression/13expectedskips,
+18browser,941-fileformat/analyze,completePythonfixtures and ASGweb/independent
+generatedprojectbuilds. LocalmacOSdebugbuild passed. Freshfinalreview6039576723;
+no unresolvedthreads. Parserrejectsall10unreachableinitialpairs; actualadvance
+comparisonthrough32revisions, legal1e12identities and nativecorruptrecord
+preservation verified. IABnorunners; localcredentials/processesabsent. Delivery
+recorded in coordinator, integration/claimreleased;404open,budget0unchanged.
+
+Next task404-checkpoint-revision-boundary-investigation (CE01/F20/#404) admitted
+and claimed. Inspect acceptedlarge revision followed by actuallegaltransition
+at fournativeintegerboundaries; keep exactobservations asdecimalstrings. Check
+monotonicrevision,next-stateparse and dispatchidentity. No source/store/process
+effects or portable/browserclaim until separatelyverified. Then inspect
+storefailure/preservation and compatiblebounds before proposing productionfix.
+
+Actual nativeboundaryprobe completed: all4currentvalues JSONround-trip exactly.
+Threelegalexecuting→recovering transitions remain monotonic/reparseable. At
+nativesignedmaximum9223372036854775807, advance wraps to
+-9223372036854775808, losesmonotonicity and produces a statefromJson rejects;
+dispatchstring remainsmatched by arithmeticwrap, so matchingidentityalone does
+not establish validnextstate. Evidence /tmp/asg404-checkpoint-revision-boundaries.json
+and .dart; revisionsrecorded asstrings. This is an extremecorrupt/constructed
+input boundary, not observed ordinaryuserhistory or a replayexploit. No saved
+records changed and no browsernumericbehavior established. Next inspect actual
+conditionalstore refusal/preservation and browsernumericconstraints before
+admitting compatibleguard/schema criteria. Investigationclaim remainsactive.
+
+NativeactualSembastboundaryprobe passed: reopen at signedmaximumrefuses the
+overflowednextstate, preserving raworiginalrecord and unrelatedrecord. Current
+productionconditionalstorage validates updates before transaction/authorize.
+Chromeprobe from /tmp couldnotcompile because testwebassetroot excludesoutside
+paths; this is toolingrefusal, not browsernumeric evidence. Next coherenttask
+will own a projectpuremodeltest before browserobservation and implementation.
+
+Admitted CE01/F20/#404 task404-bound-portable-checkpoint-revisions after actual
+Chromeprobe: decodedwire9007199254740993 becomes9007199254740992; subsequent
+legaltransition can keeprevisionunchanged. Nativeintmaximumwrapsnegative, while
+actualnativeDBrefusesupdate and preservesoriginal/unrelatedrecords. Enforce
+decodedintegerrevision≤9007199254740991, guardexhaustion before increment or
+persistence, preserve lastsafeincrement/dispatchbinding and legal1e12cycles.
+No schema/key/migration change or rawJSONlexeme/authentication/replay claim.
+Acceptance: Native/Chrome boundaryregressions and nativeDB preservation; append
+smallpuremodel test to existingbrowserCIbatch with no newjobs/actions/tools or
+permissions. Fullchecks/nativebuild/realCI/review/merge remainmandatory.
+Chromeoutside-/tmp compilefailure was toolingonly; ownedtestpath actualobservation
+passed. Evidence /tmp/asg404-revision-browser-before.log and native-store.log.
+
+Portablecheckpointrevision guard implemented: decodedintegers must be0..
+9007199254740991; legalnexttransition at ceiling throws before constructingstate
+or reaching storage. Lastsafeincrement retains dispatchidentity. Version1keys/
+lifecycle/consent unchanged; no rawwirelexeme/authentication/migration/replayclaim.
+All4newboundaryregressions failedbefore onNativeandactualChrome; now27focused
+native/lifecycle/session/persistence tests and4Chrometests pass. NativeDBcases
+preserve corrupt/unsafe/exhaustedrawrecords and unrelatedrecords. Existingbrowser
+CIbatch includes4newpuremodeltests without newjobs/actions/tools/permissions.
+9inventory,7scopeclassifier and12shardselectiontests pass. Final942-fileformat
+and analysisclean, full3594Fluttertests pass/13expectedskips, macOSdebugbuild
+succeeds. Logs /tmp/asg404-portable-revision-{format,analyze,full,macos}.log and
+{native,chrome}-focused.log. No source/test/workflow edits after finalchecksstart.
+Next exactpublication, freshworkflow/source review, actualowner-manualzero-budget
+CI and verifiedmerge. Existing#404/CE01umbrella remainsopen.
