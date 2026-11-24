@@ -257,7 +257,11 @@ class NativeGenerationHost
         if (entity is Directory) {
           await visit(entity);
         } else if (entity is File) {
-          final length = await entity.length();
+          final metadata = await entity.stat();
+          if (metadata.type != FileSystemEntityType.file) {
+            throw StateError('Unsupported generated filesystem entry.');
+          }
+          final length = metadata.size;
           if (length > fileLimit || length > totalLimit - totalBytes) {
             throw StateError(
               'Generated fingerprint bytes exceed inspection limits.',
