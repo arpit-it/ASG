@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'dart:convert';
+
 import 'package:asg/controllers/agent_session_controller.dart';
 import 'package:asg/services/agent_session_store.dart';
 import 'package:asg/services/agent_task_history_store.dart';
@@ -294,6 +296,12 @@ void main() {
         find.widgetWithText(OutlinedButton, 'Review published task evidence'),
         findsOneWidget,
       );
+      expect(
+        find.textContaining(
+          'The saved run is finished; this does not prove task completion or process cleanup',
+        ),
+        findsOneWidget,
+      );
       expect(f.fixture.records.values, before);
       await tester.pumpWidget(const SizedBox());
     },
@@ -359,6 +367,68 @@ void main() {
         findsNothing,
       );
       expect(records.values, changed);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'unfinished saved run without a pending operation stays visibly unresolved',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final records = AtomicRecords();
+      await seed(records);
+      final store = AgentSessionStore(records, project);
+      final initial = await store.create('idle-overview', selection(records));
+      final run = await savedRun(records);
+      final session = await store.observeRun(initial, 'Tanalyze', run);
+      // Saved idle-run fixture: no operation is marked pending, while the
+      // retained run/checkpoint remain unfinished/executing.
+      final journal = CandidateVerificationStore(records, project.id);
+      final raw =
+          jsonDecode(records.values[journal.key]!) as Map<String, dynamic>;
+      ((raw['runs'] as List).single['snapshot']
+              as Map<String, dynamic>)['pendingOperation'] =
+          '';
+      records.values[journal.key] = jsonEncode(raw);
+      final controller = AgentSessionController(store)..open(session.sessionId);
+      final before = Map.of(records.values);
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: AgentSessionScreen(
+            controller: controller,
+            projectName: project.name,
+          ),
+        ),
+      );
+      await reveal(
+        tester,
+        find.textContaining('but this run remains unresolved'),
+        250,
+      );
+      expect(
+        find.textContaining('This does not prove that processes stopped'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('The saved run is finished'), findsNothing);
+      await reveal(
+        tester,
+        find.byKey(const ValueKey('session-recovery-summary')),
+        -250,
+      );
+      expect(
+        find.textContaining('Saved recovery summary: 1 unresolved runs'),
+        findsOneWidget,
+      );
+      expect(records.values, before);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },

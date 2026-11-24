@@ -209,7 +209,11 @@ class _AgentSessionScreenState extends State<AgentSessionScreen> {
                         subtitle: status.available
                             ? Text(
                                 'Recorded candidate: ${status.sourcePhase!.name}; checkpoint: ${status.executionPhase!.name}. '
-                                '${status.pendingOperation?.isNotEmpty == true ? 'Unresolved operation: ${status.pendingOperation}. Its outcome is unknown.' : 'No unresolved operation is recorded.'}',
+                                '${status.pendingOperation?.isNotEmpty == true
+                                    ? 'Unresolved operation: ${status.pendingOperation}. Its outcome is unknown.'
+                                    : status.lifecycleUnresolved
+                                    ? 'No pending operation is recorded, but this run remains unresolved. This does not prove that processes stopped.'
+                                    : 'No pending operation is recorded. The saved run is finished; this does not prove task completion or process cleanup.'}',
                               )
                             : const Text(
                                 'Run evidence is unavailable or does not match this session. Saved data is retained.',

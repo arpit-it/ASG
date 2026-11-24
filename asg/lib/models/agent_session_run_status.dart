@@ -53,6 +53,14 @@ final class AgentSessionRunStatus {
   final AgentTaskDecision? decision;
   final AgentSessionDecisionState decisionState;
   bool get available => sourcePhase != null && executionPhase != null;
+
+  /// Unresolved saved lifecycle facts; never grants process or task authority.
+  bool get lifecycleUnresolved =>
+      available &&
+      (pendingOperation?.isNotEmpty == true ||
+          executionPhase == AgentExecutionPhase.executing ||
+          executionPhase == AgentExecutionPhase.recovering ||
+          finished != true);
   bool get publicationUnavailable =>
       available &&
       executionPhase == AgentExecutionPhase.completed &&

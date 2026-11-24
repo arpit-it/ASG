@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
-import 'agent_execution_checkpoint.dart';
 import 'agent_session.dart';
 import 'agent_session_run_status.dart';
 
@@ -29,10 +28,7 @@ final class AgentSessionRecoverySummary {
         continue;
       }
       final status = matches.single;
-      if (status.pendingOperation?.isNotEmpty == true ||
-          status.executionPhase == AgentExecutionPhase.executing ||
-          status.executionPhase == AgentExecutionPhase.recovering ||
-          status.finished != true) {
+      if (status.lifecycleUnresolved) {
         unresolved++;
       }
     }
