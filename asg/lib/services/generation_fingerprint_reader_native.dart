@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as path;
@@ -39,13 +40,15 @@ class GenerationFingerprintWorkerLaunch {
     this.directory,
     this.source,
     this.metadata,
+    this.previewDigest,
   );
   final SendPort events, errors;
   final String directory;
   final bool source, metadata;
+  final String? previewDigest;
   Future<Isolate> start() => Isolate.spawn(
     _readWorker,
-    _ReadRequest(events, directory, source, metadata),
+    _ReadRequest(events, directory, source, metadata, previewDigest),
     onExit: events,
     onError: errors,
     errorsAreFatal: true,
@@ -62,39 +65,50 @@ class NativeGenerationFingerprintReader {
   NativeGenerationFingerprintReader.forTesting(this._startWorker);
 
   final GenerationFingerprintWorkerStarter _startWorker;
-  _ReadJob? _job;
+  _ReadJob<Object?>? _job;
   bool _disposed = false;
 
   bool get cleanupConfirmed => _job == null;
 
   Future<Map<String, String>> read(String directory, {required bool source}) =>
-      _read(directory, source: source, metadata: false);
+      _read<Map<String, String>>(directory, source: source, metadata: false);
 
   /// Fixed optional dependency records, sharing this reader's exclusive lease.
   Future<Map<String, String>> readResolution(String directory) =>
-      _read(directory, source: true, metadata: true);
+      _read<Map<String, String>>(directory, source: true, metadata: true);
 
-  Future<Map<String, String>> _read(
+  /// A fixed preview read shares this reader's startup/close ownership.
+  Future<List<int>?> readVerifiedBytes(String filename, String digest) =>
+      _read<List<int>?>(
+        filename,
+        source: false,
+        metadata: false,
+        previewDigest: digest,
+      );
+
+  Future<T> _read<T>(
     String directory, {
     required bool source,
     required bool metadata,
+    String? previewDigest,
   }) {
     if (_disposed || _job != null) {
       return Future.error(
         StateError('Generated fingerprint reader is unavailable.'),
       );
     }
-    final job = _ReadJob();
+    final job = _ReadJob<T>(preview: previewDigest != null);
     _job = job;
-    unawaited(_start(job, directory, source, metadata));
+    unawaited(_start(job, directory, source, metadata, previewDigest));
     return job.result.future;
   }
 
-  Future<void> _start(
-    _ReadJob job,
+  Future<void> _start<T>(
+    _ReadJob<T> job,
     String directory,
     bool source,
     bool metadata,
+    String? previewDigest,
   ) async {
     // Closure and the exit notification use the same ordered mailbox.
     job.messages.listen((message) {
@@ -115,15 +129,16 @@ class NativeGenerationFingerprintReader {
           (job.dispatched || job.stopped) &&
           !job.received) {
         final value = message[1], error = message[2], stack = message[3];
-        if ((value is Map<String, String> &&
-                _validFingerprints(value) &&
-                error == null &&
-                stack == null) ||
+        final validValue = job.preview
+            ? (value == null ||
+                  value is Uint8List && value.length <= 64 * 1024 * 1024)
+            : value is Map<String, String> && _validFingerprints(value);
+        if ((validValue && error == null && stack == null) ||
             (value == null &&
                 (error is Exception || error is Error) &&
                 stack is StackTrace)) {
           job.received = true;
-          job.value = value as Map<String, String>?;
+          job.value = value;
           job.error = error;
           job.stack = stack as StackTrace?;
         } else {
@@ -149,6 +164,7 @@ class NativeGenerationFingerprintReader {
           directory,
           source,
           metadata,
+          previewDigest,
         ),
       );
       job.started = true;
@@ -169,7 +185,7 @@ class NativeGenerationFingerprintReader {
     await _finish(job);
   }
 
-  Future<void> _finish(_ReadJob job) async {
+  Future<void> _finish<T>(_ReadJob<T> job) async {
     if (!job.started || !job.exited || job.finishing) return;
     job.finishing = true;
     job.messages.close();
@@ -186,7 +202,7 @@ class NativeGenerationFingerprintReader {
     } else if (job.error != null) {
       job.result.completeError(job.error!, job.stack ?? StackTrace.empty);
     } else {
-      job.result.complete(job.value!);
+      job.result.complete(job.value as T);
     }
     if (identical(_job, job)) _job = null;
     job.done.complete();
@@ -205,8 +221,8 @@ class NativeGenerationFingerprintReader {
   }
 }
 
-class _ReadJob {
-  _ReadJob() {
+class _ReadJob<T> {
+  _ReadJob({required this.preview}) {
     unawaited(
       result.future.then<void>((_) {}, onError: (Object _, StackTrace _) {}),
     );
@@ -215,12 +231,13 @@ class _ReadJob {
     );
   }
   final messages = ReceivePort(), errors = ReceivePort();
-  final result = Completer<Map<String, String>>();
+  final bool preview;
+  final result = Completer<T>();
   final done = Completer<void>();
   SendPort? control;
   bool started = false, dispatched = false, stopped = false;
   bool received = false, exited = false, uncertain = false, finishing = false;
-  Map<String, String>? value;
+  Object? value;
   Object? error;
   StackTrace? stack;
   void dispatch() {
@@ -241,10 +258,17 @@ class _ReadJob {
 }
 
 class _ReadRequest {
-  const _ReadRequest(this.events, this.directory, this.source, this.metadata);
+  const _ReadRequest(
+    this.events,
+    this.directory,
+    this.source,
+    this.metadata,
+    this.previewDigest,
+  );
   final SendPort events;
   final String directory;
   final bool source, metadata;
+  final String? previewDigest;
 }
 
 class _Resource {
@@ -294,6 +318,27 @@ Future<({String digest, int bytes})> hashFingerprintChunks(
   }
   check?.call();
   return (digest: digest.value!.toString(), bytes: consumed);
+}
+
+/// The caller owns iterator cancellation on success, refusal and failure.
+Future<Uint8List?> readBoundedPreviewChunks(
+  StreamIterator<List<int>> chunks,
+  String expected, {
+  void Function()? check,
+}) async {
+  const limit = 64 * 1024 * 1024;
+  final retained = BytesBuilder();
+  while (await chunks.moveNext()) {
+    check?.call();
+    final chunk = chunks.current;
+    if (chunk.length > limit - retained.length) return null;
+    retained.add(chunk);
+  }
+  check?.call();
+  final bytes = retained.takeBytes();
+  final matches = sha256.convert(bytes).toString() == expected;
+  check?.call();
+  return matches ? bytes : null;
 }
 
 class _ByteBudget {
@@ -346,6 +391,29 @@ class _Worker {
       );
       budget.used += result.bytes;
       return result.digest;
+    } finally {
+      await release(stream);
+    }
+  }
+
+  Future<Uint8List?> inspectPreview(String filename, String expected) async {
+    check();
+    final file = File(filename);
+    final kind = await FileSystemEntity.type(filename, followLinks: false);
+    check();
+    if (kind == FileSystemEntityType.notFound) await file.length();
+    if (kind != FileSystemEntityType.file) return null;
+    final metadata = await file.stat();
+    check();
+    const limit = 64 * 1024 * 1024;
+    if (metadata.type != FileSystemEntityType.file || metadata.size > limit) {
+      return null;
+    }
+    final chunks = StreamIterator(file.openRead());
+    final stream = _Resource(chunks.cancel);
+    resources.add(stream);
+    try {
+      return await readBoundedPreviewChunks(chunks, expected, check: check);
     } finally {
       await release(stream);
     }
@@ -471,12 +539,14 @@ void _readWorker(_ReadRequest request) async {
     }
   });
   request.events.send(['ready', commands.sendPort]);
-  Map<String, String>? value;
+  Object? value;
   Object? failure;
   StackTrace? stack;
   try {
     await begin.future;
-    value = request.metadata
+    value = request.previewDigest != null
+        ? await worker.inspectPreview(request.directory, request.previewDigest!)
+        : request.metadata
         ? await worker.inspectResolution(request.directory)
         : await worker.inspect(request.directory, request.source);
   } catch (error, trace) {

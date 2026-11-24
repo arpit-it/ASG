@@ -35055,3 +35055,166 @@ Reviewed complete source/test diff: fixed paths and bounds, stream ownership,
 optional-missing compatibility, no-dispatch refusal, late-dispose and shared
 reservation controls. Required GitHub CI/fresh exact-PR review/merge still pending.
 No source/test edits after final exact run; only this canonical evidence update.
+
+
+24 November2026 F20/#404 owned bounded metadata reader Done for admitted scope:
+PR918 merge46cd28707371194c9d524869d35fa3c42e2da54f; remote main and merged
+tree1326ea53f2cd7ad9b9ca09f79fd497eafd77f500 verified equal tested localedadb390e7d26911697d04fbae3223aff6c2e3ad/
+remote105747537fed98fd975ed74d165f9f71b2bf97f3. Actual CI45372000064
+10:09:09–10:18:16UTC all7success: scope, Python fixtures,939-file format/analyze/
+Chrome18+transport+HTML, shards1823/6skip+1747/7skip=3570/13skip, required Flutter
+gate, ASG web and real generated analyze/test/build/serve.95focused/1opt-in skip,
+analysis and native macOS debug build passed. Fresh reviews6037260615/6037454052,
+complete matching diff, unchanged head/base and0threads. Coordinator merge/outcome
+recorded; integration and claim released. Approved workers46–52 exited0; completion
+cleanup removed credentials; IAB0configured runners and ps0worker/listener verified.
+Budget/settings/model/stable-app/deployment unchanged; full #404 stays open.
+
+Next admitted bounded F20/#404 prerequisite:404-preview-request-ownership-probe.
+Native preview request handling still calls static verifiedBytes/Isolate.run;
+stopPreview closes the HTTP server, while fingerprint/metadata disposal has an
+explicit owned reader. Inspect actual request/Stop/tests to distinguish socket
+closure from worker resource closure. Acceptance: private owned normal200/Stop/
+oldURL refusal/restart transport controls plus a separately labelled controlled
+pending-stream helper baseline; preserve source/output and join all owned work.
+A static helper observation is not proof of an in-flight production request.
+Identify a deterministic request-start/cleanup seam before promising pending-read
+Stop acceptance; no timing-only inference, blocked special files/path races,
+worker kill, external helper/model request or product-code change. Three-record
+claim active in registered worktree; no Actions run or docs-only PR.
+
+
+404-preview-request-ownership-probe actual controls on46cd28707371194c9d524869d35fa3c42e2da54f:
+2private Flutter controls passed. Actual loopback host served200exact asset bytes;
+Stop refused the old URL; restart served200 under a new token; source/output bytes
+unchanged. Separate controlled static verifiedStreamBytes stayed pending across
+host.dispose until its own stream EOF, then produced its expected byte and was
+joined. This separate helper call is NOT an in-flight application request and
+must not be cited as a production Stop failure or successful cleanup proof.
+Probe /tmp/asg404_preview_request_ownership_probe_test.dart SHA256
+32fa3b8d3c4d2afc4f9a2f10df2199f5805b63c8e227d1da134d5ffc03dc4c53;
+log /tmp/asg404-preview-request-ownership-probe.log. All owned clients, servers,
+streams, futures and disposable files settled/removed; no owner process touched.
+
+Static production audit: startPreview request callback awaits static verifiedBytes
+(Isolate.run); stopPreview nulls preview/server and only awaits server.close(force).
+No request-reader set, explicit read cancellation/close future, or injectable
+request-read-start observer is present. Existing source_generation preview and
+preview-byte-bound tests cover completed requests/size/refusal/restart, not a
+known-acquired pending request during Stop. Therefore production request cleanup
+remains unverified. Current constructor's asset/operation seams do not control
+preview file acquisition. Next bounded step: design an injected owned preview-
+reader boundary with fixed production implementation and deterministic request-
+start/resource-close controls, then prove actual Stop/dispose/restart/refusal
+behavior before claiming acceptance. Saved data must never select code/callbacks;
+no arbitrary executable/helper, worker kill or synthetic cleanup acknowledgment.
+Keep the coherent ownership fix together rather than publishing a seam-only PR.
+Investigation remains In progress under its3record claim; no app source change,
+Actions run or budget/settings change. Native I/O may remain pending; no hard
+cancellation deadline, atomic path confinement or new platform acceptance.
+
+
+404-preview-request-ownership-probe design admission: fixed worker lifecycle from
+PR918 can carry a separately validated bounded Uint8List-or-refusal result while
+retaining close/exit quarantine; saved data selects neither code nor callbacks.
+Use one existing owned reader per admitted HTTP request, registered before startup,
+maximum6active readers per host; excess requests return503 before acquisition
+instead of spawning unbounded workers. Stop first invalidates the server epoch,
+requests reader cancellation and closes server/subscription, then awaits owned
+reader cleanup and admitted request handlers. Coalesce repeated Stop; reject late
+bytes/queued callback acquisition; keep unknown cleanup blocking restart. A
+trusted constructor factory permits deterministic actual HTTP startup/cleanup
+controls; production default is the fixed builtin-Dart reader. No external
+executable authority, worker kill, hard I/O deadline or atomic path guarantee.
+
+Next coherent F20/#404 implementation admitted:404-owned-native-preview-requests.
+Acceptance: preserve64MiB kind/length/actual-byte/hash guards, tokens/origin/path/
+CSP/HEAD behavior, normal output and Stop/restart; actual HTTP delayed-start Stop
+must stay pending until owned closure and refuse late output; repeated Stop,
+startup failure, malformed/unknown worker cleanup,6reader admission and dispose
+controls must remain recoverable without source/output mutation. Keep the fixed
+worker result and cleanup futures distinct and unknown ownership sticky. Publish
+reader mode + host ownership + tests together, never a seam-only PR. Required
+focused preview/fingerprint/source/recovery, full analyze/tests/native build,
+inventory, exact-tree actual zero-budget CI/fresh review/verified merge before
+Done. Existing transport/helper observations are only admission evidence, not
+pending production request acceptance. No Actions run for these research notes.
+
+
+404-owned-native-preview-requests implementation checkpoint: new fixed preview
+byte mode reuses existing typed worker lifecycle and resource closure. Parent
+accepts only bounded Uint8List-or-null refusal for preview, never map responses;
+map/metadata futures retain their original types without extra result hops.
+Worker prechecks regular kind/64MiB length, bounds actual chunks, hashes off UI,
+and awaits stream cancellation before acknowledgment. New real read/mismatch/
+missing/special/oversize, result-until-exit quarantine, Stop-dominates-late-bytes,
+wrong-result-type sticky-unknown and existing source/metadata tests:38passed;
+analysis clean. Logs /tmp/asg404-preview-reader-mode-analyze-final.log and
+/tmp/asg404-preview-reader-mode-tests-final.log. Host still uses its old static
+reader; this foundation is not yet wired and is not a delivered Stop capability.
+
+Actual pending-start host regression now reproduced in owned
+asg/test/generation_preview_ownership_test.dart: startPreview begins source
+inspection, immediate stopPreview completes, then starting future incorrectly
+returns a live loopback URI. ExpectedStateError; observedURI (token need not be
+recorded). Log /tmp/asg404-preview-start-stop-before.log; all fixtures/server/
+futures cleaned after the intentional red baseline. This is an actual host
+race, unlike the earlier separately labelled helper observation.
+
+Next resume this same coherent fix: host preview-reader factory with fixed
+default, register/read lease before startup/max6/503excess, track admitted request
+handlers, coalesced Stop and sticky unknown cleanup. Add monotonic start intent
+before any inspection/bind await; external Stop/dispose invalidates it even when
+no server exists. Internal restart cleanup must not invalidate its own start or
+wait on itself; delayed bind must close its server on stale intent. Stop must
+own pending preview-start inspection cleanup as well as request byte readers.
+Then actual HTTP delayed-start/admission/late-result/disposal/restart tests,
+existing preview/source/recovery regressions, inventory and all required final
+checks/review/real CI/merge. No seam-only PR or full check run until coherent host
+wiring is ready; current host race test intentionally red, other38checks pass.
+Owned source/test changes remain uncommitted in registered worktree, valid claim
+/tmp/asg404-owned-native-preview-requests-lease.json. No Actions dispatch, model
+request, installs, budget/settings change or working-output mutation this run.
+
+
+404-owned-native-preview-requests host implementation checkpoint: preview requests
+now use the fixed owned byte reader, registered before startup, with6active/503
+excess admission. Each admitted handler is tracked; Stop invalidates start/serve
+intent, closes server/subscription, requests all owned read cancellations and
+awaits their cleanup/handlers. Repeated Stop coalesces. Unknown reader cleanup
+retains ownership and blocks restart. Pending starts reserve intent before any
+await and close a late bind after Stop; internal restart cleanup avoids waiting
+on itself. Preview-start inspections use a separate fixed reader so Stop cannot
+cancel another caller's source inspection. Disposal requests both inspection
+readers and preview cleanup before awaiting. Existing compatibility entry points
+share the actual bounded chunk path; the old unowned Isolate.run byte path is gone.
+
+Actual old pending-start regression now passes.8actual host controls pass:
+pending-start invalidation, delayed HTTP startup Stop/coalescing/restart, six
+pending readers and503seventh before acquisition, known startup recovery, sticky
+unknown cleanup/refused restart, delayed-reader dispose/no restart, late candidate
+quarantine until exit with Stop rejecting bytes, and independent source inspection
+preservation. Earlier combined114focused/1opt-in skip passed before the final
+inspection-isolation regression; final eight-host suite and analysis pass. The
+first broader-check chain stopped at a test-style lint (now fixed); it did not
+run full tests or build, and no passing evidence is reused from it.
+
+Final exact checks are running in owned exec session72101, after refreshed inventory:
+/tmp/asg404-preview-owned-format-exact.log,
+/tmp/asg404-preview-owned-analyze-exact.log (clean),
+/tmp/asg404-preview-owned-full-exact.log,
+/tmp/asg404-preview-owned-macos-exact.log. No source/test edits after this run
+started. No publication/Actions run yet; preserve all owned source/test/docs.
+Next inspect final results, review complete/staged diff, commit only claimed paths,
+integrate/publish exact tested tree, actual approved zero-budget GitHub CI/fresh
+PR review/verified merge, then record/release and start next eligible requirement.
+No hard native-I/O deadline, atomic path confinement or new platform acceptance.
+All source/last working output, approval boundaries and budget/settings retained.
+
+
+Final exact preview-ownership local validation completed:3582Flutter tests passed/
+13expected skips;940-file format unchanged, analysis clean, native macOS debug
+build succeeded. Eight actual HTTP host lifecycle/isolation controls and existing
+preview byte/source/metadata/recovery regressions passed. This supersedes all
+partial/pre-isolation observations. Coherent worker+host+tests are ready for exact
+publication, real required GitHub CI and fresh PR review; not yet merged/Done.
