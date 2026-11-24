@@ -37849,3 +37849,76 @@ build succeeded. Eight actual HTTP host lifecycle/isolation controls and existin
 preview byte/source/metadata/recovery regressions passed. This supersedes all
 partial/pre-isolation observations. Coherent worker+host+tests are ready for exact
 publication, real required GitHub CI and fresh PR review; not yet merged/Done.
+
+
+### 2026-11-24 — F20/#404 preview ownership delivery and pending-start UI Stop
+
+PR #919 verified merged as `218b054ab1e50434bc8cd6b15a6593b5e5b14049`;
+remote main tree `a6291a4444ad3b31ea6a070802f9215a53d47da9` matches tested files.
+Actual GitHub run 45380612701 passed all seven jobs: 3582 regression tests,
+13 expected skips, 18 browser tests, Python fixtures, format/analyze, ASG web
+and independent generated-project builds. Local macOS debug build passed.
+Fresh exact-revision review 6038209560 confirmed no unresolved conversations.
+IAB confirmed no registered runners; local credentials and runner processes
+absent. Coordinator merge/outcome recorded, integration and claim released.
+Budget remains $0; #404 remains open for unmet umbrella acceptance.
+
+Next admitted task `404-stop-pending-preview-ui` (F20/#404), claimed by ASG in
+registered worktree on current main before edits. Concrete gap: controller
+stopPreview returns while busy and view hides Stop until a URI exists, so
+users cannot cancel pending preview startup. Acceptance: enabled Stop during
+startup; reject and close late preview publication, preserve saved working
+output, keep other actions disabled until owned operations settle; preserve
+normal start/stop/retry/disposal and show unconfirmed-stop errors. Validate
+controller delayed-start regression and widget availability/failure coverage,
+then focused/full required checks, platform build, actual zero-budget CI and
+fresh exact-revision review before merge/Done. No inference or added execution
+authority is needed. Implementation acceptance is pending.
+
+The new delayed-start Stop regression reproduced the gap on unchanged main:
+expected no preview after Stop, received late URI http://127.0.0.1:1234/token/.
+Focused run failed behaviorally at source_generation_controller_test.dart:1507,
+not compilation. Evidence: /tmp/asg404-preview-ui-stop-before.log. Next implement
+controller preview start/stop intent state and expose enabled pending-start Stop
+in the view, then add failure/widget coverage and run required checks. Claim
+404-stop-pending-preview-ui remains active; no source implementation or new PR yet.
+
+2026-11-24 pending-preview Stop implementation: controller exposes starting,
+stopping and unconfirmed-cleanup state, invalidates late startup publication,
+coalesces concurrent Stop requests and retains busy until both operations settle.
+Late-bound legacy hosts are closed; cancellation rejection does not report an
+ordinary start error. Unknown cleanup preserves explicit Stop retry and blocks
+new preview starts. View exposes enabled Stop while startup is pending.
+Five new controller/widget regressions cover late URI/output preservation,
+coalescing/busy ordering, cancellation rejection, unknown cleanup retry and the
+actual screen button. All 66 affected tests pass; analysis clean;940-file format
+unchanged. A fixture initially awaited a null optional gate and changed disposal
+scheduling; corrected to await only a supplied gate, then all66 passed.
+Full required regression then macOS debug build are running in owned exec65584:
+/tmp/asg404-preview-ui-full.log and /tmp/asg404-preview-ui-macos.log. No source
+changes after final check start; inventory refreshed. Not published/merged/Done.
+Next inspect complete results, review exact diff/staging, integrate and publish
+through plugin; run actual reviewed owner-manual zero-budget CI, fresh PRreview
+and verify merge. No model/runtime/budget/settings/visibility changes.
+
+2026-11-24 full regression found two pre-change diagnostics expectations:
+Stop was expected to be ignored during startup, and a repeated pending Stop
+was awaited before releasing cleanup. These intentionally changed semantics
+required updating existing tests, not dropping checks. Implementation preserved
+in local commit618e73a7, old claim released from clean checkout, expanded
+404-stop-pending-preview-ui-integration claim acquired including exact existing
+compiled_preview_diagnostics_test.dart before edits. Updated assertions verify
+host Stop during startup and identical pending cleanup future, retaining
+privacy/disposal and durable-output checks. Original full run3585passed/13skips/
+2failed; macOS build did not run because checks failed. New exact checks pending.
+
+Corrected exact validation:72focused controller/compiled-preview diagnostics
+tests pass,940-file format unchanged, analysis clean, full3587Flutter tests
+passed/13expected skips. Final native macOS debug build remains running in
+exec86879; logs /tmp/asg404-preview-ui-*-final.log. Prior two diagnostic failures
+are resolved by updated intended-cancellation expectations, not skipped checks.
+No source/test changes after final validation began. Publication and real
+GitHub required CI/fresh review/verified merge remain pending.
+
+Final macOS debug build succeeded. Exact local checks complete; ready for
+publication of the coherent Stop controller/view/diagnostics change under #404.

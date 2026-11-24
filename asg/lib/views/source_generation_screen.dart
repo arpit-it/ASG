@@ -483,13 +483,23 @@ class _SourceGenerationScreenState extends State<SourceGenerationScreen> {
                     : controller.openPreview,
                 child: Text(openLabel),
               ),
-              TextButton(
-                onPressed: controller.busy || !controller.available
-                    ? null
-                    : controller.stopPreview,
-                child: const Text('Stop preview'),
-              ),
             ],
+            if (controller.previewStarting)
+              const Text('Starting compiled preview…'),
+            if (controller.preview != null ||
+                controller.previewStarting ||
+                controller.previewStopping ||
+                controller.previewStopUnconfirmed)
+              TextButton(
+                onPressed: controller.canStopPreview
+                    ? controller.stopPreview
+                    : null,
+                child: Text(
+                  controller.previewStopping
+                      ? 'Stopping preview…'
+                      : 'Stop preview',
+                ),
+              ),
           ],
         ),
       ),

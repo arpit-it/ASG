@@ -98,7 +98,7 @@ void main() {
       expect(c.busy, isTrue);
       await c.openPreview();
       await c.stopPreview();
-      expect(host.stops, 0);
+      expect(host.stops, 1);
       c.dispose();
       host.previewGate!.completeError(StateError(secret));
       await starting;
@@ -116,7 +116,12 @@ void main() {
         final running = operation == 'open' ? c.openPreview() : c.stopPreview();
         expect(c.busy, isTrue);
         await c.openPreview();
-        await c.stopPreview();
+        final repeatedStop = c.stopPreview();
+        if (operation == 'stop') {
+          expect(identical(running, repeatedStop), isTrue);
+        } else {
+          await repeatedStop;
+        }
         expect(host.opens, operation == 'open' ? 1 : 0);
         expect(host.stops, operation == 'stop' ? 1 : 0);
         c.dispose();
