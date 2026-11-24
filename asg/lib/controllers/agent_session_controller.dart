@@ -2,6 +2,7 @@
 // Copyright 2026 Arpit Sinha
 
 import '../models/agent_session.dart';
+import '../models/agent_session_recovery_summary.dart';
 import '../models/agent_session_run_status.dart';
 import '../services/agent_session_run_status_store.dart';
 import '../models/agent_session_binding.dart';
@@ -35,6 +36,9 @@ final class AgentSessionController extends BaseController {
   final AgentSessionRunStatusStore _runStatusStore;
   List<AgentSessionRunStatus> _runStatuses = const [];
   List<AgentSessionRunStatus> get runStatuses => _runStatuses;
+  AgentSessionRecoverySummary? get recoverySummary => _selected == null
+      ? null
+      : AgentSessionRecoverySummary.fromStatuses(_selected!, _runStatuses);
   final String Function() _createSessionId;
   List<AgentSession> _sessions = const [];
   List<String> _ids = const [], _unavailableIds = const [];

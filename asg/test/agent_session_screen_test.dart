@@ -327,6 +327,15 @@ void main() {
       );
       await reveal(
         tester,
+        find.byKey(const ValueKey('session-recovery-summary')),
+        250,
+      );
+      expect(
+        find.textContaining('this does not prove processes stopped'),
+        findsOneWidget,
+      );
+      await reveal(
+        tester,
         find.textContaining('Published candidate for Tanalyze'),
         250,
       );
@@ -389,6 +398,17 @@ void main() {
         250,
       );
       expect(find.textContaining('checkpoint: executing'), findsOneWidget);
+      await reveal(
+        tester,
+        find.byKey(const ValueKey('session-recovery-summary')),
+        -250,
+      );
+      expect(
+        find.textContaining(
+          'Saved recovery summary: 1 unresolved runs; 0 runs with unavailable evidence.',
+        ),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
       expect(records.values, before);
       records.values.remove(
@@ -404,6 +424,17 @@ void main() {
       expect(
         find.textContaining('Unresolved operation: resolve'),
         findsNothing,
+      );
+      await reveal(
+        tester,
+        find.byKey(const ValueKey('session-recovery-summary')),
+        -250,
+      );
+      expect(
+        find.textContaining(
+          'Saved recovery summary: 0 unresolved runs; 1 runs with unavailable evidence.',
+        ),
+        findsOneWidget,
       );
       expect(tester.takeException(), isNull);
     },
