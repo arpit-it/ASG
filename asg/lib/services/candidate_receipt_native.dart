@@ -13,6 +13,7 @@ import '../models/agent_recovery_decision.dart';
 import '../models/candidate_operation_receipt.dart';
 import '../models/candidate_verification_run.dart';
 import '../models/source_generation.dart';
+import '../models/structured_proposal_json.dart';
 
 /// App-owned evidence outside the inherited candidate write boundary.
 /// This does not defend against another unrestricted process running as the user.
@@ -189,7 +190,10 @@ final class CandidateReceiptFiles {
       if (bytes.length > limit) {
         throw const FormatException('Oversized saved receipt.');
       }
-      return jsonDecode(utf8.decode(bytes));
+      final raw = utf8.decode(bytes);
+      final value = jsonDecode(raw);
+      rejectDuplicateJsonMembers(raw);
+      return value;
     } on FormatException {
       throw const FormatException('Invalid saved receipt file.');
     } finally {

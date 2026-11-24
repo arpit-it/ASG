@@ -518,7 +518,14 @@ class CompletionReceipt:
             raw = stream.read(4097)
         if len(raw) > 4096:
             raise ValueError('Oversized completion receipt context')
-        value = json.loads(raw)
+        def unique_members(pairs):
+            value = {}
+            for key, item in pairs:
+                if key in value:
+                    raise ValueError('Duplicate completion receipt context member')
+                value[key] = item
+            return value
+        value = json.loads(raw, object_pairs_hook=unique_members)
         if (not isinstance(value, dict) or set(value) != {
                 'version', 'dispatchId', 'sourceFingerprint', 'approvalFingerprint', 'executionFingerprint', 'hostSessionId'} or
                 type(value['version']) is not int or value['version'] != 1 or

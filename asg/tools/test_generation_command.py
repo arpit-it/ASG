@@ -278,6 +278,22 @@ class CommandTests(unittest.TestCase):
                 module.run(sys.executable, ['-c', 'raise SystemExit(0)'], tempfile.gettempdir(), 3, parent_pid=123)
             launch.assert_not_called()
 
+    def test_completion_receipt_refuses_duplicate_context_members_before_publication(self):
+        for duplicate in ('"version":1,', '"ver\\u0073ion":1,', '"dispatchId":"foreign:9",'):
+            with self.subTest(duplicate=duplicate), tempfile.TemporaryDirectory(prefix='asg-receipt-duplicate-') as temporary:
+                root = Path(temporary).resolve()
+                project, sdk, receipts = [root / name for name in ('candidate', 'sdk', 'receipts')]
+                project.mkdir(); sdk.mkdir(); receipts.mkdir(mode=0o700)
+                context = {'version': 1, 'dispatchId': 'candidate-p-1:3',
+                           'sourceFingerprint': 'a' * 64, 'approvalFingerprint': 'b' * 64,
+                           'executionFingerprint': 'c' * 64, 'hostSessionId': 'host-one'}
+                raw = '{' + duplicate + json.dumps(context)[1:]
+                (receipts / 'context.json').write_text(raw)
+                with self.assertRaises(ValueError):
+                    module.CompletionReceipt(receipts, project, sdk, 'resolve')
+                self.assertEqual((receipts / 'context.json').read_text(), raw)
+                self.assertEqual(sorted(p.name for p in receipts.iterdir()), ['context.json'])
+
     def test_completion_receipt_is_exclusive_bounded_and_preserves_actual_result(self):
         with tempfile.TemporaryDirectory(prefix='asg-receipt-') as temporary:
             root = Path(temporary).resolve()
