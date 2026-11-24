@@ -35359,3 +35359,88 @@ after exactchecksstarted. Nextinspectbuild, full/stageddiff, integratepublish
 exacttree, approvedzero-budget actualCI/freshPRreview/verifiedmerge.
 
 Final native macOS debug build succeeded; exact local checkscomplete. Ready for coherent implementation publication; required remoteCI/review/merge pending.
+
+
+### 2026-11-24 — F20 bounded preview response delivery; browser acceptance
+
+PR921 verified merged e6e04ba48eeb7fdc1facf34dc3fc28ea30edd009, remote main
+tree62187faeab712ca45f8ffc2174d06fdf0048189f matches testedcontents. Actual
+CI45392135584 all7success (12:17:53–12:27:02UTC):3588regression/13expectedskips,
+18browser,941-fileformat/analyze,completePythonfixtures and ASGweb/independent
+generatedprojectbuild/serve. LocalmacOSdebugbuild passed. Freshfinalreview
+6039181251; zero unresolvedthreads. Actualslowresponse regression verified
+seventh200→503,6readeradmission,drainedslotreuse and Stopwithunreadclients.
+IABnorunners and localcredentials/processesabsent; coordinatorrecorded delivery
+and releasedclaims/integration. Budget0/visibility/security unchanged;404open.
+
+Next task404-bounded-preview-browser-acceptance claimed underF20/#404 (CE17
+prerequisite). Run existing reviewed independentfixedFluttergeneration fixture
+with ASG_REAL_GENERATION and ASG_BROWSER_REVIEW, using currentSDK/Python only.
+Observe actualnative tokenizedpreview rendering/navigation in IAB, save bounded
+evidence and join180sownedreviewfixturecleanup. No newsourceimplementation or
+fullregressionrepeat on main; targeted actualbuild/browseracceptance only. No
+inference/modelinstallation/stableappreplacement/deployment or arbitrarysource.
+
+2026-11-24 browser acceptance started on exact merged e6e04ba48eeb7fdc1facf34dc3fc28ea30edd009.
+Existing fixed independentgenerationfixture resolved/analyzed/tested/built with
+currentFlutter3.47.6/Python3.12; actualnative tokenizedpreview on ownedport59596.
+IABtab27 rendered Generated task app, Visits3, Tasks/A task and Notes/Keep this.
+ActualIncreasecounter click changed Visits3→4; screenshotvisually confirmed
+renderedcontrols without an errorpage. This is fixedsinglepagefixture evidence,
+not arbitrary synthesis, routing, liveinference or full CE17acceptance.
+Ownerreviewfixture has bounded180s wait, exec57789, log
+/tmp/asg404-bounded-preview-browser.log; server/fixturecleanup still pending.
+Nextjoin actualexit and verifyownedportclosed, then retain evidence for next
+coherentimplementation rather than documentation-onlyCI/PR. No model or stableapp
+process touched; no SDK/toolchain download or budgetchange.
+
+Targeted browser fixture finished exit0: real independentgeneratedproject
+03:20 +1 All tests passed; ownedport59596 now refusesconnections. IABactual
+render/counter3→4 verified on mergedsource e6e04ba48eeb7fdc1facf34dc3fc28ea30edd009;
+allfixtureprocess/server cleanup joined, no listener left. No repeatfulltests
+on main and no documentation-onlyPR/CI. Retain this manualbrowseracceptance
+with next coherentimplementation; no generalCE17/arbitrarygeneration claim.
+
+Next admitted CE01/F20/#404 prerequisite404-ce01-checkpoint-reachability-investigation,
+claimed after browseracceptancecleanup. Coordinator requires canonical F ID, so
+contract uses F20 and references CE01 here. Existing parser documents earliest
+revisionbounds, not full transitiontrail. Compare admitted phase/revisionpairs
+with actual public advance reachability through boundedrevision10. Recordgaps
+and compatibility limits before any productionchange/migration/processcontrol.
+PureDart temporaryprobe uses existingSDK/model, no dependencies or inference.
+
+Bounded actual-model reachability audit inspected99phase/revisionpairs (0–10):
+10 admitted-but-unreachable pairs, no rejected reachable pairs. Examples:
+awaitingApproval:3/4,executing:4/5,recovering:5/6,verifying:6,reviewing:7,
+completed:8,cancelled:4. Evidence /tmp/asg404-checkpoint-reachability.json and
+/tmp/asg404-checkpoint-reachability.dart use actual publicadvance/fromJson APIs.
+Currentimplementation explicitly promises minimumrevisionbounds only, so this
+is a documented validation opportunity, not authentication or proven write-replay
+exploit. Next inspect persisted version1 compatibility and existing lifecycle
+tests, then admit a bounded model/parser regression fix if supported. No runtime
+source or savedrecords modified. Auditclaim remainsactive; preserve prior local
+browseracceptance commitbb763775 for next coherentPR, no bookkeeping-onlyCI.
+
+Admitted CE01/F20/#404 implementation404-checkpoint-reachability-validation.
+Compatibility inspection: version1format and legaladvancegraph unchanged; store
+reopen decodes before effects and nativecorruptrecords remainpreserved. Reject
+unreachable phase/revisionpairs without changingkeys, legalretry/recovery paths,
+dispatchbinding or consent. Acceptance: exactparser/publicadvance comparison
+throughrevision32, longrevisionconstanttimechecks, nativecorruptrecordpreservation
+and unrelatedrecordisolation; fullrequiredchecks/nativebuild/CI/freshreview/merge.
+No authenticatedtrail/reconciliation/replay/migration claim. Prior browser/audit
+evidence carried as localrelatedcommits, not standalone documentationPRs.
+
+CE01checkpointvalidation implemented in puremodel: reject unreachable initial
+phase/revisiongaps while retaining every later legal retry/recoverycycle. No
+serializedschema/key/transition changes. Actualreachability regression first
+failed at awaitingApprovalrevision3, now exactthrough32revisions; independent
+99pairprobe now0mismatches. Largelegalrevision1e12 retains dispatchidentity with
+constantvalidationwork. Nativepersistence testscoverall10newlyrejectedpairs plus
+priorprematurephases, preserving exactrawcorruptrecords and unrelatedrecords.
+23focusedcheckpoint/memory/sessiontests and9inventorytests pass. Final941-file
+format/analyze clean; full3590tests passed/13expectedskips; macOSdebugbuild
+succeeded. Logs /tmp/asg404-checkpoint-{format,analyze,full,macos}.log. No source
+edits after finalchecksstarted. Next exactpublication/realzero-budgetCI/fresh
+review/verifiedmerge. This is structuralpossibility, not authenticatedhistory,
+automaticreconciliation or retry/processauthority.
