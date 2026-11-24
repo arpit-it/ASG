@@ -174,6 +174,59 @@ void main() {
     });
   }
 
+  for (final target in [
+    'context',
+    'intent',
+    'result',
+    'nested-result',
+    'escaped',
+  ]) {
+    test('native receipt rejects duplicate JSON members in $target', () async {
+      final directory = await files.prepare(run, () {});
+      final contextFile = File('$directory/context.json');
+      final contextRaw = await contextFile.readAsString();
+      final context = jsonDecode(contextRaw);
+      final intent = File('$directory/resolve.intent.json');
+      final result = File('$directory/resolve.result.json');
+      await intent.writeAsString(
+        jsonEncode({'version': 1, 'context': context, 'operation': 'resolve'}),
+      );
+      await result.writeAsString(
+        jsonEncode({
+          'version': 1,
+          'context': context,
+          'operation': 'resolve',
+          'result': {
+            'exitCode': 0,
+            'output': 'quoted "exitCode": 7',
+            'timedOut': false,
+            'outputLimitExceeded': false,
+            'cancelled': false,
+          },
+          'cleanup': 'unknown',
+        }),
+      );
+      expect(
+        (await files.read(run)).single.result.output,
+        'quoted "exitCode": 7',
+      );
+      final file = target == 'context'
+          ? contextFile
+          : target == 'intent'
+          ? intent
+          : result;
+      final raw = await file.readAsString();
+      final changed = target == 'nested-result'
+          ? raw.replaceFirst('"exitCode":0', '"exitCode":9,"exitCode":0')
+          : target == 'escaped'
+          ? '{${r'"ver\u0073ion":1,'}${raw.substring(1)}'
+          : '{"version":1,${raw.substring(1)}';
+      await file.writeAsString(changed);
+      await expectLater(files.read(run), throwsFormatException);
+      expect(await file.readAsString(), changed);
+    });
+  }
+
   test('receipt survives disposable Flutter producer process exit', () async {
     final sdkRoot = Platform.environment['FLUTTER_ROOT'];
     expect(
