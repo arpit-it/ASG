@@ -67,7 +67,7 @@ jobs:
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
-      - run: python -B ../.github/scripts/flutter_test_shard.py --total-shards=2 --shard-index=${{ matrix.shard }}
+      - run: python3 -B ../.github/scripts/flutter_test_shard.py --total-shards=2 --shard-index=${{ matrix.shard }}
   flutter_checks:
     needs: scope
     if: needs.scope.outputs.full == 'true'
@@ -143,130 +143,130 @@ jobs:
           python-version: '3.12'
       - if: needs.scope.outputs.full == 'true'
         name: Verify coordinated development ownership and recovery
-        run: python -B tools/test_development_coordinator.py
+        run: python3 -B tools/test_development_coordinator.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify command-free Git metadata observations
-        run: python -B tools/test_git_head_metadata.py
+        run: python3 -B tools/test_git_head_metadata.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify bounded command-free index observations
-        run: python -B tools/test_imported_index.py
+        run: python3 -B tools/test_imported_index.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify explicit linked-worktree index declarations
-        run: python -B tools/test_imported_linked_index.py
+        run: python3 -B tools/test_imported_linked_index.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify bounded scoped workspace inventory
-        run: python -B tools/test_imported_workspace_inventory.py
+        run: python3 -B tools/test_imported_workspace_inventory.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify explicit linked scoped workspace inventory
-        run: python -B tools/test_imported_linked_workspace_inventory.py
+        run: python3 -B tools/test_imported_linked_workspace_inventory.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify bounded selected working-file comparisons
-        run: python -B tools/test_imported_workfile_comparison.py
+        run: python3 -B tools/test_imported_workfile_comparison.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify explicit linked selected working-file comparisons
-        run: python -B tools/test_imported_linked_workfile_comparison.py
+        run: python3 -B tools/test_imported_linked_workfile_comparison.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify bounded pack-index and selected-object acquisition
-        run: python -B tools/test_imported_pack_objects.py
+        run: python3 -B tools/test_imported_pack_objects.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify bounded declared HEAD object joins
-        run: python -B tools/test_imported_head_index.py
+        run: python3 -B tools/test_imported_head_index.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify explicit three-root linked HEAD comparisons
-        run: python -B tools/test_imported_linked_head_index.py
+        run: python3 -B tools/test_imported_linked_head_index.py
       - if: needs.scope.outputs.full == 'true'
         name: Linked immutable-source reader fixtures
         working-directory: asg
-        run: python -B tools/test_imported_linked_commit_source.py
+        run: python3 -B tools/test_imported_linked_commit_source.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify descriptor-contained project metadata
-        run: python -B tools/test_project_metadata.py
+        run: python3 -B tools/test_project_metadata.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify contained instruction document observations
-        run: python -B tools/test_project_instruction_documents.py
+        run: python3 -B tools/test_project_instruction_documents.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify contained selected source observations
-        run: python -B tools/test_project_source_files.py
+        run: python3 -B tools/test_project_source_files.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify bounded immutable commit source observations
-        run: python -B tools/test_imported_commit_source.py
+        run: python3 -B tools/test_imported_commit_source.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify bounded immutable baseline copies
-        run: python -B tools/test_imported_commit_copy.py
+        run: python3 -B tools/test_imported_commit_copy.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify bounded linked original-baseline copies
-        run: python -B tools/test_imported_linked_commit_copy.py
+        run: python3 -B tools/test_imported_linked_commit_copy.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify read-only linked original-copy rechecks
-        run: python -B tools/test_imported_linked_commit_copy_recheck.py
+        run: python3 -B tools/test_imported_linked_commit_copy_recheck.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify bounded linked isolated proposed copies
-        run: python -B tools/test_imported_linked_commit_edit.py
+        run: python3 -B tools/test_imported_linked_commit_edit.py
       - if: needs.scope.outputs.full == 'true'
         name: Linked proposed-copy read-only comparison fixtures
         working-directory: asg
-        run: python -B tools/test_imported_linked_commit_edit_comparison.py
+        run: python3 -B tools/test_imported_linked_commit_edit_comparison.py
       - if: needs.scope.outputs.full == 'true'
         name: Linked SDK acquisition and refusal fixtures
         working-directory: asg
-        run: python -B tools/test_imported_linked_dart_diagnostics.py
+        run: python3 -B tools/test_imported_linked_dart_diagnostics.py
       - if: needs.scope.outputs.full == 'true'
         name: Linked analyzer confinement policy fixtures
-        run: python -B tools/test_imported_linked_dart_confinement.py
+        run: python3 -B tools/test_imported_linked_dart_confinement.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify read-only immutable copy rechecks
-        run: python -B tools/test_imported_commit_copy_recheck.py
+        run: python3 -B tools/test_imported_commit_copy_recheck.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify bounded isolated imported proposals
-        run: python -B tools/test_imported_commit_edit.py
+        run: python3 -B tools/test_imported_commit_edit.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify read-only proposed-copy comparison
-        run: python -B tools/test_imported_commit_edit_comparison.py
+        run: python3 -B tools/test_imported_commit_edit_comparison.py
       - if: needs.scope.outputs.full == 'true'
         name: Isolated Dart diagnostics fixtures
-        run: python -B tools/test_imported_dart_diagnostics.py
+        run: python3 -B tools/test_imported_dart_diagnostics.py
       - if: needs.scope.outputs.full == 'true'
-        run: python -B tools/test_product_acceptance.py
+        run: python3 -B tools/test_product_acceptance.py
       - if: needs.scope.outputs.full == 'true'
-        run: python -B tools/test_acceptance_inventory.py
+        run: python3 -B tools/test_acceptance_inventory.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify native fixture report contracts
         run: |
-          python -B tools/test_native_restart_probe.py
-          python -B tools/test_native_candidate_crash.py
+          python3 -B tools/test_native_restart_probe.py
+          python3 -B tools/test_native_candidate_crash.py
       - if: needs.scope.outputs.full == 'true'
-        run: python -B tools/test_download_model.py
+        run: python3 -B tools/test_download_model.py
       - if: needs.scope.outputs.full == 'true'
-        run: python -B tools/test_live_mlx_profile.py
+        run: python3 -B tools/test_live_mlx_profile.py
       - if: needs.scope.outputs.full == 'true'
-        run: python -B tools/test_qwen_backends.py
+        run: python3 -B tools/test_qwen_backends.py
       - if: needs.scope.outputs.full == 'true'
-        run: python -B tools/test_qwen_streaming_server.py
+        run: python3 -B tools/test_qwen_streaming_server.py
       - if: needs.scope.outputs.full == 'true'
-        run: python -B tools/test_generation_command.py
+        run: python3 -B tools/test_generation_command.py
       - if: needs.scope.outputs.full == 'true'
-        run: python -B tools/test_candidate_confinement.py
+        run: python3 -B tools/test_candidate_confinement.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify source snapshot preparation and candidate comparisons
-        run: python -B tools/test_prepare_self_candidate.py
+        run: python3 -B tools/test_prepare_self_candidate.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify synthetic runner boundary contracts
-        run: python -B tools/test_f12_runner_boundary.py
+        run: python3 -B tools/test_f12_runner_boundary.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify supervisor design contracts
-        run: python -B tools/test_f12_supervisor_design.py
+        run: python3 -B tools/test_f12_supervisor_design.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify runner adapter contracts
-        run: python -B tools/test_f12_runner_adapters.py
+        run: python3 -B tools/test_f12_runner_adapters.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify stock test event fixture contracts
-        run: python -B tools/test_f12_stock_test_events.py
+        run: python3 -B tools/test_f12_stock_test_events.py
       - if: needs.scope.outputs.full == 'true'
         name: Verify complete Flutter file shard selection
-        run: python -B ../.github/scripts/test_flutter_test_shard.py
+        run: python3 -B ../.github/scripts/test_flutter_test_shard.py
       - name: Verify conservative CI scope selection
         if: needs.scope.outputs.full == 'true'
-        run: python -B ../.github/scripts/test_ci_scope.py
+        run: python3 -B ../.github/scripts/test_ci_scope.py
   builds:
     name: Post-merge web and generated-project builds
     # Builds run after main updates or an explicit manual run, never on PRs.
