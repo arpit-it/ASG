@@ -728,25 +728,52 @@ class SourceGenerationController extends BaseController {
     }
   }
 
+  bool _previewStarting = false;
+  bool _previewStopping = false;
+  bool _previewStopUnconfirmed = false;
+  bool get previewStopUnconfirmed => _previewStopUnconfirmed;
+  int _previewIntent = 0;
+  Future<void>? _previewStop;
+  bool get previewStarting => _previewStarting;
+  bool get previewStopping => _previewStopping;
+  bool get canStopPreview =>
+      !isDisposed &&
+      available &&
+      !_previewStopping &&
+      (_previewStarting ||
+          (!_busy && (_preview != null || _previewStopUnconfirmed)));
+
   Future<void> startPreview() async {
     final current = _result;
     if (_busy || !available || current == null || isDisposed) return;
+    if (_previewStopUnconfirmed) return;
+    final intent = ++_previewIntent;
+    var closingLatePreview = false;
+    _previewStarting = true;
     _busy = true;
     _error = null;
     update();
     try {
       final uri = await host.startPreview(current);
-      if (isDisposed) {
+      if (isDisposed || intent != _previewIntent) {
+        // Also close legacy hosts that bind after an earlier Stop completed.
+        closingLatePreview = true;
         await host.stopPreview();
         return;
       }
       _preview = uri;
     } catch (_) {
       if (!isDisposed) {
-        _error = 'Compiled preview could not start. Check the saved build artifacts and local preview host. Retry starting preview; saved output is preserved.';
+        if (intent == _previewIntent) {
+          _error = 'Compiled preview could not start. Check the saved build artifacts and local preview host. Retry starting preview; saved output is preserved.';
+        } else if (closingLatePreview) {
+          _previewStopUnconfirmed = true;
+          _error ??= 'Compiled preview stop was not confirmed. Retry stopping preview; the local server may still be running. Saved output is preserved.';
+        }
       }
     } finally {
-      _busy = false;
+      _previewStarting = false;
+      _busy = _previewStopping;
       update();
     }
   }
@@ -769,21 +796,39 @@ class SourceGenerationController extends BaseController {
     }
   }
 
-  Future<void> stopPreview() async {
-    if (_busy || isDisposed) return;
+  Future<void> stopPreview() {
+    final stopping = _previewStop;
+    if (stopping != null) return stopping;
+    if (!canStopPreview) return Future<void>.value();
+    ++_previewIntent;
+    _previewStopping = true;
     _busy = true;
     _error = null;
+    final completed = Completer<void>();
+    _previewStop = completed.future;
     update();
+    unawaited(_stopPreview(completed));
+    return completed.future;
+  }
+
+  Future<void> _stopPreview(Completer<void> completed) async {
     try {
       await host.stopPreview();
-      if (!isDisposed) _preview = null;
+      if (!isDisposed) {
+        _preview = null;
+        _previewStopUnconfirmed = false;
+      }
     } catch (_) {
       if (!isDisposed) {
+        _previewStopUnconfirmed = true;
         _error = 'Compiled preview stop was not confirmed. Retry stopping preview; the local server may still be running. Saved output is preserved.';
       }
     } finally {
-      _busy = false;
+      _previewStopping = false;
+      _busy = _previewStarting;
+      _previewStop = null;
       update();
+      completed.complete();
     }
   }
 

@@ -73,6 +73,9 @@ class FixtureHost implements GenerationHost, ArtifactInspector {
 
   Completer<GeneratedProject>? generationGate;
   Completer<Uri>? previewGate;
+  Completer<void>? previewStopGate;
+  bool failPreviewStop = false;
+  int previewStops = 0;
   Future<void> Function()? afterResolve;
   Future<void> Function()? beforeGenerationWrite;
   int cancellations = 0;
@@ -177,6 +180,10 @@ class FixtureHost implements GenerationHost, ArtifactInspector {
   Future<void> openPreview(Uri uri) async {}
   @override
   Future<void> stopPreview() async {
+    previewStops++;
+    final gate = previewStopGate;
+    if (gate != null) await gate.future;
+    if (failPreviewStop) throw StateError('Stop unknown');
     server = false;
   }
 
@@ -1495,6 +1502,92 @@ void main() {
     expect(host.verifications, 0);
     expect(store.load('p'), isNull);
     expect(host.disposed, isTrue);
+  });
+  test('Stop during preview startup closes a late-bound server', () async {
+    expect(await generate(true), isTrue);
+    final saved = store.load('p')!.toJson();
+    host.previewGate = Completer();
+    final starting = c.startPreview();
+    await c.stopPreview();
+    host.previewGate!.complete(Uri.parse('http://127.0.0.1:1234/token/'));
+    await starting;
+    expect(c.preview, isNull);
+    expect(host.server, isFalse);
+    expect(store.load('p')!.toJson(), saved);
+  });
+  test('pending preview Stop coalesces and keeps other work busy', () async {
+    expect(await generate(true), isTrue);
+    host.previewGate = Completer();
+    host.previewStopGate = Completer();
+    final starting = c.startPreview();
+    final stopping = c.stopPreview();
+    expect(identical(stopping, c.stopPreview()), isTrue);
+    expect(c.previewStopping, isTrue);
+    expect(c.canStopPreview, isFalse);
+    host.previewStopGate!.complete();
+    await stopping;
+    expect(c.busy, isTrue);
+    host.previewGate!.complete(Uri.parse('http://127.0.0.1:1234/token/'));
+    await starting;
+    expect(c.busy, isFalse);
+    expect(c.preview, isNull);
+    expect(host.server, isFalse);
+  });
+  test('cancelled startup rejection does not show a start failure', () async {
+    expect(await generate(true), isTrue);
+    host.previewGate = Completer();
+    final starting = c.startPreview();
+    await c.stopPreview();
+    host.previewGate!.completeError(StateError('Cancelled'));
+    await starting;
+    expect(c.error, isNull);
+    expect(c.busy, isFalse);
+  });
+  test(
+    'failed Stop preserves retry after late preview cleanup fails',
+    () async {
+      expect(await generate(true), isTrue);
+      host.previewGate = Completer();
+      final starting = c.startPreview();
+      host.failPreviewStop = true;
+      await c.stopPreview();
+      host.previewGate!.complete(Uri.parse('http://127.0.0.1:1234/token/'));
+      await starting;
+      expect(c.preview, isNull);
+      expect(c.previewStopUnconfirmed, isTrue);
+      expect(c.canStopPreview, isTrue);
+      expect(c.error, contains('stop was not confirmed'));
+      host.failPreviewStop = false;
+      await c.stopPreview();
+      expect(host.server, isFalse);
+      expect(c.previewStopUnconfirmed, isFalse);
+      expect(c.error, isNull);
+    },
+  );
+  testWidgets('pending startup exposes enabled Stop and rejects late preview', (
+    tester,
+  ) async {
+    expect(await generate(true), isTrue);
+    host.previewGate = Completer();
+    final starting = c.startPreview();
+    await tester.pumpWidget(
+      MaterialApp(home: SourceGenerationScreen(controller: c)),
+    );
+    final stop = find.widgetWithText(TextButton, 'Stop preview');
+    await tester.scrollUntilVisible(
+      stop,
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(tester.widget<TextButton>(stop).onPressed, isNotNull);
+    await tester.tap(stop);
+    await tester.pump();
+    host.previewGate!.complete(Uri.parse('http://127.0.0.1:1234/token/'));
+    await starting;
+    await tester.pump();
+    expect(c.preview, isNull);
+    expect(host.server, isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
   test('disposal during preview closes a late-bound server', () async {
     expect(await generate(true), isTrue);
