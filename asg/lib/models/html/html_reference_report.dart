@@ -18,6 +18,7 @@ class HtmlReferenceReport {
       '$findings findings.';
   static const limitations =
       'Advisory parsed HTML href/src/action/poster/data and ID checks only. '
+      'ARIA active descendant uses one exact document ID; role, ownership and focus behavior are not checked. '
       'HTML a/area href navigation also recognizes case-sensitive HTML anchor names '
       'and the case-insensitive top-of-document fallback; '
       'resource and CSS fragments remain ID-only. '
