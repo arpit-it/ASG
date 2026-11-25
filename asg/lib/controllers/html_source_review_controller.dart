@@ -173,6 +173,7 @@ class HtmlSourceReviewController extends BaseController {
                 'summary': previous.summary,
                 'files': previous.files,
               }),
+              responseModel: previous.responseModel,
             );
             _references = previousReferences;
             _provenance = previousProvenance;
@@ -433,6 +434,7 @@ class HtmlSourceReviewController extends BaseController {
                 'summary': previous.summary,
                 'files': previous.files,
               }),
+              responseModel: previous.responseModel,
             );
             _references = previousReferences;
             _provenance = previousProvenance;

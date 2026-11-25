@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:asg/controllers/html_source_review_controller.dart';
 import 'package:asg/models/html/html_reference_report.dart';
 import 'package:asg/services/html/html_source_proposer.dart';
+import 'package:asg/services/model_settings_store.dart';
 import 'package:asg/services/html/html_starter_store.dart';
 import 'package:asg/views/html_source_review_screen.dart';
 import 'package:asg/views/html_reviewed_export_screen.dart';
@@ -28,6 +29,54 @@ String response() => jsonEncode({
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final reportedIdentity in [true, false]) {
+    test(
+      'failed replacement preserves source identity (reported: $reportedIdentity)',
+      () async {
+        final records = await html.seed();
+        final before = Map.of(records.values);
+        final model = reportedIdentity
+            ? ModelSettingsStore(records).load().model
+            : null;
+        final firstProvider = Provider()..completedResponseModel = model;
+        final failedProvider = Provider();
+        var requests = 0;
+        final c = HtmlSourceReviewController(
+          project: html.project,
+          records: records,
+          proposer: HtmlSourceProposer(
+            createProvider: (_) =>
+                requests++ == 0 ? firstProvider : failedProvider,
+          ),
+          inspectReferences: (_) async => HtmlReferenceReport(
+            elements: 1,
+            references: 0,
+            findings: 0,
+            messages: [],
+          ),
+        );
+        addTearDown(c.dispose);
+        final initial = c.request('Greeting');
+        firstProvider.stream.add(response());
+        await firstProvider.stream.close();
+        await initial;
+        final original = c.proposal!;
+        expect(original.responseModel, model);
+        final failed = c.request('Replacement');
+        failedProvider.stream.addError(StateError('PRIVATE transport failure'));
+        await failedProvider.stream.close();
+        await failed;
+        expect(c.proposal!.files, original.files);
+        expect(c.proposal!.responseModel, model);
+        expect(c.provenance!.responseModel, model);
+        expect(c.proposal, isNot(same(original)));
+        expect(() => c.authorizeProposal(original), throwsStateError);
+        expect(requests, 2);
+        expect(records.values, before);
+      },
+    );
+  }
 
   test(
     'explicit review retains immutable artifact and provenance without writes',
