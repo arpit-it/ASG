@@ -38667,3 +38667,6 @@ Next eligible local prerequisite: map descriptor/path replacement races in the c
 ### F16 selectable capability guidance — #401
 
 In progress: 401-selectable-capability-guidance. Make existing operation titles, explanations and report limits selectable for user-controlled copying. Preserve exact availability/support qualifications and execution guards. Acceptance: selectable text for every operation and limits, readable narrow layout, no host actions or external transmission. Validate focused widget/model tests, format/analyze/full Flutter/web and actual required CI/fresh review before verified merge. Existing #401 covers this reporting increment; no new issue.
+
+
+2026-11-25 — PR942 CI45634078320 found inventory source digest stale. Explicit clean-tree claim handoff expanded scope before editing inventory; regeneration changes only comparisonRuntimeSha256, preserves historical observations/statuses. Source/tests unchanged; inventory/product checks passed. Revised review/CI pending; published history preserved.

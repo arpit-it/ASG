@@ -35955,3 +35955,6 @@ Follow-up health200 ready/idle exact model. Exclusive runtime slot released and 
 
 
 2026-11-25 — Implemented #401 F16 selectable capability guidance under exclusive401-selectable-capability-guidance claim. Existing generationhost operationtitles/details and reportlimits now SelectableText so users can copy support guidance. Exact wording/supportbooleans/hostguards unchanged; no clipboard transmission/execution. Existing narrow320px2x fixtures now assert every title/detail/limit selectable for macOS/Windows/mixedreports;7focusedpassed, analyze clean, fullFlutter3626passed/13existingoptinskips. Web build pending. Prior local canonical acceptance evidence batched with this coherent source change; no docs-onlyPR. Freshreview/actualrequiredCI/verifiedmerge pending; #401fullplatform acceptance remainsopen/#400deferred.
+
+
+2026-11-25 — PR942 CI45634078320 found inventory source digest stale. Explicit clean-tree claim handoff expanded scope before editing inventory; regeneration changes only comparisonRuntimeSha256, preserves historical observations/statuses. Source/tests unchanged; inventory/product checks passed. Revised review/CI pending; published history preserved.
