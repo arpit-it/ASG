@@ -16,14 +16,14 @@ class GenerationCapabilityPanel extends StatelessWidget {
     childrenPadding: const EdgeInsets.all(12),
     expandedCrossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      const Text(GenerationCapabilities.limits),
+      const SelectableText(GenerationCapabilities.limits),
       for (final operation in report.operations) ...[
         const SizedBox(height: 12),
-        Text(
+        SelectableText(
           '${operation.name}: ${operation.implemented ? 'Implemented path' : 'Unavailable / unverified'}',
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
-        Text(operation.detail),
+        SelectableText(operation.detail),
       ],
     ],
   );

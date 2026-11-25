@@ -123,6 +123,20 @@ void main() {
       await tester.tap(find.text('Generation host capabilities'));
       await tester.pumpAndSettle();
       expect(find.text(GenerationCapabilities.limits), findsOneWidget);
+      final selectable = tester
+          .widgetList<SelectableText>(find.byType(SelectableText))
+          .map((text) => text.data)
+          .toList();
+      expect(selectable, contains(GenerationCapabilities.limits));
+      for (final operation in report.operations) {
+        expect(selectable, contains(operation.detail));
+        expect(
+          selectable,
+          contains(
+            '${operation.name}: ${operation.implemented ? 'Implemented path' : 'Unavailable / unverified'}',
+          ),
+        );
+      }
       expect(
         find.text(
           'Candidate confinement: ${report.candidateConfinement ? 'Implemented path' : 'Unavailable / unverified'}',
