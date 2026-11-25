@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 
 import '../controllers/html_reviewed_preview_controller.dart';
+import 'runner_capabilities.dart';
 
 class HtmlReviewedPreviewScreen extends StatefulWidget {
   const HtmlReviewedPreviewScreen({super.key, required this.controller});
@@ -42,6 +43,11 @@ class _HtmlReviewedPreviewScreenState extends State<HtmlReviewedPreviewScreen> {
           const Text(
             'Confirm a script-disabled browser preview of these exact reviewed files. Exported bytes are checked before startup; the server serves an immutable snapshot. JavaScript, forms and connections are blocked by the preview policy. Navigation may leave this preview and its policy. This is not a safety verdict, interaction verification, project registration or promotion.',
           ),
+          if (c.runnerDescriptor case final descriptor?)
+            RunnerCapabilities(
+              descriptor: descriptor,
+              description: c.runnerLimitations,
+            ),
           SelectableText(c.directory),
           for (final entry in c.proposal.files.entries) ...[
             Text(entry.key),
