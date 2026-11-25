@@ -56,6 +56,128 @@ void main() {
     },
   );
 
+  test(
+    'retry diagnostics retains completed source without another provider',
+    () async {
+      final records = await html.seed();
+      final before = Map.of(records.values);
+      final provider = Provider();
+      var factories = 0, inspections = 0;
+      final c = HtmlSourceReviewController(
+        project: html.project,
+        records: records,
+        proposer: HtmlSourceProposer(
+          createProvider: (_) {
+            factories++;
+            return provider;
+          },
+        ),
+        inspectReferences: (_) async {
+          if (++inspections == 1) {
+            throw StateError('private diagnostic failure');
+          }
+          return HtmlReferenceReport(
+            elements: 1,
+            references: 0,
+            findings: 0,
+            messages: [],
+          );
+        },
+      );
+      addTearDown(c.dispose);
+      final pending = c.request('Greeting');
+      provider.stream.add(response());
+      await provider.stream.close();
+      await pending;
+      expect(c.proposal, isNull);
+      expect(c.canRetryDiagnostics, true);
+      await c.retryDiagnostics();
+      expect(c.proposal!.summary, 'Local greeting');
+      expect(c.references, isNotNull);
+      expect(c.canRetryDiagnostics, false);
+      expect(factories, 1);
+      expect(inspections, 2);
+      expect(records.values, before);
+    },
+  );
+
+  test(
+    'Stop during diagnostics retry excludes overlap and ignores late result',
+    () async {
+      final records = await html.seed();
+      final provider = Provider();
+      final held = Completer<HtmlReferenceReport>();
+      var inspections = 0;
+      final c = HtmlSourceReviewController(
+        project: html.project,
+        records: records,
+        proposer: HtmlSourceProposer(createProvider: (_) => provider),
+        inspectReferences: (_) {
+          if (++inspections == 1) return Future.error(StateError('private'));
+          return held.future;
+        },
+      );
+      addTearDown(c.dispose);
+      final request = c.request('Greeting');
+      provider.stream.add(response());
+      await provider.stream.close();
+      await request;
+      final retry = c.retryDiagnostics();
+      expect(c.busy, true);
+      expect(c.canRetryDiagnostics, false);
+      await c.retryDiagnostics();
+      expect(inspections, 2);
+      c.stop();
+      expect(c.busy, true);
+      held.complete(
+        HtmlReferenceReport(
+          elements: 1,
+          references: 0,
+          findings: 0,
+          messages: [],
+        ),
+      );
+      await retry;
+      expect(c.busy, false);
+      expect(c.proposal, isNull);
+      expect(c.canRetryDiagnostics, false);
+    },
+  );
+
+  for (final revoke in ['stop', 'dispose', 'context']) {
+    test('$revoke revokes completed diagnostics retry', () async {
+      final records = await html.seed();
+      final provider = Provider();
+      var inspections = 0;
+      final c = HtmlSourceReviewController(
+        project: html.project,
+        records: records,
+        proposer: HtmlSourceProposer(createProvider: (_) => provider),
+        inspectReferences: (_) async {
+          inspections++;
+          throw StateError('private failure');
+        },
+      );
+      addTearDown(() {
+        if (!c.isDisposed) c.dispose();
+      });
+      final request = c.request('Greeting');
+      provider.stream.add(response());
+      await provider.stream.close();
+      await request;
+      expect(c.canRetryDiagnostics, true);
+      if (revoke == 'stop') c.stop();
+      if (revoke == 'dispose') c.dispose();
+      if (revoke == 'context') {
+        records.values['studio.chat.v1.html-plan'] = 'changed';
+      }
+      expect(c.canRetryDiagnostics, false);
+      await c.retryDiagnostics();
+      expect(inspections, 1);
+      expect(c.proposal, isNull);
+    });
+  }
+
   for (final key in [
     'studio.projects.v1',
     HtmlStarterStore.key,

@@ -96,6 +96,11 @@ class _HtmlSourceReviewScreenState extends State<HtmlSourceReviewScreen> {
           if (c.savedDraftError != null) Text(c.savedDraftError!),
           Text(c.status),
           if (c.error != null) Text(c.error!),
+          if (c.canRetryDiagnostics)
+            OutlinedButton(
+              onPressed: editingProposal == null ? c.retryDiagnostics : null,
+              child: const Text("Retry diagnostics (no model request)"),
+            ),
           if (c.stale)
             const Text(
               'Saved project context changed. Request a new proposal.',

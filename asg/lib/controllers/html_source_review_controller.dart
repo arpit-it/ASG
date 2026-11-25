@@ -138,6 +138,7 @@ class HtmlSourceReviewController extends BaseController {
     _inspecting = true;
     _revoked = false;
     _retryEditBase = null;
+    _discardPendingInspection();
     _snapshot = context;
     _proposal = null;
     _references = null;
@@ -253,6 +254,89 @@ class HtmlSourceReviewController extends BaseController {
   ModelRequestProvenance? get provenance =>
       proposal == null ? null : _provenance;
 
+  HtmlSourceProposal? _pendingInspection;
+  ModelRequestProvenance? _pendingInspectionProvenance;
+
+  bool get canRetryDiagnostics {
+    if (_busy || _pendingInspection == null) return false;
+    try {
+      _requireCurrent();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _discardPendingInspection() {
+    _pendingInspection = null;
+    _pendingInspectionProvenance = null;
+  }
+
+  Future<void> retryDiagnostics() async {
+    if (!canRetryDiagnostics) return;
+    final pending = _pendingInspection!;
+    final pendingProvenance = _pendingInspectionProvenance!;
+    final previous = proposal;
+    final previousReferences = references;
+    final previousProvenance = provenance;
+    final previousEdited = _locallyEdited;
+    _busy = true;
+    _inspecting = true;
+    _proposal = null;
+    _references = null;
+    _provenance = null;
+    _retryEditBase = null;
+    _error = null;
+    _status = 'Retrying HTML diagnostics without another model request…';
+    final timer = Timer(requestDeadline, () {
+      if (!isDisposed && _busy && !_revoked) stop();
+    });
+    try {
+      update();
+      _requireCurrent();
+      final report = await _inspectReferences(pending);
+      _requireCurrent();
+      _proposal = pending;
+      _references = report;
+      _provenance = pendingProvenance;
+      _locallyEdited = false;
+      _discardPendingInspection();
+      _status = 'Untrusted proposal ready for review. No files changed.';
+    } catch (_) {
+      if (!isDisposed && !_revoked) {
+        _error = 'HTML diagnostics failed or project context changed. No new model request was made.';
+        try {
+          _requireCurrent();
+          if (previous != null) {
+            _proposal = HtmlSourceProposal.decode(
+              jsonEncode({
+                'summary': previous.summary,
+                'files': previous.files,
+              }),
+              responseModel: previous.responseModel,
+            );
+            _references = previousReferences;
+            _provenance = previousProvenance;
+            _locallyEdited = previousEdited;
+          }
+        } catch (_) {
+          _discardPendingInspection();
+        }
+        _status = 'Diagnostics did not publish a new review. No files changed.';
+      }
+    } finally {
+      timer.cancel();
+      await _cleanup;
+      _inspecting = false;
+      _busy = false;
+      _status = _status.replaceFirst(
+        'Waiting for analysis to settle.',
+        'The analysis request has returned; result ignored.',
+      );
+      if (!isDisposed) update();
+    }
+  }
+
   Future<void> request(
     String instruction, {
     HtmlSourceProposal? refinement,
@@ -282,6 +366,7 @@ class HtmlSourceReviewController extends BaseController {
     _busy = true;
     _revoked = false;
     _cleanup = null;
+    _discardPendingInspection();
     _retryEditBase = null;
     _proposal = null;
     _references = null;
@@ -322,6 +407,10 @@ class HtmlSourceReviewController extends BaseController {
         },
       );
       _requireCurrent();
+      _pendingInspection = value;
+      _pendingInspectionProvenance = provenance.withResponseModel(
+        value.responseModel,
+      );
       _inspecting = true;
       _status = 'Inspecting HTML references…';
       update();
@@ -331,6 +420,7 @@ class HtmlSourceReviewController extends BaseController {
       _references = references;
       _proposal = value;
       _provenance = provenance.withResponseModel(value.responseModel);
+      _discardPendingInspection();
       _status = 'Untrusted proposal ready for review. No files changed.';
     } catch (_) {
       if (!isDisposed && !_revoked) {
@@ -349,6 +439,7 @@ class HtmlSourceReviewController extends BaseController {
             _locallyEdited = previousEdited;
           }
         } catch (_) {
+          _discardPendingInspection();
           // Stale context cannot regain source authority after failure.
         }
         _status = _proposal == null ? 'No current proposal available.' : 'Replacement failed. Previous reviewed source is retained; no files changed.';
@@ -396,6 +487,7 @@ class HtmlSourceReviewController extends BaseController {
     _references = null;
     _error = null;
     _cleanup = null;
+    _discardPendingInspection();
     _retryEditBase = null;
     _status = 'Inspecting edited HTML references…';
     final timer = Timer(requestDeadline, () {
@@ -440,8 +532,14 @@ class HtmlSourceReviewController extends BaseController {
   }
 
   void stop() {
-    if (isDisposed || !_busy || _revoked) return;
+    if (isDisposed || _revoked) return;
+    if (!_busy) {
+      _discardPendingInspection();
+      update();
+      return;
+    }
     _revoked = true;
+    _discardPendingInspection();
     _retryEditBase = null;
     _proposal = null;
     if (_saving) {
@@ -465,6 +563,7 @@ class HtmlSourceReviewController extends BaseController {
   @override
   void dispose() {
     _revoked = true;
+    _discardPendingInspection();
     _retryEditBase = null;
     unawaited(_proposer.cancel().catchError((Object _) {}));
     super.dispose();
