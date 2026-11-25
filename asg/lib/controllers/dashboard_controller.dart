@@ -5,6 +5,8 @@ import '../models/project.dart';
 import '../models/project_build_summary.dart';
 import '../services/project_build_summary_store.dart';
 import '../services/studio_store.dart';
+import '../services/html/html_project_store.dart';
+import '../services/html/html_reviewed_project_store.dart';
 import 'base_controller.dart';
 
 class DashboardController extends BaseController {
@@ -18,6 +20,18 @@ class DashboardController extends BaseController {
   ProjectBuildSummary buildSummary(StudioProject project) =>
       _summaries.load(project);
   final StudioStore store;
+  String htmlRegistrationSummary(StudioProject project) {
+    try {
+      if (HtmlReviewedProjectStore(store.records).resolve(project) != null) {
+        return 'Reviewed source · passive preview on request';
+      }
+      HtmlProjectStore(store.records).resolve(project);
+      return 'Fixed starter · checks run on request';
+    } catch (_) {
+      return 'HTML registration unavailable · records retained';
+    }
+  }
+
   List<StudioProject> _projects;
   String _query = '';
   bool busy = false;

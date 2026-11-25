@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+import 'package:flutter/material.dart';
+
+import '../controllers/html_project_controller.dart';
+import '../controllers/html_reviewed_preview_controller.dart';
+import '../models/html/saved_reviewed_html.dart';
+import 'html_reviewed_preview_screen.dart';
+import 'runner_capabilities.dart';
+
+class HtmlReviewedProjectPanel extends StatelessWidget {
+  const HtmlReviewedProjectPanel({
+    super.key,
+    required this.controller,
+    required this.saved,
+  });
+  final HtmlProjectController controller;
+  final SavedReviewedHtml saved;
+  @override
+  Widget build(BuildContext context) => ListView(
+    padding: const EdgeInsets.all(24),
+    children: [
+      Text(
+        controller.project.name,
+        style: Theme.of(context).textTheme.headlineSmall,
+      ),
+      const Text('Registered reviewed HTML source'),
+      SelectableText(saved.directory),
+      const Text(
+        'Saved source remains untrusted. Opening this workspace reads only local registration metadata. A passive preview requires fresh exact-file identity and separate confirmation. This registration does not approve scripts, fixed-starter Plans, project tests or source promotion.',
+      ),
+      if (saved.locallyEdited)
+        const Text('Locally edited source; no new model observation.'),
+      if (saved.proposal.responseModel != null)
+        Text(
+          'Reported source model: ${saved.proposal.responseModel}. Not a new verification.',
+        ),
+      RunnerCapabilities(
+        descriptor: controller.reviewedDescriptor,
+        description: controller.reviewedLimitations,
+      ),
+      OutlinedButton(
+        onPressed: controller.reload,
+        child: const Text('Reload HTML registration'),
+      ),
+      OutlinedButton(
+        onPressed: () {
+          final preview = HtmlReviewedPreviewController(
+            proposal: saved.proposal,
+            directory: saved.directory,
+            authorizeSource: () => controller.authorizeReviewed(saved),
+          );
+          Navigator.of(context).push<void>(
+            MaterialPageRoute(
+              builder: (_) => HtmlReviewedPreviewScreen(controller: preview),
+            ),
+          );
+        },
+        child: const Text('Review script-disabled preview'),
+      ),
+      SelectableText(saved.proposal.summary),
+      for (final file in saved.proposal.files.entries) ...[
+        Text(file.key),
+        SelectableText(file.value),
+      ],
+    ],
+  );
+}

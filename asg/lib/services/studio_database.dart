@@ -68,6 +68,7 @@ import 'runtime_setup_store.dart';
 import 'studio_store.dart';
 import 'html/html_starter_store.dart';
 import 'html/html_source_draft_store.dart';
+import '../models/html/saved_reviewed_html.dart';
 
 /// One database/session per application isolate. Original preferences are retained.
 class StudioDatabase implements ConditionalRecordStorage {
@@ -134,6 +135,7 @@ class StudioDatabase implements ConditionalRecordStorage {
         if (record.key != AskStore.key &&
             record.key != HtmlStarterStore.key &&
             !record.key.startsWith(HtmlSourceDraftStore.prefix) &&
+            !record.key.startsWith(SavedReviewedHtml.prefix) &&
             record.key != ModelSettingsStore.presetsKey &&
             !record.key.startsWith(ConversationStore.selectionPrefix) &&
             !record.key.startsWith('studio.historicalRevisions.v1.') &&
@@ -198,6 +200,13 @@ class StudioDatabase implements ConditionalRecordStorage {
 
   static void validate(String key, String value) {
     if (key == 'studio.lastProject.v1') return;
+    if (key.startsWith(SavedReviewedHtml.prefix)) {
+      final saved = SavedReviewedHtml.decode(value);
+      if (key != '${SavedReviewedHtml.prefix}${saved.projectId}') {
+        throw const FormatException('Reviewed HTML registration key mismatch.');
+      }
+      return;
+    }
     if (key.startsWith(ImportedLinkedCommitSourceStore.prefix)) {
       final history = ImportedLinkedCommitSourceHistory.decode(value);
       if (key !=

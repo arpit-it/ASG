@@ -3,6 +3,11 @@
 
 import '../models/project.dart';
 import '../models/html/saved_html_starter.dart';
+import '../models/html/saved_reviewed_html.dart';
+import '../models/project_runner.dart';
+import '../services/html/html_reviewed_project_store.dart';
+import '../services/html/html_reviewed_runner.dart';
+import '../services/project_runner_registry.dart';
 import '../services/html/html_project_store.dart';
 import 'base_controller.dart';
 
@@ -14,14 +19,29 @@ class HtmlProjectController extends BaseController {
   final StudioProject project;
   SavedHtmlStarter? starter;
   String? error;
+  SavedReviewedHtml? reviewed;
+  ProjectRunnerDescriptor get reviewedDescriptor =>
+      ProjectRunnerRegistry().discoverReviewedHtml();
+  String get reviewedLimitations => HtmlReviewedRunner.limitations;
+  void authorizeReviewed(SavedReviewedHtml displayed) {
+    if (isDisposed ||
+        !identical(displayed, reviewed) ||
+        HtmlReviewedProjectStore(store.records).resolve(project)?.encode() !=
+            displayed.encode()) {
+      throw StateError('Reviewed registration changed.');
+    }
+  }
+
   void reload() {
     if (isDisposed) return;
     try {
-      starter = store.resolve(project);
+      reviewed = HtmlReviewedProjectStore(store.records).resolve(project);
+      starter = reviewed == null ? store.resolve(project) : null;
       error = null;
     } catch (_) {
       starter = null;
-      error = 'Original HTML starter metadata is missing or changed. No Flutter fallback will run. Restore local project and starter records, then retry.';
+      reviewed = null;
+      error = 'HTML project metadata is missing or changed. No Flutter fallback will run. Restore local project and starter records, then retry.';
     }
     update();
   }
