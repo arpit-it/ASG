@@ -369,11 +369,15 @@ void main() {
     await expectLater(
       files.prepare(run, () {
         checks++;
-        if (checks == 3) throw StateError('withdrawn');
+        if (checks == 4) throw StateError('withdrawn');
       }),
       throwsStateError,
     );
-    final allocated = (await root.list().toList()).single as Directory;
+    final allocated = await root
+        .list()
+        .where((entry) => entry is Directory)
+        .cast<Directory>()
+        .single;
     expect(await allocated.list().isEmpty, isTrue);
     await expectLater(files.read(run), throwsFormatException);
     expect(run.finished, isFalse);
@@ -399,7 +403,11 @@ void main() {
       );
       expect(helperLoads, 0);
       expect(await files.read(run), isEmpty);
-      final directory = (await root.list().toList()).single as Directory;
+      final directory = await root
+          .list()
+          .where((entry) => entry is Directory)
+          .cast<Directory>()
+          .single;
       expect(
         await File('${directory.path}/resolve.intent.json').exists(),
         isFalse,
