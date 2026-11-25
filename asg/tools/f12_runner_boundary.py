@@ -15,10 +15,12 @@ import platform
 import resource
 import secrets
 import select
+import selectors
 import signal
 import socket
 import stat
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -163,6 +165,58 @@ def limits():
     resource.setrlimit(resource.RLIMIT_NOFILE, (128, 128))
 
 
+class BoundedStageOutput:
+    """Single-threaded owned-pipe capture; EOF is never a shutdown prerequisite."""
+    def __init__(self, stream):
+        self.stream = stream
+        self.data = bytearray()
+        self.overflow = False
+        self.eof = False
+        self._selector = selectors.DefaultSelector()
+        try:
+            self._fd = stream.fileno()
+            os.set_blocking(self._fd, False)
+            self._selector.register(self._fd, selectors.EVENT_READ)
+        except BaseException:
+            self._selector.close()
+            raise
+
+    def capture(self, timeout):
+        if self.eof:
+            time.sleep(timeout)  # Keep live roots with closed stdout from busy-spinning.
+            return
+        try:
+            ready = self._selector.select(timeout)
+            if not ready:
+                return
+            chunk = os.read(self._fd, 4096)
+        except (BlockingIOError, InterruptedError):
+            return
+        if not chunk:
+            self.eof = True
+            return
+        remaining = OUTPUT_LIMIT - len(self.data)
+        self.data.extend(chunk[:remaining])
+        self.overflow |= len(chunk) > remaining
+
+    def drain(self, timeout=.1):
+        if not 0 <= timeout <= .5:
+            raise ValueError('Invalid output drain bound')
+        deadline = time.monotonic() + timeout
+        while not self.eof:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            self.capture(min(.01, remaining))
+        return self.eof
+
+    def close(self):
+        try:
+            self._selector.close()
+        finally:
+            self.stream.close()
+
+
 class RetainedStageRoot:
     """Exclusive direct-child handle; never evidence of descendant cessation."""
     def __init__(self):
@@ -227,8 +281,7 @@ def run_stage(argv, cwd, env, policy, *, timeout=30, cancel_after=None):
     policy_path = cwd / 'policy.sb'
     policy_path.write_text(policy)
     policy_path.chmod(0o600)
-    output = bytearray()
-    overflow = threading.Event()
+    output = None
     stop = threading.Event()
     previous = {}
     if threading.current_thread() is threading.main_thread():
@@ -244,57 +297,56 @@ def run_stage(argv, cwd, env, policy, *, timeout=30, cancel_after=None):
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    start_new_session=True, preexec_fn=limits, close_fds=True)
         ownership.bind(process)
-        def read():
-            while True:
-                data = process.stdout.read1(4096)
-                if not data:
-                    return
-                remaining = OUTPUT_LIMIT - len(output)
-                output.extend(data[:remaining])
-                if len(data) > remaining:
-                    overflow.set()
-        reader = threading.Thread(target=read, daemon=True)
-        reader.start()
+        output = BoundedStageOutput(process.stdout)
         while root_exit() is None:
             elapsed = time.monotonic() - started
             if stop.is_set() or (cancel_after is not None and elapsed >= cancel_after):
                 reason = 'cancelled'
-            elif overflow.is_set():
+            elif output.overflow:
                 reason = 'outputLimit'
             elif elapsed >= timeout:
                 reason = 'deadline'
             if reason:
                 break
-            time.sleep(0.02)
+            output.capture(.02)
         kill_group(signal.SIGTERM)
         grace = time.monotonic() + 0.3
         while root_exit() is None and time.monotonic() < grace:
-            time.sleep(0.01)
+            output.capture(.01)
         kill_group(signal.SIGKILL)
         process.wait(timeout=2)
-        reader.join(timeout=2)
-        if reader.is_alive():
+        if not output.drain():
             reason = 'unsettledOutput'
-        if overflow.is_set():
+        if output.overflow:
             reason = 'outputLimit'
         # Never query a numeric group after releasing the root's kernel handle.
         # A successful signal, EPERM or a reaped root does not authenticate
         # descendant cessation. Do not reuse the old groupReaped success gate.
         reason = reason or 'cleanupUnknown'
         return {'exitCode': process.returncode, 'reason': reason,
-                'elapsedSeconds': time.monotonic() - started, 'output': output.decode('utf8', 'replace'),
-                'outputBytes': len(output), 'rootReaped': True,
+                'elapsedSeconds': time.monotonic() - started, 'output': output.data.decode('utf8', 'replace'),
+                'outputBytes': len(output.data), 'rootReaped': True,
                 'groupReaped': False, 'groupCleanup': 'unknown',
                 'profileSha256': digest(policy.encode()), 'argv': list(map(str, argv))}
     finally:
+        failed = sys.exc_info()[0] is not None
         try:
             if process is not None and process.returncode is None:
-                kill_group(signal.SIGKILL)
-                process.wait(timeout=2)
+                try:
+                    kill_group(signal.SIGKILL)
+                    process.wait(timeout=2)
+                except (OSError, subprocess.SubprocessError):
+                    if not failed:
+                        raise
         finally:
             try:
-                if process is not None:
+                if output is not None:
+                    output.close()
+                elif process is not None:
                     process.stdout.close()
+            except OSError:
+                if not failed:
+                    raise
             finally:
                 for sig, handler in previous.items():
                     signal.signal(sig, handler)

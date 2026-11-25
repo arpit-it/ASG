@@ -70,110 +70,113 @@ def dispatch(config, arguments):
     cancelled = threading.Event()
     old_handlers = {s: signal.signal(s, lambda *_: cancelled.set()) for s in (signal.SIGTERM, signal.SIGINT)}
     try:
-        kind, first, second, extra = admit(arguments, config, os.getcwd())
-        sdk, source = Path(config['sdk']), Path(config['source'])
-        if boundary.toolchain(sdk)[3] != config['tools']:
-            raise ValueError('Tool changed')
-        for p,h in config['compilerTools'].items():
-            if boundary.digest(boundary.regular_bytes(p,256*1024*1024)) != h:raise ValueError('Compiler tool changed')
-        for p, h in config['pinned'].items():
-            if boundary.digest(boundary.regular_bytes(p, 1024 * 1024)) != h:
-                raise ValueError('Source changed')
-        if kind == 'compile':
-            target, depfile = second, extra
-            target.parent.mkdir(parents=True, exist_ok=True)
-            policy = boundary.profile(sdk, source, target.parent)
-            command = [sdk / 'bin/cache/dart-sdk/bin/dartaotruntime', sdk / 'bin/cache/dart-sdk/bin/snapshots/gen_kernel_aot.dart.snapshot', '--platform=' + str(sdk / 'bin/cache/dart-sdk/lib/_internal/vm_platform_product.dill'), '--packages=' + config['packages'], '--output=' + str(target), '--depfile=' + str(depfile), first]
-            writable = target.parent
-        else:
-            prior = [json.loads(x) for x in Path(config['transcript']).read_text().splitlines()]
-            matching = [x for x in prior if x.get('kind') == 'compile' and x.get('kernel') == str(second) and x.get('pass')]
-            if len(matching) != 1 or boundary.digest(boundary.regular_bytes(second, boundary.MAX_KERNEL)) != matching[0]['kernelHash']:
-                raise ValueError('Unadmitted hook kernel')
-            hook_stage = 'link' if matching[0]['script'].endswith('/link.dart') else 'build'
-            value = extra
-            if first.parent != second.parent or first.name != 'input.json' or value.get('out_file') != str(first.parent/'output.json') or Path(value.get('out_dir_shared','')) != Path(config['cache'])/'shared'/value['package_name']/hook_stage or Path(matching[0]['script']).relative_to(source).parts[0] != value['package_name']:
-                raise ValueError('Unadmitted hook output scope')
-            output = beneath(value['out_file'], Path(config['cache']))
-            shared = beneath(str(Path(value['out_dir_shared'])), Path(config['cache']))
-            shared.mkdir(parents=True, exist_ok=True)
-            writable = output.parent
-            policy = boundary.profile(sdk, source, writable, kernel=second)
-            policy += '(allow file-write* (subpath ' + json.dumps(str(shared)) + '))\n'
-            policy += '(allow file-read* (literal ' + json.dumps(str(first)) + ') (subpath ' + json.dumps(str(shared)) + '))\n'
-            command = [sdk / 'bin/cache/dart-sdk/bin/dart', *arguments]
-        policy += '(allow file-read* (literal ' + json.dumps(config['packages']) + '))\n'
-        policy_path = writable / 'adapter.sb'
-        policy_path.write_text(policy)
-        before = boundary.digest(boundary.regular_bytes(first, 16384))
-        env = {'PATH': '/usr/bin:/bin', 'HOME': str(writable), 'TMPDIR': str(writable) + '/', 'CASE': config['case'], 'HOOK_STAGE': hook_stage if kind == 'hook' else 'compile', 'SENTINEL': config['sentinel'], 'PORT': str(json.loads(Path(config['ready']).read_text())['port'])}
-        # Inherit the owned trusted orchestrator group. Never create another group
-        # that could outlive the parent deadline/Stop cleanup.
-        child = subprocess.Popen(['/usr/bin/sandbox-exec', '-f', str(policy_path), *map(str, command)], cwd=writable if kind == 'compile' else source / value['package_name'], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, close_fds=True, preexec_fn=boundary.limits)
-        captured = bytearray()
-        overflow = threading.Event()
-        def collect():
-            while True:
-                part = child.stdout.read1(4096)
-                if not part:
-                    return
-                remaining = boundary.OUTPUT_LIMIT - len(captured)
-                captured.extend(part[:remaining])
-                if len(part) > remaining:
-                    overflow.set()
-        reader = threading.Thread(target=collect, daemon=True)
-        reader.start()
-        started = time.monotonic()
-        deadline = 1 if config['case'] == 'hook-timeout' and kind == 'hook' else 20
         try:
-            while child.poll() is None:
-                if cancelled.is_set():
-                    record['reason'] = 'cancelled'
-                    break
-                if overflow.is_set():
+            kind, first, second, extra = admit(arguments, config, os.getcwd())
+            sdk, source = Path(config['sdk']), Path(config['source'])
+            if boundary.toolchain(sdk)[3] != config['tools']:
+                raise ValueError('Tool changed')
+            for p,h in config['compilerTools'].items():
+                if boundary.digest(boundary.regular_bytes(p,256*1024*1024)) != h:raise ValueError('Compiler tool changed')
+            for p, h in config['pinned'].items():
+                if boundary.digest(boundary.regular_bytes(p, 1024 * 1024)) != h:
+                    raise ValueError('Source changed')
+            if kind == 'compile':
+                target, depfile = second, extra
+                target.parent.mkdir(parents=True, exist_ok=True)
+                policy = boundary.profile(sdk, source, target.parent)
+                command = [sdk / 'bin/cache/dart-sdk/bin/dartaotruntime', sdk / 'bin/cache/dart-sdk/bin/snapshots/gen_kernel_aot.dart.snapshot', '--platform=' + str(sdk / 'bin/cache/dart-sdk/lib/_internal/vm_platform_product.dill'), '--packages=' + config['packages'], '--output=' + str(target), '--depfile=' + str(depfile), first]
+                writable = target.parent
+            else:
+                prior = [json.loads(x) for x in Path(config['transcript']).read_text().splitlines()]
+                matching = [x for x in prior if x.get('kind') == 'compile' and x.get('kernel') == str(second) and x.get('pass')]
+                if len(matching) != 1 or boundary.digest(boundary.regular_bytes(second, boundary.MAX_KERNEL)) != matching[0]['kernelHash']:
+                    raise ValueError('Unadmitted hook kernel')
+                hook_stage = 'link' if matching[0]['script'].endswith('/link.dart') else 'build'
+                value = extra
+                if first.parent != second.parent or first.name != 'input.json' or value.get('out_file') != str(first.parent/'output.json') or Path(value.get('out_dir_shared','')) != Path(config['cache'])/'shared'/value['package_name']/hook_stage or Path(matching[0]['script']).relative_to(source).parts[0] != value['package_name']:
+                    raise ValueError('Unadmitted hook output scope')
+                output = beneath(value['out_file'], Path(config['cache']))
+                shared = beneath(str(Path(value['out_dir_shared'])), Path(config['cache']))
+                shared.mkdir(parents=True, exist_ok=True)
+                writable = output.parent
+                policy = boundary.profile(sdk, source, writable, kernel=second)
+                policy += '(allow file-write* (subpath ' + json.dumps(str(shared)) + '))\n'
+                policy += '(allow file-read* (literal ' + json.dumps(str(first)) + ') (subpath ' + json.dumps(str(shared)) + '))\n'
+                command = [sdk / 'bin/cache/dart-sdk/bin/dart', *arguments]
+            policy += '(allow file-read* (literal ' + json.dumps(config['packages']) + '))\n'
+            policy_path = writable / 'adapter.sb'
+            policy_path.write_text(policy)
+            before = boundary.digest(boundary.regular_bytes(first, 16384))
+            env = {'PATH': '/usr/bin:/bin', 'HOME': str(writable), 'TMPDIR': str(writable) + '/', 'CASE': config['case'], 'HOOK_STAGE': hook_stage if kind == 'hook' else 'compile', 'SENTINEL': config['sentinel'], 'PORT': str(json.loads(Path(config['ready']).read_text())['port'])}
+            # Inherit the owned trusted orchestrator group. Never create another group
+            # that could outlive the parent deadline/Stop cleanup.
+            child = subprocess.Popen(['/usr/bin/sandbox-exec', '-f', str(policy_path), *map(str, command)], cwd=writable if kind == 'compile' else source / value['package_name'], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, close_fds=True, preexec_fn=boundary.limits)
+            captured = None
+            started = time.monotonic()
+            deadline = 1 if config['case'] == 'hook-timeout' and kind == 'hook' else 20
+            try:
+                captured = boundary.BoundedStageOutput(child.stdout)
+                while child.poll() is None:
+                    if cancelled.is_set():
+                        record['reason'] = 'cancelled'
+                        break
+                    if captured.overflow:
+                        record['reason'] = 'outputLimit'
+                        break
+                    if time.monotonic() - started >= deadline:
+                        record['reason'] = 'hook-deadline' if kind == 'hook' else 'compile-deadline'
+                        break
+                    captured.capture(.02)
+                if child.poll() is None:
+                    child.kill()
+                child.wait(timeout=2)
+                if not captured.drain():
+                    raise ValueError('Unsettled child output')
+                data = bytes(captured.data)
+                if captured.overflow:
                     record['reason'] = 'outputLimit'
-                    break
-                if time.monotonic() - started >= deadline:
-                    record['reason'] = 'hook-deadline' if kind == 'hook' else 'compile-deadline'
-                    break
-                time.sleep(.02)
-            if child.poll() is None:
-                child.kill()
-            child.wait(timeout=2)
-            reader.join(timeout=2)
-            if reader.is_alive():
-                raise ValueError('Unsettled child output')
-            data = bytes(captured)
-            if overflow.is_set():
-                record['reason'] = 'outputLimit'
-        finally:
-            if child.poll() is None:
-                child.kill()
-            child.wait(timeout=2)
-            child.stdout.close()
-        record.update(kind=kind, command=list(map(str, command)), exitCode=child.returncode, output=data.decode('utf8','replace'), profileSha256=boundary.digest(policy.encode()))
-        if boundary.digest(boundary.regular_bytes(first, 16384)) != before:
-            raise ValueError('Hook input changed')
-        if child.returncode != 0 or record.get('reason'):
-            raise ValueError('Confined child failed')
-        if kind == 'compile':
-            if boundary.regular_bytes(second, boundary.MAX_KERNEL)[:4] != b'\x90\xab\xcd\xef':
-                raise ValueError('Kernel invalid')
-            record['script'] = str(first)
-            record['kernel'] = str(second)
-            record['kernelHash'] = boundary.digest(boundary.regular_bytes(second, boundary.MAX_KERNEL))
-        else:
-            design.hook_output(output)
-            observed = design.strict_json(boundary.regular_bytes(shared / (env['HOOK_STAGE'] + '.json'), 4096))
-            if set(observed) != {'read','write','fork','127.0.0.1','::1'} or not all(v is True for v in observed.values()):
-                raise ValueError('Hook denials failed')
-            record.update(package=value['package_name'], hook=env['HOOK_STAGE'])
-        record['pass'] = True
-    except (ValueError, OSError, KeyError) as error:
-        record['error'] = str(error)
-    with open(config['transcript'], 'a') as stream:
-        stream.write(json.dumps(record) + '\n')
-    for sig,handler in old_handlers.items():signal.signal(sig,handler)
+            finally:
+                failed = sys.exc_info()[0] is not None
+                try:
+                    if child.returncode is None:
+                        child.kill()
+                        child.wait(timeout=2)
+                except (OSError, subprocess.SubprocessError):
+                    if not failed:
+                        raise
+                finally:
+                    try:
+                        if captured is not None:
+                            captured.close()
+                        else:
+                            child.stdout.close()
+                    except OSError:
+                        if not failed:
+                            raise
+            record.update(kind=kind, command=list(map(str, command)), exitCode=child.returncode, output=data.decode('utf8','replace'), profileSha256=boundary.digest(policy.encode()))
+            if boundary.digest(boundary.regular_bytes(first, 16384)) != before:
+                raise ValueError('Hook input changed')
+            if child.returncode != 0 or record.get('reason'):
+                raise ValueError('Confined child failed')
+            if kind == 'compile':
+                if boundary.regular_bytes(second, boundary.MAX_KERNEL)[:4] != b'\x90\xab\xcd\xef':
+                    raise ValueError('Kernel invalid')
+                record['script'] = str(first)
+                record['kernel'] = str(second)
+                record['kernelHash'] = boundary.digest(boundary.regular_bytes(second, boundary.MAX_KERNEL))
+            else:
+                design.hook_output(output)
+                observed = design.strict_json(boundary.regular_bytes(shared / (env['HOOK_STAGE'] + '.json'), 4096))
+                if set(observed) != {'read','write','fork','127.0.0.1','::1'} or not all(v is True for v in observed.values()):
+                    raise ValueError('Hook denials failed')
+                record.update(package=value['package_name'], hook=env['HOOK_STAGE'])
+            record['pass'] = True
+        except (ValueError, OSError, KeyError, subprocess.SubprocessError) as error:
+            record['error'] = str(error)
+        with open(config['transcript'], 'a') as stream:
+            stream.write(json.dumps(record) + '\n')
+    finally:
+        for sig,handler in old_handlers.items():signal.signal(sig,handler)
     return 0 if record['pass'] else 2
 
 
@@ -256,20 +259,15 @@ def exercise(sdk_path, case):
     config={'sentinel':str(sentinel),'canaryPort':str(canary.port),'case':case,'engine':str(tools['engine']),'icu':str(tools['icu']),'kernel':str(compile_dir/'engine.dill'),'packages':str(packages),'sourceHash':FIXTURES['engine.dart.txt'],'kernelHash':boundary.digest(boundary.regular_bytes(compile_dir/'engine.dill',boundary.MAX_KERNEL)),'enginePolicy':str(root/'engine.sb'),'engineDir':str(engine_dir),'session':secrets.token_hex(24),'ready':str(root/'ready.json'),'continue':str(root/'continue'),'result':str(root/'result.json'),'shim':str(shim),'fonts':str(fonts),'active':str(root/'active')}
     config_path=root/'driver.json';config_path.write_text(json.dumps(config))
     ownership=boundary.RetainedStageRoot()
-    output=bytearray(); overflow=threading.Event();stopped=threading.Event();previous={s:signal.signal(s,lambda *_:stopped.set()) for s in [signal.SIGTERM,signal.SIGINT]}
+    output=None;stopped=threading.Event();previous={s:signal.signal(s,lambda *_:stopped.set()) for s in [signal.SIGTERM,signal.SIGINT]}
     process=None;started=time.monotonic();reason=None
     try:
         # Fixed trusted orchestrator. It does not import package hook entrypoints;
         # real hooks_runner dispatches only through the manifest-bound shim.
         process=subprocess.Popen([tools['dart'],'--packages='+str(trusted_config),compile_dir/'driver.dill',config_path],cwd=root,env={'PATH':'/usr/bin:/bin','HOME':str(root),'TMPDIR':str(root)+'/'},stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,start_new_session=True,preexec_fn=boundary.limits,close_fds=True)
         ownership.bind(process)
-        def read():
-            while True:
-                b=process.stdout.read1(4096)
-                if not b:return
-                remaining=65536-len(output);output.extend(b[:remaining])
-                if len(b)>remaining:overflow.set()
-        thread=threading.Thread(target=read,daemon=True);thread.start();port=None;active_at=None
+        output=boundary.BoundedStageOutput(process.stdout)
+        port=None;active_at=None
         while ownership.exit() is None:
             if port is None and Path(config['ready']).exists():
                 port=json.loads(Path(config['ready']).read_text())['port'];report['port']=port
@@ -277,20 +275,20 @@ def exercise(sdk_path, case):
                 Path(config['continue']).touch()
             if Path(config['active']).exists() and active_at is None:active_at=time.monotonic()
             if stopped.is_set() or (case=='stop' and active_at and time.monotonic()-active_at>.2):reason='cancelled'
-            elif overflow.is_set():reason='outputLimit'
+            elif output.overflow:reason='outputLimit'
             elif time.monotonic()-started>30:reason='deadline'
             if reason:break
-            time.sleep(.02)
+            output.capture(.02)
         if active_at is not None:ownership.signal_root(signal.SIGTERM)
         else:ownership.signal_group(signal.SIGTERM)
         grace=time.monotonic()+.4
-        while ownership.exit() is None and time.monotonic()<grace:time.sleep(.01)
+        while ownership.exit() is None and time.monotonic()<grace:output.capture(.01)
         ownership.signal_group(signal.SIGKILL)
         process.wait(timeout=2)
-        thread.join(timeout=2)
-        if thread.is_alive():reason='unsettledOutput'
+        if not output.drain():reason='unsettledOutput'
+        if output.overflow:reason='outputLimit'
         reaped=False
-        report.update(exitCode=process.returncode,reason=reason or 'cleanupUnknown',rootReaped=True,groupReaped=False,groupCleanup='unknown',output=output.decode('utf8','replace'),elapsedSeconds=time.monotonic()-started)
+        report.update(exitCode=process.returncode,reason=reason or 'cleanupUnknown',rootReaped=True,groupReaped=False,groupCleanup='unknown',output=output.data.decode('utf8','replace'),elapsedSeconds=time.monotonic()-started)
         if Path(config['result']).exists():report['adapter']=design.strict_json(boundary.regular_bytes(config['result'],16384))
         records=[json.loads(x) for x in Path(manifest['transcript']).read_text().splitlines()] if Path(manifest['transcript']).exists() else []
         report['dispatch']=records
@@ -312,7 +310,8 @@ def exercise(sdk_path, case):
                     if not failed:raise
         finally:
             try:
-                if process is not None:process.stdout.close()
+                if output is not None:output.close()
+                elif process is not None:process.stdout.close()
             except OSError:
                 if not failed:raise
             finally:

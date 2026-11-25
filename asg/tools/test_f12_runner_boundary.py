@@ -9,6 +9,8 @@ import os
 from pathlib import Path
 import socket
 import tempfile
+import threading
+import time
 import unittest
 from unittest.mock import patch, Mock
 
@@ -18,12 +20,15 @@ import f12_runner_boundary as boundary
 class StageRootLifetimeTests(unittest.TestCase):
     def execute(self, *, lost=False, unsupported=False, close_error=False):
         events = []
-        class Output(io.BytesIO):
+        class Output(io.BufferedReader):
             def close(self):
                 super().close()
                 if close_error:
                     raise OSError('owned pipe close failure')
-        process = Mock(pid=12345, returncode=None, stdout=Output(b'fixed output'))
+        read_fd, write_fd = os.pipe()
+        os.write(write_fd, b'fixed output')
+        os.close(write_fd)
+        process = Mock(pid=12345, returncode=None, stdout=Output(os.fdopen(read_fd, 'rb', buffering=0)))
         process.poll.side_effect = AssertionError('poll reaps the owned root')
         def reap(timeout):
             events.append('reap')
@@ -41,19 +46,18 @@ class StageRootLifetimeTests(unittest.TestCase):
             self.assertIsNone(process.returncode, 'Signal/query after reap')
             self.assertNotEqual(sig, 0, 'No numeric group cleanup oracle')
             events.append(('signal', sig))
-        def thread(*, target, daemon):
-            return Mock(start=target, join=lambda timeout: None, is_alive=lambda: False)
         with tempfile.TemporaryDirectory() as temporary, \
                 patch.object(boundary, '_nonreaping_wait', create=True,
                              side_effect=RuntimeError('unsupported') if unsupported else None,
                              return_value=observe), \
                 patch.object(boundary.subprocess, 'Popen', return_value=process) as launch, \
-                patch.object(boundary.os, 'killpg', side_effect=send) as kill, \
-                patch.object(boundary.threading, 'Thread', side_effect=thread):
+                patch.object(boundary.os, 'killpg', side_effect=send) as kill:
             try:
                 result = boundary.run_stage(['fixed-tool'], Path(temporary), {}, '(deny default)')
             except Exception as error:
                 result = error
+            if not launch.call_count:
+                process.stdout.close()
             return result, events, process, launch.call_count, kill.call_count
 
     def test_fast_root_is_retained_through_final_group_signal(self):
@@ -76,6 +80,13 @@ class StageRootLifetimeTests(unittest.TestCase):
         process.wait.assert_not_called()
         self.assertTrue(process.stdout.closed)
 
+    def test_original_ownership_error_survives_output_close_failure(self):
+        result, _, process, _, signals = self.execute(lost=True, close_error=True)
+        self.assertIsInstance(result, ChildProcessError)
+        self.assertEqual(str(result), 'owned root unavailable')
+        self.assertTrue(process.stdout.closed)
+        self.assertEqual(signals, 0)
+
     def test_unsupported_nonreaping_wait_refuses_before_launch(self):
         result, _, _, launches, signals = self.execute(unsupported=True)
         self.assertIsInstance(result, RuntimeError)
@@ -91,6 +102,131 @@ class StageRootLifetimeTests(unittest.TestCase):
             self.assertEqual({sig: signal.getsignal(sig) for sig in before}, before)
             process.poll.assert_not_called()
         finally:
+            for sig, handler in before.items():
+                signal.signal(sig, handler)
+
+
+class BoundedStageOutputTests(unittest.TestCase):
+    def make_output(self):
+        read_fd, write_fd = os.pipe()
+        stream = os.fdopen(read_fd, 'rb')
+        output = boundary.BoundedStageOutput(stream)
+        self.addCleanup(output.close)
+        return output, write_fd
+
+    def test_open_writer_drain_and_close_do_not_wait_for_eof(self):
+        output, writer = self.make_output()
+        before = threading.active_count()
+        try:
+            os.write(writer, b'last working output')
+            output.capture(.05)
+            self.assertFalse(output.drain(.02))
+            started = time.monotonic()
+            output.close()
+            self.assertLess(time.monotonic() - started, .1)
+            self.assertEqual(output.data, b'last working output')
+            self.assertFalse(output.eof)
+            self.assertEqual(threading.active_count(), before)
+        finally:
+            os.close(writer)
+
+    def test_eof_and_overflow_preserve_the_cap(self):
+        output, writer = self.make_output()
+        try:
+            for _ in range(boundary.OUTPUT_LIMIT // 4096 + 1):
+                os.write(writer, b'x' * 4096)
+                output.capture(.05)
+        finally:
+            os.close(writer)
+        self.assertTrue(output.drain())
+        self.assertEqual(len(output.data), boundary.OUTPUT_LIMIT)
+        self.assertTrue(output.overflow)
+        self.assertTrue(output.eof)
+
+    def test_read_failure_propagates_but_resources_can_close(self):
+        output, writer = self.make_output()
+        try:
+            os.write(writer, b'x')
+            with patch.object(boundary.os, 'read', side_effect=OSError('owned read failed')):
+                with self.assertRaisesRegex(OSError, 'owned read failed'):
+                    output.capture(.05)
+            output.close()
+            self.assertTrue(output.stream.closed)
+        finally:
+            os.close(writer)
+
+    def test_invalid_drain_bounds_refuse(self):
+        output, writer = self.make_output()
+        try:
+            for timeout in (-1, 1):
+                with self.assertRaises(ValueError):
+                    output.drain(timeout)
+        finally:
+            os.close(writer)
+
+
+class StageOutputLifetimeTests(unittest.TestCase):
+    def test_cancel_keeps_output_and_restores_handlers(self):
+        read_fd, write_fd = os.pipe()
+        os.write(write_fd, b'cancelled output')
+        os.close(write_fd)
+        stream = os.fdopen(read_fd, 'rb')
+        process = Mock(pid=12345, returncode=None, stdout=stream)
+        process.wait.side_effect = lambda timeout: setattr(process, 'returncode', -signal.SIGTERM)
+        first = True
+        def query(pid):
+            nonlocal first
+            if first:
+                first = False
+                return None
+            return -signal.SIGTERM
+        before = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGINT)}
+        with tempfile.TemporaryDirectory() as temporary, \
+                patch.object(boundary, '_nonreaping_wait', return_value=query), \
+                patch.object(boundary.subprocess, 'Popen', return_value=process), \
+                patch.object(boundary.os, 'killpg'):
+            result = boundary.run_stage(['fixed'], Path(temporary), {}, '(deny default)', cancel_after=0)
+        self.assertEqual(result['reason'], 'cancelled')
+        self.assertEqual(result['output'], 'cancelled output')
+        self.assertFalse(result['groupReaped'])
+        self.assertTrue(stream.closed)
+        self.assertEqual({sig: signal.getsignal(sig) for sig in before}, before)
+
+    def test_stage_returns_and_restores_handlers_without_writer_eof(self):
+        read_fd, write_fd = os.pipe()
+        output = os.fdopen(read_fd, 'rb')
+        process = Mock(pid=12345, returncode=None, stdout=output)
+        process.wait.side_effect = lambda timeout: setattr(process, 'returncode', 0)
+        lock = threading.Lock()
+        released = False
+        def release():
+            nonlocal released
+            with lock:
+                if not released:
+                    os.close(write_fd)
+                    released = True
+        timer = threading.Timer(.8, release)
+        before = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGINT)}
+        try:
+            os.write(write_fd, b'owned output')
+            timer.start()
+            with tempfile.TemporaryDirectory() as temporary, \
+                    patch.object(boundary, '_nonreaping_wait', return_value=lambda pid: 0), \
+                    patch.object(boundary.subprocess, 'Popen', return_value=process), \
+                    patch.object(boundary.os, 'killpg'):
+                started = time.monotonic()
+                result = boundary.run_stage(['fixed'], Path(temporary), {}, '(deny default)')
+                elapsed = time.monotonic() - started
+            self.assertLess(elapsed, .4, 'output cleanup waited for writer EOF')
+            self.assertEqual(result['reason'], 'unsettledOutput')
+            self.assertEqual(result['output'], 'owned output')
+            self.assertEqual({sig: signal.getsignal(sig) for sig in before}, before)
+            self.assertTrue(output.closed)
+        finally:
+            release()
+            timer.cancel()
+            timer.join(1)
+            output.close()
             for sig, handler in before.items():
                 signal.signal(sig, handler)
 
