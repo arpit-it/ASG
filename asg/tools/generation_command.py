@@ -191,7 +191,8 @@ def run(executable, arguments, cwd, timeout, parent_pid=None, environment=None):
         if parent_pid and os.getppid() != parent_pid:
             cancelled.set()
         output = bytes(captured.data).decode('utf-8', errors='replace')
-        return {'exitCode': -1 if not settled or timed_out or cancelled.is_set() or captured.overflow else process.returncode,
+        return {**({'outputIncomplete': True} if not settled else {}),
+                'exitCode': process.returncode if not settled else (-1 if timed_out or cancelled.is_set() or captured.overflow else process.returncode),
                 'cancelled': cancelled.is_set(), 'timedOut': timed_out, 'outputLimitExceeded': captured.overflow, 'output': output}
     finally:
         failed = sys.exc_info()[0] is not None
@@ -280,7 +281,7 @@ def named_test_result(result, test_file, test_name):
     passed = False
     reason = 'commandFailed'
     if (result.get('exitCode') == 0 and
-            not any(result.get(k) for k in ('timedOut', 'cancelled', 'outputLimitExceeded'))):
+            not any(result.get(k) for k in ('timedOut', 'cancelled', 'outputLimitExceeded', 'outputIncomplete'))):
         reason = 'incompleteProtocol'
         try:
             events = [json.loads(line) for line in result['output'].splitlines() if line.strip()]
@@ -321,7 +322,7 @@ def named_test_result(result, test_file, test_name):
             reason = 'invalidOrIncompleteProtocol'
     return {
         **result,
-        'exitCode': 0 if passed else (result['exitCode'] or -1),
+        'exitCode': result['exitCode'] if result.get('outputIncomplete') else (0 if passed else (result['exitCode'] or -1)),
         'output': 'Named Flutter test passed.' if passed else 'Named Flutter test did not establish a pass.',
         'targetedTest': {'file': test_file, 'name': test_name,
                          'status': 'passed' if passed else 'notPassed', 'reason': reason},
@@ -510,7 +511,7 @@ def confined_operation(directory, sdk, operation, timeout, parent_pid, test_file
             '-f', str(profile), str(dart), '--packages=' + str(packages),
             str(snapshot), '--no-version-check', *arguments,
         ], str(directory), max(1, deadline - time.monotonic()), parent_pid, environment)
-            if offline_build and result['exitCode'] == 0:
+            if offline_build and result['exitCode'] == 0 and not result.get('outputIncomplete'):
                 validate_offline_snapshot(directory, pub_cache)
                 for name in ('index.html', 'main.dart.js'):
                     artifact = web_output / name
@@ -608,8 +609,9 @@ class CompletionReceipt:
             raise ValueError('Closed completion receipt')
         if self._context() != self.context:
             raise ValueError('Completion receipt context changed')
-        if (not isinstance(result, dict) or set(result) != {
+        if (not isinstance(result, dict) or set(result) - {'outputIncomplete'} != {
                 'exitCode', 'output', 'timedOut', 'outputLimitExceeded', 'cancelled'} or
+                ('outputIncomplete' in result and type(result['outputIncomplete']) is not bool) or
                 type(result['exitCode']) is not int or not isinstance(result['output'], str) or
                 len(result['output']) > OUTPUT_LIMIT_BYTES or
                 any(type(result[key]) is not bool for key in ('timedOut', 'outputLimitExceeded', 'cancelled'))):

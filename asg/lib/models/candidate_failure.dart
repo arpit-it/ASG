@@ -107,6 +107,13 @@ class CandidateFailure {
         step,
       );
     }
+    if (step.outputIncomplete) {
+      return CandidateFailure._(
+        CandidateFailureKind.runnerOrValidation,
+        '$identity Output capture is incomplete. No source failure is established.',
+        step,
+      );
+    }
     if (step.exitCode < 0) {
       return CandidateFailure._(
         CandidateFailureKind.terminated,

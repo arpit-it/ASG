@@ -363,6 +363,8 @@ class _SourceGenerationScreenState extends State<SourceGenerationScreen> {
                         ? 'output limit exceeded (64 KiB)'
                         : step.timedOut
                         ? 'timed out'
+                        : step.outputIncomplete
+                        ? 'incomplete output (exit ${step.exitCode})'
                         : step.exitCode == 0
                         ? 'passed'
                         : 'failed (${step.exitCode})'}',

@@ -16,13 +16,14 @@ class GenerationCommandResult {
     this.timedOut = false,
     this.outputLimitExceeded = false,
     this.cancelled = false,
+    this.outputIncomplete = false,
     this.namedTest,
     this.artifactPath,
   });
 
   final int exitCode;
   final String output;
-  final bool timedOut, outputLimitExceeded, cancelled;
+  final bool timedOut, outputLimitExceeded, cancelled, outputIncomplete;
   final NamedFlutterTestResult? namedTest;
   final String? artifactPath;
 
@@ -50,7 +51,8 @@ class GenerationCommandResult {
       final hasArtifact =
           expectWebArtifact &&
           data is Map<String, dynamic> &&
-          data['exitCode'] == 0;
+          data['exitCode'] == 0 &&
+          data['outputIncomplete'] != true;
       if (hasArtifact &&
           (artifactPath is! String ||
               !RegExp(r'^build/asg-web-[a-z0-9_]{8}$')
@@ -61,10 +63,12 @@ class GenerationCommandResult {
           data.length !=
               fields.length +
                   (target == null ? 0 : 1) +
-                  (hasArtifact ? 1 : 0) ||
+                  (hasArtifact ? 1 : 0) +
+                  (data.containsKey('outputIncomplete') ? 1 : 0) ||
           !data.keys.every(
             (key) =>
                 fields.contains(key) ||
+                key == 'outputIncomplete' ||
                 (target != null && key == 'targetedTest') ||
                 (hasArtifact && key == 'artifactPath'),
           ) ||
@@ -73,7 +77,9 @@ class GenerationCommandResult {
           (data['output'] as String).length > 65536 ||
           data['timedOut'] is! bool ||
           data['outputLimitExceeded'] is! bool ||
-          data['cancelled'] is! bool) {
+          data['cancelled'] is! bool ||
+          (data.containsKey('outputIncomplete') &&
+              data['outputIncomplete'] is! bool)) {
         throw invalid;
       }
       return GenerationCommandResult(
@@ -82,6 +88,7 @@ class GenerationCommandResult {
         timedOut: data['timedOut'] as bool,
         outputLimitExceeded: data['outputLimitExceeded'] as bool,
         cancelled: data['cancelled'] as bool,
+        outputIncomplete: data['outputIncomplete'] as bool? ?? false,
         artifactPath: hasArtifact ? artifactPath as String : null,
         namedTest: target == null
             ? null
@@ -99,5 +106,6 @@ class GenerationCommandResult {
     timedOut: timedOut,
     outputLimitExceeded: outputLimitExceeded,
     cancelled: cancelled,
+    outputIncomplete: outputIncomplete,
   );
 }

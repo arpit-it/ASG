@@ -11,12 +11,13 @@ class NamedFlutterTestResult {
     required this.timedOut,
     required this.cancelled,
     required this.outputLimitExceeded,
+    required this.outputIncomplete,
     required this.passed,
     required this.reason,
   });
   final FlutterTestTarget target;
   final int exitCode;
-  final bool timedOut, cancelled, outputLimitExceeded, passed;
+  final bool timedOut, cancelled, outputLimitExceeded, outputIncomplete, passed;
   final String reason;
 
   factory NamedFlutterTestResult.fromCommand(
@@ -29,6 +30,8 @@ class NamedFlutterTestResult {
         data['timedOut'] is! bool ||
         data['cancelled'] is! bool ||
         data['outputLimitExceeded'] is! bool ||
+        (data.containsKey('outputIncomplete') &&
+            data['outputIncomplete'] is! bool) ||
         metadata is! Map<String, dynamic> ||
         metadata.length != 4 ||
         metadata['file'] != expected.file ||
@@ -49,7 +52,8 @@ class NamedFlutterTestResult {
             (data['exitCode'] != 0 ||
                 data['timedOut'] == true ||
                 data['cancelled'] == true ||
-                data['outputLimitExceeded'] == true))) {
+                data['outputLimitExceeded'] == true ||
+                data['outputIncomplete'] == true))) {
       throw const FormatException('Contradictory named test evidence.');
     }
     return NamedFlutterTestResult._(
@@ -58,6 +62,7 @@ class NamedFlutterTestResult {
       timedOut: data['timedOut'] as bool,
       cancelled: data['cancelled'] as bool,
       outputLimitExceeded: data['outputLimitExceeded'] as bool,
+      outputIncomplete: data['outputIncomplete'] as bool? ?? false,
       passed: passed,
       reason: metadata['reason'] as String,
     );
@@ -69,6 +74,7 @@ class NamedFlutterTestResult {
     'timedOut': timedOut,
     'cancelled': cancelled,
     'outputLimitExceeded': outputLimitExceeded,
+    if (outputIncomplete) 'outputIncomplete': true,
     'targetedTest': {
       'file': target.file,
       'name': target.name,

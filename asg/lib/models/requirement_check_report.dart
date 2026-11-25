@@ -365,15 +365,16 @@ class RequirementOperationEvidence {
     this.timedOut = false,
     this.cancelled = false,
     this.outputLimitExceeded = false,
+    this.outputIncomplete = false,
   });
   final String taskId, boardTaskId;
   final BuildOperation operation;
   final BuildTaskStatus status;
   final int? exitCode;
-  final bool timedOut, cancelled, outputLimitExceeded;
+  final bool timedOut, cancelled, outputLimitExceeded, outputIncomplete;
   String get summary => exitCode == null
       ? 'No saved command result'
-      : 'Exit $exitCode; timed out: $timedOut; cancelled: $cancelled; output limit exceeded: $outputLimitExceeded';
+      : 'Exit $exitCode; timed out: $timedOut; cancelled: $cancelled; output limit exceeded: $outputLimitExceeded${outputIncomplete ? '; output capture incomplete' : ''}';
   Map<String, Object?> toJson() => {
     'taskId': taskId,
     'boardTaskId': boardTaskId,
@@ -383,6 +384,7 @@ class RequirementOperationEvidence {
     'timedOut': timedOut,
     'cancelled': cancelled,
     'outputLimitExceeded': outputLimitExceeded,
+    if (outputIncomplete) 'outputIncomplete': true,
   };
 }
 

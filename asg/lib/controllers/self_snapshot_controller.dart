@@ -213,6 +213,8 @@ class SelfSnapshotController extends BaseController {
           GenerationCommandResult(timedOut: true) => 'timed out',
           GenerationCommandResult(outputLimitExceeded: true) =>
             'exceeded the output limit',
+          GenerationCommandResult(outputIncomplete: true) =>
+            'has incomplete output',
           GenerationCommandResult(exitCode: 0) => 'passed',
           _ => 'failed (exit ${result.exitCode})',
         };

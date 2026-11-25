@@ -40,8 +40,9 @@ class CommandOutputLifetimeTests(unittest.TestCase):
                     mock.patch.object(module.os,'killpg'):
                 started=time.monotonic();result=module.run('never-executed',[],temporary,1);elapsed=time.monotonic()-started
             self.assertLess(elapsed,.4,'packaged command waited for writer EOF')
-            self.assertEqual(set(result),{'exitCode','output','timedOut','outputLimitExceeded','cancelled'})
-            self.assertEqual(result['exitCode'],-1)
+            self.assertEqual(set(result),{'exitCode','output','timedOut','outputLimitExceeded','cancelled','outputIncomplete'})
+            self.assertEqual(result['exitCode'],0)
+            self.assertIs(result['outputIncomplete'],True)
             self.assertEqual(result['output'],'last command output')
             self.assertFalse(result['cancelled'] or result['timedOut'] or result['outputLimitExceeded'])
             with tempfile.TemporaryDirectory(prefix='asg-unsettled-receipt-') as temporary:
@@ -698,6 +699,11 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(good['exitCode'], 0)
         self.assertEqual(good['targetedTest']['status'], 'passed')
         self.assertNotIn('PRIVATE_TEXT', json.dumps(good))
+        incomplete = result(outputIncomplete=True)
+        self.assertEqual(incomplete['exitCode'], 0)
+        self.assertIs(incomplete['outputIncomplete'], True)
+        self.assertEqual(incomplete['targetedTest']['status'], 'notPassed')
+        self.assertNotIn('PRIVATE_TEXT', json.dumps(incomplete))
         variants = [events[:-1], events + [events[-1]], events[1:],
                     events[:3] + events[-1:],
                     events[:5] + events[-1:],

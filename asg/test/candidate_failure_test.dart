@@ -18,6 +18,7 @@ GeneratedProject failure({
   bool cancelled = false,
   bool timedOut = false,
   bool outputLimitExceeded = false,
+  bool outputIncomplete = false,
 }) {
   const operations = ['resolve', 'analyze', 'test', 'build'];
   return GeneratedProject(
@@ -38,6 +39,7 @@ GeneratedProject failure({
         cancelled: cancelled,
         timedOut: timedOut,
         outputLimitExceeded: outputLimitExceeded,
+        outputIncomplete: outputIncomplete,
       ),
     ],
   );
@@ -48,6 +50,29 @@ CandidateFailure? diagnose(GeneratedProject value) =>
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'incomplete capture preserves root exit and durable uncertainty diagnosis',
+    () {
+      for (final code in [0, 2, -15]) {
+        final original = failure(exitCode: code, outputIncomplete: true);
+        final reopened = GeneratedProject.fromJson(
+          jsonDecode(jsonEncode(original.toJson())) as Map<String, dynamic>,
+        );
+        final diagnosis = diagnose(reopened)!;
+        expect(diagnosis.kind, CandidateFailureKind.runnerOrValidation);
+        expect(diagnosis.message, contains('exited $code'));
+        expect(diagnosis.message, contains('Output capture is incomplete'));
+        expect(reopened.steps.last.outputIncomplete, isTrue);
+        expect(reopened.steps.last.succeeded, isFalse);
+        expect(reopened.steps.every((step) => step.succeeded), isFalse);
+        expect(reopened.steps.last.output, original.steps.last.output);
+      }
+      expect(
+        diagnose(failure(exitCode: -15))!.kind,
+        CandidateFailureKind.terminated,
+      );
+    },
+  );
   test(
     'only terminal source-check exits supply possible repair diagnostics',
     () {

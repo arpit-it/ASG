@@ -190,7 +190,8 @@ class _SourceCandidateViewState extends State<SourceCandidateView> {
                           'Retained ${receipt.operation.name} result: exit ${receipt.result.exitCode}'
                           '${receipt.result.cancelled ? ' (cancelled)' : ''}'
                           '${receipt.result.timedOut ? ' (timeout)' : ''}'
-                          '${receipt.result.outputLimitExceeded ? ' (output limit)' : ''}',
+                          '${receipt.result.outputLimitExceeded ? ' (output limit)' : ''}'
+                          '${receipt.result.outputIncomplete ? ' (incomplete output)' : ''}',
                         ),
                         subtitle: const Text(
                           'Cleanup remains unknown in this retained record.',
@@ -207,7 +208,8 @@ class _SourceCandidateViewState extends State<SourceCandidateView> {
                           '${step.operation}: exit ${step.exitCode}'
                           '${step.cancelled ? ' (cancelled)' : ''}'
                           '${step.timedOut ? ' (timeout)' : ''}'
-                          '${step.outputLimitExceeded ? ' (output limit)' : ''}',
+                          '${step.outputLimitExceeded ? ' (output limit)' : ''}'
+                          '${step.outputIncomplete ? ' (incomplete output)' : ''}',
                         ),
                         children: [SelectableText(step.output)],
                       ),

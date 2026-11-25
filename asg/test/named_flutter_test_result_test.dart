@@ -20,6 +20,38 @@ Map<String, dynamic> evidence() => {
   },
 };
 void main() {
+  test(
+    'incomplete capture cannot pass named evidence and retains root exit',
+    () {
+      expect(
+        () => NamedFlutterTestResult.fromCommand({
+          ...evidence(),
+          'outputIncomplete': true,
+        }, target),
+        throwsFormatException,
+      );
+      final data = {
+        ...evidence(),
+        'outputIncomplete': true,
+        'targetedTest': <String, dynamic>{
+          ...evidence()['targetedTest'] as Map<String, dynamic>,
+          'status': 'notPassed',
+          'reason': 'commandFailed',
+        },
+      };
+      final saved = NamedFlutterTestResult.fromCommand(data, target);
+      expect(saved.exitCode, 0);
+      expect(saved.passed, isFalse);
+      expect(saved.toJson()['outputIncomplete'], true);
+      expect(
+        NamedFlutterTestResult.fromCommand(
+          saved.toJson(),
+          target,
+        ).outputIncomplete,
+        isTrue,
+      );
+    },
+  );
   test('typed exact result roundtrips without raw output', () {
     final result = NamedFlutterTestResult.fromCommand(evidence(), target);
     expect(result.passed, isTrue);

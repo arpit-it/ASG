@@ -60,12 +60,17 @@ class GenerationStep {
     this.timedOut = false,
     this.outputLimitExceeded = false,
     this.cancelled = false,
+    this.outputIncomplete = false,
   });
   final String operation, output;
   final int exitCode;
-  final bool timedOut, outputLimitExceeded, cancelled;
+  final bool timedOut, outputLimitExceeded, cancelled, outputIncomplete;
   bool get succeeded =>
-      exitCode == 0 && !timedOut && !outputLimitExceeded && !cancelled;
+      exitCode == 0 &&
+      !timedOut &&
+      !outputLimitExceeded &&
+      !cancelled &&
+      !outputIncomplete;
   Map<String, Object> toJson() => {
     'operation': operation,
     'exitCode': exitCode,
@@ -73,8 +78,13 @@ class GenerationStep {
     'timedOut': timedOut,
     'outputLimitExceeded': outputLimitExceeded,
     'cancelled': cancelled,
+    if (outputIncomplete) 'outputIncomplete': true,
   };
   factory GenerationStep.fromJson(Map<String, dynamic> json) {
+    if (json.containsKey('outputIncomplete') &&
+        json['outputIncomplete'] is! bool) {
+      throw const FormatException('Invalid output capture status.');
+    }
     final step = GenerationStep(
       operation: json['operation'] as String,
       exitCode: json['exitCode'] as int,
@@ -82,6 +92,7 @@ class GenerationStep {
       timedOut: json['timedOut'] as bool,
       outputLimitExceeded: json['outputLimitExceeded'] as bool? ?? false,
       cancelled: json['cancelled'] as bool? ?? false,
+      outputIncomplete: json['outputIncomplete'] as bool? ?? false,
     );
     if (!['resolve', 'analyze', 'test', 'build'].contains(step.operation) ||
         step.output.length > 65536) {
