@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'dart:convert';
+
 import 'package:asg/models/candidate_operation_receipt.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -27,6 +29,35 @@ Map<String, Object> receiptJson() => {
   'cleanup': 'unknown',
 };
 void main() {
+  test(
+    'publication budget includes each intent envelope at exact boundary',
+    () {
+      CandidateReceiptContext value(int digits) =>
+          CandidateReceiptContext.fromJson({
+            ...contextJson(),
+            'dispatchId': 'owned:${'1' * digits}',
+          });
+      final one = {
+        'version': 1,
+        'context': value(1).toJson(),
+        'operation': 'resolve',
+      };
+      final digits = 4096 - utf8.encode(jsonEncode(one)).length + 1;
+      expect(() => value(digits).requirePublishable(), returnsNormally);
+      expect(
+        () => value(digits + 1).requirePublishable(),
+        throwsFormatException,
+      );
+      expect(() => value(5000).requirePublishable(), throwsFormatException);
+    },
+  );
+  test('historical typed identity decoding is separate from new publication budget', () {
+    final original = {...contextJson(), 'dispatchId': 'owned:${'1' * 5000}'};
+    final decoded = CandidateReceiptContext.fromJson(original);
+    expect(decoded.toJson(), original);
+    expect(() => decoded.requirePublishable(), throwsFormatException);
+  });
+
   test('actual exit and cancellation remain separate from unknown cleanup', () {
     final receipt = CandidateOperationReceipt.fromJson(receiptJson());
     expect(receipt.context.dispatchId, 'candidate-p-1:3');

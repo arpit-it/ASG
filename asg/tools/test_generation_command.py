@@ -342,6 +342,36 @@ class CommandTests(unittest.TestCase):
                 self.assertEqual((receipts / 'context.json').read_text(), raw)
                 self.assertEqual(sorted(p.name for p in receipts.iterdir()), ['context.json'])
 
+    def test_intent_publication_fits_metadata_reader_budget(self):
+        with tempfile.TemporaryDirectory(prefix='asg-intent-budget-') as temporary:
+            root = Path(temporary).resolve()
+            project, sdk = root / 'candidate', root / 'sdk'
+            project.mkdir(); sdk.mkdir()
+            context = {'version': 1, 'dispatchId': 'owned:1', 'sourceFingerprint': 'a' * 64,
+                       'approvalFingerprint': 'b' * 64, 'executionFingerprint': 'c' * 64,
+                       'hostSessionId': 'd' * 64}
+            one = {'version': 1, 'context': context, 'operation': 'resolve'}
+            digits = 4096 - len(json.dumps(one, separators=(',', ':')).encode('ascii')) + 1
+            for extra in (0, 1, 46):
+                folder = root / str(extra); folder.mkdir(mode=0o700)
+                value = {**context, 'dispatchId': 'owned:' + '1' * (digits + extra)}
+                raw = json.dumps(value, separators=(',', ':'))
+                self.assertLessEqual(len(raw.encode('ascii')), 4096)
+                (folder / 'context.json').write_text(raw)
+                if extra == 0:
+                    writer = module.CompletionReceipt(folder, project, sdk, 'resolve')
+                    try:
+                        self.assertEqual((folder / 'resolve.intent.json').stat().st_size, 4096)
+                        writer.publish({'exitCode': 7, 'output': 'synthetic no-command fixture',
+                                        'timedOut': False, 'cancelled': False, 'outputLimitExceeded': False})
+                    finally:
+                        writer.close()
+                    self.assertEqual(json.loads((folder / 'resolve.result.json').read_text())['cleanup'], 'unknown')
+                else:
+                    with self.assertRaisesRegex(ValueError, 'Oversized completion receipt'):
+                        module.CompletionReceipt(folder, project, sdk, 'resolve')
+                    self.assertEqual([p.name for p in folder.iterdir()], ['context.json'])
+
     def test_completion_receipt_is_exclusive_bounded_and_preserves_actual_result(self):
         with tempfile.TemporaryDirectory(prefix='asg-receipt-') as temporary:
             root = Path(temporary).resolve()

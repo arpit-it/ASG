@@ -24,6 +24,30 @@ final class CandidateReceiptContext {
     }
   }
 
+  static const metadataByteLimit = 4096;
+
+  /// New publication must fit both metadata readers. Historical decoding stays
+  /// separate; this check grants no execution or cleanup authority.
+  void requirePublishable() {
+    const invalid = FormatException(
+      'Candidate receipt metadata exceeds supported size.',
+    );
+    if (dispatchId.length > metadataByteLimit ||
+        utf8.encode(jsonEncode(toJson())).length > metadataByteLimit) {
+      throw invalid;
+    }
+    for (final operation in RecoveryOperation.values) {
+      final intent = {
+        'version': 1,
+        'context': toJson(),
+        'operation': operation.name,
+      };
+      if (utf8.encode(jsonEncode(intent)).length > metadataByteLimit) {
+        throw invalid;
+      }
+    }
+  }
+
   final String dispatchId,
       sourceFingerprint,
       approvalFingerprint,

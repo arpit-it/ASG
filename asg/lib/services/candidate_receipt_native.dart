@@ -101,6 +101,7 @@ final class CandidateReceiptFiles {
       (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
     ).join();
     final context = _context(run, host);
+    context.requirePublishable();
     final root = await _root();
     final candidate = await Directory(run.snapshot.directory)
         .resolveSymbolicLinks();
@@ -225,7 +226,10 @@ final class CandidateReceiptFiles {
     }
     final directory = directories.single;
     final saved = CandidateReceiptContext.fromJson(
-      await _read(File(path.join(directory.path, 'context.json')), 4096),
+      await _read(
+        File(path.join(directory.path, 'context.json')),
+        CandidateReceiptContext.metadataByteLimit,
+      ),
     );
     if (!saved.matches(_context(run, saved.hostSessionId))) {
       throw StateError('Saved receipt does not match this check run.');
@@ -241,7 +245,7 @@ final class CandidateReceiptFiles {
       }
       final intent = await _read(
         File(path.join(directory.path, '${operation.name}.intent.json')),
-        4096,
+        CandidateReceiptContext.metadataByteLimit,
       );
       if (intent is! Map<String, dynamic> ||
           intent.length != 3 ||
