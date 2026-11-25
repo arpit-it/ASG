@@ -11,6 +11,7 @@ import 'package:asg/models/html/html_source_draft.dart';
 import 'package:asg/models/html/html_source_proposal.dart';
 import 'package:asg/services/html/html_source_draft_store.dart';
 import 'package:asg/services/html/html_source_proposer.dart';
+import 'package:asg/services/model_settings_store.dart';
 import 'package:asg/services/record_storage.dart';
 import 'package:asg/services/studio_database.dart';
 import 'package:asg/views/html_source_review_screen.dart';
@@ -87,6 +88,53 @@ HtmlReferenceReport report() =>
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final reportedIdentity in [true, false]) {
+    test(
+      'failed restoration preserves source identity (reported: $reportedIdentity)',
+      () async {
+        final r = await records();
+        final model = reportedIdentity
+            ? ModelSettingsStore(r).load().model
+            : null;
+        final provider = Provider()..completedResponseModel = model;
+        var failInspection = false, requests = 0;
+        final c = HtmlSourceReviewController(
+          project: html.project,
+          records: r,
+          proposer: HtmlSourceProposer(
+            createProvider: (_) {
+              requests++;
+              return provider;
+            },
+          ),
+          inspectReferences: (_) async {
+            if (failInspection) throw StateError('PRIVATE inspection failure');
+            return report();
+          },
+        );
+        addTearDown(c.dispose);
+        final initial = c.request('Greeting');
+        provider.stream.add(response());
+        await provider.stream.close();
+        await initial;
+        await c.saveDraft();
+        expect(c.error, isNull);
+        final original = c.proposal!;
+        final before = Map.of(r.values);
+        failInspection = true;
+        await c.restoreDraft();
+        expect(c.error, isNotNull);
+        expect(c.proposal!.files, original.files);
+        expect(c.proposal!.responseModel, model);
+        expect(c.provenance!.responseModel, model);
+        expect(c.proposal, isNot(same(original)));
+        expect(() => c.authorizeProposal(original), throwsStateError);
+        expect(requests, 1);
+        expect(r.values, before);
+      },
+    );
+  }
   setUp(() => SharedPreferences.setMockInitialValues({}));
   test('explicit save/reopen retains exact edits and provenance with fresh diagnostics', () async {
     final r = await records();
