@@ -2,6 +2,7 @@
 # Copyright 2026 Arpit Sinha
 """Portable deterministic boundary defenses; live Mac probes use explicit CLI."""
 import contextlib
+import signal
 import io
 import json
 import os
@@ -9,9 +10,89 @@ from pathlib import Path
 import socket
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 import f12_runner_boundary as boundary
+
+
+class StageRootLifetimeTests(unittest.TestCase):
+    def execute(self, *, lost=False, unsupported=False, close_error=False):
+        events = []
+        class Output(io.BytesIO):
+            def close(self):
+                super().close()
+                if close_error:
+                    raise OSError('owned pipe close failure')
+        process = Mock(pid=12345, returncode=None, stdout=Output(b'fixed output'))
+        process.poll.side_effect = AssertionError('poll reaps the owned root')
+        def reap(timeout):
+            events.append('reap')
+            process.returncode = 17
+        process.wait.side_effect = reap
+        def observe(pid):
+            self.assertEqual(pid, 12345)
+            self.assertIsNone(process.returncode)
+            events.append('observe')
+            if lost:
+                raise ChildProcessError('owned root unavailable')
+            return 17
+        def send(pid, sig):
+            self.assertEqual(pid, 12345)
+            self.assertIsNone(process.returncode, 'Signal/query after reap')
+            self.assertNotEqual(sig, 0, 'No numeric group cleanup oracle')
+            events.append(('signal', sig))
+        def thread(*, target, daemon):
+            return Mock(start=target, join=lambda timeout: None, is_alive=lambda: False)
+        with tempfile.TemporaryDirectory() as temporary, \
+                patch.object(boundary, '_nonreaping_wait', create=True,
+                             side_effect=RuntimeError('unsupported') if unsupported else None,
+                             return_value=observe), \
+                patch.object(boundary.subprocess, 'Popen', return_value=process) as launch, \
+                patch.object(boundary.os, 'killpg', side_effect=send) as kill, \
+                patch.object(boundary.threading, 'Thread', side_effect=thread):
+            try:
+                result = boundary.run_stage(['fixed-tool'], Path(temporary), {}, '(deny default)')
+            except Exception as error:
+                result = error
+            return result, events, process, launch.call_count, kill.call_count
+
+    def test_fast_root_is_retained_through_final_group_signal(self):
+        result, events, process, launches, signals = self.execute()
+        self.assertIsInstance(result, dict)
+        self.assertEqual(result['exitCode'], 17)
+        self.assertEqual((launches, signals), (1, 2))
+        self.assertEqual(events[-1], 'reap')
+        self.assertTrue(result['rootReaped'])
+        self.assertFalse(result['groupReaped'])
+        self.assertEqual(result['groupCleanup'], 'unknown')
+        self.assertEqual(result['reason'], 'cleanupUnknown')
+        process.poll.assert_not_called()
+        self.assertEqual(process.wait.call_count, 1)
+
+    def test_lost_root_ownership_never_signals_or_reaps(self):
+        result, _, process, _, signals = self.execute(lost=True)
+        self.assertIsInstance(result, ChildProcessError)
+        self.assertEqual(signals, 0)
+        process.wait.assert_not_called()
+        self.assertTrue(process.stdout.closed)
+
+    def test_unsupported_nonreaping_wait_refuses_before_launch(self):
+        result, _, _, launches, signals = self.execute(unsupported=True)
+        self.assertIsInstance(result, RuntimeError)
+        self.assertEqual((launches, signals), (0, 0))
+
+    def test_close_failure_restores_stop_handlers(self):
+        before = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGINT)}
+        try:
+            result, events, process, _, signals = self.execute(close_error=True)
+            self.assertIsInstance(result, OSError)
+            self.assertEqual(events[-1], 'reap')
+            self.assertEqual(signals, 2)
+            self.assertEqual({sig: signal.getsignal(sig) for sig in before}, before)
+            process.poll.assert_not_called()
+        finally:
+            for sig, handler in before.items():
+                signal.signal(sig, handler)
 
 
 class BoundaryTests(unittest.TestCase):
@@ -125,7 +206,7 @@ class BoundaryTests(unittest.TestCase):
         first.close.assert_called_once()
 
     def test_failed_preparation_never_launches_engine(self):
-        for failure in ('hook', 'compile', 'missing-kernel', 'corrupt-kernel', 'changed-tools'):
+        for failure in ('hook', 'compile', 'missing-kernel', 'corrupt-kernel', 'changed-tools', 'cleanup-unknown'):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory).resolve()
                 tools = {key: root / key for key in ('dart', 'aot', 'frontend', 'platform', 'engine', 'icu')}
@@ -134,6 +215,8 @@ class BoundaryTests(unittest.TestCase):
                     stages.append(cwd.name)
                     result = dict(exitCode=0, reason=None, groupReaped=True,
                                   output=json.dumps({k: True for k in ('readDenied', 'writeDenied', 'spawnDenied', 'networkDenied')}))
+                    if failure == 'cleanup-unknown':
+                        result.update(rootReaped=True, groupReaped=False, groupCleanup='unknown', reason='cleanupUnknown')
                     if cwd.name == failure:
                         result['exitCode'] = 2
                     if cwd.name == 'compile' and failure != 'missing-kernel':
@@ -148,6 +231,8 @@ class BoundaryTests(unittest.TestCase):
                     report = boundary.exercise(root)
                 self.assertFalse(report['pass'])
                 self.assertNotIn('engine', stages)
+                if failure == 'cleanup-unknown':
+                    self.assertEqual(stages, ['hook'])
                 self.assertTrue(report['sentinelPreserved'])
                 # Only roots created by this isolated mocked exercise are removed.
                 import shutil

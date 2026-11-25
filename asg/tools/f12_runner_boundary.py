@@ -23,6 +23,8 @@ import tempfile
 import threading
 import time
 
+from generation_command import _nonreaping_wait
+
 FIXTURES = {
     'hook_probe.dart': '10f7512941747836c6c5266803bcdff767b2bde0dd64f25875124fe8a17284bc',
     'engine_probe.dart': '65d26b49755c4c261fa6460c5d2df9cdfa44f33f74aa8a2492b13529d579e0ff',
@@ -162,9 +164,16 @@ def limits():
 
 
 def run_stage(argv, cwd, env, policy, *, timeout=30, cancel_after=None):
-    """Fixed trusted stage only; bounded pipe reader and unconditional group reap."""
+    """Fixed trusted stage only; retain the root through the final group signal.
+
+    Root reaping is not descendant-cleanup proof. Current stage consumers must
+    refuse advancement while group cleanup remains unknown.
+    """
     if not 0 < timeout <= 30:
         raise ValueError('Invalid stage deadline')
+    query_exit = _nonreaping_wait()  # Refuse missing capability before launch.
+    owner = os.getpid()
+    owned_pid = None
     policy_path = cwd / 'policy.sb'
     policy_path.write_text(policy)
     policy_path.chmod(0o600)
@@ -178,17 +187,30 @@ def run_stage(argv, cwd, env, policy, *, timeout=30, cancel_after=None):
     process = None
     started = time.monotonic()
     reason = None
+    def root_exit():
+        def require_owned():
+            if (os.getpid() != owner or process.pid != owned_pid or
+                    process.returncode is not None):
+                raise ChildProcessError('Exclusive stage root ownership is unavailable')
+        require_owned()
+        result = query_exit(owned_pid)
+        require_owned()
+        return result
     def kill_group(sig):
-        if process is not None:
-            try:
-                os.killpg(process.pid, sig)
-            except ProcessLookupError:
-                pass
+        root_exit()
+        try:
+            os.killpg(owned_pid, sig)
+        except ProcessLookupError:
+            pass
+        except PermissionError:
+            if root_exit() is None:
+                raise
     try:
         process = subprocess.Popen(['/usr/bin/sandbox-exec', '-f', str(policy_path), *map(str, argv)],
                                    cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    start_new_session=True, preexec_fn=limits, close_fds=True)
+        owned_pid = process.pid
         def read():
             while True:
                 data = process.stdout.read1(4096)
@@ -200,7 +222,7 @@ def run_stage(argv, cwd, env, policy, *, timeout=30, cancel_after=None):
                     overflow.set()
         reader = threading.Thread(target=read, daemon=True)
         reader.start()
-        while process.poll() is None:
+        while root_exit() is None:
             elapsed = time.monotonic() - started
             if stop.is_set() or (cancel_after is not None and elapsed >= cancel_after):
                 reason = 'cancelled'
@@ -212,10 +234,9 @@ def run_stage(argv, cwd, env, policy, *, timeout=30, cancel_after=None):
                 break
             time.sleep(0.02)
         kill_group(signal.SIGTERM)
-        try:
-            process.wait(timeout=0.3)
-        except subprocess.TimeoutExpired:
-            pass
+        grace = time.monotonic() + 0.3
+        while root_exit() is None and time.monotonic() < grace:
+            time.sleep(0.01)
         kill_group(signal.SIGKILL)
         process.wait(timeout=2)
         reader.join(timeout=2)
@@ -223,22 +244,27 @@ def run_stage(argv, cwd, env, policy, *, timeout=30, cancel_after=None):
             reason = 'unsettledOutput'
         if overflow.is_set():
             reason = 'outputLimit'
-        try:
-            os.killpg(process.pid, 0)
-            clean = False
-        except ProcessLookupError:
-            clean = True
+        # Never query a numeric group after releasing the root's kernel handle.
+        # A successful signal, EPERM or a reaped root does not authenticate
+        # descendant cessation. Do not reuse the old groupReaped success gate.
+        reason = reason or 'cleanupUnknown'
         return {'exitCode': process.returncode, 'reason': reason,
                 'elapsedSeconds': time.monotonic() - started, 'output': output.decode('utf8', 'replace'),
-                'outputBytes': len(output), 'groupReaped': clean,
+                'outputBytes': len(output), 'rootReaped': True,
+                'groupReaped': False, 'groupCleanup': 'unknown',
                 'profileSha256': digest(policy.encode()), 'argv': list(map(str, argv))}
     finally:
-        if process is not None:
-            kill_group(signal.SIGKILL)
-            process.wait(timeout=2)
-            process.stdout.close()
-        for sig, handler in previous.items():
-            signal.signal(sig, handler)
+        try:
+            if process is not None and process.returncode is None:
+                kill_group(signal.SIGKILL)
+                process.wait(timeout=2)
+        finally:
+            try:
+                if process is not None:
+                    process.stdout.close()
+            finally:
+                for sig, handler in previous.items():
+                    signal.signal(sig, handler)
 
 
 def broker_message(data, *, nonce, source_hash, kernel_hash):
