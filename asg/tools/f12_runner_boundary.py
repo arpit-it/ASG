@@ -15,7 +15,6 @@ import platform
 import resource
 import secrets
 import select
-import selectors
 import signal
 import socket
 import stat
@@ -25,7 +24,7 @@ import tempfile
 import threading
 import time
 
-from generation_command import _nonreaping_wait
+from generation_command import BoundedStageOutput, _nonreaping_wait
 
 FIXTURES = {
     'hook_probe.dart': '10f7512941747836c6c5266803bcdff767b2bde0dd64f25875124fe8a17284bc',
@@ -163,58 +162,6 @@ def limits():
     resource.setrlimit(resource.RLIMIT_CPU, (20, 20))
     resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_KERNEL, MAX_KERNEL))
     resource.setrlimit(resource.RLIMIT_NOFILE, (128, 128))
-
-
-class BoundedStageOutput:
-    """Single-threaded owned-pipe capture; EOF is never a shutdown prerequisite."""
-    def __init__(self, stream):
-        self.stream = stream
-        self.data = bytearray()
-        self.overflow = False
-        self.eof = False
-        self._selector = selectors.DefaultSelector()
-        try:
-            self._fd = stream.fileno()
-            os.set_blocking(self._fd, False)
-            self._selector.register(self._fd, selectors.EVENT_READ)
-        except BaseException:
-            self._selector.close()
-            raise
-
-    def capture(self, timeout):
-        if self.eof:
-            time.sleep(timeout)  # Keep live roots with closed stdout from busy-spinning.
-            return
-        try:
-            ready = self._selector.select(timeout)
-            if not ready:
-                return
-            chunk = os.read(self._fd, 4096)
-        except (BlockingIOError, InterruptedError):
-            return
-        if not chunk:
-            self.eof = True
-            return
-        remaining = OUTPUT_LIMIT - len(self.data)
-        self.data.extend(chunk[:remaining])
-        self.overflow |= len(chunk) > remaining
-
-    def drain(self, timeout=.1):
-        if not 0 <= timeout <= .5:
-            raise ValueError('Invalid output drain bound')
-        deadline = time.monotonic() + timeout
-        while not self.eof:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                break
-            self.capture(min(.01, remaining))
-        return self.eof
-
-    def close(self):
-        try:
-            self._selector.close()
-        finally:
-            self.stream.close()
 
 
 class RetainedStageRoot:
