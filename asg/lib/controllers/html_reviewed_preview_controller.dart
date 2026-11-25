@@ -4,7 +4,10 @@
 import 'dart:async';
 
 import '../models/html/html_source_proposal.dart';
+import '../models/project_runner.dart';
 import '../services/html/html_reviewed_preview.dart';
+import '../services/html/html_reviewed_runner.dart';
+import '../services/project_runner_registry.dart';
 import 'base_controller.dart';
 
 class HtmlReviewedPreviewController extends BaseController {
@@ -15,7 +18,7 @@ class HtmlReviewedPreviewController extends BaseController {
     HtmlReviewedPreview? preview,
     this.deadline = const Duration(seconds: 10),
   }) : assert(deadline > Duration.zero),
-       preview = preview ?? createHtmlReviewedPreview();
+       preview = preview ?? ProjectRunnerRegistry().reviewedHtmlRunner();
   final HtmlSourceProposal proposal;
   final String directory;
   final void Function() authorizeSource;
@@ -29,6 +32,10 @@ class HtmlReviewedPreviewController extends BaseController {
   int _generation = 0;
 
   bool get supported => preview.supported;
+  ProjectRunnerDescriptor? get runnerDescriptor => preview is HtmlReviewedRunner
+      ? (preview as HtmlReviewedRunner).descriptor
+      : null;
+  String get runnerLimitations => HtmlReviewedRunner.limitations;
   bool get locked =>
       busy || stopping || opening || cleanupFailed || url != null;
 

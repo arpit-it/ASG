@@ -7,8 +7,13 @@ import '../models/project_runner.dart';
 
 /// Read-only description shared by creation and the starter workflow.
 class RunnerCapabilities extends StatelessWidget {
-  const RunnerCapabilities({super.key, required this.descriptor});
+  const RunnerCapabilities({
+    super.key,
+    required this.descriptor,
+    this.description,
+  });
   final ProjectRunnerDescriptor descriptor;
+  final String? description;
 
   @override
   Widget build(BuildContext context) => ExpansionTile(
@@ -18,12 +23,13 @@ class RunnerCapabilities extends StatelessWidget {
       Padding(
         padding: const EdgeInsets.all(12),
         child: Text(
-          'Adapter: ${descriptor.adapterId}. Fixed starter only. Availability '
-          'describes an action, not a passed check or verified browser. No '
-          'external compiler or package manager is used. A browser is needed '
-          'to view the preview; browser installation and version are not '
-          'verified here. Full HTML project synthesis and approved-task '
-          'integration remain planned.',
+          description ??
+              'Adapter: ${descriptor.adapterId}. Fixed starter only. Availability '
+                  'describes an action, not a passed check or verified browser. No '
+                  'external compiler or package manager is used. A browser is needed '
+                  'to view the preview; browser installation and version are not '
+                  'verified here. Full HTML project synthesis and approved-task '
+                  'integration remain planned.',
         ),
       ),
       for (final operation in RunnerOperation.values)
