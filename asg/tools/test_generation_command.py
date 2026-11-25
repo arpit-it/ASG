@@ -11,6 +11,7 @@ from pathlib import Path
 import sys
 import tempfile
 import time
+import threading
 import unittest
 from unittest import mock
 
@@ -18,16 +19,63 @@ spec = importlib.util.spec_from_file_location('generation_command', Path(__file_
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
+class CommandOutputLifetimeTests(unittest.TestCase):
+    def test_open_writer_cannot_delay_or_publish_success(self):
+        read_fd,writer=os.pipe();stream=os.fdopen(read_fd,'rb')
+        process=mock.Mock(pid=12345,returncode=None,stdout=stream)
+        process.wait.side_effect=lambda timeout:setattr(process,'returncode',0)
+        lock=threading.Lock();released=False
+        def release():
+            nonlocal released
+            with lock:
+                if not released:
+                    os.close(writer);released=True
+        timer=threading.Timer(.8,release)
+        before={sig:module.signal.getsignal(sig) for sig in (module.signal.SIGTERM,module.signal.SIGINT)}
+        try:
+            os.write(writer,b'last command output');timer.start()
+            with tempfile.TemporaryDirectory() as temporary, \
+                    mock.patch.object(module,'_nonreaping_wait',return_value=lambda pid:0), \
+                    mock.patch.object(module.subprocess,'Popen',return_value=process), \
+                    mock.patch.object(module.os,'killpg'):
+                started=time.monotonic();result=module.run('never-executed',[],temporary,1);elapsed=time.monotonic()-started
+            self.assertLess(elapsed,.4,'packaged command waited for writer EOF')
+            self.assertEqual(set(result),{'exitCode','output','timedOut','outputLimitExceeded','cancelled'})
+            self.assertEqual(result['exitCode'],-1)
+            self.assertEqual(result['output'],'last command output')
+            self.assertFalse(result['cancelled'] or result['timedOut'] or result['outputLimitExceeded'])
+            with tempfile.TemporaryDirectory(prefix='asg-unsettled-receipt-') as temporary:
+                root=Path(temporary).resolve()
+                candidate,sdk,receipts=[root/name for name in ('candidate','sdk','receipts')]
+                candidate.mkdir();sdk.mkdir();receipts.mkdir(mode=0o700)
+                context={'version':1,'dispatchId':'candidate-p-1:3','sourceFingerprint':'a'*64,
+                         'approvalFingerprint':'b'*64,'executionFingerprint':'c'*64,'hostSessionId':'host-session'}
+                (receipts/'context.json').write_text(json.dumps(context))
+                receipt=module.CompletionReceipt(receipts,candidate,sdk,'resolve')
+                try:receipt.publish(result)
+                finally:receipt.close()
+                saved=json.loads((receipts/'resolve.result.json').read_text())
+                self.assertEqual(saved['result'],result)
+                self.assertEqual(saved['cleanup'],'unknown')
+            self.assertTrue(stream.closed)
+            self.assertEqual({sig:module.signal.getsignal(sig) for sig in before},before)
+        finally:
+            release();timer.cancel();timer.join(1);stream.close()
+            for sig,handler in before.items():module.signal.signal(sig,handler)
+
+
 class RetainedRootTests(unittest.TestCase):
     def execute(self, *, query=None, signal_effect=None, timeout=5, factory_error=None, close_error=False):
         events = []
-        class BrokenClose(io.BytesIO):
+        class BrokenClose(io.BufferedReader):
             def close(self):
                 if self.closed:
                     return
                 super().close()
                 raise OSError('owned output close failed')
-        output = BrokenClose(b'finished') if close_error else io.BytesIO(b'finished')
+        read_fd,writer=os.pipe();os.write(writer,b'finished');os.close(writer)
+        raw=os.fdopen(read_fd,'rb',buffering=0)
+        output = BrokenClose(raw) if close_error else io.BufferedReader(raw)
         process = mock.Mock(pid=12345, returncode=None, stdout=output)
         process.poll.side_effect = AssertionError('Root must not be reaped by poll')
         def wait(timeout):
@@ -46,16 +94,15 @@ class RetainedRootTests(unittest.TestCase):
             events.append(('signal', sig))
             if signal_effect:
                 signal_effect()
-        def thread(*, target, daemon):
-            return mock.Mock(start=target, join=lambda timeout: None)
         with mock.patch.object(module, '_nonreaping_wait',
                                side_effect=factory_error, return_value=observe), \
                 mock.patch.object(module.subprocess, 'Popen', return_value=process) as launch, \
-                mock.patch.object(module.os, 'killpg', side_effect=send) as kill, \
-                mock.patch.object(module.threading, 'Thread', side_effect=thread):
+                mock.patch.object(module.os, 'killpg', side_effect=send) as kill:
             try:
                 result = module.run('fixed-tool', ['fixed-argument'], '/candidate', timeout)
             except Exception as error:
+                if not launch.call_count:
+                    output.close()
                 return error, events, process, launch.call_count, kill.call_count
         return result, events, process, launch.call_count, kill.call_count
 

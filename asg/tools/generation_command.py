@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import selectors
 import stat
 import subprocess
 import sys
@@ -79,14 +80,64 @@ def _nonreaping_wait():
     return query
 
 
+class BoundedStageOutput:
+    """Single-threaded owned-pipe capture; EOF is never a shutdown prerequisite."""
+    def __init__(self, stream):
+        self.stream = stream
+        self.data = bytearray()
+        self.overflow = False
+        self.eof = False
+        self._selector = selectors.DefaultSelector()
+        try:
+            self._fd = stream.fileno()
+            os.set_blocking(self._fd, False)
+            self._selector.register(self._fd, selectors.EVENT_READ)
+        except BaseException:
+            self._selector.close()
+            raise
+
+    def capture(self, timeout):
+        if self.eof:
+            time.sleep(timeout)  # Keep live roots with closed stdout from busy-spinning.
+            return
+        try:
+            ready = self._selector.select(timeout)
+            if not ready:
+                return
+            chunk = os.read(self._fd, 4096)
+        except (BlockingIOError, InterruptedError):
+            return
+        if not chunk:
+            self.eof = True
+            return
+        remaining = OUTPUT_LIMIT_BYTES - len(self.data)
+        self.data.extend(chunk[:remaining])
+        self.overflow |= len(chunk) > remaining
+
+    def drain(self, timeout=.1):
+        if not 0 <= timeout <= .5:
+            raise ValueError('Invalid output drain bound')
+        deadline = time.monotonic() + timeout
+        while not self.eof:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            self.capture(min(.01, remaining))
+        return self.eof
+
+    def close(self):
+        try:
+            self._selector.close()
+        finally:
+            self.stream.close()
+
+
 def run(executable, arguments, cwd, timeout, parent_pid=None, environment=None):
     query_exit = _nonreaping_wait()  # Refuse unavailable capability before launch.
     owner = os.getpid()
     owned_pid = None
-    captured = bytearray()
-    lock = threading.Lock()
+    captured = None
     cancelled = threading.Event()
-    output_limit_exceeded = threading.Event()
     previous = {}
     if threading.current_thread() is threading.main_thread():
         for sig in (signal.SIGTERM, signal.SIGINT):
@@ -120,53 +171,48 @@ def run(executable, arguments, cwd, timeout, parent_pid=None, environment=None):
         process = subprocess.Popen([executable, *arguments], cwd=cwd, env=environment, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, start_new_session=True)
         owned_pid = process.pid
-        def consume():
-            while True:
-                chunk = process.stdout.read1(4096)
-                if not chunk:
-                    break
-                with lock:
-                    remaining = OUTPUT_LIMIT_BYTES - len(captured)
-                    if len(chunk) > remaining:
-                        output_limit_exceeded.set()
-                    if remaining > 0:
-                        captured.extend(chunk[:remaining])
-        reader = threading.Thread(target=consume, daemon=True)
-        reader.start()
+        captured = BoundedStageOutput(process.stdout)
         deadline = time.monotonic() + timeout
         while root_exit() is None:
             if parent_pid and os.getppid() != parent_pid:
                 cancelled.set()
-            if output_limit_exceeded.is_set() or cancelled.is_set() or time.monotonic() >= deadline:
+            if captured.overflow or cancelled.is_set() or time.monotonic() >= deadline:
                 timed_out = time.monotonic() >= deadline
                 break
-            time.sleep(0.05)
+            captured.capture(.05)
         # Always clean descendants too, even if a parent exited leaving workers.
         signal_group(signal.SIGTERM)
         grace_deadline = time.monotonic() + 2
         while root_exit() is None and time.monotonic() < grace_deadline:
-            time.sleep(.01)
+            captured.capture(.01)
         signal_group(signal.SIGKILL)
         process.wait(timeout=2)  # Final group signal precedes the only normal reap.
-        reader.join(timeout=2)
+        settled = captured.drain()
         if parent_pid and os.getppid() != parent_pid:
             cancelled.set()
-        with lock:
-            output = bytes(captured).decode('utf-8', errors='replace')
-        return {'exitCode': -1 if timed_out or cancelled.is_set() or output_limit_exceeded.is_set() else process.returncode,
-                'cancelled': cancelled.is_set(), 'timedOut': timed_out, 'outputLimitExceeded': output_limit_exceeded.is_set(), 'output': output}
+        output = bytes(captured.data).decode('utf-8', errors='replace')
+        return {'exitCode': -1 if not settled or timed_out or cancelled.is_set() or captured.overflow else process.returncode,
+                'cancelled': cancelled.is_set(), 'timedOut': timed_out, 'outputLimitExceeded': captured.overflow, 'output': output}
     finally:
+        failed = sys.exc_info()[0] is not None
         try:
             if process is not None and process.returncode is None:
-                signal_group(signal.SIGKILL)
-                process.wait(timeout=2)
+                try:
+                    signal_group(signal.SIGKILL)
+                    process.wait(timeout=2)
+                except (OSError, subprocess.SubprocessError):
+                    if not failed:
+                        raise
         finally:
             try:
-                if process is not None:
+                if captured is not None:
+                    captured.close()
+                elif process is not None:
                     process.stdout.close()
+            except OSError:
+                if not failed:
+                    raise
             finally:
-                # Pipe teardown can raise; never leave this run's Stop handlers
-                # installed after the command has settled or ownership was lost.
                 for sig, handler in previous.items():
                     signal.signal(sig, handler)
 
