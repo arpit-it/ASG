@@ -3,10 +3,14 @@
 """Portable defenses for the fixed real-runner dispatch adapter."""
 import hashlib
 import json
+import os
+import signal
+import threading
+import time
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 import f12_runner_adapters as adapters
 
@@ -21,6 +25,65 @@ class AdapterTests(unittest.TestCase):
         self.out=self.cache/'fixture_b/1234567890/hook.dill';self.out.parent.mkdir(parents=True)
         self.script=self.source/'fixture_b/hook/build.dart';self.script.parent.mkdir(parents=True);self.script.write_text('fixed')
         self.compile=['compile','kernel','--packages='+str(self.packages),'--output='+str(self.out),'--depfile='+str(self.out)+'.d',str(self.script)]
+    def test_dispatch_unsettled_output_does_not_wait_for_writer_eof(self):
+        read_fd, write_fd = os.pipe()
+        stream = os.fdopen(read_fd, 'rb')
+        process = Mock(returncode=0, stdout=stream)
+        process.poll.return_value = 0
+        self.out.write_bytes(b'\x90\xab\xcd\xef')
+        ready = self.root/'ready';ready.write_text('{"port":1}')
+        self.config.update(sdk=str(self.root/'sdk'),tools='owned',compilerTools={},pinned={},case='positive',sentinel=str(self.root/'sentinel'),ready=str(ready),transcript=str(self.root/'transcript'))
+        lock = threading.Lock();released = False
+        def release():
+            nonlocal released
+            with lock:
+                if not released:
+                    os.close(write_fd);released = True
+        timer = threading.Timer(.8,release)
+        before = {sig:signal.getsignal(sig) for sig in (signal.SIGTERM,signal.SIGINT)}
+        try:
+            os.write(write_fd,b'owned output');timer.start()
+            with patch.object(adapters.os,'getcwd',return_value=str(self.project)), \
+                    patch.object(adapters.boundary,'toolchain',return_value=(None,None,None,'owned')), \
+                    patch.object(adapters.boundary,'profile',return_value='(deny default)'), \
+                    patch.object(adapters.subprocess,'Popen',return_value=process):
+                started=time.monotonic();result=adapters.dispatch(self.config,self.compile);elapsed=time.monotonic()-started
+            self.assertLess(elapsed,.4,'dispatch cleanup waited for writer EOF')
+            self.assertEqual(result,2)
+            report=json.loads(Path(self.config['transcript']).read_text())
+            self.assertEqual(report['error'],'Unsettled child output')
+            self.assertFalse(report['pass'])
+            self.assertTrue(stream.closed)
+            self.assertEqual({sig:signal.getsignal(sig) for sig in before},before)
+            process.kill.assert_not_called()
+        finally:
+            release();timer.cancel();timer.join(1);stream.close()
+            for sig,handler in before.items():signal.signal(sig,handler)
+
+    def test_dispatch_completed_output_keeps_success(self):
+        read_fd,write_fd=os.pipe();os.write(write_fd,b'owned output');os.close(write_fd)
+        stream=os.fdopen(read_fd,'rb');self.addCleanup(stream.close)
+        process=Mock(returncode=0,stdout=stream);process.poll.return_value=0
+        self.out.write_bytes(b'\x90\xab\xcd\xef')
+        ready=self.root/'ready';ready.write_text('{"port":1}')
+        self.config.update(sdk=str(self.root/'sdk'),tools='owned',compilerTools={},pinned={},case='positive',sentinel=str(self.root/'sentinel'),ready=str(ready),transcript=str(self.root/'transcript'))
+        with patch.object(adapters.os,'getcwd',return_value=str(self.project)), \
+                patch.object(adapters.boundary,'toolchain',return_value=(None,None,None,'owned')), \
+                patch.object(adapters.boundary,'profile',return_value='(deny default)'), \
+                patch.object(adapters.subprocess,'Popen',return_value=process):
+            self.assertEqual(adapters.dispatch(self.config,self.compile),0)
+        report=json.loads(Path(self.config['transcript']).read_text())
+        self.assertTrue(report['pass']);self.assertEqual(report['output'],'owned output')
+        self.assertTrue(stream.closed);process.kill.assert_not_called()
+
+    def test_transcript_failure_restores_stop_handlers(self):
+        self.config['transcript']=str(self.root/'transcript')
+        before={sig:signal.getsignal(sig) for sig in (signal.SIGTERM,signal.SIGINT)}
+        with patch('builtins.open',side_effect=OSError('owned transcript denied')):
+            with self.assertRaisesRegex(OSError,'owned transcript denied'):
+                adapters.dispatch(self.config,['run','untrusted'])
+        self.assertEqual({sig:signal.getsignal(sig) for sig in before},before)
+
     def test_real_compile_shape_is_admitted(self):
         result=adapters.admit(self.compile,self.config,str(self.project));self.assertEqual(result[:3],('compile',self.script,self.out))
     def test_command_expansion_and_context_fail_before_launch(self):
