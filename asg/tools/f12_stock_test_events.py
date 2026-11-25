@@ -176,39 +176,13 @@ def result_matches(case, families, execution):
 
 
 def settle_reaped_group(pgid):
-    """Return a diagnostic unless a signal-zero probe confirms group absence."""
-    deadline = time.monotonic() + .5
-    kill_attempted = False
-    denial = None
-    while True:
-        try:
-            os.killpg(pgid, 0)
-        except ProcessLookupError:
-            return None
-        except PermissionError:
-            denial = 'signal-zero probe denied'
-        except OSError as error:
-            return f'Could not verify driver process group cleanup: {error}'
-        else:
-            if not kill_attempted:
-                kill_attempted = True
-                try:
-                    os.killpg(pgid, signal.SIGKILL)
-                except ProcessLookupError:
-                    # A second signal-zero probe supplies the absence evidence.
-                    continue
-                except PermissionError:
-                    denial = 'post-reap SIGKILL denied'
-                except OSError as error:
-                    return f'Could not settle driver process group: {error}'
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return f'Driver process group cleanup could not be confirmed: {denial or "group still present"}'
-        time.sleep(min(.02, remaining))
+    """Legacy diagnostic only: a reaped numeric group must never be controlled."""
+    return 'Driver descendant cleanup remains unknown after root reap'
 
 
 def run_driver(argv, root, config, sdk, source, case):
-    """Own and settle the fixed driver and all of its confined descendants."""
+    """Retain the fixed driver through signals; descendant cleanup stays unknown."""
+    ownership = boundary.RetainedStageRoot()
     ready = Path(config['ready'])
     waiting = Path(config['engineDir']) / 'waiting'
     output = bytearray()
@@ -222,12 +196,7 @@ def run_driver(argv, root, config, sdk, source, case):
         nonlocal stop
         stop = True
 
-    def signal_group(sig):
-        try:
-            os.killpg(process.pid, sig)
-            return True
-        except ProcessLookupError:
-            return False
+    signal_group = ownership.signal_group
 
     previous = {sig: signal.signal(sig, request_stop) for sig in (signal.SIGTERM, signal.SIGINT)}
     process = None
@@ -240,6 +209,7 @@ def run_driver(argv, root, config, sdk, source, case):
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, close_fds=True,
             start_new_session=True, preexec_fn=boundary.limits,
         )
+        ownership.bind(process)
         with selectors.DefaultSelector() as selector:
             selector.register(process.stdout, selectors.EVENT_READ)
 
@@ -254,7 +224,7 @@ def run_driver(argv, root, config, sdk, source, case):
                     output.extend(chunk[:room])
                     output_overflow |= len(chunk) > room
 
-            while process.poll() is None:
+            while ownership.exit() is None:
                 if ready.exists() and port is None:
                     port = read_port(ready)
                     for family in FAMILIES:
@@ -274,13 +244,12 @@ def run_driver(argv, root, config, sdk, source, case):
                 if reason:
                     break
                 capture(.02)
-            if process.poll() is None:
-                signal_group(signal.SIGTERM)
-            try:
-                process.wait(timeout=.4)
-            except subprocess.TimeoutExpired:
-                signal_group(signal.SIGKILL)
-                process.wait(timeout=2)
+            signal_group(signal.SIGTERM)
+            grace = time.monotonic() + .4
+            while ownership.exit() is None and time.monotonic() < grace:
+                capture(.01)
+            signal_group(signal.SIGKILL)
+            process.wait(timeout=2)
             cleanup_started = True
             cleanup_error = settle_reaped_group(process.pid)
             drain_until = time.monotonic() + .5
@@ -291,9 +260,10 @@ def run_driver(argv, root, config, sdk, source, case):
             if output_overflow:
                 reason = 'outputLimit'
         execution = {
-            'exitCode': process.returncode, 'reason': reason, 'port': port,
+            'exitCode': process.returncode, 'reason': reason or 'cleanupUnknown', 'port': port,
             'waitEntered': wait_entered, 'output': output.decode(errors='replace'),
-            'groupReaped': cleanup_error is None, 'argv': list(map(str, argv)),
+            'rootReaped': True, 'groupReaped': False, 'groupCleanup': 'unknown',
+            'argv': list(map(str, argv)),
             'elapsedSeconds': time.monotonic() - started,
         }
         if cleanup_error is not None:
@@ -303,10 +273,9 @@ def run_driver(argv, root, config, sdk, source, case):
         failed = True
         if process is not None and not cleanup_started:
             try:
-                if process.poll() is None:
+                if process.returncode is None:
                     signal_group(signal.SIGKILL)
-                process.wait(timeout=2)
-                settle_reaped_group(process.pid)
+                    process.wait(timeout=2)
             except (OSError, subprocess.SubprocessError):
                 # Preserve the original error when emergency cleanup also fails.
                 pass

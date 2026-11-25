@@ -10,39 +10,53 @@ import sys
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import Mock, call, patch
+from unittest.mock import Mock, patch
 
 import f12_stock_test_events as events
 
 
 class StockTestEventsTest(unittest.TestCase):
-    def test_reaped_group_absence_needs_no_kill(self):
-        with patch.object(events.os, 'killpg', side_effect=ProcessLookupError) as killpg:
-            self.assertIsNone(events.settle_reaped_group(123))
-        killpg.assert_called_once_with(123, 0)
+    def test_post_reap_settler_never_signals_or_queries_numeric_group(self):
+        with patch.object(events.os, 'killpg', side_effect=AssertionError('post-reap numeric group used')) as kill:
+            result = events.settle_reaped_group(123)
+        kill.assert_not_called()
+        self.assertIsNotNone(result)
+        self.assertIn('unknown', result.lower())
 
-    def test_post_reap_kill_denial_requires_a_later_absence_probe(self):
-        observations = [None, PermissionError, PermissionError, ProcessLookupError]
-        with (patch.object(events.os, 'killpg', side_effect=observations) as killpg,
-              patch.object(events.time, 'monotonic', side_effect=[0, .01, .02]),
-              patch.object(events.time, 'sleep')):
-            self.assertIsNone(events.settle_reaped_group(123))
-        self.assertEqual(killpg.call_args_list, [
-            call(123, 0), call(123, signal.SIGKILL), call(123, 0), call(123, 0),
-        ])
 
-    def test_unconfirmed_group_cleanup_has_a_bounded_diagnostic(self):
-        for observations, message in (
-            ([PermissionError, PermissionError], 'signal-zero probe denied'),
-            ([None, PermissionError, None], 'post-reap SIGKILL denied'),
-            ([None, None, None], 'group still present'),
-        ):
-            with self.subTest(message=message):
-                with (patch.object(events.os, 'killpg', side_effect=observations),
-                      patch.object(events.time, 'monotonic', side_effect=[0, .49, .5]),
-                      patch.object(events.time, 'sleep') as sleep):
-                    self.assertIn(message, events.settle_reaped_group(123))
-                sleep.assert_called_once()
+    def test_post_reap_settling_never_retries_or_claims_absence(self):
+        with (patch.object(events.os, 'killpg', side_effect=ProcessLookupError) as send,
+              patch.object(events.time, 'sleep') as sleep):
+            self.assertIsNotNone(events.settle_reaped_group(123))
+        send.assert_not_called()
+        sleep.assert_not_called()
+
+    def test_driver_final_group_signal_precedes_only_reap(self):
+        process = Mock(pid=123, returncode=None, stdout=io.BytesIO(b''))
+        process.poll.side_effect = AssertionError('poll reaps root')
+        observations = []
+        def send(pid, sig):
+            self.assertIsNone(process.returncode)
+            self.assertEqual(pid, 123)
+            observations.append(sig)
+        def reap(timeout):
+            process.returncode = 0
+        process.wait.side_effect = reap
+        selector = Mock()
+        selector.get_map.return_value = {}
+        with tempfile.TemporaryDirectory() as temporary, \
+                patch.object(events.boundary, '_nonreaping_wait', return_value=lambda pid: 0), \
+                patch.object(events.subprocess, 'Popen', return_value=process), \
+                patch.object(events.selectors, 'DefaultSelector', return_value=contextlib.nullcontext(selector)), \
+                patch.object(events.os, 'killpg', side_effect=send):
+            root = Path(temporary)
+            result = events.run_driver([], root, {'ready':root/'ready','engineDir':root}, root, root, 'positive')
+        self.assertEqual(observations, [signal.SIGTERM, signal.SIGKILL])
+        self.assertEqual(process.wait.call_count, 1)
+        process.poll.assert_not_called()
+        self.assertTrue(result['rootReaped'])
+        self.assertFalse(result['groupReaped'])
+        self.assertEqual(result['groupCleanup'], 'unknown')
 
     def test_driver_report_retains_unconfirmed_cleanup(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -66,10 +80,11 @@ class StockTestEventsTest(unittest.TestCase):
             ready = root / 'ready'
             ready.touch()
             config = {'ready': ready, 'engineDir': root}
-            process = Mock(pid=123)
-            process.poll.return_value = None
+            process = Mock(pid=123, returncode=None)
+            process.poll.side_effect = AssertionError("poll reaps root")
             process.stdout.close.side_effect = OSError('pipe close denied')
-            with (patch.object(events.subprocess, 'Popen', return_value=process),
+            with (patch.object(events.boundary, '_nonreaping_wait', return_value=lambda pid: None),
+                  patch.object(events.subprocess, 'Popen', return_value=process),
                   patch.object(events.selectors, 'DefaultSelector'),
                   patch.object(events, 'read_port', side_effect=ValueError('bad receipt')),
                   patch.object(events.os, 'killpg', side_effect=PermissionError) as killpg):

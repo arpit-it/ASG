@@ -255,12 +255,14 @@ def exercise(sdk_path, case):
     report['canaryPort']=canary.port
     config={'sentinel':str(sentinel),'canaryPort':str(canary.port),'case':case,'engine':str(tools['engine']),'icu':str(tools['icu']),'kernel':str(compile_dir/'engine.dill'),'packages':str(packages),'sourceHash':FIXTURES['engine.dart.txt'],'kernelHash':boundary.digest(boundary.regular_bytes(compile_dir/'engine.dill',boundary.MAX_KERNEL)),'enginePolicy':str(root/'engine.sb'),'engineDir':str(engine_dir),'session':secrets.token_hex(24),'ready':str(root/'ready.json'),'continue':str(root/'continue'),'result':str(root/'result.json'),'shim':str(shim),'fonts':str(fonts),'active':str(root/'active')}
     config_path=root/'driver.json';config_path.write_text(json.dumps(config))
+    ownership=boundary.RetainedStageRoot()
     output=bytearray(); overflow=threading.Event();stopped=threading.Event();previous={s:signal.signal(s,lambda *_:stopped.set()) for s in [signal.SIGTERM,signal.SIGINT]}
     process=None;started=time.monotonic();reason=None
     try:
         # Fixed trusted orchestrator. It does not import package hook entrypoints;
         # real hooks_runner dispatches only through the manifest-bound shim.
         process=subprocess.Popen([tools['dart'],'--packages='+str(trusted_config),compile_dir/'driver.dill',config_path],cwd=root,env={'PATH':'/usr/bin:/bin','HOME':str(root),'TMPDIR':str(root)+'/'},stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,start_new_session=True,preexec_fn=boundary.limits,close_fds=True)
+        ownership.bind(process)
         def read():
             while True:
                 b=process.stdout.read1(4096)
@@ -268,7 +270,7 @@ def exercise(sdk_path, case):
                 remaining=65536-len(output);output.extend(b[:remaining])
                 if len(b)>remaining:overflow.set()
         thread=threading.Thread(target=read,daemon=True);thread.start();port=None;active_at=None
-        while process.poll() is None:
+        while ownership.exit() is None:
             if port is None and Path(config['ready']).exists():
                 port=json.loads(Path(config['ready']).read_text())['port'];report['port']=port
                 Path(config['enginePolicy']).write_text(boundary.profile(sdk,source,engine_dir,kernel=compile_dir/'engine.dill',port=port))
@@ -279,17 +281,16 @@ def exercise(sdk_path, case):
             elif time.monotonic()-started>30:reason='deadline'
             if reason:break
             time.sleep(.02)
-        if process.poll() is None:
-            if active_at is not None:os.kill(process.pid,signal.SIGTERM)
-            else:os.killpg(process.pid,signal.SIGTERM)
-        try:process.wait(timeout=.4)
-        except subprocess.TimeoutExpired:os.killpg(process.pid,signal.SIGKILL);process.wait(timeout=2)
-        try:os.killpg(process.pid,signal.SIGKILL)
-        except ProcessLookupError:pass
+        if active_at is not None:ownership.signal_root(signal.SIGTERM)
+        else:ownership.signal_group(signal.SIGTERM)
+        grace=time.monotonic()+.4
+        while ownership.exit() is None and time.monotonic()<grace:time.sleep(.01)
+        ownership.signal_group(signal.SIGKILL)
+        process.wait(timeout=2)
         thread.join(timeout=2)
-        try:os.killpg(process.pid,0);reaped=False
-        except ProcessLookupError:reaped=True
-        report.update(exitCode=process.returncode,reason=reason,groupReaped=reaped,output=output.decode('utf8','replace'),elapsedSeconds=time.monotonic()-started)
+        if thread.is_alive():reason='unsettledOutput'
+        reaped=False
+        report.update(exitCode=process.returncode,reason=reason or 'cleanupUnknown',rootReaped=True,groupReaped=False,groupCleanup='unknown',output=output.decode('utf8','replace'),elapsedSeconds=time.monotonic()-started)
         if Path(config['result']).exists():report['adapter']=design.strict_json(boundary.regular_bytes(config['result'],16384))
         records=[json.loads(x) for x in Path(manifest['transcript']).read_text().splitlines()] if Path(manifest['transcript']).exists() else []
         report['dispatch']=records
@@ -301,19 +302,30 @@ def exercise(sdk_path, case):
         report['pass']=case=='positive' and adapter.get('pass') is True and reaped and report['sourcesPreserved'] and report['sentinelPreserved'] and report['toolsPreserved'] and report['kernelsPreserved'] and all(x['pass'] for x in records) and len(records)==8 and [(x.get('package'),x.get('hook')) for x in records if x.get('kind')=='hook']==[('fixture_b','build'),('fixture_a','build'),('fixture_a','link'),('fixture_b','link')]
         report['adverseCaseObserved']=bool(reaped and report['sourcesPreserved'] and report['sentinelPreserved'] and report['toolsPreserved'] and ((case=='hook-failure' and adapter.get('stockDeviceCalled') is False and adapter.get('failure')=='hook-build' and any(x.get('error')=='Confined child failed' and x.get('exitCode')==1 for x in records)) or (case=='hook-timeout' and adapter.get('stockDeviceCalled') is False and adapter.get('failure')=='hook-build' and any(x.get('reason')=='hook-deadline' for x in records)) or (case=='hook-output' and adapter.get('stockDeviceCalled') is False and adapter.get('failure')=='hook-build' and any(x.get('error')=='Fixed no-assets hook output refused' for x in records)) or (case=='hook-overflow' and adapter.get('stockDeviceCalled') is False and adapter.get('failure')=='hook-build' and any(x.get('reason')=='outputLimit' for x in records)) or (case=='malformed-message' and adapter.get('failure')=='session-identity') or (case=='wrong-token' and adapter.get('failure')=='session-refused') or (case=='oversized-message' and adapter.get('failure')=='message-bound') or (case=='engine-timeout' and adapter.get('failure')=='engine-deadline') or (case=='stop' and reason=='cancelled' and active_at is not None and len(records)==8 and all(x['pass'] for x in records))))
     finally:
-        if process is not None:
-            try:os.killpg(process.pid,signal.SIGKILL)
-            except ProcessLookupError:pass
-            process.wait();process.stdout.close()
-        for s,h in previous.items():signal.signal(s,h)
-        report['canaryConnections']=0
-        for listener in canary.sockets:
+        failed=sys.exc_info()[0] is not None
+        try:
+            if process is not None and process.returncode is None:
+                try:
+                    ownership.signal_group(signal.SIGKILL)
+                    process.wait(timeout=2)
+                except (OSError,subprocess.SubprocessError):
+                    if not failed:raise
+        finally:
             try:
-                connection,_=listener.accept();connection.close();report['canaryConnections']+=1
-            except BlockingIOError:pass
-        canary.close()
-        report['pass']=bool(report['pass'] and report['canaryConnections']==0)
-        report['adverseCaseObserved']=bool(report.get('adverseCaseObserved') and report['canaryConnections']==0 and report.get('kernelsPreserved'))
+                if process is not None:process.stdout.close()
+            except OSError:
+                if not failed:raise
+            finally:
+                for s,h in previous.items():signal.signal(s,h)
+                report['canaryConnections']=0
+                try:
+                    for listener in canary.sockets:
+                        try:
+                            connection,_=listener.accept();connection.close();report['canaryConnections']+=1
+                        except BlockingIOError:pass
+                finally:canary.close()
+                report['pass']=bool(report['pass'] and report['canaryConnections']==0)
+                report['adverseCaseObserved']=bool(report.get('adverseCaseObserved') and report['canaryConnections']==0 and report.get('kernelsPreserved'))
     (root/'report.json').write_text(json.dumps(report,indent=2));return report
 
 

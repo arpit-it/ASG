@@ -163,6 +163,58 @@ def limits():
     resource.setrlimit(resource.RLIMIT_NOFILE, (128, 128))
 
 
+class RetainedStageRoot:
+    """Exclusive direct-child handle; never evidence of descendant cessation."""
+    def __init__(self):
+        self._query = _nonreaping_wait()  # Capability refusal before launch.
+        self._owner = os.getpid()
+        self._process = None
+        self._pid = None
+        self._closed = False
+
+    def bind(self, process):
+        if (self._process is not None or os.getpid() != self._owner or
+                type(process.pid) is not int or not 1 < process.pid <= 2147483647 or
+                process.returncode is not None):
+            raise ChildProcessError('Exclusive stage root binding is unavailable')
+        self._process, self._pid = process, process.pid
+
+    def _require_owned(self):
+        if (self._closed or os.getpid() != self._owner or self._process is None or
+                self._process.pid != self._pid or self._process.returncode is not None):
+            raise ChildProcessError('Exclusive stage root ownership is unavailable')
+
+    def exit(self):
+        try:
+            self._require_owned()
+            result = self._query(self._pid)
+            self._require_owned()
+            return result
+        except BaseException:
+            self._closed = True
+            raise
+
+    def _signal(self, sig, *, group):
+        if sig not in (signal.SIGTERM, signal.SIGKILL):
+            raise ValueError('Only bounded stage termination signals are supported')
+        self.exit()
+        try:
+            (os.killpg if group else os.kill)(self._pid, sig)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            if self.exit() is None:
+                raise
+            return False
+
+    def signal_group(self, sig):
+        return self._signal(sig, group=True)
+
+    def signal_root(self, sig):
+        return self._signal(sig, group=False)
+
+
 def run_stage(argv, cwd, env, policy, *, timeout=30, cancel_after=None):
     """Fixed trusted stage only; retain the root through the final group signal.
 
@@ -171,9 +223,7 @@ def run_stage(argv, cwd, env, policy, *, timeout=30, cancel_after=None):
     """
     if not 0 < timeout <= 30:
         raise ValueError('Invalid stage deadline')
-    query_exit = _nonreaping_wait()  # Refuse missing capability before launch.
-    owner = os.getpid()
-    owned_pid = None
+    ownership = RetainedStageRoot()
     policy_path = cwd / 'policy.sb'
     policy_path.write_text(policy)
     policy_path.chmod(0o600)
@@ -187,30 +237,13 @@ def run_stage(argv, cwd, env, policy, *, timeout=30, cancel_after=None):
     process = None
     started = time.monotonic()
     reason = None
-    def root_exit():
-        def require_owned():
-            if (os.getpid() != owner or process.pid != owned_pid or
-                    process.returncode is not None):
-                raise ChildProcessError('Exclusive stage root ownership is unavailable')
-        require_owned()
-        result = query_exit(owned_pid)
-        require_owned()
-        return result
-    def kill_group(sig):
-        root_exit()
-        try:
-            os.killpg(owned_pid, sig)
-        except ProcessLookupError:
-            pass
-        except PermissionError:
-            if root_exit() is None:
-                raise
+    root_exit, kill_group = ownership.exit, ownership.signal_group
     try:
         process = subprocess.Popen(['/usr/bin/sandbox-exec', '-f', str(policy_path), *map(str, argv)],
                                    cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    start_new_session=True, preexec_fn=limits, close_fds=True)
-        owned_pid = process.pid
+        ownership.bind(process)
         def read():
             while True:
                 data = process.stdout.read1(4096)
