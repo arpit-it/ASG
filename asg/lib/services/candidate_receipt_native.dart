@@ -158,20 +158,23 @@ final class CandidateReceiptFiles {
         path.normalize(root.absolute.path)) {
       throw StateError('Linked candidate receipt storage refused.');
     }
-    final entries = await root.list(followLinks: false).toList();
-    final matches = entries
-        .where((item) => path.basename(item.path).startsWith(_prefix(dispatch)))
-        .toList();
-    if (matches.any((item) => item is! Directory)) {
-      throw StateError('Linked candidate receipt dispatch refused.');
-    }
-    final directories = matches.cast<Directory>();
-    for (final directory in directories) {
-      if ((await directory.stat()).mode & 0x3f != 0) {
+    final prefix = _prefix(dispatch);
+    Directory? match;
+    await for (final entry in root.list(followLinks: false)) {
+      if (!path.basename(entry.path).startsWith(prefix)) continue;
+      if (entry is! Directory) {
+        throw StateError('Linked candidate receipt dispatch refused.');
+      }
+      if ((await entry.stat()).mode & 0x3f != 0) {
         throw StateError('Candidate receipt dispatch is no longer private.');
       }
+      if (match != null) {
+        // Leaving await-for cancels enumeration; no unrelated tail is retained.
+        throw StateError('Ambiguous candidate receipt dispatch.');
+      }
+      match = entry;
     }
-    return directories;
+    return match == null ? const [] : [match];
   }
 
   Future<Object?> _read(File file, int limit) async {
