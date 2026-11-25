@@ -87,6 +87,7 @@ final class PublishedTaskEvidence {
                 'Recorded target: ${result.target.file} — ${result.target.name}',
                 'Recorded named target: ${result.passed ? 'passed' : 'not passed'}',
                 'Recorded exit: ${result.exitCode}',
+                if (result.outputIncomplete) 'Output capture incomplete',
                 'Cancelled: ${result.cancelled}; timed out: ${result.timedOut}; output limit reached: ${result.outputLimitExceeded}',
                 'Observed at ${named.observedAt.toUtc().toIso8601String()}',
               ]);

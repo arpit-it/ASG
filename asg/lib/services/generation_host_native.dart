@@ -404,6 +404,7 @@ class NativeGenerationHost
           output: result.output,
           timedOut: result.timedOut,
           outputLimitExceeded: result.outputLimitExceeded,
+          outputIncomplete: result.outputIncomplete,
           cancelled: true,
         );
       }
@@ -418,6 +419,8 @@ class NativeGenerationHost
               ? '$operation was cancelled. Verification stopped.'
               : result.outputLimitExceeded
               ? '$operation exceeded the 64 KiB output limit. Verification stopped.'
+              : result.outputIncomplete
+              ? '$operation output capture is incomplete. Verification stopped; retained exit ${result.exitCode}.'
               : '$operation failed. Inspect its output and retry verification after fixing the installed toolchain.',
         );
         await progress(current);

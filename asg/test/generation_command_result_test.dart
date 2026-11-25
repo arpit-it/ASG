@@ -17,6 +17,53 @@ Map<String, Object?> result() => {
 };
 
 void main() {
+  test('incomplete capture retains exit and remains failed after reopen', () {
+    final command = GenerationCommandResult.decode(
+      jsonEncode({...result(), 'outputIncomplete': true}),
+    );
+    final step = command.step('analyze');
+    expect(step.exitCode, 0);
+    expect(step.succeeded, isFalse);
+    expect(step.toJson()['outputIncomplete'], true);
+    final reopened = GenerationStep.fromJson(step.toJson());
+    expect(reopened.exitCode, 0);
+    expect(reopened.succeeded, isFalse);
+    expect(reopened.output, 'checked');
+    expect(
+      GenerationCommandResult.decode(jsonEncode(result()))
+          .step('analyze')
+          .toJson()
+          .containsKey('outputIncomplete'),
+      isFalse,
+    );
+    for (final marker in [null, 1, 'true', {}]) {
+      expect(
+        () => GenerationCommandResult.decode(
+          jsonEncode({...result(), 'outputIncomplete': marker}),
+        ),
+        throwsFormatException,
+      );
+    }
+    expect(
+      () => GenerationCommandResult.decode(
+        jsonEncode({
+          ...result(),
+          'outputIncomplete': true,
+          'artifactPath': 'build/asg-web-abcdefgh',
+        }),
+        expectWebArtifact: true,
+      ),
+      throwsFormatException,
+    );
+    expect(
+      GenerationCommandResult.decode(
+        jsonEncode({...result(), 'outputIncomplete': true}),
+        expectWebArtifact: true,
+      ).step('build').succeeded,
+      isFalse,
+    );
+  });
+
   test('raw ordinary helper results reject duplicate decoded keys', () {
     final raw = jsonEncode(result());
     for (final duplicate in [

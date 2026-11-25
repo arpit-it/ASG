@@ -93,6 +93,7 @@ class RepairAttempt {
         step.cancelled ||
         step.timedOut ||
         step.outputLimitExceeded ||
+        step.outputIncomplete ||
         snapshot.pendingOperation.isNotEmpty ||
         snapshot.failedOperation.isNotEmpty) {
       throw const FormatException('Invalid repair failure evidence.');

@@ -272,6 +272,7 @@ class RequirementCheckReportStore {
                     timedOut: step?.timedOut ?? false,
                     cancelled: step?.cancelled ?? false,
                     outputLimitExceeded: step?.outputLimitExceeded ?? false,
+                    outputIncomplete: step?.outputIncomplete ?? false,
                   );
                 }(),
             ],
@@ -390,6 +391,7 @@ class RequirementCheckReportStore {
               'timedOut': s.timedOut,
               'cancelled': s.cancelled,
               'outputLimitExceeded': s.outputLimitExceeded,
+              if (s.outputIncomplete) 'outputIncomplete': true,
             },
         ],
       }),

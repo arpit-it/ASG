@@ -1389,6 +1389,35 @@ time.sleep(30)
     );
   }
 
+  test('incomplete output stops verification and retains exit before later commands', () async {
+    final prepared = await generate();
+    var calls = 0;
+    GeneratedProject? saved;
+    host = NativeGenerationHost(
+      loadAsset: assets,
+      runOperation: (project, operation) async {
+        calls++;
+        return GenerationStep(
+          operation: operation,
+          exitCode: 0,
+          output: 'retained prefix',
+          outputIncomplete: true,
+        );
+      },
+    );
+    final failed = await host.verify(prepared, (value) async => saved = value);
+    expect(calls, 1);
+    expect(failed.phase, SourceGenerationPhase.failed);
+    expect(failed.error, contains('output capture is incomplete'));
+    expect(saved!.steps.single.exitCode, 0);
+    expect(saved!.steps.single.outputIncomplete, isTrue);
+    expect(saved!.steps.single.output, 'retained prefix');
+    expect(
+      GeneratedProject.fromJson(saved!.toJson()).steps.single.succeeded,
+      isFalse,
+    );
+  });
+
   test('changed dependency metadata blocks later commands and retry', () async {
     final prepared = await generate();
     var calls = 0;
