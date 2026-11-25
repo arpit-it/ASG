@@ -4,6 +4,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:asg/models/candidate_operation_receipt.dart';
 import 'package:asg/models/candidate_verification_run.dart';
 import 'package:asg/models/plan_approval.dart';
 import 'package:asg/models/source_generation.dart';
@@ -80,6 +81,59 @@ void main() {
     );
   });
   tearDown(() async => temporary.delete(recursive: true));
+
+  CandidateReceiptContext budgetContext(int digits) => CandidateReceiptContext(
+    dispatchId: 'owned:${'1' * digits}',
+    sourceFingerprint: 'a' * 64,
+    approvalFingerprint: 'b' * 64,
+    executionFingerprint: 'c' * 64,
+    hostSessionId: 'd' * 64,
+  );
+  CandidateVerificationRun budgetRun(int digits) => CandidateVerificationRun(
+    number: run.number,
+    startedAt: run.startedAt,
+    finished: false,
+    dispatchId: 'owned:${'1' * digits}',
+    snapshot: run.snapshot,
+  );
+  for (final extra in [0, 100]) {
+    test(
+      'unpublishable receipt metadata refuses preparation before storage extra=$extra',
+      () async {
+        final digits =
+            4096 -
+            utf8.encode(jsonEncode(budgetContext(1).toJson())).length +
+            1 +
+            extra;
+        await expectLater(
+          files.prepare(budgetRun(digits), () {}),
+          throwsFormatException,
+        );
+        expect(await root.exists(), isFalse);
+      },
+    );
+  }
+  test('exact maximum intent fits native preparation helper publication and reader', () async {
+    final one = {
+      'version': 1,
+      'context': budgetContext(1).toJson(),
+      'operation': 'resolve',
+    };
+    final digits = 4096 - utf8.encode(jsonEncode(one)).length + 1;
+    final value = budgetRun(digits);
+    final directory = await files.prepare(value, () {});
+    final tools = Directory('tools').absolute.path;
+    final script =
+        'import sys;sys.path.insert(0,${jsonEncode(tools)});import generation_command as g;'
+        'r=g.CompletionReceipt(${jsonEncode(directory)},${jsonEncode(candidate.path)},${jsonEncode(sdk.path)},"resolve");'
+        'r.publish({"exitCode":7,"output":"synthetic schema fixture; no command","timedOut":False,"cancelled":False,"outputLimitExceeded":False});r.close()';
+    final published = await Process.run('python3', ['-I', '-B', '-c', script]);
+    expect(published.exitCode, 0, reason: '${published.stderr}');
+    expect(await File('$directory/resolve.intent.json').length(), 4096);
+    final saved = await files.read(value);
+    expect(saved.single.result.exitCode, 7);
+    expect(saved.single.context.dispatchId, value.dispatchId);
+  });
 
   Future<void> publish(String directory) async {
     final tools = Directory('tools').absolute.path;

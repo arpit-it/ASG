@@ -21,6 +21,7 @@ import fcntl
 
 COMMAND_TIMEOUT_SECONDS = 180
 OUTPUT_LIMIT_BYTES = 65536
+RECEIPT_METADATA_LIMIT_BYTES = 4096
 
 OPERATIONS = {
     'resolve': ['pub', 'get', '--offline'],
@@ -551,7 +552,8 @@ class CompletionReceipt:
             self.context = self._context()
             self.operation = operation
             self._publish(operation + '.intent.json', {
-                'version': 1, 'context': self.context, 'operation': operation})
+                'version': 1, 'context': self.context, 'operation': operation},
+                limit=RECEIPT_METADATA_LIMIT_BYTES)
         except BaseException:
             self.close()
             raise
@@ -560,10 +562,10 @@ class CompletionReceipt:
         descriptor = os.open('context.json', os.O_RDONLY | os.O_NOFOLLOW, dir_fd=self.fd)
         with os.fdopen(descriptor, 'rb') as stream:
             metadata = os.fstat(stream.fileno())
-            if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > 4096:
+            if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > RECEIPT_METADATA_LIMIT_BYTES:
                 raise ValueError('Invalid completion receipt context')
-            raw = stream.read(4097)
-        if len(raw) > 4096:
+            raw = stream.read(RECEIPT_METADATA_LIMIT_BYTES + 1)
+        if len(raw) > RECEIPT_METADATA_LIMIT_BYTES:
             raise ValueError('Oversized completion receipt context')
         def unique_members(pairs):
             value = {}
@@ -585,12 +587,12 @@ class CompletionReceipt:
             raise ValueError('Invalid completion receipt context')
         return value
 
-    def _publish(self, name, value):
+    def _publish(self, name, value, *, limit=512 * 1024):
         # Atomic, exclusive publication via a file descriptor anchored to the
         # private directory. An existing intent or result is never replaced.
         temporary = '.' + name + '-' + os.urandom(16).hex()
         encoded = json.dumps(value, ensure_ascii=True, separators=(',', ':')).encode('ascii')
-        if len(encoded) > 512 * 1024:
+        if len(encoded) > limit:
             raise ValueError('Oversized completion receipt')
         descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                              0o600, dir_fd=self.fd)
