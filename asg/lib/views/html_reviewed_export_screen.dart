@@ -6,10 +6,18 @@ import 'package:flutter/material.dart';
 import '../controllers/html_reviewed_export_controller.dart';
 import '../controllers/html_reviewed_preview_controller.dart';
 import 'html_reviewed_preview_screen.dart';
+import 'html_reviewed_registration_screen.dart';
+import '../controllers/html_reviewed_registration_controller.dart';
 
 class HtmlReviewedExportScreen extends StatefulWidget {
-  const HtmlReviewedExportScreen({super.key, required this.controller});
+  const HtmlReviewedExportScreen({
+    super.key,
+    required this.controller,
+    this.createRegistration,
+  });
   final HtmlReviewedExportController controller;
+  final HtmlReviewedRegistrationController Function(String directory)?
+  createRegistration;
   @override
   State<HtmlReviewedExportScreen> createState() =>
       _HtmlReviewedExportScreenState();
@@ -83,6 +91,22 @@ class _HtmlReviewedExportScreenState extends State<HtmlReviewedExportScreen> {
           if (destination != null)
             SelectableText('Unverified source exported to: $destination'),
           if (destination != null) ...[
+            if (widget.createRegistration case final create?)
+              OutlinedButton(
+                onPressed: c.busy || c.checking || !sourceCurrent
+                    ? null
+                    : () {
+                        final registration = create(destination);
+                        Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => HtmlReviewedRegistrationScreen(
+                              controller: registration,
+                            ),
+                          ),
+                        );
+                      },
+                child: const Text('Register reviewed HTML project…'),
+              ),
             OutlinedButton(
               onPressed: c.busy || c.checking || !sourceCurrent
                   ? null

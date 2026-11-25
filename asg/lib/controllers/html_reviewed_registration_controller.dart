@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+import 'dart:async';
+
+import '../models/project.dart';
+import '../models/html/saved_reviewed_html.dart';
+import '../models/html/html_source_proposal.dart';
+import '../services/html/html_reviewed_project_store.dart';
+import '../services/html/html_reviewed_source_check.dart';
+import 'base_controller.dart';
+
+class HtmlReviewedRegistrationController extends BaseController {
+  HtmlReviewedRegistrationController({
+    required this.proposal,
+    required this.directory,
+    required this.locallyEdited,
+    required this.authorizeSource,
+    required this.store,
+    HtmlReviewedSourceChecker? checker,
+    this.deadline = const Duration(seconds: 10),
+  }) : assert(deadline > Duration.zero),
+       checker = checker ?? createHtmlReviewedSourceChecker();
+  final HtmlSourceProposal proposal;
+  final String directory;
+  final bool locallyEdited;
+  final void Function() authorizeSource;
+  final HtmlReviewedProjectStore store;
+  final HtmlReviewedSourceChecker checker;
+  final Duration deadline;
+  bool _busy = false;
+  bool get busy => _busy;
+  String get name => _name;
+  String get reviewedName => _reviewedName;
+  String? get error => _error;
+  SavedReviewedHtml? get review => _review;
+  StudioProject? get registeredProject => _registeredProject;
+  String _name = '', _reviewedName = '';
+  String? _error;
+  SavedReviewedHtml? _review;
+  StudioProject? _registeredProject;
+  int _generation = 0;
+  bool get supported => checker.supported;
+
+  void editName(String value) {
+    if (isDisposed || _busy || _registeredProject != null) return;
+    _generation++;
+    _name = value;
+    _review = null;
+    _error = null;
+    update();
+  }
+
+  void prepareReview() {
+    if (isDisposed || _busy || _registeredProject != null) return;
+    final generation = ++_generation;
+    _review = null;
+    _error = null;
+    try {
+      authorizeSource();
+      if (isDisposed || generation != _generation) return;
+      if (!supported ||
+          StudioProject.validateName(_name.trim()) != null ||
+          _name.trim().length > 120 ||
+          _name.runes.any((r) => r < 32 || r == 127)) {
+        throw StateError('Registration unavailable or invalid name.');
+      }
+      _reviewedName = _name.trim();
+      _review = SavedReviewedHtml(
+        projectId: 'reviewed-html-${DateTime.now().microsecondsSinceEpoch}',
+        directory: directory,
+        proposal: proposal,
+        locallyEdited: locallyEdited,
+      );
+    } catch (_) {
+      _error = 'Choose a valid project name and a current source review. Registration requires macOS.';
+    }
+    update();
+  }
+
+  Future<void> confirm(SavedReviewedHtml displayed) async {
+    if (isDisposed ||
+        _busy ||
+        _registeredProject != null ||
+        !identical(displayed, _review) ||
+        !supported) {
+      return;
+    }
+    final generation = ++_generation;
+    _busy = true;
+    _error = null;
+    update();
+    void current() {
+      if (isDisposed ||
+          generation != _generation ||
+          !identical(displayed, _review)) {
+        throw StateError('Registration revoked.');
+      }
+    }
+
+    void authorize() {
+      current();
+      authorizeSource();
+      current();
+    }
+
+    final timer = Timer(deadline, () {
+      if (!isDisposed && _busy && generation == _generation) {
+        stop();
+        _error = 'Registration deadline reached. Waiting for the request to return; an already-saved registration may remain in Projects.';
+        update();
+      }
+    });
+    try {
+      authorize();
+      await checker.check(
+        directory: directory,
+        proposal: proposal,
+        authorizeRead: authorize,
+      );
+      authorize();
+      final project = await store.register(
+        displayed,
+        _reviewedName,
+        authorize: authorize,
+      );
+      // Own successful registration changes the original review's project list.
+      // Only lifecycle authority and the newly verified binding survive here.
+      current();
+      _registeredProject = project;
+    } catch (_) {
+      if (!isDisposed) _error ??= 'Registration failed, stopped or source review changed. Exported files and existing records were retained. An already-saved registration may remain in Projects; inspect before retrying.';
+    } finally {
+      timer.cancel();
+      _busy = false;
+      _review = null;
+      _error = _error?.replaceFirst(
+        'Waiting for the request to return;',
+        'The request has returned;',
+      );
+      update();
+    }
+  }
+
+  void stop() {
+    if (isDisposed || !_busy) return;
+    _generation++;
+    _review = null;
+    _error = 'Registration stopped. Waiting for the request to return; an already-saved registration may remain in Projects.';
+    update();
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    _review = null;
+    super.dispose();
+  }
+}

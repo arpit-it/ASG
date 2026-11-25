@@ -10,6 +10,8 @@ import '../controllers/html_reviewed_export_controller.dart';
 import '../services/html/html_source_export_factory.dart';
 import 'html_reviewed_export_screen.dart';
 import 'html_source_editor.dart';
+import '../controllers/html_reviewed_registration_controller.dart';
+import '../services/html/html_reviewed_project_store.dart';
 
 class HtmlSourceReviewScreen extends StatefulWidget {
   const HtmlSourceReviewScreen({super.key, required this.controller});
@@ -138,6 +140,7 @@ class _HtmlSourceReviewScreenState extends State<HtmlSourceReviewScreen> {
               onPressed: c.busy || editingProposal != null
                   ? null
                   : () {
+                      final locallyEdited = c.locallyEdited;
                       final exportController = HtmlReviewedExportController(
                         proposal: proposal,
                         authorizeSource: () => c.authorizeProposal(proposal),
@@ -147,6 +150,15 @@ class _HtmlSourceReviewScreenState extends State<HtmlSourceReviewScreen> {
                         MaterialPageRoute(
                           builder: (_) => HtmlReviewedExportScreen(
                             controller: exportController,
+                            createRegistration: (directory) =>
+                                HtmlReviewedRegistrationController(
+                                  proposal: proposal,
+                                  directory: directory,
+                                  locallyEdited: locallyEdited,
+                                  authorizeSource: () =>
+                                      c.authorizeProposal(proposal),
+                                  store: HtmlReviewedProjectStore(c.records),
+                                ),
                           ),
                         ),
                       );

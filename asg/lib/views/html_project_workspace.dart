@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../controllers/html_project_controller.dart';
 import '../controllers/html_source_review_controller.dart';
 import 'html_source_review_screen.dart';
+import 'html_reviewed_project_panel.dart';
 import '../controllers/html_preview_controller.dart';
 import '../models/html/html_export_request.dart';
 import '../services/html/html_plan_preview.dart';
@@ -150,6 +151,18 @@ class _HtmlProjectWorkspaceState extends State<HtmlProjectWorkspace> {
 
   @override
   Widget build(BuildContext context) {
+    if (controller.reviewed case final saved?) {
+      final body = HtmlReviewedProjectPanel(
+        controller: controller,
+        saved: saved,
+      );
+      return widget.embedded
+          ? body
+          : Scaffold(
+              appBar: AppBar(title: const Text('Reviewed HTML project')),
+              body: body,
+            );
+    }
     final body = ListView(
       padding: const EdgeInsets.all(24),
       children: [
@@ -157,7 +170,11 @@ class _HtmlProjectWorkspaceState extends State<HtmlProjectWorkspace> {
           widget.project.name,
           style: Theme.of(context).textTheme.headlineSmall,
         ),
-        const Text('Registered fixed HTML starter'),
+        Text(
+          controller.starter == null
+              ? 'HTML project metadata unavailable'
+              : 'Registered fixed HTML starter',
+        ),
         SelectableText(widget.project.location),
         const SizedBox(height: 12),
         const Text(
