@@ -17,6 +17,7 @@ final class RecoveryDispatchIdentity {
   }) {
     if (!AgentExecutionCheckpoint.isValidTaskId(taskId) ||
         dispatchRevision < 1 ||
+        dispatchRevision > AgentExecutionCheckpoint.maxRevision ||
         !AgentExecutionCheckpoint.isValidTaskId(hostSessionId) ||
         !RegExp(r'^[a-f0-9]{64}$').hasMatch(sourceFingerprint) ||
         !RegExp(r'^[a-f0-9]{64}$').hasMatch(approvalFingerprint)) {

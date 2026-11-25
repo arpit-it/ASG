@@ -4,6 +4,7 @@
 import 'dart:convert';
 
 import 'package:asg/models/agent_execution_checkpoint.dart';
+import 'package:asg/models/agent_recovery_decision.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const maxExactRevision = 9007199254740991;
@@ -15,7 +16,43 @@ Map<String, Object?> checkpointRecord(Object? revision) => {
   'phase': 'executing',
 };
 
+RecoveryDispatchIdentity recoveryIdentity(int revision) =>
+    RecoveryDispatchIdentity(
+      taskId: 'fixture',
+      dispatchRevision: revision,
+      operation: RecoveryOperation.resolve,
+      sourceFingerprint: 'a' * 64,
+      approvalFingerprint: 'b' * 64,
+      hostSessionId: 'fixture_host',
+    );
+
 void main() {
+  test('recovery identities reject revisions outside the portable domain', () {
+    for (final revision in [0, -1, maxExactRevision + 1]) {
+      expect(() => recoveryIdentity(revision), throwsArgumentError);
+    }
+    for (final wire in ['9007199254740992', '9007199254740993']) {
+      final revision = int.parse(wire);
+      expect(
+        () => recoveryIdentity(revision),
+        throwsArgumentError,
+        reason: wire,
+      );
+    }
+  });
+
+  test('safe recovery identities remain exact and distinct', () {
+    for (final revision in [1, 3, maxExactRevision - 1, maxExactRevision]) {
+      final current = recoveryIdentity(revision);
+      expect(current.dispatchRevision, revision);
+      expect(current.dispatchId, 'fixture:$revision');
+      expect(current.matches(recoveryIdentity(revision)), isTrue);
+    }
+    final last = recoveryIdentity(maxExactRevision);
+    expect(last.dispatchId, 'fixture:9007199254740991');
+    expect(last.matches(recoveryIdentity(maxExactRevision - 1)), isFalse);
+  });
+
   test('unsafe decoded revision values are refused on every runtime', () {
     for (final revision in [
       maxExactRevision + 1,
