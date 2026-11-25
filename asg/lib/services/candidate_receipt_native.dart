@@ -134,6 +134,16 @@ final class CandidateReceiptFiles {
       throw StateError('Candidate receipt dispatch already reserved.');
     }
     authorize();
+    final dispatchHash = sha256.convert(utf8.encode(context.dispatchId));
+    final reservation = File(path.join(root.path, '.$dispatchHash.reserved'));
+    try {
+      await reservation.create(exclusive: true);
+    } on PathExistsException {
+      throw StateError('Candidate receipt dispatch already reserved.');
+    }
+    // Keep the reservation if later preparation fails or consent is withdrawn.
+    // Its presence prevents reuse; it never establishes launch or cleanup.
+    authorize();
     // Temporary-directory defaults vary by host. Establish private permissions
     // before writing context, outside candidate and scratch profiles.
     final directory = await root.createTemp(_prefix(context.dispatchId));
