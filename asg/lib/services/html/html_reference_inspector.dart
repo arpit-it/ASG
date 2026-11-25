@@ -279,6 +279,16 @@ HtmlReferenceReport _inspect(HtmlSourceProposal proposal) {
       }
     }
     if (!_insideTemplate(element)) {
+      // Unlike the list-valued relations below, this is one exact ID reference.
+      final activeDescendant = element.attributes['aria-activedescendant'];
+      if (activeDescendant != null && activeDescendant.isNotEmpty) {
+        references++;
+        if (!ids.containsKey(activeDescendant)) {
+          report(
+            'Missing ARIA target: aria-activedescendant ${_label(activeDescendant)}',
+          );
+        }
+      }
       for (final attribute in const [
         'aria-labelledby',
         'aria-describedby',

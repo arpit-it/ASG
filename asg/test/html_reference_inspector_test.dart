@@ -455,6 +455,32 @@ void main() {
     ]);
   });
 
+  test('checks exact single ARIA active descendant references', () async {
+    final report = await inspectHtmlReferences(
+      proposal(
+        page(
+          '<div aria-activedescendant="live"></div>'
+          '<div aria-activedescendant="missing"></div>'
+          '<div aria-activedescendant="inert"></div>'
+          '<div aria-activedescendant="Live"></div>'
+          '<div aria-activedescendant="live other"></div>'
+          '<div aria-activedescendant=" live "></div>'
+          '<div aria-activedescendant=""></div>'
+          '<p id="live">Live</p><p id="other">Other</p>'
+          '<template><p id="inert">Inert</p><div aria-activedescendant="hidden"></div></template>',
+        ),
+      ),
+    );
+    expect(report.references, 6);
+    expect(report.messages, [
+      'Missing ARIA target: aria-activedescendant missing',
+      'Missing ARIA target: aria-activedescendant inert',
+      'Missing ARIA target: aria-activedescendant Live',
+      'Missing ARIA target: aria-activedescendant live other',
+      'Missing ARIA target: aria-activedescendant  live ',
+    ]);
+  });
+
   test('checks each live ARIA flow target', () async {
     final report = await inspectHtmlReferences(
       proposal(
