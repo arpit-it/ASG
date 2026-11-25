@@ -95,6 +95,80 @@ class StageRootLifetimeTests(unittest.TestCase):
                 signal.signal(sig, handler)
 
 
+class RetainedStageRootTests(unittest.TestCase):
+    def test_reaped_root_blocks_both_signal_paths_before_os_calls(self):
+        process = Mock(pid=123, returncode=None)
+        query = Mock(return_value=0)
+        with patch.object(boundary, '_nonreaping_wait', return_value=query), \
+                patch.object(boundary.os, 'killpg') as group, patch.object(boundary.os, 'kill') as root:
+            ownership = boundary.RetainedStageRoot()
+            ownership.bind(process)
+            process.returncode = 0
+            for send in (ownership.signal_group, ownership.signal_root):
+                with self.assertRaises(ChildProcessError):
+                    send(signal.SIGKILL)
+            query.assert_not_called()
+            group.assert_not_called()
+            root.assert_not_called()
+
+    def test_zero_signal_is_not_a_cleanup_oracle(self):
+        query = Mock(return_value=0)
+        with patch.object(boundary, '_nonreaping_wait', return_value=query), patch.object(boundary.os, 'killpg') as send:
+            ownership = boundary.RetainedStageRoot()
+            ownership.bind(Mock(pid=123, returncode=None))
+            with self.assertRaises(ValueError):
+                ownership.signal_group(0)
+            query.assert_not_called()
+            send.assert_not_called()
+
+    def test_rebinding_changed_pid_or_forked_owner_refuses(self):
+        query = Mock(return_value=0)
+        with patch.object(boundary, '_nonreaping_wait', return_value=query):
+            ownership = boundary.RetainedStageRoot()
+            process = Mock(pid=123, returncode=None)
+            ownership.bind(process)
+            with self.assertRaises(ChildProcessError):
+                ownership.bind(Mock(pid=124, returncode=None))
+            process.pid = 124
+            with self.assertRaises(ChildProcessError):
+                ownership.exit()
+            process.pid = 123
+            with patch.object(boundary.os, 'getpid', return_value=-1):
+                with self.assertRaises(ChildProcessError):
+                    ownership.exit()
+            query.assert_not_called()
+
+    def test_live_permission_denial_raises_and_exited_denial_is_not_cleanup(self):
+        query = Mock(return_value=None)
+        with patch.object(boundary, '_nonreaping_wait', return_value=query), patch.object(boundary.os, 'killpg', side_effect=PermissionError):
+            ownership = boundary.RetainedStageRoot()
+            ownership.bind(Mock(pid=123, returncode=None))
+            with self.assertRaises(PermissionError):
+                ownership.signal_group(signal.SIGTERM)
+            query.return_value = 0
+            self.assertFalse(ownership.signal_group(signal.SIGKILL))
+
+    def test_lost_kernel_handle_cannot_be_reused_after_apparent_return(self):
+        query = Mock(side_effect=[ChildProcessError('lost handle'), 0])
+        with patch.object(boundary, '_nonreaping_wait', return_value=query), patch.object(boundary.os, 'killpg') as send:
+            ownership = boundary.RetainedStageRoot()
+            ownership.bind(Mock(pid=123, returncode=None))
+            with self.assertRaises(ChildProcessError):
+                ownership.exit()
+            with self.assertRaises(ChildProcessError):
+                ownership.signal_group(signal.SIGKILL)
+            self.assertEqual(query.call_count, 1)
+            send.assert_not_called()
+
+    def test_direct_root_signal_uses_retained_handle(self):
+        process = Mock(pid=123, returncode=None)
+        with patch.object(boundary, '_nonreaping_wait', return_value=lambda pid: 0), patch.object(boundary.os, 'kill') as send:
+            ownership = boundary.RetainedStageRoot()
+            ownership.bind(process)
+            ownership.signal_root(signal.SIGTERM)
+            send.assert_called_once_with(123, signal.SIGTERM)
+
+
 class BoundaryTests(unittest.TestCase):
     def message(self):
         return dict(schemaVersion=1, stage='engine', family='127.0.0.1', nonce='session',
