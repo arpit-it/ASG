@@ -358,7 +358,7 @@ class _DashboardState extends State<Dashboard> {
                         Text('${p.type} · ${p.platforms.join(', ')}'),
                         const SizedBox(height: 6),
                         if (p.type == 'HTML')
-                          const Text('Fixed starter · checks run on request')
+                          Text(controller.htmlRegistrationSummary(p))
                         else
                           ProjectBuildStatusView(
                             summary: controller.buildSummary(p),

@@ -10,6 +10,10 @@ import 'package:asg/models/html/html_site_input.dart';
 import 'package:asg/models/html/saved_html_starter.dart';
 import 'package:asg/models/html/saved_reviewed_html.dart';
 import 'package:asg/services/html/html_project_store.dart';
+import 'package:asg/services/studio_store.dart';
+import 'package:asg/views/studio_home.dart';
+import 'package:asg/views/dashboard.dart';
+import 'package:asg/controllers/dashboard_controller.dart';
 import 'package:asg/services/html/html_reviewed_project_store.dart';
 import 'package:asg/services/html/html_source_export_native.dart';
 import 'package:asg/services/html/html_starter_store.dart';
@@ -71,6 +75,84 @@ void main() {
       expect(r.values, before);
       c.dispose();
     }
+  });
+  testWidgets(
+    'registered reviewed source restores through actual home and Projects routes',
+    (tester) async {
+      final records = f.Records();
+      final p = await HtmlReviewedProjectStore(records)
+          .register(f.saved(), 'Reviewed route', authorize: () {});
+      final store = StudioStore(records);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StudioHome(store: store, projects: store.load()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(HtmlReviewedProjectPanel), findsOneWidget);
+      expect(find.text('Open HTML starter'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Dashboard(store: store, initialProjects: store.load()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final tile = find.widgetWithText(ListTile, 'HTML · Web');
+      await tester.scrollUntilVisible(
+        tile,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        find.text('Reviewed source · passive preview on request'),
+        findsOneWidget,
+      );
+      expect(find.text('Fixed starter · checks run on request'), findsNothing);
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(find.byType(HtmlProjectWorkspace), findsOneWidget);
+      expect(find.byType(HtmlReviewedProjectPanel), findsOneWidget);
+      expect(find.text(p.name), findsWidgets);
+      expect(find.text('Open HTML starter'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+  test('Projects labels refuse corrupt reviewed metadata rather than claim fixed starter', () async {
+    final records = f.Records();
+    final project = await HtmlReviewedProjectStore(records)
+        .register(f.saved(), 'Reviewed label', authorize: () {});
+    final fixed = await HtmlProjectStore(records).register(
+      SavedHtmlStarter(
+        directory: '/tmp/fixed-site',
+        input: HtmlSiteInput(
+          title: 'Fixed',
+          description: 'Recorded fixed starter',
+        ),
+      ),
+      authorize: () {},
+    );
+    final c = DashboardController(StudioStore(records), [project, fixed]);
+    expect(
+      c.htmlRegistrationSummary(fixed),
+      'Fixed starter · checks run on request',
+    );
+    expect(
+      c.htmlRegistrationSummary(project),
+      'Reviewed source · passive preview on request',
+    );
+    records.values[HtmlReviewedProjectStore.key(project.id)] = 'corrupt';
+    expect(
+      c.htmlRegistrationSummary(project),
+      'HTML registration unavailable · records retained',
+    );
+    records.values.remove(HtmlReviewedProjectStore.key(project.id));
+    expect(
+      c.htmlRegistrationSummary(project),
+      'HTML registration unavailable · records retained',
+    );
+    c.dispose();
   });
   for (final narrow in [false, true]) {
     testWidgets('explicit registration UI and passive restore narrow=$narrow', (
