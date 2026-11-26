@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 import 'dart:convert';
+import 'dart:async';
+
+import '../models/html/html_reviewed_plan_consent.dart';
+import '../services/html/html_reviewed_plan_consent_store.dart';
+import '../services/html/html_reviewed_plan_preview.dart';
+import '../services/html/html_reviewed_preview.dart';
 
 import '../models/html/html_reviewed_operation_plan.dart';
 import '../models/html/saved_reviewed_html.dart';
@@ -8,19 +14,93 @@ import '../models/requirements_board.dart';
 import '../services/requirements_store.dart';
 import 'base_controller.dart';
 
-/// Metadata-only review. Owns no approval, source reader, model or runner.
+/// Review and explicit decision coordination. Never dispatches source IO.
+/// A returned preview session belongs to its separate confirmation controller.
 class HtmlReviewedOperationPlanController extends BaseController {
   HtmlReviewedOperationPlanController({
     required this.saved,
     required this.projectName,
     required this.requirements,
     required this.authorizeSource,
-  });
+    this.consentStore,
+    this.previewFactory,
+    this.decisionDeadline = const Duration(seconds: 10),
+  }) : assert(decisionDeadline > Duration.zero) {
+    _restore();
+  }
   final SavedReviewedHtml saved;
   final String projectName;
   final RequirementsStore requirements;
   final void Function() authorizeSource;
+  final HtmlReviewedPlanConsentStore? consentStore;
+  final HtmlReviewedPreview Function(String pinned)? previewFactory;
+  final Duration decisionDeadline;
+  bool _busy = false;
+  bool get busy => _busy;
+  bool get consentEnabled => consentStore != null;
+  String _initialContent = HtmlReviewedOperationPlan.contract;
+  String get initialContent => _initialContent;
+  String? _content, _decisionStatus, _notice;
+  bool _draftChanged = false;
+  String? get decisionStatus => _decisionStatus;
+  String? get notice => _notice;
   int _generation = 0;
+
+  void _restore() {
+    final store = consentStore;
+    if (store == null) return;
+    try {
+      authorizeSource();
+      if (isDisposed) return;
+      final savedDecision = store.read();
+      authorizeSource();
+      if (!isDisposed && savedDecision != null) {
+        _initialContent = savedDecision.content;
+      }
+    } catch (_) {
+      _decisionStatus =
+          'Saved decision is unavailable. Existing records were retained.';
+    }
+  }
+
+  HtmlReviewedPlanConsent? get decision {
+    final store = consentStore;
+    if (store == null || isDisposed) return null;
+    if (_busy || store.isSaving) {
+      _decisionStatus = 'Decision write pending. Approval and preview are unavailable until it settles.';
+      return null;
+    }
+    if (_content == null && _draftChanged) {
+      _decisionStatus = 'Review the current draft again. Saved decisions do not approve an edited or stopped draft.';
+      return null;
+    }
+    final generation = _generation;
+    try {
+      authorizeSource();
+      _current(generation);
+      final stored = store.read();
+      final value = store.loadCurrent(content: _content ?? _initialContent);
+      authorizeSource();
+      _current(generation);
+      // External authority callbacks may change the board or durable decision.
+      final checked = store.loadCurrent(content: _content ?? _initialContent);
+      if (checked?.encode() != value?.encode()) {
+        throw StateError('Decision changed.');
+      }
+      _decisionStatus = value == null
+          ? (stored == null
+                ? 'No saved reviewed-plan decision.'
+                : 'Saved decision is stale or belongs to a different graph. Review and decide again.')
+          : '${value.approved ? 'Current approved' : 'Revoked'} reviewed-only plan decision: ${value.at.toIso8601String()}';
+      return value;
+    } catch (_) {
+      if (!isDisposed && generation == _generation) {
+        _decisionStatus = 'Saved decision is unavailable or context changed. Existing records were retained.';
+      }
+      return null;
+    }
+  }
+
   HtmlReviewedOperationPlan? _plan;
   String? _identity, _error;
   String? get error => _error;
@@ -54,6 +134,14 @@ class HtmlReviewedOperationPlanController extends BaseController {
     if (jsonEncode(checked.toJson()) != boardJson) {
       throw StateError('Requirements changed during source authorization.');
     }
+    final store = consentStore;
+    if (store != null &&
+        (projectName != store.project.name ||
+            saved.encode() != store.saved.encode() ||
+            store.reviewIdentity() != identity)) {
+      throw StateError('Displayed review differs from the consent context.');
+    }
+    _current(generation);
     return (board: board, identity: identity);
   }
 
@@ -77,17 +165,23 @@ class HtmlReviewedOperationPlanController extends BaseController {
 
   void invalidate() {
     if (isDisposed) return;
+    _draftChanged = true;
     _generation++;
     _plan = null;
     _identity = null;
+    _content = null;
+    _notice = null;
     _error = null;
     _boardRevision = null;
     update();
   }
 
   void review(String content) {
-    if (isDisposed) return;
+    if (isDisposed || _busy) return;
+    _draftChanged = true;
     final generation = ++_generation;
+    _content = null;
+    _notice = null;
     _plan = null;
     _identity = null;
     _error = null;
@@ -104,6 +198,7 @@ class HtmlReviewedOperationPlanController extends BaseController {
       }
       _current(generation);
       _identity = after.identity;
+      _content = content;
       _boardRevision = after.board.revision;
       _plan = parsed;
     } catch (_) {
@@ -118,11 +213,135 @@ class HtmlReviewedOperationPlanController extends BaseController {
     update();
   }
 
+  void stopDecision() {
+    if (isDisposed || !_busy) return;
+    _generation++;
+    _plan = null;
+    _identity = null;
+    _content = null;
+    _notice = null;
+    _error = 'Decision save stopped. Waiting for storage to return. An already-saved decision may remain; reopen and review it.';
+    update();
+  }
+
+  Future<void> saveDecision({required bool approved}) async {
+    final store = consentStore;
+    if (isDisposed || _busy || store == null) return;
+    if (plan == null || _content == null || _identity == null) {
+      _error =
+          'Review the exact current graph before deciding. Nothing was saved.';
+      update();
+      return;
+    }
+    final content = _content!;
+    final identity = _identity!;
+    final generation = ++_generation;
+    final elapsed = Stopwatch()..start();
+    _busy = true;
+    _error = null;
+    _notice = null;
+    update();
+    void expire() {
+      if (isDisposed || !_busy || generation != _generation) return;
+      stopDecision();
+      if (isDisposed) return;
+      _error = 'Decision save deadline reached. Waiting for storage to return. An already-saved decision may remain; reopen and review it.';
+      update();
+    }
+
+    void current() {
+      if (isDisposed ||
+          !_busy ||
+          generation != _generation ||
+          _content != content ||
+          _identity != identity ||
+          _plan == null) {
+        throw StateError('Decision authority revoked.');
+      }
+      if (elapsed.elapsed >= decisionDeadline) {
+        expire();
+        throw StateError('Decision deadline reached.');
+      }
+    }
+
+    void authorize() {
+      current();
+      final context = _context(generation);
+      current();
+      if (context.identity != identity) {
+        throw StateError('Decision context changed.');
+      }
+    }
+
+    final timer = Timer(decisionDeadline, expire);
+    try {
+      authorize();
+      await store.save(content, approved: approved, authorize: authorize);
+      authorize();
+      _initialContent = content;
+      _notice =
+          '${approved ? 'Approval' : 'Revocation'} saved for this exact reviewed-only graph. No source check or preview was run.';
+    } catch (_) {
+      if (!isDisposed) _error ??= 'Decision save failed, stopped or context changed. Map every operation to a current board task when tasks exist. The draft and existing records were retained; an already-saved decision may remain. Review stored state before retrying.';
+    } finally {
+      timer.cancel();
+      elapsed.stop();
+      _busy = false;
+      if (!isDisposed) {
+        _error = _error?.replaceFirst(
+          'Waiting for storage to return.',
+          'Storage has returned.',
+        );
+        update();
+      }
+    }
+  }
+
+  ({HtmlReviewedPreview preview, void Function() authorize})?
+  prepareApprovedPreview() {
+    final store = consentStore;
+    if (isDisposed || _busy || store == null) return null;
+    try {
+      if (plan == null) throw StateError('Review required.');
+      final value = decision;
+      if (value == null || !value.approved || value.content != _content) {
+        throw StateError('Current approval required.');
+      }
+      final generation = _generation;
+      final pinned = value.encode();
+      void authorize() {
+        _current(generation);
+        if (_busy || plan == null || _content != value.content) {
+          throw StateError('Reviewed plan changed.');
+        }
+        store.requireApproved(pinned);
+        authorizeSource();
+        _current(generation);
+        if (_busy || plan == null) throw StateError('Review revoked.');
+        store.requireApproved(pinned);
+      }
+
+      authorize();
+      final preview =
+          previewFactory?.call(pinned) ??
+          HtmlReviewedPlanPreview(store: store, pinned: pinned);
+      authorize();
+      return (preview: preview, authorize: authorize);
+    } catch (_) {
+      if (!isDisposed) {
+        _error = 'A current reviewed-only approval and unchanged graph are required. Nothing was checked or previewed.';
+        update();
+      }
+      return null;
+    }
+  }
+
   @override
   void dispose() {
     _generation++;
     _plan = null;
     _identity = null;
+    _content = null;
     super.dispose();
   }
 }

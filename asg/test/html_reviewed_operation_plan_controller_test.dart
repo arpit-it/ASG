@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'dart:async';
+
 import 'package:asg/controllers/html_reviewed_operation_plan_controller.dart';
 import 'package:asg/models/html/html_reviewed_operation_plan.dart';
 import 'package:asg/models/requirements_board.dart';
@@ -8,6 +10,11 @@ import 'package:asg/services/requirements_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'html_reviewed_registration_test.dart' as f;
+import 'html_reviewed_plan_consent_test.dart' as g;
+import 'html_reviewed_preview_test.dart' as p;
+
+import 'package:asg/services/html/html_reviewed_plan_consent_store.dart';
+import 'package:asg/services/html/html_reviewed_preview.dart';
 
 class Store extends RequirementsStore {
   Store(super.records);
@@ -31,6 +38,25 @@ HtmlReviewedOperationPlanController owner(
   requirements: store,
   authorizeSource: authorize ?? () {},
 );
+HtmlReviewedOperationPlanController consentOwner(
+  HtmlReviewedPlanConsentStore store, {
+  Duration deadline = const Duration(seconds: 10),
+  RequirementsStore? requirements,
+  HtmlReviewedPreview Function(String)? previewFactory,
+}) => HtmlReviewedOperationPlanController(
+  saved: store.saved,
+  projectName: store.project.name,
+  requirements: requirements ?? RequirementsStore(store.records),
+  authorizeSource: () {},
+  consentStore: store,
+  previewFactory: previewFactory,
+  decisionDeadline: deadline,
+);
+void blockDecisionDeadline() {
+  final elapsed = Stopwatch()..start();
+  while (elapsed.elapsedMilliseconds < 600) {}
+}
+
 void main() {
   test('opening has no effects; explicit review binds complete metadata without writes', () {
     final records = f.Records();
@@ -178,4 +204,209 @@ void main() {
     c.recheck();
     expect(c.plan, isNull);
   });
+  test('opening and review write nothing; explicit approval alone never dispatches preview', () async {
+    final records = f.Records();
+    final store = await g.fixture(records);
+    final preview = p.Preview();
+    final c = consentOwner(store, previewFactory: (_) => preview);
+    final before = Map.of(records.values);
+    expect(c.decision, isNull);
+    c.review(HtmlReviewedOperationPlan.contract);
+    expect(records.values, before);
+    await c.saveDecision(approved: true);
+    expect(c.decision!.approved, true);
+    expect(c.notice, contains('No source check or preview'));
+    final session = c.prepareApprovedPreview()!;
+    session.authorize();
+    expect(preview.starts, 0);
+    c.invalidate();
+    expect(c.decision, isNull);
+    expect(c.decisionStatus, contains('current draft'));
+    expect(session.authorize, throwsStateError);
+    c.dispose();
+  });
+  test('reopen restores exact graph but requires fresh review before preview or revocation', () async {
+    final records = f.Records();
+    final store = await g.fixture(records);
+    final content = '\n${HtmlReviewedOperationPlan.contract}\n';
+    final c = consentOwner(store);
+    c.review(content);
+    await c.saveDecision(approved: true);
+    c.dispose();
+    final reopened = consentOwner(store, previewFactory: (_) => p.Preview());
+    expect(reopened.initialContent, content);
+    expect(reopened.decision!.approved, true);
+    expect(reopened.prepareApprovedPreview(), isNull);
+    reopened.review(content);
+    await reopened.saveDecision(approved: false);
+    expect(reopened.decision!.approved, false);
+    expect(reopened.prepareApprovedPreview(), isNull);
+    reopened.dispose();
+  });
+  test('Stop retains pending decision write ownership and allows retry only after settlement', () async {
+    final records = f.Records();
+    final store = await g.fixture(records);
+    final c = consentOwner(store);
+    c.review(HtmlReviewedOperationPlan.contract);
+    records.gate = Completer<void>();
+    final pending = c.saveDecision(approved: true);
+    final commits = records.commits;
+    expect(c.busy, true);
+    await c.saveDecision(approved: true);
+    expect(records.commits, commits);
+    c.stopDecision();
+    expect(c.busy, true);
+    expect(c.prepareApprovedPreview(), isNull);
+    records.gate!.complete();
+    await pending;
+    expect(c.busy, false);
+    expect(store.read(), isNull);
+    expect(c.error, contains('Storage has returned'));
+    c.review(HtmlReviewedOperationPlan.contract);
+    await c.saveDecision(approved: true);
+    expect(c.decision!.approved, true);
+    c.dispose();
+  });
+  for (final afterCommit in [false, true]) {
+    test(
+      'decision disposal ${afterCommit ? 'after' : 'before'} commit preserves only actually saved recovery',
+      () async {
+        final records = f.Records();
+        final store = await g.fixture(records);
+        final c = consentOwner(store);
+        c.review(HtmlReviewedOperationPlan.contract);
+        if (afterCommit) {
+          records.afterCommit = c.dispose;
+        } else {
+          records.beforeCommit = c.dispose;
+        }
+        await c.saveDecision(approved: true);
+        expect(c.isDisposed, true);
+        expect(c.notice, isNull);
+        expect(store.read() != null, afterCommit);
+        expect(c.busy, false);
+      },
+    );
+    test(
+      'elapsed decision refuses late ${afterCommit ? 'publication' : 'commit'} while retaining committed bytes',
+      () async {
+        final records = f.Records();
+        final store = await g.fixture(records);
+        final c = consentOwner(
+          store,
+          deadline: const Duration(milliseconds: 250),
+        );
+        c.review(HtmlReviewedOperationPlan.contract);
+        if (afterCommit) {
+          records.afterCommit = blockDecisionDeadline;
+        } else {
+          records.beforeCommit = blockDecisionDeadline;
+        }
+        await c.saveDecision(approved: true);
+        expect(c.notice, isNull);
+        expect(c.error, contains('deadline'));
+        expect(store.read() != null, afterCommit);
+        expect(c.plan, isNull);
+        expect(c.busy, false);
+        c.dispose();
+      },
+    );
+  }
+  test(
+    'corrupt decision is visible and cannot be silently replaced by approval',
+    () async {
+      final records = f.Records();
+      final store = await g.fixture(records);
+      records.values[store.key] = 'broken';
+      final c = consentOwner(store);
+      expect(c.decision, isNull);
+      expect(c.decisionStatus, contains('unavailable'));
+      c.review(HtmlReviewedOperationPlan.contract);
+      await c.saveDecision(approved: true);
+      expect(c.notice, isNull);
+      expect(c.error, isNotNull);
+      expect(records.values[store.key], 'broken');
+      c.dispose();
+    },
+  );
+  test('another controller cannot save or preview over an unsettled decision write', () async {
+    final records = f.Records();
+    final store = await g.fixture(records);
+    final first = consentOwner(store);
+    final second = consentOwner(store, previewFactory: (_) => p.Preview());
+    first.review(HtmlReviewedOperationPlan.contract);
+    second.review(HtmlReviewedOperationPlan.contract);
+    records.gate = Completer<void>();
+    final pending = first.saveDecision(approved: true);
+    final commits = records.commits;
+    await second.saveDecision(approved: true);
+    expect(records.commits, commits);
+    expect(second.decision, isNull);
+    expect(second.decisionStatus, contains('pending'));
+    expect(second.prepareApprovedPreview(), isNull);
+    first.stopDecision();
+    records.gate!.complete();
+    await pending;
+    second.review(HtmlReviewedOperationPlan.contract);
+    await second.saveDecision(approved: true);
+    expect(second.decision!.approved, true);
+    first.dispose();
+    second.dispose();
+  });
+  test(
+    'displayed fake board cannot approve a different durable board',
+    () async {
+      final records = f.Records();
+      final store = await g.fixture(records);
+      final fake = Store(records)..value = RequirementsBoard(revision: 1);
+      final c = consentOwner(store, requirements: fake);
+      c.review(HtmlReviewedOperationPlan.contract);
+      expect(c.plan, isNull);
+      await c.saveDecision(approved: true);
+      expect(store.read(), isNull);
+      c.dispose();
+    },
+  );
+  test(
+    'preview factory reentrant invalidation prevents handoff without dispatch',
+    () async {
+      final records = f.Records();
+      final store = await g.fixture(records);
+      final preview = p.Preview();
+      late HtmlReviewedOperationPlanController c;
+      c = consentOwner(
+        store,
+        previewFactory: (_) {
+          c.invalidate();
+          return preview;
+        },
+      );
+      c.review(HtmlReviewedOperationPlan.contract);
+      await c.saveDecision(approved: true);
+      expect(c.prepareApprovedPreview(), isNull);
+      expect(preview.starts, 0);
+      c.dispose();
+    },
+  );
+  testWidgets(
+    'decision deadline retains pending storage ownership until completion',
+    (tester) async {
+      final records = f.Records();
+      final store = await g.fixture(records);
+      final c = consentOwner(store, deadline: const Duration(seconds: 1));
+      c.review(HtmlReviewedOperationPlan.contract);
+      records.gate = Completer<void>();
+      final pending = c.saveDecision(approved: true);
+      await tester.pump(const Duration(seconds: 2));
+      expect(c.busy, true);
+      expect(c.error, contains('deadline'));
+      expect(c.plan, isNull);
+      records.gate!.complete();
+      await tester.pump();
+      await pending;
+      expect(c.busy, false);
+      expect(store.read(), isNull);
+      c.dispose();
+    },
+  );
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 import 'dart:convert';
+import 'dart:async';
 
 import 'package:asg/controllers/html_reviewed_operation_plan_controller.dart';
 import 'package:asg/models/html/html_reviewed_operation_plan.dart';
@@ -13,6 +14,47 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'html_reviewed_registration_test.dart' as f;
+import 'html_reviewed_plan_consent_test.dart' as g;
+import 'html_reviewed_preview_test.dart' as p;
+
+import 'package:asg/views/html_reviewed_preview_screen.dart';
+
+Future<void> tapConsent(
+  WidgetTester tester,
+  String label, {
+  bool settle = true,
+}) async {
+  tester
+      .state<ScrollableState>(find.byType(Scrollable).first)
+      .position
+      .jumpTo(0);
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+  }
+  final target = find.ancestor(
+    of: find.text(label),
+    matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+  );
+  await tester.scrollUntilVisible(
+    target,
+    180,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await Scrollable.ensureVisible(tester.element(target), alignment: 0.2);
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+  }
+  await tester.tap(target);
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+  }
+}
 
 void main() {
   for (final narrow in [false, true]) {
@@ -183,6 +225,154 @@ void main() {
       expect(c.plan, isNull);
       expect(c.error, isNotNull);
       expect(records.values, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+  for (final narrow in [false, true]) {
+    testWidgets(
+      'explicit approval and separate passive confirmation preserve source narrow=$narrow',
+      (tester) async {
+        tester.view.physicalSize = Size(narrow ? 320 : 1280, 800);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final records = f.Records();
+        final store = await g.fixture(records);
+        final before = Map.of(records.values);
+        final preview = p.Preview()
+          ..pending.complete(Uri.parse('http://127.0.0.1:123/approved/'));
+        final c = HtmlReviewedOperationPlanController(
+          saved: store.saved,
+          projectName: store.project.name,
+          requirements: RequirementsStore(records),
+          authorizeSource: () {},
+          consentStore: store,
+          previewFactory: (_) => preview,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(narrow ? 2 : 1)),
+              child: child!,
+            ),
+            home: HtmlReviewedOperationPlanScreen(controller: c),
+          ),
+        );
+        expect(records.values, before);
+        expect(preview.starts, 0);
+        await tapConsent(tester, 'Review graph');
+        await tapConsent(tester, 'Approve this passive plan');
+        expect(c.decision!.approved, true);
+        expect(records.commits, 2);
+        expect(preview.starts, 0);
+        await tapConsent(tester, 'Review approved passive preview');
+        expect(find.byType(HtmlReviewedPreviewScreen), findsOneWidget);
+        expect(preview.starts, 0);
+        await tapConsent(tester, 'Confirm script-disabled preview');
+        expect(preview.starts, 1);
+        await tapConsent(tester, 'Stop passive preview');
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tapConsent(tester, 'Revoke saved plan approval');
+        expect(c.decision!.approved, false);
+        expect(records.commits, 3);
+        expect(preview.starts, 1);
+        for (final e in before.entries) {
+          expect(records.values[e.key], e.value);
+        }
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+  testWidgets('saved graph is restored without implicit review or preview', (
+    tester,
+  ) async {
+    final records = f.Records();
+    final store = await g.fixture(records);
+    final content = '\n${HtmlReviewedOperationPlan.contract}\n';
+    await store.save(content, approved: true, authorize: () {});
+    final before = Map.of(records.values);
+    final c = HtmlReviewedOperationPlanController(
+      saved: store.saved,
+      projectName: store.project.name,
+      requirements: RequirementsStore(records),
+      authorizeSource: () {},
+      consentStore: store,
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: HtmlReviewedOperationPlanScreen(controller: c)),
+    );
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      content,
+    );
+    expect(c.plan, isNull);
+    expect(find.text('Approve this passive plan'), findsNothing);
+    expect(records.values, before);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets(
+    'corrupt decision remains visible and approval cannot overwrite its bytes',
+    (tester) async {
+      final records = f.Records();
+      final store = await g.fixture(records);
+      records.values[store.key] = 'broken';
+      final c = HtmlReviewedOperationPlanController(
+        saved: store.saved,
+        projectName: store.project.name,
+        requirements: RequirementsStore(records),
+        authorizeSource: () {},
+        consentStore: store,
+      );
+      await tester.pumpWidget(
+        MaterialApp(home: HtmlReviewedOperationPlanScreen(controller: c)),
+      );
+      expect(c.decisionStatus, contains('unavailable'));
+      await tapConsent(tester, 'Review graph');
+      await tapConsent(tester, 'Approve this passive plan');
+      expect(c.error, isNotNull);
+      expect(records.values[store.key], 'broken');
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        HtmlReviewedOperationPlan.contract,
+      );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
+    'pending decision UI keeps buffer and Stop retains write ownership',
+    (tester) async {
+      final records = f.Records();
+      final store = await g.fixture(records);
+      final c = HtmlReviewedOperationPlanController(
+        saved: store.saved,
+        projectName: store.project.name,
+        requirements: RequirementsStore(records),
+        authorizeSource: () {},
+        consentStore: store,
+      );
+      await tester.pumpWidget(
+        MaterialApp(home: HtmlReviewedOperationPlanScreen(controller: c)),
+      );
+      await tapConsent(tester, 'Review graph');
+      records.gate = Completer<void>();
+      await tapConsent(tester, 'Approve this passive plan', settle: false);
+      expect(c.busy, true);
+      expect(tester.widget<TextField>(find.byType(TextField)).enabled, false);
+      await tapConsent(tester, 'Stop decision save', settle: false);
+      expect(c.busy, true);
+      expect(c.notice, isNull);
+      records.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(c.busy, false);
+      expect(store.read(), isNull);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        HtmlReviewedOperationPlan.contract,
+      );
+      expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },
   );

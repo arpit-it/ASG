@@ -21,6 +21,7 @@ import 'html_reviewed_project_edit_screen.dart';
 import 'html_reviewed_export_screen.dart';
 import '../controllers/html_reviewed_operation_plan_controller.dart';
 import '../services/requirements_store.dart';
+import '../services/html/html_reviewed_plan_consent_store.dart';
 import 'html_reviewed_operation_plan_screen.dart';
 
 class HtmlReviewedProjectPanel extends StatelessWidget {
@@ -56,6 +57,11 @@ class HtmlReviewedProjectPanel extends StatelessWidget {
             saved: saved,
             projectName: controller.project.name,
             requirements: RequirementsStore(controller.store.records),
+            consentStore: HtmlReviewedPlanConsentStore(
+              controller.store.records,
+              project: controller.project,
+              saved: saved,
+            ),
             authorizeSource: () => controller.authorizeReviewed(saved),
           );
           Navigator.of(context).push<void>(
