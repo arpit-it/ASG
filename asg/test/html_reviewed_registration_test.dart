@@ -119,6 +119,69 @@ void prepare(HtmlReviewedRegistrationController c) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  for (final afterCommit in [false, true]) {
+    test(
+      'elapsed registration rejects late ${afterCommit ? 'publication' : 'commit authority'}',
+      () async {
+        final records = Records();
+        void delay() {
+          final elapsed = Stopwatch()..start();
+          while (elapsed.elapsedMilliseconds < 60) {}
+        }
+
+        if (afterCommit) {
+          records.afterCommit = delay;
+        } else {
+          records.beforeCommit = delay;
+        }
+        final c = controller(
+          records,
+          Checker(),
+          deadline: const Duration(milliseconds: 20),
+        );
+        prepare(c);
+        await c.confirm(c.review!);
+        expect(c.registeredProject, isNull);
+        expect(c.error, contains('deadline'));
+        expect(c.busy, false);
+        expect(records.values.isNotEmpty, afterCommit);
+        // Committed records remain recoverable; an uncommitted attempt can retry.
+        if (!afterCommit) {
+          records.beforeCommit = null;
+          prepare(c);
+          await c.confirm(c.review!);
+          expect(c.registeredProject, isNotNull);
+        }
+        c.dispose();
+      },
+    );
+  }
+  test(
+    'slow source authority cannot dispatch overdue registration check',
+    () async {
+      var slow = false;
+      final records = Records();
+      final checker = Checker();
+      final c = controller(
+        records,
+        checker,
+        deadline: const Duration(milliseconds: 20),
+        authorize: () {
+          if (!slow) return;
+          final elapsed = Stopwatch()..start();
+          while (elapsed.elapsedMilliseconds < 60) {}
+        },
+      );
+      prepare(c);
+      slow = true;
+      await c.confirm(c.review!);
+      expect(checker.calls, 0);
+      expect(records.commits, 0);
+      expect(c.registeredProject, isNull);
+      expect(c.error, contains('deadline'));
+      c.dispose();
+    },
+  );
   test('strict saved snapshot roundtrip preserves source identity and local-edit label', () {
     for (final model in [null, 'Qwen3.8-27B-4bit']) {
       final s = saved(model: model, edited: true);
