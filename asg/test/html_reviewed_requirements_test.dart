@@ -37,6 +37,23 @@ class Records extends f.Records {
     if (failBoard) return false;
     return super.setString(key, value);
   }
+
+  @override
+  Future<void> commitRecords({
+    required Map<String, String?> expected,
+    required Map<String, String> updates,
+    required void Function() authorize,
+  }) async {
+    if (updates.keys.any((key) => key.startsWith('studio.requirements.v1.'))) {
+      await boardGate?.future;
+      if (failBoard) throw StateError('Simulated board commit failure');
+    }
+    await super.commitRecords(
+      expected: expected,
+      updates: updates,
+      authorize: authorize,
+    );
+  }
 }
 
 Future<StudioProject> seed(Records records) async {

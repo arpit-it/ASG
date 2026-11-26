@@ -38,6 +38,7 @@ class RequirementsStore {
       );
     }
     try {
+      final previous = records.getString(key(projectId));
       final current = load(projectId);
       if (jsonEncode(current.toJson()) != jsonEncode(original.toJson())) {
         throw StateError(
@@ -50,10 +51,16 @@ class RequirementsStore {
         tasks: draft.tasks,
       );
       saved.validate();
-      if (!await records.setString(
-        key(projectId),
-        jsonEncode(saved.toJson()),
-      )) {
+      final encoded = jsonEncode(saved.toJson());
+      final storage = records;
+      if (storage is ConditionalRecordStorage) {
+        // Compare durable bytes, not just this session's potentially stale cache.
+        await storage.commitRecords(
+          expected: {key(projectId): previous},
+          updates: {key(projectId): encoded},
+          authorize: () {},
+        );
+      } else if (!await storage.setString(key(projectId), encoded)) {
         throw StateError('Requirements could not be saved. Retry your edit.');
       }
       return saved;

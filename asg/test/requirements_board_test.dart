@@ -45,6 +45,72 @@ RequirementsController board(Records records) =>
     RequirementsController('project', RequirementsStore(records))..load();
 
 void main() {
+  test(
+    'native stale requirements session cannot replace a newer durable board',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final temp = await Directory.systemTemp.createTemp(
+        'asg-requirements-conflict-',
+      );
+      final path = '${temp.path}/records.db';
+      var database = await databaseFactoryIo.openDatabase(path);
+      try {
+        final first = RequirementsStore(
+          await StudioDatabase.migrate(database, preferences),
+        );
+        final stale = RequirementsStore(
+          await StudioDatabase.migrate(database, preferences),
+        );
+        final firstOriginal = first.load('site');
+        final staleOriginal = stale.load('site');
+        RequirementsBoard draft(String title) => RequirementsBoard(
+          requirements: [
+            ProjectRequirement(
+              id: 'R1',
+              title: title,
+              acceptance: 'Preserve exact board',
+            ),
+          ],
+        );
+        final newer = await first.save(
+          'site',
+          firstOriginal,
+          draft('Newer durable edit'),
+        );
+        final before = await StoreRef<String, String>('records')
+            .record(RequirementsStore.key('site'))
+            .get(database);
+        await expectLater(
+          stale.save('site', staleOriginal, draft('Stale edit')),
+          throwsStateError,
+        );
+        expect(
+          await StoreRef<String, String>('records')
+              .record(RequirementsStore.key('site'))
+              .get(database),
+          before,
+        );
+        await database.close();
+        database = await databaseFactoryIo.openDatabase(path);
+        final reopened = RequirementsStore(
+          await StudioDatabase.migrate(database, preferences),
+        );
+        expect(reopened.load('site').toJson(), newer.toJson());
+        final retried = await reopened.save(
+          'site',
+          reopened.load('site'),
+          draft('Explicit retry'),
+        );
+        expect(retried.revision, 2);
+        expect(retried.requirements.single.title, 'Explicit retry');
+      } finally {
+        await database.close();
+        await temp.delete(recursive: true);
+      }
+    },
+  );
+
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
