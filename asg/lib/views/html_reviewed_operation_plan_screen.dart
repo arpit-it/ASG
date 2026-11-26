@@ -58,6 +58,7 @@ class _PlanState extends State<HtmlReviewedOperationPlanScreen> {
     final plan = c.plan;
     final decision = c.decision;
     final model = c.saved.proposal.responseModel;
+    final observation = c.observationStatus;
     return Scaffold(
       appBar: AppBar(title: const Text('Review HTML operation plan')),
       body: SingleChildScrollView(
@@ -132,6 +133,7 @@ class _PlanState extends State<HtmlReviewedOperationPlanScreen> {
                 ),
               ],
             ],
+            if (observation != null) SelectableText(observation),
             if (c.decisionStatus != null) SelectableText(c.decisionStatus!),
             if (c.busy) ...[
               const LinearProgressIndicator(),

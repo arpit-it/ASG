@@ -7,6 +7,7 @@ import '../../models/html/saved_reviewed_html.dart';
 import '../../models/html/html_runner_result.dart';
 import '../../models/project_runner.dart';
 import 'html_reviewed_plan_consent_store.dart';
+import 'html_approved_preview_observation_store.dart';
 import 'html_reviewed_preview.dart';
 import 'html_reviewed_runner.dart';
 
@@ -16,10 +17,12 @@ class HtmlReviewedPlanPreview implements HtmlReviewedPreview {
   HtmlReviewedPlanPreview({
     required this.store,
     required this.pinned,
+    this.observations,
     HtmlReviewedRunner? runner,
   }) : runner = runner ?? HtmlReviewedRunner();
   final HtmlReviewedPlanConsentStore store;
   final String pinned;
+  final HtmlApprovedPreviewObservationStore? observations;
   final HtmlReviewedRunner runner;
   int _generation = 0;
   bool _starting = false, _running = false, _opening = false;
@@ -46,6 +49,12 @@ class HtmlReviewedPlanPreview implements HtmlReviewedPreview {
       throw StateError(
         'Settle or clean up the previous approved preview first.',
       );
+    }
+    if (observations?.isSaving == true) {
+      throw StateError('Approved preview observation write pending.');
+    }
+    if (observations != null && !identical(observations!.consent, store)) {
+      throw StateError('Observation consent store mismatch.');
     }
     if (!supported) {
       throw UnsupportedError('Reviewed-plan preview host unavailable.');
@@ -77,6 +86,8 @@ class HtmlReviewedPlanPreview implements HtmlReviewedPreview {
     _authority = authorize;
     try {
       authorize();
+      observations?.read(); // Refuse corrupt history before dispatch.
+      authorize();
       final checked = await runner.execute(
         RunnerOperation.checkSources,
         directory: directory,
@@ -101,6 +112,13 @@ class HtmlReviewedPlanPreview implements HtmlReviewedPreview {
         directory: directory,
         proposal: proposal,
         authorizeRead: authorize,
+      );
+      authorize();
+      await observations?.save(
+        pinned,
+        files: checked.files!,
+        bytes: checked.bytes!,
+        authorize: authorize,
       );
       authorize();
       _running = true;
