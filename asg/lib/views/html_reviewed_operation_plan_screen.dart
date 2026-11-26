@@ -59,6 +59,7 @@ class _PlanState extends State<HtmlReviewedOperationPlanScreen> {
     final decision = c.decision;
     final model = c.saved.proposal.responseModel;
     final observation = c.observationStatus;
+    final retained = c.retainedPreviewStatus;
     return Scaffold(
       appBar: AppBar(title: const Text('Review HTML operation plan')),
       body: SingleChildScrollView(
@@ -133,6 +134,23 @@ class _PlanState extends State<HtmlReviewedOperationPlanScreen> {
                 ),
               ],
             ],
+            if (retained != null) ...[
+              SelectableText(retained),
+              OutlinedButton(
+                onPressed: c.cleaningPreview ? null : c.cleanupRetainedPreview,
+                child: Text(
+                  c.retainedPreviewCleanupFailed
+                      ? 'Retry retained preview cleanup'
+                      : 'Stop retained approved preview',
+                ),
+              ),
+            ],
+            if (c.cleaningPreview) ...[
+              const LinearProgressIndicator(),
+              const Text('Waiting for retained preview cleanup to settle…'),
+            ],
+            if (c.previewCleanupNotice != null)
+              SelectableText(c.previewCleanupNotice!),
             if (observation != null) SelectableText(observation),
             if (c.decisionStatus != null) SelectableText(c.decisionStatus!),
             if (c.busy) ...[

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 import 'dart:convert';
+import 'dart:async';
 
 import '../../models/html/html_source_proposal.dart';
 import '../../models/html/saved_reviewed_html.dart';
@@ -24,6 +25,37 @@ class HtmlReviewedPlanPreview implements HtmlReviewedPreview {
   final String pinned;
   final HtmlApprovedPreviewObservationStore? observations;
   final HtmlReviewedRunner runner;
+  // Application-session ownership survives screen/controller disposal. This is
+  // not a durable process registry or permission to resume an operation.
+  static final _owners = Expando<Map<String, HtmlReviewedPlanPreview>>();
+  static HtmlReviewedPlanPreview? retainedFor(
+    HtmlReviewedPlanConsentStore store,
+  ) => _owners[store.records]?[store.saved.projectId];
+  bool get pending => _starting || _opening || _stopping != null;
+  bool get cleanupFailed => _cleanupFailed;
+  bool get running => _running;
+
+  void _retain() {
+    if (pending || _running || _cleanupFailed) {
+      throw StateError('Settle the approved preview operation first.');
+    }
+    final owners = _owners[store.records] ??=
+        <String, HtmlReviewedPlanPreview>{};
+    final prior = owners[store.saved.projectId];
+    if (prior != null && !identical(prior, this)) {
+      throw StateError('Settle the retained approved preview owner first.');
+    }
+    owners[store.saved.projectId] = this;
+  }
+
+  void _releaseIfSettled() {
+    if (pending || _running || _cleanupFailed) return;
+    final owners = _owners[store.records];
+    if (identical(owners?[store.saved.projectId], this)) {
+      owners?.remove(store.saved.projectId);
+    }
+  }
+
   int _generation = 0;
   bool _starting = false, _running = false, _opening = false;
   bool _cleanupFailed = false;
@@ -50,6 +82,10 @@ class HtmlReviewedPlanPreview implements HtmlReviewedPreview {
         'Settle or clean up the previous approved preview first.',
       );
     }
+    final retained = retainedFor(store);
+    if (retained != null && !identical(retained, this)) {
+      throw StateError('Settle the retained approved preview owner first.');
+    }
     if (observations?.isSaving == true) {
       throw StateError('Approved preview observation write pending.');
     }
@@ -68,6 +104,7 @@ class HtmlReviewedPlanPreview implements HtmlReviewedPreview {
     if (exact.encode() != store.saved.encode()) {
       throw StateError('Exact consent-bound reviewed source required.');
     }
+    _retain();
     final generation = ++_generation;
     _starting = true;
     void authorize() {
@@ -128,6 +165,7 @@ class HtmlReviewedPlanPreview implements HtmlReviewedPreview {
       rethrow;
     } finally {
       _starting = false;
+      _releaseIfSettled();
     }
   }
 
@@ -152,18 +190,28 @@ class HtmlReviewedPlanPreview implements HtmlReviewedPreview {
       rethrow;
     } finally {
       _opening = false;
+      _releaseIfSettled();
     }
   }
 
-  Future<void> _cleanup() async {
+  Future<void> _cleanup(Completer<void> completion) async {
+    Object? failure;
+    StackTrace? trace;
     try {
       await runner.stop();
       _cleanupFailed = false;
-    } catch (_) {
+    } catch (error, stack) {
       _cleanupFailed = true;
-      rethrow;
+      failure = error;
+      trace = stack;
     } finally {
       _stopping = null;
+      _releaseIfSettled();
+    }
+    if (failure == null) {
+      completion.complete();
+    } else {
+      completion.completeError(failure, trace);
     }
   }
 
@@ -172,6 +220,12 @@ class HtmlReviewedPlanPreview implements HtmlReviewedPreview {
     _generation++;
     _authority = null;
     _running = false;
-    return _stopping ??= _cleanup();
+    final pending = _stopping;
+    if (pending != null) return pending;
+    // Reserve ownership before an injected stop callback can reenter start/stop.
+    final completion = Completer<void>();
+    _stopping = completion.future;
+    unawaited(_cleanup(completion));
+    return completion.future;
   }
 }
