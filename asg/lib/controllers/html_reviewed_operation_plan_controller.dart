@@ -5,6 +5,8 @@ import 'dart:async';
 
 import '../models/html/html_reviewed_plan_consent.dart';
 import '../services/html/html_approved_preview_observation_store.dart';
+import '../services/html/html_approved_preview_attempt_store.dart';
+import '../models/html/html_approved_preview_attempt.dart';
 import '../services/html/html_reviewed_plan_consent_store.dart';
 import '../services/html/html_reviewed_plan_preview.dart';
 import '../services/html/html_reviewed_preview.dart';
@@ -112,6 +114,37 @@ class HtmlReviewedOperationPlanController extends BaseController {
       if (identical(_cleanupTimer, timer)) _cleanupTimer = null;
       _cleaningPreview = false;
       update();
+    }
+  }
+
+  /// Historical metadata only. Reading cannot recover execution authority.
+  String? get attemptStatus {
+    final store = consentStore;
+    if (store == null || isDisposed) return null;
+    final generation = _generation;
+    try {
+      authorizeSource();
+      _current(generation);
+      final history = HtmlApprovedPreviewAttemptStore(store);
+      final value = history.read();
+      authorizeSource();
+      _current(generation);
+      if (value == null) return null;
+      if (history.read()?.encode() != value.encode()) {
+        throw StateError('Attempt changed.');
+      }
+      final label = switch (value.status) {
+        HtmlPreviewAttemptStatus.reserved =>
+          'outcome unknown; no completion was recorded',
+        HtmlPreviewAttemptStatus.startupObserved => 'startup observed',
+        HtmlPreviewAttemptStatus.failed => 'failed',
+        HtmlPreviewAttemptStatus.interrupted => 'interrupted',
+      };
+      return 'Latest approved passive startup attempt: $label. '
+          'Started ${value.started.toIso8601String()}; phase ${value.phase.name}. '
+          'Historical only; this does not establish a running preview, current approval, file verification or browser cleanup. No resume authority.';
+    } catch (_) {
+      return 'Approved preview attempt history is unavailable or changed. Existing records were retained.';
     }
   }
 
@@ -431,6 +464,7 @@ class HtmlReviewedOperationPlanController extends BaseController {
             store: store,
             pinned: pinned,
             observations: HtmlApprovedPreviewObservationStore(store),
+            attempts: HtmlApprovedPreviewAttemptStore(store),
           );
       authorize();
       return (preview: preview, authorize: authorize);

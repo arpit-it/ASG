@@ -9,6 +9,8 @@ import '../../models/html/html_runner_result.dart';
 import '../../models/project_runner.dart';
 import 'html_reviewed_plan_consent_store.dart';
 import 'html_approved_preview_observation_store.dart';
+import 'html_approved_preview_attempt_store.dart';
+import '../../models/html/html_approved_preview_attempt.dart';
 import 'html_reviewed_preview.dart';
 import 'html_reviewed_runner.dart';
 
@@ -19,11 +21,13 @@ class HtmlReviewedPlanPreview implements HtmlReviewedPreview {
     required this.store,
     required this.pinned,
     this.observations,
+    this.attempts,
     HtmlReviewedRunner? runner,
   }) : runner = runner ?? HtmlReviewedRunner();
   final HtmlReviewedPlanConsentStore store;
   final String pinned;
   final HtmlApprovedPreviewObservationStore? observations;
+  final HtmlApprovedPreviewAttemptStore? attempts;
   final HtmlReviewedRunner runner;
   // Application-session ownership survives screen/controller disposal. This is
   // not a durable process registry or permission to resume an operation.
@@ -86,6 +90,12 @@ class HtmlReviewedPlanPreview implements HtmlReviewedPreview {
     if (retained != null && !identical(retained, this)) {
       throw StateError('Settle the retained approved preview owner first.');
     }
+    if (attempts?.isSaving == true) {
+      throw StateError('Approved preview attempt write pending.');
+    }
+    if (attempts != null && !identical(attempts!.consent, store)) {
+      throw StateError('Attempt consent store mismatch.');
+    }
     if (observations?.isSaving == true) {
       throw StateError('Approved preview observation write pending.');
     }
@@ -121,9 +131,16 @@ class HtmlReviewedPlanPreview implements HtmlReviewedPreview {
     }
 
     _authority = authorize;
+    HtmlPreviewAttemptReservation? reservation;
+    var phase = HtmlPreviewAttemptPhase.identity;
     try {
       authorize();
       observations?.read(); // Refuse corrupt history before dispatch.
+      authorize();
+      final attemptStore = attempts;
+      if (attemptStore != null) {
+        reservation = await attemptStore.reserve(pinned, authorize);
+      }
       authorize();
       final checked = await runner.execute(
         RunnerOperation.checkSources,
@@ -145,12 +162,14 @@ class HtmlReviewedPlanPreview implements HtmlReviewedPreview {
           'Reviewed-plan exact identity check did not complete.',
         );
       }
+      phase = HtmlPreviewAttemptPhase.preview;
       final url = await runner.start(
         directory: directory,
         proposal: proposal,
         authorizeRead: authorize,
       );
       authorize();
+      phase = HtmlPreviewAttemptPhase.observation;
       await observations?.save(
         pinned,
         files: checked.files!,
@@ -158,11 +177,46 @@ class HtmlReviewedPlanPreview implements HtmlReviewedPreview {
         authorize: authorize,
       );
       authorize();
+      final observed = reservation;
+      if (observed != null) {
+        await attempts!.finish(
+          observed,
+          status: HtmlPreviewAttemptStatus.startupObserved,
+          phase: phase,
+        );
+        reservation = null;
+      }
+      authorize();
       _running = true;
       return url;
-    } catch (_) {
-      await stop();
-      rethrow;
+    } catch (error, stack) {
+      final interrupted = generation != _generation;
+      Object? settlementFailure;
+      try {
+        await stop();
+      } catch (failure) {
+        settlementFailure = failure;
+      }
+      final failed = reservation;
+      if (failed != null) {
+        try {
+          await attempts!.finish(
+            failed,
+            status: interrupted
+                ? HtmlPreviewAttemptStatus.interrupted
+                : HtmlPreviewAttemptStatus.failed,
+            phase: phase,
+          );
+        } catch (failure) {
+          settlementFailure ??= failure;
+        }
+      }
+      if (settlementFailure != null) {
+        throw StateError(
+          'Approved preview failed; cleanup or attempt history could not settle. Retained records and ownership must be inspected.',
+        );
+      }
+      Error.throwWithStackTrace(error, stack);
     } finally {
       _starting = false;
       _releaseIfSettled();
