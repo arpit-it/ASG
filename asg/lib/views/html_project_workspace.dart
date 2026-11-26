@@ -3,6 +3,8 @@
 
 import 'package:flutter/material.dart';
 
+import '../models/html/saved_reviewed_html.dart';
+
 import '../controllers/html_project_controller.dart';
 import '../controllers/html_source_review_controller.dart';
 import 'html_source_review_screen.dart';
@@ -93,6 +95,11 @@ class _HtmlProjectWorkspaceState extends State<HtmlProjectWorkspace> {
     super.dispose();
   }
 
+  Future<void> reviewedRequirements(SavedReviewedHtml saved) async {
+    if (!controller.prepareReviewedRequirements(saved)) return;
+    await requirements();
+  }
+
   Future<void> requirements() async {
     final requirementsController = RequirementsController(
       widget.project.id,
@@ -155,6 +162,7 @@ class _HtmlProjectWorkspaceState extends State<HtmlProjectWorkspace> {
       final body = HtmlReviewedProjectPanel(
         controller: controller,
         saved: saved,
+        onRequirements: () => reviewedRequirements(saved),
       );
       return widget.embedded
           ? body
