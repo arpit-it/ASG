@@ -177,7 +177,7 @@ class ProbeIdentityTest(unittest.TestCase):
     """Owned synthetic HTTP checks only; never evidence of real inference."""
 
     def probe(self, folder, stage=None, identity='other-model', omit=False, *, bridge_source=None, require_bridge_source=False,
-              input_limit=False, refusal_status=400):
+              input_limit=False, refusal_status=400, require_response_model=False):
         import json
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         from threading import Thread
@@ -207,7 +207,7 @@ class ProbeIdentityTest(unittest.TestCase):
                         'max_output_tokens': 4096, 'checkpoint_context_tokens': None}}]})
 
             def identified(self, value, name):
-                if not omit:
+                if not (omit is True or omit == name):
                     value['model'] = identity if stage == name else 'synthetic'
                 return value
 
@@ -260,7 +260,8 @@ class ProbeIdentityTest(unittest.TestCase):
                 '--checkpoint', str(checkpoint), '--model', 'synthetic',
                 '--source-revision', 'a' * 40, '--output', str(output),
                 '--confirm-live', *(['--require-bridge-source'] if require_bridge_source else []),
-                *(['--check-input-limit'] if input_limit else [])],
+                *(['--check-input-limit'] if input_limit else []),
+                *(['--require-response-model'] if require_response_model else [])],
                 capture_output=True, timeout=5)
             return result, output, seen
         finally:
@@ -331,7 +332,37 @@ class ProbeIdentityTest(unittest.TestCase):
                 import json
                 report = json.loads(output.read_text())
                 self.assertIn('Missing legacy IDs remain unverified', report['response_identity_scope'])
+                self.assertEqual(report['requested_model'], 'synthetic')
+                self.assertEqual(report['response_identity_policy'], 'legacy-optional')
                 self.assertEqual(seen, ['json', 'structured', 'disconnect', 'retry'])
+
+    def test_required_response_identity_accepts_exact_ids_and_records_policy(self):
+        import json
+        with tempfile.TemporaryDirectory() as folder:
+            result, output, seen = self.probe(folder, require_response_model=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(output.read_text())
+            self.assertEqual(report['requested_model'], 'synthetic')
+            self.assertEqual(report['response_identity_policy'], 'required-exact')
+            self.assertEqual(seen, ['json', 'structured', 'disconnect', 'retry'])
+            self.assertNotIn('Missing legacy IDs', report['response_identity_scope'])
+
+    def test_required_response_identity_refuses_missing_id_at_each_observed_stage(self):
+        for stage, expected in (('json', 1), ('structured', 2), ('structured-late', 2),
+                ('structured-finish', 2), ('disconnect', 3), ('retry', 4)):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as folder:
+                result, output, seen = self.probe(folder, omit=stage, require_response_model=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(output.exists())
+                self.assertEqual(len(seen), expected)
+                self.assertNotIn(b'Traceback', result.stderr)
+                self.assertNotIn(folder.encode(), result.stderr)
+        with tempfile.TemporaryDirectory() as folder:
+            result, output, seen = self.probe(folder, 'structured-late',
+                identity='other-model', require_response_model=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(output.exists())
+            self.assertEqual(len(seen), 2)
 
     def test_contradictory_or_invalid_identity_refuses_report(self):
         for stage, expected in (('json', 1), ('structured', 2), ('structured-late', 2),
