@@ -42,12 +42,25 @@ class HtmlReviewedPreviewController extends BaseController {
   Future<void> confirm() async {
     if (isDisposed || locked || !supported) return;
     final generation = ++_generation;
+    final elapsed = Stopwatch()..start();
     busy = true;
     error = null;
     update();
+    void expire() {
+      if (isDisposed || generation != _generation || !busy) return;
+      unawaited(stop());
+      if (isDisposed) return;
+      error = 'Preview deadline reached. Waiting for startup to return; no result will be published.';
+      update();
+    }
+
     void requireCurrent() {
       if (isDisposed || generation != _generation) {
         throw StateError('Passive preview revoked.');
+      }
+      if (elapsed.elapsed >= deadline) {
+        expire();
+        throw StateError('Preview deadline reached.');
       }
     }
 
@@ -58,12 +71,7 @@ class HtmlReviewedPreviewController extends BaseController {
       requireCurrent();
     }
 
-    final timer = Timer(deadline, () {
-      if (isDisposed || generation != _generation || !busy) return;
-      unawaited(stop());
-      error = 'Preview deadline reached. Waiting for startup to return; no result will be published.';
-      update();
-    });
+    final timer = Timer(deadline, expire);
     try {
       authorize();
       final result = await preview.start(
@@ -87,6 +95,9 @@ class HtmlReviewedPreviewController extends BaseController {
       }
     } finally {
       timer.cancel();
+      // The deadline bounds startup, not the lifetime of a running preview.
+      // Its retained source authority must remain usable until explicit Stop.
+      elapsed.stop();
       busy = false;
       error = error?.replaceFirst(
         'Waiting for startup to return;',
@@ -107,9 +118,19 @@ class HtmlReviewedPreviewController extends BaseController {
     }
     final generation = _generation;
     final previewUrl = url;
+    final elapsed = Stopwatch()..start();
     opening = true;
     error = null;
     update();
+    void expire() {
+      if (isDisposed || generation != _generation || !opening) return;
+      // Already-dispatched browser requests cannot be recalled.
+      unawaited(stop());
+      if (isDisposed) return;
+      error = 'Browser launch deadline reached. Waiting for the launch request to return. An already-launched browser cannot be recalled.';
+      update();
+    }
+
     void requireOpening() {
       if (isDisposed ||
           generation != _generation ||
@@ -118,16 +139,13 @@ class HtmlReviewedPreviewController extends BaseController {
           cleanupFailed) {
         throw StateError('Browser opening revoked.');
       }
+      if (elapsed.elapsed >= deadline) {
+        expire();
+        throw StateError('Browser launch deadline reached.');
+      }
     }
 
-    final timer = Timer(deadline, () {
-      if (isDisposed || generation != _generation || !opening) return;
-      // Revoke preview authority, but retain launch ownership until it settles.
-      // A browser already dispatched by the service cannot be recalled.
-      unawaited(stop());
-      error = 'Browser launch deadline reached. Waiting for the launch request to return. An already-launched browser cannot be recalled.';
-      update();
-    });
+    final timer = Timer(deadline, expire);
     try {
       // Notification and authority callbacks can synchronously Stop or dispose.
       // Recheck both boundaries before granting the service a browser dispatch.
@@ -135,11 +153,13 @@ class HtmlReviewedPreviewController extends BaseController {
       authorizeSource();
       requireOpening();
       await preview.open();
+      requireOpening();
     } catch (_) {
-      if (!isDisposed) error = 'Browser launch failed or source review changed. Stop the preview and retry. An already-launched browser cannot be recalled.';
+      if (!isDisposed) error ??= 'Browser launch failed or source review changed. Stop the preview and retry. An already-launched browser cannot be recalled.';
       await stop();
     } finally {
       timer.cancel();
+      elapsed.stop();
       error = error?.replaceFirst(
         'Waiting for the launch request to return.',
         'The launch request has returned.',
