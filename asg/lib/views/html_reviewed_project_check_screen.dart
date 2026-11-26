@@ -34,6 +34,7 @@ class _CheckState extends State<HtmlReviewedProjectCheckScreen> {
     final c = widget.controller;
     final review = c.review;
     final result = c.result;
+    final historical = c.historical;
     return Scaffold(
       appBar: AppBar(title: const Text('Check reviewed file identity')),
       body: ListView(
@@ -80,6 +81,16 @@ class _CheckState extends State<HtmlReviewedProjectCheckScreen> {
           ],
           if (result != null)
             SelectableText('At the last confirmed check: ${result.summary}'),
+          if (historical != null) ...[
+            const Text('Saved historical identity observation'),
+            SelectableText(
+              '${historical.at.toIso8601String()}: ${historical.files} files, ${historical.bytes} bytes matched at that time.',
+            ),
+            const Text(
+              'Files were not rechecked on opening. This is not current identity, syntax, safety or execution approval.',
+            ),
+          ],
+          if (c.historyError != null) SelectableText(c.historyError!),
           if (c.error != null) SelectableText(c.error!),
         ],
       ),

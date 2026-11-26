@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../controllers/html_project_controller.dart';
 import '../controllers/html_reviewed_preview_controller.dart';
+import '../services/html/html_reviewed_check_store.dart';
 import '../models/html/saved_reviewed_html.dart';
 import 'html_reviewed_preview_screen.dart';
 import 'runner_capabilities.dart';
@@ -54,6 +55,7 @@ class HtmlReviewedProjectPanel extends StatelessWidget {
         onPressed: () {
           final check = HtmlReviewedProjectCheckController(
             saved: saved,
+            historyStore: HtmlReviewedCheckStore(controller.store.records),
             authorizeSource: () => controller.authorizeReviewed(saved),
           );
           Navigator.of(context).push<void>(

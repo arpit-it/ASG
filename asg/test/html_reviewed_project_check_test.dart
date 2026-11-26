@@ -4,6 +4,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:asg/services/html/html_reviewed_check_store.dart';
+
 import 'package:asg/controllers/html_reviewed_project_check_controller.dart';
 import 'package:asg/models/html/html_runner_result.dart';
 import 'package:asg/models/html/html_reviewed_runner_result.dart';
@@ -73,6 +75,158 @@ class BadRunner extends HtmlReviewedRunner {
 }
 
 void main() {
+  for (final phase in ['beforeCommit', 'afterCommit']) {
+    test(
+      'elapsed history $phase refuses late authority or publication with timer starvation',
+      () async {
+        final records = f.Records();
+        void delay() {
+          final clock = Stopwatch()..start();
+          while (clock.elapsedMilliseconds < 60) {}
+        }
+
+        if (phase == 'beforeCommit') {
+          records.beforeCommit = delay;
+        } else {
+          records.afterCommit = delay;
+        }
+        final c = HtmlReviewedProjectCheckController(
+          saved: f.saved(),
+          authorizeSource: () {},
+          historyStore: HtmlReviewedCheckStore(records),
+          runner: HtmlReviewedRunner(checker: Checker(), preview: r.Preview()),
+          deadline: const Duration(milliseconds: 20),
+        );
+        c.prepareReview();
+        await c.confirm(c.review!);
+        expect(c.result, isNull);
+        expect(c.historical, isNull);
+        expect(c.error, contains('deadline'));
+        expect(records.values.isNotEmpty, phase == 'afterCommit');
+        c.dispose();
+      },
+    );
+  }
+  test(
+    'postcommit record replacement never publishes a successful current result',
+    () async {
+      final records = f.Records();
+      records.afterCommit = () =>
+          records.values[HtmlReviewedCheckStore.key(f.saved())] = 'broken';
+      final c = HtmlReviewedProjectCheckController(
+        saved: f.saved(),
+        authorizeSource: () {},
+        historyStore: HtmlReviewedCheckStore(records),
+        runner: HtmlReviewedRunner(checker: Checker(), preview: r.Preview()),
+      );
+      c.prepareReview();
+      await c.confirm(c.review!);
+      expect(c.result, isNull);
+      expect(c.error, isNotNull);
+      expect(records.values.values, ['broken']);
+      c.dispose();
+    },
+  );
+  test('durable success reopens without reads and failures retain the previous observation', () async {
+    final records = f.Records();
+    final checker = Checker();
+    final preview = r.Preview();
+    HtmlReviewedProjectCheckController create() =>
+        HtmlReviewedProjectCheckController(
+          saved: f.saved(),
+          authorizeSource: () {},
+          historyStore: HtmlReviewedCheckStore(records),
+          runner: HtmlReviewedRunner(checker: checker, preview: preview),
+          now: () => DateTime.utc(2026, 11, 26),
+        );
+    var c = create();
+    expect(checker.calls, 0);
+    expect(c.historical, isNull);
+    c.prepareReview();
+    await c.confirm(c.review!);
+    expect(c.result, isNotNull);
+    expect(c.historical, isNotNull);
+    final before = Map.of(records.values);
+    c.dispose();
+    c = create();
+    expect(checker.calls, 1);
+    expect(c.result, isNull);
+    expect(c.historical!.at, DateTime.utc(2026, 11, 26));
+    checker.fail = true;
+    c.prepareReview();
+    await c.confirm(c.review!);
+    expect(c.result, isNull);
+    expect(c.historical, isNotNull);
+    expect(records.values, before);
+    expect(preview.starts, 0);
+    c.dispose();
+  });
+  for (final action in ['fail', 'stop', 'dispose', 'deadline', 'stale']) {
+    test(
+      'pending observation $action retains prior data and excludes overlap',
+      () async {
+        final records = f.Records();
+        final checker = Checker();
+        var fresh = true;
+        final c = HtmlReviewedProjectCheckController(
+          saved: f.saved(),
+          authorizeSource: () {
+            if (!fresh) throw StateError('stale');
+          },
+          historyStore: HtmlReviewedCheckStore(records),
+          runner: HtmlReviewedRunner(checker: checker, preview: r.Preview()),
+          deadline: action == 'deadline'
+              ? const Duration(milliseconds: 20)
+              : const Duration(seconds: 10),
+        );
+        c.prepareReview();
+        await c.confirm(c.review!);
+        final before = Map.of(records.values);
+        records.gate = Completer<void>();
+        c.prepareReview();
+        final displayed = c.review!;
+        final pending = c.confirm(displayed);
+        await Future<void>.delayed(Duration.zero);
+        expect(c.busy, true);
+        expect(c.result, isNull);
+        final calls = checker.calls;
+        await c.confirm(displayed);
+        expect(checker.calls, calls);
+        if (action == 'fail') records.fail = true;
+        if (action == 'stop') c.stop();
+        if (action == 'dispose') c.dispose();
+        if (action == 'stale') fresh = false;
+        if (action == 'deadline') {
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+        }
+        expect(c.busy, true);
+        records.gate!.complete();
+        await pending;
+        expect(c.result, isNull);
+        expect(records.values, before);
+        expect(c.busy, false);
+        if (!c.isDisposed) c.dispose();
+      },
+    );
+  }
+  test('corrupt stored history is surfaced without reading files or replacing bytes', () async {
+    final records = f.Records()
+      ..values[HtmlReviewedCheckStore.key(f.saved())] = 'broken';
+    final checker = Checker();
+    final c = HtmlReviewedProjectCheckController(
+      saved: f.saved(),
+      authorizeSource: () {},
+      historyStore: HtmlReviewedCheckStore(records),
+      runner: HtmlReviewedRunner(checker: checker, preview: r.Preview()),
+    );
+    expect(c.historyError, isNotNull);
+    expect(checker.calls, 0);
+    c.prepareReview();
+    await c.confirm(c.review!);
+    expect(c.result, isNull);
+    expect(records.values.values, ['broken']);
+    c.dispose();
+  });
   test('review and stale confirmation read nothing; fresh confirm checks only file identity and result authority', () async {
     final checker = Checker();
     final preview = r.Preview();

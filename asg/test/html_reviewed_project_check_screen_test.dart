@@ -2,6 +2,8 @@
 // Copyright 2026 Arpit Sinha
 import 'package:asg/controllers/html_reviewed_project_check_controller.dart';
 import 'package:asg/services/html/html_reviewed_project_store.dart';
+import 'package:asg/services/html/html_reviewed_check_store.dart';
+import 'package:asg/services/html/html_reviewed_runner.dart';
 import 'package:asg/views/html_project_workspace.dart';
 import 'package:asg/views/html_reviewed_project_check_screen.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +14,69 @@ import 'html_reviewed_runner_test.dart' as r;
 import 'html_reviewed_registration_test.dart' as registration;
 
 void main() {
+  for (final narrow in [false, true]) {
+    testWidgets(
+      'reopened historical observation is readable without a new check narrow=$narrow',
+      (tester) async {
+        if (narrow) {
+          tester.view.physicalSize = const Size(320, 600);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+        }
+        final records = registration.Records();
+        final checker = f.Checker();
+        final preview = r.Preview();
+        HtmlReviewedProjectCheckController create() =>
+            HtmlReviewedProjectCheckController(
+              saved: registration.saved(),
+              authorizeSource: () {},
+              historyStore: HtmlReviewedCheckStore(records),
+              runner: HtmlReviewedRunner(checker: checker, preview: preview),
+              now: () => DateTime.utc(2026, 11, 26),
+            );
+        var c = create();
+        c.prepareReview();
+        await c.confirm(c.review!);
+        c.dispose();
+        c = create();
+        final before = Map.of(records.values);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: MediaQueryData(
+                textScaler: TextScaler.linear(narrow ? 2 : 1),
+              ),
+              child: HtmlReviewedProjectCheckScreen(controller: c),
+            ),
+          ),
+        );
+        await tester.scrollUntilVisible(
+          find.text('Saved historical identity observation'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.scrollUntilVisible(
+          find.textContaining('2026-11-26T00:00:00.000Z'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.textContaining('2026-11-26T00:00:00.000Z'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.textContaining('Files were not rechecked on opening.'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(checker.calls, 1);
+        expect(c.result, isNull);
+        expect(records.values, before);
+        expect(preview.starts + preview.stops + preview.opens, 0);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+        expect(c.isDisposed, true);
+      },
+    );
+  }
   for (final narrow in [false, true]) {
     testWidgets(
       'separate review and confirm with no preview effects narrow=$narrow',
