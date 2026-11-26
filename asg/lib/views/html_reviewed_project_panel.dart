@@ -9,6 +9,8 @@ import 'html_reviewed_preview_screen.dart';
 import 'runner_capabilities.dart';
 import '../controllers/html_reviewed_project_check_controller.dart';
 import 'html_reviewed_project_check_screen.dart';
+import '../controllers/html_reviewed_project_reference_controller.dart';
+import 'html_reviewed_project_reference_screen.dart';
 
 class HtmlReviewedProjectPanel extends StatelessWidget {
   const HtmlReviewedProjectPanel({
@@ -54,6 +56,21 @@ class HtmlReviewedProjectPanel extends StatelessWidget {
           );
         },
         child: const Text('Review file identity check'),
+      ),
+      OutlinedButton(
+        onPressed: () {
+          final references = HtmlReviewedProjectReferenceController(
+            saved: saved,
+            authorizeSource: () => controller.authorizeReviewed(saved),
+          );
+          Navigator.of(context).push<void>(
+            MaterialPageRoute(
+              builder: (_) =>
+                  HtmlReviewedProjectReferenceScreen(controller: references),
+            ),
+          );
+        },
+        child: const Text('Inspect saved-source references'),
       ),
       OutlinedButton(
         onPressed: controller.reload,
