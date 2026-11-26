@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'html_planning_test.dart' as html;
+import 'html_source_draft_test.dart' as draft;
 import 'html_source_proposer_test.dart' show Provider;
 
 String response() => jsonEncode({
@@ -29,6 +30,71 @@ String response() => jsonEncode({
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final action in ['request', 'retry', 'edit', 'restore']) {
+    test(
+      'elapsed deadline refuses synchronous overdue $action diagnostics',
+      () async {
+        final records = await draft.records();
+        final provider = Provider();
+        var slow = false,
+            fail = action == 'retry',
+            inspections = 0,
+            factories = 0;
+        final c = HtmlSourceReviewController(
+          project: html.project,
+          records: records,
+          requestDeadline: const Duration(milliseconds: 100),
+          proposer: HtmlSourceProposer(
+            createProvider: (_) {
+              factories++;
+              return provider;
+            },
+          ),
+          inspectReferences: (_) {
+            inspections++;
+            if (fail) return Future.error(StateError('fixture failure'));
+            if (slow) {
+              final elapsed = Stopwatch()..start();
+              while (elapsed.elapsedMilliseconds < 150) {}
+            }
+            return Future.value(
+              HtmlReferenceReport(
+                elements: 1,
+                references: 0,
+                findings: 0,
+                messages: [],
+              ),
+            );
+          },
+        );
+        addTearDown(c.dispose);
+        slow = action == 'request';
+        final initial = c.request('Greeting');
+        provider.stream.add(response());
+        await provider.stream.close();
+        await initial;
+        if (action == 'restore') {
+          await c.saveDraft();
+          expect(c.savedDraftAvailable, true);
+        }
+        final before = Map.of(records.values);
+        slow = true;
+        fail = false;
+        if (action == 'retry') await c.retryDiagnostics();
+        if (action == 'edit') await c.revise(c.proposal!, c.proposal!.files);
+        if (action == 'restore') await c.restoreDraft();
+        expect(c.proposal, isNull);
+        expect(c.references, isNull);
+        expect(c.busy, false);
+        expect(c.canRetryDiagnostics, false);
+        expect(c.status, contains('deadline reached'));
+        expect(records.values, before);
+        expect(factories, 1);
+        expect(inspections, action == 'request' ? 1 : 2);
+      },
+    );
+  }
 
   for (final reportedIdentity in [true, false]) {
     test(

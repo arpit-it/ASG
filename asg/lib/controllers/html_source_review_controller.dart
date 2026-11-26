@@ -64,6 +64,7 @@ class HtmlSourceReviewController extends BaseController {
     if (isDisposed || _busy) return;
     final displayed = proposal;
     if (displayed == null) return;
+    _deadlineClock = null;
     _busy = true;
     _saving = true;
     _error = null;
@@ -73,7 +74,7 @@ class HtmlSourceReviewController extends BaseController {
       if (!identical(displayed, _proposal)) throw StateError('Review changed.');
     }
 
-    final timer = Timer(requestDeadline, () {
+    final timer = _startDeadline(() {
       if (isDisposed || !_saving || _revoked) return;
       stop();
       _status = 'Draft save deadline reached. Waiting for the write request to return. An already-committed write may remain; inspect the saved draft before retrying.';
@@ -134,6 +135,7 @@ class HtmlSourceReviewController extends BaseController {
     final previousReferences = references;
     final previousProvenance = provenance;
     final previousEdited = _locallyEdited;
+    _deadlineClock = null;
     _busy = true;
     _inspecting = true;
     _revoked = false;
@@ -146,7 +148,7 @@ class HtmlSourceReviewController extends BaseController {
     _error = null;
     _cleanup = null;
     _status = 'Inspecting saved HTML source draft…';
-    final timer = Timer(requestDeadline, () {
+    final timer = _startDeadline(() {
       if (isDisposed || !_busy || _revoked) return;
       stop();
       _status = 'HTML diagnostics deadline reached. Waiting for analysis to settle. No files changed.';
@@ -224,9 +226,32 @@ class HtmlSourceReviewController extends BaseController {
     };
   }
 
+  Stopwatch? _deadlineClock;
+  void Function()? _expireDeadline;
+
+  Timer _startDeadline(void Function() expire) {
+    _deadlineClock = Stopwatch()..start();
+    _expireDeadline = expire;
+    return Timer(requestDeadline, expire);
+  }
+
+  // Browser parsing can block timer delivery. Check elapsed time at authority
+  // boundaries as well, so an overdue result never becomes a current review.
+  void _requireWithinDeadline() {
+    if (_busy &&
+        !_revoked &&
+        (_deadlineClock?.elapsed ?? Duration.zero) >= requestDeadline) {
+      _expireDeadline?.call();
+      throw StateError('Review deadline reached.');
+    }
+  }
+
   void _requireCurrent() {
     if (isDisposed || _revoked) throw StateError('Review revoked.');
+    _requireWithinDeadline();
     final now = _capture();
+    _requireWithinDeadline();
+    if (isDisposed || _revoked) throw StateError('Review revoked.');
     if (_snapshot == null ||
         now.entries.any((entry) => _snapshot![entry.key] != entry.value)) {
       throw StateError('Review inputs changed.');
@@ -281,6 +306,7 @@ class HtmlSourceReviewController extends BaseController {
     final previousReferences = references;
     final previousProvenance = provenance;
     final previousEdited = _locallyEdited;
+    _deadlineClock = null;
     _busy = true;
     _inspecting = true;
     _proposal = null;
@@ -289,8 +315,11 @@ class HtmlSourceReviewController extends BaseController {
     _retryEditBase = null;
     _error = null;
     _status = 'Retrying HTML diagnostics without another model request…';
-    final timer = Timer(requestDeadline, () {
-      if (!isDisposed && _busy && !_revoked) stop();
+    final timer = _startDeadline(() {
+      if (isDisposed || !_busy || _revoked) return;
+      stop();
+      _status = 'HTML diagnostics deadline reached. Waiting for analysis to settle. No files changed.';
+      update();
     });
     try {
       update();
@@ -364,6 +393,7 @@ class HtmlSourceReviewController extends BaseController {
     final previousReferences = references;
     final previousProvenance = provenance;
     final previousEdited = _locallyEdited;
+    _deadlineClock = null;
     _busy = true;
     _revoked = false;
     _cleanup = null;
@@ -387,7 +417,7 @@ class HtmlSourceReviewController extends BaseController {
       update();
       // Progress listeners can revoke authority before inference dispatch.
       _requireCurrent();
-      deadline = Timer(requestDeadline, () {
+      deadline = _startDeadline(() {
         if (!_busy || isDisposed || _revoked) return;
         stop();
         _status = _inspecting
@@ -483,6 +513,7 @@ class HtmlSourceReviewController extends BaseController {
       update();
       return;
     }
+    _deadlineClock = null;
     _busy = true;
     _inspecting = true;
     _proposal = null;
@@ -492,7 +523,7 @@ class HtmlSourceReviewController extends BaseController {
     _discardPendingInspection();
     _retryEditBase = null;
     _status = 'Inspecting edited HTML references…';
-    final timer = Timer(requestDeadline, () {
+    final timer = _startDeadline(() {
       if (isDisposed || !_busy || _revoked) return;
       stop();
       _status = 'HTML diagnostics deadline reached. Waiting for analysis to settle. No files changed.';
