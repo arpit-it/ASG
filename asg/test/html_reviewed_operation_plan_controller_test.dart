@@ -3,6 +3,11 @@
 
 import 'dart:async';
 
+import 'package:asg/models/html/html_approved_preview_attempt.dart';
+import 'package:asg/services/html/html_approved_preview_attempt_store.dart';
+
+import 'html_approved_preview_observation_test.dart' as o;
+
 import 'package:asg/controllers/html_reviewed_operation_plan_controller.dart';
 import 'package:asg/models/html/html_reviewed_operation_plan.dart';
 import 'package:asg/models/requirements_board.dart';
@@ -58,6 +63,31 @@ void blockDecisionDeadline() {
 }
 
 void main() {
+  test('retained attempt summary stays historical and corrupt history preserves bytes', () async {
+    final records = f.Records();
+    final consent = await g.fixture(records);
+    final pin = await o.approve(consent);
+    final first = HtmlApprovedPreviewAttemptStore(consent);
+    await first.reserve(pin, () {});
+    final second = HtmlApprovedPreviewAttemptStore(consent);
+    final handle = await second.reserve(pin, () {});
+    await second.finish(
+      handle,
+      status: HtmlPreviewAttemptStatus.failed,
+      phase: HtmlPreviewAttemptPhase.identity,
+    );
+    final controller = consentOwner(consent);
+    final before = Map.of(records.values);
+    expect(controller.attemptStatus, contains('Retained attempts: 2'));
+    expect(controller.attemptStatus, contains('outcome unknown'));
+    expect(controller.attemptStatus, contains('No resume authority'));
+    expect(records.values, before);
+    records.values[second.journalKey] = 'corrupt';
+    final corrupt = Map.of(records.values);
+    expect(controller.attemptStatus, contains('unavailable or changed'));
+    expect(records.values, corrupt);
+    controller.dispose();
+  });
   test('opening has no effects; explicit review binds complete metadata without writes', () {
     final records = f.Records();
     final store = Store(records);
