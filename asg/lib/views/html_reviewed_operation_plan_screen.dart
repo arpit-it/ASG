@@ -59,6 +59,7 @@ class _PlanState extends State<HtmlReviewedOperationPlanScreen> {
     final decision = c.decision;
     final model = c.saved.proposal.responseModel;
     final observation = c.observationStatus;
+    final attempt = c.attemptStatus;
     final retained = c.retainedPreviewStatus;
     return Scaffold(
       appBar: AppBar(title: const Text('Review HTML operation plan')),
@@ -151,6 +152,7 @@ class _PlanState extends State<HtmlReviewedOperationPlanScreen> {
             ],
             if (c.previewCleanupNotice != null)
               SelectableText(c.previewCleanupNotice!),
+            if (attempt != null) SelectableText(attempt),
             if (observation != null) SelectableText(observation),
             if (c.decisionStatus != null) SelectableText(c.decisionStatus!),
             if (c.busy) ...[
