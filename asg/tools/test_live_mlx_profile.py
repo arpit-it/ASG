@@ -177,7 +177,7 @@ class ProbeIdentityTest(unittest.TestCase):
     """Owned synthetic HTTP checks only; never evidence of real inference."""
 
     def probe(self, folder, stage=None, identity='other-model', omit=False, *, bridge_source=None, require_bridge_source=False,
-              input_limit=False, refusal_status=400, require_response_model=False, refusal_body=None):
+              input_limit=False, refusal_status=400, require_response_model=False, refusal_body=None, actual_handler=False):
         import json
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         from threading import Thread
@@ -244,7 +244,48 @@ class ProbeIdentityTest(unittest.TestCase):
                 self.end_headers()
                 self.wfile.write(body)
 
+        executor = None
+        if actual_handler:
+            # Exercise the production framing; this backend/telemetry is wholly
+            # synthetic and never loads weights or contacts the owner's bridge.
+            from concurrent.futures import ThreadPoolExecutor
+            from qwen_server import create_handler
+            from qwen_backends import GenerationCancelled, RequestTokenLimitError
+
+            class SyntheticBackend:
+                kind = 'mlx'
+                device = 'metal'
+                declared_context_tokens = 262144
+
+                def generate(self, messages, tokens, publish, cancelled, deadline):
+                    import time
+                    if len(messages[0]['content']) > 12000:
+                        seen.append('input-limit')
+                        raise RequestTokenLimitError()
+                    name = ('structured' if tokens == 128 else 'disconnect'
+                            if tokens == 4096 else 'json' if len(seen) <= 1 else 'retry')
+                    seen.append(name)
+                    if name == 'structured':
+                        # Ensure a real control heartbeat precedes the tokens.
+                        time.sleep(1.1)
+                        parts = ('{"status":', '"ready","count":3}')
+                    else:
+                        parts = ('1',) if name == 'disconnect' else ('READY',)
+                    for part in parts:
+                        publish('token', part)
+                    if name == 'disconnect':
+                        if not cancelled.wait(5):
+                            raise TimeoutError('Synthetic disconnect did not settle')
+                        raise GenerationCancelled()
+                    return {'finish_reason': 'stop', 'prompt_tokens': 12,
+                            'completion_tokens': 8, 'tokens_per_second': 1,
+                            'peak_memory_gb': 1}
+
+            executor = ThreadPoolExecutor(max_workers=1)
+            Handler = create_handler(SyntheticBackend(), executor, 'synthetic',
+                                     Path(folder) / 'checkpoint')
         server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        server.daemon_threads = True
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()
         checkpoint = Path(folder) / 'checkpoint'
@@ -264,12 +305,29 @@ class ProbeIdentityTest(unittest.TestCase):
                 '--confirm-live', *(['--require-bridge-source'] if require_bridge_source else []),
                 *(['--check-input-limit'] if input_limit else []),
                 *(['--require-response-model'] if require_response_model else [])],
-                capture_output=True, timeout=5)
+                capture_output=True, timeout=10 if actual_handler else 5)
             return result, output, seen
         finally:
             server.shutdown()
             server.server_close()
             worker.join(timeout=1)
+            if executor is not None:
+                executor.shutdown()
+
+    def test_strict_profile_uses_real_bridge_frames(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as folder:
+            result, output, seen = self.probe(folder, actual_handler=True,
+                require_bridge_source=True, require_response_model=True,
+                input_limit=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(seen, ['input-limit', 'json', 'structured', 'disconnect', 'retry'])
+            evidence = json.loads(output.read_text())
+            self.assertEqual(evidence['response_identity_policy'], 'required-exact')
+            self.assertEqual(evidence['dependencies']['mlx'], 'fixture-only')
+            self.assertEqual(set(evidence['checks']),
+                             {'input_limit', 'json', 'structured_sse', 'disconnect', 'retry'})
 
     def test_opt_in_input_limit_checks_status_and_exact_retry(self):
         import hashlib

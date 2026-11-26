@@ -67,7 +67,29 @@ class ServerTests(unittest.TestCase):
                     'choices': [{'delta': {}, 'finish_reason': reason}],
                     'metrics': {'finish_reason': reason},
                 })
-                self.assertTrue(all('model' not in json.loads(item) for item in data[:-2]))
+                self.assertTrue(all(json.loads(item)['model'] == 'fixture' for item in data[:-1]))
+
+    def test_sse_heartbeat_and_error_report_configured_identity(self):
+        import time
+
+        def fail_after_heartbeat(*_):
+            time.sleep(1.1)
+            raise ValueError('Synthetic failure')
+
+        self.backend.generate = fail_after_heartbeat
+        with self.request() as response:
+            frames = response.read().decode().split('\n\n')
+        events = []
+        for frame in frames:
+            if not frame.strip():
+                continue
+            lines = frame.splitlines()
+            events.append(lines[0])
+            payload = json.loads(next(line[6:] for line in lines if line.startswith('data: ')))
+            self.assertEqual(payload['model'], 'fixture')
+        self.assertIn('event: status', events)
+        self.assertIn('event: ping', events)
+        self.assertIn('event: error', events)
 
     def test_stream_requires_a_boolean_when_present(self):
         for invalid in ('private fixture value', 'true', 1, None, [], {}):
@@ -577,7 +599,9 @@ class ServerTests(unittest.TestCase):
         self.assertIn('event: error', text)
         self.assertNotIn('[DONE]', text)
         self.assertIn('Invalid fixture prompt', text)
-        self.assertNotIn('"model":', text)
+        self.assertIn('"model": "fixture"', text)
+        self.assertNotIn('finish_reason', text)
+        self.assertNotIn('metrics', text)
         with self.assertRaises(urllib.error.HTTPError) as failure:
             self.request(False, content='error')
         with failure.exception as response:
@@ -1104,7 +1128,7 @@ class CPUHTTPTests(unittest.TestCase):
                                     'CPU generation failed; check input length, compatible local weights, tokenizer and installed loader APIs, then retry.')
                         if streaming:
                             payload = next(line[6:] for line in body.splitlines() if line.startswith('data: {"error"'))
-                            self.assertEqual(json.loads(payload), {'error': expected})
+                            self.assertEqual(json.loads(payload), {'error': expected, 'model': 'cpu-fixture'})
                         else:
                             self.assertEqual(json.loads(body), {'error': expected})
                         # An executor barrier also verifies the worker released its lock.
@@ -1137,7 +1161,9 @@ class CPUHTTPTests(unittest.TestCase):
             received = b''
             while b'cpu fixture' not in received:
                 received += sock.recv(8192)
-            self.assertNotIn(b'"model":', received)
+            self.assertIn(b'"model": "cpu-fixture"', received)
+            self.assertNotIn(b'finish_reason', received)
+            self.assertNotIn(b'metrics', received)
             self.assertNotIn(b'[DONE]', received)
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
         finally:
