@@ -7,6 +7,7 @@ import '../models/html/html_reviewed_plan_consent.dart';
 import '../services/html/html_approved_preview_observation_store.dart';
 import '../services/html/html_approved_preview_attempt_store.dart';
 import '../models/html/html_approved_preview_attempt.dart';
+import '../models/html/html_approved_preview_attempt_journal.dart';
 import '../services/html/html_reviewed_plan_consent_store.dart';
 import '../services/html/html_reviewed_plan_preview.dart';
 import '../services/html/html_reviewed_preview.dart';
@@ -126,11 +127,12 @@ class HtmlReviewedOperationPlanController extends BaseController {
       authorizeSource();
       _current(generation);
       final history = HtmlApprovedPreviewAttemptStore(store);
-      final value = history.read();
+      final journal = history.readJournal();
+      final value = journal.attempts.lastOrNull;
       authorizeSource();
       _current(generation);
       if (value == null) return null;
-      if (history.read()?.encode() != value.encode()) {
+      if (history.readJournal().encode() != journal.encode()) {
         throw StateError('Attempt changed.');
       }
       final label = switch (value.status) {
@@ -140,7 +142,17 @@ class HtmlReviewedOperationPlanController extends BaseController {
         HtmlPreviewAttemptStatus.failed => 'failed',
         HtmlPreviewAttemptStatus.interrupted => 'interrupted',
       };
+      final recent = journal.attempts.reversed
+          .take(5)
+          .map((entry) {
+            final status = entry.status == HtmlPreviewAttemptStatus.reserved
+                ? 'outcome unknown'
+                : entry.status.name;
+            return '${entry.started.toIso8601String()}: $status (${entry.phase.name})';
+          })
+          .join('; ');
       return 'Latest approved passive startup attempt: $label. '
+          'Retained attempts: ${journal.attempts.length} of ${HtmlApprovedPreviewAttemptJournal.maxAttempts}. New attempts stop when history is full; no entries are removed automatically. Recent metadata (up to 5, newest admission first): $recent. '
           'Started ${value.started.toIso8601String()}; phase ${value.phase.name}. '
           'Historical only; this does not establish a running preview, current approval, file verification or browser cleanup. No resume authority.';
     } catch (_) {

@@ -3,6 +3,8 @@
 
 import 'dart:io';
 
+import 'portable_archive_controller_test.dart' as fixtures;
+
 import 'package:asg/models/app_definition.dart';
 
 import 'package:asg/models/plan_approval.dart';
@@ -42,6 +44,65 @@ String withoutProjectIntent(PortableProjectArchive value) =>
     ).encode();
 
 void main() {
+  const htmlNamespaces = [
+    'htmlSourceDraft',
+    'reviewedHtmlProject',
+    'reviewedHtmlPlan',
+    'reviewedHtmlCheck',
+    'approvedHtmlPreview',
+    'approvedHtmlAttempt',
+    'approvedHtmlAttemptJournal',
+  ];
+  for (final namespace in htmlNamespaces) {
+    test(
+      'HTML target identity refuses existing $namespace and concurrent arrival',
+      () async {
+        final records = fixtures.Records();
+        final key = 'studio.$namespace.v1.restore-target';
+        final archive = PortableProjectArchive(
+          requirements: RequirementsBoard(),
+          messages: [],
+          project: PortableProjectIntent(
+            description: 'HTML intent',
+            type: 'HTML',
+            platforms: ['Web'],
+          ),
+        ).encode();
+        for (final raw in ['{}', 'corrupt historical bytes']) {
+          records.values[key] = raw;
+          final before = Map.of(records.values);
+          await expectLater(
+            PortableWorkspaceRestore(
+              records,
+            ).restore(id: 'restore-target', name: 'Restored', encoded: archive),
+            throwsStateError,
+          );
+          expect(records.values, before);
+        }
+        records.values.clear();
+        records.beforeCommit = () =>
+            records.values[key] = 'concurrent metadata';
+        await expectLater(
+          PortableWorkspaceRestore(
+            records,
+          ).restore(id: 'restore-target', name: 'Restored', encoded: archive),
+          throwsStateError,
+        );
+        expect(records.values, {key: 'concurrent metadata'});
+        records.beforeCommit = null;
+        final restored = await PortableWorkspaceRestore(records)
+            .restore(id: 'clean-target', name: 'Clean', encoded: archive);
+        expect(restored.id, 'clean-target');
+        expect(restored.type, 'HTML');
+        expect(records.values[key], 'concurrent metadata');
+        expect(
+          records.values.containsKey('studio.$namespace.v1.clean-target'),
+          false,
+        );
+      },
+    );
+  }
+
   test(
     'invalid or ambiguous local input revision metadata refuses summary',
     () {
@@ -111,6 +172,30 @@ void main() {
     await db.database.close();
     await temp.delete(recursive: true);
   });
+  test(
+    'native quarantined HTML identity refuses restore and preserves raw bytes',
+    () async {
+      const key = 'studio.reviewedHtmlProject.v1.native-target';
+      const corrupt = 'unreadable original HTML metadata';
+      await StoreRef<String, String>('records')
+          .record(key)
+          .put(db.database, corrupt);
+      await db.database.close();
+      db = await open();
+      expect(() => db.getString(key), throwsFormatException);
+      await expectLater(
+        PortableWorkspaceRestore(db)
+            .restore(id: 'native-target', name: 'Restored', encoded: encoded),
+        throwsFormatException,
+      );
+      expect(
+        await StoreRef<String, String>('records').record(key).get(db.database),
+        corrupt,
+      );
+      expect(db.getString('studio.projects.v1'), isNull);
+      expect(db.getString('studio.chat.v1.native-target'), isNull);
+    },
+  );
   test(
     'workspace restore preserves unrelated catalog metadata after reopen',
     () async {

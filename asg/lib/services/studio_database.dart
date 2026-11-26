@@ -3,6 +3,7 @@
 
 import 'session_proposal_request_store.dart';
 import '../models/html/html_approved_preview_attempt.dart';
+import '../models/html/html_approved_preview_attempt_journal.dart';
 import 'candidate_request_lineage_store.dart';
 import '../models/candidate_request_lineage.dart';
 import 'agent_task_decision_store.dart';
@@ -144,6 +145,7 @@ class StudioDatabase implements ConditionalRecordStorage {
             !record.key.startsWith(HtmlReviewedPlanConsent.prefix) &&
             !record.key.startsWith(HtmlApprovedPreviewObservation.prefix) &&
             !record.key.startsWith(HtmlApprovedPreviewAttempt.prefix) &&
+            !record.key.startsWith(HtmlApprovedPreviewAttemptJournal.prefix) &&
             record.key != ModelSettingsStore.presetsKey &&
             !record.key.startsWith(ConversationStore.selectionPrefix) &&
             !record.key.startsWith('studio.historicalRevisions.v1.') &&
@@ -208,6 +210,15 @@ class StudioDatabase implements ConditionalRecordStorage {
 
   static void validate(String key, String value) {
     if (key == 'studio.lastProject.v1') return;
+    if (key.startsWith(HtmlApprovedPreviewAttemptJournal.prefix)) {
+      final journal = HtmlApprovedPreviewAttemptJournal.decode(value);
+      if (key !=
+              '${HtmlApprovedPreviewAttemptJournal.prefix}${journal.projectId}' ||
+          journal.attempts.isEmpty) {
+        throw const FormatException('Approved attempt journal key mismatch.');
+      }
+      return;
+    }
     if (key.startsWith(HtmlApprovedPreviewAttempt.prefix)) {
       final attempt = HtmlApprovedPreviewAttempt.decode(value);
       if (key != '${HtmlApprovedPreviewAttempt.prefix}${attempt.projectId}') {
