@@ -86,14 +86,28 @@ class HtmlReviewedRegistrationController extends BaseController {
       return;
     }
     final generation = ++_generation;
+    final elapsed = Stopwatch()..start();
     _busy = true;
     _error = null;
     update();
+    void expire() {
+      if (isDisposed || !_busy || generation != _generation) return;
+      stop();
+      if (isDisposed) return;
+      _error = 'Registration deadline reached. Waiting for the request to return; an already-saved registration may remain in Projects.';
+      update();
+    }
+
     void current() {
       if (isDisposed ||
           generation != _generation ||
           !identical(displayed, _review)) {
         throw StateError('Registration revoked.');
+      }
+      // Synchronous work can delay Timer delivery; authority still expires.
+      if (elapsed.elapsed >= deadline) {
+        expire();
+        throw StateError('Registration deadline reached.');
       }
     }
 
@@ -103,13 +117,7 @@ class HtmlReviewedRegistrationController extends BaseController {
       current();
     }
 
-    final timer = Timer(deadline, () {
-      if (!isDisposed && _busy && generation == _generation) {
-        stop();
-        _error = 'Registration deadline reached. Waiting for the request to return; an already-saved registration may remain in Projects.';
-        update();
-      }
-    });
+    final timer = Timer(deadline, expire);
     try {
       authorize();
       await checker.check(
@@ -131,6 +139,7 @@ class HtmlReviewedRegistrationController extends BaseController {
       if (!isDisposed) _error ??= 'Registration failed, stopped or source review changed. Exported files and existing records were retained. An already-saved registration may remain in Projects; inspect before retrying.';
     } finally {
       timer.cancel();
+      elapsed.stop();
       _busy = false;
       _review = null;
       _error = _error?.replaceFirst(
