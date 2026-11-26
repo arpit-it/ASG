@@ -32,6 +32,27 @@ class HtmlProjectController extends BaseController {
     }
   }
 
+  /// Authoring metadata grants no source-read or execution authority.
+  bool prepareReviewedRequirements(SavedReviewedHtml displayed) {
+    if (isDisposed) return false;
+    try {
+      authorizeReviewed(displayed);
+      if (isDisposed) return false;
+      if (!identical(displayed, reviewed)) {
+        throw StateError(
+          'Reviewed registration changed during authoring entry.',
+        );
+      }
+      error = null;
+      return true;
+    } catch (_) {
+      if (isDisposed) return false;
+      error = 'Reviewed registration changed. Reload it before opening requirements and tasks. Nothing was changed.';
+      update();
+      return false;
+    }
+  }
+
   void reload() {
     if (isDisposed) return;
     try {

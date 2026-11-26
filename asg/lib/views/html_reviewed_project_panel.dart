@@ -25,9 +25,11 @@ class HtmlReviewedProjectPanel extends StatelessWidget {
     super.key,
     required this.controller,
     required this.saved,
+    required this.onRequirements,
   });
   final HtmlProjectController controller;
   final SavedReviewedHtml saved;
+  final VoidCallback onRequirements;
   @override
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.all(24),
@@ -37,6 +39,14 @@ class HtmlReviewedProjectPanel extends StatelessWidget {
         style: Theme.of(context).textTheme.headlineSmall,
       ),
       const Text('Registered reviewed HTML source'),
+      const Text(
+        'Record requirements and track manual tasks for this project. Authoring and task status do not approve a Plan, verify source or start a check or preview.',
+      ),
+      OutlinedButton(
+        onPressed: onRequirements,
+        child: const Text('Requirements and tasks'),
+      ),
+      if (controller.error != null) SelectableText(controller.error!),
       SelectableText(saved.directory),
       const Text(
         'Saved source remains untrusted. Opening this workspace reads only local registration metadata. A passive preview requires fresh exact-file identity and separate confirmation. This registration does not approve scripts, fixed-starter Plans, project tests or source promotion.',
