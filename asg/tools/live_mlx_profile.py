@@ -25,10 +25,14 @@ parser.add_argument('--require-response-model', action='store_true',
                     help='Require the exact selected model ID on every observed completion envelope.')
 parser.add_argument('--check-input-limit', action='store_true',
                     help='Verify an oversized synthetic prompt is refused before the normal short retry.')
+parser.add_argument('--check-near-input-limit', action='store_true',
+                    help='Observe exact marker retrieval for a bounded near-ceiling synthetic input; not total-context verification.')
 parser.add_argument('--confirm-live', action='store_true', required=True)
 args = parser.parse_args()
 if args.check_input_limit and not args.require_bridge_source:
     parser.error('--check-input-limit requires --require-bridge-source.')
+if args.check_near_input_limit and not (args.require_bridge_source and args.require_response_model):
+    parser.error('--check-near-input-limit requires --require-bridge-source and --require-response-model.')
 if not 0.1 <= args.operation_timeout <= 90:
     parser.error('Operation timeout must be between 0.1 and 90 seconds.')
 try:
@@ -143,6 +147,16 @@ def call(path, body=None):
 def request(text, tokens=128, stream=False):
     return {'model': args.model, 'messages': [{'role': 'user', 'content': text}], 'max_tokens': tokens, 'stream': stream}
 
+def archive_marker_prompt(records):
+    return (
+        'First marker: RUBY-739\n'
+        + ''.join(f'Record {i:04d}: A neutral archive note has no requested action.\n'
+                  for i in range(1, records + 1))
+        + 'Last marker: CEDAR-416\n'
+        + 'Return just the values of the first and last markers, joined by |. Do not add labels or commentary.'
+    )
+
+
 def validate_response_identity(value):
     # Legacy events may omit identity. A present identity must never contradict
     # the selected request; matching text still cannot authenticate the weights.
@@ -209,13 +223,7 @@ def run():
     report['weights'] = {'file_count': len(list(folder.glob('*.safetensors'))), 'disk_bytes': sum((p.stat().st_size for p in folder.glob('*.safetensors')))}
     if args.check_input_limit:
         failure_stage = 'input_limit'
-        prompt = (
-            'First marker: RUBY-739\n'
-            + ''.join(f'Record {i:04d}: A neutral archive note has no requested action.\n'
-                      for i in range(1, 261))
-            + 'Last marker: CEDAR-416\n'
-            + 'Return just the values of the first and last markers, joined by |. Do not add labels or commentary.'
-        )
+        prompt = archive_marker_prompt(260)
         start = time.monotonic()
         status, refusal = call('/v1/chat/completions', request(prompt, 32))
         expected_refusal = {'error': 'Input exceeds 4096-token limit; shorten the request'}
@@ -235,6 +243,27 @@ def run():
             'http_status': 400, 'seconds': refusal_seconds,
             'prompt_sha256': hashlib.sha256(prompt.encode()).hexdigest(),
             'idle_after_refusal': True,
+        }
+    if args.check_near_input_limit:
+        failure_stage = 'near_input_limit'
+        # Existing selected-checkpoint tokenizer preflight counted 4083 tokens.
+        # Require the current server's successful observed count instead of
+        # presenting that earlier count as fresh inference or total capacity.
+        prompt = archive_marker_prompt(237)
+        payload = request(prompt, 32)
+        assert len(json.dumps(payload).encode()) <= 32768
+        start = time.monotonic()
+        status, result = call('/v1/chat/completions', payload)
+        validate_response_identity(result)
+        assert status == 200 and result['choices'][0]['finish_reason'] == 'stop'
+        assert result['choices'][0]['message']['content'].strip() == 'RUBY-739|CEDAR-416'
+        metrics = safe_metrics(result['metrics'], 32)
+        assert metrics['prompt_tokens'] >= 3900
+        report['checks']['near_input_limit'] = {
+            'seconds': round(time.monotonic() - start, 3),
+            'prompt_sha256': hashlib.sha256(prompt.encode()).hexdigest(),
+            'metrics': metrics, 'marker_match': True,
+            'scope': 'Observed bounded synthetic marker retrieval within current input policy; not verified total context.',
         }
     failure_stage = 'json'
     start = time.monotonic()

@@ -177,7 +177,7 @@ class ProbeIdentityTest(unittest.TestCase):
     """Owned synthetic HTTP checks only; never evidence of real inference."""
 
     def probe(self, folder, stage=None, identity='other-model', omit=False, *, bridge_source=None, require_bridge_source=False,
-              input_limit=False, refusal_status=400, require_response_model=False, refusal_body=None, actual_handler=False):
+              input_limit=False, refusal_status=400, require_response_model=False, refusal_body=None, actual_handler=False, near_input_limit=False, marker_failure=None):
         import json
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         from threading import Thread
@@ -213,6 +213,13 @@ class ProbeIdentityTest(unittest.TestCase):
 
             def do_POST(self):
                 request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                if near_input_limit and request['messages'][0]['content'].count('Record ') == 237:
+                    seen.append('near-input')
+                    metric = {'finish_reason': 'stop', 'prompt_tokens': 4083,
+                              'completion_tokens': 12, 'tokens_per_second': 1, 'peak_memory_gb': 1}
+                    self.respond(self.identified({'choices': [{'finish_reason': 'stop',
+                        'message': {'content': 'RUBY-739|CEDAR-416'}}], 'metrics': metric}, 'near-input'))
+                    return
                 if input_limit and len(request['messages'][0]['content']) > 12000:
                     seen.append('input-limit')
                     self.send_response(refusal_status)
@@ -221,7 +228,7 @@ class ProbeIdentityTest(unittest.TestCase):
                         'error': 'Input exceeds 4096-token limit; shorten the request',
                     }).encode())
                     return
-                name = ('json' if seen in ([], ['input-limit']) else 'retry') if not request['stream'] else (
+                name = ('retry' if 'json' in seen else 'json') if not request['stream'] else (
                     'disconnect' if request['max_tokens'] == 4096 else 'structured')
                 seen.append(name)
                 metric = {'finish_reason': 'stop', 'prompt_tokens': 20,
@@ -259,11 +266,24 @@ class ProbeIdentityTest(unittest.TestCase):
 
                 def generate(self, messages, tokens, publish, cancelled, deadline):
                     import time
+                    records = messages[0]['content'].count('Record ')
+                    if near_input_limit and records == 237:
+                        seen.append('near-input')
+                        if marker_failure == 'oversized':
+                            raise RequestTokenLimitError()
+                        if marker_failure == 'private-error':
+                            raise ValueError('PRIVATE-MARKER-DETAIL')
+                        publish('token', 'PRIVATE-MARKER-DETAIL' if marker_failure == 'wrong-marker'
+                                else 'RUBY-739|CEDAR-416')
+                        return {'finish_reason': 'length' if marker_failure == 'truncated' else 'stop',
+                                'prompt_tokens': 100 if marker_failure == 'small-count' else 4097
+                                if marker_failure == 'over-count' else 4083,
+                                'completion_tokens': 12, 'tokens_per_second': 1, 'peak_memory_gb': 1}
                     if len(messages[0]['content']) > 12000:
                         seen.append('input-limit')
                         raise RequestTokenLimitError()
                     name = ('structured' if tokens == 128 else 'disconnect'
-                            if tokens == 4096 else 'json' if len(seen) <= 1 else 'retry')
+                            if tokens == 4096 else 'retry' if 'json' in seen else 'json')
                     seen.append(name)
                     if name == 'structured':
                         # Ensure a real control heartbeat precedes the tokens.
@@ -304,6 +324,7 @@ class ProbeIdentityTest(unittest.TestCase):
                 '--source-revision', 'a' * 40, '--output', str(output),
                 '--confirm-live', *(['--require-bridge-source'] if require_bridge_source else []),
                 *(['--check-input-limit'] if input_limit else []),
+                *(['--check-near-input-limit'] if near_input_limit else []),
                 *(['--require-response-model'] if require_response_model else [])],
                 capture_output=True, timeout=10 if actual_handler else 5)
             return result, output, seen
@@ -313,6 +334,56 @@ class ProbeIdentityTest(unittest.TestCase):
             worker.join(timeout=1)
             if executor is not None:
                 executor.shutdown()
+
+    def test_near_input_limit_real_handler_and_failures(self):
+        import json
+
+        for failure in (None, 'oversized', 'wrong-marker', 'truncated',
+                        'small-count', 'over-count', 'private-error'):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as folder:
+                result, output, seen = self.probe(folder, actual_handler=True,
+                    require_bridge_source=True, require_response_model=True,
+                    input_limit=True, near_input_limit=True, marker_failure=failure)
+                accepted = failure is None
+                self.assertEqual(result.returncode == 0, accepted, result.stderr)
+                self.assertEqual(output.exists(), accepted)
+                self.assertEqual(seen, ['input-limit', 'near-input', 'json', 'structured', 'disconnect', 'retry']
+                                 if accepted else ['input-limit', 'near-input'])
+                self.assertNotIn(b'PRIVATE-MARKER-DETAIL', result.stderr + result.stdout)
+                if accepted:
+                    report = json.loads(output.read_text())
+                    check = report['checks']['near_input_limit']
+                    self.assertTrue(check['marker_match'])
+                    self.assertEqual(check['prompt_sha256'],
+                        '69d37e7046f4ba145cf303ddd556b317dcc32dccac67459c12469c135d7cba22')
+                    self.assertEqual(check['metrics']['prompt_tokens'], 4083)
+                    self.assertEqual(report['dependencies']['mlx'], 'fixture-only')
+                    self.assertNotIn('RUBY-739', output.read_text())
+                else:
+                    self.assertIn(b'failed at near_input_limit;', result.stderr)
+
+    def test_near_input_limit_requires_both_strict_guards_and_exact_identity(self):
+        import hashlib
+
+        expected = {name: hashlib.sha256(SCRIPT.with_name(name).read_bytes()).hexdigest()
+                    for name in ('qwen_server.py', 'qwen_backends.py')}
+        for source, identity in ((False, False), (True, False), (False, True)):
+            with self.subTest(source=source, identity=identity), tempfile.TemporaryDirectory() as folder:
+                result, output, seen = self.probe(folder, near_input_limit=True,
+                    require_bridge_source=source, require_response_model=identity,
+                    bridge_source=expected)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(seen, [])
+                self.assertFalse(output.exists())
+        for kwargs in ({'stage': 'near-input'}, {'omit': 'near-input'}):
+            with self.subTest(kwargs=kwargs), tempfile.TemporaryDirectory() as folder:
+                result, output, seen = self.probe(folder, near_input_limit=True,
+                    require_bridge_source=True, require_response_model=True,
+                    bridge_source=expected, **kwargs)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(seen, ['near-input'])
+                self.assertFalse(output.exists())
+                self.assertNotIn(b'other-model', result.stderr + result.stdout)
 
     def test_strict_profile_uses_real_bridge_frames(self):
         import json
