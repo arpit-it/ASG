@@ -125,7 +125,9 @@ def create_handler(backend, executor, model_id, model_path):
                 pass
 
         def sse(self, event, data):
-            body = data if isinstance(data, str) else json.dumps(data)
+            # Every current JSON event identifies this configured server, even
+            # before content arrives. Keep the literal DONE sentinel unchanged.
+            body = data if isinstance(data, str) else json.dumps({**data, 'model': model_id})
             self.wfile.write(f'event: {event}\ndata: {body}\n\n'.encode())
             self.wfile.flush()
 
