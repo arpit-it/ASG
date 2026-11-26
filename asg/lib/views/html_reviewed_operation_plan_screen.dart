@@ -3,7 +3,8 @@
 import 'package:flutter/material.dart';
 
 import '../controllers/html_reviewed_operation_plan_controller.dart';
-import '../models/html/html_reviewed_operation_plan.dart';
+import '../controllers/html_reviewed_preview_controller.dart';
+import 'html_reviewed_preview_screen.dart';
 
 class HtmlReviewedOperationPlanScreen extends StatefulWidget {
   const HtmlReviewedOperationPlanScreen({super.key, required this.controller});
@@ -13,10 +14,11 @@ class HtmlReviewedOperationPlanScreen extends StatefulWidget {
 }
 
 class _PlanState extends State<HtmlReviewedOperationPlanScreen> {
-  final text = TextEditingController(text: HtmlReviewedOperationPlan.contract);
+  late final TextEditingController text;
   @override
   void initState() {
     super.initState();
+    text = TextEditingController(text: widget.controller.initialContent);
     widget.controller.addListener(refresh);
   }
 
@@ -32,10 +34,29 @@ class _PlanState extends State<HtmlReviewedOperationPlanScreen> {
     super.dispose();
   }
 
+  Future<void> openApprovedPreview() async {
+    final c = widget.controller;
+    final session = c.prepareApprovedPreview();
+    if (session == null) return;
+    final preview = HtmlReviewedPreviewController(
+      proposal: c.saved.proposal,
+      directory: c.saved.directory,
+      authorizeSource: session.authorize,
+      preview: session.preview,
+    );
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => HtmlReviewedPreviewScreen(controller: preview),
+      ),
+    );
+    if (mounted) c.recheck();
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
     final plan = c.plan;
+    final decision = c.decision;
     final model = c.saved.proposal.responseModel;
     return Scaffold(
       appBar: AppBar(title: const Text('Review HTML operation plan')),
@@ -44,8 +65,10 @@ class _PlanState extends State<HtmlReviewedOperationPlanScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'Read-only planning review. No source files are read, no model is requested, and nothing is saved, approved or run. A valid graph is not execution permission or successful verification.',
+            Text(
+              c.consentEnabled
+                  ? 'Opening and reviewing read metadata only. Approve or revoke saves a decision for the exact graph, source and requirements. Only a separate preview confirmation can check files and start a script-disabled preview. Approval is not fresh file verification.'
+                  : 'Read-only planning review. No source files are read, no model is requested, and nothing is saved, approved or run. A valid graph is not execution permission or successful verification.',
             ),
             Text(c.projectName),
             SelectableText(c.saved.directory),
@@ -61,6 +84,7 @@ class _PlanState extends State<HtmlReviewedOperationPlanScreen> {
             ),
             TextField(
               controller: text,
+              enabled: !c.busy,
               minLines: 5,
               maxLines: 12,
               maxLength: 65536,
@@ -70,20 +94,54 @@ class _PlanState extends State<HtmlReviewedOperationPlanScreen> {
               onChanged: (_) => c.invalidate(),
             ),
             FilledButton(
-              onPressed: () => c.review(text.text),
+              onPressed: c.busy ? null : () => c.review(text.text),
               child: const Text('Review graph'),
             ),
             OutlinedButton(
-              onPressed: c.recheck,
+              onPressed: c.busy ? null : c.recheck,
               child: const Text('Recheck review context'),
             ),
             if (plan != null) ...[
               Text('Review bound to board revision ${c.boardRevision}'),
               SelectableText(plan.preview),
-              const Text(
-                'No approval or execution is available from this review.',
+              if (!c.consentEnabled)
+                const Text(
+                  'No approval or execution is available from this review.',
+                )
+              else ...[
+                const Text(
+                  'Approval requires every operation to map to a current board task when tasks exist. Manual Done does not bypass prerequisites. Scripts, project tests and source promotion remain unavailable.',
+                ),
+                FilledButton(
+                  onPressed: c.busy
+                      ? null
+                      : () => c.saveDecision(approved: true),
+                  child: const Text('Approve this passive plan'),
+                ),
+                OutlinedButton(
+                  onPressed: c.busy || decision?.approved != true
+                      ? null
+                      : () => c.saveDecision(approved: false),
+                  child: const Text('Revoke saved plan approval'),
+                ),
+                OutlinedButton(
+                  onPressed: c.busy || decision?.approved != true
+                      ? null
+                      : openApprovedPreview,
+                  child: const Text('Review approved passive preview'),
+                ),
+              ],
+            ],
+            if (c.decisionStatus != null) SelectableText(c.decisionStatus!),
+            if (c.busy) ...[
+              const LinearProgressIndicator(),
+              const Text('Waiting for the decision write to settle…'),
+              OutlinedButton(
+                onPressed: c.stopDecision,
+                child: const Text('Stop decision save'),
               ),
             ],
+            if (c.notice != null) SelectableText(c.notice!),
             if (c.error != null) SelectableText(c.error!),
           ],
         ),
