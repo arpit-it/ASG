@@ -11,6 +11,13 @@ import '../controllers/html_reviewed_project_check_controller.dart';
 import 'html_reviewed_project_check_screen.dart';
 import '../controllers/html_reviewed_project_reference_controller.dart';
 import 'html_reviewed_project_reference_screen.dart';
+import '../controllers/html_reviewed_project_edit_controller.dart';
+import '../controllers/html_reviewed_export_controller.dart';
+import '../controllers/html_reviewed_registration_controller.dart';
+import '../services/html/html_source_export_factory.dart';
+import '../services/html/html_reviewed_project_store.dart';
+import 'html_reviewed_project_edit_screen.dart';
+import 'html_reviewed_export_screen.dart';
 
 class HtmlReviewedProjectPanel extends StatelessWidget {
   const HtmlReviewedProjectPanel({
@@ -71,6 +78,39 @@ class HtmlReviewedProjectPanel extends StatelessWidget {
           );
         },
         child: const Text('Inspect saved-source references'),
+      ),
+      OutlinedButton(
+        onPressed: () {
+          final editor = HtmlReviewedProjectEditController(
+            saved: saved,
+            authorizeSource: () => controller.authorizeReviewed(saved),
+          );
+          Navigator.of(context).push<void>(
+            MaterialPageRoute(
+              builder: (_) => HtmlReviewedProjectEditScreen(
+                controller: editor,
+                buildExport: (proposal, authorize) => HtmlReviewedExportScreen(
+                  controller: HtmlReviewedExportController(
+                    proposal: proposal,
+                    authorizeSource: authorize,
+                    exporter: createHtmlReviewedSourceExport(),
+                  ),
+                  createRegistration: (directory) =>
+                      HtmlReviewedRegistrationController(
+                        proposal: proposal,
+                        directory: directory,
+                        locallyEdited: true,
+                        authorizeSource: authorize,
+                        store: HtmlReviewedProjectStore(
+                          controller.store.records,
+                        ),
+                      ),
+                ),
+              ),
+            ),
+          );
+        },
+        child: const Text('Edit a local source copy…'),
       ),
       OutlinedButton(
         onPressed: controller.reload,
