@@ -16,44 +16,109 @@ void require(bool condition, String message) {
   if (!condition) throw StateError(message);
 }
 
+// Transport for repository-trusted browser acceptance fixtures only.
 class Protocol {
-  Protocol(this.socket) {
-    subscription = socket.listen((data) {
-      final record = jsonDecode(data as String) as Map<String, dynamic>;
-      final id = record['id'];
-      if (id is int) {
-        pending.remove(id)?.complete(record);
-      } else if (record['method'] == 'Runtime.exceptionThrown' ||
-          (record['method'] == 'Log.entryAdded' &&
-              (record['params'] as Map)['entry']['level'] == 'error')) {
-        errors.add(record);
-      }
-    });
+  Protocol(this.socket, {this.commandTimeout = const Duration(seconds: 10)}) {
+    subscription = socket.listen(
+      _receive,
+      onDone: () => _fail('Browser transport closed.'),
+      onError: (Object error) => _fail('Browser transport failed.'),
+      cancelOnError: true,
+    );
   }
+  static const maxMessageBytes = 1024 * 1024;
+  static const maxErrors = 128;
   final WebSocket socket;
+  final Duration commandTimeout;
   late final StreamSubscription<dynamic> subscription;
-  final pending = <int, Completer<Map<String, dynamic>>>{};
-  final errors = <Object>[];
-  int next = 0;
+  final _pending = <int, Completer<Map<String, dynamic>>>{};
+  final _errors = <Object>[];
+  List<Object> get errors => List.unmodifiable(_errors);
+  int get pendingCount => _pending.length;
+  int _next = 0;
+  StateError? _failure;
+  Future<void>? _closing;
+
+  void _fail(String message) {
+    if (_failure != null) return;
+    final failure = _failure = StateError(message);
+    final waiting = _pending.values.toList();
+    _pending.clear();
+    for (final completer in waiting) {
+      completer.completeError(failure);
+    }
+    unawaited(socket.close().catchError((Object _) {}));
+  }
+
+  void _receive(dynamic data) {
+    if (_failure != null) return;
+    try {
+      if (data is! String ||
+          data.length > maxMessageBytes ||
+          utf8.encode(data).length > maxMessageBytes) {
+        throw const FormatException();
+      }
+      final record = jsonDecode(data);
+      if (record is! Map<String, dynamic>) throw const FormatException();
+      if (record.containsKey('id')) {
+        final id = record['id'];
+        final result = record['result'];
+        final error = record['error'];
+        if (id is! int ||
+            id <= 0 ||
+            (record.containsKey('result') == record.containsKey('error')) ||
+            (record.containsKey('result') && result is! Map<String, dynamic>) ||
+            (record.containsKey('error') && error is! Map<String, dynamic>)) {
+          throw const FormatException();
+        }
+        // Valid late/unknown replies have no remaining command authority.
+        _pending.remove(id)?.complete(record);
+        return;
+      }
+      if (record['method'] is! String ||
+          (record.containsKey('params') && record['params'] is! Map)) {
+        throw const FormatException();
+      }
+      var retain = record['method'] == 'Runtime.exceptionThrown';
+      if (record['method'] == 'Log.entryAdded') {
+        final params = record['params'];
+        if (params is! Map ||
+            params['entry'] is! Map ||
+            (params['entry'] as Map)['level'] is! String) {
+          throw const FormatException();
+        }
+        retain = (params['entry'] as Map)['level'] == 'error';
+      }
+      if (retain && _errors.length < maxErrors) _errors.add(record);
+    } catch (_) {
+      _fail('Invalid or oversized browser protocol message.');
+    }
+  }
+
   Future<Map<String, dynamic>> call(
     String method, [
     Map<String, Object?> params = const {},
   ]) async {
-    final id = ++next;
+    if (_failure != null) throw _failure!;
+    final id = ++_next;
     final completer = Completer<Map<String, dynamic>>();
-    pending[id] = completer;
-    socket.add(jsonEncode({'id': id, 'method': method, 'params': params}));
+    _pending[id] = completer;
+    // Install the error handler before sending or invoking external callbacks.
+    final responseFuture = completer.future.timeout(commandTimeout);
     try {
-      final response = await completer.future.timeout(
-        const Duration(seconds: 10),
-      );
+      try {
+        socket.add(jsonEncode({'id': id, 'method': method, 'params': params}));
+      } catch (_) {
+        _fail('Browser command could not be sent.');
+      }
+      final response = await responseFuture;
       require(
         !response.containsKey('error'),
         'Browser protocol failed: $method',
       );
       return response['result'] as Map<String, dynamic>;
     } finally {
-      pending.remove(id);
+      _pending.remove(id);
     }
   }
 
@@ -65,14 +130,25 @@ class Protocol {
     });
     require(
       !result.containsKey('exceptionDetails'),
-      'Browser assertion: $result',
+      'Browser assertion failed.',
     );
-    return (result['result'] as Map)['value'];
+    final value = result['result'];
+    require(
+      value is Map<String, dynamic>,
+      'Invalid browser evaluation result.',
+    );
+    return (value as Map<String, dynamic>)['value'];
   }
 
-  Future<void> close() async {
-    await subscription.cancel();
-    await socket.close();
+  Future<void> close() => _closing ??= _close();
+
+  Future<void> _close() async {
+    _fail('Browser transport closed.');
+    try {
+      await subscription.cancel().timeout(const Duration(seconds: 5));
+    } finally {
+      await socket.close().timeout(const Duration(seconds: 5));
+    }
   }
 }
 
