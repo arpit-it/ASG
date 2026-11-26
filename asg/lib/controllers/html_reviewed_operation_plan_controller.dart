@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:async';
 
 import '../models/html/html_reviewed_plan_consent.dart';
+import '../services/html/html_approved_preview_observation_store.dart';
 import '../services/html/html_reviewed_plan_consent_store.dart';
 import '../services/html/html_reviewed_plan_preview.dart';
 import '../services/html/html_reviewed_preview.dart';
@@ -45,6 +46,40 @@ class HtmlReviewedOperationPlanController extends BaseController {
   String? get decisionStatus => _decisionStatus;
   String? get notice => _notice;
   int _generation = 0;
+
+  /// Metadata-only historical summary; never grants preview authority.
+  String? get observationStatus {
+    final store = consentStore;
+    if (store == null || isDisposed) return null;
+    final generation = _generation;
+    try {
+      authorizeSource();
+      _current(generation);
+      final history = HtmlApprovedPreviewObservationStore(store);
+      final value = history.read();
+      authorizeSource();
+      _current(generation);
+      if (value == null) return null;
+      final current = store.loadCurrent();
+      final same =
+          current?.approved == true &&
+          HtmlApprovedPreviewObservationStore.binding(current!.encode()) ==
+              value.decision;
+      authorizeSource();
+      _current(generation);
+      // A callback may change durable metadata during the summary read.
+      if (history.read()?.encode() != value.encode() ||
+          store.loadCurrent()?.encode() != current?.encode()) {
+        throw StateError('Observation context changed.');
+      }
+      return 'Historical approved passive startup: ${value.at.toIso8601String()}, '
+          '${value.files} files, ${value.bytes} UTF-8 bytes. '
+          '${same ? 'Matches the current saved approval.' : 'From an earlier decision or context.'} '
+          'This does not mean a preview is running or files are currently verified. No resume authority.';
+    } catch (_) {
+      return 'Approved preview history is unavailable or changed. Existing records were retained.';
+    }
+  }
 
   void _restore() {
     final store = consentStore;
@@ -324,7 +359,11 @@ class HtmlReviewedOperationPlanController extends BaseController {
       authorize();
       final preview =
           previewFactory?.call(pinned) ??
-          HtmlReviewedPlanPreview(store: store, pinned: pinned);
+          HtmlReviewedPlanPreview(
+            store: store,
+            pinned: pinned,
+            observations: HtmlApprovedPreviewObservationStore(store),
+          );
       authorize();
       return (preview: preview, authorize: authorize);
     } catch (_) {

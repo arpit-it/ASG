@@ -71,6 +71,7 @@ import 'html/html_source_draft_store.dart';
 import '../models/html/saved_reviewed_html.dart';
 import '../models/html/html_reviewed_check_observation.dart';
 import '../models/html/html_reviewed_plan_consent.dart';
+import '../models/html/html_approved_preview_observation.dart';
 
 /// One database/session per application isolate. Original preferences are retained.
 class StudioDatabase implements ConditionalRecordStorage {
@@ -140,6 +141,7 @@ class StudioDatabase implements ConditionalRecordStorage {
             !record.key.startsWith(SavedReviewedHtml.prefix) &&
             !record.key.startsWith(HtmlReviewedCheckObservation.prefix) &&
             !record.key.startsWith(HtmlReviewedPlanConsent.prefix) &&
+            !record.key.startsWith(HtmlApprovedPreviewObservation.prefix) &&
             record.key != ModelSettingsStore.presetsKey &&
             !record.key.startsWith(ConversationStore.selectionPrefix) &&
             !record.key.startsWith('studio.historicalRevisions.v1.') &&
@@ -204,6 +206,16 @@ class StudioDatabase implements ConditionalRecordStorage {
 
   static void validate(String key, String value) {
     if (key == 'studio.lastProject.v1') return;
+    if (key.startsWith(HtmlApprovedPreviewObservation.prefix)) {
+      final observation = HtmlApprovedPreviewObservation.decode(value);
+      if (key !=
+          '${HtmlApprovedPreviewObservation.prefix}${observation.projectId}') {
+        throw const FormatException(
+          'Approved preview observation key mismatch.',
+        );
+      }
+      return;
+    }
     if (key.startsWith(HtmlReviewedPlanConsent.prefix)) {
       final decision = HtmlReviewedPlanConsent.decode(value);
       if (key != '${HtmlReviewedPlanConsent.prefix}${decision.projectId}') {
