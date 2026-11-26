@@ -46,6 +46,74 @@ class HtmlReviewedOperationPlanController extends BaseController {
   String? get decisionStatus => _decisionStatus;
   String? get notice => _notice;
   int _generation = 0;
+  int _cleanupGeneration = 0;
+  Timer? _cleanupTimer;
+  bool _cleaningPreview = false;
+  bool get cleaningPreview => _cleaningPreview;
+  String? _previewCleanupNotice;
+  String? get previewCleanupNotice => _previewCleanupNotice;
+  HtmlReviewedPlanPreview? get _retainedPreview {
+    final store = consentStore;
+    return isDisposed || store == null
+        ? null
+        : HtmlReviewedPlanPreview.retainedFor(store);
+  }
+
+  bool get retainedPreviewCleanupFailed =>
+      _retainedPreview?.cleanupFailed ?? false;
+  String? get retainedPreviewStatus {
+    final retained = _retainedPreview;
+    if (retained == null) return null;
+    if (retained.cleanupFailed) {
+      return 'An earlier approved preview cleanup failed. Its owner is retained; retry cleanup before another preview.';
+    }
+    if (retained.pending) {
+      return 'An earlier approved preview operation is still settling. Its owner is retained; another preview cannot start. Recheck after it returns.';
+    }
+    return 'An earlier approved preview is still owned by this application session. Stop it before starting another preview.';
+  }
+
+  /// Cleanup is allowed even after consent or source context changes. It cannot
+  /// read source, start a preview or recall an already-launched browser.
+  Future<void> cleanupRetainedPreview() async {
+    if (isDisposed || _cleaningPreview) return;
+    final retained = _retainedPreview;
+    if (retained == null) return;
+    final generation = ++_cleanupGeneration;
+    _cleaningPreview = true;
+    _previewCleanupNotice = null;
+    update();
+    final timer = isDisposed
+        ? null
+        : (_cleanupTimer = Timer(decisionDeadline, () {
+            if (isDisposed ||
+                generation != _cleanupGeneration ||
+                !_cleaningPreview) {
+              return;
+            }
+            _previewCleanupNotice = 'Cleanup wait deadline reached. The owner remains retained until the operation returns; no new preview can start.';
+            update();
+          }));
+    try {
+      await retained.stop();
+      if (isDisposed || generation != _cleanupGeneration) return;
+      final store = consentStore;
+      _previewCleanupNotice =
+          store != null &&
+              identical(HtmlReviewedPlanPreview.retainedFor(store), retained)
+          ? 'Cleanup returned, but an earlier startup or browser operation is still settling. Recheck before another preview.'
+          : 'Retained preview cleanup completed. Exported files and saved records were retained. An already-dispatched browser launch cannot be recalled.';
+    } catch (_) {
+      if (!isDisposed && generation == _cleanupGeneration) {
+        _previewCleanupNotice = 'Retained preview cleanup failed. Its owner remains retained; retry cleanup after the request returns.';
+      }
+    } finally {
+      timer?.cancel();
+      if (identical(_cleanupTimer, timer)) _cleanupTimer = null;
+      _cleaningPreview = false;
+      update();
+    }
+  }
 
   /// Metadata-only historical summary; never grants preview authority.
   String? get observationStatus {
@@ -377,6 +445,9 @@ class HtmlReviewedOperationPlanController extends BaseController {
 
   @override
   void dispose() {
+    _cleanupGeneration++;
+    _cleanupTimer?.cancel();
+    _cleanupTimer = null;
     _generation++;
     _plan = null;
     _identity = null;
