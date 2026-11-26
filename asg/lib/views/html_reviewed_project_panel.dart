@@ -19,6 +19,9 @@ import '../services/html/html_source_export_factory.dart';
 import '../services/html/html_reviewed_project_store.dart';
 import 'html_reviewed_project_edit_screen.dart';
 import 'html_reviewed_export_screen.dart';
+import '../controllers/html_reviewed_operation_plan_controller.dart';
+import '../services/requirements_store.dart';
+import 'html_reviewed_operation_plan_screen.dart';
 
 class HtmlReviewedProjectPanel extends StatelessWidget {
   const HtmlReviewedProjectPanel({
@@ -47,6 +50,24 @@ class HtmlReviewedProjectPanel extends StatelessWidget {
         child: const Text('Requirements and tasks'),
       ),
       if (controller.error != null) SelectableText(controller.error!),
+      OutlinedButton(
+        onPressed: () {
+          final review = HtmlReviewedOperationPlanController(
+            saved: saved,
+            projectName: controller.project.name,
+            requirements: RequirementsStore(controller.store.records),
+            authorizeSource: () => controller.authorizeReviewed(saved),
+          );
+          Navigator.of(context).push<void>(
+            MaterialPageRoute(
+              builder: (_) =>
+                  HtmlReviewedOperationPlanScreen(controller: review),
+            ),
+          );
+        },
+        child: const Text('Review operation plan'),
+      ),
+
       SelectableText(saved.directory),
       const Text(
         'Saved source remains untrusted. Opening this workspace reads only local registration metadata. A passive preview requires fresh exact-file identity and separate confirmation. This registration does not approve scripts, fixed-starter Plans, project tests or source promotion.',
