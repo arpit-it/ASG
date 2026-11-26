@@ -139,15 +139,29 @@ class HtmlReviewedExportController extends BaseController {
       return;
     }
     final generation = _generation;
+    final elapsed = Stopwatch()..start();
     _busy = true;
     _error = null;
     update();
+    void expire() {
+      if (isDisposed || !_busy || generation != _generation) return;
+      stop();
+      if (isDisposed) return;
+      _error = 'Export deadline reached. Already-dispatched writes may finish; inspect the confirmed destination. Nothing was removed.';
+      update();
+    }
+
     void requireCurrent() {
       if (isDisposed ||
           _stopped ||
           generation != _generation ||
           !identical(displayed, _review)) {
         throw StateError('Export revoked.');
+      }
+      // Synchronous work can delay Timer delivery; elapsed authority cannot wait.
+      if (elapsed.elapsed >= deadline) {
+        expire();
+        throw StateError('Export deadline reached.');
       }
     }
 
@@ -158,12 +172,7 @@ class HtmlReviewedExportController extends BaseController {
       requireCurrent();
     }
 
-    final timer = Timer(deadline, () {
-      if (isDisposed || !_busy || generation != _generation) return;
-      stop();
-      _error = 'Export deadline reached. Already-dispatched writes may finish; inspect the confirmed destination. Nothing was removed.';
-      update();
-    });
+    final timer = Timer(deadline, expire);
     try {
       authorize();
       final result = await exporter.exportReviewed(
@@ -179,6 +188,7 @@ class HtmlReviewedExportController extends BaseController {
       if (!isDisposed) _error ??= 'Export failed, stopped or source review changed. Inspect the confirmed destination before a fresh review; already-dispatched writes may finish. Nothing was removed.';
     } finally {
       timer.cancel();
+      elapsed.stop();
       _error = _error?.replaceFirst(
         'Waiting for dispatched IO to settle;',
         'The export request has returned;',
@@ -201,17 +211,35 @@ class HtmlReviewedExportController extends BaseController {
       return;
     }
     final generation = _generation;
+    final elapsed = Stopwatch()..start();
     _checking = true;
     _checkStopped = false;
     _sourceCheck = null;
     _checkError = null;
     update();
+    void expire() {
+      if (isDisposed ||
+          !_checking ||
+          _checkStopped ||
+          generation != _generation) {
+        return;
+      }
+      stopCheck();
+      if (isDisposed) return;
+      _checkError = 'Source identity deadline reached. Waiting for dispatched reads to settle. Nothing was changed.';
+      update();
+    }
+
     void requireCurrent() {
       if (isDisposed ||
           _checkStopped ||
           generation != _generation ||
           directory != _destination) {
         throw StateError('Read revoked.');
+      }
+      if (elapsed.elapsed >= deadline) {
+        expire();
+        throw StateError('Source identity deadline reached.');
       }
     }
 
@@ -222,12 +250,7 @@ class HtmlReviewedExportController extends BaseController {
       requireCurrent();
     }
 
-    final timer = Timer(deadline, () {
-      if (isDisposed || !_checking || generation != _generation) return;
-      stopCheck();
-      _checkError = 'Source identity deadline reached. Waiting for dispatched reads to settle. Nothing was changed.';
-      update();
-    });
+    final timer = Timer(deadline, expire);
     try {
       authorize();
       final result = await sourceChecker.check(
@@ -241,6 +264,7 @@ class HtmlReviewedExportController extends BaseController {
       if (!isDisposed) _checkError ??= 'Source identity check failed, stopped or review changed. Source remains untrusted. Nothing was changed.';
     } finally {
       timer.cancel();
+      elapsed.stop();
       _checkError = _checkError?.replaceFirst(
         'Waiting for dispatched reads to settle.',
         'The source identity request has returned.',

@@ -9,6 +9,7 @@ import 'package:asg/models/html/html_export_request.dart';
 import 'package:asg/models/html/html_source_proposal.dart';
 import 'package:asg/services/folder_picker.dart';
 import 'package:asg/services/html/html_source_export.dart';
+import 'package:asg/services/html/html_reviewed_source_check.dart';
 import 'package:asg/services/html/html_source_proposer.dart';
 import 'package:asg/views/html_reviewed_export_screen.dart';
 import 'package:flutter/material.dart';
@@ -56,6 +57,50 @@ class Exporter implements HtmlReviewedSourceExport {
   }
 }
 
+void delayTimerDelivery() {
+  final elapsed = Stopwatch()..start();
+  while (elapsed.elapsedMilliseconds < 60) {}
+}
+
+class DeadlineExporter extends Exporter {
+  DeadlineExporter(this.phase);
+  String phase;
+  int mutations = 0;
+  @override
+  Future<String> exportReviewed({
+    required HtmlReviewedExportRequest request,
+    required HtmlReviewedExportRequest? confirmedRequest,
+    required void Function() authorizeWrite,
+  }) async {
+    expect(identical(request, confirmedRequest), true);
+    if (phase == 'authorization') delayTimerDelivery();
+    authorizeWrite();
+    mutations++;
+    if (phase == 'publication') delayTimerDelivery();
+    return '/tmp/parent/site';
+  }
+}
+
+class DeadlineChecker implements HtmlReviewedSourceChecker {
+  DeadlineChecker(this.phase);
+  String phase;
+  int reads = 0;
+  @override
+  bool get supported => true;
+  @override
+  Future<HtmlReviewedSourceCheck> check({
+    required String directory,
+    required HtmlSourceProposal proposal,
+    required void Function() authorizeRead,
+  }) async {
+    if (phase == 'authorization') delayTimerDelivery();
+    authorizeRead();
+    reads++;
+    if (phase == 'publication') delayTimerDelivery();
+    return const HtmlReviewedSourceCheck(files: 3, bytes: 42);
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Exporter exporter;
@@ -81,6 +126,122 @@ void main() {
     c.editFolder('site');
     c.prepareReview();
   }
+
+  for (final phase in ['authorization', 'publication']) {
+    test(
+      'elapsed export deadline refuses delayed-timer $phase and permits fresh retry',
+      () async {
+        c.dispose();
+        final service = DeadlineExporter(phase);
+        c = HtmlReviewedExportController(
+          proposal: HtmlSourceProposal.decode(response()),
+          authorizeSource: () {},
+          exporter: service,
+          picker: Picker(),
+          deadline: const Duration(milliseconds: 20),
+        );
+        await prepare();
+        await c.confirm(c.review!);
+        expect(c.destination, isNull);
+        expect(c.error, contains('deadline reached'));
+        expect(service.mutations, phase == 'authorization' ? 0 : 1);
+        expect(c.busy, false);
+        service.phase = 'fast';
+        await prepare();
+        await c.confirm(c.review!);
+        expect(c.destination, '/tmp/parent/site');
+        expect(c.error, isNull);
+      },
+    );
+    test(
+      'elapsed identity deadline refuses delayed-timer $phase and retains destination',
+      () async {
+        c.dispose();
+        final checker = DeadlineChecker(phase);
+        c = HtmlReviewedExportController(
+          proposal: HtmlSourceProposal.decode(response()),
+          authorizeSource: () {},
+          exporter: exporter,
+          picker: Picker(),
+          sourceChecker: checker,
+          deadline: const Duration(milliseconds: 20),
+        );
+        await prepare();
+        await c.confirm(c.review!);
+        await c.checkExport();
+        expect(c.destination, '/tmp/parent/site');
+        expect(c.sourceCheck, isNull);
+        expect(c.checkError, contains('deadline reached'));
+        expect(checker.reads, phase == 'authorization' ? 0 : 1);
+        expect(c.checking, false);
+        checker.phase = 'fast';
+        await c.checkExport();
+        expect(c.sourceCheck, isNotNull);
+        expect(c.checkError, isNull);
+      },
+    );
+  }
+
+  for (final operation in ['export', 'identity']) {
+    test(
+      'slow source authority cannot cross the $operation deadline',
+      () async {
+        c.dispose();
+        final checker = DeadlineChecker('fast');
+        var slow = false;
+        c = HtmlReviewedExportController(
+          proposal: HtmlSourceProposal.decode(response()),
+          authorizeSource: () {
+            if (slow) delayTimerDelivery();
+          },
+          exporter: exporter,
+          picker: Picker(),
+          sourceChecker: checker,
+          deadline: const Duration(milliseconds: 20),
+        );
+        await prepare();
+        if (operation == 'identity') await c.confirm(c.review!);
+        slow = true;
+        if (operation == 'export') {
+          await c.confirm(c.review!);
+          expect(exporter.calls, 0);
+          expect(c.destination, isNull);
+          expect(c.error, contains('deadline reached'));
+        } else {
+          await c.checkExport();
+          expect(checker.reads, 0);
+          expect(c.sourceCheck, isNull);
+          expect(c.destination, '/tmp/parent/site');
+          expect(c.checkError, contains('deadline reached'));
+        }
+      },
+    );
+  }
+
+  test('expiry holds dispatched export ownership until it returns', () async {
+    c.dispose();
+    exporter.pending = Completer<String>();
+    c = HtmlReviewedExportController(
+      proposal: HtmlSourceProposal.decode(response()),
+      authorizeSource: () {},
+      exporter: exporter,
+      picker: Picker(),
+      deadline: const Duration(milliseconds: 1),
+    );
+    await prepare();
+    final displayed = c.review!;
+    final pending = c.confirm(displayed);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    expect(c.busy, true);
+    expect(c.error, contains('deadline reached'));
+    await c.confirm(displayed);
+    expect(exporter.calls, 1);
+    exporter.pending!.complete('/tmp/parent/site');
+    await pending;
+    expect(c.busy, false);
+    expect(c.destination, isNull);
+    expect(c.error, contains('Already-dispatched writes may finish'));
+  });
 
   for (final boundary in [1, 2]) {
     test(
