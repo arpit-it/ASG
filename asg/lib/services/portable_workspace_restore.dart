@@ -78,6 +78,14 @@ class PortableWorkspaceRestore {
       'sourceCandidate',
       'candidateChecks',
       'repairAttempts',
+      // Existing HTML metadata reserves identity even without a catalog row.
+      // Pin absent keys too, so concurrent metadata cannot be adopted by restore.
+      'htmlSourceDraft',
+      'reviewedHtmlProject',
+      'reviewedHtmlPlan',
+      'reviewedHtmlCheck',
+      'approvedHtmlPreview',
+      'approvedHtmlAttempt',
     ]) {
       final key = 'studio.$namespace.v1.$id';
       if (records.getString(key) != null) {
