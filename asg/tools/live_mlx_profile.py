@@ -21,6 +21,8 @@ parser.add_argument('--output', type=Path, required=True)
 parser.add_argument('--operation-timeout', type=float, default=90)
 parser.add_argument('--require-bridge-source', action='store_true',
                     help='Require the bridge startup fingerprints to match the source files next to this tool.')
+parser.add_argument('--require-response-model', action='store_true',
+                    help='Require the exact selected model ID on every observed completion envelope.')
 parser.add_argument('--check-input-limit', action='store_true',
                     help='Verify an oversized synthetic prompt is refused before the normal short retry.')
 parser.add_argument('--confirm-live', action='store_true', required=True)
@@ -146,6 +148,8 @@ def validate_response_identity(value):
     # the selected request; matching text still cannot authenticate the weights.
     if not isinstance(value, dict):
         raise ValueError('Invalid response envelope')
+    if args.require_response_model and 'model' not in value:
+        raise ValueError('Missing required response identity')
     if 'model' in value and (not isinstance(value['model'], str)
                              or value['model'] != args.model):
         raise ValueError('Invalid response identity')
@@ -185,7 +189,14 @@ def run():
     folder = args.checkpoint
     assert folder.is_dir() and (not folder.is_symlink())
     assert h['model'] == args.model
-    report['response_identity_scope'] = 'Every observed present completion model ID must match the request. Missing legacy IDs remain unverified; matching IDs are server assertions, not weight authentication.'
+    report['requested_model'] = args.model
+    report['response_identity_policy'] = 'required-exact' if args.require_response_model else 'legacy-optional'
+    report['response_identity_scope'] = (
+        'Every observed completion envelope required the exact selected model ID. '
+        'Matching IDs are server assertions, not weight authentication.'
+        if args.require_response_model else
+        'Every observed present completion model ID must match the request. '
+        'Missing legacy IDs remain unverified; matching IDs are server assertions, not weight authentication.')
     report['provenance'] = 'Operator-selected source revision and local checkpoint metadata; weights counted but not hashed; HTTP backend/device/model remain server assertions, not authentication.'
     report['metadata_sha256'] = {n: hashlib.sha256((folder / n).read_bytes()).hexdigest() for n in ['config.json', 'tokenizer_config.json', 'model.safetensors.index.json'] if (folder / n).is_file() and (not (folder / n).is_symlink()) and ((folder / n).stat().st_size <= 1048576)}
     assert len(report['metadata_sha256']) == 3
