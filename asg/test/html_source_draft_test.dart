@@ -51,6 +51,23 @@ class Records implements ConditionalRecordStorage {
   }
 }
 
+class DelayedAuthorizationRecords extends Records {
+  @override
+  Future<void> commitRecords({
+    required Map<String, String?> expected,
+    required Map<String, String> updates,
+    required void Function() authorize,
+  }) {
+    final elapsed = Stopwatch()..start();
+    while (elapsed.elapsedMilliseconds < 150) {}
+    return super.commitRecords(
+      expected: expected,
+      updates: updates,
+      authorize: authorize,
+    );
+  }
+}
+
 Future<Records> records() async =>
     Records()..values.addAll((await html.seed()).values);
 HtmlSourceReviewController controller(
@@ -88,6 +105,23 @@ HtmlReferenceReport report() =>
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'elapsed deadline refuses draft authorization before delayed timer',
+    () async {
+      final r = DelayedAuthorizationRecords()
+        ..values.addAll((await html.seed()).values);
+      final c = await ready(r, deadline: const Duration(milliseconds: 100));
+      addTearDown(c.dispose);
+      expect(c.proposal, isNotNull);
+      final before = Map.of(r.values);
+      await c.saveDraft();
+      expect(r.values, before);
+      expect(c.savedDraftAvailable, false);
+      expect(c.busy, false);
+      expect(c.status, contains('deadline reached'));
+    },
+  );
 
   for (final reportedIdentity in [true, false]) {
     test(
