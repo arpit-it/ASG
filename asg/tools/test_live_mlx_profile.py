@@ -177,7 +177,7 @@ class ProbeIdentityTest(unittest.TestCase):
     """Owned synthetic HTTP checks only; never evidence of real inference."""
 
     def probe(self, folder, stage=None, identity='other-model', omit=False, *, bridge_source=None, require_bridge_source=False,
-              input_limit=False, refusal_status=400, require_response_model=False):
+              input_limit=False, refusal_status=400, require_response_model=False, refusal_body=None):
         import json
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         from threading import Thread
@@ -217,7 +217,9 @@ class ProbeIdentityTest(unittest.TestCase):
                     seen.append('input-limit')
                     self.send_response(refusal_status)
                     self.end_headers()
-                    self.wfile.write(b'{"error":"Input exceeds 4096-token limit; shorten the request"}')
+                    self.wfile.write(json.dumps(refusal_body if refusal_body is not None else {
+                        'error': 'Input exceeds 4096-token limit; shorten the request',
+                    }).encode())
                     return
                 name = ('json' if seen in ([], ['input-limit']) else 'retry') if not request['stream'] else (
                     'disconnect' if request['max_tokens'] == 4096 else 'structured')
@@ -296,6 +298,52 @@ class ProbeIdentityTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(seen, expected_posts)
                 self.assertFalse(output.exists())
+
+    def test_current_and_legacy_input_refusals_are_exact(self):
+        import hashlib
+
+        expected = {name: hashlib.sha256(SCRIPT.with_name(name).read_bytes()).hexdigest()
+                    for name in ('qwen_server.py', 'qwen_backends.py')}
+        legacy = {'error': 'Input exceeds 4096-token limit; shorten the request'}
+        current = {**legacy, 'code': 'request_token_limit', 'reason': 'input_ceiling'}
+        cases = (
+            (legacy, True), (current, True),
+            ({**current, 'code': 'other'}, False),
+            ({**current, 'reason': 'context_budget'}, False),
+            ({**legacy, 'reason': 'input_ceiling'}, False),
+            ({**legacy, 'code': 'request_token_limit'}, False),
+            ({**current, 'extra': 'PRIVATE-DETAIL'}, False),
+            ({**current, 'error': 'PRIVATE-DETAIL'}, False),
+        )
+        for body, accepted in cases:
+            with self.subTest(body=body), tempfile.TemporaryDirectory() as folder:
+                result, output, seen = self.probe(folder, bridge_source=expected,
+                    require_bridge_source=True, input_limit=True,
+                    require_response_model=True, refusal_body=body)
+                self.assertEqual(result.returncode == 0, accepted, result.stderr)
+                self.assertEqual(output.exists(), accepted)
+                self.assertEqual(seen, ['input-limit', 'json', 'structured', 'disconnect', 'retry']
+                                 if accepted else ['input-limit'])
+                self.assertNotIn(b'PRIVATE-DETAIL', result.stdout + result.stderr)
+                if not accepted:
+                    self.assertIn(b'failed at input_limit;', result.stderr)
+
+    def test_failure_stage_is_fixed_and_does_not_include_response_details(self):
+        for missing, expected_stage in (
+            ('json', 'json'), ('structured', 'structured_sse'),
+            ('structured-late', 'structured_sse'),
+            ('structured-finish', 'structured_sse'),
+            ('disconnect', 'disconnect'), ('retry', 'retry'),
+        ):
+            with self.subTest(missing=missing), tempfile.TemporaryDirectory() as folder:
+                result, output, seen = self.probe(folder, omit=missing,
+                    require_response_model=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(output.exists())
+                self.assertEqual(result.stderr.decode(),
+                    f'Live regression failed at {expected_stage}; no passing report written. '
+                    'Check the owned runtime and retry with a new output path.\n')
+                self.assertNotIn(folder.encode(), result.stdout + result.stderr)
 
     def test_required_bridge_source_matches_both_files_before_inference(self):
         import hashlib
