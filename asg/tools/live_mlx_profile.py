@@ -169,7 +169,11 @@ def safe_metrics(value, budget):
         result[key] = number
     return result
 
+failure_stage = 'metadata'
+
+
 def run():
+    global failure_stage
     if not __debug__:
         raise RuntimeError('Assertions must be enabled')
     report = {'schema_version': 1, 'scope': 'Observed isolated selected-checkpoint MLX regression only; no verified total context, model identity authentication, app/manual acceptance, larger model or other platform support.', 'source_revision': args.source_revision, 'host': platform.mac_ver()[0], 'architecture': platform.machine(), 'dependencies': {n: importlib.metadata.version(n) for n in ['mlx', 'mlx-lm', 'transformers', 'tokenizers']}, 'checks': {}}
@@ -204,6 +208,7 @@ def run():
     assert weights and all(p.is_file() and not p.is_symlink() for p in weights)
     report['weights'] = {'file_count': len(list(folder.glob('*.safetensors'))), 'disk_bytes': sum((p.stat().st_size for p in folder.glob('*.safetensors')))}
     if args.check_input_limit:
+        failure_stage = 'input_limit'
         prompt = (
             'First marker: RUBY-739\n'
             + ''.join(f'Record {i:04d}: A neutral archive note has no requested action.\n'
@@ -213,9 +218,13 @@ def run():
         )
         start = time.monotonic()
         status, refusal = call('/v1/chat/completions', request(prompt, 32))
-        assert status == 400 and refusal == {
-            'error': 'Input exceeds 4096-token limit; shorten the request',
-        }
+        expected_refusal = {'error': 'Input exceeds 4096-token limit; shorten the request'}
+        # Older bridges returned only the message. Current bridges also identify
+        # the specific input ceiling; partial/unknown envelopes remain failures.
+        assert status == 400 and refusal in (
+            expected_refusal,
+            {**expected_refusal, 'code': 'request_token_limit', 'reason': 'input_ceiling'},
+        )
         refusal_seconds = round(time.monotonic() - start, 3)
         status, health_after = call('/health')
         assert status == 200 and (health_after.get('model'), health_after.get('backend'),
@@ -227,6 +236,7 @@ def run():
             'prompt_sha256': hashlib.sha256(prompt.encode()).hexdigest(),
             'idle_after_refusal': True,
         }
+    failure_stage = 'json'
     start = time.monotonic()
     status, result = call('/v1/chat/completions', request('Reply with exactly the single word READY.', 32))
     validate_response_identity(result)
@@ -238,6 +248,7 @@ def run():
         assert result.get('model') == args.model
         report['checks']['input_limit']['retry_model'] = result['model']
     report['checks']['json'] = {'seconds': round(time.monotonic() - start, 3), 'metrics': metrics}
+    failure_stage = 'structured_sse'
     c = connection()
     c.request('POST', '/v1/chat/completions', json.dumps(request('Return only this exact JSON object, without markdown: {"status":"ready","count":3}', 128, True)), {'Content-Type': 'application/json'})
     r = c.getresponse()
@@ -270,6 +281,7 @@ def run():
     assert done and final['finish_reason'] == 'stop' and (len(parts) > 1)
     assert json.loads(''.join(parts).strip()) == {'status': 'ready', 'count': 3}
     report['checks']['structured_sse'] = {'seconds': round(time.monotonic() - start, 3), 'content_chunks': len(parts), 'metrics': final}
+    failure_stage = 'disconnect'
     start = time.monotonic()
     observed = False
     c = connection()
@@ -298,10 +310,12 @@ def run():
         time.sleep(0.1)
     assert h['phase'] == 'idle' and time.monotonic() - start < 15
     report['checks']['disconnect'] = {'idle_seconds': round(time.monotonic() - start, 3), 'scope': 'Client disconnect observed; not a native-kernel preemption or process-tree guarantee.'}
+    failure_stage = 'retry'
     status, result = call('/v1/chat/completions', request('Reply with exactly the single word READY.', 32))
     validate_response_identity(result)
     assert status == 200 and result['choices'][0]['message']['content'].strip() == 'READY'
     report['checks']['retry'] = {'metrics': safe_metrics(result['metrics'], 32)}
+    failure_stage = 'report'
     report['recorded_at'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
     with args.output.open('x') as output:
         output.write(json.dumps(report, indent=2, allow_nan=False) + '\n')
@@ -313,7 +327,7 @@ if __name__ == '__main__':
         print('Bridge source fingerprints did not match. Check that the running bridge was started from the source next to this tool.', file=sys.stderr)
         sys.exit(1)
     except Exception:
-        print('Live regression failed; no passing report written. Check the owned runtime and retry with a new output path.', file=sys.stderr)
+        print(f'Live regression failed at {failure_stage}; no passing report written. Check the owned runtime and retry with a new output path.', file=sys.stderr)
         sys.exit(1)
     finally:
         for connection in connections:
