@@ -86,6 +86,7 @@ class PortableWorkspaceRestore {
       'reviewedHtmlCheck',
       'approvedHtmlPreview',
       'approvedHtmlAttempt',
+      'approvedHtmlAttemptJournal',
     ]) {
       final key = 'studio.$namespace.v1.$id';
       if (records.getString(key) != null) {

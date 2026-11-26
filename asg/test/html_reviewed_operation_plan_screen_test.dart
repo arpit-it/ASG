@@ -3,6 +3,12 @@
 import 'dart:convert';
 import 'dart:async';
 
+import 'package:asg/models/html/html_approved_preview_attempt.dart';
+import 'package:asg/services/html/html_approved_preview_attempt_store.dart';
+
+import 'html_approved_preview_observation_test.dart' as o;
+import 'html_reviewed_operation_plan_controller_test.dart' as controllers;
+
 import 'package:asg/controllers/html_reviewed_operation_plan_controller.dart';
 import 'package:asg/models/html/html_reviewed_operation_plan.dart';
 import 'package:asg/models/requirements_board.dart';
@@ -57,6 +63,49 @@ Future<void> tapConsent(
 }
 
 void main() {
+  testWidgets(
+    'narrow scaled history remains read-only and labels unknown attempts',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final records = f.Records();
+      final consent = await g.fixture(records);
+      final pin = await o.approve(consent);
+      await HtmlApprovedPreviewAttemptStore(consent).reserve(pin, () {});
+      final store = HtmlApprovedPreviewAttemptStore(consent);
+      final handle = await store.reserve(pin, () {});
+      await store.finish(
+        handle,
+        status: HtmlPreviewAttemptStatus.failed,
+        phase: HtmlPreviewAttemptPhase.identity,
+      );
+      final before = Map.of(records.values);
+      final controller = controllers.consentOwner(consent);
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: HtmlReviewedOperationPlanScreen(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Retained attempts: 2 of 128'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('outcome unknown'), findsOneWidget);
+      expect(find.textContaining('No resume authority'), findsOneWidget);
+      expect(records.values, before);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      expect(records.values, before);
+    },
+  );
   for (final narrow in [false, true]) {
     testWidgets(
       'explicit reviewed operation review has no writes or dispatch narrow=$narrow',

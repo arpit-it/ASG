@@ -4,7 +4,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:asg/services/html/html_reviewed_plan_preview.dart';
+import 'package:asg/services/html/html_reviewed_runner.dart';
+
+import 'html_reviewed_plan_preview_test.dart' as host;
+import 'html_reviewed_preview_test.dart' as preview;
+
 import 'package:asg/models/html/html_approved_preview_attempt.dart';
+import 'package:asg/models/html/html_approved_preview_attempt_journal.dart';
 import 'package:asg/models/html/html_reviewed_operation_plan.dart';
 import 'package:asg/services/html/html_approved_preview_attempt_store.dart';
 import 'package:asg/services/html/html_approved_preview_observation_store.dart';
@@ -17,17 +24,81 @@ import 'html_approved_preview_observation_test.dart' as o;
 import 'html_reviewed_registration_test.dart' as f;
 import 'html_reviewed_plan_consent_test.dart' as g;
 
-HtmlApprovedPreviewAttempt value() => HtmlApprovedPreviewAttempt(
-  projectId: 'site',
-  decision: 'a' * 64,
-  id: 'b' * 32,
-  started: DateTime.utc(2026, 11, 26),
-  finished: null,
-  status: HtmlPreviewAttemptStatus.reserved,
-  phase: HtmlPreviewAttemptPhase.identity,
-);
+HtmlApprovedPreviewAttempt value([String project = 'site']) =>
+    HtmlApprovedPreviewAttempt(
+      projectId: project,
+      decision: 'a' * 64,
+      id: 'b' * 32,
+      started: DateTime.utc(2026, 11, 26),
+      finished: null,
+      status: HtmlPreviewAttemptStatus.reserved,
+      phase: HtmlPreviewAttemptPhase.identity,
+    );
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  for (final mode in ['full', 'corrupt', 'uncertain']) {
+    test('$mode journal refuses before identity or preview dispatch', () async {
+      final records = f.Records();
+      final consent = await g.fixture(records);
+      final pin = await o.approve(consent);
+      final attempts = HtmlApprovedPreviewAttemptStore(consent);
+      if (mode == 'full') {
+        final entries = List.generate(
+          HtmlApprovedPreviewAttemptJournal.maxAttempts,
+          (i) => HtmlApprovedPreviewAttempt(
+            projectId: consent.saved.projectId,
+            decision: 'a' * 64,
+            id: i.toRadixString(16).padLeft(32, '0'),
+            started: DateTime.utc(2026, 11, 26),
+            finished: null,
+            status: HtmlPreviewAttemptStatus.reserved,
+            phase: HtmlPreviewAttemptPhase.identity,
+          ),
+        );
+        records.values[attempts.key] = entries.last.encode();
+        records.values[attempts.journalKey] = HtmlApprovedPreviewAttemptJournal(
+          projectId: consent.saved.projectId,
+          attempts: entries,
+        ).encode();
+      } else if (mode == 'corrupt') {
+        records.values[attempts.journalKey] = 'broken';
+      } else {
+        records.afterCommit = () => throw StateError('uncertain');
+      }
+      final before = Map.of(records.values);
+      final checker = host.Checker();
+      final transport = preview.Preview();
+      final operation = HtmlReviewedPlanPreview(
+        store: consent,
+        pinned: pin,
+        attempts: attempts,
+        runner: HtmlReviewedRunner(checker: checker, preview: transport),
+      );
+      await expectLater(
+        operation.start(
+          directory: consent.saved.directory,
+          proposal: consent.saved.proposal,
+          authorizeRead: () {},
+        ),
+        throwsA(anything),
+      );
+      expect(checker.calls, 0);
+      expect(transport.starts, 0);
+      expect(operation.running, false);
+      if (mode == 'uncertain') {
+        expect(
+          attempts.readJournal().attempts.single.status,
+          HtmlPreviewAttemptStatus.reserved,
+        );
+        expect(
+          attempts.readJournal().attempts.single.encode(),
+          attempts.read()!.encode(),
+        );
+      } else {
+        expect(records.values, before);
+      }
+    });
+  }
   test('strict metadata rejects unknown fields, duplicate keys, times and impossible states', () {
     final raw = value().encode();
     expect(HtmlApprovedPreviewAttempt.decode(raw).encode(), raw);
@@ -96,8 +167,11 @@ void main() {
       phase: HtmlPreviewAttemptPhase.preview,
     );
     expect(store.read()!.status, HtmlPreviewAttemptStatus.interrupted);
-    final after = Map.of(r.values)..remove(store.key);
+    final after = Map.of(r.values)
+      ..remove(store.key)
+      ..remove(store.journalKey);
     before.remove(store.key);
+    before.remove(store.journalKey);
     expect(after, before);
     await expectLater(
       store.finish(
@@ -150,6 +224,7 @@ void main() {
     await expectLater(pending, throwsStateError);
     expect(store.isSaving, false);
     expect(store.read()!.status, HtmlPreviewAttemptStatus.reserved);
+    expect(store.readJournal().attempts.last.encode(), store.read()!.encode());
   });
   test('terminal after-commit uncertainty retains committed metadata and refuses stale retry', () async {
     final r = f.Records();
@@ -168,6 +243,7 @@ void main() {
     );
     final bytes = r.values[store.key];
     expect(store.read()!.status, HtmlPreviewAttemptStatus.failed);
+    expect(store.readJournal().attempts.last.encode(), bytes);
     r.afterCommit = null;
     await expectLater(
       store.finish(
@@ -180,6 +256,105 @@ void main() {
     expect(r.values[store.key], bytes);
   });
   test(
+    'legacy latest is seeded and two settlements retain prior bytes',
+    () async {
+      final r = f.Records();
+      final s = await g.fixture(r);
+      final pin = await o.approve(s);
+      final store = HtmlApprovedPreviewAttemptStore(s);
+      r.values[store.key] = value(s.saved.projectId).encode();
+      final first = await store.reserve(pin, () {});
+      await store.finish(
+        first,
+        status: HtmlPreviewAttemptStatus.failed,
+        phase: HtmlPreviewAttemptPhase.identity,
+      );
+      final prior = store
+          .readJournal()
+          .attempts
+          .map((e) => e.encode())
+          .toList();
+      final second = await store.reserve(pin, () {});
+      await store.finish(
+        second,
+        status: HtmlPreviewAttemptStatus.interrupted,
+        phase: HtmlPreviewAttemptPhase.preview,
+      );
+      final entries = store.readJournal().attempts;
+      expect(entries.length, 3);
+      expect(entries.take(2).map((e) => e.encode()), prior);
+      expect(entries.first.encode(), value(s.saved.projectId).encode());
+      expect(entries.last.encode(), store.read()!.encode());
+    },
+  );
+  test(
+    'full or corrupt journal refuses reservation without changing records',
+    () async {
+      final r = f.Records();
+      final s = await g.fixture(r);
+      final pin = await o.approve(s);
+      final store = HtmlApprovedPreviewAttemptStore(s);
+      final entries = List.generate(
+        HtmlApprovedPreviewAttemptJournal.maxAttempts,
+        (i) => HtmlApprovedPreviewAttempt(
+          projectId: s.saved.projectId,
+          decision: 'a' * 64,
+          id: i.toRadixString(16).padLeft(32, '0'),
+          started: DateTime.utc(2026, 11, 26),
+          finished: null,
+          status: HtmlPreviewAttemptStatus.reserved,
+          phase: HtmlPreviewAttemptPhase.identity,
+        ),
+      );
+      r.values[store.key] = entries.last.encode();
+      r.values[store.journalKey] = HtmlApprovedPreviewAttemptJournal(
+        projectId: s.saved.projectId,
+        attempts: entries,
+      ).encode();
+      var before = Map.of(r.values);
+      await expectLater(store.reserve(pin, () {}), throwsFormatException);
+      expect(r.values, before);
+      r.values[store.journalKey] = 'broken';
+      before = Map.of(r.values);
+      await expectLater(store.reserve(pin, () {}), throwsFormatException);
+      expect(r.values, before);
+    },
+  );
+  test(
+    'journal conflict before commit cannot publish latest reservation',
+    () async {
+      final r = f.Records();
+      final s = await g.fixture(r);
+      final pin = await o.approve(s);
+      final store = HtmlApprovedPreviewAttemptStore(s);
+      r.beforeCommit = () {
+        r.values[store.journalKey] = 'external change';
+      };
+      await expectLater(store.reserve(pin, () {}), throwsStateError);
+      expect(r.values[store.key], isNull);
+      expect(r.values[store.journalKey], 'external change');
+      expect(store.isSaving, false);
+    },
+  );
+  test('changed journal alone defeats owned settlement', () async {
+    final r = f.Records();
+    final s = await g.fixture(r);
+    final pin = await o.approve(s);
+    final store = HtmlApprovedPreviewAttemptStore(s);
+    final handle = await store.reserve(pin, () {});
+    r.values[store.journalKey] = 'broken';
+    final before = Map.of(r.values);
+    await expectLater(
+      store.finish(
+        handle,
+        status: HtmlPreviewAttemptStatus.failed,
+        phase: HtmlPreviewAttemptPhase.identity,
+      ),
+      throwsStateError,
+    );
+    expect(r.values, before);
+  });
+  test(
     'native database reopens reserved metadata and quarantines corrupt bytes',
     () async {
       SharedPreferences.setMockInitialValues({});
@@ -190,6 +365,12 @@ void main() {
       var storage = await StudioDatabase.migrate(db, prefs);
       final key = '${HtmlApprovedPreviewAttempt.prefix}site';
       await storage.setString(key, value().encode());
+      final journalKey = '${HtmlApprovedPreviewAttemptJournal.prefix}site';
+      final journal = HtmlApprovedPreviewAttemptJournal(
+        projectId: 'site',
+        attempts: [value()],
+      ).encode();
+      await storage.setString(journalKey, journal);
       await db.close();
       db = await databaseFactoryIo.openDatabase(path);
       storage = await StudioDatabase.migrate(db, prefs);
@@ -197,15 +378,28 @@ void main() {
         HtmlApprovedPreviewAttempt.decode(storage.getString(key)!).status,
         HtmlPreviewAttemptStatus.reserved,
       );
+      expect(storage.getString(journalKey), journal);
+      expect(
+        () => StudioDatabase.validate('${journalKey}other', journal),
+        throwsFormatException,
+      );
       expect(
         () => StudioDatabase.validate('${key}other', value().encode()),
         throwsFormatException,
       );
       await StoreRef<String, String>('records').record(key).put(db, 'broken');
+      await StoreRef<String, String>('records')
+          .record(journalKey)
+          .put(db, 'broken journal');
       await db.close();
       db = await databaseFactoryIo.openDatabase(path);
       storage = await StudioDatabase.migrate(db, prefs);
       expect(() => storage.getString(key), throwsFormatException);
+      expect(() => storage.getString(journalKey), throwsFormatException);
+      expect(
+        await StoreRef<String, String>('records').record(journalKey).get(db),
+        'broken journal',
+      );
       expect(
         await StoreRef<String, String>('records').record(key).get(db),
         'broken',

@@ -51,6 +51,7 @@ void main() {
     'reviewedHtmlCheck',
     'approvedHtmlPreview',
     'approvedHtmlAttempt',
+    'approvedHtmlAttemptJournal',
   ];
   for (final namespace in htmlNamespaces) {
     test(

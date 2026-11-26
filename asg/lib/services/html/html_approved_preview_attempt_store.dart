@@ -3,6 +3,7 @@
 import 'dart:math';
 
 import '../../models/html/html_approved_preview_attempt.dart';
+import '../../models/html/html_approved_preview_attempt_journal.dart';
 import '../record_storage.dart';
 import '../requirements_store.dart';
 import 'html_approved_preview_observation_store.dart';
@@ -13,11 +14,13 @@ import 'html_reviewed_project_store.dart';
 
 /// An in-memory exact reservation handle. Decoded metadata cannot construct it.
 class HtmlPreviewAttemptReservation {
-  HtmlPreviewAttemptReservation._(this.value);
+  HtmlPreviewAttemptReservation._(this.value, this._journal);
+  final String _journal;
   final HtmlApprovedPreviewAttempt value;
 }
 
-/// Writes only the attempt key. Settlement cannot grant source/runner authority.
+/// Atomically writes latest-attempt and bounded journal metadata.
+/// Settlement cannot grant source/runner authority.
 class HtmlApprovedPreviewAttemptStore {
   HtmlApprovedPreviewAttemptStore(this.consent, {DateTime Function()? now})
     : _now = now ?? (() => DateTime.now().toUtc());
@@ -27,6 +30,28 @@ class HtmlApprovedPreviewAttemptStore {
   HtmlPreviewAttemptReservation? _owned;
   String get key =>
       '${HtmlApprovedPreviewAttempt.prefix}${consent.saved.projectId}';
+  String get journalKey =>
+      '${HtmlApprovedPreviewAttemptJournal.prefix}${consent.saved.projectId}';
+
+  /// Legacy latest metadata is included without writing or inferring an outcome.
+  HtmlApprovedPreviewAttemptJournal readJournal() {
+    final latest = read();
+    final raw = consent.records.getString(journalKey);
+    if (raw == null) {
+      return HtmlApprovedPreviewAttemptJournal(
+        projectId: consent.saved.projectId,
+        attempts: [?latest],
+      );
+    }
+    final journal = HtmlApprovedPreviewAttemptJournal.decode(raw);
+    if (journal.projectId != consent.saved.projectId ||
+        journal.attempts.isEmpty ||
+        journal.attempts.last.encode() != latest?.encode()) {
+      throw StateError('Attempt journal differs from latest metadata.');
+    }
+    return journal;
+  }
+
   bool get isSaving => _writers[consent.records]?.contains(key) ?? false;
   HtmlApprovedPreviewAttempt? read() {
     final raw = consent.records.getString(key);
@@ -63,6 +88,7 @@ class HtmlApprovedPreviewAttemptStore {
       final expected = {
         for (final k in [
           key,
+          journalKey,
           consent.key,
           HtmlProjectStore.projectsKey,
           HtmlStarterStore.key,
@@ -71,7 +97,7 @@ class HtmlApprovedPreviewAttemptStore {
         ])
           k: storage.getString(k),
       };
-      read();
+      final journal = readJournal();
       void current() {
         authorize();
         consent.requireApproved(pinned);
@@ -93,16 +119,18 @@ class HtmlApprovedPreviewAttemptStore {
         status: HtmlPreviewAttemptStatus.reserved,
         phase: HtmlPreviewAttemptPhase.identity,
       );
+      final nextJournal = journal.append(value).encode();
       await storage.commitRecords(
         expected: expected,
-        updates: {key: value.encode()},
+        updates: {key: value.encode(), journalKey: nextJournal},
         authorize: current,
       );
       current();
-      if (storage.getString(key) != value.encode()) {
+      if (storage.getString(key) != value.encode() ||
+          storage.getString(journalKey) != nextJournal) {
         throw StateError('Attempt changed after reservation.');
       }
-      return _owned = HtmlPreviewAttemptReservation._(value);
+      return _owned = HtmlPreviewAttemptReservation._(value, nextJournal);
     } finally {
       writers.remove(key);
     }
@@ -130,20 +158,25 @@ class HtmlApprovedPreviewAttemptStore {
         status: status,
         phase: phase,
       );
+      final nextJournal = HtmlApprovedPreviewAttemptJournal.decode(
+        reservation._journal,
+      ).settleLast(prior, value).encode();
       void owned() {
         if (!identical(_owned, reservation) ||
-            storage.getString(key) != prior.encode()) {
+            storage.getString(key) != prior.encode() ||
+            storage.getString(journalKey) != reservation._journal) {
           throw StateError('Attempt reservation changed.');
         }
       }
 
       owned();
       await storage.commitRecords(
-        expected: {key: prior.encode()},
-        updates: {key: value.encode()},
+        expected: {key: prior.encode(), journalKey: reservation._journal},
+        updates: {key: value.encode(), journalKey: nextJournal},
         authorize: owned,
       );
-      if (storage.getString(key) != value.encode()) {
+      if (storage.getString(key) != value.encode() ||
+          storage.getString(journalKey) != nextJournal) {
         throw StateError('Attempt changed after settlement.');
       }
       _owned = null;
