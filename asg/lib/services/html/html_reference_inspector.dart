@@ -158,28 +158,34 @@ HtmlReferenceReport _inspect(HtmlSourceProposal proposal) {
     }
     // Parse a single value with a neutral property so csslib does not treat
     // SVG filter values as legacy CSS filter declarations.
-    final errors = <css.Message>[];
-    final tree = css.parse('x{svg-presentation:$value}', errors: errors);
-    final rule = tree.topLevels.singleOrNull;
-    final declaration = rule is css.RuleSet
-        ? rule.declarationGroup.declarations.singleOrNull
-        : null;
-    if (errors.isNotEmpty ||
-        declaration is! css.Declaration ||
-        declaration.property != 'svg-presentation' ||
-        declaration.important) {
-      report('SVG presentation value could not be inspected: $location');
-      return;
-    }
-    declaration.expression?.visit(
-      _CssReferences(
-        (reference) => inspectReference(
-          reference,
-          '$location ${_label(reference)}',
-          inline: true,
+    try {
+      final errors = <css.Message>[];
+      final tree = css.parse('x{svg-presentation:$value}', errors: errors);
+      final rule = tree.topLevels.singleOrNull;
+      final declaration = rule is css.RuleSet
+          ? rule.declarationGroup.declarations.singleOrNull
+          : null;
+      if (errors.isNotEmpty ||
+          declaration is! css.Declaration ||
+          declaration.property != 'svg-presentation' ||
+          declaration.important) {
+        report('SVG presentation value could not be inspected: $location');
+        return;
+      }
+      declaration.expression?.visit(
+        _CssReferences(
+          (reference) => inspectReference(
+            reference,
+            '$location ${_label(reference)}',
+            inline: true,
+          ),
         ),
-      ),
-    );
+      );
+    } on StackOverflowError {
+      report(
+        'SVG presentation parser exceeded its stack limit: $location; references may be incomplete.',
+      );
+    }
   }
 
   final idSeparators = RegExp(r'[\t\n\f\r ]+');

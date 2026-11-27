@@ -28,6 +28,31 @@ String page(String body) =>
     '<!doctype html><html><head><title>References</title></head><body>$body</body></html>';
 
 void main() {
+  test('recursive SVG presentation terms retain unrelated findings', () async {
+    final report = await inspectHtmlReferences(
+      proposal(
+        page(
+          '<img src="missing.svg"><svg><rect fill="${'# ' * 24000}red"/></svg>',
+        ),
+        css: 'a{background:url(other.svg)}',
+      ),
+    );
+    expect(
+      report.messages,
+      contains('Missing local target: img[src] missing.svg'),
+    );
+    expect(
+      report.messages,
+      contains('Missing local target: styles.css other.svg'),
+    );
+    expect(
+      report.messages,
+      contains(
+        'SVG presentation parser exceeded its stack limit: rect[fill]; references may be incomplete.',
+      ),
+    );
+  });
+
   test('recursive malformed hash terms retain other source findings', () async {
     final report = await inspectHtmlReferences(
       proposal(
