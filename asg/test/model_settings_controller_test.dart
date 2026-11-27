@@ -38,6 +38,43 @@ void main() {
       await SharedPreferences.getInstance(),
     );
   });
+
+  test(
+    'ambiguous active settings fail closed and retain raw records',
+    () async {
+      const valid = '{"baseUrl":"http://127.0.0.1:8765/v1","model":"first"}';
+      for (final raw in [
+        valid.replaceFirst('"model":', '"model":"hidden","model":'),
+        valid.replaceFirst('"model":', r'"\u006dodel":"hidden","model":'),
+        valid.replaceFirst(
+          '"baseUrl":',
+          '"baseUrl":"http://localhost:9999/v1","baseUrl":',
+        ),
+        valid.replaceFirst(
+          '"model":',
+          '"chatOutputTokens":512,"chatOutputTokens":1024,"model":',
+        ),
+      ]) {
+        SharedPreferences.setMockInitialValues({'studio.localModel.v1': raw});
+        final prefs = await SharedPreferences.getInstance();
+        final saved = ModelSettingsStore.fromPreferences(prefs);
+        expect(saved.load, throwsFormatException);
+        final controller = ModelSettingsController(saved);
+        controller.initial;
+        expect(controller.settingsLoadFailed, isTrue);
+        await controller.save(const LocalModelConfig(model: 'replacement'));
+        expect(prefs.getString('studio.localModel.v1'), raw);
+        controller.dispose();
+      }
+      SharedPreferences.setMockInitialValues({'studio.localModel.v1': valid});
+      final legacy = ModelSettingsStore.fromPreferences(
+        await SharedPreferences.getInstance(),
+      ).load();
+      expect(legacy.model, 'first');
+      expect(legacy.chatOutputTokens, LocalModelConfig.defaultChatOutputTokens);
+      expect(legacy.disablePrototypeEdits, isFalse);
+    },
+  );
   test(
     'completed tests measure first nonblank text and total elapsed per request',
     () async {
