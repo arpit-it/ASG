@@ -36,6 +36,33 @@ const second = LocalModelConfig(
 );
 
 void main() {
+  test('duplicate decoded preset keys refuse and preserve ambiguous storage', () async {
+    final preset = jsonEncode(
+      ModelConnectionPreset(name: 'First', config: first).toJson(),
+    );
+    final normal = '{"version":1,"presets":[$preset]}';
+    final payloads = [
+      '{"version":999,"version":1,"presets":[]}',
+      '{"version":1,"presets":[],"presets":[$preset]}',
+      '{"version":1,"presets":[${preset.replaceFirst('"name":', '"name":"hidden","name":')}]}',
+      normal.replaceFirst('"model":', r'"\u006dodel":"hidden","model":'),
+    ];
+    for (final raw in payloads) {
+      expect(
+        () => ModelSettingsStore.decodePresets(raw),
+        throwsFormatException,
+      );
+      final records = PresetRecords();
+      records.values[ModelSettingsStore.presetsKey] = raw;
+      final controller = ModelSettingsController(ModelSettingsStore(records));
+      expect(controller.presetsLoadFailed, isTrue);
+      await controller.savePreset('Replacement', second);
+      expect(records.values[ModelSettingsStore.presetsKey], raw);
+      controller.dispose();
+    }
+    expect(ModelSettingsStore.decodePresets(normal).single.name, 'First');
+  });
+
   test(
     'create, explicit replace, remove, reopen leave active settings alone',
     () async {

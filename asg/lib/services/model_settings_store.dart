@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'record_storage.dart';
 
+import '../models/structured_proposal_json.dart';
 import '../models/local_model_config.dart';
 import '../models/model_connection_preset.dart';
 
@@ -28,6 +29,7 @@ class ModelSettingsStore {
       throw const FormatException('Saved connection presets exceed the limit.');
     }
     final data = jsonDecode(raw);
+    rejectDuplicateJsonMembers(raw);
     if (data is! Map<String, dynamic> ||
         data.length != 2 ||
         data['version'] != 1 ||
