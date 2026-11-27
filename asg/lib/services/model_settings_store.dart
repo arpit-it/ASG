@@ -100,7 +100,9 @@ class ModelSettingsStore {
   LocalModelConfig load() {
     final raw = records.getString('studio.localModel.v1');
     if (raw == null) return const LocalModelConfig();
-    final data = jsonDecode(raw) as Map<String, dynamic>;
+    final decoded = jsonDecode(raw);
+    rejectDuplicateJsonMembers(raw);
+    final data = decoded as Map<String, dynamic>;
     final tokens = data.containsKey('chatOutputTokens')
         ? data['chatOutputTokens']
         : LocalModelConfig.defaultChatOutputTokens;
