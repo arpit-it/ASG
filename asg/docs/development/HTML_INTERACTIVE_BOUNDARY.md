@@ -93,3 +93,9 @@ python3 asg/tools/html_interactive_boundary_probe.py \
 The tool emits browser and canary observations as JSON and exits nonzero for
 a failed observation. The fixture needs permission to bind ephemeral loopback
 ports and launch Chrome. It creates a fresh temporary profile for each run.
+
+### Fixed-source confined startup probe — 27 November 2026
+
+`python3 asg/tools/html_confined_startup_probe.py --synthetic-fixture` runs only an authored data document, using the existing bounded owned-process supervisor. Its private canonical temporary directory is supplied through both `TMPDIR` and Chromium’s macOS-specific `MAC_CHROMIUM_TMPDIR`. There are no candidate-source arguments, network grants, session-escape grants or unrestricted fallback. Structured output deliberately never authorizes interactive execution. Private policy and sanitized result files remain under `/private/tmp/asg-probe-*` for inspection.
+
+Observed locally: the singleton socket-directory diagnostic disappeared; Chrome still exited 21, reported denied `setsid`, and did not return the fixed document marker. The binary hash was unchanged during the experiment. This isolates a further startup prerequisite; it does not establish that session denial is the only remaining failure or prove browser egress confinement. F11/#402 interactive acceptance remains pending. The next prerequisite is to determine whether installed Chrome can start with session creation denied, without weakening owned cleanup.
