@@ -14,13 +14,13 @@ Future<void> main() async {
     final store = StudioStore(await StudioDatabase.open());
     final projects = store.load();
     runApp(StudioApp(store: store, initialProjects: projects));
-  } catch (error) {
+  } catch (_) {
     runApp(
       MaterialApp(
         home: Scaffold(
           body: Center(
             child: Text(
-              'Unable to load saved records. Your data has not been overwritten.\n$error',
+              'Unable to load saved records. Your data has not been overwritten. Check local storage access, then reopen ASG to retry.',
             ),
           ),
         ),
