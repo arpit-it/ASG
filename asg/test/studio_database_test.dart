@@ -2,6 +2,9 @@
 // Copyright 2026 Arpit Sinha
 
 import 'dart:io';
+import 'dart:convert';
+
+import 'package:asg/services/model_settings_store.dart';
 
 import 'package:asg/models/session_proposal_request.dart';
 import 'package:asg/services/session_proposal_request_store.dart';
@@ -18,6 +21,74 @@ import 'session_proposal_request_test.dart' show requestMetadata;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('unreadable active model recovery retains exact backup across native reopen', () async {
+    final root = await Directory.systemTemp.createTemp('asg-model-recovery-');
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    var db = await databaseFactoryIo.openDatabase('${root.path}/records.db');
+    const raw = '{"model":"first","model":"second"}';
+    final persisted = StoreRef<String, String>('records');
+    try {
+      final initial = await StudioDatabase.migrate(db, prefs);
+      await initial.setString('studio.lastProject.v1', 'unrelated');
+      await persisted.record(ModelSettingsStore.activeKey).put(db, raw);
+      await db.close();
+      db = await databaseFactoryIo.openDatabase('${root.path}/records.db');
+      final reopened = await StudioDatabase.migrate(db, prefs);
+      final store = ModelSettingsStore(reopened);
+      expect(store.load, throwsFormatException);
+      expect(reopened.getString('studio.lastProject.v1'), 'unrelated');
+      expect(store.unreadableActiveRecord(), raw);
+      await persisted
+          .record(ModelSettingsStore.activeKey)
+          .put(db, 'newer unreadable');
+      await expectLater(
+        store.recoverActive(expectedRaw: raw, authorize: () {}),
+        throwsStateError,
+      );
+      expect(
+        await persisted.record(ModelSettingsStore.activeKey).get(db),
+        'newer unreadable',
+      );
+      expect(
+        (await persisted.find(db))
+            .where((e) => e.key.startsWith(ModelSettingsStore.recoveryPrefix)),
+        isEmpty,
+      );
+      await persisted.record(ModelSettingsStore.activeKey).put(db, raw);
+      await store.recoverActive(expectedRaw: raw, authorize: () {});
+      expect(store.load().disablePrototypeEdits, isTrue);
+      final saved = (await persisted.find(db))
+          .where((e) => e.key.startsWith(ModelSettingsStore.recoveryPrefix))
+          .single;
+      expect(jsonDecode(saved.value)['raw'], raw);
+      await expectLater(
+        reopened.setString(
+          '${ModelSettingsStore.recoveryPrefix}wrong',
+          saved.value,
+        ),
+        throwsFormatException,
+      );
+      await expectLater(
+        reopened.setString(
+          saved.key,
+          saved.value.replaceFirst('"version":1', '"version":2'),
+        ),
+        throwsFormatException,
+      );
+      expect(await persisted.record(saved.key).get(db), saved.value);
+      await db.close();
+      db = await databaseFactoryIo.openDatabase('${root.path}/records.db');
+      final again = await StudioDatabase.migrate(db, prefs);
+      expect(ModelSettingsStore(again).load().disablePrototypeEdits, isTrue);
+      expect(jsonDecode(again.getString(saved.key)!)['raw'], raw);
+      expect(again.getString('studio.lastProject.v1'), 'unrelated');
+    } finally {
+      await db.close();
+      await root.delete(recursive: true);
+    }
+  });
   test('native reopen isolates corrupt optional lineage and preserves other records', () async {
     final f = await lineageFixture();
     final root = await Directory.systemTemp.createTemp(

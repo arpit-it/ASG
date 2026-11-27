@@ -3,6 +3,8 @@
 
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'record_storage.dart';
@@ -100,6 +102,10 @@ class ModelSettingsStore {
   LocalModelConfig load() {
     final raw = records.getString('studio.localModel.v1');
     if (raw == null) return const LocalModelConfig();
+    return _decodeActive(raw);
+  }
+
+  static LocalModelConfig _decodeActive(String raw) {
     final decoded = jsonDecode(raw);
     rejectDuplicateJsonMembers(raw);
     final data = decoded as Map<String, dynamic>;
@@ -118,6 +124,85 @@ class ModelSettingsStore {
     config.endpoint;
     config.validateChatLimit();
     return config;
+  }
+
+  static const activeKey = 'studio.localModel.v1';
+  static const recoveryPrefix = 'studio.localModel.recovery.v1.';
+  bool get supportsRecovery => records is ModelSettingsRecoveryStorage;
+
+  /// A confirmation snapshot, never permission to replace a newer record.
+  String? unreadableActiveRecord() {
+    final storage = records;
+    if (storage is! ModelSettingsRecoveryStorage) return null;
+    final raw = storage.rawModelSettingsForRecovery();
+    if (raw == null) return null;
+    if (raw.length > 65536) {
+      throw const FormatException(
+        'Unreadable settings exceed the recovery limit.',
+      );
+    }
+    try {
+      _decodeActive(raw);
+      return null;
+    } on FormatException {
+      return raw;
+    } on TypeError {
+      return raw;
+    }
+  }
+
+  static void validateRecoveryBackup(String key, String value) {
+    if (value.length > 400000) {
+      throw const FormatException(
+        'Settings recovery backup exceeds its limit.',
+      );
+    }
+    final decoded = jsonDecode(value);
+    rejectDuplicateJsonMembers(value);
+    if (decoded is! Map<String, dynamic> ||
+        decoded.length != 2 ||
+        decoded['version'] is! int ||
+        decoded['version'] != 1 ||
+        decoded['raw'] is! String ||
+        (decoded['raw'] as String).length > 65536 ||
+        key !=
+            '$recoveryPrefix${sha256.convert(utf8.encode(decoded['raw'] as String))}') {
+      throw const FormatException('Invalid settings recovery backup.');
+    }
+  }
+
+  Future<void> recoverActive({
+    required String expectedRaw,
+    required void Function() authorize,
+  }) async {
+    final storage = records;
+    if (storage is! ModelSettingsRecoveryStorage) {
+      throw StateError('Atomic settings recovery is unavailable.');
+    }
+    authorize();
+    if (unreadableActiveRecord() != expectedRaw) {
+      throw StateError('Unreadable settings changed.');
+    }
+    final backupKey =
+        '$recoveryPrefix${sha256.convert(utf8.encode(expectedRaw))}';
+    final backup = jsonEncode({'version': 1, 'raw': expectedRaw});
+    final previous = storage.getString(backupKey);
+    if (previous != null && previous != backup) {
+      throw StateError('Retained settings backup does not match.');
+    }
+    await storage.commitRecords(
+      expected: {activeKey: expectedRaw, backupKey: previous},
+      updates: {
+        backupKey: backup,
+        activeKey: jsonEncode({
+          'baseUrl': const LocalModelConfig().baseUrl,
+          'model': LocalModelConfig.defaultModel,
+          'chatOutputTokens': LocalModelConfig.defaultChatOutputTokens,
+          'disablePrototypeEdits': true,
+        }),
+      },
+      authorize: authorize,
+    );
   }
 
   Future<void> save(LocalModelConfig config) async {
