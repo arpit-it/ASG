@@ -119,24 +119,34 @@ HtmlReferenceReport _inspect(HtmlSourceProposal proposal) {
       );
       return;
     }
-    final errors = <css.Message>[];
-    final tree = css.parse(source, errors: errors);
-    if (errors.isNotEmpty) {
+    try {
+      final errors = <css.Message>[];
+      final tree = css.parse(source, errors: errors);
+      if (errors.isNotEmpty) {
+        report(
+          'CSS parser reported ${errors.length} diagnostics in $location; '
+          'inspect the source. Recovered references may be incomplete.',
+        );
+      }
+      tree.visit(
+        _CssReferences(
+          (value) {
+            inspectReference(
+              value,
+              '$location ${_label(value)}',
+              inline: inline,
+            );
+          },
+          () => report(
+            'CSS filter declaration in $location is not inspected by this parser.',
+          ),
+        ),
+      );
+    } on StackOverflowError {
       report(
-        'CSS parser reported ${errors.length} diagnostics in $location; '
-        'inspect the source. Recovered references may be incomplete.',
+        'CSS parser exceeded its stack limit in $location; references may be incomplete.',
       );
     }
-    tree.visit(
-      _CssReferences(
-        (value) {
-          inspectReference(value, '$location ${_label(value)}', inline: inline);
-        },
-        () => report(
-          'CSS filter declaration in $location is not inspected by this parser.',
-        ),
-      ),
-    );
   }
 
   void inspectSvgPresentation(String value, String location) {

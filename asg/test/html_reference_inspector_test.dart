@@ -28,6 +28,31 @@ String page(String body) =>
     '<!doctype html><html><head><title>References</title></head><body>$body</body></html>';
 
 void main() {
+  test('recursive malformed hash terms retain other source findings', () async {
+    final report = await inspectHtmlReferences(
+      proposal(
+        page(
+          '<img src="missing.svg"><div style="background:url(other.svg)"></div>',
+        ),
+        css: 'a{color:${'# ' * 24000}red}',
+      ),
+    );
+    expect(
+      report.messages,
+      contains('Missing local target: img[src] missing.svg'),
+    );
+    expect(
+      report.messages,
+      contains('Missing local target: div[style] other.svg'),
+    );
+    expect(
+      report.messages,
+      contains(
+        'CSS parser exceeded its stack limit in styles.css; references may be incomplete.',
+      ),
+    );
+  });
+
   test('wide CSS and literal delimiters do not consume nesting depth', () async {
     final report = await inspectHtmlReferences(
       proposal(
