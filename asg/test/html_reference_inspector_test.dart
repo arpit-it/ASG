@@ -28,6 +28,51 @@ String page(String body) =>
     '<!doctype html><html><head><title>References</title></head><body>$body</body></html>';
 
 void main() {
+  for (final tag in ['span', 'b', 'svg']) {
+    test('deep $tag HTML reports incomplete diagnostics', () async {
+      final report = await inspectHtmlReferences(
+        proposal(
+          '<!doctype html><title>Fixed</title>${'<$tag>' * 4096}'
+          '${'</$tag>' * 4096}',
+        ),
+      );
+      expect(report.elements, 0);
+      expect(report.messages.join('\n'), contains('HTML nesting is too deep'));
+    });
+  }
+  test('raw-text tags and many shallow siblings do not trigger depth refusal', () async {
+    final report = await inspectHtmlReferences(
+      proposal(
+        '<!doctype html><title>Fixed</title><textarea>${'<div>' * 2000}</textarea>'
+        '${'<p>x</p>' * 2000}<img src="missing.svg">',
+      ),
+    );
+    expect(
+      report.messages.join('\n'),
+      isNot(contains('HTML nesting is too deep')),
+    );
+    expect(report.messages.join('\n'), contains('Missing local target'));
+  });
+
+  test('deep HTML is incomplete while independent CSS remains inspectable', () async {
+    final report = await inspectHtmlReferences(
+      proposal(
+        '<!doctype html><title>Fixed</title>${'<div>' * 4096}'
+        '<p id="later"></p>${'</div>' * 4096}',
+        css:
+            'a{background:url(missing.svg)}b{background:url(index.html#later)}',
+      ),
+    );
+    expect(report.elements, 0);
+    expect(report.messages.join('\n'), contains('HTML nesting is too deep'));
+    expect(report.messages.join('\n'), contains('Missing local target'));
+    expect(report.messages.join('\n'), contains('HTML fragment not checked'));
+    expect(
+      report.messages.join('\n'),
+      isNot(contains('Missing HTML fragment')),
+    );
+  });
+
   test('recursive SVG presentation terms retain unrelated findings', () async {
     final report = await inspectHtmlReferences(
       proposal(

@@ -9,6 +9,7 @@ import 'package:html/parser.dart' as html;
 
 import '../../models/html/html_reference_report.dart';
 import '../../models/html/html_source_proposal.dart';
+import 'html_diagnostic_tree_builder.dart';
 import 'html_srcset_references.dart';
 
 /// Bounded immutable proposal analysis. Native parsing runs off the UI isolate;
@@ -18,8 +19,19 @@ Future<HtmlReferenceReport> inspectHtmlReferences(
 ) => compute(_inspect, proposal);
 
 HtmlReferenceReport _inspect(HtmlSourceProposal proposal) {
-  final parser = html.HtmlParser(proposal.files['index.html']!);
-  final document = parser.parse();
+  final parser = html.HtmlParser(
+    proposal.files['index.html']!,
+    tree: HtmlDiagnosticTreeBuilder(),
+  );
+  var htmlIncomplete = false;
+  dom.Document document;
+  try {
+    document = parser.parse();
+  } on HtmlDiagnosticDepthLimit {
+    // A partial tree cannot supply a reliable ID/base/reference inventory.
+    document = dom.Document();
+    htmlIncomplete = true;
+  }
   final elements = document.querySelectorAll('*');
   final ids = <String, dom.Element>{};
   final navigationNames = <String>{};
@@ -30,7 +42,13 @@ HtmlReferenceReport _inspect(HtmlSourceProposal proposal) {
     if (messages.length < 100) messages.add(message);
   }
 
-  if (parser.errors.isNotEmpty) {
+  if (htmlIncomplete) {
+    report(
+      'HTML nesting is too deep to inspect; HTML references and IDs were not '
+      'checked. Independent stylesheet diagnostics may be incomplete.',
+    );
+  }
+  if (!htmlIncomplete && parser.errors.isNotEmpty) {
     report(
       'HTML parser recovered ${parser.errors.length} parse errors; inspect the source.',
     );
@@ -94,6 +112,10 @@ HtmlReferenceReport _inspect(HtmlSourceProposal proposal) {
       } else if (resolved.hasFragment && resolved.fragment.isNotEmpty) {
         if (target != 'index.html') {
           report('Non-HTML fragment not checked: $label');
+        } else if (htmlIncomplete) {
+          report(
+            'HTML fragment not checked because HTML inspection is incomplete: $label',
+          );
         } else if (!ids.containsKey(Uri.decodeComponent(resolved.fragment)) &&
             !(navigation &&
                 (navigationNames.contains(
