@@ -140,10 +140,19 @@ void main() {
   testWidgets('unreadable settings recovery requires explicit confirmation', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final records = RecoveryRecords()
       ..values[ModelSettingsStore.activeKey] = 'broken';
     await tester.pumpWidget(
       MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(2)),
+          child: child!,
+        ),
         home: Scaffold(body: ModelSettings(store: ModelSettingsStore(records))),
       ),
     );

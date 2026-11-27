@@ -93,6 +93,7 @@ class _ModelSettingsState extends State<ModelSettings> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('Recover unreadable settings?'),
         content: const Text(
           'Keep an exact local backup of the unreadable record and replace it '
