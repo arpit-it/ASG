@@ -113,6 +113,12 @@ HtmlReferenceReport _inspect(HtmlSourceProposal proposal) {
   }
 
   void inspectCss(String source, String location, {required bool inline}) {
+    if (_cssNestingTooDeep(source)) {
+      report(
+        'CSS nesting is too deep to inspect in $location; references may be incomplete.',
+      );
+      return;
+    }
     final errors = <css.Message>[];
     final tree = css.parse(source, errors: errors);
     if (errors.isNotEmpty) {
@@ -441,6 +447,51 @@ bool _insideTemplate(dom.Element element) {
     if (parent.namespaceUri == 'http://www.w3.org/1999/xhtml' &&
         parent.localName == 'template') {
       return true;
+    }
+  }
+  return false;
+}
+
+// Bound recursive csslib parsing before dispatch. Ignore literal delimiters in
+// strings/comments and escaped characters; mismatched closers cannot lower depth.
+bool _cssNestingTooDeep(String source) {
+  final closers = <int>[];
+  int? quote;
+  var comment = false;
+  for (var i = 0; i < source.length; i++) {
+    final c = source.codeUnitAt(i);
+    final next = i + 1 < source.length ? source.codeUnitAt(i + 1) : -1;
+    if (comment) {
+      if (c == 42 && next == 47) {
+        comment = false;
+        i++;
+      }
+      continue;
+    }
+    if (c == 92) {
+      i++;
+      continue;
+    }
+    if (quote != null) {
+      if (c == quote || c == 10 || c == 13 || c == 12) quote = null;
+      continue;
+    }
+    if (c == 47 && next == 42) {
+      comment = true;
+      i++;
+    } else if (c == 34 || c == 39) {
+      quote = c;
+    } else if (c == 40 || c == 91 || c == 123) {
+      closers.add(
+        c == 40
+            ? 41
+            : c == 91
+            ? 93
+            : 125,
+      );
+      if (closers.length > 64) return true;
+    } else if (closers.isNotEmpty && c == closers.last) {
+      closers.removeLast();
     }
   }
   return false;

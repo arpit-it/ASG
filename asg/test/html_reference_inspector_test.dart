@@ -28,6 +28,41 @@ String page(String body) =>
     '<!doctype html><html><head><title>References</title></head><body>$body</body></html>';
 
 void main() {
+  test('wide CSS and literal delimiters do not consume nesting depth', () async {
+    final report = await inspectHtmlReferences(
+      proposal(
+        page('<h1>Wide</h1>'),
+        css:
+            '/*${'(' * 100}*/a{content:"${'(' * 100}";}${'a{color:red;}' * 200}',
+      ),
+    );
+    expect(
+      report.messages.where((m) => m.contains('nesting is too deep')),
+      isEmpty,
+    );
+  });
+
+  test(
+    'deep stylesheet and inline CSS preserve unrelated diagnostics',
+    () async {
+      final deep = '${'f(' * 4096}red${')' * 4096}';
+      final report = await inspectHtmlReferences(
+        proposal(
+          page('<img src="missing.svg"><div style="color:$deep"></div>'),
+          css: 'a{color:$deep}',
+        ),
+      );
+      expect(
+        report.messages,
+        contains('Missing local target: img[src] missing.svg'),
+      );
+      expect(
+        report.messages.where((m) => m.contains('CSS nesting is too deep')),
+        hasLength(2),
+      );
+    },
+  );
+
   test('checks built-in popover commands against live HTML popovers', () async {
     final report = await inspectHtmlReferences(
       proposal(
