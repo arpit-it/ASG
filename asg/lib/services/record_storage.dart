@@ -29,3 +29,10 @@ abstract interface class ConditionalRecordStorage implements RecordStorage {
     required void Function() authorize,
   });
 }
+
+/// Narrow recovery access to the active model record, including unreadable bytes.
+/// Ordinary repositories must keep using validated reads.
+abstract interface class ModelSettingsRecoveryStorage
+    implements ConditionalRecordStorage {
+  String? rawModelSettingsForRecovery();
+}

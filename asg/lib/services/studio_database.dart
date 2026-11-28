@@ -76,7 +76,7 @@ import '../models/html/html_reviewed_plan_consent.dart';
 import '../models/html/html_approved_preview_observation.dart';
 
 /// One database/session per application isolate. Original preferences are retained.
-class StudioDatabase implements ConditionalRecordStorage {
+class StudioDatabase implements ModelSettingsRecoveryStorage {
   StudioDatabase._(this.database, this._values, this._recordErrors);
   final Database database;
   final Map<String, String> _values;
@@ -137,7 +137,9 @@ class StudioDatabase implements ConditionalRecordStorage {
       try {
         await _validateForPersistence(record.key, record.value);
       } catch (_) {
-        if (record.key != AskStore.key &&
+        if (record.key != ModelSettingsStore.activeKey &&
+            !record.key.startsWith(ModelSettingsStore.recoveryPrefix) &&
+            record.key != AskStore.key &&
             record.key != HtmlStarterStore.key &&
             !record.key.startsWith(HtmlSourceDraftStore.prefix) &&
             !record.key.startsWith(SavedReviewedHtml.prefix) &&
@@ -209,6 +211,10 @@ class StudioDatabase implements ConditionalRecordStorage {
       key.startsWith('studio.application.v1.');
 
   static void validate(String key, String value) {
+    if (key.startsWith(ModelSettingsStore.recoveryPrefix)) {
+      ModelSettingsStore.validateRecoveryBackup(key, value);
+      return;
+    }
     if (key == 'studio.lastProject.v1') return;
     if (key.startsWith(HtmlApprovedPreviewAttemptJournal.prefix)) {
       final journal = HtmlApprovedPreviewAttemptJournal.decode(value);
@@ -515,6 +521,10 @@ class StudioDatabase implements ConditionalRecordStorage {
       _recordErrors.remove(key);
     }
   }
+
+  @override
+  String? rawModelSettingsForRecovery() =>
+      _values[ModelSettingsStore.activeKey];
 
   @override
   String? getString(String key) {

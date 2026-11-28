@@ -212,6 +212,52 @@ class ModelSettingsController extends BaseController {
     }
   }
 
+  bool get canRecoverSettings =>
+      settingsLoadFailed && !busy && !isDisposed && store.supportsRecovery;
+
+  String? prepareSettingsRecovery() {
+    if (!canRecoverSettings) return null;
+    try {
+      return store.unreadableActiveRecord();
+    } catch (_) {
+      status =
+          'Unreadable settings could not be inspected. Records are preserved.';
+      update();
+      return null;
+    }
+  }
+
+  Future<bool> recoverSettings(String confirmedRaw) async {
+    if (!canRecoverSettings) return false;
+    busy = true;
+    void authorize() {
+      if (isDisposed || !settingsLoadFailed || !busy) {
+        throw StateError('Settings recovery authority changed.');
+      }
+    }
+
+    try {
+      update();
+      authorize();
+      await store.recoverActive(
+        expectedRaw: confirmedRaw,
+        authorize: authorize,
+      );
+      authorize();
+      settingsLoadFailed = false;
+      status = 'Unreadable settings retained in a local recovery backup. Default connection settings saved with model-assisted prototype edits disabled. No model was started or tested.';
+      return true;
+    } catch (_) {
+      if (!isDisposed) {
+        status = 'Settings recovery did not publish success. Reopen settings to inspect current data; retained records were not deliberately overwritten.';
+      }
+      return false;
+    } finally {
+      busy = false;
+      update();
+    }
+  }
+
   List<ModelConnectionPreset> _presets = const [];
   List<ModelConnectionPreset> get presets => List.unmodifiable(_presets);
   bool presetsLoadFailed = false;

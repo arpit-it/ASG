@@ -87,6 +87,44 @@ class _ModelSettingsState extends State<ModelSettings> {
     controller.connectionDraftChanged();
   }
 
+  Future<void> recoverSettings() async {
+    final raw = controller.prepareSettingsRecovery();
+    if (raw == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Recover unreadable settings?'),
+        content: const Text(
+          'Keep an exact local backup of the unreadable record and replace it '
+          'with the default local connection settings. Model-assisted prototype '
+          'edits will be disabled. This does not start, test or download a model.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Keep backup and recover'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    if (!await controller.recoverSettings(raw) || !mounted) return;
+    final restored = controller.initial;
+    setState(() {
+      lastUrl = restored.baseUrl;
+      lastModel = restored.model;
+      url.text = restored.baseUrl;
+      model.text = restored.model;
+      chatOutputTokens = restored.chatOutputTokens;
+      disablePrototypeEdits = restored.disablePrototypeEdits;
+    });
+  }
+
   void refresh() {
     if (mounted) setState(() {});
   }
@@ -308,6 +346,16 @@ class _ModelSettingsState extends State<ModelSettings> {
           const Text(ModelSettingsController.timingGuidance),
           const SizedBox(height: 16),
           SelectableText(controller.status),
+          if (controller.settingsLoadFailed) ...[
+            if (!controller.store.supportsRecovery)
+              const Text(
+                'Recovery requires storage that can retain a backup and replace settings together. This storage connection cannot do that; saved bytes are preserved.',
+              ),
+            OutlinedButton(
+              onPressed: controller.canRecoverSettings ? recoverSettings : null,
+              child: const Text('Recover unreadable settings'),
+            ),
+          ],
           if (controller.runtimeMetrics case final metrics?)
             ModelRuntimeMetricsView(metrics: metrics),
           if (controller.busy) const LinearProgressIndicator(),

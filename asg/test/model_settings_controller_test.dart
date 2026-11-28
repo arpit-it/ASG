@@ -6,11 +6,13 @@ import 'package:asg/views/model_settings.dart';
 import 'package:asg/models/model_format_probe.dart';
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:asg/controllers/model_settings_controller.dart';
 import 'package:asg/models/local_model_config.dart';
 import 'package:asg/services/model_provider.dart';
 import 'package:asg/services/model_settings_store.dart';
+import 'package:asg/services/record_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -30,6 +32,35 @@ class Probe implements ModelProvider {
   }
 }
 
+class RecoveryRecords implements ModelSettingsRecoveryStorage {
+  final values = <String, String>{};
+  @override
+  String? rawModelSettingsForRecovery() => values[ModelSettingsStore.activeKey];
+  bool fail = false;
+  void Function()? beforeCommit;
+  @override
+  String? getString(String key) => values[key];
+  @override
+  Future<bool> setString(String key, String value) async {
+    values[key] = value;
+    return true;
+  }
+
+  @override
+  Future<void> commitRecords({
+    required Map<String, String?> expected,
+    required Map<String, String> updates,
+    required void Function() authorize,
+  }) async {
+    beforeCommit?.call();
+    authorize();
+    if (fail || expected.entries.any((e) => values[e.key] != e.value)) {
+      throw StateError('Commit refused');
+    }
+    values.addAll(updates);
+  }
+}
+
 void main() {
   late ModelSettingsStore store;
   setUp(() async {
@@ -39,6 +70,114 @@ void main() {
     );
   });
 
+  test(
+    'legacy storage cannot replace unreadable settings without atomic backup',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        ModelSettingsStore.activeKey: 'broken',
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final c = ModelSettingsController(
+        ModelSettingsStore.fromPreferences(prefs),
+      );
+      c.initial;
+      expect(c.canRecoverSettings, isFalse);
+      expect(c.prepareSettingsRecovery(), isNull);
+      expect(await c.recoverSettings('broken'), isFalse);
+      expect(prefs.getString(ModelSettingsStore.activeKey), 'broken');
+      c.dispose();
+    },
+  );
+  test('explicit recovery retains raw bytes with defaults in one conditional commit', () async {
+    final records = RecoveryRecords()
+      ..values[ModelSettingsStore.activeKey] = 'broken';
+    final store = ModelSettingsStore(records);
+    final c = ModelSettingsController(store);
+    c.initial;
+    final raw = c.prepareSettingsRecovery();
+    expect(raw, 'broken');
+    expect(await c.recoverSettings(raw!), isTrue);
+    expect(store.load().disablePrototypeEdits, isTrue);
+    expect(store.load().model, LocalModelConfig.defaultModel);
+    expect(
+      records.values.entries
+          .where((e) => e.key.startsWith(ModelSettingsStore.recoveryPrefix))
+          .map((e) => jsonDecode(e.value)['raw'])
+          .single,
+      'broken',
+    );
+    expect(c.settingsLoadFailed, isFalse);
+    c.dispose();
+  });
+  for (final failure in ['write', 'changed', 'disposed']) {
+    test('recovery $failure refuses without replacing current bytes', () async {
+      final records = RecoveryRecords()
+        ..values[ModelSettingsStore.activeKey] = 'broken';
+      final c = ModelSettingsController(ModelSettingsStore(records));
+      c.initial;
+      final raw = c.prepareSettingsRecovery()!;
+      if (failure == 'write') records.fail = true;
+      if (failure == 'changed') {
+        records.beforeCommit = () =>
+            records.values[ModelSettingsStore.activeKey] = 'newer';
+      }
+      if (failure == 'disposed') records.beforeCommit = c.dispose;
+      expect(await c.recoverSettings(raw), isFalse);
+      expect(
+        records.values[ModelSettingsStore.activeKey],
+        failure == 'changed' ? 'newer' : 'broken',
+      );
+      expect(
+        records.values.keys.where(
+          (k) => k.startsWith(ModelSettingsStore.recoveryPrefix),
+        ),
+        isEmpty,
+      );
+      if (!c.isDisposed) c.dispose();
+    });
+  }
+
+  testWidgets('unreadable settings recovery requires explicit confirmation', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final records = RecoveryRecords()
+      ..values[ModelSettingsStore.activeKey] = 'broken';
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: Scaffold(body: ModelSettings(store: ModelSettingsStore(records))),
+      ),
+    );
+    final recovery = find.text('Recover unreadable settings');
+    await tester.ensureVisible(recovery);
+    await tester.tap(recovery);
+    await tester.pumpAndSettle();
+    expect(find.text('Recover unreadable settings?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(records.values[ModelSettingsStore.activeKey], 'broken');
+    expect(records.values.length, 1);
+    await tester.ensureVisible(recovery);
+    await tester.tap(recovery);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Keep backup and recover'));
+    await tester.pumpAndSettle();
+    expect(ModelSettingsStore(records).load().disablePrototypeEdits, isTrue);
+    expect(
+      records.values.values.where((v) => v.contains('broken')),
+      isNotEmpty,
+    );
+    expect(find.text('Recover unreadable settings'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
   test(
     'ambiguous active settings fail closed and retain raw records',
     () async {
