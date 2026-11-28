@@ -8,8 +8,92 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'imported_commit_proposal_controller_test.dart' as fixture;
+import 'imported_commit_proposal_record_test.dart' show capturedCommitPlan;
+import 'imported_plan_test.dart' as plan_fixture;
+
+import 'dart:convert';
+
+import 'package:asg/models/imported_plan.dart';
 
 void main() {
+  testWidgets('file switches preserve exact drafts and invalidate previews', (
+    t,
+  ) async {
+    final r = await fixture.proposalRecords();
+    final names = ['lib/main.dart', 'lib/other.dart'];
+    final capture = capturedCommitPlan(
+      texts: {for (final name in names) name: name},
+    );
+    r.values[ImportedPlanStore.key('/project')] = jsonEncode(
+      ImportedPlan(
+        text: 'Review replacement',
+        context: capture.recordJson,
+        approved: true,
+        recordedAt: DateTime.utc(2026),
+      ).toJson(),
+    );
+    ImportedCommitProposalController create() =>
+        ImportedCommitProposalController(
+          inspection: plan_fixture.finding(),
+          context: capture,
+          store: ImportedCommitProposalStore(r),
+        );
+    final c = create();
+    await t.pumpWidget(
+      MaterialApp(home: ImportedCommitProposalScreen(controller: c)),
+    );
+    await t.pumpAndSettle();
+    TextEditingController editor() =>
+        t.widget<TextField>(find.byType(TextField)).controller!;
+    Future<void> select(String path) async {
+      await reveal(t, find.byType(DropdownButtonFormField<String>));
+      t
+          .widget<DropdownButtonFormField<String>>(
+            find.byType(DropdownButtonFormField<String>),
+          )
+          .onChanged!(path);
+      await t.pumpAndSettle();
+    }
+
+    await t.enterText(find.byType(TextField), '  draft A\r\n');
+    editor().selection = const TextSelection(baseOffset: 2, extentOffset: 7);
+    await select(names.last);
+    await t.enterText(find.byType(TextField), '');
+    await select(names.first);
+    expect(editor().text, '  draft A\r\n');
+    expect(
+      editor().selection,
+      const TextSelection(baseOffset: 2, extentOffset: 7),
+    );
+    await select(names.first);
+    expect(editor().text, '  draft A\r\n');
+    await select(names.last);
+    expect(editor().text, isEmpty);
+    await t.enterText(find.byType(TextField), 'Draft B');
+    await reveal(t, find.text('Preview read-only diff'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Preview read-only diff'));
+    await t.pumpAndSettle();
+    expect(c.error, isNull);
+    expect(c.proposal, isNotNull);
+    expect(c.proposal!.source.source.path, names.last);
+    expect(c.proposal!.replacement, 'Draft B');
+    await select(names.first);
+    expect(c.stale, isTrue);
+    expect(c.canSave, isFalse);
+    expect(r.updatesSeen, everyElement(isEmpty));
+    final next = create();
+    await t.pumpWidget(
+      MaterialApp(home: ImportedCommitProposalScreen(controller: next)),
+    );
+    await t.pumpAndSettle();
+    expect(editor().text, names.first);
+    expect(c.isDisposed, isTrue);
+    await t.pumpWidget(const SizedBox());
+    expect(next.isDisposed, isTrue);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets(
     'author preview keeps invalid replacement and previous comparison',
     (tester) async {
