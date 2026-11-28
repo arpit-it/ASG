@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/runtime_setup.dart';
+import '../models/structured_proposal_json.dart';
 import '../models/runtime_capabilities.dart';
 import 'runtime_host.dart';
 import 'cpu_checkpoint_inspection_host.dart';
@@ -421,7 +422,12 @@ class NativeRuntimeHost
   Future<Object?> _inspectionReport(
     String python,
     List<String> arguments,
-  ) async => jsonDecode(await _inspectionOutput(python, arguments));
+  ) async {
+    final raw = await _inspectionOutput(python, arguments);
+    final report = jsonDecode(raw);
+    rejectDuplicateJsonMembers(raw);
+    return report;
+  }
 
   Future<String> _inspectionOutput(
     String python,
