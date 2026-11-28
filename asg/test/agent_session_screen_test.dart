@@ -40,6 +40,103 @@ Future<void> reveal(WidgetTester tester, Finder target, double delta) async {
 
 void main() {
   testWidgets(
+    'session finder searches saved identities without changing selection or unavailable history',
+    (tester) async {
+      final records = AtomicRecords();
+      await seed(records);
+      final store = AgentSessionStore(records, project);
+      final alpha = await store.create('Alpha', selection(records));
+      await store.create('Beta', selection(records));
+      final damaged = await store.create('Damaged', selection(records));
+      records.values[damaged.storageKey] = 'not-json';
+      final controller = AgentSessionController(store)..open(alpha.sessionId);
+      final before = Map.of(records.values);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AgentSessionScreen(
+            controller: controller,
+            projectName: project.name,
+          ),
+        ),
+      );
+      final field = find.widgetWithText(TextField, 'Find saved sessions');
+      await reveal(tester, field, 250);
+      await tester.enterText(field, ' ALPHA ');
+      await tester.pumpAndSettle();
+      expect(find.text('Saved sessions: 1 of 2 shown'), findsOneWidget);
+      expect(controller.selected!.sessionId, 'Alpha');
+      await tester.enterText(field, 'absent-session');
+      await tester.pumpAndSettle();
+      await reveal(tester, find.textContaining('No saved sessions match'), 150);
+      await reveal(tester, find.text('Saved sessions: 0 of 2 shown'), -150);
+      expect(find.text('Saved sessions: 0 of 2 shown'), findsOneWidget);
+      await reveal(
+        tester,
+        find.textContaining('Session Damaged is unavailable.'),
+        150,
+      );
+      expect(controller.selected!.sessionId, 'Alpha');
+      await reveal(tester, field, -150);
+      for (final query in [
+        alpha.tasks.items.first.id.toUpperCase(),
+        alpha.tasks.items.first.requirementId.toLowerCase(),
+      ]) {
+        await tester.enterText(field, query);
+        await tester.pumpAndSettle();
+        expect(find.text('Saved sessions: 2 of 2 shown'), findsOneWidget);
+      }
+      await tester.enterText(field, 'Beta');
+      await tester.pumpAndSettle();
+      expect(find.text('Saved sessions: 1 of 2 shown'), findsOneWidget);
+      await tester.tap(find.byTooltip('Clear session search'));
+      await tester.pumpAndSettle();
+      expect(find.text('Saved sessions: 2 of 2 shown'), findsOneWidget);
+      expect(records.values, before);
+      expect(controller.selected!.sessionId, 'Alpha');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('session finder remains usable at narrow doubled text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final records = AtomicRecords();
+    await seed(records);
+    final store = AgentSessionStore(records, project);
+    await store.create('compact', selection(records));
+    final controller = AgentSessionController(store);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: AgentSessionScreen(
+          controller: controller,
+          projectName: project.name,
+        ),
+      ),
+    );
+    final field = find.widgetWithText(TextField, 'Find saved sessions');
+    await reveal(tester, field, 250);
+    await tester.enterText(field, 'missing');
+    await tester.pumpAndSettle();
+    await reveal(tester, find.textContaining('No saved sessions match'), 200);
+    expect(tester.takeException(), isNull);
+    await reveal(tester, find.byTooltip('Clear session search'), -200);
+    await tester.tap(find.byTooltip('Clear session search'));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved sessions: 1 of 1 shown'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets(
     'recovery focus hides finished runs without changing saved records',
     (tester) async {
       final f = await publishedFixture();
