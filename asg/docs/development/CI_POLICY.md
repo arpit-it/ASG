@@ -1,6 +1,6 @@
 # CI usage policy
 
-Code, tests, tools, dependencies, workflow changes, unknown diffs and manual runs
+Code, tests, tools, dependencies, workflow changes, unknown diffs and manual dispatches of the `CI` workflow
 retain the complete Flutter and Python regressions. Both required status names
 remain: `Flutter checks and web build` and `Python runtime fixtures`.
 
@@ -16,7 +16,7 @@ runtime steps. This policy does not reuse model/device evidence.
 
 PRs run validation once. Main pushes run web and independently generated-project
 builds, without duplicating the already reviewed PR regression suite. History-only
-main pushes skip builds. Manual CI runs always run the complete suite and then
+main pushes skip builds. Manual `CI` workflow runs always run the complete suite and then
 build. All existing validation/build commands, pinned actions, read-only workflow
 permissions and time limits are preserved.
 
@@ -42,3 +42,12 @@ Local macOS CI is macOS evidence, not proof of unavailable Linux/device behavior
 Required CI must actually execute and pass on the exact published revision; local
 logs or synthetic statuses cannot replace it. The zero-dollar account budget
 remains unchanged. Monthly gross usage is not the same as net billed charges.
+
+The `Post-merge builds` workflow also permits an explicit owner-manual
+`local_runner=true` dispatch. Main pushes keep hosted build-only behavior;
+non-owner or non-main manual dispatches are refused, and a push cannot select the local
+runner. This fallback runs only the existing web and independently generated
+project builds on the exact reviewed main revision. It does not rerun the full
+regression suite already validated on its PR. Use the same approved ephemeral
+runner, existing-toolchain verification and cleanup procedure; keep the input
+false by default and workflow permissions read-only.
