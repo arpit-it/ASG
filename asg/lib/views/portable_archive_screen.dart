@@ -141,7 +141,7 @@ class _PortableArchiveScreenState extends State<PortableArchiveScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           const Text(
-            'Archives include saved requirements, tasks, board revision and Discuss/Plan/Review conversation text. Versions 2–6 also preserve the latest saved Plan decision; versions 3–6 include historical build outcome summaries and recording times. Versions 4–6 also retain known historical requirements/prototype input revision numbers. Versions 5–6 include the saved interpreted prototype definition and its revision. Earlier versions remain supported. These records cannot grant Build approval, verify artifacts or enable rollback. Version 6 also includes prototype conversation text. Execution contexts, build logs, source files, paths, settings and approval credentials are excluded. Text may contain private information or secrets you typed; review and redact the export copy before sharing.',
+            'Archives include saved requirements, tasks, board revision and Discuss/Plan/Review conversation text. Versions 2–7 also preserve the latest saved Plan decision; versions 3–7 include historical build outcome summaries and recording times. Versions 4–7 also retain known historical requirements/prototype input revision numbers. Versions 5–7 include the saved interpreted prototype definition and its revision. Earlier versions remain supported. These records cannot grant Build approval, verify artifacts or enable rollback. Versions 6–7 also include prototype conversation text. Execution contexts, request-model diagnostics, build logs, source files, paths, settings and approval credentials are excluded. Restored replies have no model provenance. Text may contain private information or secrets you typed; review and redact the export copy before sharing.',
           ),
           const SizedBox(height: 16),
           const Text(
@@ -244,8 +244,8 @@ class _PortableArchiveScreenState extends State<PortableArchiveScreen> {
               enabled: !controller.busy,
               maxLength: 80,
               decoration: const InputDecoration(
-                labelText: 'New backup or project ID',
-                helperText: 'Letters, digits, underscores and hyphens; existing IDs refuse replacement.',
+                labelText: 'New backup ID',
+                helperText: 'For a separate data copy only. Letters, digits, underscores and hyphens; existing IDs refuse replacement.',
               ),
             ),
             FilledButton(
@@ -259,15 +259,16 @@ class _PortableArchiveScreenState extends State<PortableArchiveScreen> {
               controller: projectName,
               enabled: !controller.busy,
               maxLength: 200,
-              decoration: const InputDecoration(labelText: 'New project name'),
+              decoration: const InputDecoration(
+                labelText: 'New project name',
+                helperText: 'Restore a separate workspace by name. No backup ID is required; existing projects are retained.',
+                helperMaxLines: 3,
+              ),
             ),
             OutlinedButton(
               onPressed: controller.busy
                   ? null
-                  : () => controller.restoreWorkspace(
-                      backupId.text,
-                      projectName.text,
-                    ),
+                  : () => controller.restoreNewWorkspace(projectName.text),
               child: const Text('Restore records into new project'),
             ),
           ],
