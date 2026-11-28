@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../models/local_model_config.dart';
+import '../models/structured_proposal_json.dart';
 import '../models/advertised_request_limits.dart';
 
 /// Read-only server assertion. Inventory membership never verifies loaded weights.
@@ -48,7 +49,9 @@ class ModelInventory {
           }
           bytes.addAll(chunk);
         }
-        final body = jsonDecode(utf8.decode(bytes));
+        final raw = utf8.decode(bytes);
+        final body = jsonDecode(raw);
+        rejectDuplicateJsonMembers(raw);
         if (body is! Map<String, dynamic> ||
             body['data'] is! List ||
             (body['data'] as List).length > 1000) {
