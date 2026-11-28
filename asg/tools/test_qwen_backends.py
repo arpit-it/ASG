@@ -554,6 +554,25 @@ class CPUCheckpointTests(unittest.TestCase):
                         qwen_server.main()
                 load.assert_not_called(); executor.assert_not_called(); http.assert_not_called()
 
+    def test_duplicate_checkpoint_metadata_refuses_literal_escaped_and_nested_keys(self):
+        from qwen_server import validate_cpu_checkpoint
+        cases = [
+            ('config.json', '{"architectures":[],"architectures":["Qwen3_5ForConditionalGeneration"]}'),
+            ('config.json', r'{"architectures":[],"architec\u0074ures":["Qwen3_5ForConditionalGeneration"]}'),
+            ('config.json', '{"architectures":["Qwen3_5ForConditionalGeneration"],"text_config":{"max_position_embeddings":7,"max_position_embeddings":8}}'),
+            ('model.safetensors.index.json', '{"weight_map":{"a":"missing.safetensors","a":"model.safetensors"}}'),
+            ('model.safetensors.index.json', r'{"weight_map":{"a":"missing.safetensors","\u0061":"model.safetensors"}}'),
+        ]
+        for name, raw in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as temporary:
+                folder = Path(temporary)
+                (folder / 'config.json').write_text(json.dumps(CONFIG))
+                (folder / 'model.safetensors').write_bytes(b'fixture')
+                (folder / name).write_text(raw)
+                with self.assertRaises(ValueError):
+                    validate_cpu_checkpoint(folder)
+                self.assertEqual((folder / name).read_text(), raw)
+
     def test_metadata_limits_deep_json_and_invalid_utf8_fail_before_startup(self):
         import qwen_server
         for name, limit in [('config.json', 1024 * 1024),

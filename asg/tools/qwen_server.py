@@ -416,7 +416,14 @@ def _cpu_checkpoint_details(folder, max_weight_bytes=None):
             content = source.read(limit + 1)
         if len(content) > limit:
             raise CPUCheckpointError()
-        return json.loads(content.decode('utf-8'))
+        def unique_metadata_fields(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise CPUCheckpointError()
+                result[key] = value
+            return result
+        return json.loads(content.decode('utf-8'), object_pairs_hook=unique_metadata_fields)
 
     try:
         config = metadata('config.json', 1024 * 1024)
