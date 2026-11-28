@@ -26,6 +26,205 @@ Future<void> openDialog(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('completed recovery invalidates an already open leave warning', (
+    tester,
+  ) async {
+    final records = Records(), provider = AdvisoryProvider();
+    final c = await controller(records, provider);
+    records.fail = true;
+    await tester.runAsync(
+      () => c.ask('Explain current constraints', confirm: (_) async => true),
+    );
+    final nav = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: nav,
+        home: const Scaffold(body: Text('Home')),
+      ),
+    );
+    nav.currentState!.push<void>(
+      MaterialPageRoute(builder: (_) => ImportedAdvisoryScreen(controller: c)),
+    );
+    await tester.pumpAndSettle();
+    await nav.currentState!.maybePop();
+    await tester.pumpAndSettle();
+    records.fail = false;
+    await c.retrySaving();
+    await tester.pumpAndSettle();
+    expect(c.unsaved, isNull);
+    final saved = Map.of(records.values);
+    await tester.tap(find.text('Leave without saving'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ImportedAdvisoryScreen), findsOneWidget);
+    expect(c.isDisposed, isFalse);
+    expect(provider.calls, 1);
+    expect(records.values, saved);
+    await nav.currentState!.maybePop();
+    await tester.pumpAndSettle();
+    expect(find.text('Home'), findsOneWidget);
+  });
+
+  testWidgets(
+    'explicit Leave preserves the previous saved answer without another request',
+    (tester) async {
+      final records = Records(), provider = AdvisoryProvider();
+      final c = await controller(records, provider);
+      provider.text = 'Previous saved answer';
+      await tester.runAsync(
+        () => c.ask('Explain previous constraints', confirm: (_) async => true),
+      );
+      final saved = Map.of(records.values);
+      provider.text = 'Completed but not saved';
+      records.fail = true;
+      await tester.runAsync(
+        () => c.ask('Explain current constraints', confirm: (_) async => true),
+      );
+      expect(c.unsaved, isNotNull);
+      final nav = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: nav,
+          home: const Scaffold(body: Text('Home')),
+        ),
+      );
+      nav.currentState!.push<void>(
+        MaterialPageRoute(
+          builder: (_) => ImportedAdvisoryScreen(controller: c),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await nav.currentState!.maybePop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Leave without saving'));
+      await tester.pumpAndSettle();
+      expect(find.text('Home'), findsOneWidget);
+      expect(c.isDisposed, isTrue);
+      expect(records.values, saved);
+      expect(provider.calls, 2);
+    },
+  );
+  for (final replace in [true, false]) {
+    testWidgets(
+      'leave consent cannot target replaced or disposed advisory owner replace=$replace',
+      (tester) async {
+        final records = Records(), provider = AdvisoryProvider();
+        final c = await controller(records, provider);
+        records.fail = true;
+        await tester.runAsync(
+          () =>
+              c.ask('Explain current constraints', confirm: (_) async => true),
+        );
+        final current = ValueNotifier(c);
+        final nav = GlobalKey<NavigatorState>();
+        await tester.pumpWidget(
+          MaterialApp(
+            navigatorKey: nav,
+            home: const Scaffold(body: Text('Home')),
+          ),
+        );
+        nav.currentState!.push<void>(
+          MaterialPageRoute(
+            builder: (_) => ValueListenableBuilder(
+              valueListenable: current,
+              builder: (_, value, child) =>
+                  ImportedAdvisoryScreen(controller: value),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await nav.currentState!.maybePop();
+        await tester.pumpAndSettle();
+        expect(find.text('Leave without saving answer?'), findsOneWidget);
+        if (replace) {
+          final nextProvider = AdvisoryProvider();
+          final next = await controller(Records(), nextProvider);
+          current.value = next;
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Leave without saving'));
+          await tester.pumpAndSettle();
+          expect(find.byType(ImportedAdvisoryScreen), findsOneWidget);
+          expect(next.isDisposed, isFalse);
+          expect(nextProvider.calls, 0);
+          await nav.currentState!.maybePop();
+          await tester.pumpAndSettle();
+          expect(find.text('Home'), findsOneWidget);
+        } else {
+          await tester.pumpWidget(const SizedBox());
+          await tester.pumpAndSettle();
+        }
+        expect(c.isDisposed, isTrue);
+        expect(provider.calls, 1);
+        expect(tester.takeException(), isNull);
+        current.dispose();
+      },
+    );
+  }
+
+  testWidgets('Back keeps a failed-save answer available for retry', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final records = Records(), provider = AdvisoryProvider();
+    final c = await controller(records, provider);
+    records.fail = true;
+    await tester.runAsync(
+      () => c.ask('Explain captured constraints', confirm: (_) async => true),
+    );
+    final answer = c.unsaved;
+    expect(answer, isNotNull);
+    final nav = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: nav,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: const Scaffold(body: Text('Home')),
+      ),
+    );
+    nav.currentState!.push<void>(
+      MaterialPageRoute(builder: (_) => ImportedAdvisoryScreen(controller: c)),
+    );
+    await tester.pumpAndSettle();
+    await nav.currentState!.maybePop();
+    await tester.pumpAndSettle();
+    expect(find.text('Leave without saving answer?'), findsOneWidget);
+    expect(c.unsaved, same(answer));
+    await tester.tap(find.text('Stay'));
+    await tester.pumpAndSettle();
+    expect(c.isDisposed, isFalse);
+    await nav.currentState!.maybePop();
+    await tester.pump();
+    await nav.currentState!.maybePop();
+    await tester.pumpAndSettle();
+    expect(c.isDisposed, isFalse);
+    expect(c.unsaved, same(answer));
+    expect(find.text('Leave without saving answer?'), findsNothing);
+    records.fail = false;
+    await tester.scrollUntilVisible(
+      find.text('Retry saving'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Retry saving'));
+    await tester.pumpAndSettle();
+    expect(c.error, isNull);
+    expect(c.saved, isNotNull);
+    expect(c.saved!.answer, answer!.answer);
+    expect(c.unsaved, isNull);
+    expect(provider.calls, 1);
+    await nav.currentState!.maybePop();
+    await tester.pumpAndSettle();
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('Leave without saving answer?'), findsNothing);
+  });
+
   testWidgets(
     'source question consent names source and cancellation sends nothing',
     (tester) async {

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../controllers/imported_advisory_controller.dart';
@@ -14,6 +16,7 @@ class ImportedAdvisoryScreen extends StatefulWidget {
 
 class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
   final _question = TextEditingController();
+  bool _leaveDialogOpen = false;
   ImportedAdvisoryController get c => widget.controller;
   @override
   void initState() {
@@ -80,6 +83,48 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
         accepted == true;
   }
 
+  Future<void> _confirmLeave() async {
+    if (!mounted || _leaveDialogOpen || c.unsaved == null) return;
+    final owner = c, answer = c.unsaved;
+    final route = ModalRoute.of(context);
+    if (owner.isDisposed || route?.isCurrent != true) return;
+    _leaveDialogOpen = true;
+    try {
+      final leave = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          scrollable: true,
+          title: const Text('Leave without saving answer?'),
+          content: const Text(
+            'This completed answer has not been saved. Leaving loses it. Stay to retry saving without another model request.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Stay'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Leave without saving'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted ||
+          !identical(owner, c) ||
+          owner.isDisposed ||
+          !identical(answer, owner.unsaved) ||
+          leave != true ||
+          !identical(route, ModalRoute.of(context)) ||
+          route?.isCurrent != true) {
+        return;
+      }
+      Navigator.of(context).pop();
+    } finally {
+      _leaveDialogOpen = false;
+    }
+  }
+
   void _ask() {
     final owner = c;
     owner.ask(_question.text, confirm: (request) => _confirm(request, owner));
@@ -95,135 +140,141 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: c,
-    builder: (context, _) => Scaffold(
-      appBar: AppBar(title: const Text('Imported project advisory question')),
-      body: ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          Text(
-            c.context.includesSource
-                ? 'Ask one read-only question against historical captured source. No files are reread. Each request needs separate local-model sharing consent. Suggestions are unverified and never grant execution or plan approval.'
-                : 'Ask one read-only question against historical captured documents. No files are reread. Each request needs separate local-model sharing consent. Suggestions are unverified and never grant execution or plan approval.',
-          ),
-          SelectableText('Folder: ${c.inspection.root}'),
-          SelectableText('Captured context SHA-256: ${c.context.digest}'),
-          ExpansionTile(
-            title: Text(
-              c.context.includesSource
-                  ? 'Review captured source'
-                  : 'Review captured documents',
-            ),
-            children: [
-              for (final d in c.context.capturedFiles)
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SelectableText(
-                        '${d.path} · ${d.byteLength} bytes · SHA-256: ${d.digest}',
-                      ),
-                      SelectableText(
-                        d.text.isEmpty
-                            ? (c.context.includesSource
-                                  ? '[Empty source file]'
-                                  : '[Empty document]')
-                            : d.text,
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _question,
-            enabled: !c.busy && c.unsaved == null,
-            maxLines: 4,
-            decoration: const InputDecoration(
-              labelText: 'Advisory question',
-              hintText: 'Ask about the captured repository context',
-            ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              FilledButton(
-                onPressed: c.canAsk ? _ask : null,
-                child: const Text('Review and send question'),
-              ),
-              if (c.busy && !c.saving)
-                OutlinedButton(onPressed: c.stop, child: const Text('Stop')),
-              if (c.canRetryStop && !c.busy)
-                OutlinedButton(
-                  onPressed: c.retryStop,
-                  child: const Text('Retry Stop'),
-                ),
-              if (!c.ready && !c.busy)
-                OutlinedButton(
-                  onPressed: c.load,
-                  child: const Text('Reload saved answer'),
-                ),
-            ],
-          ),
-          if (c.busy) ...[
-            if (!c.confirming) const LinearProgressIndicator(),
+    builder: (context, _) => PopScope(
+      canPop: c.unsaved == null,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) unawaited(_confirmLeave());
+      },
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Imported project advisory question')),
+        body: ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
             Text(
-              c.confirming
-                  ? 'Waiting for explicit sharing consent'
-                  : c.saving
-                  ? 'Saving completed advisory answer'
-                  : 'Waiting for or receiving model response',
+              c.context.includesSource
+                  ? 'Ask one read-only question against historical captured source. No files are reread. Each request needs separate local-model sharing consent. Suggestions are unverified and never grant execution or plan approval.'
+                  : 'Ask one read-only question against historical captured documents. No files are reread. Each request needs separate local-model sharing consent. Suggestions are unverified and never grant execution or plan approval.',
             ),
-          ],
-          if (c.error != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: SelectableText(c.error!),
-            ),
-          if (c.draft.isNotEmpty) ...[
-            const Text('Partial response · not saved'),
-            SelectableText(c.draft),
-          ],
-          if (c.unsaved != null) ...[
-            const Text('Completed answer · not saved'),
-            SelectableText(c.unsaved!.answer),
-            Wrap(
-              spacing: 8,
+            SelectableText('Folder: ${c.inspection.root}'),
+            SelectableText('Captured context SHA-256: ${c.context.digest}'),
+            ExpansionTile(
+              title: Text(
+                c.context.includesSource
+                    ? 'Review captured source'
+                    : 'Review captured documents',
+              ),
               children: [
-                OutlinedButton(
-                  onPressed: c.busy || c.cleanupUncertain
-                      ? null
-                      : c.retrySaving,
-                  child: const Text('Retry saving'),
-                ),
-                TextButton(
-                  onPressed: c.busy || c.cleanupUncertain
-                      ? null
-                      : c.discardUnsaved,
-                  child: const Text('Discard unsaved answer'),
-                ),
+                for (final d in c.context.capturedFiles)
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SelectableText(
+                          '${d.path} · ${d.byteLength} bytes · SHA-256: ${d.digest}',
+                        ),
+                        SelectableText(
+                          d.text.isEmpty
+                              ? (c.context.includesSource
+                                    ? '[Empty source file]'
+                                    : '[Empty document]')
+                              : d.text,
+                        ),
+                      ],
+                    ),
+                  ),
               ],
             ),
-          ],
-          if (c.saved != null) ...[
             const SizedBox(height: 16),
-            const Text('Last saved advisory answer · historical, unverified'),
-            SelectableText('Question: ${c.saved!.question}'),
-            SelectableText(c.saved!.answer),
-            SelectableText(
-              'Captured context SHA-256: ${c.saved!.contextDigest}',
+            TextField(
+              controller: _question,
+              enabled: !c.busy && c.unsaved == null,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                labelText: 'Advisory question',
+                hintText: 'Ask about the captured repository context',
+              ),
             ),
-            SelectableText(
-              'Requested model: ${c.saved!.model} · server-reported model: ${c.saved!.responseModel} · ${c.saved!.outputTokens} output tokens',
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton(
+                  onPressed: c.canAsk ? _ask : null,
+                  child: const Text('Review and send question'),
+                ),
+                if (c.busy && !c.saving)
+                  OutlinedButton(onPressed: c.stop, child: const Text('Stop')),
+                if (c.canRetryStop && !c.busy)
+                  OutlinedButton(
+                    onPressed: c.retryStop,
+                    child: const Text('Retry Stop'),
+                  ),
+                if (!c.ready && !c.busy)
+                  OutlinedButton(
+                    onPressed: c.load,
+                    child: const Text('Reload saved answer'),
+                  ),
+              ],
             ),
-            const Text(
-              'Server-reported identity does not verify loaded weights. This saved answer is not a current-disk check or an approved plan.',
-            ),
+            if (c.busy) ...[
+              if (!c.confirming) const LinearProgressIndicator(),
+              Text(
+                c.confirming
+                    ? 'Waiting for explicit sharing consent'
+                    : c.saving
+                    ? 'Saving completed advisory answer'
+                    : 'Waiting for or receiving model response',
+              ),
+            ],
+            if (c.error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: SelectableText(c.error!),
+              ),
+            if (c.draft.isNotEmpty) ...[
+              const Text('Partial response · not saved'),
+              SelectableText(c.draft),
+            ],
+            if (c.unsaved != null) ...[
+              const Text('Completed answer · not saved'),
+              SelectableText(c.unsaved!.answer),
+              Wrap(
+                spacing: 8,
+                children: [
+                  OutlinedButton(
+                    onPressed: c.busy || c.cleanupUncertain
+                        ? null
+                        : c.retrySaving,
+                    child: const Text('Retry saving'),
+                  ),
+                  TextButton(
+                    onPressed: c.busy || c.cleanupUncertain
+                        ? null
+                        : c.discardUnsaved,
+                    child: const Text('Discard unsaved answer'),
+                  ),
+                ],
+              ),
+            ],
+            if (c.saved != null) ...[
+              const SizedBox(height: 16),
+              const Text('Last saved advisory answer · historical, unverified'),
+              SelectableText('Question: ${c.saved!.question}'),
+              SelectableText(c.saved!.answer),
+              SelectableText(
+                'Captured context SHA-256: ${c.saved!.contextDigest}',
+              ),
+              SelectableText(
+                'Requested model: ${c.saved!.model} · server-reported model: ${c.saved!.responseModel} · ${c.saved!.outputTokens} output tokens',
+              ),
+              const Text(
+                'Server-reported identity does not verify loaded weights. This saved answer is not a current-disk check or an approved plan.',
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     ),
   );
