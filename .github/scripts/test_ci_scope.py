@@ -69,4 +69,43 @@ class GateTests(unittest.TestCase):
             self.assertEqual(result.returncode == 0,status=='success' and full in ['true','false'])
 
 
+class MainBuildContractTests(unittest.TestCase):
+    """Closed dispatch authority and build-only contract, not CI attestation."""
+    @staticmethod
+    def workflow():
+        return (Path(__file__).resolve().parents[1] / 'workflows/builds.yml').read_text()
+
+    def test_owner_manual_fallback_is_opt_in_and_push_stays_hosted(self):
+        workflow = self.workflow()
+        self.assertIn("workflow_dispatch:\n    inputs:\n      local_runner:", workflow)
+        self.assertIn('type: boolean\n        default: false', workflow)
+        self.assertIn("if: github.event_name != 'workflow_dispatch' || (github.actor == github.repository_owner && github.ref == 'refs/heads/main')", workflow)
+        self.assertIn("github.event_name == 'workflow_dispatch' && inputs.local_runner && fromJSON", workflow)
+        self.assertIn("|| 'ubuntu-latest'", workflow)
+        self.assertIn("fromJSON('[\"self-hosted\", \"macOS\", \"ARM64\", \"asg-single-use\"]')", workflow)
+        self.assertIn('push:\n    branches: [main]', workflow)
+        self.assertNotIn('pull_request:', workflow)
+        self.assertEqual(workflow.count('runs-on:'), 1)
+
+    def test_existing_local_tools_are_verified_without_setup_downloads(self):
+        workflow = self.workflow()
+        self.assertIn('name: Verify approved local toolchain\n        if: inputs.local_runner', workflow)
+        self.assertIn('flutter --version --machine', workflow)
+        self.assertIn('frameworkVersion', workflow)
+        self.assertIn('3.47.6', workflow)
+        self.assertIn('sys.version_info[:2] == (3, 12)', workflow)
+        self.assertIn('test -x "$CHROME_EXECUTABLE"', workflow)
+        self.assertIn('- if: ${{ !inputs.local_runner }}\n        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2', workflow)
+
+    def test_build_only_scope_and_read_only_permissions_are_retained(self):
+        workflow = self.workflow()
+        self.assertIn('permissions:\n  contents: read\nconcurrency:', workflow)
+        self.assertIn('persist-credentials: false', workflow)
+        self.assertIn('flutter build web --no-pub', workflow)
+        test_lines = [line.strip() for line in workflow.splitlines() if 'flutter test ' in line]
+        self.assertEqual(test_lines, ["run: flutter test --no-pub test/source_generation_test.dart --dart-define=ASG_REAL_GENERATION=true --plain-name 'real independent generated Flutter project'"])
+        self.assertNotIn('flutter_test_shard.py', workflow)
+        self.assertNotIn('workflow_call:', workflow)
+
+
 if __name__ == '__main__': unittest.main()

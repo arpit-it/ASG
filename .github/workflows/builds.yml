@@ -6,6 +6,12 @@ on:
       - asg/docs/REQUIREMENTS.md
       - asg/docs/history/AGENT_MEMORY.md
       - asg/docs/history/PROGRESS.md
+  workflow_dispatch:
+    inputs:
+      local_runner:
+        description: Use the approved single-use ASG Mac runner
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -13,9 +19,10 @@ concurrency:
   cancel-in-progress: true
 jobs:
   builds:
+    if: github.event_name != 'workflow_dispatch' || (github.actor == github.repository_owner && github.ref == 'refs/heads/main')
     name: Post-merge web and generated-project builds
     # Builds run after main updates or an explicit manual run, never on PRs.
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.local_runner && fromJSON('["self-hosted", "macOS", "ARM64", "asg-single-use"]') || 'ubuntu-latest' }}
     timeout-minutes: 20
     defaults:
       run:
@@ -24,7 +31,15 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+      - name: Verify approved local toolchain
+        if: inputs.local_runner
+        run: |
+          test "$(uname -s)" = Darwin
+          flutter --version --machine | python3 -c 'import json,sys; assert json.load(sys.stdin)["frameworkVersion"] == "3.47.6"'
+          python3 -c 'import sys; assert sys.version_info[:2] == (3, 12)'
+          test -x "$CHROME_EXECUTABLE"
+      - if: ${{ !inputs.local_runner }}
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           channel: stable
           flutter-version: '3.47.6'
