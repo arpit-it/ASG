@@ -22,7 +22,12 @@ class PortableConversationStore {
     return rows.map((row) {
       if (row is! Map<String, dynamic> ||
           row.keys.any(
-            (key) => !const ['role', 'content', 'planContext'].contains(key),
+            (key) => !const [
+              'role',
+              'content',
+              'planContext',
+              'modelRequest',
+            ].contains(key),
           )) {
         throw const FormatException('Unsupported saved assistance fields.');
       }

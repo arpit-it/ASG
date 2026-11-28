@@ -29,7 +29,12 @@ class PortablePrototypeStore {
     final messages = (data['messages'] as List).map((value) {
       if (value is! Map<String, dynamic> ||
           value.keys.any(
-            (k) => !const ['role', 'content', 'planContext'].contains(k),
+            (k) => !const [
+              'role',
+              'content',
+              'planContext',
+              'modelRequest',
+            ].contains(k),
           )) {
         throw const FormatException('Malformed saved prototype conversation.');
       }

@@ -49,6 +49,22 @@ class Records implements ConditionalRecordStorage {
   }
 }
 
+class UncertainRestoreRecords extends Records {
+  @override
+  Future<void> commitRecords({
+    required Map<String, String?> expected,
+    required Map<String, String> updates,
+    required void Function() authorize,
+  }) async {
+    await super.commitRecords(
+      expected: expected,
+      updates: updates,
+      authorize: authorize,
+    );
+    throw StateError('PRIVATE_COMMIT_DETAIL');
+  }
+}
+
 class Files extends ArchiveFileService {
   String? selected, written;
   Stream<List<int>>? stream;
@@ -151,6 +167,161 @@ String withoutProjectIntent(PortableProjectArchive value) =>
     ).encode();
 
 void main() {
+  test(
+    'live reply model metadata validates before text-only archive export',
+    () async {
+      for (final prototype in [false, true]) {
+        final records = Records();
+        final message = <String, Object>{
+          'role': 'assistant',
+          'content': 'Saved model answer',
+          'modelRequest': {
+            'version': 2,
+            'model': 'Qwen3.8-27B-4bit',
+            'outputTokens': 1536,
+            'responseModel': 'Qwen3.8-27B-4bit',
+          },
+        };
+        final key = prototype ? 'studio.application.v1.p' : 'studio.chat.v1.p';
+        Object value() => prototype
+            ? {
+                'definition': PortableProjectArchive.decode(archive())
+                    .prototype!
+                    .definition
+                    .toJson(),
+                'revision': 1,
+                'messages': [message],
+              }
+            : [message];
+        records.values[key] = jsonEncode(value());
+        final before = Map.of(records.values);
+        final c = PortableArchiveController('p', records);
+        await c.prepareExport();
+        expect(c.error, isNull);
+        expect(c.exportContents, contains('Saved model answer'));
+        expect(c.exportContents, isNot(contains('modelRequest')));
+        expect(c.exportContents, isNot(contains('Qwen3.8')));
+        expect(records.values, before);
+        for (final malformed in [
+          <String, Object>{'version': 99},
+          <String, Object>{
+            'version': 2,
+            'model': 'Qwen3.8-27B-4bit',
+            'outputTokens': 1536,
+            'responseModel': 'Qwen3.8-27B-4bit',
+            'unknown': true,
+          },
+        ]) {
+          message['modelRequest'] = malformed;
+          records.values[key] = jsonEncode(value());
+          final damaged = Map.of(records.values);
+          await c.prepareExport();
+          expect(c.error, isNotNull);
+          expect(c.exportContents, isNull);
+          expect(records.values, damaged);
+        }
+        message['role'] = 'user';
+        message['modelRequest'] = {
+          'version': 1,
+          'model': 'local',
+          'outputTokens': 1536,
+        };
+        records.values[key] = jsonEncode(value());
+        await c.prepareExport();
+        expect(c.error, isNotNull);
+        expect(c.exportContents, isNull);
+        c.dispose();
+      }
+    },
+  );
+
+  test('guided restore validates name before identity and safely retries failed writes', () async {
+    final records = Records();
+    var minted = 0;
+    final c = PortableArchiveController(
+      'p',
+      records,
+      files: Files()..selected = archive(),
+      createWorkspaceId: () {
+        minted++;
+        return 'guided';
+      },
+    );
+    await c.pickImport();
+    final preview = c.importContents;
+    for (final name in ['', '../private', 'x' * 201]) {
+      await c.restoreNewWorkspace(name);
+      expect(c.error, contains('Enter a project name'));
+      expect(minted, 0);
+      expect(records.values, isEmpty);
+      expect(c.importContents, preview);
+    }
+    records.fail = true;
+    await c.restoreNewWorkspace('Restored');
+    expect(c.error, isNotNull);
+    expect(minted, 1);
+    expect(records.values, isEmpty);
+    records.fail = false;
+    await c.restoreNewWorkspace('Restored');
+    expect(c.error, isNull);
+    expect(minted, 1);
+    expect(
+      jsonDecode(records.values['studio.projects.v1']!) as List,
+      hasLength(1),
+    );
+    expect(records.values['studio.planApproval.v1.guided'], isNull);
+    c.dispose();
+  });
+
+  test(
+    'guided restore uncertain commit retry cannot create another workspace',
+    () async {
+      final records = UncertainRestoreRecords();
+      var minted = 0;
+      final c = PortableArchiveController(
+        'p',
+        records,
+        files: Files()..selected = archive(),
+        createWorkspaceId: () => 'restored-${++minted}',
+      );
+      await c.pickImport();
+      await c.restoreNewWorkspace('Restored');
+      expect(c.error, isNotNull);
+      expect(c.error, isNot(contains('PRIVATE_COMMIT_DETAIL')));
+      final before = Map.of(records.values);
+      await c.restoreNewWorkspace('Restored');
+      expect(minted, 1);
+      expect(records.values, before);
+      expect(
+        jsonDecode(records.values['studio.projects.v1']!) as List,
+        hasLength(1),
+      );
+      c.dispose();
+    },
+  );
+
+  test(
+    'guided restore never mints an identity while busy or disposed',
+    () async {
+      var minted = 0;
+      final files = Files()..pending = Completer<String?>();
+      final c = PortableArchiveController(
+        'p',
+        Records(),
+        files: files,
+        createWorkspaceId: () => 'restored-${++minted}',
+      );
+      final loading = c.pickImport();
+      await c.restoreNewWorkspace('Blocked');
+      expect(minted, 0);
+      files.pending!.complete(archive());
+      await loading;
+      c.dispose();
+      await c.restoreNewWorkspace('Closed');
+      expect(minted, 0);
+    },
+  );
+
   test(
     'workspace restore retains unknown catalog number lexemes exactly',
     () async {
@@ -1071,7 +1242,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(c.importContents, archive());
       expect(records.values, before);
-      final id = find.widgetWithText(TextField, 'New backup or project ID');
+      final id = find.widgetWithText(TextField, 'New backup ID');
       await reveal(id);
       await tester.enterText(id, 'new');
       final name = find.widgetWithText(TextField, 'New project name');
@@ -2400,9 +2571,7 @@ void main() {
     await tester.tap(complete);
     await tester.pumpAndSettle();
     final id = find.byWidgetPredicate(
-      (w) =>
-          w is TextField &&
-          w.decoration?.labelText == 'New backup or project ID',
+      (w) => w is TextField && w.decoration?.labelText == 'New backup ID',
     );
     await tester.scrollUntilVisible(
       id,
@@ -2436,6 +2605,7 @@ void main() {
       'p',
       records,
       files: Files()..selected = archive(),
+      createWorkspaceId: () => 'ui-restored',
     );
     await tester.pumpWidget(
       MaterialApp(
@@ -2468,18 +2638,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(history, findsOneWidget);
     expect(tester.takeException(), isNull);
-    final id = find.byWidgetPredicate(
-      (w) =>
-          w is TextField &&
-          w.decoration?.labelText == 'New backup or project ID',
-    );
-    await tester.scrollUntilVisible(
-      id,
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-    await tester.enterText(id, 'ui-copy');
     final name = find.byWidgetPredicate(
       (w) => w is TextField && w.decoration?.labelText == 'New project name',
     );
@@ -2501,10 +2659,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(records.values['studio.projects.v1'], contains('Restored UI'));
     expect(
-      records.values['studio.chat.v1.ui-copy'],
+      records.values['studio.chat.v1.ui-restored'],
       contains('Exact private text'),
     );
-    expect(records.values['studio.planApproval.v1.ui-copy'], isNull);
+    expect(records.values['studio.planApproval.v1.ui-restored'], isNull);
     expect(find.textContaining('Project "Restored UI" saved.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

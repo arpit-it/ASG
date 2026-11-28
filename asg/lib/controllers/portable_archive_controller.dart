@@ -2,10 +2,12 @@
 // Copyright 2026 Arpit Sinha
 
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
 import '../models/portable_project_archive.dart';
+import '../models/project.dart';
 import '../models/portable_export_policy.dart';
 import '../models/portable_export_redaction.dart';
 import '../services/archive_file_service.dart';
@@ -25,7 +27,19 @@ class PortableArchiveController extends ChangeNotifier {
     this.projectId,
     this.records, {
     ArchiveFileService? files,
-  }) : files = files ?? ArchiveFileService();
+    String Function()? createWorkspaceId,
+  }) : files = files ?? ArchiveFileService(),
+       _createWorkspaceId = createWorkspaceId ?? _newWorkspaceId;
+
+  static String _newWorkspaceId() {
+    final random = Random.secure();
+    return 'restored-${List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join()}';
+  }
+
+  final String Function() _createWorkspaceId;
+  // Keep the attempted identity after a failed/uncertain commit. A retry must
+  // never append a second workspace if the first write actually completed.
+  String? _pendingWorkspaceId;
 
   final String projectId;
   final ConditionalRecordStorage records;
@@ -145,6 +159,7 @@ class PortableArchiveController extends ChangeNotifier {
   });
 
   Future<void> pickImport() => _run(() async {
+    _pendingWorkspaceId = null;
     _importPreview = null;
     final encoded = await files.pickImport();
     if (_disposed) return;
@@ -158,6 +173,7 @@ class PortableArchiveController extends ChangeNotifier {
   });
 
   Future<void> loadCopy(String id) => _run(() async {
+    _pendingWorkspaceId = null;
     _importPreview = null;
     final archive = PortableArchiveStore(records).load(id);
     if (archive == null) throw StateError('Saved copy not found.');
@@ -176,7 +192,22 @@ class PortableArchiveController extends ChangeNotifier {
     }
   });
 
-  Future<void> restoreWorkspace(String id, String name) => _run(() async {
+  Future<void> restoreNewWorkspace(String name) => _run(() async {
+    if (_importPreview == null) {
+      throw StateError('Select a valid archive first.');
+    }
+    if (StudioProject.validateName(name) != null || name.length > 200) {
+      _error = 'Enter a project name of up to 200 characters without path separators. Nothing has been restored.';
+      return;
+    }
+    final id = _pendingWorkspaceId ??= _createWorkspaceId();
+    await _restoreWorkspace(id, name);
+  });
+
+  Future<void> restoreWorkspace(String id, String name) =>
+      _run(() => _restoreWorkspace(id, name));
+
+  Future<void> _restoreWorkspace(String id, String name) async {
     final preview = _importPreview;
     if (preview == null) throw StateError('Select a valid archive first.');
     final project = await PortableWorkspaceRestore(records)
@@ -187,7 +218,7 @@ class PortableArchiveController extends ChangeNotifier {
           'Project "${project.name}" saved. Open it from Projects. '
           '${preview.prototype == null ? 'Its prototype starts fresh' : 'Its saved prototype is restored'}; create and approve a new Plan before building.';
     }
-  });
+  }
 
   @override
   void dispose() {
