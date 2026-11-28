@@ -27,9 +27,11 @@ class _ImportedSourceProposalScreenState
     extends State<ImportedSourceProposalScreen> {
   final _replacement = TextEditingController();
   late String _path;
+  final _drafts = <String, TextEditingValue>{};
   bool _showSaved = false;
   ImportedSourceProposalController get c => widget.controller;
   void _reset() {
+    _drafts.clear();
     _showSaved = c.historyOnly;
     _path = c.context?.files.first.path ?? '';
     _replacement.text = c.context?.files.first.text ?? '';
@@ -152,7 +154,7 @@ class _ImportedSourceProposalScreenState
           padding: const EdgeInsets.all(24),
           children: [
             const Text(
-              'Author proposed replacement contents for one captured file. Preview is transient until you explicitly save it locally. No source files are read or changed, and no model or commands run. A reviewed plan is not write or execution permission.',
+              'Author proposed replacement contents for one captured file. Drafts stay in this screen while switching files and are discarded when you leave. Preview is transient until you explicitly save it locally. No source files are read or changed, and no model or commands run. A reviewed plan is not write or execution permission.',
             ),
             SelectableText('Folder: ${c.root}'),
             SelectableText('Captured context SHA-256: ${c.context!.digest}'),
@@ -172,12 +174,17 @@ class _ImportedSourceProposalScreenState
               onChanged: c.busy
                   ? null
                   : (value) {
-                      if (value == null) return;
+                      if (value == null || value == _path || c.busy) return;
                       setState(() {
+                        _drafts[_path] = _replacement.value;
                         _path = value;
-                        _replacement.text = c.context!.files
-                            .singleWhere((f) => f.path == value)
-                            .text;
+                        _replacement.value =
+                            _drafts[value] ??
+                            TextEditingValue(
+                              text: c.context!.files
+                                  .singleWhere((f) => f.path == value)
+                                  .text,
+                            );
                       });
                       c.invalidateDraft();
                     },
