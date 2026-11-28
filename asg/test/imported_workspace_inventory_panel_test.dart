@@ -16,6 +16,76 @@ import 'imported_workspace_inventory_observation_test.dart'
 
 void main() {
   testWidgets(
+    'saved file search is case insensitive, clearable and never rereads',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final r = await baseline.indexRecords();
+      final index = await readyIndex(r);
+      final h = InventoryHost();
+      final c = inventoryController(r, h, index);
+      final request = await c.prepare(['lib']);
+      await c.inspect(request!, confirmed: true);
+      final saved = Map.of(r.values);
+      final observation = c.observation;
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ImportedWorkspaceInventoryPanel(
+                root: '/project',
+                records: r,
+                index: index,
+                controller: c,
+              ),
+            ),
+          ),
+        ),
+      );
+      final filter = find.widgetWithText(
+        TextField,
+        'Filter observed file names',
+      );
+      await tester.ensureVisible(filter);
+      await tester.enterText(filter, ' MAIN.DART ');
+      await tester.pumpAndSettle();
+      expect(find.text('Showing 1 of 2 observed file names'), findsOneWidget);
+      expect(find.text('lib/main.dart — indexed declaration'), findsOneWidget);
+      expect(
+        find.text('lib/new.dart — not declared by this index'),
+        findsNothing,
+      );
+      await tester.enterText(filter, 'absent');
+      await tester.pumpAndSettle();
+      expect(find.text('Showing 0 of 2 observed file names'), findsOneWidget);
+      expect(
+        find.textContaining('No observed file names match'),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(find.byTooltip('Clear file filter'));
+      await tester.tap(find.byTooltip('Clear file filter'));
+      await tester.pumpAndSettle();
+      expect(find.text('Showing 2 of 2 observed file names'), findsOneWidget);
+      expect(
+        find.text('lib/new.dart — not declared by this index'),
+        findsOneWidget,
+      );
+      expect(c.observation, same(observation));
+      expect(r.values, saved);
+      expect(h.calls, 1);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      index.dispose();
+    },
+  );
+  testWidgets(
     'startup and cancelled consent never read; confirmed selection shows separate comparisons',
     (tester) async {
       final r = await baseline.indexRecords();
@@ -177,6 +247,14 @@ void main() {
       ),
     );
     expect(find.text('Previous scoped name read — historical'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Filter observed file names'),
+      'NEW.DART',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Showing 1 of 2 observed file names'), findsOneWidget);
+    expect(find.text('lib/main.dart — indexed declaration'), findsNothing);
+    expect(h.calls, 2);
     expect(
       find.textContaining('No workspace names were accepted'),
       findsOneWidget,
