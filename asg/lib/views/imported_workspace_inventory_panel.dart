@@ -30,6 +30,7 @@ class _ImportedWorkspaceInventoryPanelState
     extends State<ImportedWorkspaceInventoryPanel> {
   late ImportedWorkspaceInventoryController controller;
   final paths = TextEditingController();
+  final fileFilter = TextEditingController();
   ImportedWorkspaceInventoryController _create() =>
       widget.controller ??
       ImportedWorkspaceInventoryController(
@@ -56,6 +57,7 @@ class _ImportedWorkspaceInventoryPanelState
       if (!identical(previous, controller)) {
         previous.dispose();
         paths.clear();
+        fileFilter.clear();
       }
     }
   }
@@ -64,6 +66,7 @@ class _ImportedWorkspaceInventoryPanelState
   void dispose() {
     controller.dispose();
     paths.dispose();
+    fileFilter.dispose();
     super.dispose();
   }
 
@@ -139,46 +142,59 @@ class _ImportedWorkspaceInventoryPanelState
   List<Widget> _result(
     ImportedWorkspaceInventoryObservation value, {
     required bool current,
-  }) => [
-    const Divider(),
-    Text(
-      current
-          ? 'Completed scoped name read'
-          : 'Previous scoped name read — historical',
-    ),
-    Text('Read at ${value.recordedAt.toIso8601String()}'),
-    if (!value.directDirectory)
-      const Text(
-        'Explicit linked-root name read. Common objects and repository authentication remain unknown.',
-      ),
-    if (value.observed) ...[
-      const Text(
-        'Literal index declarations only. Git untracked, ignored and filtered status and repository authentication remain unknown. No write or commit authority.',
-      ),
-      for (final scope in value.scopes)
-        SelectableText('Reviewed scope: $scope'),
-      Text('${value.files.length} regular-file names observed'),
-      for (final file in value.files)
-        SelectableText(
-          '${file.path} — ${file.indexed ? 'indexed declaration' : 'not declared by this index'}',
-        ),
+  }) {
+    final query = fileFilter.text.trim().toLowerCase();
+    final visibleFiles = value.files
+        .where((file) => file.path.toLowerCase().contains(query))
+        .toList();
+    return [
+      const Divider(),
       Text(
-        '${value.indexPathsNotSeen.length} in-scope index declarations not seen',
+        current
+            ? 'Completed scoped name read'
+            : 'Previous scoped name read — historical',
       ),
-      for (final path in value.indexPathsNotSeen)
-        SelectableText('Not seen: $path'),
-      ExpansionTile(
-        title: const Text('Name-read identity'),
-        children: [
-          SelectableText('Index SHA-256: ${value.indexHash}'),
-          SelectableText('Read request SHA-256: ${value.requestDigest}'),
-        ],
-      ),
-    ] else
-      const Text(
-        'No workspace names were accepted. Inputs were unsupported, changed, stopped or outside the read bounds.',
-      ),
-  ];
+      Text('Read at ${value.recordedAt.toIso8601String()}'),
+      if (!value.directDirectory)
+        const Text(
+          'Explicit linked-root name read. Common objects and repository authentication remain unknown.',
+        ),
+      if (value.observed) ...[
+        const Text(
+          'Literal index declarations only. Git untracked, ignored and filtered status and repository authentication remain unknown. No write or commit authority.',
+        ),
+        for (final scope in value.scopes)
+          SelectableText('Reviewed scope: $scope'),
+        Text(
+          'Showing ${visibleFiles.length} of ${value.files.length} observed file names',
+        ),
+        if (visibleFiles.isEmpty && query.isNotEmpty)
+          const Text(
+            'No observed file names match this filter. Clear it to show all names.',
+          ),
+        for (final file in visibleFiles)
+          SelectableText(
+            '${file.path} — ${file.indexed ? 'indexed declaration' : 'not declared by this index'}',
+          ),
+        Text(
+          '${value.indexPathsNotSeen.length} in-scope index declarations not seen',
+        ),
+        for (final path in value.indexPathsNotSeen)
+          SelectableText('Not seen: $path'),
+        ExpansionTile(
+          title: const Text('Name-read identity'),
+          children: [
+            SelectableText('Index SHA-256: ${value.indexHash}'),
+            SelectableText('Read request SHA-256: ${value.requestDigest}'),
+          ],
+        ),
+      ] else
+        const Text(
+          'No workspace names were accepted. Inputs were unsupported, changed, stopped or outside the read bounds.',
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: controller,
@@ -236,6 +252,24 @@ class _ImportedWorkspaceInventoryPanelState
                 'Worker cleanup is unconfirmed. Shared ownership remains held.',
               ),
             if (controller.error != null) SelectableText(controller.error!),
+            if (controller.observation?.observed == true ||
+                controller.lastObserved?.observed == true)
+              TextField(
+                controller: fileFilter,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  labelText: 'Filter observed file names',
+                  helperText: 'Filters the saved name lists below; does not read files again.',
+                  helperMaxLines: 3,
+                  suffixIcon: fileFilter.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Clear file filter',
+                          icon: const Icon(Icons.clear),
+                          onPressed: () => setState(fileFilter.clear),
+                        ),
+                ),
+              ),
             if (controller.observation case final value?)
               ..._result(value, current: controller.observationCurrent),
             if (controller.lastObserved case final previous?)
