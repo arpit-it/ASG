@@ -8,6 +8,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:asg/models/imported_linked_commit_source_intent.dart';
+import 'package:asg/models/imported_linked_commit_source_observation.dart';
+import 'package:asg/models/imported_linked_commit_source_history.dart';
+import 'package:asg/models/requirements_board.dart';
+import 'package:asg/services/imported_linked_commit_source_store.dart';
+
+import 'imported_linked_commit_source_wire_test.dart'
+    show linkedSourceData, rehashManifest;
 
 import 'package:asg/controllers/imported_plan_controller.dart';
 import 'package:asg/controllers/imported_linked_commit_source_controller.dart';
@@ -25,8 +35,46 @@ import 'imported_linked_commit_source_controller_test.dart'
 final contexts = Expando<ImportedLinkedCommitContext>();
 final sources = Expando<ImportedLinkedCommitSourceController>();
 final hosts = Expando<SourceHost>();
-Future<ProposalRecords> previewRecords() async {
-  final f = await readyPlanning(), context = await handoff(f.source);
+Future<ProposalRecords> previewRecords({bool twoFiles = false}) async {
+  final f = await readyPlanning();
+  var context = await handoff(f.source);
+  if (twoFiles) {
+    final original = context.sourceRecord.request;
+    final request = ImportedLinkedCommitSourceIntent(
+      headRequest: original.headRequest,
+      headObservation: original.headObservation,
+      commit: original.commit,
+      paths: ['lib/main.dart', 'lib/new.dart'],
+      readId: 'd' * 32,
+    );
+    final data = linkedSourceData(request);
+    final first = Map<String, dynamic>.from((data['files'] as List).single);
+    (data['files'] as List).add({...first, 'path': 'lib/new.dart'});
+    (data['manifest'] as List).add({
+      'path': 'lib/new.dart',
+      'mode': first['mode'],
+      'git_blob': first['git_blob'],
+    });
+    rehashManifest(data);
+    final record = ImportedLinkedCommitSourceRecord.capture(
+      request,
+      ImportedLinkedCommitSourceObservation.fromJson(
+        jsonEncode(data),
+        request: request,
+      ),
+    );
+    context = ImportedLinkedCommitContext.capture(
+      sourceRecord: record,
+      inspection: planningInspection(),
+      requirements: RequirementsBoard(),
+    );
+    f.records.values[ImportedLinkedCommitSourceStore.key(
+      '/project',
+    )] = ImportedLinkedCommitSourceHistory(
+      latest: record,
+      lastObserved: record,
+    ).recordJson;
+  }
   final plan = ImportedPlanController(
     '/project',
     ImportedPlanStore(f.records, capturedLinkedCommit: context),
@@ -56,6 +104,73 @@ ImportedLinkedCommitProposalController previewController(
 );
 
 void main() {
+  testWidgets('linked file switching preserves independent authored drafts', (
+    tester,
+  ) async {
+    final records = await previewRecords(twoFiles: true);
+    final c = previewController(records);
+    await tester.pumpWidget(
+      MaterialApp(home: ImportedLinkedCommitProposalScreen(controller: c)),
+    );
+    await tester.pumpAndSettle();
+    final field = tester.widget<TextField>(find.byType(TextField)).controller!;
+    const draft = TextEditingValue(
+      text: 'Authored A',
+      selection: TextSelection(baseOffset: 2, extentOffset: 6),
+    );
+    field.value = draft;
+    final dropdown = tester.widget<DropdownButtonFormField<String>>(
+      find.byType(DropdownButtonFormField<String>),
+    );
+    dropdown.onChanged!('lib/new.dart');
+    await tester.pumpAndSettle();
+    field.text = '';
+    dropdown.onChanged!('lib/main.dart');
+    await tester.pumpAndSettle();
+    expect(field.value, draft);
+    dropdown.onChanged!('lib/new.dart');
+    await tester.pumpAndSettle();
+    expect(field.text, isEmpty);
+    await c.preview('lib/new.dart', field.text);
+    expect(c.proposal!.source.source.path, 'lib/new.dart');
+    expect(c.proposal!.replacement, isEmpty);
+    final invalid = List.filled(16385, 'x').join();
+    field.text = invalid;
+    dropdown.onChanged!('lib/main.dart');
+    await tester.pumpAndSettle();
+    expect(field.value, draft);
+    expect(c.stale, isTrue);
+    dropdown.onChanged!('lib/new.dart');
+    await tester.pumpAndSettle();
+    expect(field.text, invalid);
+    dropdown.onChanged!('lib/new.dart');
+    await tester.pumpAndSettle();
+    expect(field.text, invalid);
+    await c.preview('lib/new.dart', field.text);
+    expect(c.proposal!.replacement, isEmpty);
+    expect(c.stale, isTrue);
+    expect(records.updatesSeen, everyElement(isEmpty));
+    final replacement = previewController(records);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ImportedLinkedCommitProposalScreen(controller: replacement),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(c.isDisposed, isTrue);
+    final reset = tester.widget<TextField>(find.byType(TextField)).controller!;
+    expect(reset.text, contexts[records]!.files.first.source.text);
+    final switched = tester.widget<DropdownButtonFormField<String>>(
+      find.byType(DropdownButtonFormField<String>),
+    );
+    switched.onChanged!('lib/new.dart');
+    await tester.pumpAndSettle();
+    expect(reset.text, contexts[records]!.files.last.source.text);
+    expect(records.updatesSeen, everyElement(isEmpty));
+    await tester.pumpWidget(const SizedBox());
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'author preview keeps invalid replacement and previous comparison',
     (tester) async {

@@ -25,9 +25,11 @@ class _ImportedLinkedCommitProposalScreenState
     extends State<ImportedLinkedCommitProposalScreen> {
   final _replacement = TextEditingController();
   late String _path;
+  final _drafts = <String, TextEditingValue>{};
   bool _showSaved = false;
   ImportedLinkedCommitProposalController get c => widget.controller;
   void _reset() {
+    _drafts.clear();
     _showSaved = c.historyOnly;
     _path = c.context?.files.first.source.path ?? '';
     _replacement.text = c.context?.files.first.source.text ?? '';
@@ -222,13 +224,18 @@ class _ImportedLinkedCommitProposalScreenState
               onChanged: c.busy
                   ? null
                   : (value) {
-                      if (value == null) return;
+                      if (value == null || value == _path || c.busy) return;
                       setState(() {
+                        _drafts[_path] = _replacement.value;
                         _path = value;
-                        _replacement.text = c.context!.files
-                            .singleWhere((f) => f.source.path == value)
-                            .source
-                            .text;
+                        _replacement.value =
+                            _drafts[value] ??
+                            TextEditingValue(
+                              text: c.context!.files
+                                  .singleWhere((f) => f.source.path == value)
+                                  .source
+                                  .text,
+                            );
                       });
                       c.invalidateDraft();
                     },
