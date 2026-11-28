@@ -32,6 +32,7 @@ class ImportedIndexPanel extends StatefulWidget {
 
 class _ImportedIndexPanelState extends State<ImportedIndexPanel> {
   late ImportedIndexController controller;
+  final workfileKey = GlobalKey<ImportedWorkfilePanelState>();
   ImportedIndexController _create() =>
       widget.controller ??
       ImportedIndexController(
@@ -251,10 +252,14 @@ class _ImportedIndexPanelState extends State<ImportedIndexPanel> {
                   root: widget.root,
                   records: widget.records,
                   index: controller,
+                  onFileSelected: (path) =>
+                      workfileKey.currentState?.addObservedPath(path) ??
+                      'File review is not available yet.',
                 ),
               ],
             ),
             ImportedWorkfilePanel(
+              key: workfileKey,
               inspection: widget.inspection,
               root: widget.root,
               records: widget.records,

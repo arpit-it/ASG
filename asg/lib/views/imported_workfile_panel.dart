@@ -28,12 +28,36 @@ class ImportedWorkfilePanel extends StatefulWidget {
   final ImportedIndexController index;
   final ImportedWorkfileController? controller;
   @override
-  State<ImportedWorkfilePanel> createState() => _ImportedWorkfilePanelState();
+  State<ImportedWorkfilePanel> createState() => ImportedWorkfilePanelState();
 }
 
-class _ImportedWorkfilePanelState extends State<ImportedWorkfilePanel> {
+class ImportedWorkfilePanelState extends State<ImportedWorkfilePanel> {
   late ImportedWorkfileController controller;
   final paths = TextEditingController();
+
+  /// Adds a name to the review form only; this never prepares or reads files.
+  String addObservedPath(String path) {
+    if (!mounted || controller.busy || controller.confirming) {
+      return 'Finish or cancel the current file review before adding a path.';
+    }
+    final entered = paths.text
+        .split('\n')
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (entered.contains(path)) {
+      return 'This path is already in the file review form.';
+    }
+    if (entered.length >= 4) {
+      return 'The file review form already has four paths. Edit it before adding another.';
+    }
+    final existing = paths.text;
+    paths.text = existing.isEmpty
+        ? path
+        : '$existing${existing.endsWith('\n') ? '' : '\n'}$path';
+    return 'Added $path to Indexed Dart paths. Review selected-file read separately; no files were read.';
+  }
+
   ImportedWorkfileController _create() =>
       widget.controller ??
       ImportedWorkfileController(
@@ -49,12 +73,12 @@ class _ImportedWorkfilePanelState extends State<ImportedWorkfilePanel> {
   }
 
   @override
-  void didUpdateWidget(covariant ImportedWorkfilePanel old) {
-    super.didUpdateWidget(old);
-    if (old.root != widget.root ||
-        !identical(old.records, widget.records) ||
-        !identical(old.index, widget.index) ||
-        !identical(old.controller, widget.controller)) {
+  void didUpdateWidget(covariant ImportedWorkfilePanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.root != widget.root ||
+        !identical(oldWidget.records, widget.records) ||
+        !identical(oldWidget.index, widget.index) ||
+        !identical(oldWidget.controller, widget.controller)) {
       final previous = controller;
       controller = _create();
       if (!identical(previous, controller)) {

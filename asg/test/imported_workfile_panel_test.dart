@@ -13,6 +13,87 @@ import 'imported_workfile_controller_test.dart';
 import 'imported_workfile_comparison_test.dart' show workfileObservationData;
 
 void main() {
+  testWidgets('observed names preserve input without reading files', (
+    tester,
+  ) async {
+    final r = await baseline.indexRecords();
+    final index = await readyIndex(r);
+    final host = WorkfileHost();
+    final c = workfileController(r, host, index);
+    final key = GlobalKey<ImportedWorkfilePanelState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ImportedWorkfilePanel(
+              key: key,
+              root: '/project',
+              records: r,
+              index: index,
+              controller: c,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'lib/manual.dart');
+    expect(
+      key.currentState!.addObservedPath('lib/main.dart'),
+      contains('Added'),
+    );
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.controller!.text, 'lib/manual.dart\nlib/main.dart');
+    expect(
+      key.currentState!.addObservedPath('lib/main.dart'),
+      contains('already'),
+    );
+    key.currentState!.addObservedPath('test/a.dart');
+    key.currentState!.addObservedPath('test/b.dart');
+    final full = field.controller!.text;
+    expect(key.currentState!.addObservedPath('test/c.dart'), contains('four'));
+    expect(field.controller!.text, full);
+    expect(host.calls, 0);
+    expect(r.updatesSeen.every((m) => m.isEmpty), true);
+    await tester.enterText(find.byType(TextField), 'lib/main.dart');
+    await tester.tap(find.text('Review selected-file read'));
+    await tester.pumpAndSettle();
+    expect(
+      key.currentState!.addObservedPath('test/a.dart'),
+      contains('Finish or cancel'),
+    );
+    expect(field.controller!.text, 'lib/main.dart');
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    final replacement = workfileController(r, WorkfileHost(), index);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ImportedWorkfilePanel(
+              key: key,
+              root: '/other',
+              records: r,
+              index: index,
+              controller: replacement,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      isEmpty,
+    );
+    final disposedState = key.currentState!;
+    await tester.pumpWidget(const SizedBox());
+    expect(
+      disposedState.addObservedPath('lib/late.dart'),
+      contains('Finish or cancel'),
+    );
+    expect(tester.takeException(), isNull);
+    index.dispose();
+  });
+
   testWidgets(
     'startup and cancelled consent never read; confirmed selection shows separate comparisons',
     (tester) async {
