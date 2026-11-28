@@ -379,6 +379,39 @@ class SetupProbe implements ModelProvider {
 }
 
 void main() {
+  test('ambiguous persisted runtime setup refuses adoption and preserves raw settings', () async {
+    final valid = jsonEncode(const RuntimeSetup().toJson());
+    for (final raw in [
+      valid.replaceFirst('{', '{"python":"other",'),
+      valid.replaceFirst('{', r'{"pyth\u006fn":"other",'),
+      valid.replaceFirst('{', '{"modelPath":"/other",'),
+      valid.replaceFirst('{', '{"backend":"torch",'),
+      valid.replaceFirst('{', '{"revision":"other",'),
+    ]) {
+      SharedPreferences.setMockInitialValues({'studio.runtimeSetup.v1': raw});
+      final prefs = await SharedPreferences.getInstance();
+      expect(
+        RuntimeSetupStore.fromPreferences(prefs).load,
+        throwsFormatException,
+      );
+      final c = await controller(FakeRuntimeHost());
+      c.initialize();
+      expect(c.error, contains('could not be loaded'));
+      await c.saveSetup(const RuntimeSetup(python: 'replacement'));
+      expect(prefs.getString('studio.runtimeSetup.v1'), raw);
+      c.dispose();
+    }
+    SharedPreferences.setMockInitialValues({
+      'studio.runtimeSetup.v1': '{"python":"legacy","modelPath":"","repository":"","downloadParent":""}',
+    });
+    final legacy = RuntimeSetupStore.fromPreferences(
+      await SharedPreferences.getInstance(),
+    ).load();
+    expect(legacy.python, 'legacy');
+    expect(legacy.backend, RuntimeBackend.auto);
+    expect(legacy.revision, 'main');
+  });
+
   test('resident observation requires fresh idle local MLX and exact persisted identity', () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();

@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'record_storage.dart';
 
 import '../models/runtime_setup.dart';
+import '../models/structured_proposal_json.dart';
 
 class RuntimeSetupStore {
   RuntimeSetupStore(this.records);
@@ -16,9 +17,10 @@ class RuntimeSetupStore {
   final RecordStorage records;
   RuntimeSetup load() {
     final raw = records.getString('studio.runtimeSetup.v1');
-    return raw == null
-        ? const RuntimeSetup()
-        : RuntimeSetup.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    if (raw == null) return const RuntimeSetup();
+    final value = jsonDecode(raw);
+    rejectDuplicateJsonMembers(raw);
+    return RuntimeSetup.fromJson(value as Map<String, dynamic>);
   }
 
   Future<void> save(RuntimeSetup setup) async {
