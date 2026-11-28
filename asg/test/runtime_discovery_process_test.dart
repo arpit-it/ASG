@@ -21,6 +21,40 @@ class PortableDiscoveryHost extends NativeRuntimeHost {
 
 void main() {
   test(
+    'native helper report refuses literal escaped and nested duplicate members',
+    () async {
+      final good = jsonEncode(fixture.report());
+      for (final raw in [
+        good.replaceFirst('{', '{"schema_version":999,'),
+        good.replaceFirst('{', r'{"schema_versi\u006fn":999,'),
+        good.replaceFirst(
+          '"system":"Darwin"',
+          '"system":"Other","system":"Darwin"',
+        ),
+      ]) {
+        final root = await Directory.systemTemp.createTemp(
+          'asg duplicate helper ',
+        );
+        try {
+          final host = PortableDiscoveryHost(
+            supportDirectory: () async => root,
+            loadAsset: (name) async => name == 'qwen_server.py'
+                ? 'import sys\nsys.stdout.write(${jsonEncode(raw)})\n'
+                : '# fixture\n',
+          );
+          await expectLater(
+            host.discover('/usr/bin/python3'),
+            throwsA(anything),
+          );
+          expect(host.ownsProcess, false);
+        } finally {
+          await root.delete(recursive: true);
+        }
+      }
+    },
+  );
+
+  test(
     'shipped helper discovers actual environment without model arguments',
     () async {
       final support = await Directory.systemTemp.createTemp(
