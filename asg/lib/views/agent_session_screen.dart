@@ -28,6 +28,7 @@ class AgentSessionScreen extends StatefulWidget {
 class _AgentSessionScreenState extends State<AgentSessionScreen> {
   final _sessionId = TextEditingController();
   bool _consent = false;
+  bool _attentionOnly = false;
   AgentSessionController get controller => widget.controller;
   @override
   void initState() {
@@ -197,7 +198,28 @@ class _AgentSessionScreenState extends State<AgentSessionScreen> {
                       key: const ValueKey('session-recovery-summary'),
                     ),
                   ),
-                for (final status in controller.runStatuses)
+                if (selected.dispatches.isNotEmpty) ...[
+                  SwitchListTile(
+                    title: const Text('Show only runs needing attention'),
+                    subtitle: const Text(
+                      'Unresolved runs and unavailable evidence. This does not start or resume work.',
+                    ),
+                    value: _attentionOnly,
+                    onChanged: (value) =>
+                        setState(() => _attentionOnly = value),
+                  ),
+                  Text(
+                    'Showing ${_attentionOnly ? controller.runsNeedingAttention.length : controller.runStatuses.length} of ${controller.runStatuses.length} saved runs.',
+                  ),
+                  if (_attentionOnly && controller.runsNeedingAttention.isEmpty)
+                    const Text(
+                      'No saved runs need attention. This does not verify task completion or process cleanup.',
+                    ),
+                ],
+                for (final status
+                    in _attentionOnly
+                        ? controller.runsNeedingAttention
+                        : controller.runStatuses)
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [

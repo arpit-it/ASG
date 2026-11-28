@@ -36,6 +36,13 @@ final class AgentSessionController extends BaseController {
   final AgentSessionRunStatusStore _runStatusStore;
   List<AgentSessionRunStatus> _runStatuses = const [];
   List<AgentSessionRunStatus> get runStatuses => _runStatuses;
+
+  /// Saved uncertainty only; this projection never authorizes recovery actions.
+  List<AgentSessionRunStatus> get runsNeedingAttention => List.unmodifiable(
+    _runStatuses.where(
+      (status) => !status.available || status.lifecycleUnresolved,
+    ),
+  );
   AgentSessionRecoverySummary? get recoverySummary => _selected == null
       ? null
       : AgentSessionRecoverySummary.fromStatuses(_selected!, _runStatuses);

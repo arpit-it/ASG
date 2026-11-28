@@ -39,6 +39,62 @@ Future<void> reveal(WidgetTester tester, Finder target, double delta) async {
 }
 
 void main() {
+  testWidgets(
+    'recovery focus hides finished runs without changing saved records',
+    (tester) async {
+      final f = await publishedFixture();
+      final records = f.fixture.records;
+      final store = AgentSessionStore(records, project);
+      final controller = AgentSessionController(store)
+        ..open(f.session.sessionId);
+      expect(controller.runStatuses, hasLength(2));
+      expect(controller.runsNeedingAttention, hasLength(1));
+      final before = Map.of(records.values);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AgentSessionScreen(
+            controller: controller,
+            projectName: project.name,
+          ),
+        ),
+      );
+      final toggle = find.text('Show only runs needing attention');
+      await reveal(tester, toggle, 250);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      await reveal(tester, find.textContaining('Showing 1 of 2'), 200);
+      expect(find.textContaining('No saved runs need attention'), findsNothing);
+      expect(find.textContaining('Run ${f.run.number} —'), findsNothing);
+      await reveal(tester, toggle, -200);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      await reveal(tester, find.textContaining('Showing 2 of 2'), 200);
+      expect(records.values, before);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  test('recovery focus retains unresolved evidence', () async {
+    final records = AtomicRecords();
+    await seed(records);
+    final store = AgentSessionStore(records, project);
+    final initial = await store.create('attention', selection(records));
+    final run = await savedRun(records);
+    final session = await store.observeRun(initial, 'Tanalyze', run);
+    final controller = AgentSessionController(store)..open(session.sessionId);
+    final before = Map.of(records.values);
+    expect(controller.runsNeedingAttention, hasLength(1));
+    expect(controller.runsNeedingAttention.single.lifecycleUnresolved, isTrue);
+    expect(records.values, before);
+    records.values.remove('studio.agentExecution.v1.candidate-${project.id}-1');
+    final unavailable = Map.of(records.values);
+    controller.load();
+    expect(controller.runsNeedingAttention, hasLength(1));
+    expect(controller.runsNeedingAttention.single.available, isFalse);
+    expect(records.values, unavailable);
+    controller.dispose();
+  });
+
   test('labelled lineage fixture preserves exact initial reference and stays read-only', () async {
     final f = await CandidateReopenFixture.create(lineageMode: true);
     final controller = AgentSessionController(
