@@ -28,6 +28,30 @@ Map<String, Object?> limits([Object? context = 8192]) => {
 
 void main() {
   test(
+    'ambiguous inventory JSON refuses membership and advertised limits',
+    () async {
+      for (final raw in [
+        '{"data":[],"data":[{"id":"Qwen3.8-27B-4bit"}]}',
+        '{"data":[{"id":"wrong","id":"Qwen3.8-27B-4bit"}]}',
+        r'{"data":[{"id":"wrong","i\u0064":"Qwen3.8-27B-4bit"}]}',
+        '{"data":[{"id":"Qwen3.8-27B-4bit","asg_request_limits":{"schema_version":1,"max_input_tokens":1,"max_input_tokens":4096,"max_output_tokens":4096,"checkpoint_context_tokens":8192}}]}',
+      ]) {
+        final client = MockClient((_) async => http.Response(raw, 200));
+        try {
+          final result = await ModelInventory.check(
+            const LocalModelConfig(),
+            client: client,
+          );
+          expect(result, contains('invalid'));
+          expect(result, isNot(contains('advertises the exact')));
+        } finally {
+          client.close();
+        }
+      }
+    },
+  );
+
+  test(
     'exact selected inventory limits are assertions and never applied',
     () async {
       for (final context in [null, 8192]) {
