@@ -1,5 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:asg/models/imported_plan.dart';
+import 'package:asg/models/imported_source_context.dart';
+import 'package:asg/models/project_source_observation.dart';
+import 'package:asg/models/requirements_board.dart';
+
+import 'imported_plan_test.dart' as plan_fixture;
+
 import 'package:asg/views/imported_source_proposal_screen.dart';
 import 'package:asg/services/imported_source_proposal_store.dart';
 import 'package:asg/services/imported_plan_store.dart';
@@ -10,6 +20,108 @@ import 'package:flutter_test/flutter_test.dart';
 import 'imported_source_proposal_controller_test.dart' as fixture;
 
 void main() {
+  testWidgets('file switches preserve exact drafts and invalidate previews', (
+    t,
+  ) async {
+    final r = await fixture.proposalRecords();
+    final names = ['lib/main.dart', 'lib/other.dart'];
+    final capture = ImportedSourceContext.capture(
+      inspection: plan_fixture.finding(),
+      requirements: RequirementsBoard(),
+      request: ProjectSourceReadRequest(
+        root: '/project',
+        python: '/python',
+        selectedPaths: names,
+      ),
+      observation: ProjectSourceObservation.fromJson(
+        jsonEncode({
+          'version': 1,
+          'scope': 'project-source-files',
+          'status': 'observed',
+          'reason': null,
+          'source_verified': false,
+          'selected_paths': names,
+          'files': [
+            for (final path in names)
+              {
+                'path': path,
+                'byte_length': utf8.encode(path).length,
+                'sha256': sha256.convert(utf8.encode(path)).toString(),
+                'content_base64': base64Encode(utf8.encode(path)),
+              },
+          ],
+        }),
+      ),
+    );
+    r.values[ImportedPlanStore.key('/project')] = jsonEncode(
+      ImportedPlan(
+        text: 'Review replacement',
+        context: capture.recordJson,
+        approved: true,
+        recordedAt: DateTime.utc(2026),
+      ).toJson(),
+    );
+    ImportedSourceProposalController create() =>
+        ImportedSourceProposalController(
+          inspection: plan_fixture.finding(),
+          context: capture,
+          store: ImportedSourceProposalStore(r),
+        );
+    final c = create();
+    await t.pumpWidget(
+      MaterialApp(home: ImportedSourceProposalScreen(controller: c)),
+    );
+    await t.pumpAndSettle();
+    TextEditingController editor() =>
+        t.widget<TextField>(find.byType(TextField)).controller!;
+    Future<void> select(String path) async {
+      t
+          .widget<DropdownButtonFormField<String>>(
+            find.byType(DropdownButtonFormField<String>),
+          )
+          .onChanged!(path);
+      await t.pumpAndSettle();
+    }
+
+    await t.enterText(find.byType(TextField), '  draft A\r\n');
+    editor().selection = const TextSelection(baseOffset: 2, extentOffset: 7);
+    await select(names.last);
+    await t.enterText(find.byType(TextField), '');
+    await select(names.first);
+    expect(editor().text, '  draft A\r\n');
+    expect(
+      editor().selection,
+      const TextSelection(baseOffset: 2, extentOffset: 7),
+    );
+    await select(names.first);
+    expect(editor().text, '  draft A\r\n');
+    await select(names.last);
+    expect(editor().text, isEmpty);
+    await t.enterText(find.byType(TextField), 'Draft B');
+    await t.ensureVisible(find.text('Preview read-only diff'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Preview read-only diff'));
+    await t.pumpAndSettle();
+    expect(c.error, isNull);
+    expect(c.proposal, isNotNull);
+    expect(c.proposal!.source.path, names.last);
+    expect(c.proposal!.replacement, 'Draft B');
+    await select(names.first);
+    expect(c.stale, isTrue);
+    expect(c.canSave, isFalse);
+    expect(r.updatesSeen, everyElement(isEmpty));
+    final next = create();
+    await t.pumpWidget(
+      MaterialApp(home: ImportedSourceProposalScreen(controller: next)),
+    );
+    await t.pumpAndSettle();
+    expect(editor().text, names.first);
+    expect(c.isDisposed, isTrue);
+    await t.pumpWidget(const SizedBox());
+    expect(next.isDisposed, isTrue);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets(
     'author preview keeps invalid replacement and previous comparison',
     (tester) async {
