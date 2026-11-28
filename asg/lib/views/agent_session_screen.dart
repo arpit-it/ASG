@@ -27,6 +27,7 @@ class AgentSessionScreen extends StatefulWidget {
 
 class _AgentSessionScreenState extends State<AgentSessionScreen> {
   final _sessionId = TextEditingController();
+  final _sessionFilter = TextEditingController();
   bool _consent = false;
   bool _attentionOnly = false;
   AgentSessionController get controller => widget.controller;
@@ -39,6 +40,7 @@ class _AgentSessionScreenState extends State<AgentSessionScreen> {
   @override
   void dispose() {
     _sessionId.dispose();
+    _sessionFilter.dispose();
     controller.dispose();
     super.dispose();
   }
@@ -48,6 +50,18 @@ class _AgentSessionScreenState extends State<AgentSessionScreen> {
     animation: controller,
     builder: (context, _) {
       final selected = controller.selected;
+      final query = _sessionFilter.text.trim().toLowerCase();
+      final visibleSessions = controller.sessions
+          .where(
+            (session) =>
+                session.sessionId.toLowerCase().contains(query) ||
+                session.tasks.items.any(
+                  (task) =>
+                      task.id.toLowerCase().contains(query) ||
+                      task.requirementId.toLowerCase().contains(query),
+                ),
+          )
+          .toList();
       return PopScope(
         canPop: !controller.busy,
         child: Scaffold(
@@ -136,7 +150,32 @@ class _AgentSessionScreenState extends State<AgentSessionScreen> {
               if (controller.sessions.isEmpty &&
                   controller.historyError == null)
                 const Text('No saved sessions in this list yet.'),
-              for (final session in controller.sessions)
+              if (controller.sessions.isNotEmpty) ...[
+                TextField(
+                  controller: _sessionFilter,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    labelText: 'Find saved sessions',
+                    helperText: 'Search session, saved task or requirement IDs. Filters this list only.',
+                    helperMaxLines: 3,
+                    suffixIcon: _sessionFilter.text.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Clear session search',
+                            icon: const Icon(Icons.clear),
+                            onPressed: () => setState(_sessionFilter.clear),
+                          ),
+                  ),
+                ),
+                Text(
+                  'Saved sessions: ${visibleSessions.length} of ${controller.sessions.length} shown',
+                ),
+                if (visibleSessions.isEmpty)
+                  const Text(
+                    'No saved sessions match this search. Clear it to show all sessions.',
+                  ),
+              ],
+              for (final session in visibleSessions)
                 OutlinedButton(
                   onPressed: controller.busy
                       ? null
