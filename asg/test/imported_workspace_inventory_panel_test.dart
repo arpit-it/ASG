@@ -30,6 +30,7 @@ void main() {
       await c.inspect(request!, confirmed: true);
       final saved = Map.of(r.values);
       final observation = c.observation;
+      String? selected;
       await tester.pumpWidget(
         MaterialApp(
           builder: (context, child) => MediaQuery(
@@ -44,11 +45,24 @@ void main() {
                 records: r,
                 index: index,
                 controller: c,
+                onFileSelected: (path) {
+                  selected = path;
+                  return "Added to form only";
+                },
               ),
             ),
           ),
         ),
       );
+      final add = find.text('Add lib/main.dart to file review');
+      await tester.ensureVisible(add);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      expect(selected, 'lib/main.dart');
+      expect(find.text('Added to form only'), findsOneWidget);
+      expect(find.text('Add lib/new.dart to file review'), findsNothing);
+      expect(h.calls, 1);
+      expect(r.values, saved);
       final filter = find.widgetWithText(
         TextField,
         'Filter observed file names',

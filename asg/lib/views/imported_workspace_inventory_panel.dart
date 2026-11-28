@@ -16,8 +16,10 @@ class ImportedWorkspaceInventoryPanel extends StatefulWidget {
     required this.records,
     required this.index,
     this.controller,
+    this.onFileSelected,
   });
   final String root;
+  final String Function(String path)? onFileSelected;
   final RecordStorage records;
   final ImportedIndexController index;
   final ImportedWorkspaceInventoryController? controller;
@@ -29,6 +31,7 @@ class ImportedWorkspaceInventoryPanel extends StatefulWidget {
 class _ImportedWorkspaceInventoryPanelState
     extends State<ImportedWorkspaceInventoryPanel> {
   late ImportedWorkspaceInventoryController controller;
+  String? selectionMessage;
   final paths = TextEditingController();
   final fileFilter = TextEditingController();
   ImportedWorkspaceInventoryController _create() =>
@@ -58,6 +61,7 @@ class _ImportedWorkspaceInventoryPanelState
         previous.dispose();
         paths.clear();
         fileFilter.clear();
+        selectionMessage = null;
       }
     }
   }
@@ -172,9 +176,31 @@ class _ImportedWorkspaceInventoryPanelState
           const Text(
             'No observed file names match this filter. Clear it to show all names.',
           ),
+        if (widget.onFileSelected != null)
+          const Text(
+            'Add a name to the file review form only. This does not read files or grant consent. Historical names are revalidated when reviewed.',
+          ),
+        if (selectionMessage case final message?) Text(message),
         for (final file in visibleFiles)
-          SelectableText(
-            '${file.path} — ${file.indexed ? 'indexed declaration' : 'not declared by this index'}',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SelectableText(
+                '${file.path} — ${file.indexed ? 'indexed declaration' : 'not declared by this index'}',
+              ),
+              if (widget.onFileSelected != null &&
+                  file.indexed &&
+                  (file.path.startsWith('lib/') ||
+                      file.path.startsWith('test/')) &&
+                  file.path.endsWith('.dart'))
+                TextButton(
+                  onPressed: () {
+                    final message = widget.onFileSelected!(file.path);
+                    setState(() => selectionMessage = message);
+                  },
+                  child: Text('Add ${file.path} to file review'),
+                ),
+            ],
           ),
         Text(
           '${value.indexPathsNotSeen.length} in-scope index declarations not seen',
