@@ -21,6 +21,15 @@ class _HtmlReviewedPreviewScreenState extends State<HtmlReviewedPreviewScreen> {
     widget.controller.addListener(refresh);
   }
 
+  @override
+  void didUpdateWidget(covariant HtmlReviewedPreviewScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(oldWidget.controller, widget.controller)) return;
+    oldWidget.controller.removeListener(refresh);
+    oldWidget.controller.dispose();
+    widget.controller.addListener(refresh);
+  }
+
   void refresh() {
     if (mounted) setState(() {});
   }
