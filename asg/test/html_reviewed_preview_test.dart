@@ -32,6 +32,7 @@ class Preview implements HtmlReviewedPreview {
   int starts = 0, stops = 0, opens = 0, authorizedReads = 0;
   bool failStop = false;
   Completer<void>? pendingOpen;
+  Completer<void>? pendingStop;
   void Function()? authority;
   Completer<Uri> pending = Completer();
   @override
@@ -56,6 +57,7 @@ class Preview implements HtmlReviewedPreview {
   @override
   Future<void> stop() async {
     stops++;
+    await pendingStop?.future;
     if (failStop) throw StateError('cleanup failed');
   }
 }
@@ -72,6 +74,167 @@ void main() {
     authorizeSource: authorize ?? () {},
     deadline: deadline,
   );
+  testWidgets('old Stop cannot pop a replacement controller route', (
+    tester,
+  ) async {
+    final oldService = Preview()..pendingStop = Completer<void>();
+    final old = controller(oldService);
+    final next = controller(Preview());
+    final current = ValueNotifier(old);
+    final nav = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(navigatorKey: nav, home: const Text('Home')),
+    );
+    nav.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (_) => ValueListenableBuilder<HtmlReviewedPreviewController>(
+          valueListenable: current,
+          builder: (_, c, _) => HtmlReviewedPreviewScreen(controller: c),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    oldService.pending.complete(Uri.parse('http://127.0.0.1:123/replace/'));
+    await old.confirm();
+    await tester.pump();
+    await tester.pageBack();
+    await tester.pump();
+    current.value = next;
+    await tester.pump();
+    oldService.pendingStop!.complete();
+    await tester.pumpAndSettle();
+    expect(old.isDisposed, isTrue);
+    expect(next.isDisposed, isFalse);
+    expect(find.byType(HtmlReviewedPreviewScreen), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(next.isDisposed, isTrue);
+    expect(find.byType(HtmlReviewedPreviewScreen), findsNothing);
+    current.dispose();
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('Back retains cleanup failure and retry before leaving', (
+    tester,
+  ) async {
+    final p = Preview()..failStop = true;
+    final c = controller(p);
+    p.pending.complete(Uri.parse('http://127.0.0.1:123/back/'));
+    await c.confirm();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => HtmlReviewedPreviewScreen(controller: c),
+              ),
+            ),
+            child: const Text('Preview'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Preview'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(HtmlReviewedPreviewScreen), findsOneWidget);
+    expect(c.isDisposed, isFalse);
+    expect(c.cleanupFailed, isTrue);
+    expect(find.text('Retry passive preview cleanup'), findsOneWidget);
+    expect(p.stops, 1);
+    p.failStop = false;
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(HtmlReviewedPreviewScreen), findsNothing);
+    expect(c.isDisposed, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets(
+    'repeated Back waits for Stop and ignores covered-route completion',
+    (tester) async {
+      final p = Preview()..pendingStop = Completer<void>();
+      final c = controller(p);
+      p.pending.complete(Uri.parse('http://127.0.0.1:123/wait/'));
+      await c.confirm();
+      final nav = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(navigatorKey: nav, home: const Text('Home')),
+      );
+      nav.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => HtmlReviewedPreviewScreen(controller: c),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pump();
+      await tester.pageBack();
+      await tester.pump();
+      expect(p.stops, 1);
+      expect(c.isDisposed, isFalse);
+      nav.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('Covered route')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      p.pendingStop!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Covered route'), findsOneWidget);
+      nav.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(HtmlReviewedPreviewScreen), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(HtmlReviewedPreviewScreen), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  for (final opening in [false, true]) {
+    testWidgets(
+      'Back retains pending ${opening ? 'browser launch' : 'startup'} owner',
+      (tester) async {
+        final p = Preview();
+        final c = controller(p);
+        final nav = GlobalKey<NavigatorState>();
+        await tester.pumpWidget(
+          MaterialApp(navigatorKey: nav, home: const Text('Home')),
+        );
+        nav.currentState!.push(
+          MaterialPageRoute<void>(
+            builder: (_) => HtmlReviewedPreviewScreen(controller: c),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final start = c.confirm();
+        if (opening) {
+          p.pending.complete(Uri.parse('http://127.0.0.1:123/pending/'));
+          await start;
+          p.pendingOpen = Completer<void>();
+        }
+        final operation = opening ? c.open() : start;
+        await tester.pump();
+        await tester.pageBack();
+        await tester.pump();
+        expect(find.byType(HtmlReviewedPreviewScreen), findsOneWidget);
+        expect(c.isDisposed, isFalse);
+        if (opening) {
+          p.pendingOpen!.complete();
+        } else {
+          p.pending.complete(Uri.parse('http://127.0.0.1:123/late/'));
+        }
+        await operation;
+        await tester.pumpAndSettle();
+        expect(c.url, isNull);
+        expect(find.byType(HtmlReviewedPreviewScreen), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(find.byType(HtmlReviewedPreviewScreen), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
   for (final pendingStartup in [false, true]) {
     testWidgets(
       'controller replacement retires ${pendingStartup ? 'starting' : 'running'} preview owner',
