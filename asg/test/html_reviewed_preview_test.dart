@@ -72,6 +72,55 @@ void main() {
     authorizeSource: authorize ?? () {},
     deadline: deadline,
   );
+  for (final pendingStartup in [false, true]) {
+    testWidgets(
+      'controller replacement retires ${pendingStartup ? 'starting' : 'running'} preview owner',
+      (tester) async {
+        final oldService = Preview();
+        final old = controller(oldService);
+        final nextService = Preview();
+        final next = controller(nextService);
+        Widget screen(HtmlReviewedPreviewController c) =>
+            MaterialApp(home: HtmlReviewedPreviewScreen(controller: c));
+        await tester.pumpWidget(screen(old));
+        final oldStart = old.confirm();
+        if (!pendingStartup) {
+          oldService.pending.complete(Uri.parse('http://127.0.0.1:123/old/'));
+          await oldStart;
+        }
+        await tester.pumpWidget(screen(next));
+        expect(old.isDisposed, isTrue);
+        expect(oldService.stops, 1);
+        expect(old.url, isNull);
+        if (pendingStartup) {
+          oldService.pending.complete(Uri.parse('http://127.0.0.1:123/late/'));
+          await oldStart;
+          await tester.pump();
+          expect(old.url, isNull);
+          expect(find.text('http://127.0.0.1:123/late/'), findsNothing);
+        }
+        final nextStart = next.confirm();
+        await tester.pump();
+        expect(
+          find.text('Waiting for preview startup to return…'),
+          findsOneWidget,
+        );
+        nextService.pending.complete(Uri.parse('http://127.0.0.1:123/new/'));
+        await nextStart;
+        await tester.pump();
+        expect(find.text('http://127.0.0.1:123/new/'), findsOneWidget);
+        final oldStops = oldService.stops;
+        await tester.pumpWidget(screen(next));
+        expect(next.isDisposed, isFalse);
+        expect(nextService.stops, 0);
+        await tester.pumpWidget(const SizedBox());
+        expect(next.isDisposed, isTrue);
+        expect(nextService.stops, 1);
+        expect(oldService.stops, oldStops);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
   for (final revokeAt in [1, 2, 3]) {
     for (final dispose in [false, true]) {
       test(
