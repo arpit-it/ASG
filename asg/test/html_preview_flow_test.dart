@@ -68,6 +68,146 @@ final _request = HtmlExportRequest(
 final _url = Uri.parse('http://127.0.0.1:12345/token/');
 
 void main() {
+  testWidgets('export Back retains failed preview Stop for retry', (
+    tester,
+  ) async {
+    final service = _Preview()..failStop = true;
+    final c = HtmlExportController(
+      exporter: HtmlSourceExportNative(),
+      previewService: service,
+      savedStarter: SavedHtmlStarter(
+        directory: '/tmp/preview_site',
+        input: _request.input,
+      ),
+    );
+    final start = c.startPreview();
+    service.result.complete(_url);
+    await start;
+    final nav = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(navigatorKey: nav, home: const Text('Home')),
+    );
+    nav.currentState!.push(
+      MaterialPageRoute<void>(builder: (_) => HtmlExportScreen(controller: c)),
+    );
+    await tester.pumpAndSettle();
+    await nav.currentState!.maybePop();
+    await tester.pumpAndSettle();
+    expect(find.byType(HtmlExportScreen), findsOneWidget);
+    expect(c.isDisposed, isFalse);
+    expect(c.preview.cleanupFailed, isTrue);
+    await tester.scrollUntilVisible(
+      find.text('Retry Stop preview'),
+      180,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Retry Stop preview'), findsOneWidget);
+    service.failStop = false;
+    await nav.currentState!.maybePop();
+    await tester.pumpAndSettle();
+    expect(find.byType(HtmlExportScreen), findsNothing);
+    expect(c.isDisposed, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets(
+    'export repeated Back retains pending cleanup and covered route',
+    (tester) async {
+      final service = _Preview()..stopping = Completer<void>();
+      final c = HtmlExportController(
+        exporter: HtmlSourceExportNative(),
+        previewService: service,
+        savedStarter: SavedHtmlStarter(
+          directory: '/tmp/preview_site',
+          input: _request.input,
+        ),
+      );
+      final start = c.startPreview();
+      service.result.complete(_url);
+      await start;
+      final nav = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(navigatorKey: nav, home: const Text('Home')),
+      );
+      nav.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => HtmlExportScreen(controller: c),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await nav.currentState!.maybePop();
+      await tester.pump();
+      await nav.currentState!.maybePop();
+      await tester.pump();
+      expect(service.stops, 1);
+      expect(c.isDisposed, isFalse);
+      nav.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('Cover')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      service.stopping!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Cover'), findsOneWidget);
+      nav.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(HtmlExportScreen), findsOneWidget);
+      await nav.currentState!.maybePop();
+      await tester.pumpAndSettle();
+      expect(c.isDisposed, isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  for (final opening in [false, true]) {
+    testWidgets('export Back retains pending ${opening ? 'open' : 'startup'}', (
+      tester,
+    ) async {
+      final service = _Preview();
+      final c = HtmlExportController(
+        exporter: HtmlSourceExportNative(),
+        previewService: service,
+        savedStarter: SavedHtmlStarter(
+          directory: '/tmp/preview_site',
+          input: _request.input,
+        ),
+      );
+      final nav = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(navigatorKey: nav, home: const Text('Home')),
+      );
+      nav.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => HtmlExportScreen(controller: c),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final start = c.startPreview();
+      if (opening) {
+        service.result.complete(_url);
+        await start;
+        service.opening = Completer<void>();
+      }
+      final operation = opening ? c.preview.open() : start;
+      await tester.pump();
+      await nav.currentState!.maybePop();
+      await tester.pump();
+      expect(c.isDisposed, isFalse);
+      expect(find.byType(HtmlExportScreen), findsOneWidget);
+      if (opening) {
+        service.opening!.complete();
+      } else {
+        service.result.complete(_url);
+      }
+      await operation;
+      await tester.pumpAndSettle();
+      expect(c.preview.url, isNull);
+      expect(c.isDisposed, isFalse);
+      await nav.currentState!.maybePop();
+      await tester.pumpAndSettle();
+      expect(c.isDisposed, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+  }
   for (final failStop in [false, true]) {
     test(
       'Stop before startup dispatch prevents host IO (cleanup fails: $failStop)',
