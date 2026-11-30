@@ -25,6 +25,16 @@ class _PublishedTaskEvidenceScreenState
     controller.load();
   }
 
+  @override
+  void didUpdateWidget(covariant PublishedTaskEvidenceScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(oldWidget.controller, controller)) return;
+    oldWidget.controller.removeListener(_changed);
+    oldWidget.controller.dispose();
+    controller.addListener(_changed);
+    controller.load();
+  }
+
   void _changed() {
     if (mounted) setState(() {});
   }

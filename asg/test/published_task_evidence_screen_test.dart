@@ -26,6 +26,45 @@ import 'package:asg/models/prerequisite_preparation_evidence.dart';
 
 void main() {
   testWidgets(
+    'replacement evidence owner loads records and revokes old authority',
+    (tester) async {
+      final f = await evidenceFixture(
+        allAuthoredRules: true,
+        taskId: 'Tresolve',
+      );
+      final store = PublishedTaskEvidenceStore(f.records, project);
+      final old = PublishedTaskEvidenceController(
+        store,
+        f.session,
+        f.run.number,
+      );
+      final replacement = PublishedTaskEvidenceController(
+        store,
+        f.session,
+        f.run.number,
+      );
+      Widget screen(PublishedTaskEvidenceController c) =>
+          MaterialApp(home: PublishedTaskEvidenceScreen(controller: c));
+      final before = Map.of(f.records.values);
+      await tester.pumpWidget(screen(old));
+      expect(old.evidence, isNotNull);
+      expect(replacement.evidence, isNull);
+      old.setConsent(true);
+      expect(old.canConfirm, isTrue);
+      await tester.pumpWidget(screen(old));
+      expect(old.canConfirm, isTrue);
+      await tester.pumpWidget(screen(replacement));
+      expect(old.isDisposed, isTrue);
+      expect(old.canConfirm, isFalse);
+      expect(replacement.evidence, isNotNull);
+      await tester.pumpWidget(screen(replacement));
+      expect(replacement.isDisposed, isFalse);
+      await tester.pumpWidget(const SizedBox());
+      expect(replacement.isDisposed, isTrue);
+      expect(f.records.values, before);
+    },
+  );
+  testWidgets(
     'labelled dependent preparation fixture renders direct, different and missing proof at narrow double text without writes',
     (tester) async {
       final f = await CandidateReopenFixture.create(preparationMode: true);
