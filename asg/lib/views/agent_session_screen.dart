@@ -38,6 +38,18 @@ class _AgentSessionScreenState extends State<AgentSessionScreen> {
   }
 
   @override
+  void didUpdateWidget(covariant AgentSessionScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(oldWidget.controller, controller)) return;
+    oldWidget.controller.dispose();
+    _sessionId.clear();
+    _sessionFilter.clear();
+    _consent = false;
+    _attentionOnly = false;
+    controller.load();
+  }
+
+  @override
   void dispose() {
     _sessionId.dispose();
     _sessionFilter.dispose();
