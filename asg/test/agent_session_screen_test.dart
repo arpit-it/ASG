@@ -40,6 +40,53 @@ Future<void> reveal(WidgetTester tester, Finder target, double delta) async {
 
 void main() {
   testWidgets(
+    'replacement session owner loads history and retires the old owner',
+    (tester) async {
+      final records = AtomicRecords();
+      await seed(records);
+      final store = AgentSessionStore(records, project);
+      final saved = await store.create('Replacement', selection(records));
+      final old = AgentSessionController(store);
+      final replacement = AgentSessionController(store);
+      Widget screen(AgentSessionController owner) => MaterialApp(
+        home: AgentSessionScreen(controller: owner, projectName: project.name),
+      );
+      await tester.pumpWidget(screen(old));
+      await tester.pumpAndSettle();
+      expect(old.sessions, isNotEmpty);
+      expect(replacement.sessions, isEmpty);
+      final consent = find.widgetWithText(
+        CheckboxListTile,
+        'Save this selection for the approved Plan',
+      );
+      await reveal(tester, consent, 250);
+      await tester.tap(consent);
+      await tester.pumpAndSettle();
+      expect(tester.widget<CheckboxListTile>(consent).value, isTrue);
+      final filter = find.widgetWithText(TextField, 'Find saved sessions');
+      await reveal(tester, filter, 250);
+      await tester.enterText(filter, 'previous filter');
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(screen(old));
+      expect(
+        tester.widget<TextField>(filter).controller!.text,
+        'previous filter',
+      );
+      expect(tester.widget<CheckboxListTile>(consent).value, isTrue);
+      await tester.pumpWidget(screen(replacement));
+      await tester.pumpAndSettle();
+      expect(old.isDisposed, isTrue);
+      expect(tester.widget<TextField>(filter).controller!.text, isEmpty);
+      expect(tester.widget<CheckboxListTile>(consent).value, isFalse);
+      expect(replacement.sessions.single.sessionId, saved.sessionId);
+      expect(replacement.isDisposed, isFalse);
+      await tester.pumpWidget(screen(replacement));
+      expect(replacement.isDisposed, isFalse);
+      await tester.pumpWidget(const SizedBox());
+      expect(replacement.isDisposed, isTrue);
+    },
+  );
+  testWidgets(
     'session finder searches saved identities without changing selection or unavailable history',
     (tester) async {
       final records = AtomicRecords();
