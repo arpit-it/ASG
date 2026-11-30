@@ -208,6 +208,125 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+  for (final pending in [false, true]) {
+    testWidgets(
+      'export replacement retires ${pending ? 'starting' : 'running'} owner',
+      (tester) async {
+        final oldService = _Preview();
+        final old = HtmlExportController(
+          exporter: HtmlSourceExportNative(),
+          previewService: oldService,
+          savedStarter: SavedHtmlStarter(
+            directory: '/tmp/old_site',
+            input: _request.input,
+          ),
+        );
+        final next = HtmlExportController(
+          exporter: HtmlSourceExportNative(),
+          previewService: _Preview(),
+          initialInput: HtmlSiteInput(
+            title: 'Replacement draft',
+            description: 'New content',
+          ),
+        );
+        final current = ValueNotifier(old);
+        final start = old.startPreview();
+        if (!pending) {
+          oldService.result.complete(_url);
+          await start;
+        }
+        await tester.pumpWidget(
+          MaterialApp(
+            home: ValueListenableBuilder<HtmlExportController>(
+              valueListenable: current,
+              builder: (_, c, _) => HtmlExportScreen(controller: c),
+            ),
+          ),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: ValueListenableBuilder<HtmlExportController>(
+              valueListenable: current,
+              builder: (_, c, _) => HtmlExportScreen(controller: c),
+            ),
+          ),
+        );
+        expect(old.isDisposed, isFalse);
+        current.value = next;
+        await tester.pump();
+        expect(old.isDisposed, isTrue);
+        expect(oldService.stops, greaterThan(0));
+        if (pending) {
+          oldService.result.complete(_url);
+          await start;
+          await tester.pump();
+          expect(old.preview.url, isNull);
+        }
+        expect(next.isDisposed, isFalse);
+        expect(find.text('Replacement draft'), findsOneWidget);
+        await next.preview.stop();
+        await tester.pump();
+        await tester.scrollUntilVisible(
+          find.textContaining('Preview stopped.'),
+          180,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.textContaining('Preview stopped.'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        expect(next.isDisposed, isTrue);
+        current.dispose();
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+  testWidgets('old export Stop cannot leave a replacement owner', (
+    tester,
+  ) async {
+    final service = _Preview()..stopping = Completer<void>();
+    final old = HtmlExportController(
+      exporter: HtmlSourceExportNative(),
+      previewService: service,
+      savedStarter: SavedHtmlStarter(
+        directory: '/tmp/old_site',
+        input: _request.input,
+      ),
+    );
+    final next = HtmlExportController(
+      exporter: HtmlSourceExportNative(),
+      previewService: _Preview(),
+    );
+    final current = ValueNotifier(old);
+    final start = old.startPreview();
+    service.result.complete(_url);
+    await start;
+    final nav = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(navigatorKey: nav, home: const Text('Home')),
+    );
+    nav.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (_) => ValueListenableBuilder<HtmlExportController>(
+          valueListenable: current,
+          builder: (_, c, _) => HtmlExportScreen(controller: c),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await nav.currentState!.maybePop();
+    await tester.pump();
+    current.value = next;
+    await tester.pump();
+    service.stopping!.complete();
+    await tester.pumpAndSettle();
+    expect(old.isDisposed, isTrue);
+    expect(next.isDisposed, isFalse);
+    expect(find.byType(HtmlExportScreen), findsOneWidget);
+    await nav.currentState!.maybePop();
+    await tester.pumpAndSettle();
+    expect(next.isDisposed, isTrue);
+    current.dispose();
+    expect(tester.takeException(), isNull);
+  });
   for (final failStop in [false, true]) {
     test(
       'Stop before startup dispatch prevents host IO (cleanup fails: $failStop)',

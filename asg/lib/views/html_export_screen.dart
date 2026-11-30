@@ -70,6 +70,21 @@ class _HtmlExportScreenState extends State<HtmlExportScreen> {
     controller.preview.addListener(refresh);
   }
 
+  @override
+  void didUpdateWidget(covariant HtmlExportScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(oldWidget.controller, controller)) return;
+    _allowPop = false;
+    oldWidget.controller.removeListener(refresh);
+    oldWidget.controller.preview.removeListener(refresh);
+    oldWidget.controller.dispose();
+    title.text = controller.title;
+    description.text = controller.description;
+    folder.text = controller.folder;
+    controller.addListener(refresh);
+    controller.preview.addListener(refresh);
+  }
+
   void refresh() {
     if (mounted) setState(() {});
   }
