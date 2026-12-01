@@ -1,0 +1,258 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright 2026 Arpit Sinha
+import json
+import sys
+import unittest
+from unittest.mock import patch
+
+import html_container_worker_probe as p
+
+ID = 'a' * 64
+NONCE = 'b' * 32
+
+
+def container():
+    return {'Id': ID, 'Image': p.DIGEST,
+            'Config': {'Labels': {p.LABEL: NONCE}, 'User': '1000:1000',
+                       'Entrypoint': ['/usr/bin/node'], 'Cmd': ['-e', p.SCRIPT],
+                       'WorkingDir': '/tmp', 'StopSignal': 'SIGTERM', 'OpenStdin': False, 'Tty': False},
+            'HostConfig': {'NetworkMode': 'none', 'IpcMode': 'none', 'ReadonlyRootfs': True,
+                           'Init': True, 'Privileged': False,
+                           'RestartPolicy': {'Name': 'no', 'MaximumRetryCount': 0}, 'AutoRemove': False, 'PidMode': '', 'UTSMode': '',
+                           'CapDrop': ['ALL'], 'CapAdd': None,
+                           'SecurityOpt': ['no-new-privileges=true'],
+                           'Memory': p.MEMORY, 'MemorySwap': p.MEMORY,
+                           'NanoCpus': 500000000, 'PidsLimit': 32,
+                           'Tmpfs': {'/tmp': p.TMPFS}, 'Binds': None,
+                           'Devices': [], 'DeviceRequests': None, 'VolumesFrom': None,
+                           'Ulimits': [{'Name': 'nofile', 'Soft': 64, 'Hard': 64},
+                                       {'Name': 'core', 'Soft': 0, 'Hard': 0}],
+                           'LogConfig': {'Type': 'json-file',
+                                         'Config': {'max-size': '64k', 'max-file': '1'}}},
+            'Mounts': [], 'State': {'Running': False, 'Status': 'created', 'Pid': 0}}
+
+
+class Daemon:
+    def __init__(self):
+        self.calls, self.value = [], container()
+        self.malformed_id = self.changed_label = self.stop_fails = False
+        self.nonlocal_host = self.missing_seccomp = self.start_timeout = False
+        self.bad_ready = self.removal_unconfirmed = self.early_exit = False
+        self.prior_probe = self.foreign_on_logs = False
+
+    def __call__(self, argv):
+        args = argv[3:] if len(argv) > 1 and argv[1] == '--host' else argv[1:]
+        self.calls.append(args)
+        if args[:2] == ['context', 'inspect']:
+            return json.dumps('ssh://remote' if self.nonlocal_host else 'unix:///local.sock')
+        if args[0] == 'version':
+            return json.dumps({'Os': 'linux', 'Arch': 'arm64', 'Version': 'supplied'})
+        if args[0] == 'info':
+            return json.dumps([] if self.missing_seccomp else ['name=seccomp,profile=builtin'])
+        if args[:2] == ['image', 'inspect']:
+            return json.dumps([{'Id': p.DIGEST, 'Os': 'linux', 'Architecture': 'arm64',
+                                'RepoDigests': [p.IMAGE]}])
+        if args[0] == 'create':
+            return 'ambiguous' if self.malformed_id else ID
+        if args[:2] == ['container', 'inspect']:
+            if self.changed_label:
+                self.value['Config']['Labels'][p.LABEL] = 'foreign'
+            return json.dumps([self.value])
+        if args[0] == 'start':
+            self.value['State'] = {'Running': True, 'Status': 'running', 'Pid': 123}
+            if self.start_timeout:
+                raise p.Refused('cli-deadline')
+            return ID
+        if args[0] == 'logs':
+            if self.foreign_on_logs:
+                self.value['Config']['Labels'][p.LABEL] = 'foreign'
+            if self.early_exit:
+                self.value['State'] = {'Running': False, 'Status': 'exited', 'Pid': 0, 'ExitCode': 0}
+            return 'private malformed content' if self.bad_ready else json.dumps(
+                {'kind': 'ASG_INERT_READY', 'child': 2})
+        if args[0] == 'stop':
+            if self.stop_fails:
+                raise p.Refused('cli-failed')
+            self.value['State'] = {'Running': False, 'Status': 'exited', 'Pid': 0, 'ExitCode': 137}
+            return ID
+        if args[0] == 'rm':
+            return ID
+        if args[:2] == ['container', 'ls']:
+            if 'label=' + p.LABEL in args:
+                return ID if self.prior_probe else ''
+            return ID if self.removal_unconfirmed else ''
+        raise AssertionError('Unexpected Docker operation')
+
+
+class ProbeTests(unittest.TestCase):
+    def run_probe(self, daemon):
+        with patch.object(p.secrets, 'token_hex', return_value=NONCE):
+            return p.Probe('/docker', run=daemon).execute()
+
+    def test_plan_cannot_pull_mount_credentials_or_weaken_security(self):
+        args = p.create_arguments(NONCE)
+        for required in ['--pull=never', '--read-only', '--init', 'none', 'ALL',
+                         'no-new-privileges=true', '1000:1000', p.IMAGE, p.SCRIPT]:
+            self.assertIn(required, args)
+        for forbidden in ['--privileged', '--volume', '--mount', '--env', '--env-file',
+                          '--pid', '--device', 'seccomp=unconfined', '--no-sandbox']:
+            self.assertNotIn(forbidden, args)
+        with self.assertRaises(p.Refused):
+            p.create_arguments('../foreign')
+
+    def test_success_checks_identity_before_stop_and_removal(self):
+        daemon = Daemon()
+        result = self.run_probe(daemon)
+        self.assertTrue(result['passed'])
+        self.assertEqual(result['observed_exit_code'], 137)
+        operations = [c[0] for c in daemon.calls]
+        self.assertLess(operations.index('stop'), operations.index('rm'))
+        for i, call in enumerate(daemon.calls):
+            if call[0] in ('start', 'stop', 'rm'):
+                self.assertEqual(daemon.calls[i - 1][:2], ['container', 'inspect'])
+
+    def test_changed_identity_or_malformed_create_never_stops_unknown_object(self):
+        for field in ('malformed_id', 'changed_label'):
+            daemon = Daemon()
+            setattr(daemon, field, True)
+            result = self.run_probe(daemon)
+            self.assertFalse(result['passed'])
+            self.assertEqual(result['cleanup'], 'unknown')
+            self.assertFalse(any(c[0] in ('start', 'stop', 'rm') for c in daemon.calls))
+
+    def test_local_endpoint_and_default_seccomp_are_preconditions(self):
+        for field in ('nonlocal_host', 'missing_seccomp'):
+            daemon = Daemon()
+            setattr(daemon, field, True)
+            with self.assertRaises(p.Refused):
+                self.run_probe(daemon)
+            self.assertFalse(any(c[0] == 'create' for c in daemon.calls))
+
+    def test_all_observed_policy_dimensions_fail_closed(self):
+        changes = [('Config', 'User', '0'), ('Config', 'Cmd', ['untrusted']),
+                   ('HostConfig', 'Privileged', True), ('HostConfig', 'NetworkMode', 'host'),
+                   ('HostConfig', 'SecurityOpt', ['seccomp=unconfined']),
+                   ('HostConfig', 'Memory', 0), ('HostConfig', 'PidsLimit', 0),
+                   ('HostConfig', 'NanoCpus', 0), ('HostConfig', 'ReadonlyRootfs', False),
+                   ('HostConfig', 'Binds', ['/private:/host']), ('HostConfig', 'Tmpfs', {}),
+                   ('HostConfig', 'LogConfig', {}), ('HostConfig', 'Ulimits', []),
+                   ('HostConfig', 'CapAdd', ['SYS_ADMIN']),
+                   ('HostConfig', 'RestartPolicy', {'Name': 'always', 'MaximumRetryCount': 0}),
+                   ('Config', 'StopSignal', 'SIGKILL'), ('HostConfig', 'Init', False)]
+        for section, key, value in changes:
+            with self.subTest(section=section, key=key):
+                data = container()
+                data[section][key] = value
+                with self.assertRaises(p.Refused):
+                    p.validate_container(data, ID, NONCE)
+        data = container()
+        data['HostConfig']['Ulimits'][0]['Name'] = []
+        with self.assertRaises(p.Refused):
+            p.validate_container(data, ID, NONCE)
+        for section in ('Config', 'HostConfig', 'Mounts', 'State'):
+            data = container()
+            data[section] = 'malformed'
+            with self.assertRaises(p.Refused):
+                p.validate_container(data, ID, NONCE)
+
+    def test_uncertain_start_is_cleaned_only_after_owned_inspection(self):
+        daemon = Daemon()
+        daemon.start_timeout = True
+        result = self.run_probe(daemon)
+        self.assertFalse(result['passed'])
+        self.assertEqual(result['cleanup'], 'own-container-removed')
+        self.assertTrue(any(c[0] == 'stop' for c in daemon.calls))
+
+    def test_cleanup_failure_retains_identity_without_forced_remove(self):
+        daemon = Daemon()
+        daemon.stop_fails = True
+        result = self.run_probe(daemon)
+        self.assertFalse(result['passed'])
+        self.assertEqual(result['container_id'], ID)
+        self.assertEqual(result['failure'], 'cleanup-unconfirmed')
+        self.assertFalse(any(c[0] == 'rm' for c in daemon.calls))
+
+    def test_bad_protocol_does_not_leak_output_or_claim_success(self):
+        daemon = Daemon()
+        daemon.bad_ready = True
+        result = self.run_probe(daemon)
+        self.assertFalse(result['passed'])
+        self.assertNotIn('private', json.dumps(result))
+        self.assertEqual(result['cleanup'], 'own-container-removed')
+
+    def test_removal_requires_positive_daemon_confirmation(self):
+        daemon = Daemon()
+        daemon.removal_unconfirmed = True
+        self.assertFalse(self.run_probe(daemon)['passed'])
+
+    def test_exit_before_stop_cannot_become_a_stop_pass(self):
+        daemon = Daemon()
+        daemon.early_exit = True
+        result = self.run_probe(daemon)
+        self.assertFalse(result['passed'])
+        self.assertFalse(result['stop_requested'])
+        self.assertEqual(result['cleanup'], 'own-container-removed')
+
+    def test_residue_blocks_new_worker_without_touching_existing_object(self):
+        daemon = Daemon()
+        daemon.prior_probe = True
+        with self.assertRaises(p.Refused):
+            self.run_probe(daemon)
+        self.assertFalse(any(c[0] in ('create', 'start', 'stop', 'rm') for c in daemon.calls))
+
+    def test_identity_changed_after_ready_never_grants_stop(self):
+        daemon = Daemon()
+        daemon.foreign_on_logs = True
+        result = self.run_probe(daemon)
+        self.assertFalse(result['passed'])
+        self.assertEqual(result['cleanup'], 'unknown')
+        self.assertFalse(any(c[0] in ('stop', 'rm') for c in daemon.calls))
+
+    def test_inert_parent_and_child_have_finite_crash_fallbacks(self):
+        fallback = 'setTimeout(()=>process.exit(0),15000)'
+        self.assertIn(fallback, p.CHILD)
+        self.assertEqual(p.SCRIPT.count(fallback), 2)
+
+    def test_atomic_fixed_name_prevents_concurrent_create_admission(self):
+        first = p.create_arguments('a' * 32)
+        second = p.create_arguments('b' * 32)
+        self.assertEqual(first[first.index('--name') + 1], p.NAME)
+        self.assertEqual(second[second.index('--name') + 1], p.NAME)
+        self.assertNotEqual(first[first.index('--label') + 1], second[second.index('--label') + 1])
+
+    def test_duplicate_metadata_and_malformed_json_refuse(self):
+        for raw in ['{"id":1,"id":2}', '{bad']:
+            with self.assertRaises(p.Refused):
+                p.decoded(raw)
+
+    def test_ready_after_deadline_cannot_pass(self):
+        daemon = Daemon()
+        times = iter([0, 10])
+        with patch.object(p.secrets, 'token_hex', return_value=NONCE):
+            result = p.Probe('/docker', run=daemon, now=lambda: next(times)).execute()
+        self.assertFalse(result['passed'])
+        self.assertEqual(result['cleanup'], 'own-container-removed')
+
+    def test_capture_setup_failure_reaps_owned_cli(self):
+        spawned = []
+        original = p.subprocess.Popen
+        def capture(*args, **kwargs):
+            child = original(*args, **kwargs)
+            spawned.append(child)
+            return child
+        with patch.object(p.subprocess, 'Popen', side_effect=capture), \
+                patch.object(p, 'BoundedStageOutput', side_effect=OSError('fixture')):
+            with self.assertRaises(OSError):
+                p.command([sys.executable, '-c', 'import time; time.sleep(5)'])
+        self.assertIsNotNone(spawned[0].poll())
+        self.assertTrue(spawned[0].stdout.closed)
+
+    def test_real_cli_capture_has_output_and_time_bounds(self):
+        with self.assertRaisesRegex(p.Refused, 'cli-output-limit'):
+            p.command([sys.executable, '-c', "print('x' * 100000)"], timeout=2)
+        with self.assertRaisesRegex(p.Refused, 'cli-deadline'):
+            p.command([sys.executable, '-c', 'import time; time.sleep(5)'], timeout=.1)
+
+
+if __name__ == '__main__':
+    unittest.main()
