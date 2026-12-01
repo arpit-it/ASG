@@ -19,6 +19,7 @@ import 'package:asg/services/source_edit_proposer.dart';
 import 'package:asg/services/approved_source_proposer.dart';
 import 'package:asg/services/repair_attempt_store.dart';
 import 'package:asg/services/candidate_verification_store.dart';
+import 'package:asg/services/candidate_receipt_native.dart';
 import 'package:asg/models/chat_message.dart';
 import 'package:asg/models/requirements_board.dart';
 import 'package:asg/models/source_generation.dart';
@@ -153,6 +154,11 @@ void main() {
         final source = File('${working.directory}/lib/main.dart');
         final original = await source.readAsString();
         final oldJs = await getPreview(oldPreview.resolve('main.dart.js'));
+        // Flutter's test runner has no native path-provider plugin. Keep real
+        // receipt identity, filesystem and helper checks inside this fixture.
+        final receipts = CandidateReceiptFiles(
+          root: () async => Directory('${root.path}/receipts'),
+        );
         final review = SourceReviewController(
           project: project,
           generated: working,
@@ -171,6 +177,7 @@ void main() {
           folderPicker: RealCandidateFolder(root.path),
           createCandidateHost: () => NativeGenerationHost(
             loadAsset: (name) => File(name).readAsString(),
+            receiptFiles: receipts,
           ),
         );
         try {
@@ -189,6 +196,11 @@ void main() {
             broken.result.phase,
             SourceGenerationPhase.failed,
             reason: broken.error,
+          );
+          expect(
+            broken.result.steps,
+            isNotEmpty,
+            reason: broken.error ?? broken.result.error,
           );
           expect(broken.result.steps.last.operation, 'analyze');
           expect(broken.result.steps.last.exitCode, greaterThan(0));
@@ -238,6 +250,10 @@ void main() {
             attempts.every(
               (a) => a.category == 'analyze' && a.proposal != null,
             ),
+            isTrue,
+          );
+          expect(
+            attempts.every((a) => a.modelRequest?.responseModel == liveModelId),
             isTrue,
           );
           expect(jsonEncode(attempts.first.failure.snapshot.toJson()), failure);
