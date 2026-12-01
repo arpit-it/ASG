@@ -22,6 +22,7 @@ class SourceRequestHistory extends StatelessWidget {
   String _outcome(SessionProposalRequest value) => switch (value.status) {
     SessionProposalRequestStatus.reserved => 'Outcome unresolved. Saved intent does not prove transport started or stopped.',
     SessionProposalRequestStatus.returnedValidated => 'Validated proposal returned at that time. Source was not accepted or executed.',
+    SessionProposalRequestStatus.returnedNoChanges => 'Response completed without source changes. No proposal was accepted or executed.',
     SessionProposalRequestStatus.failedLocally =>
       'Request failed locally. Remote completion or stop is unconfirmed.',
     SessionProposalRequestStatus.cancelledLocally =>

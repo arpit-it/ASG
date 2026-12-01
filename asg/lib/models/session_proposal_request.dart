@@ -10,6 +10,7 @@ import 'source_edit_proposal.dart';
 enum SessionProposalRequestStatus {
   reserved,
   returnedValidated,
+  returnedNoChanges,
   failedLocally,
   cancelledLocally,
 }
@@ -68,6 +69,8 @@ final class SessionProposalRequest {
   void _validate() {
     modelRequest.validate();
     final returned = status == SessionProposalRequestStatus.returnedValidated;
+    final completed =
+        returned || status == SessionProposalRequestStatus.returnedNoChanges;
     if (number < 1 ||
         number > SessionProposalRequestJournal.maxRequests ||
         requirementsRevision < 0 ||
@@ -94,7 +97,7 @@ final class SessionProposalRequest {
               !sourceSha256.containsKey(e.key) ||
               sourceSha256[e.key] == e.value,
         ) ||
-        (!returned && modelRequest.responseModel != null)) {
+        (!completed && modelRequest.responseModel != null)) {
       throw const FormatException('Invalid session proposal request metadata.');
     }
   }

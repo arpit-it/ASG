@@ -1063,7 +1063,8 @@ class RequestHistoryFixture {
                 )
               : null,
           authorizeReturn:
-              status == SessionProposalRequestStatus.returnedValidated
+              (status == SessionProposalRequestStatus.returnedValidated ||
+                  status == SessionProposalRequestStatus.returnedNoChanges)
               ? () {}
               : null,
         );

@@ -182,6 +182,7 @@ final class SessionProposalRequestStore {
   Future<void> finish(
     SessionProposalRequestStatus status, {
     SourceEditProposal? proposal,
+    String? responseModel,
     void Function()? authorizeReturn,
   }) async {
     final owned = _owned;
@@ -191,10 +192,13 @@ final class SessionProposalRequestStore {
         'Request outcome persistence is unresolved. Reopen history.',
       );
     }
+    final noChanges = status == SessionProposalRequestStatus.returnedNoChanges;
+    final responseCompleted = proposal != null || noChanges;
     if (status == SessionProposalRequestStatus.reserved ||
         (status == SessionProposalRequestStatus.returnedValidated) !=
             (proposal != null) ||
-        (proposal != null && authorizeReturn == null)) {
+        (responseCompleted && authorizeReturn == null) ||
+        (!noChanges && responseModel != null)) {
       throw StateError('A truthful terminal request outcome is required.');
     }
     if (proposal != null &&
@@ -223,7 +227,7 @@ final class SessionProposalRequestStore {
               for (final change in proposal.changes)
                 change.path: fingerprint(change.after),
             },
-      responseModel: proposal?.responseModel,
+      responseModel: proposal?.responseModel ?? responseModel,
     );
     final origin = proposal == null
         ? null
@@ -236,9 +240,9 @@ final class SessionProposalRequestStore {
     final next = SessionProposalRequestJournal(previous).encode();
     _outcomeWriteAttempted = true;
     await (records as ConditionalRecordStorage).commitRecords(
-      expected: {if (proposal != null) ..._returnContext, key: expected},
+      expected: {if (responseCompleted) ..._returnContext, key: expected},
       updates: {key: next},
-      authorize: proposal == null ? () {} : authorizeReturn!,
+      authorize: responseCompleted ? authorizeReturn! : () {},
     );
     _returnedOrigin = origin;
     _owned = null;

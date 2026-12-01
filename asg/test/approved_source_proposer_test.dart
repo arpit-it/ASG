@@ -18,6 +18,7 @@ import 'package:asg/services/conversation_store.dart';
 import 'package:asg/services/plan_approval_store.dart';
 import 'package:asg/services/requirements_store.dart';
 import 'package:asg/services/source_edit_proposer.dart';
+import 'package:asg/services/model_provider.dart';
 import 'package:asg/services/studio_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -96,7 +97,88 @@ Future<({AgentSessionBinding binding, String working})> initialContext(
   );
 }
 
+class NoChangeIdentityProvider extends FakeProvider
+    implements ModelResponseIdentityProvider {
+  NoChangeIdentityProvider(this.completedResponseModel);
+  @override
+  final String completedResponseModel;
+}
+
 void main() {
+  for (final scenario in [
+    'completed',
+    'mismatched',
+    'cancelled',
+    'withdrawn',
+    'writeFailure',
+  ]) {
+    test('no-change request history: $scenario', () async {
+      final records = AtomicRecords();
+      final context = await initialContext(records);
+      final history = SessionProposalRequestStore(
+        records,
+        project.id,
+        'initial-request',
+      );
+      final provider = NoChangeIdentityProvider(
+        scenario == 'mismatched' ? 'other' : 'Qwen3.8-27B-4bit',
+      );
+      final service = serviceFor(records, provider);
+      if (scenario == 'cancelled') provider.cleanup = Completer<void>();
+      var commits = 0;
+      records.beforeCommit = () async {
+        if (++commits == 2) {
+          if (scenario == 'withdrawn') {
+            records.values[context.binding.session.storageKey] = jsonEncode(
+              context.binding.session.requestCancellation().toJson(),
+            );
+          }
+          if (scenario == 'writeFailure') records.failCommit = true;
+        }
+      };
+      final rejected = expectLater(
+        service.propose(
+          project: project,
+          boardTaskId: 'Tanalyze',
+          config: const LocalModelConfig(model: 'Qwen3.8-27B-4bit'),
+          originals: originals,
+          sessionBinding: context.binding,
+          requestWorkingRecord: context.working,
+          authorizeSession: () {},
+        ),
+        throwsA(anything),
+      );
+      await tick();
+      provider.stream.add(
+        jsonEncode({'summary': 'private text', 'changes': []}),
+      );
+      await provider.stream.close();
+      if (scenario == 'cancelled') {
+        await tick();
+        final cancellation = service.cancel();
+        provider.cleanup!.complete();
+        await cancellation;
+      }
+      await rejected;
+      final saved = history.load().requests.single;
+      expect(saved.status, switch (scenario) {
+        'completed' => SessionProposalRequestStatus.returnedNoChanges,
+        'mismatched' => SessionProposalRequestStatus.failedLocally,
+        'cancelled' => SessionProposalRequestStatus.cancelledLocally,
+        _ => SessionProposalRequestStatus.reserved,
+      });
+      expect(saved.returnedSha256, isEmpty);
+      expect(
+        saved.modelRequest.responseModel,
+        scenario == 'completed' ? 'Qwen3.8-27B-4bit' : null,
+      );
+      expect(
+        records.getString('studio.generation.v1.${project.id}'),
+        context.working,
+      );
+      expect(history.returnedOrigin, isNull);
+    });
+  }
   test(
     'saved task and acceptance bind review evidence without writes',
     () async {

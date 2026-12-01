@@ -14,10 +14,11 @@ import 'model_provider.dart';
 
 /// A valid response without replacements remains a refused review artifact.
 final class SourceProposalNoChangesFailure extends StateError {
-  SourceProposalNoChangesFailure()
+  SourceProposalNoChangesFailure({this.responseModel})
     : super(
         'No source changes were proposed. Review the selected task and files before requesting another proposal. Working output is retained.',
       );
+  final String? responseModel;
 }
 
 /// Requests review artifacts. It never reads files, applies edits or runs code.
@@ -110,7 +111,7 @@ class SourceEditProposer {
           (decoded['summary'] as String).length <= 1000 &&
           decoded['changes'] is List &&
           (decoded['changes'] as List).isEmpty) {
-        throw SourceProposalNoChangesFailure();
+        throw SourceProposalNoChangesFailure(responseModel: responseModel);
       }
       result = SourceEditProposal.parse(
         _hydrateOriginals(decoded, snapshot, fingerprints),

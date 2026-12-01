@@ -29,6 +29,40 @@ SessionProposalRequest requestMetadata({
 );
 
 void main() {
+  test(
+    'no-change completion roundtrips model without replacement fingerprints',
+    () {
+      final original = requestMetadata();
+      final value = original.finish(
+        SessionProposalRequestStatus.returnedNoChanges,
+        at: original.startedAt,
+        responseModel: 'Qwen3.8-27B-4bit',
+      );
+      final reopened = SessionProposalRequestJournal.decode(
+        SessionProposalRequestJournal([value]).encode(),
+      ).requests.single;
+      expect(reopened.status, SessionProposalRequestStatus.returnedNoChanges);
+      expect(reopened.modelRequest.responseModel, 'Qwen3.8-27B-4bit');
+      expect(reopened.returnedSha256, isEmpty);
+      expect(
+        () => original.finish(
+          SessionProposalRequestStatus.returnedNoChanges,
+          at: original.startedAt,
+          returnedSha256: {'lib/main.dart': 'e' * 64},
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => original.finish(
+          SessionProposalRequestStatus.returnedNoChanges,
+          at: original.startedAt,
+          responseModel: 'other',
+        ),
+        throwsFormatException,
+      );
+    },
+  );
+
   test('canonical detached unresolved metadata cannot restore source or request authority', () {
     final sources = {'lib/main.dart': 'd' * 64};
     final value = requestMetadata(sources: sources);

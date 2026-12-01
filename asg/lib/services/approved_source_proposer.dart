@@ -286,11 +286,22 @@ class ApprovedSourceProposer {
         initialRequestOrigin: origin,
       );
     } catch (error) {
-      await initial?.finish(
-        _cancelled
-            ? SessionProposalRequestStatus.cancelledLocally
-            : SessionProposalRequestStatus.failedLocally,
-      );
+      if (error is SourceProposalNoChangesFailure && !_cancelled) {
+        // A completed empty response grants no proposal authority, but its
+        // historical outcome still requires current consent and exact context.
+        authorizeRequest();
+        await initial?.finish(
+          SessionProposalRequestStatus.returnedNoChanges,
+          responseModel: error.responseModel,
+          authorizeReturn: authorizeRequest,
+        );
+      } else {
+        await initial?.finish(
+          _cancelled
+              ? SessionProposalRequestStatus.cancelledLocally
+              : SessionProposalRequestStatus.failedLocally,
+        );
+      }
       if (attempts != null && !attempts.outcomeWriteAttempted) {
         await attempts.finish(
           _cancelled
