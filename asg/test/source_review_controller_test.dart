@@ -197,6 +197,24 @@ void main() {
     if (!controller.isDisposed) controller.dispose();
   });
 
+  test('no-change response explains the task without admitting source or changing records', () async {
+    final before = Map.of(records.values);
+    final pending = controller.request('Tanalyze', ['lib/main.dart']);
+    await tick();
+    provider.stream.add(
+      jsonEncode({'summary': 'private raw model summary', 'changes': []}),
+    );
+    await provider.stream.close();
+    await pending;
+    expect(controller.error, contains('No source changes were proposed'));
+    expect(controller.error, isNot(contains('private raw model summary')));
+    expect(controller.status, contains('No source changes proposed'));
+    expect(controller.proposal, isNull);
+    expect(controller.candidate, isNull);
+    expect(controller.busy, isFalse);
+    expect(records.values, before);
+  });
+
   for (final kind in [
     'success',
     'before-copy',

@@ -24,6 +24,7 @@ import '../models/requirements_board.dart';
 import '../models/source_edit_proposal.dart';
 import '../models/source_generation.dart';
 import '../services/approved_source_proposer.dart';
+import '../services/source_edit_proposer.dart';
 import '../services/candidate_repair_evidence.dart';
 import '../services/model_settings_store.dart';
 import '../services/folder_picker.dart';
@@ -912,10 +913,15 @@ class SourceReviewController extends BaseController {
       _proposal = value;
       _proposalSource = source;
       _status = 'Proposal ready for review. No files changed.';
-    } catch (_) {
+    } catch (error) {
       if (!isDisposed && !_cancelled) {
-        _error = 'Source proposal failed. Check the local model connection, recorded source access and current Plan approval, then request a new proposal. Working output is retained.';
-        _status = 'Source proposal failed. Previous candidate and working output retained.';
+        if (error is SourceProposalNoChangesFailure) {
+          _error = SourceProposalNoChangesFailure().message;
+          _status = 'No source changes proposed. Previous candidate and working output retained.';
+        } else {
+          _error = 'Source proposal failed. Check the local model connection, recorded source access and current Plan approval, then request a new proposal. Working output is retained.';
+          _status = 'Source proposal failed. Previous candidate and working output retained.';
+        }
       }
     } finally {
       _busy = false;
