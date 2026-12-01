@@ -19,6 +19,7 @@ import 'package:asg/services/application_store.dart';
 import 'package:asg/services/conversation_store.dart';
 import 'package:asg/services/folder_picker.dart';
 import 'package:asg/services/generation_host_native.dart';
+import 'package:asg/services/candidate_receipt_native.dart';
 import 'package:asg/services/plan_approval_store.dart';
 import 'package:asg/services/requirements_store.dart';
 import 'package:asg/services/source_generation_store.dart';
@@ -184,16 +185,23 @@ void main() {
         final source = File('${working.directory}/lib/main.dart');
         final original = await source.readAsString();
         final oldJs = await getPreview(oldPreview.resolve('main.dart.js'));
+        // Keep native completion receipts inside this disposable workspace;
+        // Flutter's test runner does not register desktop path-provider plugins.
+        final receipts = CandidateReceiptFiles(
+          root: () async => Directory('${root.path}/receipts'),
+        );
         final review = controller.createSourceReview(
           folderPicker: RealCandidateFolder(root.path),
           createCandidateHost: () => NativeGenerationHost(
             loadAsset: (name) => File(name).readAsString(),
+            receiptFiles: receipts,
           ),
         )!;
         try {
           await review.request('Tstarter', ['lib/main.dart']);
           expect(review.error, isNull);
           expect(review.proposal, isNotNull);
+          expect(review.proposal!.modelRequest?.responseModel, liveModelId);
           expect(
             review.proposal!.proposal.changes.single.after,
             contains('F04 Model Verified'),
