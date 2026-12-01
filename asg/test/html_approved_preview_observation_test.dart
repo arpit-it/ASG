@@ -25,6 +25,24 @@ import 'html_reviewed_plan_preview_test.dart' as h;
 import 'html_reviewed_preview_test.dart' as p;
 import 'html_reviewed_operation_plan_controller_test.dart' as c;
 
+class PendingHistoryRecords extends f.Records {
+  final entered = Completer<void>();
+
+  @override
+  Future<void> commitRecords({
+    required Map<String, String?> expected,
+    required Map<String, String> updates,
+    required void Function() authorize,
+  }) {
+    if (gate != null && !entered.isCompleted) entered.complete();
+    return super.commitRecords(
+      expected: expected,
+      updates: updates,
+      authorize: authorize,
+    );
+  }
+}
+
 HtmlApprovedPreviewObservation observation({String project = 'site'}) =>
     HtmlApprovedPreviewObservation(
       projectId: project,
@@ -457,7 +475,7 @@ void main() {
   test(
     'elapsed deadline while history write is pending prevents success',
     () async {
-      final records = f.Records();
+      final records = PendingHistoryRecords();
       final s = await g.fixture(records);
       final pinned = await approve(s);
       final preview = p.Preview();
@@ -468,11 +486,14 @@ void main() {
         directory: s.saved.directory,
         authorizeSource: () {},
         preview: runner,
-        deadline: const Duration(milliseconds: 10),
+        deadline: const Duration(seconds: 2),
       );
       records.gate = Completer();
       final pending = owner.confirm();
-      await Future<void>.delayed(const Duration(milliseconds: 30));
+      // Establish the pending transaction before waiting for expiry. Startup
+      // includes real filesystem reads and need not finish within 10 ms on CI.
+      await records.entered.future.timeout(const Duration(seconds: 2));
+      await Future<void>.delayed(const Duration(milliseconds: 2100));
       expect(owner.busy, true);
       expect(owner.url, isNull);
       records.gate!.complete();
