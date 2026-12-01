@@ -80,7 +80,13 @@ void main() {
       final prefix = '${sha256.convert(utf8.encode(run.dispatchId!))}-';
       final first = await root.createTemp(prefix);
       final second = await root.createTemp(prefix);
-      expect((await first.stat()).mode & 0x3f, 0);
+      // Directory.createTemp inherits platform permissions; receipt fixtures
+      // must explicitly meet the same private-directory contract on Linux.
+      for (final directory in [first, second]) {
+        final result = await Process.run('/bin/chmod', ['700', directory.path]);
+        expect(result.exitCode, 0);
+        expect((await directory.stat()).mode & 0x3f, 0);
+      }
       var delivered = 0;
       var closed = false;
       Stream<FileSystemEntity> entries() async* {

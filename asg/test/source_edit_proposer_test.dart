@@ -53,6 +53,58 @@ void main() {
   };
 
   test(
+    'well-formed no-change response is refused with safe actionable feedback',
+    () async {
+      final provider = FakeProvider();
+      final proposer = SourceEditProposer(createProvider: (_) => provider);
+      final rejected = expectLater(
+        proposer.propose(
+          config: const LocalModelConfig(),
+          instruction: 'Verify existing source',
+          originals: originals,
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            contains('No source changes were proposed'),
+          ),
+        ),
+      );
+      provider.stream.add(
+        jsonEncode({'summary': 'private model summary', 'changes': []}),
+      );
+      await provider.stream.close();
+      await rejected;
+      expect(provider.cancellations, 1);
+    },
+  );
+
+  for (final invalid in [
+    {'summary': '', 'changes': []},
+    {'summary': 7, 'changes': []},
+    {'summary': 'private', 'changes': [], 'extra': true},
+    {'summary': 'private', 'changes': null},
+  ]) {
+    test('malformed empty response retains schema refusal: $invalid', () async {
+      final provider = FakeProvider();
+      final proposer = SourceEditProposer(createProvider: (_) => provider);
+      final rejected = expectLater(
+        proposer.propose(
+          config: const LocalModelConfig(),
+          instruction: 'Review',
+          originals: originals,
+        ),
+        throwsFormatException,
+      );
+      provider.stream.add(jsonEncode(invalid));
+      await provider.stream.close();
+      await rejected;
+      expect(provider.cancellations, 1);
+    });
+  }
+
+  test(
     'rejects a different response model and accepts matching retry',
     () async {
       const config = LocalModelConfig(model: 'requested');

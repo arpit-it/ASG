@@ -12,6 +12,14 @@ import '../models/structured_proposal_json.dart';
 import 'local_model.dart';
 import 'model_provider.dart';
 
+/// A valid response without replacements remains a refused review artifact.
+final class SourceProposalNoChangesFailure extends StateError {
+  SourceProposalNoChangesFailure()
+    : super(
+        'No source changes were proposed. Review the selected task and files before requesting another proposal. Working output is retained.',
+      );
+}
+
 /// Requests review artifacts. It never reads files, applies edits or runs code.
 class SourceEditProposer {
   SourceEditProposer({ProviderFactory? createProvider})
@@ -95,6 +103,15 @@ class SourceEditProposer {
       // Decode first so the member scanner only receives valid JSON. Reject
       // ambiguous keys before the decoder's last value can become a proposal.
       rejectDuplicateJsonMembers(json);
+      if (decoded is Map &&
+          decoded.length == 2 &&
+          decoded['summary'] is String &&
+          (decoded['summary'] as String).trim().isNotEmpty &&
+          (decoded['summary'] as String).length <= 1000 &&
+          decoded['changes'] is List &&
+          (decoded['changes'] as List).isEmpty) {
+        throw SourceProposalNoChangesFailure();
+      }
       result = SourceEditProposal.parse(
         _hydrateOriginals(decoded, snapshot, fingerprints),
         originals: snapshot,
