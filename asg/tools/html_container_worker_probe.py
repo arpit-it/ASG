@@ -84,7 +84,7 @@ def decoded(raw):
         raise Refused('invalid-daemon-json') from None
 
 
-def create_arguments(nonce):
+def create_arguments(nonce, *, script=SCRIPT):
     require(bool(re.fullmatch(r'[a-f0-9]{32}', nonce)), 'invalid-run-label')
     return ['create', '--pull=never', '--name', NAME,
             '--label', LABEL + '=' + nonce, '--user', '1000:1000',
@@ -96,10 +96,10 @@ def create_arguments(nonce):
             '--ulimit', 'nofile=64:64', '--ulimit', 'core=0:0',
             '--log-driver', 'json-file', '--log-opt', 'max-size=64k',
             '--log-opt', 'max-file=1', '--workdir', '/tmp',
-            '--entrypoint', '/usr/bin/node', IMAGE, '-e', SCRIPT]
+            '--entrypoint', '/usr/bin/node', IMAGE, '-e', script]
 
 
-def validate_container(value, identifier, nonce):
+def validate_container(value, identifier, nonce, *, script=SCRIPT):
     """Require exact ownership AND observed policy before any lifecycle action."""
     require(isinstance(value, dict), 'invalid-container')
     config, host = value.get('Config'), value.get('HostConfig')
@@ -113,7 +113,7 @@ def validate_container(value, identifier, nonce):
             config.get('Labels', {}).get(LABEL) == nonce, 'container-identity-changed')
     require(config.get('User') == '1000:1000' and
             config.get('Entrypoint') == ['/usr/bin/node'] and
-            config.get('Cmd') == ['-e', SCRIPT] and
+            config.get('Cmd') == ['-e', script] and
             config.get('WorkingDir') == '/tmp' and config.get('StopSignal') == 'SIGTERM' and
             not config.get('OpenStdin') and not config.get('Tty'), 'worker-config-changed')
     require(host.get('NetworkMode') == 'none' and host.get('IpcMode') == 'none' and
@@ -144,6 +144,10 @@ def validate_container(value, identifier, nonce):
 
 
 class Probe:
+    # Repository-authored fixed probes only. This internal API is not a sandbox.
+    script = SCRIPT
+    ready_kind = 'ASG_INERT_READY'
+
     def __init__(self, docker, run=command, pause=time.sleep, now=time.monotonic):
         self.docker, self.run, self.pause, self.now = docker, run, pause, now
         self.prefix = [docker]
@@ -180,7 +184,7 @@ class Probe:
         require(bool(re.fullmatch(r'[a-f0-9]{64}', identifier)), 'invalid-container-id')
         value = decoded(self.call('container', 'inspect', identifier))
         require(isinstance(value, list) and len(value) == 1, 'invalid-inspection')
-        return validate_container(value[0], identifier, nonce)
+        return validate_container(value[0], identifier, nonce, script=self.script)
 
     def cleanup(self, identifier, nonce):
         state = self.inspect(identifier, nonce)
@@ -207,7 +211,7 @@ class Probe:
         try:
             # An indeterminate create response never grants name-based Stop.
             result['requested_name'] = NAME
-            identifier = self.call(*create_arguments(nonce))
+            identifier = self.call(*create_arguments(nonce, script=self.script))
             require(bool(re.fullmatch(r'[a-f0-9]{64}', identifier)), 'invalid-created-id')
             result['container_id'] = identifier
             state = self.inspect(identifier, nonce)
@@ -223,7 +227,7 @@ class Probe:
                 if raw:
                     ready = decoded(raw)
                     require(isinstance(ready, dict) and set(ready) == {'kind', 'child'} and
-                            ready['kind'] == 'ASG_INERT_READY' and
+                            ready['kind'] == self.ready_kind and
                             type(ready['child']) is int and ready['child'] > 0,
                             'invalid-worker-ready')
                     result['ready'] = True
