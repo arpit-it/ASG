@@ -156,7 +156,8 @@ class Probe:
     def call(self, *args):
         return self.run(self.prefix + list(args))
 
-    def preflight(self):
+    def pin_daemon(self):
+        """Read and pin current daemon/policy; this grants no launch admission."""
         host = decoded(self.call('context', 'inspect', '--format',
                                  '{{json .Endpoints.docker.Host}}'))
         require(isinstance(host, str) and host.startswith('unix:///') and
@@ -175,11 +176,15 @@ class Probe:
                 image[0].get('Architecture') == 'arm64' and
                 isinstance(image[0].get('RepoDigests'), list) and
                 IMAGE in image[0]['RepoDigests'], 'cached-image-mismatch')
+        return host, {'eligible': True, 'image': IMAGE,
+                      'daemon_version': server.get('Version'), 'limitations': LIMITATIONS}
+
+    def preflight(self):
+        _, result = self.pin_daemon()
         residue = self.call('container', 'ls', '--all', '--no-trunc',
                             '--filter', 'label=' + LABEL, '--format', '{{.ID}}')
         require(residue == '', 'prior-probe-needs-reconciliation')
-        return {'eligible': True, 'image': IMAGE, 'daemon_version': server.get('Version'),
-                'limitations': LIMITATIONS}
+        return result
 
     def inspect(self, identifier, nonce):
         require(bool(re.fullmatch(r'[a-f0-9]{64}', identifier)), 'invalid-container-id')
