@@ -152,6 +152,7 @@ class Probe:
     def __init__(self, docker, run=command, pause=time.sleep, now=time.monotonic):
         self.docker, self.run, self.pause, self.now = docker, run, pause, now
         self.prefix = [docker]
+        self.daemon_endpoint = None
 
     def call(self, *args):
         return self.run(self.prefix + list(args))
@@ -164,6 +165,7 @@ class Probe:
                 '\x00' not in host and '\n' not in host, 'nonlocal-daemon-refused')
         # Pin all further calls; ambient DOCKER_HOST/CONTEXT cannot redirect them.
         self.prefix = [self.docker, '--host', host]
+        self.daemon_endpoint = host
         server = decoded(self.call('version', '--format', '{{json .Server}}'))
         require(isinstance(server, dict) and server.get('Os') == 'linux' and
                 server.get('Arch') == 'arm64', 'unsupported-daemon')
@@ -198,7 +200,8 @@ class Probe:
         if stop_requested:
             self.call('stop', '--time', '1', identifier)
             state = self.inspect(identifier, nonce)
-        require(state.get('Running') is False and state.get('Pid') == 0 and
+        require(state.get('Running') is False and type(state.get('Pid')) is int and
+                state['Pid'] == 0 and
                 state.get('Status') in ('exited', 'created'), 'stop-unsettled')
         exit_code = state.get('ExitCode') if state['Status'] == 'exited' else None
         require(exit_code is None or (type(exit_code) is int and 0 <= exit_code <= 255),
@@ -208,6 +211,9 @@ class Probe:
                               '--filter', 'id=' + identifier, '--format', '{{.ID}}')
         require(remaining == '', 'removal-unconfirmed')
         return {'observed_exit_code': exit_code, 'stop_requested': stop_requested}
+
+    def before_start(self, identifier, nonce):
+        """Optional repository-owned prerequisite; returning does not grant recovery."""
 
     def execute(self):
         result = self.preflight()
@@ -223,6 +229,7 @@ class Probe:
             state = self.inspect(identifier, nonce)
             require(state.get('Status') == 'created' and state.get('Running') is False,
                     'unexpected-created-state')
+            self.before_start(identifier, nonce)
             self.call('start', identifier)
             deadline = self.now() + 5
             while True:
