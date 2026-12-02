@@ -35,7 +35,7 @@ class OwnershipTests(unittest.TestCase):
 
     def test_remote_ambiguous_or_noncanonical_daemons_refuse(self):
         for endpoint in ['tcp://host', 'ssh://host', 'unix:///', 'unix:///a/../b',
-                         'unix:///a//b', 'unix:///a/./b', 'unix:///a?x',
+                         'unix:///a//b', 'unix:////a', 'unix:///a/./b', 'unix:///a?x',
                          'unix:///a\n', 'unix:///a%2fb', 'unix:///' + 'a' * 1024]:
             with self.subTest(endpoint=endpoint), self.assertRaises(ValueError):
                 record.identity(endpoint, 'a' * 64, 'b' * 32)

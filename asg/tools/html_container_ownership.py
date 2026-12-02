@@ -52,7 +52,7 @@ def _validate(value):
     endpoint = value['daemon']
     match = re.fullmatch(r'unix://(/[A-Za-z0-9._/-]+)', endpoint)
     if (len(endpoint) > 1024 or match is None or match[1] == '/' or
-            posixpath.normpath(match[1]) != match[1] or
+            match[1].startswith('//') or posixpath.normpath(match[1]) != match[1] or
             not re.fullmatch(r'[a-f0-9]{64}', value['containerId']) or
             not re.fullmatch(r'[a-f0-9]{32}', value['nonce']) or
             value['image'] != probe.IMAGE or
