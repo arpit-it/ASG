@@ -212,6 +212,9 @@ class Probe:
         require(remaining == '', 'removal-unconfirmed')
         return {'observed_exit_code': exit_code, 'stop_requested': stop_requested}
 
+    def before_create(self, nonce):
+        """Optional repository-owned prerequisite; no external effect is implied."""
+
     def before_start(self, identifier, nonce):
         """Optional repository-owned prerequisite; returning does not grant recovery."""
 
@@ -223,6 +226,7 @@ class Probe:
         try:
             # An indeterminate create response never grants name-based Stop.
             result['requested_name'] = NAME
+            self.before_create(nonce)
             identifier = self.call(*create_arguments(nonce, script=self.script))
             require(bool(re.fullmatch(r'[a-f0-9]{64}', identifier)), 'invalid-created-id')
             result['container_id'] = identifier

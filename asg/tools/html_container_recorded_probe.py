@@ -18,6 +18,7 @@ class RecordedInertProbe(worker.Probe):
         super().__init__(docker, **options)
         self.directory = directory
         self.publication = 'not-attempted'
+        self.creation_publication = 'not-attempted'
 
     def _admit(self):
         worker.require(self.script == worker.SCRIPT and
@@ -32,12 +33,25 @@ class RecordedInertProbe(worker.Probe):
     def plan(self):
         self._admit()
         return dict(self.preflight(), executed=False,
-                    ownership_publication='not-attempted', limitations=LIMITATIONS)
+                    ownership_publication='not-attempted',
+                    creation_intent_publication='not-attempted', limitations=LIMITATIONS)
+
+    def before_create(self, nonce):
+        value = ownership.creation_intent(self.daemon_endpoint, nonce)
+        ownership.publish_intent(self.directory, value)
+        worker.require(ownership.read_intent(self.directory) == value,
+                       'creation-intent-readback-changed')
+        self.creation_publication = 'confirmed'
 
     def before_start(self, identifier, nonce):
+        intent = ownership.creation_intent(self.daemon_endpoint, nonce)
+        worker.require(ownership.read_intent(self.directory) == intent,
+                       'creation-intent-changed')
         value = ownership.identity(self.daemon_endpoint, identifier, nonce)
         ownership.publish(self.directory, value)
-        worker.require(ownership.read(self.directory) == value, 'ownership-readback-changed')
+        worker.require(ownership.read(self.directory) == value and
+                       ownership.read_intent(self.directory) == intent,
+                       'ownership-readback-changed')
         self.publication = 'confirmed'
         # Publication is not a live ownership observation. Reinspect immediately
         # before Start; changed identity/policy must not inherit record authority.
@@ -49,11 +63,14 @@ class RecordedInertProbe(worker.Probe):
 
     def execute(self):
         self.publication = 'unconfirmed'
+        self.creation_publication = 'unconfirmed'
         self._admit()
         result = super().execute()
         result['ownership_publication'] = self.publication
+        result['creation_intent_publication'] = self.creation_publication
         result['limitations'] = LIMITATIONS
-        result['passed'] = result['passed'] and self.publication == 'confirmed'
+        result['passed'] = (result['passed'] and self.publication == 'confirmed' and
+                            self.creation_publication == 'confirmed')
         return result
 
 
@@ -70,6 +87,7 @@ def main(argv=None):
     except (worker.Refused, OSError, ValueError, subprocess.SubprocessError):
         result = {'eligible': False, 'executed': False, 'passed': False,
                   'cleanup': 'unknown', 'ownership_publication': 'unconfirmed',
+                  'creation_intent_publication': 'unconfirmed',
                   'failure': 'recorded-probe-refused', 'limitations': LIMITATIONS}
     print(json.dumps(result, sort_keys=True))
     return 0 if result.get('passed', result.get('eligible', False)) else 1
