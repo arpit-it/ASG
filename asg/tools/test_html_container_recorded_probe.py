@@ -34,6 +34,10 @@ class RecordedTests(unittest.TestCase):
         original = self.daemon
         def run(argv):
             args = argv[3:] if argv[1:2] == ['--host'] else argv[1:]
+            if args[0] == 'create':
+                self.assertEqual(ownership.read_intent(self.root),
+                                 ownership.creation_intent('unix:///local.sock', NONCE))
+                self.assertFalse((self.root / ownership.NAME).exists())
             if args[0] == 'start':
                 self.assertEqual(ownership.read(self.root),
                                  ownership.identity('unix:///local.sock', ID, NONCE))
@@ -84,16 +88,16 @@ class RecordedTests(unittest.TestCase):
             self.execute()
         self.assertEqual(self.daemon.calls, [])
 
-    def test_file_sync_failure_blocks_start_and_cleans_created_owner(self):
+    def test_intent_file_sync_failure_prevents_create(self):
         with patch.object(ownership.os, 'fsync', side_effect=OSError('fixture')):
             result = self.execute()
         self.assertFalse(result['passed'])
-        self.assertEqual(self.starts(), 0)
-        self.assertEqual(result['cleanup'], 'own-container-removed')
-        self.assertEqual(result['ownership_publication'], 'unconfirmed')
-        self.assertFalse((self.root / ownership.NAME).exists())
+        self.assertEqual(result['cleanup'], 'unknown')
+        self.assertEqual(result['creation_intent_publication'], 'unconfirmed')
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.assertFalse(any(c[0] in ('create', 'start', 'stop', 'rm') for c in self.daemon.calls))
 
-    def test_directory_sync_failure_preserves_uncertain_record_without_start(self):
+    def test_intent_directory_sync_failure_preserves_uncertain_intent_without_create(self):
         original = os.fsync
         calls = 0
         def sync(fd):
@@ -106,12 +110,64 @@ class RecordedTests(unittest.TestCase):
             result = self.execute()
         self.assertFalse(result['passed'])
         self.assertEqual(self.starts(), 0)
-        self.assertEqual(result['ownership_publication'], 'unconfirmed')
-        self.assertEqual(ownership.read(self.root)['containerId'], ID)
+        self.assertEqual(result['creation_intent_publication'], 'unconfirmed')
+        self.assertEqual(ownership.read_intent(self.root)['nonce'], NONCE)
+        self.assertFalse(any(c[0] in ('create', 'stop', 'rm') for c in self.daemon.calls))
         calls_before = len(self.daemon.calls)
         with self.assertRaises(ValueError):
             self.execute()
         self.assertEqual(len(self.daemon.calls), calls_before)
+
+    def test_owner_sync_failures_after_intent_block_start_and_settle_known_created_id(self):
+        original = os.fsync
+        for index, fail_at in enumerate([3, 4]):
+            with self.subTest(fail_at=fail_at):
+                directory = self.root / str(index)
+                directory.mkdir(mode=0o700)
+                self.daemon = Daemon()
+                self.probe = recorded.RecordedInertProbe('/fixture-docker', directory,
+                                                         run=self.daemon)
+                calls = 0
+                def sync(fd):
+                    nonlocal calls
+                    calls += 1
+                    if calls == fail_at:
+                        raise OSError('fixture ownership sync')
+                    original(fd)
+                with patch.object(ownership.os, 'fsync', side_effect=sync):
+                    result = self.execute()
+                self.assertFalse(result['passed'])
+                self.assertEqual(self.starts(), 0)
+                self.assertEqual(result['creation_intent_publication'], 'confirmed')
+                self.assertEqual(result['ownership_publication'], 'unconfirmed')
+                self.assertEqual(result['cleanup'], 'own-container-removed')
+                self.assertEqual(ownership.read_intent(directory)['nonce'], NONCE)
+                self.assertEqual((directory / ownership.NAME).exists(), fail_at == 4)
+
+    def test_intent_readback_failure_prevents_create(self):
+        with patch.object(ownership, 'read_intent', side_effect=OSError('fixture')):
+            result = self.execute()
+        self.assertFalse(result['passed'])
+        self.assertEqual(result['creation_intent_publication'], 'unconfirmed')
+        self.assertTrue((self.root / ownership.INTENT_NAME).exists())
+        self.assertFalse(any(c[0] in ('create', 'start', 'stop', 'rm') for c in self.daemon.calls))
+
+    def test_changed_intent_after_create_blocks_owner_publication_and_start(self):
+        original = self.daemon
+        def run(argv):
+            result = original(argv)
+            args = argv[3:] if argv[1:2] == ['--host'] else argv[1:]
+            if args[0] == 'create':
+                intent = ownership.read_intent(self.root)
+                intent['nonce'] = 'c' * 32
+                (self.root / ownership.INTENT_NAME).write_text(json.dumps(intent))
+            return result
+        self.probe.run = run
+        result = self.execute()
+        self.assertFalse(result['passed'])
+        self.assertEqual(self.starts(), 0)
+        self.assertFalse((self.root / ownership.NAME).exists())
+        self.assertEqual(result['cleanup'], 'own-container-removed')
 
     def test_readback_failure_retains_record_and_blocks_start(self):
         with patch.object(ownership, 'read', side_effect=OSError('fixture')):
@@ -153,12 +209,15 @@ class RecordedTests(unittest.TestCase):
                 self.assertEqual(result['cleanup'], 'unknown')
                 self.assertFalse(any(c[0] in ('stop', 'rm') for c in self.daemon.calls))
 
-    def test_uncertain_create_never_records_starts_or_signals_by_name(self):
+    def test_uncertain_create_retains_only_intent_without_owner_authority(self):
         self.daemon.malformed_id = True
         result = self.execute()
         self.assertFalse(result['passed'])
         self.assertEqual(result['cleanup'], 'unknown')
-        self.assertEqual(list(self.root.iterdir()), [])
+        self.assertEqual(ownership.read_intent(self.root)['nonce'], NONCE)
+        with self.assertRaises(FileNotFoundError):
+            ownership.read(self.root)
+        self.assertEqual(result['creation_intent_publication'], 'confirmed')
         self.assertFalse(any(c[0] in ('start', 'stop', 'rm') for c in self.daemon.calls))
 
     def test_uncertain_start_retains_record_and_revalidates_owned_cleanup(self):

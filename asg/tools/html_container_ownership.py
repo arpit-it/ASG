@@ -19,6 +19,7 @@ import html_container_worker_probe as probe
 
 LIMIT = 4096
 NAME = 'ownership.json'
+INTENT_NAME = 'creation-intent.json'
 
 
 def _hash(value):
@@ -41,6 +42,25 @@ def identity(daemon, identifier, nonce):
     return value
 
 
+def creation_intent(daemon, nonce):
+    """Record a planned fixed Create, not ownership, launch or cleanup."""
+    value = {'version': 1, 'kind': 'fixed-inert-creation-intent',
+             'daemon': daemon, 'nonce': nonce, 'image': probe.IMAGE,
+             'scriptSha256': _hash(probe.SCRIPT.encode()), 'policySha256': _policy()}
+    _validate_intent(value)
+    return value
+
+
+def _validate_intent(value):
+    if (not isinstance(value, dict) or set(value) != {
+            'version', 'kind', 'daemon', 'nonce', 'image', 'scriptSha256', 'policySha256'} or
+            type(value['version']) is not int or value['version'] != 1 or
+            value['kind'] != 'fixed-inert-creation-intent' or
+            any(type(value[key]) is not str for key in set(value) - {'version'})):
+        raise ValueError('Invalid fixed creation intent')
+    _validate_binding(value)
+
+
 def _validate(value):
     if (not isinstance(value, dict) or set(value) != {
             'version', 'kind', 'daemon', 'containerId', 'nonce', 'image',
@@ -49,9 +69,14 @@ def _validate(value):
             value['kind'] != 'fixed-inert-probe-ownership' or
             any(type(value[key]) is not str for key in set(value) - {'version'})):
         raise ValueError('Invalid fixed probe ownership record')
+    if not re.fullmatch(r'[a-f0-9]{64}', value['containerId']):
+        raise ValueError('Invalid fixed probe container identity')
+    _validate_binding(value)
+
+
+def _validate_binding(value):
     require_endpoint(value['daemon'])
-    if (not re.fullmatch(r'[a-f0-9]{64}', value['containerId']) or
-            not re.fullmatch(r'[a-f0-9]{32}', value['nonce']) or
+    if (not re.fullmatch(r'[a-f0-9]{32}', value['nonce']) or
             value['image'] != probe.IMAGE or
             value['scriptSha256'] != _hash(probe.SCRIPT.encode()) or
             value['policySha256'] != _policy()):
@@ -94,13 +119,15 @@ def _directory(directory):
         raise
 
 
-def publish(directory, value):
+def _publish(directory, name, value, validator):
     """Exclusive durable publication. Any failure leaves settlement unknown.
 
     A directory-fsync failure may leave the final record present. Never replace
     it or infer launch/cleanup from this function's success or failure.
     """
-    _validate(value)
+    if name not in (NAME, INTENT_NAME):
+        raise ValueError('Invalid private record role')
+    validator(value)
     encoded = json.dumps(value, separators=(',', ':'), ensure_ascii=True).encode()
     if len(encoded) > LIMIT:
         raise ValueError('Oversized ownership record')
@@ -115,7 +142,7 @@ def publish(directory, value):
             stream.write(encoded)
             stream.flush()
             os.fsync(stream.fileno())
-        os.link(temporary, NAME, src_dir_fd=root, dst_dir_fd=root,
+        os.link(temporary, name, src_dir_fd=root, dst_dir_fd=root,
                 follow_symlinks=False)
         os.fsync(root)
     finally:
@@ -126,11 +153,13 @@ def publish(directory, value):
             os.close(root)
 
 
-def read(directory):
+def _read(directory, name, validator):
     """Read strict recorded identity only; absence/malformed data grants nothing."""
+    if name not in (NAME, INTENT_NAME):
+        raise ValueError('Invalid private record role')
     root = _directory(directory)
     try:
-        descriptor = os.open(NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+        descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
                              dir_fd=root)
         with os.fdopen(descriptor, 'rb') as stream:
             metadata = os.fstat(stream.fileno())
@@ -149,7 +178,27 @@ def read(directory):
                 value[key] = item
             return value
         value = json.loads(encoded.decode('utf-8'), object_pairs_hook=unique)
-        _validate(value)
+        validator(value)
         return value
     finally:
         os.close(root)
+
+
+def publish(directory, value):
+    """Publish legacy ownership exclusively; no lifecycle authority is granted."""
+    _publish(directory, NAME, value, _validate)
+
+
+def read(directory):
+    """Read ownership only; an intent is never substituted for a missing ID."""
+    return _read(directory, NAME, _validate)
+
+
+def publish_intent(directory, value):
+    """Publish a separate exclusive intent before any Create request."""
+    _publish(directory, INTENT_NAME, value, _validate_intent)
+
+
+def read_intent(directory):
+    """Read a plan only. Its presence never establishes an external effect."""
+    return _read(directory, INTENT_NAME, _validate_intent)
