@@ -94,6 +94,7 @@ def create_arguments(nonce, *, script=SCRIPT):
             '--memory', str(MEMORY), '--memory-swap', str(MEMORY), '--cpus', '0.5',
             '--pids-limit', '32', '--tmpfs', '/tmp:' + TMPFS,
             '--ulimit', 'nofile=64:64', '--ulimit', 'core=0:0',
+            '--ulimit', 'msgqueue=0:0',
             '--log-driver', 'json-file', '--log-opt', 'max-size=64k',
             '--log-opt', 'max-file=1', '--workdir', '/tmp',
             '--entrypoint', '/usr/bin/node', IMAGE, '-e', script]
@@ -132,11 +133,11 @@ def validate_container(value, identifier, nonce, *, script=SCRIPT):
             not host.get('VolumesFrom') and
             all(m.get('Type') == 'tmpfs' and m.get('Destination') == '/tmp'
                 and not m.get('Source') for m in mounts), 'mount-policy-changed')
-    require(len(limits) == 2 and all(type(x.get('Name')) is str and
+    require(len(limits) == 3 and all(type(x.get('Name')) is str and
             type(x.get('Soft')) is int and type(x.get('Hard')) is int for x in limits),
             'invalid-ulimit-metadata')
     limits = {x.get('Name'): (x.get('Soft'), x.get('Hard')) for x in limits}
-    require(limits == {'nofile': (64, 64), 'core': (0, 0)}, 'ulimit-policy-changed')
+    require(limits == {'nofile': (64, 64), 'core': (0, 0), 'msgqueue': (0, 0)}, 'ulimit-policy-changed')
     require(host.get('LogConfig') == {'Type': 'json-file',
             'Config': {'max-size': '64k', 'max-file': '1'}}, 'log-policy-changed')
     require(isinstance(value.get('State'), dict), 'missing-container-state')

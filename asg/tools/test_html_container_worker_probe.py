@@ -26,7 +26,8 @@ def container():
                            'Tmpfs': {'/tmp': p.TMPFS}, 'Binds': None,
                            'Devices': [], 'DeviceRequests': None, 'VolumesFrom': None,
                            'Ulimits': [{'Name': 'nofile', 'Soft': 64, 'Hard': 64},
-                                       {'Name': 'core', 'Soft': 0, 'Hard': 0}],
+                                       {'Name': 'core', 'Soft': 0, 'Hard': 0},
+                                       {'Name': 'msgqueue', 'Soft': 0, 'Hard': 0}],
                            'LogConfig': {'Type': 'json-file',
                                          'Config': {'max-size': '64k', 'max-file': '1'}}},
             'Mounts': [], 'State': {'Running': False, 'Status': 'created', 'Pid': 0}}
@@ -154,6 +155,22 @@ class ProbeTests(unittest.TestCase):
             data[section] = 'malformed'
             with self.assertRaises(p.Refused):
                 p.validate_container(data, ID, NONCE)
+
+    def test_zero_msgqueue_is_explicit_and_observed_before_actions(self):
+        args = p.create_arguments(NONCE)
+        position = args.index('msgqueue=0:0')
+        self.assertEqual(args[position - 1], '--ulimit')
+        for mutation in ['missing', 'soft', 'hard', 'boolean', 'duplicate']:
+            daemon = Daemon()
+            limits = daemon.value['HostConfig']['Ulimits']
+            if mutation == 'missing': limits.pop()
+            elif mutation == 'soft': limits[-1]['Soft'] = 819200
+            elif mutation == 'hard': limits[-1]['Hard'] = 819200
+            elif mutation == 'boolean': limits[-1]['Soft'] = False
+            else: limits[-1]['Name'] = 'core'
+            result = self.run_probe(daemon)
+            self.assertFalse(result['passed'], mutation)
+            self.assertFalse(any(c[0] in ('start', 'stop', 'rm') for c in daemon.calls), mutation)
 
     def test_uncertain_start_is_cleaned_only_after_owned_inspection(self):
         daemon = Daemon()
