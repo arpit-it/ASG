@@ -153,6 +153,8 @@ class HtmlExportController extends BaseController {
     _saveError = null;
     update();
     try {
+      // The owner may close while the initial save state is published.
+      if (isDisposed) return;
       await store.save(
         SavedHtmlStarter(directory: directory, input: request.input),
       );

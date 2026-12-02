@@ -73,6 +73,22 @@ class _Exporter implements HtmlSourceExport {
   }
 }
 
+class _CloseOnSaving extends HtmlExportController {
+  _CloseOnSaving(HtmlStarterStore store)
+    : super(
+        exporter: _Exporter(),
+        starterStore: store,
+        folderPicker: _Picker(),
+      );
+
+  @override
+  void update() {
+    super.update();
+    // Model an owner closing after notification has unwound, before dispatch.
+    if (saving && !isDisposed) dispose();
+  }
+}
+
 SavedHtmlStarter starter([String path = '/tmp/saved_site']) => SavedHtmlStarter(
   directory: path,
   input: HtmlSiteInput(
@@ -80,12 +96,17 @@ SavedHtmlStarter starter([String path = '/tmp/saved_site']) => SavedHtmlStarter(
     description: 'Original description',
   ),
 );
-Future<HtmlExportController> exported(HtmlStarterStore store) async {
-  final c = HtmlExportController(
-    exporter: _Exporter(),
-    starterStore: store,
-    folderPicker: _Picker(),
-  );
+Future<HtmlExportController> exported(
+  HtmlStarterStore store, {
+  HtmlExportController? controller,
+}) async {
+  final c =
+      controller ??
+      HtmlExportController(
+        exporter: _Exporter(),
+        starterStore: store,
+        folderPicker: _Picker(),
+      );
   c.edit(
     title: 'Saved site',
     description: 'Original description',
@@ -172,6 +193,20 @@ void main() {
     );
     expect(a.load().first.input.title, 'Saved site');
   });
+  test('save startup owner close prevents library dispatch', () async {
+    final records = _Records();
+    final store = HtmlStarterStore(records);
+    final c = await exported(store, controller: _CloseOnSaving(store));
+    expect(c.exportedDirectory, '/tmp/saved_site');
+    await c.saveStarter();
+    expect(c.isDisposed, isTrue);
+    expect(records.writes, 0);
+    expect(store.load(), isEmpty);
+    expect(c.saved, isFalse);
+    expect(c.saving, isFalse);
+    expect(c.exportedDirectory, '/tmp/saved_site');
+  });
+
   test('save is explicit; failure retries without export and guards edits/duplicates/disposal', () async {
     final records = _Records()..fail = true;
     final c = await exported(HtmlStarterStore(records));
