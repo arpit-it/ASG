@@ -49,16 +49,34 @@ def _validate(value):
             value['kind'] != 'fixed-inert-probe-ownership' or
             any(type(value[key]) is not str for key in set(value) - {'version'})):
         raise ValueError('Invalid fixed probe ownership record')
-    endpoint = value['daemon']
-    match = re.fullmatch(r'unix://(/[A-Za-z0-9._/-]+)', endpoint)
-    if (len(endpoint) > 1024 or match is None or match[1] == '/' or
-            match[1].startswith('//') or posixpath.normpath(match[1]) != match[1] or
-            not re.fullmatch(r'[a-f0-9]{64}', value['containerId']) or
+    require_endpoint(value['daemon'])
+    if (not re.fullmatch(r'[a-f0-9]{64}', value['containerId']) or
             not re.fullmatch(r'[a-f0-9]{32}', value['nonce']) or
             value['image'] != probe.IMAGE or
             value['scriptSha256'] != _hash(probe.SCRIPT.encode()) or
             value['policySha256'] != _policy()):
         raise ValueError('Invalid fixed probe ownership identity')
+
+
+def require_endpoint(endpoint):
+    """Refuse ambiguous/remote transport before an owned create is attempted."""
+    if type(endpoint) is not str or len(endpoint) > 1024:
+        raise ValueError('Invalid ownership daemon endpoint')
+    match = re.fullmatch(r'unix://(/[A-Za-z0-9._/-]+)', endpoint)
+    if (match is None or match[1] == '/' or match[1].startswith('//') or
+            posixpath.normpath(match[1]) != match[1]):
+        raise ValueError('Invalid ownership daemon endpoint')
+
+
+def require_empty(directory):
+    """Read-only admission check, not a reservation; publish stays exclusive."""
+    root = _directory(directory)
+    try:
+        with os.scandir(root) as entries:
+            if next(entries, None) is not None:
+                raise ValueError('Ownership directory is not empty')
+    finally:
+        os.close(root)
 
 
 def _directory(directory):
