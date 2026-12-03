@@ -62,13 +62,17 @@ def command(argv, timeout=10):
         require(child.returncode == 0, 'cli-failed')
         return capture.data.decode('utf-8', errors='strict').strip()
     finally:
-        if child.poll() is None:
-            child.kill()  # This Popen's still-owned CLI, never a container PID.
-        child.wait(timeout=2)
-        if capture is not None:
-            capture.close()
-        else:
-            child.stdout.close()
+        try:
+            if child.poll() is None:
+                child.kill()  # This Popen's still-owned CLI, never a container PID.
+            child.wait(timeout=2)
+        finally:
+            # Capture ownership ends even when process cleanup is unconfirmed.
+            # Closing these descriptors does not establish that the CLI exited.
+            if capture is not None:
+                capture.close()
+            else:
+                child.stdout.close()
 
 
 def decoded(raw):

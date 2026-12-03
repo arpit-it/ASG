@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright 2026 Arpit Sinha
 import json
+import subprocess
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import html_container_worker_probe as p
 
@@ -263,6 +264,41 @@ class ProbeTests(unittest.TestCase):
                 p.command([sys.executable, '-c', 'import time; time.sleep(5)'])
         self.assertIsNotNone(spawned[0].poll())
         self.assertTrue(spawned[0].stdout.closed)
+
+    def test_capture_closes_when_owned_cli_kill_fails(self):
+        child = Mock()
+        child.poll.return_value = None
+        child.kill.side_effect = OSError('private kill failure')
+        capture = Mock(overflow=True)
+        with patch.object(p.subprocess, 'Popen', return_value=child), \
+                patch.object(p, 'BoundedStageOutput', return_value=capture):
+            with self.assertRaises(OSError):
+                p.command(['/fixture-docker'])
+        capture.close.assert_called_once_with()
+        child.kill.assert_called_once_with()
+
+    def test_capture_closes_when_owned_cli_wait_times_out(self):
+        child = Mock()
+        child.poll.return_value = None
+        child.wait.side_effect = subprocess.TimeoutExpired('fixture', 2)
+        capture = Mock(overflow=True)
+        with patch.object(p.subprocess, 'Popen', return_value=child), \
+                patch.object(p, 'BoundedStageOutput', return_value=capture):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                p.command(['/fixture-docker'])
+        capture.close.assert_called_once_with()
+        child.wait.assert_called_once_with(timeout=2)
+
+    def test_stdout_closes_when_capture_setup_and_owned_wait_fail(self):
+        child = Mock()
+        child.poll.return_value = None
+        child.wait.side_effect = subprocess.TimeoutExpired('fixture', 2)
+        with patch.object(p.subprocess, 'Popen', return_value=child), \
+                patch.object(p, 'BoundedStageOutput', side_effect=OSError('setup')):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                p.command(['/fixture-docker'])
+        child.stdout.close.assert_called_once_with()
+        child.wait.assert_called_once_with(timeout=2)
 
     def test_real_cli_capture_has_output_and_time_bounds(self):
         with self.assertRaisesRegex(p.Refused, 'cli-output-limit'):
