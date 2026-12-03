@@ -328,8 +328,14 @@ class SourceGenerationController extends BaseController {
             run.finished &&
             jsonEncode(run.snapshot.toJson()) ==
                 jsonEncode(candidate.toJson())) {
-          final executionKey =
-              'studio.agentExecution.v1.${run.dispatchId!.split(':').first}';
+          final dispatchParts = run.dispatchId!.split(':');
+          final dispatched = AgentExecutionCheckpoint.fromJson({
+            'version': 1,
+            'taskId': dispatchParts.first,
+            'revision': int.tryParse(dispatchParts.last),
+            'phase': AgentExecutionPhase.executing.name,
+          });
+          final executionKey = 'studio.agentExecution.v1.${dispatched.taskId}';
           final executionRaw = records.getString(executionKey);
           if (executionRaw == null) {
             throw StateError('Candidate execution checkpoint is missing.');
@@ -337,7 +343,16 @@ class SourceGenerationController extends BaseController {
           final execution = AgentExecutionCheckpoint.fromJson(
             jsonDecode(executionRaw),
           );
-          if (execution.phase != AgentExecutionPhase.verifying) {
+          // Verification may follow this dispatch directly or after recovery.
+          // A later retry has a different dispatch, even if its phase matches.
+          final direct = dispatched.advance(AgentExecutionPhase.verifying);
+          final recovered = dispatched
+              .advance(AgentExecutionPhase.recovering)
+              .advance(AgentExecutionPhase.verifying);
+          if (execution.taskId != dispatched.taskId ||
+              execution.phase != AgentExecutionPhase.verifying ||
+              (execution.revision != direct.revision &&
+                  execution.revision != recovered.revision)) {
             throw StateError('Candidate execution is not ready for review.');
           }
           expected[journalStore.key] = records.getString(journalStore.key);

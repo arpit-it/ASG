@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:sembast/sembast_io.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:asg/services/agent_execution_checkpoint_store.dart';
+import 'package:asg/models/agent_execution_checkpoint.dart';
 
 import 'package:asg/controllers/source_candidate_controller.dart';
 import 'package:asg/models/agent_session_binding.dart';
@@ -695,6 +696,110 @@ void main() {
         SourceGenerationStore(records).load(project.id)!.directory,
         '/working',
       );
+    },
+  );
+
+  Future<void> advanceToNewDispatch(CandidateVerificationRun run) async {
+    final executions = AgentExecutionCheckpointStore(records);
+    var checkpoint = executions.load(run.dispatchId!.split(':').first)!;
+    checkpoint = await executions.advance(
+      checkpoint,
+      AgentExecutionPhase.awaitingApproval,
+    );
+    checkpoint = await executions.advance(
+      checkpoint,
+      AgentExecutionPhase.executing,
+      authorize: () {},
+    );
+    await executions.advance(checkpoint, AgentExecutionPhase.verifying);
+  }
+
+  for (final mismatch in ['cross-task', 'newer-dispatch']) {
+    test('promotion refuses $mismatch execution without publishing', () async {
+      await candidate.verify(approved: true);
+      final run = candidate.history.last;
+      final key =
+          'studio.agentExecution.v1.${run.dispatchId!.split(':').first}';
+      if (mismatch == 'newer-dispatch') {
+        // Exercise a legal later execution through the actual store.
+        await advanceToNewDispatch(run);
+      } else {
+        final record =
+            jsonDecode(records.getString(key)!) as Map<String, dynamic>;
+        record['taskId'] = 'other-task';
+        records.values[key] = jsonEncode(record);
+      }
+      final before = Map.of(records.values);
+      var commits = 0;
+      records.beforeCommit = () async {
+        commits++;
+      };
+      expect(await candidate.promote(approved: true), isFalse);
+      expect(commits, 0);
+      expect(records.values, before);
+      expect(working.result!.directory, '/working');
+      expect(workingHost.server, isTrue);
+      expect(candidate.promoted, isFalse);
+      expect(candidate.busy, isFalse);
+    });
+  }
+
+  for (final recovered in [false, true]) {
+    test('matching dispatch promotes with recovered=$recovered', () async {
+      await candidate.verify(approved: true);
+      final run = candidate.history.last;
+      final parts = run.dispatchId!.split(':');
+      final key = 'studio.agentExecution.v1.${parts.first}';
+      if (recovered) {
+        // The state machine also permits executing -> recovering -> verifying.
+        // Construct that alternate persisted history for the same dispatch.
+        final executing = AgentExecutionCheckpoint.fromJson({
+          'version': 1,
+          'taskId': parts.first,
+          'revision': int.parse(parts.last),
+          'phase': 'executing',
+        });
+        records.values[key] = jsonEncode(
+          executing
+              .advance(AgentExecutionPhase.recovering)
+              .advance(AgentExecutionPhase.verifying)
+              .toJson(),
+        );
+      }
+      final revision = jsonDecode(records.getString(key)!)['revision'] as int;
+      expect(await candidate.promote(approved: true), isTrue);
+      final completed = AgentExecutionCheckpointStore(records)
+          .load(parts.first)!;
+      expect(completed.phase, AgentExecutionPhase.completed);
+      expect(completed.revision, revision + 2);
+      expect(working.result!.directory, '/candidate');
+    });
+  }
+
+  test(
+    'newer dispatch at atomic commit preserves working and newer checkpoint',
+    () async {
+      await candidate.verify(approved: true);
+      final run = candidate.history.last;
+      final key =
+          'studio.agentExecution.v1.${run.dispatchId!.split(':').first}';
+      final workingBefore = records.getString(
+        'studio.generation.v1.${project.id}',
+      );
+      String? newer;
+      records.beforeCommit = () async {
+        records.beforeCommit = null;
+        await advanceToNewDispatch(run);
+        newer = records.getString(key);
+      };
+      expect(await candidate.promote(approved: true), isFalse);
+      expect(records.getString(key), newer);
+      expect(
+        records.getString('studio.generation.v1.${project.id}'),
+        workingBefore,
+      );
+      expect(workingHost.server, isTrue);
+      expect(candidate.promoted, isFalse);
     },
   );
 
