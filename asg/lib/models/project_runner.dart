@@ -33,7 +33,15 @@ class ProjectRunnerDescriptor {
     required this.adapterId,
     required this.outputStack,
     required Map<RunnerOperation, RunnerCapability> operations,
-  }) : operations = Map.unmodifiable(operations);
+  }) : operations = Map.unmodifiable({
+         for (final operation in RunnerOperation.values)
+           operation:
+               operations[operation] ??
+               const RunnerCapability(
+                 RunnerAvailability.notImplemented,
+                 'This runner has not implemented this operation.',
+               ),
+       });
 
   final String id, version, adapterId, outputStack;
   final Map<RunnerOperation, RunnerCapability> operations;
