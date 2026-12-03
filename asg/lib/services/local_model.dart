@@ -359,7 +359,12 @@ class LocalModelProvider
     // abort trigger retains ownership through response streaming as well.
     final abort = _requestAbort;
     if (abort != null && !abort.isCompleted) abort.complete();
-    _client.close();
+    try {
+      _client.close();
+    } catch (_) {
+      // Cleanup must not suppress a deadline, cancellation or private refusal.
+      // The owned request abort was already delivered; physical cleanup is unknown.
+    }
   }
 
   Never _responseTooLarge() {
