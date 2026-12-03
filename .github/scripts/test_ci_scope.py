@@ -54,19 +54,54 @@ class GateTests(unittest.TestCase):
             lines.append(line[10:])
         return '\n'.join(lines)
 
-    def test_real_flutter_guard_rejects_failed_cancelled_or_unexpected_skips(self):
+    def test_real_flutter_guard_rejects_failures_and_unexpected_skips(self):
         guard = self.guard('Require every Flutter check')
         states = ['success', 'failure', 'cancelled', 'skipped']
-        for status, full, unit, checks in itertools.product(states, ['true','false','invalid'], states, states):
-            result = subprocess.run(['/bin/sh', '-c', guard], env={**os.environ, 'SCOPE_RESULT':status,'FULL':full,'UNIT_RESULT':unit,'CHECK_RESULT':checks}, capture_output=True)
-            expected = status == 'success' and ((full == 'true' and unit == checks == 'success') or (full == 'false' and unit == checks == 'skipped'))
-            self.assertEqual(result.returncode == 0, expected, (status,full,unit,checks))
+        for event, status, full, unit, checks, focused in itertools.product(
+                ['pull_request', 'workflow_dispatch', 'unknown'], states,
+                ['true', 'false', 'invalid'], states, states, states):
+            env = {**os.environ, 'EVENT_NAME': event, 'SCOPE_RESULT': status,
+                   'FULL': full, 'UNIT_RESULT': unit, 'CHECK_RESULT': checks,
+                   'PR_RESULT': focused}
+            result = subprocess.run(['/bin/sh', '-c', guard], env=env, capture_output=True)
+            expected = status == 'success' and (
+                (event == 'pull_request' and full == 'true' and focused == 'success'
+                 and unit == checks == 'skipped') or
+                (event == 'workflow_dispatch' and full == 'true' and focused == 'skipped'
+                 and unit == checks == 'success') or
+                (event == 'pull_request' and full == 'false' and
+                 focused == unit == checks == 'skipped'))
+            self.assertEqual(result.returncode == 0, expected,
+                             (event, status, full, unit, checks, focused))
 
-    def test_real_python_guard_requires_scope_success_and_valid_boolean(self):
+    def test_real_python_guard_requires_selected_checks_or_valid_manual_mode(self):
         guard = self.guard('Require successful scope policy')
-        for status, full in itertools.product(['success','failure','cancelled','skipped'], ['true','false','invalid','']):
-            result = subprocess.run(['/bin/sh','-c',guard],env={**os.environ,'SCOPE_RESULT':status,'FULL':full},capture_output=True)
-            self.assertEqual(result.returncode == 0,status=='success' and full in ['true','false'])
+        for event, status, full, focused in itertools.product(
+                ['pull_request', 'workflow_dispatch', 'unknown'],
+                ['success', 'failure', 'cancelled', 'skipped'],
+                ['true', 'false', 'invalid', ''],
+                ['success', 'failure', 'cancelled', 'skipped']):
+            result = subprocess.run(['/bin/sh', '-c', guard], env={
+                **os.environ, 'EVENT_NAME': event, 'SCOPE_RESULT': status,
+                'FULL': full, 'PR_RESULT': focused}, capture_output=True)
+            expected = status == 'success' and (
+                (event == 'pull_request' and full == 'true' and focused == 'success') or
+                (event == 'pull_request' and full == 'false' and focused == 'skipped') or
+                (event == 'workflow_dispatch' and full == 'true' and focused == 'skipped'))
+            self.assertEqual(result.returncode == 0, expected)
+
+    def test_pr_jobs_use_focused_plan_and_builds_are_separate(self):
+        workflow = (Path(__file__).resolve().parents[1] / 'workflows/ci.yml').read_text()
+        self.assertIn('name: Focused implemented regressions', workflow)
+        self.assertIn('pr_test_plan.py --run', workflow)
+        self.assertIn('flutter: ${{ steps.plan.outputs.flutter }}', workflow)
+        self.assertIn("if: github.event_name == 'pull_request' && needs.scope.outputs.full == 'true'", workflow)
+        self.assertNotIn('flutter build ', workflow)
+        self.assertNotIn('ASG_REAL_GENERATION=true', workflow)
+        self.assertNotIn('  builds:', workflow)
+        for job in ['flutter_unit:', 'flutter_checks:']:
+            body = workflow.split('  ' + job, 1)[1].split('    name:', 1)[0]
+            self.assertIn("github.event_name == 'workflow_dispatch'", body)
 
 
 class MainBuildContractTests(unittest.TestCase):

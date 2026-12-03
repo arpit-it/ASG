@@ -251,6 +251,127 @@ class ProbeTests(unittest.TestCase):
         self.assertFalse(result['passed'])
         self.assertEqual(result['cleanup'], 'own-container-removed')
 
+    @staticmethod
+    def _exited_cli():
+        child = Mock()
+        child.poll.return_value = 0
+        child.returncode = 0
+        capture = Mock(overflow=False)
+        capture.data = b'fixed fixture output\n'
+        return child, capture
+
+    def _assert_timeout_refused_before_launch(self, timeout):
+        child, capture = self._exited_cli()
+        with patch.object(p.subprocess, 'Popen', return_value=child) as launch, \
+                patch.object(p, 'BoundedStageOutput', return_value=capture) as output:
+            with self.assertRaisesRegex(p.Refused, '^cli-invalid-timeout$'):
+                p.command(['/fixture-docker'], timeout=timeout)
+        launch.assert_not_called()
+        output.assert_not_called()
+        child.kill.assert_not_called()
+        child.wait.assert_not_called()
+
+    def test_nonpositive_timeouts_refuse_before_process_creation(self):
+        for timeout in [0, 0.0, -0.0, -1, -.1]:
+            with self.subTest(timeout=timeout):
+                self._assert_timeout_refused_before_launch(timeout)
+
+    def test_nonfinite_timeouts_refuse_before_process_creation(self):
+        for timeout in [float('inf'), float('-inf'), float('nan')]:
+            with self.subTest(timeout=timeout):
+                self._assert_timeout_refused_before_launch(timeout)
+
+    def test_nonnumeric_and_boolean_timeouts_refuse_privately_before_launch(self):
+        for timeout in [None, True, False, 'PRIVATE_TIMEOUT', b'10', 1 + 2j,
+                        [], {}, object()]:
+            with self.subTest(type=type(timeout).__name__):
+                self._assert_timeout_refused_before_launch(timeout)
+
+    def test_timeout_validation_does_not_invoke_caller_numeric_coercion(self):
+        class CoercionTrap:
+            def __float__(self):
+                raise AssertionError('Caller coercion must not run.')
+        self._assert_timeout_refused_before_launch(CoercionTrap())
+
+    def test_unrepresentable_integer_timeouts_refuse_before_launch(self):
+        for timeout in [10 ** 1000, -(10 ** 1000)]:
+            with self.subTest(sign=timeout > 0):
+                self._assert_timeout_refused_before_launch(timeout)
+
+    def test_positive_finite_boundaries_preserve_owned_cli_behavior(self):
+        # No arbitrary duration cap: both representable extremes remain valid.
+        for timeout in [1, .1, 10, 1.0, 5e-324, sys.float_info.max, 10 ** 308]:
+            with self.subTest(timeout=timeout):
+                child, capture = self._exited_cli()
+                with patch.object(p.subprocess, 'Popen', return_value=child) as launch, \
+                        patch.object(p, 'BoundedStageOutput', return_value=capture), \
+                        patch.object(p.time, 'monotonic', return_value=0):
+                    self.assertEqual(p.command(['/fixture-docker'], timeout=timeout),
+                                     'fixed fixture output')
+                launch.assert_called_once()
+                child.kill.assert_not_called()
+                child.wait.assert_called_once_with(timeout=2)
+                capture.close.assert_called_once_with()
+
+    def test_completed_cli_refuses_when_capture_setup_exhausts_budget(self):
+        child, capture = self._exited_cli()
+        clock = [0.0]
+
+        def create_capture(_):
+            clock[0] = .1
+            return capture
+
+        with patch.object(p.subprocess, 'Popen', return_value=child), \
+                patch.object(p, 'BoundedStageOutput', side_effect=create_capture), \
+                patch.object(p.time, 'monotonic', side_effect=lambda: clock[0]):
+            with self.assertRaisesRegex(p.Refused, '^cli-deadline$'):
+                p.command(['/fixture-docker'], timeout=.1)
+        capture.drain.assert_not_called()
+        capture.close.assert_called_once()
+        child.kill.assert_not_called()
+        child.wait.assert_called_once_with(timeout=2)
+
+    def test_completed_cli_refuses_output_when_final_drain_exhausts_budget(self):
+        for elapsed in [.1, .2]:
+            with self.subTest(elapsed=elapsed):
+                child, capture = self._exited_cli()
+                capture.data = b'PRIVATE_LATE_OUTPUT'
+                clock = [0.0]
+
+                def drain(_):
+                    clock[0] = elapsed
+
+                capture.drain.side_effect = drain
+                with patch.object(p.subprocess, 'Popen', return_value=child), \
+                        patch.object(p, 'BoundedStageOutput', return_value=capture), \
+                        patch.object(p.time, 'monotonic', side_effect=lambda: clock[0]):
+                    with self.assertRaisesRegex(p.Refused, '^cli-deadline$'):
+                        p.command(['/fixture-docker'], timeout=.1)
+                capture.close.assert_called_once()
+                child.kill.assert_not_called()
+                child.wait.assert_called_once_with(timeout=2)
+
+    def test_final_drain_uses_only_remaining_budget(self):
+        for budget, expected in [(.03, .03), (1, .1)]:
+            with self.subTest(budget=budget):
+                child, capture = self._exited_cli()
+                with patch.object(p.subprocess, 'Popen', return_value=child), \
+                        patch.object(p, 'BoundedStageOutput', return_value=capture), \
+                        patch.object(p.time, 'monotonic', return_value=0):
+                    self.assertEqual(p.command(['/fixture-docker'], timeout=budget),
+                                     'fixed fixture output')
+                capture.drain.assert_called_once_with(expected)
+                capture.close.assert_called_once()
+
+    def test_default_positive_timeout_preserves_owned_cli_behavior(self):
+        child, capture = self._exited_cli()
+        with patch.object(p.subprocess, 'Popen', return_value=child) as launch, \
+                patch.object(p, 'BoundedStageOutput', return_value=capture):
+            self.assertEqual(p.command(['/fixture-docker']), 'fixed fixture output')
+        launch.assert_called_once()
+        child.wait.assert_called_once_with(timeout=2)
+        capture.close.assert_called_once_with()
+
     def test_capture_setup_failure_reaps_owned_cli(self):
         spawned = []
         original = p.subprocess.Popen
