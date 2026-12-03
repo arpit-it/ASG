@@ -65,18 +65,31 @@ Future<({int exitCode, String stdout, String stderr})> captureGenerationProcess(
       );
     }();
     var listening = true;
-    cancellation?.then((_) {
-      if (!listening) return;
-      // Give the trusted helper a bounded chance to report cancellation and
-      // clean its owned tool group before interrupting protocol capture.
-      cancellationDeadline = Timer(const Duration(seconds: 3), () {
-        fail(
-          StateError(
-            'Generation helper capture stopped. Process cleanup is required.',
-          ),
-        );
-      });
-    });
+    unawaited(
+      cancellation?.then<void>(
+        (_) {
+          if (!listening) return;
+          // Give the trusted helper a bounded chance to report cancellation and
+          // clean its owned tool group before interrupting protocol capture.
+          cancellationDeadline = Timer(const Duration(seconds: 3), () {
+            fail(
+              StateError(
+                'Generation helper capture stopped. Process cleanup is required.',
+              ),
+            );
+          });
+        },
+        onError: (Object _, StackTrace _) {
+          // Observe late errors too, without changing an already settled result.
+          if (!listening) return;
+          fail(
+            StateError(
+              'Generation helper cancellation failed. Process cleanup is required.',
+            ),
+          );
+        },
+      ),
+    );
     try {
       return await Future.any([completed, failed]);
     } finally {
@@ -85,6 +98,16 @@ Future<({int exitCode, String stdout, String stderr})> captureGenerationProcess(
   } finally {
     deadline.cancel();
     cancellationDeadline?.cancel();
-    await Future.wait(streams.map((stream) => stream.cancel()));
+    try {
+      // Request every owned release even if a subscription throws synchronously.
+      // A stalled cleanup cannot retain capture beyond one bounded grace.
+      await Future.wait<void>([
+        for (final stream in streams) Future<void>.sync(stream.cancel),
+      ]).timeout(const Duration(seconds: 2));
+    } catch (_) {
+      throw StateError(
+        'Generation helper output cleanup failed. Process cleanup is required.',
+      );
+    }
   }
 }
