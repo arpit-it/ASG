@@ -527,6 +527,52 @@ void main() {
     },
   );
 
+  for (final duringCommit in [false, true]) {
+    test(
+      'terminal save refuses missing execution (during commit: $duringCommit)',
+      () async {
+        final records = AtomicRecords();
+        final store = CandidateVerificationStore(records, 'p');
+        await store.start(
+          failure().copy(steps: [], pendingOperation: 'resolve'),
+          () {},
+        );
+        final run = store.load().runs.single;
+        final executionKey =
+            'studio.agentExecution.v1.${run.dispatchId!.split(':').first}';
+        final execution = records.values[executionKey]!;
+        if (duringCommit) {
+          records.beforeCommit = () async {
+            records.beforeCommit = null;
+            records.values.remove(executionKey);
+          };
+        } else {
+          records.values.remove(executionKey);
+        }
+        final before = Map.of(records.values)..remove(executionKey);
+        var authorized = false;
+        await expectLater(
+          store.checkpoint(failure(), () {
+            authorized = true;
+          }, finished: true),
+          throwsStateError,
+        );
+        expect(authorized, isFalse);
+        expect(records.values, before);
+        expect(store.load().runs.single.finished, isFalse);
+        expect(store.load().runs.single.snapshot.pendingOperation, 'resolve');
+        expect(store.load().runs.single.snapshot.steps, isEmpty);
+
+        // Refusal must not consume the writer's saved run or invent completion.
+        records.values[executionKey] = execution;
+        await store.checkpoint(failure(), () {}, finished: true);
+        expect(store.load().runs.single.finished, isTrue);
+        final checkpoint = jsonDecode(records.values[executionKey]!) as Map;
+        expect(checkpoint['phase'], 'verifying');
+      },
+    );
+  }
+
   test(
     'missing linked execution refuses recovery and preserves unknown exit',
     () async {

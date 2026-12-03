@@ -418,18 +418,19 @@ class CandidateVerificationStore {
       final id = runs.last.dispatchId!;
       executionKey = 'studio.agentExecution.v1.${id.split(':').first}';
       expectedExecution = records.getString(executionKey);
-      if (expectedExecution != null) {
-        final saved = AgentExecutionCheckpoint.fromJson(
-          jsonDecode(expectedExecution),
-        );
-        if (saved.dispatchId != id ||
-            saved.phase != AgentExecutionPhase.executing) {
-          throw StateError('Verification execution changed.');
-        }
-        updatedExecution = jsonEncode(
-          saved.advance(AgentExecutionPhase.verifying).toJson(),
-        );
+      if (expectedExecution == null) {
+        throw StateError('Verification execution evidence is missing.');
       }
+      final saved = AgentExecutionCheckpoint.fromJson(
+        jsonDecode(expectedExecution),
+      );
+      if (saved.dispatchId != id ||
+          saved.phase != AgentExecutionPhase.executing) {
+        throw StateError('Verification execution changed.');
+      }
+      updatedExecution = jsonEncode(
+        saved.advance(AgentExecutionPhase.verifying).toJson(),
+      );
     }
     String? historyKey, historyRaw, sessionRaw, historySessionKey;
     AgentTaskHistory? nextHistory;
