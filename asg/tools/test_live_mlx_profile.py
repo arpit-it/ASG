@@ -3,6 +3,8 @@
 """CLI, identity and deadline fixtures; these never claim live inference."""
 from pathlib import Path
 import subprocess
+import hashlib
+import json
 import sys
 import tempfile
 import unittest
@@ -177,7 +179,7 @@ class ProbeIdentityTest(unittest.TestCase):
     """Owned synthetic HTTP checks only; never evidence of real inference."""
 
     def probe(self, folder, stage=None, identity='other-model', omit=False, *, bridge_source=None, require_bridge_source=False,
-              input_limit=False, refusal_status=400, require_response_model=False, refusal_body=None, actual_handler=False, near_input_limit=False, marker_failure=None):
+              input_limit=False, refusal_status=400, require_response_model=False, refusal_body=None, actual_handler=False, near_input_limit=False, marker_failure=None, duplicate_stage=None, duplicate_key="model", duplicate_escaped=False, duplicate_identical=False, metadata_growth=False, metadata_size=None, weight_inventory_change=False):
         import json
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         from threading import Thread
@@ -187,8 +189,22 @@ class ProbeIdentityTest(unittest.TestCase):
             def log_message(self, *_):
                 pass
 
-            def respond(self, value):
-                body = json.dumps(value).encode()
+            def encoded(self, value, name):
+                raw = json.dumps(value)
+                if duplicate_stage is not None and name == duplicate_stage:
+                    token = json.dumps(duplicate_key) + ':'
+                    if duplicate_identical:
+                        first = json.dumps(value[duplicate_key])
+                    elif duplicate_key == 'bridge_source_sha256':
+                        first = '{}'
+                    else:
+                        first = '"PRIVATE_DUPLICATE"'
+                    key = ('"mo\\u0064el"' if duplicate_escaped else json.dumps(duplicate_key))
+                    raw = raw.replace(token, key + ':' + first + ',' + token, 1)
+                return raw.encode()
+
+            def respond(self, value, name=None):
+                body = self.encoded(value, name or getattr(self, 'response_stage', None))
                 self.send_response(200)
                 self.send_header('Content-Length', str(len(body)))
                 self.end_headers()
@@ -200,13 +216,14 @@ class ProbeIdentityTest(unittest.TestCase):
                               'phase': 'idle', 'model': 'synthetic'}
                     if bridge_source is not None:
                         health['bridge_source_sha256'] = bridge_source
-                    self.respond(health)
+                    self.respond(health, "health")
                 else:
                     self.respond({'data': [{'id': 'synthetic', 'asg_request_limits': {
                         'schema_version': 1, 'max_input_tokens': 4096,
-                        'max_output_tokens': 4096, 'checkpoint_context_tokens': None}}]})
+                        'max_output_tokens': 4096, 'checkpoint_context_tokens': None}}]}, 'models')
 
             def identified(self, value, name):
+                self.response_stage = name
                 if not (omit is True or omit == name):
                     value['model'] = identity if stage == name else 'synthetic'
                 return value
@@ -244,7 +261,7 @@ class ProbeIdentityTest(unittest.TestCase):
                     events.append(self.identified({'choices': [{'delta': {'content': part}}]}, event_name))
                 events.append(self.identified({'choices': [{'delta': {}, 'finish_reason': 'stop'}],
                     'metrics': metric}, name + '-finish'))
-                body = b''.join(b'data: ' + json.dumps(e).encode() + b'\n\n' for e in events)
+                body = b''.join(b'data: ' + self.encoded(e, name + '-finish' if index == len(events) - 1 else name + '-late' if index else name) + b'\n\n' for index, e in enumerate(events))
                 body += b'data: [DONE]\n\n'
                 self.send_response(200)
                 self.send_header('Content-Length', str(len(body)))
@@ -313,10 +330,34 @@ class ProbeIdentityTest(unittest.TestCase):
         for name in ('config.json', 'tokenizer_config.json',
                      'model.safetensors.index.json', 'weights.safetensors'):
             (checkpoint / name).write_text('{}')
+        if metadata_size is not None:
+            (checkpoint / 'config.json').write_bytes(b'x' * metadata_size)
         output = Path(folder) / 'report.json'
         wrapper = ('import importlib.metadata,runpy,sys; '
             'importlib.metadata.version=lambda _: "fixture-only"; '
             'sys.argv=sys.argv[1:];runpy.run_path(sys.argv[0],run_name="__main__")')
+        if metadata_growth:
+            # Grow only this owned fixture after opening, before the real read.
+            wrapper = ("from pathlib import Path\n"
+                       "original_open=Path.open\n"
+                       "def grow_before_read(self,*a,**k):\n"
+                       " stream=original_open(self,*a,**k)\n"
+                       " if self.name=='config.json' and a and a[0]=='rb':\n"
+                       "  with original_open(self,'wb') as output: output.write(b'x'*1048577)\n"
+                       " return stream\n"
+                       "Path.open=grow_before_read\n" + wrapper)
+        if weight_inventory_change:
+            wrapper = ("from pathlib import Path\n"
+                       "original_glob=Path.glob\n"
+                       "calls=0\n"
+                       "def change_inventory(self,pattern,*a,**k):\n"
+                       " global calls\n"
+                       " if self.name=='checkpoint' and pattern=='*.safetensors':\n"
+                       "  calls+=1\n"
+                       "  if calls==2:\n"
+                       "   for item in original_glob(self,pattern): item.unlink()\n"
+                       " return original_glob(self,pattern,*a,**k)\n"
+                       "Path.glob=change_inventory\n" + wrapper)
         try:
             result = subprocess.run([sys.executable, '-B', '-c', wrapper, str(SCRIPT),
                 '--origin', 'http://127.0.0.1:' + str(server.server_port),
@@ -334,6 +375,28 @@ class ProbeIdentityTest(unittest.TestCase):
             worker.join(timeout=1)
             if executor is not None:
                 executor.shutdown()
+
+    def test_report_uses_the_validated_weight_inventory(self):
+        with tempfile.TemporaryDirectory() as folder:
+            result, output, _ = self.probe(folder, weight_inventory_change=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(output.read_text())['weights'],
+                             {'file_count': 1, 'disk_bytes': 2})
+
+    def test_metadata_growth_after_open_refuses_report(self):
+        with tempfile.TemporaryDirectory() as folder:
+            result, output, _ = self.probe(folder, metadata_growth=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(output.exists())
+            self.assertEqual((Path(folder) / 'checkpoint/config.json').stat().st_size, 1048577)
+            self.assertNotIn(b'PRIVATE', result.stderr)
+
+    def test_exact_metadata_limit_preserves_report(self):
+        with tempfile.TemporaryDirectory() as folder:
+            result, output, _ = self.probe(folder, metadata_size=1048576)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(output.read_text())
+            self.assertEqual(report['metadata_sha256']['config.json'], hashlib.sha256(b'x' * 1048576).hexdigest())
 
     def test_near_input_limit_real_handler_and_failures(self):
         import json
@@ -384,6 +447,33 @@ class ProbeIdentityTest(unittest.TestCase):
                 self.assertEqual(seen, ['near-input'])
                 self.assertFalse(output.exists())
                 self.assertNotIn(b'other-model', result.stderr + result.stdout)
+
+    def test_duplicate_response_members_cannot_publish_strict_profile(self):
+        import hashlib
+        expected = {name: hashlib.sha256(SCRIPT.with_name(name).read_bytes()).hexdigest()
+                    for name in ('qwen_server.py', 'qwen_backends.py')}
+        cases = [
+            {'duplicate_stage': 'health'},
+            {'duplicate_stage': 'health', 'duplicate_key': 'bridge_source_sha256'},
+            {'duplicate_stage': 'models', 'duplicate_key': 'data'},
+            {'duplicate_stage': 'json'},
+            {'duplicate_stage': 'json', 'duplicate_escaped': True},
+            {'duplicate_stage': 'json', 'duplicate_identical': True},
+            {'duplicate_stage': 'structured'},
+            {'duplicate_stage': 'structured-late'},
+            {'duplicate_stage': 'structured-finish'},
+            {'duplicate_stage': 'disconnect'},
+            {'duplicate_stage': 'retry'},
+        ]
+        for options in cases:
+            with self.subTest(options=options), tempfile.TemporaryDirectory() as folder:
+                result, output, _ = self.probe(folder, bridge_source=expected,
+                    require_bridge_source=True, require_response_model=True, **options)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(output.exists())
+                self.assertNotIn(b'PRIVATE_DUPLICATE', result.stderr)
+                self.assertNotIn(folder.encode(), result.stderr)
+                self.assertNotIn(b'Traceback', result.stderr)
 
     def test_strict_profile_uses_real_bridge_frames(self):
         import json
