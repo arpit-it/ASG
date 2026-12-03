@@ -133,6 +133,18 @@ def connection():
     connections.append(result)
     return result
 
+def decode_json(raw):
+    # Health, inventory and completion identity must have one interpretation.
+    def unique(pairs):
+        value = {}
+        for key, item in pairs:
+            if key in value:
+                raise ValueError('Ambiguous JSON response')
+            value[key] = item
+        return value
+    return json.loads(raw, object_pairs_hook=unique)
+
+
 def call(path, body=None):
     c = connection()
     c.request('GET' if body is None else 'POST', path, body=None if body is None else json.dumps(body), headers={'Content-Type': 'application/json'})
@@ -140,7 +152,7 @@ def call(path, body=None):
     status = r.status
     raw = r.read(65537)
     assert len(raw) <= 65536
-    data = json.loads(raw)
+    data = decode_json(raw)
     c.finish(check=True)
     return (status, data)
 
@@ -216,11 +228,19 @@ def run():
         'Every observed present completion model ID must match the request. '
         'Missing legacy IDs remain unverified; matching IDs are server assertions, not weight authentication.')
     report['provenance'] = 'Operator-selected source revision and local checkpoint metadata; weights counted but not hashed; HTTP backend/device/model remain server assertions, not authentication.'
-    report['metadata_sha256'] = {n: hashlib.sha256((folder / n).read_bytes()).hexdigest() for n in ['config.json', 'tokenizer_config.json', 'model.safetensors.index.json'] if (folder / n).is_file() and (not (folder / n).is_symlink()) and ((folder / n).stat().st_size <= 1048576)}
-    assert len(report['metadata_sha256']) == 3
+    report['metadata_sha256'] = {}
+    for name in ('config.json', 'tokenizer_config.json', 'model.safetensors.index.json'):
+        metadata = folder / name
+        assert metadata.is_file() and not metadata.is_symlink()
+        # Bound the actual read; a path size check can be stale before opening.
+        with metadata.open('rb') as source:
+            data = source.read(1048576 + 1)
+        if len(data) > 1048576:
+            raise ValueError('Checkpoint metadata exceeds the report limit')
+        report['metadata_sha256'][name] = hashlib.sha256(data).hexdigest()
     weights = list(folder.glob('*.safetensors'))
     assert weights and all(p.is_file() and not p.is_symlink() for p in weights)
-    report['weights'] = {'file_count': len(list(folder.glob('*.safetensors'))), 'disk_bytes': sum((p.stat().st_size for p in folder.glob('*.safetensors')))}
+    report['weights'] = {'file_count': len(weights), 'disk_bytes': sum(p.stat().st_size for p in weights)}
     if args.check_input_limit:
         failure_stage = 'input_limit'
         prompt = archive_marker_prompt(260)
@@ -297,7 +317,7 @@ def run():
         if data == b'[DONE]':
             done = True
             break
-        value = json.loads(data)
+        value = decode_json(data)
         validate_response_identity(value)
         if 'error' in value:
             raise AssertionError('Stream error')
@@ -308,7 +328,7 @@ def run():
             final = safe_metrics(value['metrics'], 128)
     c.finish(check=True)
     assert done and final['finish_reason'] == 'stop' and (len(parts) > 1)
-    assert json.loads(''.join(parts).strip()) == {'status': 'ready', 'count': 3}
+    assert decode_json(''.join(parts).strip()) == {'status': 'ready', 'count': 3}
     report['checks']['structured_sse'] = {'seconds': round(time.monotonic() - start, 3), 'content_chunks': len(parts), 'metrics': final}
     failure_stage = 'disconnect'
     start = time.monotonic()
@@ -323,7 +343,7 @@ def run():
         assert total <= 65536
         assert len(line) <= 65536 and time.monotonic() - start < 90
         if line.startswith(b'data: '):
-            v = json.loads(line[6:])
+            v = decode_json(line[6:])
             validate_response_identity(v)
             if any((x.get('delta', {}).get('content') for x in v.get('choices', []))):
                 observed = True
