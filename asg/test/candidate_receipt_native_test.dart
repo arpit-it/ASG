@@ -3,6 +3,7 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:asg/models/candidate_operation_receipt.dart';
 import 'package:asg/models/candidate_launch_observation.dart';
@@ -76,6 +77,76 @@ class DelayedContextFile implements File {
     written.complete(inner);
     await release.future;
     return inner;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+// Track data reads separately from required cleanup of an acquired handle.
+class TrackedReceiptHandle implements RandomAccessFile {
+  TrackedReceiptHandle(this.inner, this.boundary, this.reached, this.release);
+  final String boundary;
+  final Completer<TrackedReceiptHandle> reached;
+  final Completer<void> release;
+
+  Future<void> pause(String current) async {
+    if (current != boundary) return;
+    reached.complete(this);
+    await release.future;
+  }
+
+  final RandomAccessFile inner;
+  int lengths = 0, reads = 0, closes = 0;
+
+  @override
+  Future<int> length() async {
+    lengths++;
+    final value = await inner.length();
+    await pause('length');
+    return value;
+  }
+
+  @override
+  Future<Uint8List> read(int bytes) async {
+    reads++;
+    final value = await inner.read(bytes);
+    await pause('read');
+    return value;
+  }
+
+  @override
+  Future<void> close() {
+    closes++;
+    return inner.close();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class DelayedReadFile implements File {
+  DelayedReadFile(this.inner, this.boundary, this.opened, this.release);
+  final String boundary;
+  final File inner;
+  final Completer<TrackedReceiptHandle> opened;
+  final Completer<void> release;
+  @override
+  String get path => inner.path;
+  @override
+  File get absolute => inner.absolute;
+  @override
+  Future<String> resolveSymbolicLinks() => inner.resolveSymbolicLinks();
+  @override
+  Future<RandomAccessFile> open({FileMode mode = FileMode.read}) async {
+    final handle = TrackedReceiptHandle(
+      await inner.open(mode: mode),
+      boundary,
+      opened,
+      release,
+    );
+    await handle.pause('open');
+    return handle;
   }
 
   @override
@@ -318,6 +389,55 @@ void main() {
       }
     },
   );
+
+  for (final boundary in ['open', 'length', 'read']) {
+    test(
+      'revoked launch reader closes delayed $boundary result without further reads',
+      () async {
+        final directory = await files.prepare(run, () {});
+        final context = File('$directory/context.json');
+        final original = await context.readAsBytes();
+        final opened = Completer<TrackedReceiptHandle>();
+        final release = Completer<void>();
+        final parentZone = Zone.current;
+        var revoked = false;
+        final pending = IOOverrides.runZoned(
+          () => files.readLaunchObservations(
+            run,
+            checkCurrent: () {
+              if (revoked) throw StateError('revoked');
+            },
+          ),
+          createFile: (name) {
+            final real = parentZone.run(() => File(name));
+            return name == context.path
+                ? DelayedReadFile(real, boundary, opened, release)
+                : real;
+          },
+        );
+        final refused = expectLater(pending, throwsStateError);
+        try {
+          final handle = await opened.future.timeout(
+            const Duration(seconds: 5),
+          );
+          revoked = true;
+          release.complete();
+          await refused;
+          expect(handle.lengths, boundary == 'open' ? 0 : 1);
+          expect(handle.reads, boundary == 'read' ? 1 : 0);
+          expect(handle.closes, 1);
+          await expectLater(
+            handle.inner.length(),
+            throwsA(isA<FileSystemException>()),
+          );
+          expect(await context.readAsBytes(), original);
+        } finally {
+          if (!release.isCompleted) release.complete();
+          await refused;
+        }
+      },
+    );
+  }
 
   test('actual helper process creation reopens independently from its completion', () async {
     final directory = await files.prepare(run, () {});
