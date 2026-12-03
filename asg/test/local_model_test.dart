@@ -12,7 +12,159 @@ import 'package:asg/services/local_model.dart';
 import 'package:asg/models/local_model_config.dart';
 import 'package:asg/services/model_settings_store.dart';
 
+class HeaderOnlyClient extends http.BaseClient {
+  HeaderOnlyClient(this.response);
+  final http.StreamedResponse response;
+  int closes = 0;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async =>
+      response;
+  @override
+  void close() {
+    closes++;
+  }
+}
+
 void main() {
+  for (final inputCeiling in [true, false]) {
+    test(
+      'HTTP 400 keeps typed token-limit reason inputCeiling=$inputCeiling',
+      () async {
+        final provider = LocalModelProvider(
+          const LocalModelConfig(),
+          client: MockClient(
+            (_) async => http.Response(
+              jsonEncode({
+                'code': 'request_token_limit',
+                'reason': inputCeiling ? 'input_ceiling' : 'output_ceiling',
+                'private': 'PRIVATE_SERVER_DETAIL',
+              }),
+              400,
+            ),
+          ),
+        );
+        try {
+          await expectLater(
+            provider.generate('fixed').join(),
+            throwsA(
+              isA<ModelRequestLimitFailure>()
+                  .having((e) => e.inputCeiling, 'input ceiling', inputCeiling)
+                  .having(
+                    (e) => e.message,
+                    'private diagnostic',
+                    isNot(contains('PRIVATE_SERVER_DETAIL')),
+                  ),
+            ),
+          );
+        } finally {
+          await provider.cancel();
+        }
+      },
+    );
+  }
+
+  test(
+    'refused provider does not cancel an independent successful request',
+    () async {
+      final refusedBody = StreamController<List<int>>.broadcast();
+      final acceptedBody = StreamController<List<int>>();
+      final refusedClient = HeaderOnlyClient(
+        http.StreamedResponse(refusedBody.stream, 429),
+      );
+      final acceptedClient = HeaderOnlyClient(
+        http.StreamedResponse(acceptedBody.stream, 200),
+      );
+      final refused = LocalModelProvider(
+        const LocalModelConfig(),
+        client: refusedClient,
+      );
+      final accepted = LocalModelProvider(
+        const LocalModelConfig(model: 'selected'),
+        client: acceptedClient,
+      );
+      final answer = accepted.generate('fixed').join();
+      try {
+        await expectLater(refused.generate('fixed').join(), throwsStateError);
+        expect(refusedClient.closes, 1);
+        expect(acceptedClient.closes, 0);
+        acceptedBody.add(
+          utf8.encode(
+            jsonEncode({
+              'model': 'selected',
+              'choices': [
+                {
+                  'message': {'content': 'independent answer'},
+                  'finish_reason': 'stop',
+                },
+              ],
+            }),
+          ),
+        );
+        await acceptedBody.close();
+        expect(await answer, 'independent answer');
+        expect(accepted.completedResponseModel, 'selected');
+      } finally {
+        await refused.cancel();
+        await accepted.cancel();
+        if (!acceptedBody.isClosed) await acceptedBody.close();
+        await refusedBody.close();
+      }
+    },
+  );
+
+  for (final status in [401, 429, 500, 503]) {
+    testWidgets('HTTP $status refusal does not wait for a stalled body', (
+      tester,
+    ) async {
+      var listened = false;
+      final body = StreamController<List<int>>(
+        onListen: () {
+          listened = true;
+        },
+      );
+      final client = HeaderOnlyClient(
+        http.StreamedResponse(body.stream, status),
+      );
+      final provider = LocalModelProvider(
+        const LocalModelConfig(),
+        client: client,
+        totalTimeout: const Duration(seconds: 3),
+        idleTimeout: const Duration(milliseconds: 10),
+      );
+      Object? failure;
+      var finished = false;
+      provider
+          .generate('PRIVATE_PROMPT')
+          .join()
+          .then(
+            (_) {
+              finished = true;
+            },
+            onError: (Object error) {
+              failure = error;
+              finished = true;
+            },
+          );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+      try {
+        expect(finished, isTrue, reason: 'Refusal headers need no body');
+        expect(listened, isFalse);
+        expect(client.closes, 1);
+        expect(failure, isA<StateError>());
+        expect('$failure', isNot(contains('PRIVATE_PROMPT')));
+        expect('$failure', contains(status == 429 ? 'busy' : 'HTTP $status'));
+        expect(provider.completedResponseModel, isNull);
+        expect(provider.completedMetrics, isNull);
+      } finally {
+        unawaited(provider.cancel());
+        unawaited(body.close());
+        await tester.pump();
+      }
+    });
+  }
+
   test('local model settings persist', () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
