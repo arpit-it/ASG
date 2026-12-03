@@ -199,15 +199,31 @@ class SourceCandidateController extends BaseController {
     if (dispatchId == null || storage is! ConditionalRecordStorage) return null;
     try {
       final parts = dispatchId.split(':');
+      final dispatched = AgentExecutionCheckpoint.fromJson({
+        'version': 1,
+        'taskId': parts.first,
+        'revision': int.tryParse(parts.last),
+        'phase': AgentExecutionPhase.executing.name,
+      });
       final checkpoint = AgentExecutionCheckpointStore(storage)
-          .load(parts.first);
-      if (checkpoint == null ||
-          checkpoint.revision < int.parse(parts.last) ||
-          (checkpoint.requiresReconciliation &&
-              checkpoint.dispatchId != dispatchId)) {
-        return null;
-      }
-      return checkpoint;
+          .load(dispatched.taskId);
+      if (checkpoint == null) return null;
+      final elapsed = checkpoint.revision - dispatched.revision;
+      // Version one's direct/recovered paths have short identifiable prefixes.
+      // A later revision alone cannot bind a snapshot to this dispatch: for
+      // example cancellation at +5 can follow either this or a newer dispatch.
+      // These bounds describe possible attribution, not authenticated history.
+      final matches = switch (checkpoint.phase) {
+        AgentExecutionPhase.created || AgentExecutionPhase.planning => false,
+        AgentExecutionPhase.executing ||
+        AgentExecutionPhase.recovering => checkpoint.dispatchId == dispatchId,
+        AgentExecutionPhase.verifying => elapsed == 1 || elapsed == 2,
+        AgentExecutionPhase.reviewing => elapsed == 2 || elapsed == 3,
+        AgentExecutionPhase.completed => elapsed == 3 || elapsed == 4,
+        AgentExecutionPhase.awaitingApproval ||
+        AgentExecutionPhase.cancelled => elapsed >= 2 && elapsed <= 4,
+      };
+      return matches ? checkpoint : null;
     } catch (_) {
       return null;
     }
