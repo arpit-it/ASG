@@ -228,6 +228,19 @@ class PrivateCleanupHost extends FixtureHost {
   }
 }
 
+class BeforeIntentProbeHost extends IntentCheckHost {
+  Future<void> Function()? beforeIntent;
+  @override
+  Future<GeneratedProject> verify(
+    GeneratedProject project,
+    GenerationProgress progress, {
+    bool resume = false,
+  }) async {
+    await beforeIntent?.call();
+    return super.verify(project, progress, resume: resume);
+  }
+}
+
 void main() {
   late AtomicRecords records;
   late FixtureHost workingHost, candidateHost;
@@ -802,6 +815,148 @@ void main() {
       expect(candidate.promoted, isFalse);
     },
   );
+
+  for (final missing in [true, false]) {
+    test(
+      'observed old exit survives local refusal with missing=$missing checkpoint',
+      () async {
+        final initial = candidate.result, evidence = candidate.evidence;
+        candidate.dispose();
+        final host = IntentCheckHost();
+        candidateHost = host;
+        candidate = SourceCandidateController(
+          project: project,
+          candidate: initial,
+          evidence: evidence,
+          records: records,
+          host: host,
+          publish: candidate.publish,
+        );
+        String? changedExecution, journalBeforeResult;
+        late String executionKey;
+        host.beforeResult = (_) async {
+          final run = CandidateVerificationStore(
+            records,
+            project.id,
+          ).load().runs.single;
+          final task = run.dispatchId!.split(':').first;
+          executionKey = 'studio.agentExecution.v1.$task';
+          if (missing) {
+            records.values.remove(executionKey);
+          } else {
+            final executions = AgentExecutionCheckpointStore(records);
+            var checkpoint = executions.load(task)!;
+            checkpoint = await executions.advance(
+              checkpoint,
+              AgentExecutionPhase.recovering,
+            );
+            checkpoint = await executions.advance(
+              checkpoint,
+              AgentExecutionPhase.awaitingApproval,
+              authorize: () {},
+              reconciledDispatchId: run.dispatchId,
+            );
+            await executions.advance(
+              checkpoint,
+              AgentExecutionPhase.executing,
+              authorize: () {},
+            );
+          }
+          changedExecution = records.getString(executionKey);
+          journalBeforeResult = records.getString(
+            CandidateVerificationStore(records, project.id).key,
+          );
+        };
+        final workingBefore = records.getString(
+          'studio.generation.v1.${project.id}',
+        );
+        await candidate.verify(approved: true);
+        expect(host.operations, ['resolve']);
+        expect(candidate.result.steps.single.operation, 'resolve');
+        expect(candidate.result.steps.single.exitCode, 0);
+        expect(candidate.result.phase, SourceGenerationPhase.failed);
+        expect(candidate.result.pendingOperation, isEmpty);
+        expect(candidate.error, contains('checkpoint could not be saved'));
+        expect(candidate.canPromote, isFalse);
+        expect(candidate.busy, isFalse);
+        expect(records.getString(executionKey), changedExecution);
+        expect(
+          records.getString(
+            CandidateVerificationStore(records, project.id).key,
+          ),
+          journalBeforeResult,
+        );
+        expect(candidate.history.single.snapshot.steps, isEmpty);
+        expect(candidate.history.single.snapshot.pendingOperation, 'resolve');
+        expect(candidate.savedExecutionFor(candidate.history.single), isNull);
+        expect(
+          records.getString('studio.generation.v1.${project.id}'),
+          workingBefore,
+        );
+        expect(workingHost.server, isTrue);
+      },
+    );
+  }
+
+  for (final missing in [true, false]) {
+    test(
+      'refused precommand checkpoint launches zero operations missing=$missing',
+      () async {
+        final initial = candidate.result, evidence = candidate.evidence;
+        candidate.dispose();
+        final host = BeforeIntentProbeHost();
+        candidateHost = host;
+        candidate = SourceCandidateController(
+          project: project,
+          candidate: initial,
+          evidence: evidence,
+          records: records,
+          host: host,
+          publish: candidate.publish,
+        );
+        Map<String, String>? before;
+        host.beforeIntent = () async {
+          final run = CandidateVerificationStore(
+            records,
+            project.id,
+          ).load().runs.single;
+          final task = run.dispatchId!.split(':').first;
+          if (missing) {
+            records.values.remove('studio.agentExecution.v1.$task');
+          } else {
+            final executions = AgentExecutionCheckpointStore(records);
+            var checkpoint = executions.load(task)!;
+            checkpoint = await executions.advance(
+              checkpoint,
+              AgentExecutionPhase.recovering,
+            );
+            checkpoint = await executions.advance(
+              checkpoint,
+              AgentExecutionPhase.awaitingApproval,
+              authorize: () {},
+              reconciledDispatchId: run.dispatchId,
+            );
+            await executions.advance(
+              checkpoint,
+              AgentExecutionPhase.executing,
+              authorize: () {},
+            );
+          }
+          before = Map.of(records.values);
+        };
+        await candidate.verify(approved: true);
+        expect(host.operations, isEmpty);
+        expect(candidate.result.steps, isEmpty);
+        expect(candidate.result.pendingOperation, isEmpty);
+        expect(candidate.result.phase, SourceGenerationPhase.failed);
+        expect(candidate.error, contains('checkpoint could not be saved'));
+        expect(candidate.busy, isFalse);
+        expect(candidate.canPromote, isFalse);
+        expect(records.values, before);
+        expect(workingHost.server, isTrue);
+      },
+    );
+  }
 
   test('separate consent, candidate evidence, atomic promotion and host ownership', () async {
     final original = records.getString('studio.generation.v1.${project.id}');
