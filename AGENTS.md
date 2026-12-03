@@ -20,6 +20,20 @@ The fixed Flutter web generator uses the same MVC separation; see asg/docs/archi
 
 Validate with `flutter analyze`, `flutter test`, and a relevant platform build. Architecture tests in `test/architecture_test.dart` guard core import boundaries. Add controller tests for error handling, persistence ordering, and async disposal when changing workflows.
 
+## PR checks — owner-authorized 3 December 2026
+
+Ordinary PR publishing uses the implemented/relevant regression tests selected by
+asg/docs/development/CI_POLICY.md, with relevant format/analyze and mandatory
+selection-policy guards. Do not rerun every test or generate/build the app merely
+to publish a PR. Keep full regression execution available by explicit manual CI;
+main builds remain in their separate build-only workflow. Add/select meaningful
+regressions for the change, review their coverage, and refuse missing or unsafe
+plans rather than silently passing. Retain required check names, exact-head
+review, resolved conversations, approval/Stop/recovery behavior, repository
+protections/visibility and $0 budget. Platform acceptance still requires its
+relevant evidence. This instruction supersedes older full-per-PR wording in
+project guides and scheduled instructions.
+
 ## GitHub issues, branches and pull requests
 
 Use direct issue-based branch names such as `<issue-number>-<short-description>` without `codex/`, `chatgpt/`, or any assistant/provider identification. Do not add Codex, ChatGPT, OpenAI, or similar identification to branch names or PR titles/bodies. If a working identity is needed, use exactly "ASG is working". Do not announce routine branch creation. This user preference applies to all future and scheduled runs; historical branch names remain unchanged.

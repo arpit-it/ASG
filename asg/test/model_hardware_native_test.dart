@@ -9,12 +9,18 @@ import 'package:asg/models/model_catalog.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _OwnedProbeProcess extends Fake implements Process {
-  _OwnedProbeProcess({bool exited = false, String output = ''})
-    : stdout = Stream.value(utf8.encode(output)),
-      stderr = const Stream.empty() {
+  _OwnedProbeProcess({
+    bool exited = false,
+    this.killFails = false,
+    String output = '',
+    Stream<List<int>>? outputStream,
+    Stream<List<int>>? errorStream,
+  }) : stdout = outputStream ?? Stream.value(utf8.encode(output)),
+       stderr = errorStream ?? const Stream.empty() {
     if (exited) _exit.complete(0);
   }
   final _exit = Completer<int>();
+  final bool killFails;
   int kills = 0, exitReads = 0;
   @override
   final Stream<List<int>> stdout, stderr;
@@ -27,6 +33,7 @@ class _OwnedProbeProcess extends Fake implements Process {
   @override
   bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
     kills++;
+    if (killFails) throw StateError('PRIVATE_KILL');
     if (_exit.isCompleted) return false;
     _exit.complete(-9);
     return true;
@@ -178,6 +185,153 @@ void main() {
       expect(value.toString(), isNot(contains('PRIVATE')));
     },
   );
+
+  test(
+    'capture cleanup errors stay private and both readers are cancelled',
+    () async {
+      var outputCancels = 0, errorCancels = 0;
+      final output = StreamController<List<int>>(
+        onCancel: () {
+          outputCancels++;
+          return Future<void>.error(StateError('PRIVATE_OUTPUT_CANCEL'));
+        },
+      );
+      final errors = StreamController<List<int>>(
+        onCancel: () {
+          errorCancels++;
+          return Future<void>.error(StateError('PRIVATE_ERROR_CANCEL'));
+        },
+      );
+      final child = _OwnedProbeProcess(
+        exited: true,
+        outputStream: output.stream,
+        errorStream: errors.stream,
+      );
+      final value = await _outcome(
+        runHardwareProbe(
+          '/fixture',
+          [],
+          timeout: const Duration(milliseconds: 20),
+          start: (_, _) => Future.value(child),
+        ),
+      );
+      expect(value, isA<StateError>());
+      expect(value.toString(), isNot(contains('PRIVATE')));
+      expect(outputCancels, 1);
+      expect(errorCancels, 1);
+      expect(child.kills, 0);
+      unawaited(output.close());
+      unawaited(errors.close());
+    },
+  );
+
+  testWidgets(
+    'stalled reader cleanup has one bounded grace and stays private',
+    (tester) async {
+      var outputCancels = 0, errorCancels = 0;
+      final outputCleanup = Completer<void>();
+      final errorCleanup = Completer<void>();
+      final output = StreamController<List<int>>(
+        onCancel: () {
+          outputCancels++;
+          return outputCleanup.future;
+        },
+      );
+      final errors = StreamController<List<int>>(
+        onCancel: () {
+          errorCancels++;
+          return errorCleanup.future;
+        },
+      );
+      final child = _OwnedProbeProcess(
+        exited: true,
+        outputStream: output.stream,
+        errorStream: errors.stream,
+      );
+      Object? result;
+      unawaited(
+        _outcome(
+          runHardwareProbe(
+            '/fixture',
+            [],
+            timeout: const Duration(milliseconds: 20),
+            start: (_, _) => Future.value(child),
+          ),
+        ).then<void>((value) {
+          result = value;
+        }),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+      final bothRequested = outputCancels == 1 && errorCancels == 1;
+      await tester.pump(const Duration(seconds: 2));
+      final boundedResult = result;
+      // Settle owned fixtures even on baseline failure; late errors stay observed.
+      outputCleanup.completeError(StateError('PRIVATE_OUTPUT_CLEANUP'));
+      errorCleanup.completeError(StateError('PRIVATE_ERROR_CLEANUP'));
+      await tester.pump();
+      unawaited(output.close());
+      unawaited(errors.close());
+      await tester.pump();
+      expect(bothRequested, isTrue);
+      expect(boundedResult, isA<StateError>());
+      expect(boundedResult.toString(), isNot(contains('PRIVATE')));
+      expect(child.kills, 0);
+    },
+  );
+
+  for (final overflow in [true, false]) {
+    test(
+      'callback termination errors stay private for overflow=$overflow',
+      () async {
+        var outputCancels = 0, errorCancels = 0;
+        final output = StreamController<List<int>>(
+          onCancel: () {
+            outputCancels++;
+          },
+        );
+        final errors = StreamController<List<int>>(
+          onCancel: () {
+            errorCancels++;
+          },
+        );
+        final child = _OwnedProbeProcess(
+          killFails: true,
+          outputStream: output.stream,
+          errorStream: errors.stream,
+        );
+        final escaped = <Object>[];
+        final done = Completer<Object>();
+        runZonedGuarded(() async {
+          final result = _outcome(
+            runHardwareProbe(
+              '/fixture',
+              [],
+              timeout: const Duration(milliseconds: 30),
+              maxOutputBytes: 1,
+              start: (_, _) => Future.value(child),
+            ),
+          );
+          await Future<void>.delayed(Duration.zero);
+          if (overflow) {
+            output.add([1, 2]);
+          } else {
+            errors.addError(StateError('PRIVATE_STREAM'));
+          }
+          done.complete(await result);
+        }, (error, _) => escaped.add(error));
+        final value = await done.future.timeout(const Duration(seconds: 1));
+        expect(escaped, isEmpty);
+        expect(value, isA<StateError>());
+        expect(value.toString(), isNot(contains('PRIVATE')));
+        expect(child.kills, 2);
+        expect(outputCancels, 1);
+        expect(errorCancels, 1);
+        unawaited(output.close());
+        unawaited(errors.close());
+      },
+    );
+  }
 
   test('synchronous launch errors are sanitized', () async {
     final value = await _outcome(

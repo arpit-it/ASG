@@ -161,12 +161,22 @@ Future<String> _captureHardwareProbe(
   var failed = false;
   final outDone = Completer<void>();
   final errDone = Completer<void>();
+  void stopOwnedProcess() {
+    if (exited) return;
+    try {
+      process.kill(ProcessSignal.sigkill);
+    } catch (_) {
+      // Stream callbacks cannot throw private process errors. The failed
+      // operation still reaches owned cleanup and reports only refusal.
+    }
+  }
+
   void consume(List<int> chunk, {required bool retain}) {
     if (failed) return;
     received += chunk.length;
     if (received > maxOutputBytes) {
       failed = true;
-      if (!exited) process.kill(ProcessSignal.sigkill);
+      stopOwnedProcess();
     } else if (retain) {
       bytes.addAll(chunk);
     }
@@ -174,7 +184,7 @@ Future<String> _captureHardwareProbe(
 
   void streamError(Completer<void> done) {
     failed = true;
-    if (!exited) process.kill(ProcessSignal.sigkill);
+    stopOwnedProcess();
     if (!done.isCompleted) done.complete();
   }
 
@@ -203,14 +213,28 @@ Future<String> _captureHardwareProbe(
   } catch (_) {
     throw StateError('Hardware probe failed or exceeded its limits.');
   } finally {
+    var cleanupFailed = false;
     try {
       if (!exited) {
         process.kill(ProcessSignal.sigkill);
         await exit.timeout(const Duration(seconds: 2));
       }
+    } catch (_) {
+      cleanupFailed = true;
     } finally {
-      await output.cancel();
-      await errors.cancel();
+      try {
+        // Request both releases before waiting; one stalled reader cannot prevent
+        // the other request or retain the public operation indefinitely.
+        await Future.wait<void>([
+          for (final reader in [output, errors])
+            Future<void>.sync(reader.cancel),
+        ]).timeout(const Duration(seconds: 2));
+      } catch (_) {
+        cleanupFailed = true;
+      }
+    }
+    if (cleanupFailed) {
+      throw StateError('Hardware probe failed or exceeded its limits.');
     }
   }
 }

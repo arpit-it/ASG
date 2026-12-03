@@ -3,6 +3,7 @@
 """Opt-in inert-worker experiment, never an HTML execution adapter or grant."""
 import argparse
 import json
+import math
 import os
 import re
 import secrets
@@ -44,31 +45,46 @@ def require(condition, reason):
 
 def command(argv, timeout=10):
     """Bound the owned CLI's output/time; never signal a discovered PID/group."""
+    # Validate seconds before acquiring a process whose cleanup would be owed.
+    # bool is not a duration, and arbitrary coercion must not run caller code.
+    require(type(timeout) in (int, float), 'cli-invalid-timeout')
+    try:
+        budget = float(timeout)
+    except (OverflowError, TypeError, ValueError):
+        raise Refused('cli-invalid-timeout') from None
+    require(math.isfinite(budget) and budget > 0, 'cli-invalid-timeout')
     environment = dict(os.environ)
     for key in ('DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_TLS_VERIFY', 'DOCKER_CERT_PATH'):
         environment.pop(key, None)
     child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, env=environment)
     capture = None
-    deadline = time.monotonic() + timeout
+    deadline = time.monotonic() + budget
     try:
         capture = BoundedStageOutput(child.stdout)
         while child.poll() is None:
             capture.capture(.02)
             require(not capture.overflow, 'cli-output-limit')
             require(time.monotonic() < deadline, 'cli-deadline')
-        capture.drain(.1)
+        remaining = deadline - time.monotonic()
+        require(remaining > 0, 'cli-deadline')
+        capture.drain(min(.1, remaining))
+        require(time.monotonic() < deadline, 'cli-deadline')
         require(not capture.overflow, 'cli-output-limit')
         require(child.returncode == 0, 'cli-failed')
         return capture.data.decode('utf-8', errors='strict').strip()
     finally:
-        if child.poll() is None:
-            child.kill()  # This Popen's still-owned CLI, never a container PID.
-        child.wait(timeout=2)
-        if capture is not None:
-            capture.close()
-        else:
-            child.stdout.close()
+        try:
+            if child.poll() is None:
+                child.kill()  # This Popen's still-owned CLI, never a container PID.
+            child.wait(timeout=2)
+        finally:
+            # Capture ownership ends even when process cleanup is unconfirmed.
+            # Closing these descriptors does not establish that the CLI exited.
+            if capture is not None:
+                capture.close()
+            else:
+                child.stdout.close()
 
 
 def decoded(raw):
