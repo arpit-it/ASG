@@ -19,6 +19,9 @@ import 'package:asg/services/agent_session_admission.dart';
 import 'package:asg/services/candidate_request_lineage_store.dart';
 
 import 'package:asg/services/application_store.dart';
+import 'package:asg/services/conversation_store.dart';
+import 'package:asg/services/plan_approval_store.dart';
+import 'package:asg/services/source_generation_store.dart';
 import 'package:asg/services/generation_input.dart';
 import 'package:asg/services/generation_host_native.dart';
 
@@ -527,8 +530,14 @@ void main() {
     c.dispose();
   });
 
-  test('source failure and changed authority during inspection retain records and sanitize errors', () async {
-    for (final changed in [false, true]) {
+  for (final change in [
+    'source failure',
+    'cancellation',
+    'approval',
+    'context',
+    'working output',
+  ]) {
+    test('source inspection refuses next read after $change', () async {
       final a = await admittedReopen();
       final f = a.fixture;
       final gate = Completer<void>();
@@ -542,7 +551,7 @@ void main() {
           final h = ReopenInspectionHost();
           if (hosts.isEmpty) {
             h.sourceGate = gate;
-            h.failSource = !changed;
+            h.failSource = change == 'source failure';
           }
           hosts.add(h);
           return h;
@@ -550,27 +559,49 @@ void main() {
       );
       final opening = c.open();
       await tick();
-      if (changed) {
-        await AgentSessionStore(
-          f.records,
-          project,
-        ).requestCancellation(a.journal.admittedSession!);
+      switch (change) {
+        case 'cancellation':
+          await AgentSessionStore(
+            f.records,
+            project,
+          ).requestCancellation(a.journal.admittedSession!);
+        case 'approval':
+          await PlanApprovalStore(
+            f.records,
+          ).save(project, ConversationStore(f.records).load(project.id), false);
+        case 'context':
+          f.records.values[CandidateReopenContextStore.keyFor(project.id, 1)] =
+              '{private changed context';
+        case 'working output':
+          await SourceGenerationStore(f.records).save(
+            project.id,
+            GeneratedProject.fromJson({
+              ...f.basis.working.toJson(),
+              'directory': '/new-working',
+            }),
+          );
       }
       final before = Map.of(f.records.values);
       gate.complete();
       await opening;
+      expect(hosts.first.checked, ['/working']);
+      expect(hosts.last.checked, isEmpty);
       expect(c.candidate, isNull);
       expect(c.actionsEnabled, isFalse);
+      expect(c.busy, isFalse);
       expect(c.error, isNotNull);
       expect(c.error, isNot(contains('private prompt')));
+      expect(c.error, isNot(contains('private changed context')));
       expect(
-        hosts.every((h) => h.disposals == 1 && h.verifications == 0),
+        hosts.every(
+          (h) => h.disposals == 1 && h.verifications == 0 && h.generations == 0,
+        ),
         isTrue,
       );
       expect(f.records.values, before);
       c.dispose();
-    }
-  });
+    });
+  }
 
   test('disposal during source inspection suppresses late controller publication and updates', () async {
     final a = await admittedReopen();

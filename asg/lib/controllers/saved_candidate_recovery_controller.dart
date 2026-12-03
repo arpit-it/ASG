@@ -163,6 +163,9 @@ class SavedCandidateRecoveryController extends BaseController {
         basis.working,
       );
       if (isDisposed || epoch != _epoch) return;
+      // This reloads the selected session, approval and saved input identities;
+      // a completed first read cannot authorize a second read after revocation.
+      _store.requireUnchanged(context);
       await (candidateHost as CandidateSourceInspectionHost).checkSources(
         run.snapshot,
       );
