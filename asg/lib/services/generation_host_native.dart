@@ -67,7 +67,10 @@ class NativeGenerationHost
     if (_commandRunning) throw StateError('A command is already running.');
     _preparedReceiptDirectory = null;
     _preparedReceiptRun = null;
-    final directory = await _receiptFiles.prepare(run, authorize);
+    final directory = await _receiptFiles.prepare(run, () {
+      checkOpen();
+      authorize();
+    });
     authorize();
     checkOpen();
     _preparedReceiptDirectory = directory;

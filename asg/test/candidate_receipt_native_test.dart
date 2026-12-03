@@ -198,6 +198,41 @@ void main() {
     },
   );
 
+  test(
+    'native host closure guards preparation even with a no-op caller guard',
+    () async {
+      final allocated = Completer<Directory>();
+      final release = Completer<void>();
+      final gated = GatedDirectory(root, allocated, release);
+      final host = NativeGenerationHost(
+        receiptFiles: CandidateReceiptFiles(root: () async => gated),
+      );
+      var closed = false;
+      final preparing = host.prepareCandidateReceipts(run, () {});
+      final rejected = expectLater(preparing, throwsStateError);
+      try {
+        final directory = await allocated.future.timeout(
+          const Duration(seconds: 5),
+        );
+        expect((await directory.stat()).mode & 0x3f, isNot(0));
+        await host.dispose();
+        closed = true;
+        release.complete();
+        await rejected;
+        expect((await directory.stat()).mode & 0x3f, isNot(0));
+        expect(await File('${directory.path}/context.json').exists(), isFalse);
+        expect(
+          await File('${directory.path}/resolve.launch.json').exists(),
+          isFalse,
+        );
+      } finally {
+        if (!closed) await host.dispose();
+        if (!release.isCompleted) release.complete();
+        await rejected;
+      }
+    },
+  );
+
   test('actual helper process creation reopens independently from its completion', () async {
     final directory = await files.prepare(run, () {});
     final marker = File('${candidate.path}/observed-once.txt');
