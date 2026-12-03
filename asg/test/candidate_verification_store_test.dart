@@ -5,6 +5,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:asg/controllers/source_candidate_controller.dart';
+import 'package:asg/models/approved_source_proposal.dart';
+import 'package:asg/models/source_edit_proposal.dart';
+import 'package:asg/services/plan_approval_store.dart';
 import 'package:asg/models/candidate_verification_run.dart';
 import 'package:asg/services/candidate_verification_store.dart';
 import 'package:asg/services/studio_database.dart';
@@ -12,11 +16,139 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sembast/sembast_io.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'approved_source_proposer_test.dart' show seed;
+import 'planning_conversation_test.dart' show project;
+import 'source_generation_controller_test.dart' show FixtureHost;
 import 'candidate_failure_test.dart' show failure;
 import 'source_candidate_controller_test.dart' show AtomicRecords;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  Map<String, dynamic> timestampRun(String text) => {
+    'number': 1,
+    'startedAt': text,
+    'snapshot': failure().toJson(),
+    'finished': true,
+  };
+
+  test(
+    'impossible saved timestamp components refuse without changing records',
+    () {
+      final records = AtomicRecords();
+      final store = CandidateVerificationStore(records, 'p');
+      for (final text in [
+        '2026-02-31T00:00:00Z',
+        '2026-02-29T00:00:00Z',
+        '1900-02-29T00:00:00Z',
+        '2100-02-29T00:00:00Z',
+        '2026-04-31T00:00:00Z',
+        '2026-00-01T00:00:00Z',
+        '2026-13-01T00:00:00Z',
+        '2026-01-00T00:00:00Z',
+        '2026-01-32T00:00:00Z',
+        '20260132T000000Z',
+        '2026-01-01T25:00:00Z',
+        '2026-01-01T24:01:00Z',
+        '2026-01-01T24:00:00.0000001Z',
+        '2026-01-01T00:60:00Z',
+        '2026-01-01T00:00:60Z',
+        '2026-01-01T00:00:00+24:00',
+        '2026-01-01T00:00:00-00:60',
+        '2026-01-01T00:00:00+99',
+        'PRIVATE_INVALID_TIMESTAMP',
+        '2026-01-01T00:00:00',
+      ]) {
+        records.values[store.key] = jsonEncode({
+          'version': 1,
+          'runs': [timestampRun(text)],
+        });
+        final before = Map.of(records.values);
+        expect(
+          store.load,
+          throwsA(
+            isA<FormatException>().having(
+              (error) => error.toString(),
+              'private diagnostic',
+              isNot(contains(text)),
+            ),
+          ),
+          reason: text,
+        );
+        expect(records.values, before, reason: text);
+      }
+    },
+  );
+
+  test(
+    'valid legacy timestamp syntax retains UTC conversion and precision',
+    () {
+      for (final text in [
+        '2024-02-29T00Z',
+        '2000-02-29T00z',
+        '1900-02-28T23:59:59.123456789Z',
+        '20260228T235959Z',
+        '2026-02-28 23:59:59 Z',
+        '2026-02-28T23:59:59,123456789z',
+        '+002026-02-28T23:59:59+02:30',
+        '-000004-02-29T12:00:00Z',
+        '0000-02-29T00Z',
+        '2026-12-31T24:00:00.000000000Z',
+        '2026-12-31T23:59:59-23:59',
+        '2026-02-28T00-00',
+        '+275760-09-13T00:00:00Z',
+        '-271821-04-20T00:00:00Z',
+      ]) {
+        final value = CandidateVerificationRun.fromJson(timestampRun(text));
+        expect(value.startedAt, DateTime.parse(text), reason: text);
+        expect(value.startedAt.isUtc, isTrue, reason: text);
+        expect(
+          CandidateVerificationRun.fromJson(value.toJson()).startedAt,
+          value.startedAt,
+          reason: text,
+        );
+      }
+    },
+  );
+
+  test('controller marks impossible journal time unavailable and retains raw evidence', () async {
+    final records = AtomicRecords();
+    await seed(records);
+    final store = CandidateVerificationStore(records, project.id);
+    records.values[store.key] = jsonEncode({
+      'version': 1,
+      'runs': [timestampRun('2026-02-31T00:00:00Z')],
+    });
+    final before = Map.of(records.values);
+    final host = FixtureHost();
+    final approval = PlanApprovalStore(records).load(project.id)!;
+    final controller = SourceCandidateController(
+      project: project,
+      candidate: failure(),
+      records: records,
+      host: host,
+      evidence: ApprovedSourceProposal(
+        projectId: project.id,
+        boardTaskId: 'Tanalyze',
+        approval: approval,
+        proposal: SourceEditProposal.parse(
+          {
+            'summary': 'Change',
+            'changes': [
+              {'path': 'lib/main.dart', 'before': 'a', 'after': 'b'},
+            ],
+          },
+          originals: {'lib/main.dart': 'a'},
+        ),
+      ),
+      publish: (_, _, _) => throw StateError('History cannot publish'),
+    );
+    addTearDown(controller.dispose);
+    expect(controller.historyError, isNotNull);
+    expect(controller.history, isEmpty);
+    expect(records.values, before);
+    expect(host.verifications, 0);
+  });
+
   test(
     'recovery action commits atomically and never replaces existing evidence',
     () async {

@@ -55,10 +55,7 @@ class CandidateVerificationRun {
             snapshot.phase != SourceGenerationPhase.failed)) {
       throw const FormatException('Invalid candidate verification outcome.');
     }
-    final startedAt = DateTime.parse(json['startedAt'] as String);
-    if (!startedAt.isUtc) {
-      throw const FormatException('Verification timestamp must be UTC.');
-    }
+    final startedAt = _verificationTimestamp(json['startedAt'] as String);
     return CandidateVerificationRun(
       number: json['number'] as int,
       startedAt: startedAt,
@@ -100,5 +97,49 @@ class CandidateVerificationJournal {
       }
     }
     return CandidateVerificationJournal(runs);
+  }
+}
+
+// Keep DateTime.parse's legacy syntax/UTC conversion, but not its silent
+// normalization of impossible calendar or clock components. This is not a
+// general ISO conformance parser or a timestamp migration.
+DateTime _verificationTimestamp(String text) {
+  const invalid = FormatException('Invalid verification timestamp.');
+  final syntax = RegExp(
+    r'^([+-]?\d{4,6})-?(\d\d)-?(\d\d)'
+    r'(?:[ T](\d\d)(?::?(\d\d)(?::?(\d\d)(?:[.,](\d+))?)?)?'
+    r'( ?[zZ]| ?([-+])(\d\d)(?::?(\d\d))?)?)?$',
+  );
+  try {
+    final match = syntax.firstMatch(text);
+    if (match == null) throw invalid;
+    int component(int group) => int.parse(match[group] ?? '0');
+    final year = component(1), month = component(2), day = component(3);
+    final leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    final days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if (month < 1 || month > 12 || day < 1 || day > days[month - 1]) {
+      throw invalid;
+    }
+    final hour = component(4), minute = component(5), second = component(6);
+    // Preserve the legacy exactly-zero 24:00 end-of-day notation. Nonzero
+    // overflow and leap-second normalization would invent a different reading.
+    final endOfDay =
+        hour == 24 &&
+        minute == 0 &&
+        second == 0 &&
+        !RegExp(r'[1-9]').hasMatch(match[7] ?? '');
+    if ((hour > 23 && !endOfDay) ||
+        minute > 59 ||
+        second > 59 ||
+        component(10) > 23 ||
+        component(11) > 59) {
+      throw invalid;
+    }
+    final value = DateTime.parse(text);
+    if (!value.isUtc) throw invalid;
+    return value;
+  } on FormatException {
+    // DateTime's parsing errors may include the original private record text.
+    throw invalid;
   }
 }
