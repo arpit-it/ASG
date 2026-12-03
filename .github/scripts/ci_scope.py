@@ -47,7 +47,7 @@ def main():
     value = 'true' if full else 'false'
     with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
         output.write(f'full={value}\n')
-    print('Full regression checks required.' if full else 'History-only diff: policy checks required.')
+    print('Runtime checks required: focused on PRs, full on manual dispatch.' if full else 'History-only diff: policy checks required.')
 
 
 if __name__ == '__main__':
