@@ -52,6 +52,36 @@ class GatedDirectory implements Directory {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+// Delay delivery only after the real flushed write completes. This does not
+// simulate cancelling a kernel write or establish power-loss durability.
+class DelayedContextFile implements File {
+  DelayedContextFile(this.inner, this.written, this.release);
+  final File inner;
+  final Completer<File> written;
+  final Completer<void> release;
+
+  @override
+  Future<File> writeAsString(
+    String contents, {
+    FileMode mode = FileMode.write,
+    Encoding encoding = utf8,
+    bool flush = false,
+  }) async {
+    await inner.writeAsString(
+      contents,
+      mode: mode,
+      encoding: encoding,
+      flush: flush,
+    );
+    written.complete(inner);
+    await release.future;
+    return inner;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   if (Platform.isWindows) {
@@ -227,6 +257,62 @@ void main() {
         );
       } finally {
         if (!closed) await host.dispose();
+        if (!release.isCompleted) release.complete();
+        await rejected;
+      }
+    },
+  );
+
+  test(
+    'closed host refuses delayed completed context write without replay',
+    () async {
+      final written = Completer<File>();
+      final release = Completer<void>();
+      final parentZone = Zone.current;
+      final host = NativeGenerationHost(receiptFiles: files);
+      final preparing = IOOverrides.runZoned(
+        () => host.prepareCandidateReceipts(run, () {}),
+        createFile: (name) {
+          final real = parentZone.run(() => File(name));
+          return name.startsWith('${root.path}/') &&
+                  name.endsWith('/context.json')
+              ? DelayedContextFile(real, written, release)
+              : real;
+        },
+      );
+      final rejected = expectLater(preparing, throwsStateError);
+      try {
+        final context = await written.future.timeout(
+          const Duration(seconds: 5),
+        );
+        final bytes = await context.readAsBytes();
+        final reservation =
+            (await root
+                        .list()
+                        .where(
+                          (entry) =>
+                              entry is File && entry.path.endsWith('.reserved'),
+                        )
+                        .toList())
+                    .single
+                as File;
+        final reservationBytes = await reservation.readAsBytes();
+        await host.dispose();
+        release.complete();
+        await rejected;
+        expect(await context.readAsBytes(), bytes);
+        expect(await reservation.readAsBytes(), reservationBytes);
+        expect(await context.parent.list().length, 1);
+        await expectLater(
+          host.prepareCandidateReceipts(run, () {}),
+          throwsStateError,
+        );
+        await expectLater(files.prepare(run, () {}), throwsStateError);
+        expect(await context.readAsBytes(), bytes);
+        expect(await reservation.readAsBytes(), reservationBytes);
+        expect(await context.parent.list().length, 1);
+      } finally {
+        await host.dispose();
         if (!release.isCompleted) release.complete();
         await rejected;
       }
