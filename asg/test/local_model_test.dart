@@ -16,10 +16,14 @@ class HeaderOnlyClient extends http.BaseClient {
   HeaderOnlyClient(this.response);
   final http.StreamedResponse response;
   int closes = 0;
+  http.BaseRequest? request;
 
   @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) async =>
-      response;
+  Future<http.StreamedResponse> send(http.BaseRequest value) async {
+    request = value;
+    return response;
+  }
+
   @override
   void close() {
     closes++;
@@ -152,6 +156,13 @@ void main() {
         expect(finished, isTrue, reason: 'Refusal headers need no body');
         expect(listened, isFalse);
         expect(client.closes, 1);
+        expect(client.request, isA<http.AbortableRequest>());
+        var requestAborted = false;
+        (client.request! as http.AbortableRequest).abortTrigger!.then((_) {
+          requestAborted = true;
+        });
+        await tester.pump();
+        expect(requestAborted, isTrue);
         expect(failure, isA<StateError>());
         expect('$failure', isNot(contains('PRIVATE_PROMPT')));
         expect('$failure', contains(status == 429 ? 'busy' : 'HTTP $status'));

@@ -53,6 +53,7 @@ class LocalModelProvider
   final int maxTokens;
   final Duration idleTimeout, totalTimeout;
   final http.Client _client;
+  Completer<void>? _requestAbort;
   bool _cancelled = false;
   ModelRuntimeMetrics? _completedMetrics;
   @override
@@ -79,7 +80,7 @@ class LocalModelProvider
     void stopListening() {
       if (!finished) {
         _cancelled = true;
-        _client.close();
+        _closeClient();
       }
       finished = true;
       deadline?.cancel();
@@ -90,6 +91,12 @@ class LocalModelProvider
 
     output = StreamController<GenerationEvent>(
       onListen: () {
+        if (_cancelled) {
+          finished = true;
+          output.addError(_SafeModelFailure('Provider has been cancelled.'));
+          unawaited(output.close());
+          return;
+        }
         _completedResponseModel = null;
         _pendingResponseModel = null;
         _completedMetrics = null;
@@ -99,7 +106,7 @@ class LocalModelProvider
           if (finished) return;
           finished = true;
           _cancelled = true;
-          _client.close();
+          _closeClient();
           output.addError(
             TimeoutException(
               'Local model exceeded the total generation limit.',
@@ -112,7 +119,9 @@ class LocalModelProvider
             if (!finished) output.add(event);
           },
           onError: (Object error, StackTrace stack) {
-            if (finished) return;
+            // Request abortion can finish before an outer async generator's
+            // cancellation reaches this stream. Discard that late transport error.
+            if (finished || _cancelled) return;
             _pendingResponseModel = null;
             _pendingMetrics = null;
             _transportSucceeded = false;
@@ -147,9 +156,15 @@ class LocalModelProvider
 
   Stream<GenerationEvent> _generateEvents(String prompt) async* {
     if (_cancelled) throw _SafeModelFailure('Provider has been cancelled.');
+    final abort = _requestAbort = Completer<void>();
     yield const GenerationEvent.phase(GenerationPhase.thinking);
+    if (_cancelled) return;
     final request =
-        http.Request('POST', config.endpoint.resolve('chat/completions'))
+        http.AbortableRequest(
+            'POST',
+            config.endpoint.resolve('chat/completions'),
+            abortTrigger: abort.future,
+          )
           // A redirect must not change the selected connection or send prompts
           // to another destination. BrowserClient also uses fetch redirect:error.
           ..followRedirects = false
@@ -170,7 +185,7 @@ class LocalModelProvider
     if (response.statusCode != 200) {
       if (response.statusCode >= 300 && response.statusCode < 400) {
         // Do not await an untrusted redirect body before refusing it.
-        _client.close();
+        _closeClient();
         throw _SafeModelFailure(
           'Local model redirects are refused. Check the selected local endpoint and retry.',
         );
@@ -192,7 +207,7 @@ class LocalModelProvider
       } else {
         // Refusal headers are conclusive. Waiting for an irrelevant error body
         // can stall busy/failure reporting until the total generation deadline.
-        _client.close();
+        _closeClient();
       }
       throw _SafeModelFailure(
         response.statusCode == 429
@@ -339,8 +354,16 @@ class LocalModelProvider
     );
   }
 
-  Never _responseTooLarge() {
+  void _closeClient() {
+    // BrowserClient.close only tracks sends until headers arrive. The request's
+    // abort trigger retains ownership through response streaming as well.
+    final abort = _requestAbort;
+    if (abort != null && !abort.isCompleted) abort.complete();
     _client.close();
+  }
+
+  Never _responseTooLarge() {
+    _closeClient();
     throw _SafeModelFailure(
       'Local model response exceeded the 1 MiB transport limit. '
       'Try a smaller output budget or check the local server; no completion was accepted.',
@@ -370,6 +393,6 @@ class LocalModelProvider
     _pendingResponseModel = null;
     _completedMetrics = null;
     _pendingMetrics = null;
-    _client.close();
+    _closeClient();
   }
 }
