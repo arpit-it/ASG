@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:asg/controllers/chat_controller.dart';
 import 'package:asg/models/local_model_config.dart';
 import 'package:asg/services/conversation_store.dart';
@@ -32,7 +35,133 @@ class _Reply implements ModelResponseIdentityProvider {
   }
 }
 
+class _CancellationFailureProvider implements ModelProvider {
+  _CancellationFailureProvider(this.synchronous);
+  final bool synchronous;
+  final started = Completer<void>();
+  final body = StreamController<String>();
+  bool failCancellation = true;
+
+  @override
+  Stream<String> generate(String prompt) {
+    started.complete();
+    return body.stream;
+  }
+
+  @override
+  Future<void> cancel() {
+    unawaited(body.close());
+    if (!failCancellation) return Future<void>.value();
+    if (synchronous) throw StateError('PRIVATE_CANCEL');
+    return Future<void>.error(StateError('PRIVATE_CANCEL'));
+  }
+}
+
 void main() {
+  for (final disposing in [false, true]) {
+    for (final synchronous in [false, true]) {
+      test(
+        'Chat cancellation failure stays private dispose=$disposing sync=$synchronous',
+        () async {
+          final uncaught = <Object>[];
+          final escaped = <Object>[];
+          final setupErrors = <Object>[];
+          final done = Completer<void>();
+          var disposedAtAction = false;
+          var lateNotifications = 0;
+          var savedOnlyQuestion = false;
+          var privateState = false;
+          var followupSucceeded = false;
+          Future<void> scenario() async {
+            final records = Records();
+            await ModelSettingsStore(records)
+                .save(const LocalModelConfig(model: 'requested-model'));
+            final broken = _CancellationFailureProvider(synchronous);
+            ModelProvider current = broken;
+            final chat = ChatController(
+              project,
+              openStore: () async => ConversationStore(records),
+              createProvider: (_) => current,
+            );
+            var notifications = 0;
+            chat.addListener(() {
+              notifications++;
+            });
+            try {
+              await chat.load();
+              final request = chat.send('Saved question');
+              await broken.started.future.timeout(const Duration(seconds: 1));
+              broken.body.add('Incomplete answer');
+              await Future<void>.delayed(Duration.zero);
+              try {
+                if (disposing) {
+                  chat.dispose();
+                } else {
+                  chat.cancelGeneration();
+                }
+              } catch (error) {
+                escaped.add(error);
+              }
+              disposedAtAction = chat.isDisposed;
+              final atAction = notifications;
+              await request.timeout(const Duration(seconds: 1));
+              await Future<void>.delayed(Duration.zero);
+              lateNotifications = notifications - atAction;
+              savedOnlyQuestion =
+                  chat.messages.length == 1 &&
+                  chat.messages.single.role == 'user' &&
+                  chat.messages.single.content == 'Saved question';
+              privateState =
+                  !('${chat.error} ${chat.requestDiagnostic} ${jsonEncode(records.values)}')
+                      .contains('PRIVATE_CANCEL');
+              if (!disposing) {
+                current = _Reply();
+                await chat.send('Fresh follow-up');
+                followupSucceeded =
+                    chat.messages.length == 3 &&
+                    chat.messages.first.content == 'Saved question' &&
+                    chat.messages.last.role == 'assistant';
+              }
+            } finally {
+              broken.failCancellation = false;
+              if (!chat.isDisposed) chat.dispose();
+              await Future<void>.delayed(Duration.zero);
+            }
+          }
+
+          runZonedGuarded(
+            () {
+              scenario().then(
+                (_) {
+                  done.complete();
+                },
+                onError: (Object error) {
+                  setupErrors.add(error);
+                  done.complete();
+                },
+              );
+            },
+            (error, stack) {
+              uncaught.add(error);
+            },
+          );
+          await done.future.timeout(const Duration(seconds: 3));
+          expect(setupErrors, isEmpty);
+          expect(escaped, isEmpty);
+          expect(uncaught, isEmpty);
+          expect(savedOnlyQuestion, isTrue);
+          expect(privateState, isTrue);
+          if (disposing) {
+            expect(disposedAtAction, isTrue);
+            expect(lateNotifications, 0);
+          } else {
+            expect(followupSucceeded, isTrue);
+          }
+        },
+      );
+    }
+  }
+
   for (final (failure, guidance) in [
     (ModelRequestLimitFailure(inputCeiling: true), 'Shorten the input'),
     (ModelRequestLimitFailure(), 'lower the chat output limit'),

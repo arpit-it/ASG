@@ -396,8 +396,16 @@ class ChatController extends BaseController {
     if (!busy || isDisposed || phase == GenerationPhase.applying) return;
     cancelled = true;
     phase = GenerationPhase.cancelling;
-    _provider?.cancel();
+    _cancelProvider();
     update();
+  }
+
+  void _cancelProvider() {
+    final provider = _provider;
+    if (provider == null) return;
+    // Stop/disposal must not wait on a provider or expose its cleanup errors.
+    // Request finalization retains its separate private cleanup reporting.
+    unawaited(Future<void>.sync(provider.cancel).catchError((Object _) {}));
   }
 
   bool busy = false;
@@ -632,7 +640,7 @@ class ChatController extends BaseController {
 
   @override
   void dispose() {
-    _provider?.cancel();
+    _cancelProvider();
     super.dispose();
   }
 }
