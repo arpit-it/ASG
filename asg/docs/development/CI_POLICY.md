@@ -1,24 +1,45 @@
 # CI usage policy
 
-Code, tests, tools, dependencies, workflow changes, unknown diffs and manual dispatches of the `CI` workflow
-retain the complete Flutter and Python regressions. Both required status names
-remain: `Flutter checks and web build` and `Python runtime fixtures`.
+## Focused PR validation — owner-authorized 3 December 2026
 
-Only modifications to these exact non-runtime Markdown records qualify for the
-history-only path: `asg/docs/REQUIREMENTS.md`,
+Ordinary PR publication runs implemented/relevant regression tests, not every
+Flutter/Python test and not app builds or independent-project generation. The
+required status names remain `Flutter checks and web build` and
+`Python runtime fixtures` for compatibility; the first is a historical check
+name, not a claim that a PR app build ran. Both gates require the focused job to
+succeed and propagate failed, cancelled or unexpectedly skipped checks.
+
+The deterministic planner `.github/scripts/pr_test_plan.py` selects changed/new
+regression tests and existing matching tests. A PR may extend selection with a
+changed `.github/pr-tests.json` containing only version 1 and explicit `flutter`,
+`browser`, `python` test-path lists. An unchanged manifest is ignored to prevent
+stale selection. Missing relevant tests for a runtime change or malformed/unsafe
+plans refuse with an actionable error; there is no unfiltered suite fallback.
+Selected paths must be regular contained tests, never executable declarations,
+shell snippets, flags or test-query filters. Reviewers still assess whether the
+selected tests cover the behavior and regressions.
+
+Flutter changes retain formatting and analysis plus selected VM/Chrome tests.
+Python-only changes run selected Python tests without downloading Flutter unless
+a selected existing browser integration requires the SDK. Small scope/selection
+policy tests and whitespace checks always run. Selected tests may exercise the
+feature they cover; there is no blanket app-build/generation stage in PR CI.
+
+Only modifications to the exact existing history allowlist qualify for the
+history-only route: `asg/docs/REQUIREMENTS.md`,
 `asg/docs/history/AGENT_MEMORY.md`, `asg/docs/history/PROGRESS.md`.
-Adds, deletions, renames, unknown paths, malformed diffs and missing bases require
-full checks. The scope job always runs classifier regressions and whitespace
-validation. The Flutter aggregate accepts skipped expensive jobs only for a
-successful history-only classification; failures, cancellation and unknown
-outputs fail closed. The Python required job validates scope before conditional
-runtime steps. This policy does not reuse model/device evidence.
+Its malformed/add/delete/rename cases remain explicitly tested. Other
+non-runtime documentation uses policy checks; unknown runtime selections fail
+rather than silently reporting coverage. Evidence remains tied to exact heads;
+no live model/device result is reused as different-host acceptance.
 
-PRs run validation once. Main pushes run web and independently generated-project
-builds, without duplicating the already reviewed PR regression suite. History-only
-main pushes skip builds. Manual `CI` workflow runs always run the complete suite and then
-build. All existing validation/build commands, pinned actions, read-only workflow
-permissions and time limits are preserved.
+The owner can explicitly dispatch `CI` to run the full regression suite. The
+separate unchanged `Post-merge builds` workflow performs main web and independently
+generated-project builds, or its approved owner-manual build-only fallback.
+Ordinary PRs never select the local runner. Preserve read-only permissions, pinned
+actions, required status names, repository visibility/protections and $0 budget.
+This authorization supersedes older instructions requiring complete regressions
+and builds for every PR; it does not bypass review or merge protection.
 
 ## Approved single-use local runner
 

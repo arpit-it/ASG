@@ -31,7 +31,7 @@ All GitHub reads/writes, publication and protected merges use the connected GitH
 
 ## Validation and integration
 
-Focused checks give early feedback; they do not replace required CI. Existing required Flutter checks/web build and Python fixtures remain mandatory. Documentation-only local edits need not rerun unrelated builds, but the final PR still satisfies required branch checks. Reuse prior evidence only for unchanged inputs where an explicit verification policy permits it. Changed source, input, adapter, model or host invalidates affected evidence. Skipped live inference does not verify a model.
+The 3 December 2026 owner authorization makes implemented/relevant selected regressions the ordinary PR CI path. Required Flutter/Python status names remain mandatory; their gates validate focused tests rather than app builds or an unfiltered suite. Full regression execution is explicit manual CI, and main builds use the separate build-only workflow. See CI_POLICY.md. Documentation-only local edits need not rerun unrelated builds, but the final PR still satisfies required branch checks. Reuse prior evidence only for unchanged inputs where an explicit verification policy permits it. Changed source, input, adapter, model or host invalidates affected evidence. Skipped live inference does not verify a model.
 
 Keep integration ownership through publication/check/review/merge so cooperative local writers cannot race main. If another actor changes main, safely update the candidate and repeat affected validation, fresh final PR review and required CI. The local tool cannot prevent another machine, separate clone or external contributor from changing remote main; branch protection remains authoritative.
 

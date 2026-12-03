@@ -1,0 +1,470 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright 2026 Arpit Sinha
+"""Focused PR selection regressions; all execution tests inject a mock runner."""
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+import pr_test_plan as planner
+
+
+class Fixture(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix='asg-pr-plan-')
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name).resolve()
+        self.git('init', '-q')
+        self.git('config', 'user.name', 'Fixture')
+        self.git('config', 'user.email', 'fixture@example.invalid')
+        for path in planner.POLICY_ONLY_TESTS:
+            self.write(path, '# fixed test fixture\n')
+        self.write('README.md', 'Fixture\n')
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+
+    def git(self, *args):
+        result = subprocess.run(['git', *args], cwd=self.root,
+                                capture_output=True, check=False)
+        if result.returncode:
+            self.fail('Disposable Git fixture command failed.')
+        return result.stdout
+
+    def write(self, path, text='// fixture\n'):
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+
+    def commit(self):
+        self.git('add', '--all')
+        self.git('commit', '-qm', 'fixture')
+
+    def plan(self):
+        return planner.compute_plan(self.root, self.base)
+
+    def configure(self, **groups):
+        self.write(planner.MANIFEST, json.dumps({
+            'version': 1, 'flutter': groups.get('flutter', []),
+            'browser': groups.get('browser', []), 'python': groups.get('python', []),
+        }))
+
+
+class SelectionTests(Fixture):
+    def test_exact_modified_history_allowlist_needs_no_app_tests(self):
+        for path in planner.HISTORY:
+            self.write(path, 'before')
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        for path in planner.HISTORY:
+            self.write(path, 'after')
+        self.commit()
+        plan = self.plan()
+        self.assertTrue(plan['history_only'])
+        self.assertEqual(plan['python'] + plan['flutter_vm'] + plan['browser'], [])
+        self.assertFalse(plan['requires_flutter'])
+
+    def test_added_history_is_explicit_nonhistory_policy_only(self):
+        self.write(next(iter(planner.HISTORY)), 'new history')
+        self.commit()
+        plan = self.plan()
+        self.assertFalse(plan['history_only'])
+        self.assertEqual(set(plan['python']), planner.POLICY_TESTS)
+        self.assertFalse(plan['requires_flutter'])
+
+    def test_docs_outside_allowlist_run_only_policy_tests(self):
+        self.write('README.md', 'changed')
+        self.commit()
+        plan = self.plan()
+        self.assertEqual(set(plan['python']), planner.POLICY_TESTS)
+        self.assertEqual(plan['format'], [])
+        self.assertFalse(plan['flutter_checks'])
+
+    def test_changed_new_and_matching_flutter_tests_are_sorted_explicit(self):
+        self.write('asg/test/value_test.dart')
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        self.write('asg/lib/models/value.dart')
+        self.write('asg/test/new_test.dart')
+        self.commit()
+        plan = self.plan()
+        self.assertEqual(plan['flutter_vm'], ['test/new_test.dart', 'test/value_test.dart'])
+        self.assertEqual(plan['format'], ['lib/models/value.dart', 'test/new_test.dart', 'test/value_test.dart'])
+        self.assertTrue(plan['requires_flutter'])
+        self.assertTrue(plan['flutter_checks'])
+
+    def test_python_only_matching_test_does_not_require_sdk(self):
+        self.write('asg/tools/test_value.py', '# fixture')
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        self.write('asg/tools/value.py', '# changed runtime')
+        self.commit()
+        plan = self.plan()
+        self.assertIn('asg/tools/test_value.py', plan['python'])
+        self.assertFalse(plan['requires_flutter'])
+        self.assertFalse(plan['requires_browser'])
+
+    def test_policy_tests_cannot_cover_unrelated_python_runtime(self):
+        self.write('asg/tools/value.py', '# runtime')
+        self.write('.github/scripts/test_ci_scope.py', '# changed policy test')
+        self.commit()
+        with self.assertRaisesRegex(planner.Refused, 'Changed Python runtime'):
+            self.plan()
+
+    def test_python_policy_source_selects_its_genuine_matching_policy_test(self):
+        self.write('.github/scripts/pr_test_plan.py', '# selector fixture')
+        self.commit()
+        plan = self.plan()
+        self.assertEqual(set(plan['python']), planner.POLICY_TESTS)
+        self.assertFalse(plan['requires_flutter'])
+
+    def test_missing_flutter_plan_refuses_instead_of_full_suite(self):
+        self.write('asg/lib/unmatched.dart')
+        self.commit()
+        with self.assertRaisesRegex(planner.Refused, 'Changed Flutter'):
+            self.plan()
+
+    def test_changed_manifest_supplies_nonmatching_relevant_tests(self):
+        self.write('asg/lib/models/value.dart')
+        self.write('asg/test/value_controller_test.dart')
+        self.configure(flutter=['asg/test/value_controller_test.dart'])
+        self.commit()
+        plan = self.plan()
+        self.assertEqual(plan['flutter_vm'], ['test/value_controller_test.dart'])
+
+    def test_unchanged_stale_manifest_is_ignored(self):
+        self.configure(flutter=['--invalid'])
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        self.write('README.md', 'changed')
+        self.commit()
+        self.assertFalse(self.plan()['requires_flutter'])
+
+    def test_unchanged_manifest_cannot_rescue_missing_runtime_selection(self):
+        self.write('asg/test/other_test.dart')
+        self.configure(flutter=['asg/test/other_test.dart'])
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        self.write('asg/lib/unmatched.dart')
+        self.commit()
+        with self.assertRaises(planner.Refused):
+            self.plan()
+
+    def test_browser_prefix_and_shared_tests_use_correct_platforms(self):
+        for name in ['browser_storage_test.dart', 'ask_screen_test.dart',
+                     'agent_execution_checkpoint_number_test.dart']:
+            self.write('asg/test/' + name)
+        self.commit()
+        plan = self.plan()
+        self.assertEqual(plan['flutter_vm'], ['test/agent_execution_checkpoint_number_test.dart',
+                                              'test/ask_screen_test.dart'])
+        self.assertEqual(plan['browser'], ['test/agent_execution_checkpoint_number_test.dart',
+                                          'test/ask_screen_test.dart', 'test/browser_storage_test.dart'])
+        self.assertTrue(plan['requires_browser'])
+
+    def test_browser_transport_selects_real_driver_not_skipped_bare_fixture(self):
+        self.write(planner.TRANSPORT_DRIVER, '# fixed driver')
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        self.write(planner.TRANSPORT_TEST)
+        self.commit()
+        plan = self.plan()
+        self.assertIn(planner.TRANSPORT_DRIVER, plan['python'])
+        self.assertEqual(plan['browser'], [])
+        self.assertTrue(plan['requires_flutter'])
+        self.assertTrue(plan['requires_browser'])
+
+    def test_selected_python_integration_requires_sdk_without_unrelated_analysis(self):
+        self.write('asg/tools/test_html_site_template.py', '# driver')
+        self.commit()
+        plan = self.plan()
+        self.assertTrue(plan['requires_flutter'])
+        self.assertTrue(plan['requires_browser'])
+        self.assertFalse(plan['flutter_checks'])
+
+    def test_inventory_json_infers_python_fixture_without_flutter(self):
+        self.write('asg/tools/test_acceptance_inventory.py', '# test')
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        self.write('asg/docs/development/acceptance_inventory.json', '{}')
+        self.commit()
+        plan = self.plan()
+        self.assertIn('asg/tools/test_acceptance_inventory.py', plan['python'])
+        self.assertFalse(plan['requires_flutter'])
+
+    def test_workflow_change_selects_small_policy_and_shard_checks(self):
+        self.write('.github/workflows/ci.yml', 'name: fixture')
+        self.commit()
+        self.assertEqual(set(self.plan()['python']), planner.POLICY_ONLY_TESTS)
+
+    def test_unknown_runtime_and_dependency_changes_require_useful_tests(self):
+        for path in ['script.sh', 'outside/value.dart', 'requirements.txt.lock',
+                     'package.json', 'asg/pubspec.yaml', 'requirements.txt',
+                     'asg/assets/messages.txt']:
+            with self.subTest(path=path):
+                self.write(path, 'runtime configuration')
+                self.commit()
+                with self.assertRaises(planner.Refused):
+                    self.plan()
+                (self.root / path).unlink()
+                self.commit()
+
+    def test_unknown_runtime_can_use_matching_python_test(self):
+        self.write('asg/tools/test_script.py', '# test')
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        self.write('script.sh', '# fixture')
+        self.commit()
+        self.assertIn('asg/tools/test_script.py', self.plan()['python'])
+
+    def test_deleted_source_keeps_its_existing_matching_test(self):
+        self.write('asg/lib/value.dart')
+        self.write('asg/test/value_test.dart')
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        (self.root / 'asg/lib/value.dart').unlink()
+        self.commit()
+        self.assertEqual(self.plan()['flutter_vm'], ['test/value_test.dart'])
+
+    def test_deleted_test_requires_replacement_selection(self):
+        self.write('asg/tools/test_removed.py', '# fixture')
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        (self.root / 'asg/tools/test_removed.py').unlink()
+        self.commit()
+        with self.assertRaises(planner.Refused):
+            self.plan()
+
+
+class RefusalTests(Fixture):
+    def test_malformed_diff_status_paths_utf8_duplicates_and_empty_refuse(self):
+        for raw in [b'', b'M\0', b'M\0README.md', b'R100\0a\0b\0', b'T\0a\0',
+                    b'M\0\xff\0', b'M\0../a\0', b'M\0a\0M\0a\0',
+                    b'M\0asg/test/a_test.dart?name=secret\0', b'M\0/a\0',
+                    b'M\0a\\b\0', b'M\0a//b\0', b'M\0a\nb\0', b'M\0--help\0', b'M\0asg/test/--flag_test.dart\0']:
+            with self.subTest(raw=raw), self.assertRaises(planner.Refused):
+                planner.parse_diff(raw)
+
+    def test_base_missing_or_flag_or_noncommit_refuses(self):
+        for base in [None, '--flag', 'HEAD', 'g' * 40, 'a' * 40]:
+            with self.subTest(base=base), self.assertRaises(planner.Refused):
+                planner.compute_plan(self.root, base)
+        blob = self.git('rev-parse', 'HEAD:README.md').decode().strip()
+        with self.assertRaisesRegex(planner.Refused, 'not a commit'):
+            planner.compute_plan(self.root, blob)
+
+    def test_manifest_rejects_unknown_version_keys_duplicates_and_flags(self):
+        self.write('asg/test/value_test.dart')
+        for raw in [
+            '{"version":1,"version":1,"flutter":[],"browser":[],"python":[]}',
+            '{"version":true,"flutter":[],"browser":[],"python":[]}',
+            '{"version":2,"flutter":[],"browser":[],"python":[]}',
+            '{"version":1,"flutter":[],"browser":[],"python":[],"command":"echo"}',
+            '{"version":1,"flutter":["--help"],"browser":[],"python":[]}',
+            '{"version":1,"flutter":["asg/test/value_test.dart?x=y"],"browser":[],"python":[]}',
+            '{"version":1,"flutter":["asg/test/value_test.dart","asg/test/value_test.dart"],"browser":[],"python":[]}',
+            '{"version":1,"flutter":"asg/test/value_test.dart","browser":[],"python":[]}',
+        ]:
+            with self.subTest(raw=raw):
+                self.write(planner.MANIFEST, raw)
+                self.commit()
+                with self.assertRaises((planner.Refused, ValueError)):
+                    self.plan()
+
+    def test_untracked_missing_wrong_kind_symlink_and_hardlink_tests_refuse(self):
+        self.write('asg/test/untracked_test.dart')
+        tracked = planner.tracked_paths(self.root)
+        with self.assertRaises(planner.Refused):
+            planner.test_path(self.root, 'asg/test/untracked_test.dart', 'flutter', tracked)
+        for path,kind in [('README.md', 'python'), ('asg/test/missing_test.dart', 'flutter')]:
+            with self.assertRaises(planner.Refused):
+                planner.test_path(self.root, path, kind, tracked)
+        self.write('asg/test/real_test.dart')
+        linked = self.root / 'asg/test/linked_test.dart'
+        linked.symlink_to('real_test.dart')
+        self.commit()
+        with self.assertRaisesRegex(planner.Refused, 'Linked'):
+            self.plan()
+        linked.unlink()
+        os.link(self.root / 'asg/test/real_test.dart', linked)
+        with self.assertRaisesRegex(planner.Refused, 'nonlinked'):
+            planner.test_path(self.root, 'asg/test/linked_test.dart', 'flutter', planner.tracked_paths(self.root))
+
+    def test_linked_parent_and_manifest_are_refused(self):
+        self.write('asg/test/sub/value_test.dart')
+        self.commit()
+        target = self.root / 'asg/test/sub'
+        target.rename(self.root / 'asg/test/actual')
+        target.symlink_to('actual', target_is_directory=True)
+        with self.assertRaisesRegex(planner.Refused, 'Linked'):
+            planner.test_path(self.root, 'asg/test/sub/value_test.dart', 'flutter', planner.tracked_paths(self.root))
+        manifest = self.root / planner.MANIFEST
+        manifest.symlink_to('scripts/test_ci_scope.py')
+        self.git('add', planner.MANIFEST)
+        self.git('commit', '-qm', 'linked manifest')
+        with self.assertRaises(planner.Refused):
+            self.plan()
+
+    def test_changed_python_source_and_modified_history_symlinks_refuse(self):
+        self.write('asg/tools/test_value.py', '# test')
+        self.write('outside.py', '# private fixture')
+        source = self.root / 'asg/tools/value.py'
+        source.symlink_to('../../outside.py')
+        self.commit()
+        with self.assertRaisesRegex(planner.Refused, 'Linked'):
+            self.plan()
+        source.unlink()
+        self.commit()
+        for path in planner.HISTORY:
+            self.write(path, 'before')
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        linked = self.root / next(iter(planner.HISTORY))
+        linked.unlink()
+        linked.symlink_to(self.root / 'README.md')
+        self.commit()
+        with self.assertRaises(planner.Refused):
+            self.plan()
+
+    def test_real_diff_argv_and_git_failures_refuse_clearly(self):
+        self.write('README.md', 'changed')
+        self.commit()
+        calls = []
+        def run(argv, **kwargs):
+            calls.append(argv)
+            return subprocess.run(argv, **kwargs)
+        planner.compute_plan(self.root, self.base, run=run)
+        self.assertIn(['git', 'diff', '--no-renames', '--name-status', '-z',
+                       self.base, 'HEAD'], calls)
+        failed = Mock(return_value=Mock(returncode=1, stdout=b'private'))
+        with self.assertRaisesRegex(planner.Refused, 'exact Git diff'):
+            planner.compute_plan(self.root, self.base, run=failed)
+
+    def test_mandatory_policy_tests_do_not_make_arbitrary_config_covered(self):
+        self.write('script.sh', '# runtime')
+        self.configure(python=sorted(planner.POLICY_TESTS))
+        self.commit()
+        with self.assertRaisesRegex(planner.Refused, 'runtime/configuration'):
+            self.plan()
+
+
+class RunnerTests(Fixture):
+    def selected(self):
+        self.write('asg/lib/value.dart')
+        self.write('asg/test/value_test.dart')
+        self.write('asg/test/browser_value_test.dart')
+        self.write('asg/tools/test_value.py', '# fixture')
+        self.commit()
+        return self.plan()
+
+    def test_fixed_argv_and_cwd_never_build_or_run_an_unfiltered_suite(self):
+        plan = self.selected()
+        commands = planner.commands(self.root, plan)
+        expected = [
+            (['dart', 'format', '--output=none', '--set-exit-if-changed',
+              'lib/value.dart', 'test/browser_value_test.dart', 'test/value_test.dart'], self.root / 'asg'),
+            (['flutter', 'analyze', '--no-pub'], self.root / 'asg'),
+            (['flutter', 'test', '--no-pub', 'test/value_test.dart'], self.root / 'asg'),
+            (['flutter', 'test', '--no-pub', '--platform', 'chrome', 'test/browser_value_test.dart'], self.root / 'asg'),
+        ] + [([sys.executable, '-B', p], self.root) for p in sorted(plan['python'])]
+        self.assertEqual(commands, expected)
+        for argv, _ in commands:
+            self.assertNotIn('build', argv)
+            if argv[:2] == ['flutter', 'test']:
+                self.assertTrue(any(p.endswith('_test.dart') for p in argv))
+        runner = Mock(return_value=Mock(returncode=0))
+        self.assertEqual(planner.run_plan(self.root, plan, run=runner), 0)
+        self.assertEqual(runner.call_count, len(commands))
+
+    def test_failures_stop_later_tests_and_preserve_exit_status(self):
+        plan = self.selected()
+        runner = Mock(side_effect=[Mock(returncode=0), Mock(returncode=7)])
+        self.assertEqual(planner.run_plan(self.root, plan, run=runner), 7)
+        self.assertEqual(runner.call_count, 2)
+
+    def test_executor_revalidates_selected_paths_after_planning(self):
+        plan = self.selected()
+        plan['flutter_vm'] = ['--help']
+        runner = Mock()
+        with self.assertRaises(planner.Refused):
+            planner.run_plan(self.root, plan, run=runner)
+        runner.assert_not_called()
+
+    def test_cli_outputs_and_run_share_exact_plan_and_args(self):
+        plan = self.selected()
+        event = self.root / 'event.json'
+        event.write_text(json.dumps({'pull_request': {'base': {'sha': self.base}}}))
+        output = self.root / 'github-output'
+        env = {'GITHUB_EVENT_NAME': 'pull_request', 'GITHUB_EVENT_PATH': str(event)}
+        stdout = io.StringIO()
+        runner = Mock(return_value=Mock(returncode=0))
+        with contextlib.redirect_stdout(stdout):
+            result = planner.main(['--run', '--github-output', str(output)],
+                                  repo_root=self.root, environ=env, run=runner)
+        self.assertEqual(result, 0)
+        self.assertEqual(json.loads(stdout.getvalue()), plan)
+        self.assertEqual(output.read_text(), 'flutter=true\nbrowser=true\npython=true\n')
+        expected = planner.commands(self.root, plan)
+        self.assertEqual([c.args[0] for c in runner.call_args_list], [c for c,_ in expected])
+
+    def test_list_is_command_free_and_python_only_outputs_no_sdk(self):
+        self.write('asg/tools/test_value.py', '# test')
+        self.commit()
+        event = self.root / 'event.json'
+        event.write_text(json.dumps({'pull_request': {'base': {'sha': self.base}}}))
+        output = self.root / 'github-output'
+        env = {'GITHUB_EVENT_NAME': 'pull_request', 'GITHUB_EVENT_PATH': str(event)}
+        stdout = io.StringIO()
+        runner = Mock()
+        with contextlib.redirect_stdout(stdout):
+            code = planner.main(['--list', '--github-output', str(output)],
+                                repo_root=self.root, environ=env, run=runner)
+        self.assertEqual(code, 0)
+        self.assertFalse(json.loads(stdout.getvalue())['requires_flutter'])
+        self.assertEqual(output.read_text(), 'flutter=false\nbrowser=false\npython=true\n')
+        runner.assert_not_called()
+
+    def test_missing_relevance_never_writes_success_outputs_or_runs_commands(self):
+        self.write('asg/tools/uncovered.py', '# runtime')
+        self.commit()
+        event = self.root / 'event.json'
+        event.write_text(json.dumps({'pull_request': {'base': {'sha': self.base}}}))
+        output = self.root / 'github-output'
+        env = {'GITHUB_EVENT_NAME': 'pull_request', 'GITHUB_EVENT_PATH': str(event)}
+        runner = Mock()
+        with contextlib.redirect_stderr(io.StringIO()):
+            code = planner.main(['--run', '--github-output', str(output)],
+                                repo_root=self.root, environ=env, run=runner)
+        self.assertEqual(code, 2)
+        self.assertFalse(output.exists())
+        runner.assert_not_called()
+
+    def test_malformed_event_and_mutually_exclusive_modes_refuse(self):
+        event = self.root / 'event.json'
+        event.write_text('{invalid')
+        env = {'GITHUB_EVENT_NAME': 'pull_request', 'GITHUB_EVENT_PATH': str(event)}
+        runner = Mock()
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(planner.main(['--list'], repo_root=self.root,
+                                          environ=env, run=runner), 2)
+            for args in [['--run', '--list'], ['--build']]:
+                with self.assertRaises(SystemExit):
+                    planner.main(args, repo_root=self.root, environ=env, run=runner)
+        runner.assert_not_called()
+
+    def test_manual_or_missing_event_refuses_without_running_tests(self):
+        for env in [{}, {'GITHUB_EVENT_NAME': 'workflow_dispatch'}]:
+            runner = Mock()
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(planner.main(['--run'], repo_root=self.root,
+                                             environ=env, run=runner), 2)
+            runner.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()
