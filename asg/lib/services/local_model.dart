@@ -190,7 +190,9 @@ class LocalModelProvider
           // Older endpoints may return a plain-text HTTP error.
         }
       } else {
-        await response.stream.take(1).drain<void>();
+        // Refusal headers are conclusive. Waiting for an irrelevant error body
+        // can stall busy/failure reporting until the total generation deadline.
+        _client.close();
       }
       throw _SafeModelFailure(
         response.statusCode == 429
