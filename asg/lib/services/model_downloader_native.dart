@@ -28,6 +28,7 @@ class NativeModelDownloader {
     String revision,
     String destination, {
     bool resume = false,
+    Future<({String script, String destination})> Function()? prepare,
     Duration timeout = const Duration(hours: 6),
   }) async {
     if (_reserved) throw StateError('A model transfer is already active.');
@@ -39,6 +40,26 @@ class NativeModelDownloader {
     _finished = done.future;
     StreamSubscription<List<int>>? output, errors;
     try {
+      if (prepare != null) {
+        try {
+          final command = await prepare();
+          script = command.script;
+          destination = command.destination;
+        } catch (_) {
+          if (_interruption == null) rethrow;
+          _publish(progress.withPhase(_interruption!));
+          throw const DownloadInterrupted();
+        }
+      }
+      if (_interruption != null) {
+        _publish(progress.withPhase(_interruption!));
+        throw const DownloadInterrupted();
+      }
+      if (elapsed.elapsed >= timeout) {
+        throw TimeoutException(
+          'Model download preparation exceeded its deadline.',
+        );
+      }
       final process = await Process.start(python, [
         '-u',
         script,
@@ -94,10 +115,12 @@ class NativeModelDownloader {
         if (!outputDone.isCompleted) outputDone.complete();
         if (!errorsDone.isCompleted) errorsDone.complete();
       };
-      if (_interruption != null) process.kill(ProcessSignal.sigterm);
+      // Stop may precede delivery of the owned process handle. Apply the same
+      // bounded escalation once ownership arrives, even if TERM is ignored.
+      if (_interruption != null) await _terminate(process);
       int code;
       try {
-        code = await process.exitCode.timeout(timeout);
+        code = await process.exitCode.timeout(timeout - elapsed.elapsed);
       } on TimeoutException {
         await _terminate(process);
         rethrow;
@@ -170,7 +193,10 @@ class NativeModelDownloader {
       ),
     );
     final process = _process;
-    if (process != null) await _terminate(process);
+    // No process exists during preparation. Latch the request without waiting
+    // on uninterruptible asset/filesystem work; run checks it before launch.
+    if (process == null) return;
+    await _terminate(process);
     await _closeOutput?.call();
     await _finished;
   }
