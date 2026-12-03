@@ -508,6 +508,8 @@ class RuntimeSetupController extends BaseController {
     invalidateCapabilities();
     ModelRepository.parse(values.repository);
     await _saveSetup(values);
+    // The settings write may finish after closure; it grants no new transfer.
+    if (isDisposed) return;
     _setup = values;
     _status = 'Downloading model artifacts. This may be a large transfer; see the log.';
     update();
