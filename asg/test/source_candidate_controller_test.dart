@@ -20,6 +20,7 @@ import 'package:asg/models/build_plan.dart';
 import 'package:asg/models/candidate_failure.dart';
 import 'package:asg/models/candidate_verification_run.dart';
 import 'package:asg/models/candidate_operation_receipt.dart';
+import 'package:asg/models/candidate_launch_observation.dart';
 import 'package:asg/models/candidate_recovery_status.dart';
 import 'package:asg/models/source_edit_proposal.dart';
 import 'package:asg/models/source_generation.dart';
@@ -225,6 +226,44 @@ class PrivateCleanupHost extends FixtureHost {
   Future<void> dispose() async {
     await super.dispose();
     throw StateError('private-prompt token=private-token /private/path');
+  }
+}
+
+class LaunchCheckHost extends ReceiptCheckHost
+    implements CandidateLaunchObservationHost {
+  bool failLaunch = false, wrongLaunchSource = false;
+  int launchReads = 0;
+  Completer<List<CandidateLaunchObservation>>? launchDeferred;
+
+  CandidateLaunchObservation observation(CandidateVerificationRun run) {
+    final completion = receipt(run);
+    final context = completion.context;
+    return CandidateLaunchObservation(
+      context: wrongLaunchSource
+          ? CandidateReceiptContext(
+              dispatchId: context.dispatchId,
+              sourceFingerprint: 'f' * 64,
+              approvalFingerprint: context.approvalFingerprint,
+              executionFingerprint: context.executionFingerprint,
+              hostSessionId: context.hostSessionId,
+            )
+          : context,
+      operation: completion.operation,
+    );
+  }
+
+  @override
+  Future<List<CandidateLaunchObservation>> readCandidateLaunchObservations(
+    CandidateVerificationRun run, {
+    void Function()? checkCurrent,
+  }) async {
+    checkCurrent?.call();
+    launchReads++;
+    if (failLaunch) throw StateError('PRIVATE_LAUNCH_PATH');
+    final found =
+        await (launchDeferred?.future ?? Future.value([observation(run)]));
+    checkCurrent?.call();
+    return found;
   }
 }
 
@@ -585,6 +624,205 @@ void main() {
       expect(message, isNot(contains(marker)));
     }
   }
+
+  Future<LaunchCheckHost> openLaunchHistory({
+    bool failure = false,
+    bool wrongSource = false,
+    bool deferred = false,
+  }) async {
+    final initial = candidate.result.copy(
+      phase: SourceGenerationPhase.verifying,
+      steps: [],
+      pendingOperation: 'resolve',
+    );
+    final evidence = candidate.evidence;
+    candidate.dispose();
+    await CandidateVerificationStore(records, project.id).start(initial, () {});
+    final host = LaunchCheckHost()
+      ..failLaunch = failure
+      ..wrongLaunchSource = wrongSource;
+    if (deferred) {
+      host.launchDeferred = Completer<List<CandidateLaunchObservation>>();
+    }
+    candidateHost = host;
+    candidate = SourceCandidateController(
+      project: project,
+      candidate: initial,
+      evidence: evidence,
+      records: records,
+      host: host,
+      publish: candidate.publish,
+    );
+    await tick();
+    return host;
+  }
+
+  test('historical launch and actual completion stay separate from unknown journal', () async {
+    await openLaunchHistory();
+    final run = candidate.history.single;
+    final before = Map.of(records.values);
+    expect(
+      candidate.launchObservationsFor(run).single.context.dispatchId,
+      run.dispatchId,
+    );
+    expect(candidate.receiptsFor(run).single.result.exitCode, -1);
+    expect(run.snapshot.steps, isEmpty);
+    expect(run.snapshot.pendingOperation, 'resolve');
+    expect(candidate.launchHistoryError, isNull);
+    expect(candidate.canPromote, isFalse);
+    expect(records.values, before);
+    expect(workingHost.server, isTrue);
+  });
+
+  test(
+    'launch lookup refuses another run identity with the same run number',
+    () async {
+      await openLaunchHistory();
+      final run = candidate.history.single;
+      final other = CandidateVerificationRun(
+        number: run.number,
+        startedAt: run.startedAt,
+        snapshot: run.snapshot,
+        finished: run.finished,
+        dispatchId: 'another:3',
+      );
+      expect(candidate.launchObservationsFor(run), hasLength(1));
+      expect(candidate.launchObservationsFor(other), isEmpty);
+    },
+  );
+
+  test(
+    'unreadable journal does not relabel unavailable launch evidence as absent',
+    () async {
+      await openLaunchHistory();
+      final run = candidate.history.single;
+      final key = CandidateVerificationStore(records, project.id).key;
+      records.values[key] = '{PRIVATE_BAD_JOURNAL';
+      final before = Map.of(records.values);
+      await candidate.acknowledgeStopped(run);
+      await tick();
+      expect(candidate.historyError, isNotNull);
+      expect(candidate.launchObservationsFor(run), isEmpty);
+      expect(candidate.launchEvidenceSummaryFor(run), contains('unavailable'));
+      expect(
+        candidate.launchEvidenceSummaryFor(run),
+        isNot(contains('No process-creation')),
+      );
+      expect(records.values, before);
+    },
+  );
+
+  for (final wrongSource in [false, true]) {
+    test(
+      'invalid optional launch cannot erase completion wrongSource=$wrongSource',
+      () async {
+        await openLaunchHistory(
+          failure: !wrongSource,
+          wrongSource: wrongSource,
+        );
+        final run = candidate.history.single;
+        final before = Map.of(records.values);
+        expect(candidate.launchObservationsFor(run), isEmpty);
+        expect(candidate.launchHistoryError, isNotNull);
+        expect(
+          candidate.launchHistoryError,
+          isNot(contains('PRIVATE_LAUNCH_PATH')),
+        );
+        expect(candidate.receiptsFor(run).single.result.exitCode, -1);
+        expect(candidate.receiptHistoryError, isNull);
+        expect(run.snapshot.steps, isEmpty);
+        expect(records.values, before);
+      },
+    );
+  }
+
+  test('disposed launch cache suppresses late reads and publication', () async {
+    final host = await openLaunchHistory(deferred: true);
+    final run = candidate.history.single;
+    final before = Map.of(records.values);
+    var notifications = 0;
+    candidate.addListener(() {
+      notifications++;
+    });
+    candidate.dispose();
+    host.launchDeferred!.complete([host.observation(run)]);
+    await tick();
+    expect(candidate.launchObservationsFor(run), isEmpty);
+    expect(host.launchReads, 1);
+    expect(notifications, 0);
+    expect(records.values, before);
+  });
+
+  test('acknowledgement keeps matched historical launch without accepting stale refresh', () async {
+    final host = await openLaunchHistory(deferred: true);
+    final old = candidate.history.single;
+    await candidate.acknowledgeStopped(old);
+    expect(candidate.error, isNull);
+    expect(host.launchReads, 2);
+    final before = Map.of(records.values);
+    final pending = host.launchDeferred!;
+    host.launchDeferred = null;
+    pending.complete([host.observation(candidate.history.single)]);
+    await tick();
+    final run = candidate.history.single;
+    expect(run.finished, isTrue);
+    expect(
+      candidate.launchObservationsFor(run).single.context.dispatchId,
+      old.dispatchId,
+    );
+    expect(run.snapshot.steps, isEmpty);
+    expect(records.values, before);
+  });
+
+  testWidgets(
+    'history displays process creation separately from saved actual result',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.runAsync(() async {
+        await openLaunchHistory();
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: SourceCandidateView(controller: candidate),
+            ),
+          ),
+        ),
+      );
+      await tester.ensureVisible(find.text('Saved candidate check runs'));
+      await tester.tap(find.text('Saved candidate check runs'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.textContaining('Run 1:').first);
+      await tester.tap(find.textContaining('Run 1:').first);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Historical process-creation report for resolve.'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(
+          'Tool execution, current activity and cleanup are not confirmed',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Retained resolve result: exit -1'),
+        findsOneWidget,
+      );
+      expect(candidate.history.single.snapshot.steps, isEmpty);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   test('host exception stays private in diagnostics and saved history; retry succeeds', () async {
     final original = records.values['studio.generation.v1.${project.id}'];

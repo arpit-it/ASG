@@ -140,6 +140,8 @@ class _SourceCandidateViewState extends State<SourceCandidateView> {
           SelectableText(error),
         if (controller.acknowledgementHistoryError != null)
           SelectableText(controller.acknowledgementHistoryError!),
+        if (controller.launchHistoryError != null)
+          SelectableText(controller.launchHistoryError!),
         if (controller.receiptHistoryError != null)
           SelectableText(controller.receiptHistoryError!),
         if (controller.historyError != null)
@@ -184,6 +186,15 @@ class _SourceCandidateViewState extends State<SourceCandidateView> {
                       const Text(
                         'Saved Stop request. This does not confirm command exit or cleanup.',
                       ),
+                    if (controller.launchEvidenceSupported) ...[
+                      Text(controller.launchEvidenceSummaryFor(run)),
+                      for (final observation
+                          in controller.launchObservationsFor(run))
+                        Text(
+                          'Historical process-creation report for ${observation.operation.name}. '
+                          'Tool execution, current activity and cleanup are not confirmed by this report.',
+                        ),
+                    ],
                     for (final receipt in controller.receiptsFor(run))
                       ExpansionTile(
                         title: Text(

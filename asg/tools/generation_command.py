@@ -133,7 +133,7 @@ class BoundedStageOutput:
             self.stream.close()
 
 
-def run(executable, arguments, cwd, timeout, parent_pid=None, environment=None):
+def run(executable, arguments, cwd, timeout, parent_pid=None, environment=None, *, launch_observer=None):
     query_exit = _nonreaping_wait()  # Refuse unavailable capability before launch.
     owner = os.getpid()
     owned_pid = None
@@ -174,6 +174,16 @@ def run(executable, arguments, cwd, timeout, parent_pid=None, environment=None):
         owned_pid = process.pid
         captured = BoundedStageOutput(process.stdout)
         deadline = time.monotonic() + timeout
+        if launch_observer is not None:
+            # Historical direct-child creation only. The root may already have
+            # exited; retained ownership does not establish tool exec or cleanup.
+            root_exit()
+            try:
+                launch_observer()
+            except Exception:
+                raise RuntimeError('Command-root observation could not be retained') from None
+            if time.monotonic() >= deadline:
+                timed_out = True
         while root_exit() is None:
             if parent_pid and os.getppid() != parent_pid:
                 cancelled.set()
@@ -415,7 +425,9 @@ def offline_sdk_file(path, snapshot_root):
     return resolved
 
 
-def confined_operation(directory, sdk, operation, timeout, parent_pid, test_file=None, test_name=None, *, offline=False):
+def confined_operation(directory, sdk, operation, timeout, parent_pid, test_file=None, test_name=None, *, offline=False, launch_observer=None):
+    if launch_observer is not None and (offline or test_file is not None or test_name is not None):
+        raise ValueError('Launch observation requires ordinary confined verification')
     if offline:
         if operation not in ('resolve', 'analyze', 'build'):
             raise ValueError('Only offline snapshot checks are allowed')
@@ -511,7 +523,8 @@ def confined_operation(directory, sdk, operation, timeout, parent_pid, test_file
             result = run('/usr/bin/sandbox-exec', [
             '-f', str(profile), str(dart), '--packages=' + str(packages),
             str(snapshot), '--no-version-check', *arguments,
-        ], str(directory), max(1, deadline - time.monotonic()), parent_pid, environment)
+        ], str(directory), max(1, deadline - time.monotonic()), parent_pid, environment,
+            **({'launch_observer': launch_observer} if launch_observer is not None else {}))
             if offline_build and result['exitCode'] == 0 and not result.get('outputIncomplete'):
                 validate_offline_snapshot(directory, pub_cache)
                 for name in ('index.html', 'main.dart.js'):
@@ -551,6 +564,9 @@ class CompletionReceipt:
                 raise ValueError('Completion receipt directory must be private')
             self.context = self._context()
             self.operation = operation
+            # Validate the larger launch envelope before even publishing intent.
+            # An intent that fits alone is not sufficient for this observation.
+            self._encode(self._launch_observation(), RECEIPT_METADATA_LIMIT_BYTES)
             self._publish(operation + '.intent.json', {
                 'version': 1, 'context': self.context, 'operation': operation},
                 limit=RECEIPT_METADATA_LIMIT_BYTES)
@@ -587,13 +603,30 @@ class CompletionReceipt:
             raise ValueError('Invalid completion receipt context')
         return value
 
-    def _publish(self, name, value, *, limit=512 * 1024):
-        # Atomic, exclusive publication via a file descriptor anchored to the
-        # private directory. An existing intent or result is never replaced.
-        temporary = '.' + name + '-' + os.urandom(16).hex()
+    @staticmethod
+    def _encode(value, limit):
         encoded = json.dumps(value, ensure_ascii=True, separators=(',', ':')).encode('ascii')
         if len(encoded) > limit:
             raise ValueError('Oversized completion receipt')
+        return encoded
+
+    def _launch_observation(self):
+        return {'version': 1, 'context': self.context, 'operation': self.operation,
+                'observation': 'commandRootCreated'}
+
+    def observe_launch(self):
+        if self.fd is None:
+            raise ValueError('Closed completion receipt')
+        if self._context() != self.context:
+            raise ValueError('Completion receipt context changed')
+        self._publish(self.operation + '.launch.json', self._launch_observation(),
+                      limit=RECEIPT_METADATA_LIMIT_BYTES)
+
+    def _publish(self, name, value, *, limit=512 * 1024):
+        # Atomic, exclusive publication via a file descriptor anchored to the
+        # private directory. An existing intent, launch or result is never replaced.
+        temporary = '.' + name + '-' + os.urandom(16).hex()
+        encoded = self._encode(value, limit)
         descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                              0o600, dir_fd=self.fd)
         try:
@@ -669,6 +702,8 @@ def main():
     receipt = (CompletionReceipt(args.completion_receipts, directory, args.sdk, args.operation)
                if args.completion_receipts else None)
     try:
+        if receipt is not None:
+            selectors['launch_observer'] = receipt.observe_launch
         result = (confined_operation(directory, args.sdk, args.operation, args.timeout, parent_pid,
                                      **selectors)
                   if args.confined else run(str(executable), ['--no-version-check', *OPERATIONS[args.operation]], str(directory), args.timeout, parent_pid))

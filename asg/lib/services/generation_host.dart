@@ -4,6 +4,7 @@
 import '../models/app_definition.dart';
 import '../models/candidate_verification_run.dart';
 import '../models/candidate_operation_receipt.dart';
+import '../models/candidate_launch_observation.dart';
 import '../models/generation_capabilities.dart';
 import '../models/generation_toolchain.dart';
 import '../models/project.dart';
@@ -60,6 +61,14 @@ abstract interface class CandidateReceiptHost {
   Future<List<CandidateOperationReceipt>> readCandidateReceipts(
     CandidateVerificationRun run,
   );
+}
+
+/// Optional historical process-creation facts, independent from completion.
+abstract interface class CandidateLaunchObservationHost {
+  Future<List<CandidateLaunchObservation>> readCandidateLaunchObservations(
+    CandidateVerificationRun run, {
+    void Function()? checkCurrent,
+  });
 }
 
 /// Optional read-only source inspection. It must not prepare or execute tools.

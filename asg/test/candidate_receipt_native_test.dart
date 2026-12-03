@@ -5,12 +5,52 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:asg/models/candidate_operation_receipt.dart';
+import 'package:asg/models/candidate_launch_observation.dart';
+
+import 'dart:async';
+
 import 'package:asg/models/candidate_verification_run.dart';
 import 'package:asg/models/plan_approval.dart';
 import 'package:asg/models/source_generation.dart';
 import 'package:asg/services/candidate_receipt_native.dart';
 import 'package:asg/services/generation_host_native.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class GatedDirectory implements Directory {
+  GatedDirectory(this.inner, this.started, this.release);
+  final Directory inner;
+  final Completer<Directory> started;
+  final Completer<void> release;
+  @override
+  String get path => inner.path;
+  @override
+  Directory get parent => inner.parent;
+  @override
+  Directory get absolute => inner.absolute;
+  @override
+  Future<Directory> create({bool recursive = false}) =>
+      inner.create(recursive: recursive);
+  @override
+  Future<String> resolveSymbolicLinks() => inner.resolveSymbolicLinks();
+  @override
+  Future<bool> exists() => inner.exists();
+  @override
+  Stream<FileSystemEntity> list({
+    bool recursive = false,
+    bool followLinks = true,
+  }) => inner.list(recursive: recursive, followLinks: followLinks);
+  @override
+  Future<Directory> createTemp([String? prefix]) async {
+    final result = await inner.createTemp(prefix);
+    await Process.run('/bin/chmod', ['755', result.path]);
+    started.complete(result);
+    await release.future;
+    return result;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -82,6 +122,312 @@ void main() {
   });
   tearDown(() async => temporary.delete(recursive: true));
 
+  Future<void> publish(String directory) async {
+    final tools = Directory('tools').absolute.path;
+    final command = jsonEncode("print('retained actual output')");
+    final script =
+        'import sys; sys.path.insert(0,${jsonEncode(tools)}); '
+        'import generation_command as g; '
+        'r=g.CompletionReceipt(${jsonEncode(directory)},${jsonEncode(candidate.path)},${jsonEncode(sdk.path)},"resolve"); '
+        'result=g.run(sys.executable,["-c",$command],${jsonEncode(candidate.path)},3); '
+        'r.publish(result); r.close()';
+    final result = await Process.run('python3', ['-I', '-B', '-c', script]);
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+  }
+
+  Future<File> writeLaunch(
+    String directory, {
+    Map<String, Object?>? patch,
+  }) async {
+    final context = jsonDecode(
+      await File('$directory/context.json').readAsString(),
+    );
+    final intent = File('$directory/resolve.intent.json');
+    if (!await intent.exists()) {
+      await intent.writeAsString(
+        jsonEncode({'version': 1, 'context': context, 'operation': 'resolve'}),
+      );
+    }
+    return File('$directory/resolve.launch.json')..writeAsStringSync(
+      jsonEncode({
+        'version': 1,
+        'context': context,
+        'operation': 'resolve',
+        'observation': 'commandRootCreated',
+        ...?patch,
+      }),
+    );
+  }
+
+  test(
+    'revocation during directory allocation prevents a new permission process',
+    () async {
+      final allocated = Completer<Directory>();
+      final release = Completer<void>();
+      final gated = GatedDirectory(root, allocated, release);
+      var revoked = false;
+      final preparing = CandidateReceiptFiles(root: () async => gated)
+          .prepare(run, () {
+            if (revoked) throw StateError('Preparation consent changed.');
+          });
+      final rejected = expectLater(preparing, throwsStateError);
+      try {
+        final directory = await allocated.future.timeout(
+          const Duration(seconds: 5),
+        );
+        expect((await directory.stat()).mode & 0x3f, isNot(0));
+        revoked = true;
+        release.complete();
+        await rejected;
+        expect(
+          (await directory.stat()).mode & 0x3f,
+          isNot(0),
+          reason:
+              'No new permission mutation may start after consent was revoked.',
+        );
+        expect(await File('${directory.path}/context.json').exists(), isFalse);
+        expect(
+          await File('${directory.path}/resolve.launch.json').exists(),
+          isFalse,
+        );
+      } finally {
+        revoked = true;
+        if (!release.isCompleted) release.complete();
+        await rejected;
+      }
+    },
+  );
+
+  test(
+    'native host closure guards preparation even with a no-op caller guard',
+    () async {
+      final allocated = Completer<Directory>();
+      final release = Completer<void>();
+      final gated = GatedDirectory(root, allocated, release);
+      final host = NativeGenerationHost(
+        receiptFiles: CandidateReceiptFiles(root: () async => gated),
+      );
+      var closed = false;
+      final preparing = host.prepareCandidateReceipts(run, () {});
+      final rejected = expectLater(preparing, throwsStateError);
+      try {
+        final directory = await allocated.future.timeout(
+          const Duration(seconds: 5),
+        );
+        expect((await directory.stat()).mode & 0x3f, isNot(0));
+        await host.dispose();
+        closed = true;
+        release.complete();
+        await rejected;
+        expect((await directory.stat()).mode & 0x3f, isNot(0));
+        expect(await File('${directory.path}/context.json').exists(), isFalse);
+        expect(
+          await File('${directory.path}/resolve.launch.json').exists(),
+          isFalse,
+        );
+      } finally {
+        if (!closed) await host.dispose();
+        if (!release.isCompleted) release.complete();
+        await rejected;
+      }
+    },
+  );
+
+  test('actual helper process creation reopens independently from its completion', () async {
+    final directory = await files.prepare(run, () {});
+    final marker = File('${candidate.path}/observed-once.txt');
+    final original = jsonEncode(run.toJson());
+    final tools = Directory('tools').absolute.path;
+    final command = jsonEncode(
+      'from pathlib import Path; Path(${jsonEncode(marker.path)}).write_text("once")',
+    );
+    final script =
+        'import sys;sys.path.insert(0,${jsonEncode(tools)});import generation_command as g;'
+        'r=g.CompletionReceipt(${jsonEncode(directory)},${jsonEncode(candidate.path)},${jsonEncode(sdk.path)},"resolve");'
+        'result=g.run(sys.executable,["-c",$command],${jsonEncode(candidate.path)},3,launch_observer=r.observe_launch);'
+        'r.publish(result);r.close()';
+    final producer = await Process.run('python3', ['-I', '-B', '-c', script]);
+    expect(producer.exitCode, 0, reason: '${producer.stderr}');
+    expect(await marker.readAsString(), 'once');
+    final retained = <String, String>{};
+    for (final name in [
+      'context.json',
+      'resolve.intent.json',
+      'resolve.launch.json',
+      'resolve.result.json',
+    ]) {
+      retained[name] = await File('$directory/$name').readAsString();
+    }
+    final reopened = CandidateReceiptFiles(root: () async => root);
+    final launch = (await reopened.readLaunchObservations(run)).single;
+    final result = (await reopened.read(run)).single;
+    expect(launch.context.matches(result.context), isTrue);
+    expect(launch.operation, result.operation);
+    expect(result.result.exitCode, 0);
+    expect(
+      (jsonDecode(retained['resolve.result.json']!) as Map)['cleanup'],
+      'unknown',
+    );
+    expect(jsonEncode(run.toJson()), original);
+    expect(run.snapshot.steps, isEmpty);
+    await expectLater(reopened.prepare(run, () {}), throwsStateError);
+    for (final entry in retained.entries) {
+      expect(await File('$directory/${entry.key}').readAsString(), entry.value);
+    }
+    expect(await marker.readAsString(), 'once');
+  });
+
+  test(
+    'launch observation is independent from completion and preserves files',
+    () async {
+      final directory = await files.prepare(run, () {});
+      final file = await writeLaunch(directory);
+      final before = await file.readAsString();
+      final original = jsonEncode(run.toJson());
+      final observations = await files.readLaunchObservations(run);
+      expect(observations.single.operation.name, 'resolve');
+      expect(observations.single.context.dispatchId, run.dispatchId);
+      expect(await files.read(run), isEmpty);
+      expect(await file.readAsString(), before);
+      expect(jsonEncode(run.toJson()), original);
+    },
+  );
+
+  test(
+    'legacy completion survives absent or corrupt optional launch evidence',
+    () async {
+      final directory = await files.prepare(run, () {});
+      await publish(directory);
+      final result = File('$directory/resolve.result.json');
+      final before = await result.readAsString();
+      expect(await files.readLaunchObservations(run), isEmpty);
+      final context = jsonDecode(
+        await File('$directory/context.json').readAsString(),
+      ) as Map<String, dynamic>;
+      for (final patch in <Map<String, Object?>>[
+        {'version': 1.0},
+        {'pid': 1},
+        {'operation': 'build'},
+        {'observation': 'cleanupConfirmed'},
+        {
+          'context': {...context, 'sourceFingerprint': 'f' * 64},
+        },
+        {
+          'context': {...context, 'hostSessionId': 'different'},
+        },
+        {
+          'context': {...context, 'dispatchId': 'other:3'},
+        },
+        {
+          'context': {...context, 'approvalFingerprint': 'e' * 64},
+        },
+        {
+          'context': {...context, 'executionFingerprint': 'e' * 64},
+        },
+      ]) {
+        final file = await writeLaunch(directory, patch: patch);
+        final bad = await file.readAsString();
+        await expectLater(
+          files.readLaunchObservations(run),
+          throwsFormatException,
+        );
+        expect(await file.readAsString(), bad);
+        expect((await files.read(run)).single.result.exitCode, 0);
+        expect(await result.readAsString(), before);
+      }
+    },
+  );
+
+  test(
+    'launch fact requires its unchanged matching operation intent',
+    () async {
+      final directory = await files.prepare(run, () {});
+      final launch = await writeLaunch(directory);
+      final before = await launch.readAsString();
+      final intent = File('$directory/resolve.intent.json');
+      final value =
+          jsonDecode(await intent.readAsString()) as Map<String, dynamic>;
+      await intent.delete();
+      await expectLater(
+        files.readLaunchObservations(run),
+        throwsFormatException,
+      );
+      expect(await intent.exists(), isFalse);
+      await intent.writeAsString(
+        jsonEncode({...value, 'operation': 'analyze'}),
+      );
+      await expectLater(
+        files.readLaunchObservations(run),
+        throwsFormatException,
+      );
+      expect(await launch.readAsString(), before);
+      expect(await files.read(run), isEmpty);
+    },
+  );
+
+  test(
+    'launch reader refuses duplicate oversized and linked metadata privately',
+    () async {
+      final directory = await files.prepare(run, () {});
+      final file = await writeLaunch(directory);
+      final valid = await file.readAsString();
+      for (final bad in [
+        valid.replaceFirst('{', '{"version":1,'),
+        'x' * (CandidateLaunchObservation.metadataByteLimit + 1),
+      ]) {
+        await file.writeAsString(bad);
+        await expectLater(
+          files.readLaunchObservations(run),
+          throwsA(
+            isA<FormatException>().having(
+              (error) => error.source,
+              'private source',
+              isNull,
+            ),
+          ),
+        );
+        expect(await file.readAsString(), bad);
+      }
+      await file.delete();
+      final outside = File('${temporary.path}/outside-launch.json');
+      await outside.writeAsString(valid);
+      final link = await Link(file.path).create(outside.path);
+      await expectLater(
+        files.readLaunchObservations(run),
+        throwsFormatException,
+      );
+      expect(await link.target(), outside.path);
+      expect(await outside.readAsString(), valid);
+    },
+  );
+
+  test(
+    'closed or superseded launch reader stops before further access',
+    () async {
+      final directory = await files.prepare(run, () {});
+      await writeLaunch(directory);
+      var rootCalls = 0;
+      final gate = Completer<Directory>();
+      final guarded = CandidateReceiptFiles(
+        root: () {
+          rootCalls++;
+          return gate.future;
+        },
+      );
+      final host = NativeGenerationHost(receiptFiles: guarded);
+      final reading = host.readCandidateLaunchObservations(run);
+      expect(rootCalls, 1);
+      await host.dispose();
+      gate.complete(root);
+      await expectLater(reading, throwsStateError);
+      await expectLater(
+        host.readCandidateLaunchObservations(run),
+        throwsStateError,
+      );
+      expect(rootCalls, 1);
+    },
+  );
+
   CandidateReceiptContext budgetContext(int digits) => CandidateReceiptContext(
     dispatchId: 'owned:${'1' * digits}',
     sourceFingerprint: 'a' * 64,
@@ -113,11 +459,29 @@ void main() {
       },
     );
   }
-  test('exact maximum intent fits native preparation helper publication and reader', () async {
+  test(
+    'intent-only boundary refuses larger launch envelope before storage',
+    () async {
+      final one = {
+        'version': 1,
+        'context': budgetContext(1).toJson(),
+        'operation': 'resolve',
+      };
+      final digits = 4096 - utf8.encode(jsonEncode(one)).length + 1;
+      await expectLater(
+        files.prepare(budgetRun(digits), () {}),
+        throwsFormatException,
+      );
+      expect(await root.exists(), isFalse);
+    },
+  );
+
+  test('exact maximum observation fits preparation helper publication and reader', () async {
     final one = {
       'version': 1,
       'context': budgetContext(1).toJson(),
       'operation': 'resolve',
+      'observation': 'commandRootCreated',
     };
     final digits = 4096 - utf8.encode(jsonEncode(one)).length + 1;
     final value = budgetRun(digits);
@@ -129,24 +493,19 @@ void main() {
         'r.publish({"exitCode":7,"output":"synthetic schema fixture; no command","timedOut":False,"cancelled":False,"outputLimitExceeded":False});r.close()';
     final published = await Process.run('python3', ['-I', '-B', '-c', script]);
     expect(published.exitCode, 0, reason: '${published.stderr}');
-    expect(await File('$directory/resolve.intent.json').length(), 4096);
+    expect(
+      await File('$directory/resolve.intent.json').length(),
+      lessThanOrEqualTo(4096),
+    );
     final saved = await files.read(value);
     expect(saved.single.result.exitCode, 7);
     expect(saved.single.context.dispatchId, value.dispatchId);
+    final observation = CandidateLaunchObservation(
+      context: saved.single.context,
+      operation: saved.single.operation,
+    );
+    expect(utf8.encode(jsonEncode(observation.toJson())).length, 4096);
   });
-
-  Future<void> publish(String directory) async {
-    final tools = Directory('tools').absolute.path;
-    final command = jsonEncode("print('retained actual output')");
-    final script =
-        'import sys; sys.path.insert(0,${jsonEncode(tools)}); '
-        'import generation_command as g; '
-        'r=g.CompletionReceipt(${jsonEncode(directory)},${jsonEncode(candidate.path)},${jsonEncode(sdk.path)},"resolve"); '
-        'result=g.run(sys.executable,["-c",$command],${jsonEncode(candidate.path)},3); '
-        'r.publish(result); r.close()';
-    final result = await Process.run('python3', ['-I', '-B', '-c', script]);
-    expect(result.exitCode, 0, reason: '${result.stderr}');
-  }
 
   for (final lostOutput in [false, true]) {
     test('native prepared receipt with lost delivery=$lostOutput', () async {
@@ -433,7 +792,18 @@ void main() {
         .cast<Directory>()
         .single;
     expect(await allocated.list().isEmpty, isTrue);
+    // Cancellation happens before chmod. Temporary-directory defaults differ by
+    // host; both the permission refusal and missing-context refusal stay safe.
+    final publicMode = await Process.run('/bin/chmod', ['755', allocated.path]);
+    expect(publicMode.exitCode, 0);
+    await expectLater(files.read(run), throwsStateError);
+    final privateMode = await Process.run('/bin/chmod', [
+      '700',
+      allocated.path,
+    ]);
+    expect(privateMode.exitCode, 0);
     await expectLater(files.read(run), throwsFormatException);
+    expect(await allocated.list().isEmpty, isTrue);
     expect(run.finished, isFalse);
     expect(run.snapshot.steps, isEmpty);
   });

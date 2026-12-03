@@ -66,7 +66,7 @@ class CommandOutputLifetimeTests(unittest.TestCase):
 
 
 class RetainedRootTests(unittest.TestCase):
-    def execute(self, *, query=None, signal_effect=None, timeout=5, factory_error=None, close_error=False):
+    def execute(self, *, query=None, signal_effect=None, timeout=5, factory_error=None, close_error=False, launch_observer=None):
         events = []
         class BrokenClose(io.BufferedReader):
             def close(self):
@@ -100,7 +100,7 @@ class RetainedRootTests(unittest.TestCase):
                 mock.patch.object(module.subprocess, 'Popen', return_value=process) as launch, \
                 mock.patch.object(module.os, 'killpg', side_effect=send) as kill:
             try:
-                result = module.run('fixed-tool', ['fixed-argument'], '/candidate', timeout)
+                result = module.run('fixed-tool', ['fixed-argument'], '/candidate', timeout, launch_observer=launch_observer)
             except Exception as error:
                 if not launch.call_count:
                     output.close()
@@ -152,6 +152,24 @@ class RetainedRootTests(unittest.TestCase):
         self.assertEqual(signals, 2)
         self.assertEqual(events[-1], 'reap')
         process.poll.assert_not_called()
+
+    def test_observation_publication_consumes_deadline_even_for_exited_root(self):
+        clock = [0.0]
+        def observe():
+            clock[0] = 2.0
+        with mock.patch.object(module.time, 'monotonic', side_effect=lambda: clock[0]):
+            result, _, _, _, _ = self.execute(timeout=1, launch_observer=observe)
+        self.assertIs(result['timedOut'], True)
+        self.assertEqual(result['exitCode'], -1)
+
+    def test_lost_ownership_does_not_publish_launch_observation(self):
+        observer = mock.Mock()
+        def lost():
+            raise ChildProcessError('Owned child is no longer retained')
+        result, _, _, _, signals = self.execute(query=lost, launch_observer=observer)
+        self.assertIsInstance(result, ChildProcessError)
+        observer.assert_not_called()
+        self.assertEqual(signals, 0)
 
     def test_lost_kernel_ownership_prevents_group_signals(self):
         def lost():
@@ -342,7 +360,7 @@ class CommandTests(unittest.TestCase):
                 self.assertEqual((receipts / 'context.json').read_text(), raw)
                 self.assertEqual(sorted(p.name for p in receipts.iterdir()), ['context.json'])
 
-    def test_intent_publication_fits_metadata_reader_budget(self):
+    def test_launch_envelope_preflight_fits_metadata_reader_budget(self):
         with tempfile.TemporaryDirectory(prefix='asg-intent-budget-') as temporary:
             root = Path(temporary).resolve()
             project, sdk = root / 'candidate', root / 'sdk'
@@ -350,7 +368,8 @@ class CommandTests(unittest.TestCase):
             context = {'version': 1, 'dispatchId': 'owned:1', 'sourceFingerprint': 'a' * 64,
                        'approvalFingerprint': 'b' * 64, 'executionFingerprint': 'c' * 64,
                        'hostSessionId': 'd' * 64}
-            one = {'version': 1, 'context': context, 'operation': 'resolve'}
+            one = {'version': 1, 'context': context, 'operation': 'resolve',
+                   'observation': 'commandRootCreated'}
             digits = 4096 - len(json.dumps(one, separators=(',', ':')).encode('ascii')) + 1
             for extra in (0, 1, 46):
                 folder = root / str(extra); folder.mkdir(mode=0o700)
@@ -361,7 +380,9 @@ class CommandTests(unittest.TestCase):
                 if extra == 0:
                     writer = module.CompletionReceipt(folder, project, sdk, 'resolve')
                     try:
-                        self.assertEqual((folder / 'resolve.intent.json').stat().st_size, 4096)
+                        self.assertLess((folder / 'resolve.intent.json').stat().st_size, 4096)
+                        writer.observe_launch()
+                        self.assertEqual((folder / 'resolve.launch.json').stat().st_size, 4096)
                         writer.publish({'exitCode': 7, 'output': 'synthetic no-command fixture',
                                         'timedOut': False, 'cancelled': False, 'outputLimitExceeded': False})
                     finally:
@@ -371,6 +392,222 @@ class CommandTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'Oversized completion receipt'):
                         module.CompletionReceipt(folder, project, sdk, 'resolve')
                     self.assertEqual([p.name for p in folder.iterdir()], ['context.json'])
+                    arguments = ['generation_command.py', '--operation', 'resolve', '--confined',
+                                 '--sdk', str(sdk), '--directory', str(project),
+                                 '--completion-receipts', str(folder), '--owner-pid', str(os.getppid())]
+                    with mock.patch.object(sys, 'argv', arguments), \
+                            mock.patch.object(module, 'confined_operation') as dispatch, \
+                            mock.patch.object(module.subprocess, 'Popen') as launch:
+                        with self.assertRaisesRegex(ValueError, 'Oversized completion receipt'):
+                            module.main()
+                        dispatch.assert_not_called()
+                        launch.assert_not_called()
+                    self.assertEqual([p.name for p in folder.iterdir()], ['context.json'])
+
+    @contextlib.contextmanager
+    def launch_receipt_fixture(self):
+        with tempfile.TemporaryDirectory(prefix='asg-launch-observation-') as temporary:
+            root = Path(temporary).resolve()
+            project, sdk, receipts = [root / name for name in ('candidate', 'sdk', 'receipts')]
+            project.mkdir(); sdk.mkdir(); receipts.mkdir(mode=0o700)
+            context = {'version': 1, 'dispatchId': 'candidate-p-1:3', 'sourceFingerprint': 'a' * 64,
+                       'approvalFingerprint': 'b' * 64, 'executionFingerprint': 'c' * 64,
+                       'hostSessionId': 'host-session'}
+            (receipts / 'context.json').write_text(json.dumps(context))
+            yield project, sdk, receipts, context
+
+    def test_launch_observation_follows_retained_query_and_preserves_result_wire(self):
+        with self.launch_receipt_fixture() as (project, sdk, receipts, context):
+            writer = module.CompletionReceipt(receipts, project, sdk, 'resolve')
+            observed = []
+            query = module._nonreaping_wait()
+            def retain(pid):
+                value = query(pid)
+                observed.append('query')
+                return value
+            def observe():
+                self.assertEqual(observed[-1], 'query')
+                self.assertTrue((receipts / 'resolve.intent.json').exists())
+                self.assertFalse((receipts / 'resolve.result.json').exists())
+                writer.observe_launch()
+                observed.append('publication')
+            try:
+                with mock.patch.object(module, '_nonreaping_wait', return_value=retain):
+                    result = module.run(sys.executable, ['-I', '-B', '-c', 'print("fixed")'],
+                                        project, 3, launch_observer=observe)
+                self.assertIn('publication', observed)
+                self.assertEqual(set(result), {'exitCode', 'output', 'timedOut',
+                                               'outputLimitExceeded', 'cancelled'})
+                self.assertEqual(result['exitCode'], 0)
+                self.assertEqual(json.loads((receipts / 'resolve.launch.json').read_text()),
+                                 {'version': 1, 'context': context, 'operation': 'resolve',
+                                  'observation': 'commandRootCreated'})
+                writer.publish(result)
+                self.assertEqual(json.loads((receipts / 'resolve.result.json').read_text())['cleanup'], 'unknown')
+            finally:
+                writer.close()
+
+    def test_fast_exited_retained_root_can_publish_before_reap(self):
+        with self.launch_receipt_fixture() as (project, sdk, receipts, _):
+            writer = module.CompletionReceipt(receipts, project, sdk, 'resolve')
+            real_start = module.subprocess.Popen
+            query = module._nonreaping_wait()
+            children = []
+            def start(*args, **kwargs):
+                child = real_start(*args, **kwargs)
+                children.append(child)
+                deadline = time.monotonic() + 2
+                while query(child.pid) is None:
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError('Fixed child exit deadline')
+                    time.sleep(.005)
+                return child  # Still waitable; never poll/wait before publication.
+            def observe():
+                self.assertIsNone(children[0].returncode)
+                self.assertEqual(query(children[0].pid), 0)
+                writer.observe_launch()
+            try:
+                with mock.patch.object(module.subprocess, 'Popen', side_effect=start):
+                    result = module.run(sys.executable, ['-I', '-B', '-c', 'pass'],
+                                        project, 3, launch_observer=observe)
+                self.assertEqual(result['exitCode'], 0)
+                self.assertEqual(children[0].returncode, 0)
+                self.assertTrue((receipts / 'resolve.launch.json').is_file())
+            finally:
+                writer.close()
+                for child in children:
+                    if child.returncode is None:
+                        child.kill(); child.wait(timeout=2)
+                    child.stdout.close()
+
+    def test_failed_spawn_never_calls_launch_observer(self):
+        with self.launch_receipt_fixture() as (project, sdk, receipts, _):
+            writer = module.CompletionReceipt(receipts, project, sdk, 'resolve')
+            observer = mock.Mock(wraps=writer.observe_launch)
+            try:
+                with mock.patch.object(module.subprocess, 'Popen', side_effect=OSError('fixed spawn refusal')):
+                    with self.assertRaises(OSError):
+                        module.run('not-executed', [], project, 3, launch_observer=observer)
+                observer.assert_not_called()
+                self.assertTrue((receipts / 'resolve.intent.json').is_file())
+                self.assertFalse((receipts / 'resolve.launch.json').exists())
+                self.assertFalse((receipts / 'resolve.result.json').exists())
+            finally:
+                writer.close()
+
+    def test_launch_publication_failure_reaps_owned_root_and_refuses_privately(self):
+        with self.launch_receipt_fixture() as (project, sdk, receipts, _):
+            writer = module.CompletionReceipt(receipts, project, sdk, 'resolve')
+            real_start = module.subprocess.Popen
+            children = []
+            def start(*args, **kwargs):
+                child = real_start(*args, **kwargs); children.append(child); return child
+            try:
+                with mock.patch.object(module.subprocess, 'Popen', side_effect=start), \
+                        mock.patch.object(writer, '_publish', side_effect=OSError('PRIVATE_PUBLICATION')):
+                    with self.assertRaisesRegex(RuntimeError, '^Command-root observation could not be retained$'):
+                        module.run(sys.executable, ['-I', '-B', '-c', 'import time; time.sleep(5)'],
+                                   project, 3, launch_observer=writer.observe_launch)
+                self.assertIsNotNone(children[0].returncode)
+                self.assertTrue(children[0].stdout.closed)
+                self.assertEqual(sorted(p.name for p in receipts.iterdir()), ['context.json', 'resolve.intent.json'])
+            finally:
+                writer.close()
+                for child in children:
+                    if child.returncode is None:
+                        child.kill(); child.wait(timeout=2)
+                    child.stdout.close()
+
+    def test_launch_observation_is_exclusive_context_bound_and_closed_after_release(self):
+        with self.launch_receipt_fixture() as (project, sdk, receipts, context):
+            writer = module.CompletionReceipt(receipts, project, sdk, 'resolve')
+            try:
+                writer.observe_launch()  # Synthetic publication-unit fixture, no process claim.
+                saved = (receipts / 'resolve.launch.json').read_bytes()
+                with self.assertRaises(FileExistsError):
+                    writer.observe_launch()
+                self.assertEqual((receipts / 'resolve.launch.json').read_bytes(), saved)
+                changed = {**context, 'hostSessionId': 'different-host'}
+                (receipts / 'context.json').write_text(json.dumps(changed))
+                with self.assertRaisesRegex(ValueError, '^Completion receipt context changed$'):
+                    writer.observe_launch()
+                self.assertEqual((receipts / 'resolve.launch.json').read_bytes(), saved)
+            finally:
+                writer.close()
+            with self.assertRaisesRegex(ValueError, '^Closed completion receipt$'):
+                writer.observe_launch()
+
+    def test_cli_observer_is_wired_only_through_ordinary_confined_receipt_path(self):
+        with self.launch_receipt_fixture() as (project, sdk, receipts, _):
+            arguments = ['generation_command.py', '--operation', 'resolve', '--confined',
+                         '--sdk', str(sdk), '--directory', str(project),
+                         '--completion-receipts', str(receipts), '--owner-pid', str(os.getppid())]
+            def confined(directory, sdk_path, operation, timeout, parent_pid, **kwargs):
+                self.assertEqual(set(kwargs), {'launch_observer'})
+                self.assertTrue(callable(kwargs['launch_observer']))
+                return module.run(sys.executable, ['-I', '-B', '-c', 'pass'], directory,
+                                  3, parent_pid, launch_observer=kwargs['launch_observer'])
+            with mock.patch.object(sys, 'argv', arguments), \
+                    mock.patch.object(module, 'confined_operation', side_effect=confined), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                module.main()
+            self.assertTrue((receipts / 'resolve.launch.json').is_file())
+            self.assertTrue((receipts / 'resolve.result.json').is_file())
+            for options in ({'offline': True}, {'test_file': 'test/x_test.dart', 'test_name': 'fixed'}):
+                with self.assertRaisesRegex(ValueError, '^Launch observation requires ordinary confined verification$'):
+                    module.confined_operation(project, sdk, 'test', 3, os.getppid(),
+                                              launch_observer=lambda: None, **options)
+
+    def test_confined_operation_forwards_observer_to_fixed_supervisor(self):
+        with self.launch_receipt_fixture() as (project, sdk, _, _):
+            cache = project.parent / 'external-cache'; cache.mkdir()
+            for relative in ('bin/cache/dart-sdk/bin/dart', 'bin/cache/flutter_tools.snapshot',
+                             'packages/flutter_tools/.dart_tool/package_config.json', 'bin/cache/lockfile'):
+                target = sdk / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text('fixed initialized-SDK fixture; never executed')
+            original_is_file = Path.is_file
+            def is_file(value):
+                return str(value) == '/usr/bin/sandbox-exec' or original_is_file(value)
+            observer = mock.Mock()
+            result = {'exitCode': 7, 'output': 'fixed fixture', 'timedOut': False,
+                      'outputLimitExceeded': False, 'cancelled': False}
+            with mock.patch.dict(os.environ, {'PUB_CACHE': str(cache)}), \
+                    mock.patch.object(module.platform, 'system', return_value='Darwin'), \
+                    mock.patch.object(Path, 'is_file', is_file), \
+                    mock.patch.object(module, 'run', return_value=result) as run:
+                self.assertEqual(module.confined_operation(project, sdk, 'analyze', 3, os.getppid(),
+                                                          launch_observer=observer), result)
+            self.assertEqual(run.call_args.args[0], '/usr/bin/sandbox-exec')
+            self.assertEqual(run.call_args.kwargs, {'launch_observer': observer})
+            self.assertEqual(run.call_args.args[2], str(project))
+            observer.assert_not_called()  # The mocked boundary establishes no creation observation.
+
+    def test_process_creation_before_launch_publication_crash_remains_ambiguous(self):
+        with self.launch_receipt_fixture() as (project, sdk, receipts, _):
+            marker = project / 'fixed-side-effect'
+            script = '\n'.join([
+                'import sys,os,time',
+                'from pathlib import Path',
+                'sys.path.insert(0,' + repr(str(Path(__file__).parent)) + ')',
+                'import generation_command as g',
+                'receipt=g.CompletionReceipt(' + repr(str(receipts)) + ',' + repr(str(project)) + ',' + repr(str(sdk)) + ',"resolve")',
+                'query=g._nonreaping_wait()',
+                'def crash_before_observation(pid):',
+                '    deadline=time.monotonic()+2',
+                '    while query(pid) is None:',
+                '        if time.monotonic()>deadline: os._exit(20)',
+                '        time.sleep(.005)',
+                '    os._exit(19)',
+                'g._nonreaping_wait=lambda:crash_before_observation',
+                'g.run(sys.executable,["-I","-B","-c",' + repr('from pathlib import Path; Path(' + repr(str(marker)) + ').write_text("once")') + '],'
+                + repr(str(project)) + ',3,launch_observer=receipt.observe_launch)',
+            ])
+            result = subprocess.run([sys.executable, '-I', '-B', '-c', script],
+                                    capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, 19)
+            self.assertEqual(marker.read_text(), 'once')
+            self.assertEqual(sorted(p.name for p in receipts.iterdir()), ['context.json', 'resolve.intent.json'])
 
     def test_completion_receipt_is_exclusive_bounded_and_preserves_actual_result(self):
         with tempfile.TemporaryDirectory(prefix='asg-receipt-') as temporary:

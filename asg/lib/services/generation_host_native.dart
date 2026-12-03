@@ -25,6 +25,7 @@ import 'generation_fingerprint_reader_native.dart';
 import 'candidate_receipt_native.dart';
 import '../models/candidate_verification_run.dart';
 import '../models/candidate_operation_receipt.dart';
+import '../models/candidate_launch_observation.dart';
 import 'generation_toolchain_native.dart';
 import '../models/generation_toolchain.dart';
 import 'named_test_session.dart';
@@ -39,6 +40,7 @@ class NativeGenerationHost
         GenerationCapabilitySource,
         GenerationToolchainSource,
         CandidateReceiptHost,
+        CandidateLaunchObservationHost,
         CandidateSourceInspectionHost {
   NativeGenerationHost({
     this.loadAsset = _loadAsset,
@@ -65,7 +67,10 @@ class NativeGenerationHost
     if (_commandRunning) throw StateError('A command is already running.');
     _preparedReceiptDirectory = null;
     _preparedReceiptRun = null;
-    final directory = await _receiptFiles.prepare(run, authorize);
+    final directory = await _receiptFiles.prepare(run, () {
+      checkOpen();
+      authorize();
+    });
     authorize();
     checkOpen();
     _preparedReceiptDirectory = directory;
@@ -76,6 +81,18 @@ class NativeGenerationHost
   Future<List<CandidateOperationReceipt>> readCandidateReceipts(
     CandidateVerificationRun run,
   ) => _receiptFiles.read(run);
+
+  @override
+  Future<List<CandidateLaunchObservation>> readCandidateLaunchObservations(
+    CandidateVerificationRun run, {
+    void Function()? checkCurrent,
+  }) => _receiptFiles.readLaunchObservations(
+    run,
+    checkCurrent: () {
+      checkOpen();
+      checkCurrent?.call();
+    },
+  );
 
   final _fingerprintReader = NativeGenerationFingerprintReader();
   final _previewInspectionReader = NativeGenerationFingerprintReader();
