@@ -22,7 +22,11 @@ Future<ModelHardware> probeModelHardware({
       return (await runProbe('/usr/sbin/sysctl', ['-n', key])).trim();
     }
 
-    final arm = await sysctl('hw.optional.arm64') == '1';
+    final armFlag = await sysctl('hw.optional.arm64');
+    if (armFlag != '0' && armFlag != '1') {
+      throw const FormatException('Invalid architecture observation.');
+    }
+    final arm = armFlag == '1';
     final totalText = await sysctl('hw.memsize');
     final rawTotal = RegExp(r'^[0-9]+$').hasMatch(totalText)
         ? int.tryParse(totalText)

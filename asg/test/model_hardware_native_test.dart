@@ -42,6 +42,65 @@ Future<Object> _outcome(Future<String> operation) async {
 }
 
 void main() {
+  test(
+    'malformed architecture flags stay unknown before memory probes',
+    () async {
+      for (final flag in [
+        '',
+        ' ',
+        '2',
+        '-1',
+        '01',
+        '1.0',
+        'true',
+        '1\n0',
+        'PRIVATE',
+      ]) {
+        final calls = <String>[];
+        final result = await probeModelHardware(
+          isMacOS: true,
+          runProbe: (command, args) async {
+            calls.add(command);
+            return args.lastOrNull == 'hw.optional.arm64'
+                ? flag
+                : '38654705664';
+          },
+        );
+        expect(result.appleSilicon, isFalse);
+        expect(result.memoryBytes, isNull, reason: flag);
+        expect(result.availableBytes, isNull, reason: flag);
+        expect(result.detail, contains('Hardware detection failed'));
+        expect(result.detail, isNot(contains('PRIVATE')));
+        expect(result.detail, isNot(contains('Intel')));
+        expect(calls, ['/usr/sbin/sysctl']);
+      }
+    },
+  );
+
+  test(
+    'valid architecture flags preserve Apple Silicon and Intel observations',
+    () async {
+      for (final flag in ['0', '1']) {
+        final result = await probeModelHardware(
+          isMacOS: true,
+          runProbe: (command, args) async => command.endsWith('vm_stat')
+              ? 'Mach Virtual Memory Statistics: (page size of 16384 bytes)\n'
+                    'Pages free: 1.\nPages inactive: 2.\nPages speculative: 3.'
+              : args.last == 'hw.optional.arm64'
+              ? ' $flag\n'
+              : '38654705664',
+        );
+        expect(result.appleSilicon, flag == '1');
+        expect(result.memoryBytes, 38654705664);
+        expect(result.availableBytes, 6 * 16384);
+        expect(
+          result.detail,
+          contains(flag == '1' ? 'Apple Silicon' : 'Intel'),
+        );
+      }
+    },
+  );
+
   test('pending launch times out and late owned handle is reaped', () async {
     final launch = Completer<Process>();
     var completed = false;
