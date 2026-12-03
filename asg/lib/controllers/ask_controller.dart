@@ -318,15 +318,21 @@ class AskController extends BaseController {
   }
 
   void _release() {
-    // Cancellation never waits for a stalled provider and never surfaces raw errors.
-    unawaited(_subscription?.cancel().catchError((Object _) {}));
-    _subscription = null;
+    // Detach first: one failed cleanup must not retain or skip another resource.
+    final subscription = _subscription;
     final provider = _provider;
+    _subscription = null;
     _provider = null;
+    _completion = null;
+    // Cancellation never waits for a stalled provider or exposes raw errors.
+    if (subscription != null) {
+      unawaited(
+        Future<void>.sync(subscription.cancel).catchError((Object _) {}),
+      );
+    }
     if (provider != null) {
       unawaited(Future<void>.sync(provider.cancel).catchError((Object _) {}));
     }
-    _completion = null;
   }
 
   @override
