@@ -4,9 +4,11 @@
 import 'dart:async';
 
 import '../models/agent_execution_checkpoint.dart';
+import '../models/agent_recovery_decision.dart';
 import '../models/agent_session_binding.dart';
 import '../services/agent_session_admission.dart';
 import '../models/candidate_operation_receipt.dart';
+import '../models/candidate_launch_observation.dart';
 import '../models/candidate_stop_request.dart';
 import '../models/candidate_recovery_status.dart';
 import '../models/candidate_recovery_acknowledgement.dart';
@@ -87,6 +89,10 @@ class SourceCandidateController extends BaseController {
   String? _historyError;
   String? get historyError => _historyError;
   void _refreshHistory() {
+    ++_launchEpoch;
+    _launchHistory = const {};
+    _launchHistoryError = null;
+    _launchLoading = false;
     _stopRequests = const {};
     _stopHistoryError = null;
     _acknowledgements = const {};
@@ -116,10 +122,92 @@ class SourceCandidateController extends BaseController {
       _acknowledgements = Map.unmodifiable(acknowledgements);
       _historyError = null;
       unawaited(_refreshReceipts(_history));
+      unawaited(_refreshLaunchObservations(_history));
     } catch (_) {
       _historyError =
           'Saved candidate check history is unreadable. '
           'Verification is blocked; retained records have not been replaced.';
+    }
+  }
+
+  Map<int, List<CandidateLaunchObservation>> _launchHistory = const {};
+  String? _launchHistoryError;
+  String? get launchHistoryError => _launchHistoryError;
+  int _launchEpoch = 0;
+  bool _launchLoading = false;
+  bool get launchEvidenceSupported => host is CandidateLaunchObservationHost;
+
+  List<CandidateLaunchObservation> launchObservationsFor(
+    CandidateVerificationRun run,
+  ) {
+    if (!_history.any(
+      (current) => CandidateRecoveryStatus.sameRun(current, run),
+    )) {
+      return const [];
+    }
+    return _launchHistory[run.number] ?? const [];
+  }
+
+  String launchEvidenceSummaryFor(CandidateVerificationRun run) {
+    if (_launchLoading) return 'Reading historical process-creation evidence…';
+    if (_launchHistoryError != null ||
+        _historyError != null ||
+        !_history.any(
+          (current) => CandidateRecoveryStatus.sameRun(current, run),
+        )) {
+      return 'Historical process-creation evidence is unavailable.';
+    }
+    if (launchObservationsFor(run).isEmpty) {
+      return 'No process-creation observation is saved. This does not prove the command never started.';
+    }
+    return 'Historical helper reports only; these do not authorize recovery or replay.';
+  }
+
+  Future<void> _refreshLaunchObservations(
+    List<CandidateVerificationRun> runs,
+  ) async {
+    final reader = host;
+    if (reader is! CandidateLaunchObservationHost) return;
+    final epoch = _launchEpoch;
+    _launchLoading = true;
+    void checkCurrent() {
+      if (isDisposed || epoch != _launchEpoch) {
+        throw StateError('Historical launch review changed.');
+      }
+    }
+
+    final found = <int, List<CandidateLaunchObservation>>{};
+    try {
+      for (final run in runs.where((run) => run.dispatchId != null)) {
+        checkCurrent();
+        final observations = await (reader as CandidateLaunchObservationHost)
+            .readCandidateLaunchObservations(run, checkCurrent: checkCurrent);
+        checkCurrent();
+        final hashes = CandidateRecoveryStatus.fingerprints(run);
+        if (observations.length > RecoveryOperation.values.length ||
+            observations.map((item) => item.operation).toSet().length !=
+                observations.length ||
+            observations.any(
+              (item) =>
+                  item.context.dispatchId != run.dispatchId ||
+                  item.context.sourceFingerprint != hashes['source'] ||
+                  item.context.approvalFingerprint != hashes['approval'] ||
+                  item.context.executionFingerprint != hashes['execution'],
+            )) {
+          throw const FormatException('Mismatched saved launch evidence.');
+        }
+        found[run.number] = List.unmodifiable(observations);
+      }
+      checkCurrent();
+      _launchHistory = Map.unmodifiable(found);
+      _launchLoading = false;
+      update();
+    } catch (_) {
+      if (!isDisposed && epoch == _launchEpoch) {
+        _launchLoading = false;
+        _launchHistoryError = 'Historical process-creation evidence is unavailable. Completion evidence and the check journal are unchanged.';
+        update();
+      }
     }
   }
 

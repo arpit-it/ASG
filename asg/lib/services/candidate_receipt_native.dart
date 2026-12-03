@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/agent_recovery_decision.dart';
 import '../models/candidate_operation_receipt.dart';
+import '../models/candidate_launch_observation.dart';
 import '../models/candidate_verification_run.dart';
 import '../models/source_generation.dart';
 import '../models/structured_proposal_json.dart';
@@ -102,6 +103,12 @@ final class CandidateReceiptFiles {
     ).join();
     final context = _context(run, host);
     context.requirePublishable();
+    for (final operation in RecoveryOperation.values) {
+      CandidateLaunchObservation(
+        context: context,
+        operation: operation,
+      ).requirePublishable();
+    }
     final root = await _root();
     final candidate = await Directory(run.snapshot.directory)
         .resolveSymbolicLinks();
@@ -148,6 +155,7 @@ final class CandidateReceiptFiles {
     // Temporary-directory defaults vary by host. Establish private permissions
     // before writing context, outside candidate and scratch profiles.
     final directory = await root.createTemp(_prefix(context.dispatchId));
+    authorize();
     final permissions = await Process.run('/bin/chmod', [
       '700',
       directory.path,
@@ -163,44 +171,69 @@ final class CandidateReceiptFiles {
     return await directory.resolveSymbolicLinks();
   }
 
-  Future<List<Directory>> _directories(Directory root, String dispatch) async {
-    if (!await root.exists()) return [];
-    if (await root.resolveSymbolicLinks() !=
+  Future<T> _checked<T>(
+    Future<T> Function() read,
+    void Function()? checkCurrent,
+  ) async {
+    checkCurrent?.call();
+    final value = await read();
+    checkCurrent?.call();
+    return value;
+  }
+
+  Future<List<Directory>> _directories(
+    Directory root,
+    String dispatch, {
+    void Function()? checkCurrent,
+  }) async {
+    if (!await _checked(root.exists, checkCurrent)) return [];
+    if (await _checked(root.resolveSymbolicLinks, checkCurrent) !=
         path.normalize(root.absolute.path)) {
       throw StateError('Linked candidate receipt storage refused.');
     }
     final prefix = _prefix(dispatch);
     Directory? match;
+    checkCurrent?.call();
     await for (final entry in root.list(followLinks: false)) {
+      checkCurrent?.call();
       if (!path.basename(entry.path).startsWith(prefix)) continue;
       if (entry is! Directory) {
         throw StateError('Linked candidate receipt dispatch refused.');
       }
-      if ((await entry.stat()).mode & 0x3f != 0) {
+      if ((await _checked(entry.stat, checkCurrent)).mode & 0x3f != 0) {
         throw StateError('Candidate receipt dispatch is no longer private.');
       }
       if (match != null) {
-        // Leaving await-for cancels enumeration; no unrelated tail is retained.
         throw StateError('Ambiguous candidate receipt dispatch.');
       }
       match = entry;
     }
+    checkCurrent?.call();
     return match == null ? const [] : [match];
   }
 
-  Future<Object?> _read(File file, int limit) async {
-    if (await FileSystemEntity.type(file.path, followLinks: false) !=
+  Future<Object?> _read(
+    File file,
+    int limit, {
+    void Function()? checkCurrent,
+  }) async {
+    if (await _checked(
+              () => FileSystemEntity.type(file.path, followLinks: false),
+              checkCurrent,
+            ) !=
             FileSystemEntityType.file ||
-        await file.resolveSymbolicLinks() !=
+        await _checked(file.resolveSymbolicLinks, checkCurrent) !=
             path.normalize(file.absolute.path)) {
       throw const FormatException('Invalid saved receipt file.');
     }
+    checkCurrent?.call();
     final handle = await file.open();
     try {
-      if (await handle.length() > limit) {
+      checkCurrent?.call();
+      if (await _checked(handle.length, checkCurrent) > limit) {
         throw const FormatException('Oversized saved receipt.');
       }
-      final bytes = await handle.read(limit + 1);
+      final bytes = await _checked(() => handle.read(limit + 1), checkCurrent);
       if (bytes.length > limit) {
         throw const FormatException('Oversized saved receipt.');
       }
@@ -212,6 +245,83 @@ final class CandidateReceiptFiles {
       throw const FormatException('Invalid saved receipt file.');
     } finally {
       await handle.close();
+    }
+  }
+
+  /// Independent optional historical facts; no result or recovery inference.
+  Future<List<CandidateLaunchObservation>> readLaunchObservations(
+    CandidateVerificationRun run, {
+    void Function()? checkCurrent,
+  }) async {
+    checkCurrent?.call();
+    if (run.dispatchId == null) return const [];
+    try {
+      final root = await _checked(_root, checkCurrent);
+      final directories = await _directories(
+        root,
+        run.dispatchId!,
+        checkCurrent: checkCurrent,
+      );
+      if (directories.isEmpty) return const [];
+      final directory = directories.single;
+      final saved = CandidateReceiptContext.fromJson(
+        await _read(
+          File(path.join(directory.path, 'context.json')),
+          CandidateReceiptContext.metadataByteLimit,
+          checkCurrent: checkCurrent,
+        ),
+      );
+      if (!saved.matches(_context(run, saved.hostSessionId))) {
+        throw StateError(
+          'Saved launch evidence does not match this check run.',
+        );
+      }
+      final found = <CandidateLaunchObservation>[];
+      for (final operation in RecoveryOperation.values) {
+        final launch = File(
+          path.join(directory.path, '${operation.name}.launch.json'),
+        );
+        if (await _checked(
+              () => FileSystemEntity.type(launch.path, followLinks: false),
+              checkCurrent,
+            ) ==
+            FileSystemEntityType.notFound) {
+          continue;
+        }
+        final intent = await _read(
+          File(path.join(directory.path, '${operation.name}.intent.json')),
+          CandidateReceiptContext.metadataByteLimit,
+          checkCurrent: checkCurrent,
+        );
+        if (intent is! Map<String, dynamic> ||
+            intent.length != 3 ||
+            intent['version'] is! int ||
+            intent['version'] != 1 ||
+            intent['operation'] != operation.name ||
+            !saved.matches(
+              CandidateReceiptContext.fromJson(intent['context']),
+            )) {
+          throw const FormatException('Invalid saved launch intent.');
+        }
+        final observation = CandidateLaunchObservation.fromJson(
+          await _read(
+            launch,
+            CandidateLaunchObservation.metadataByteLimit,
+            checkCurrent: checkCurrent,
+          ),
+        );
+        if (observation.operation != operation ||
+            !saved.matches(observation.context)) {
+          throw const FormatException('Mismatched saved launch observation.');
+        }
+        found.add(observation);
+      }
+      checkCurrent?.call();
+      return List.unmodifiable(found);
+    } on FileSystemException {
+      throw const FormatException(
+        'Saved launch observation files are unavailable.',
+      );
     }
   }
 
