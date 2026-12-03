@@ -792,7 +792,18 @@ void main() {
         .cast<Directory>()
         .single;
     expect(await allocated.list().isEmpty, isTrue);
+    // Cancellation happens before chmod. Temporary-directory defaults differ by
+    // host; both the permission refusal and missing-context refusal stay safe.
+    final publicMode = await Process.run('/bin/chmod', ['755', allocated.path]);
+    expect(publicMode.exitCode, 0);
+    await expectLater(files.read(run), throwsStateError);
+    final privateMode = await Process.run('/bin/chmod', [
+      '700',
+      allocated.path,
+    ]);
+    expect(privateMode.exitCode, 0);
     await expectLater(files.read(run), throwsFormatException);
+    expect(await allocated.list().isEmpty, isTrue);
     expect(run.finished, isFalse);
     expect(run.snapshot.steps, isEmpty);
   });
