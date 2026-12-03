@@ -34,7 +34,7 @@ class RuntimeConnection {
         if (abort.isCompleted || response.statusCode != 200 || oversized) {
           // Release the response without buffering an error body or starting
           // a late read when an injected client ignored request cancellation.
-          _cancelResponse(response.stream.listen(null).cancel());
+          _cancelResponse(() => response.stream.listen(null).cancel());
           if (oversized) {
             throw const FormatException('Health response too large');
           }
@@ -120,7 +120,7 @@ class RuntimeConnection {
       );
     } finally {
       final iterator = responseBody;
-      if (iterator != null) _cancelResponse(iterator.cancel());
+      if (iterator != null) _cancelResponse(iterator.cancel);
       abort.complete();
     }
   }
@@ -128,8 +128,8 @@ class RuntimeConnection {
   void close() => _client.close();
 }
 
-void _cancelResponse(Future<void> cancellation) {
+void _cancelResponse(Future<void> Function() cancellation) {
   // Cleanup is best-effort and must not delay the result or surface transport
   // details. The request abort also covers supported clients awaiting headers.
-  unawaited(cancellation.catchError((Object _) {}));
+  unawaited(Future<void>.sync(cancellation).catchError((Object _) {}));
 }
