@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -70,40 +71,109 @@ class ModelCatalogService {
     : _createClient = (client == null ? http.Client.new : () => client),
       _now = now ?? DateTime.now;
   final http.Client Function() _createClient;
-  final _active = <http.Client>{};
+  final _active = <_CatalogRequest>{};
   bool _closed = false;
   final _known = codingModelCatalog.map((e) => e.repository).toSet();
   final DateTime Function() _now;
   void close() {
     _closed = true;
-    for (final client in _active) {
-      client.close();
+    for (final request in _active) {
+      request.close();
     }
     _active.clear();
   }
 
-  Future<Object?> _json(http.Client client, Uri uri) async {
-    final response = await client
-        .send(http.Request('GET', uri))
-        .timeout(const Duration(seconds: 15));
+  Future<Object?> _json(_CatalogRequest request, Uri uri) async {
+    request.ensureOpen();
+    // Keep ownership after a send deadline: late headers still need their body
+    // cancelled even when the transport no longer tracks that response.
+    void Function()? discardResponse;
+    final pending = request.client.send(http.Request('GET', uri)).then((
+      response,
+    ) {
+      if (request.closed) {
+        _cancelMetadataBody(response.stream);
+        request.ensureOpen();
+      }
+      void discard() => _cancelMetadataBody(response.stream);
+      discardResponse = discard;
+      request.readers.add(discard);
+      return response;
+    });
+    final response = await request.wait(
+      pending,
+      timeout: const Duration(seconds: 15),
+    );
+    request.ensureOpen();
     if (response.statusCode != 200) {
-      await response.stream.listen((_) {}).cancel();
+      request.readers.remove(discardResponse);
+      discardResponse?.call();
       throw const ModelCatalogFailure(
         'Public model metadata is unavailable. Check connection/access and retry.',
       );
     }
+    final body = Completer<List<int>>();
     final bytes = <int>[];
-    await for (final chunk in response.stream.timeout(
-      const Duration(seconds: 15),
-    )) {
-      if (bytes.length + chunk.length > 2 * 1024 * 1024) {
-        throw const ModelCatalogFailure(
-          'Model metadata exceeds the supported size.',
-        );
+    StreamSubscription<List<int>>? subscription;
+    Timer? idle;
+    void stopReader() {
+      idle?.cancel();
+      final owned = subscription;
+      subscription = null;
+      if (owned != null) {
+        try {
+          _ignoreMetadataCleanup(owned.cancel());
+        } catch (_) {
+          // A synchronous cleanup failure must not escape the deadline callback.
+        }
       }
-      bytes.addAll(chunk);
     }
-    return jsonDecode(utf8.decode(bytes));
+
+    void fail(Object error, [StackTrace? stack]) {
+      if (!body.isCompleted) body.completeError(error, stack);
+      stopReader();
+    }
+
+    void cancel() =>
+        fail(const ModelCatalogFailure('Catalog request is closed.'));
+    void resetIdle() {
+      idle?.cancel();
+      idle = Timer(const Duration(seconds: 15), () {
+        fail(TimeoutException('Metadata body deadline'));
+      });
+    }
+
+    request.readers.add(cancel);
+    request.readers.remove(discardResponse);
+    try {
+      resetIdle();
+      subscription = response.stream.listen(
+        (chunk) {
+          if (body.isCompleted) return;
+          if (bytes.length + chunk.length > 2 * 1024 * 1024) {
+            fail(
+              const ModelCatalogFailure(
+                'Model metadata exceeds the supported size.',
+              ),
+            );
+            return;
+          }
+          bytes.addAll(chunk);
+          resetIdle();
+        },
+        onError: fail,
+        onDone: () {
+          if (!body.isCompleted) body.complete(bytes);
+          idle?.cancel();
+        },
+      );
+      final contents = await body.future;
+      request.ensureOpen();
+      return jsonDecode(utf8.decode(contents));
+    } finally {
+      request.readers.remove(cancel);
+      stopReader();
+    }
   }
 
   Future<List<ModelCatalogEntry>> search(String query) async {
@@ -114,19 +184,22 @@ class ModelCatalogService {
         'Enter 2–80 letters, numbers, spaces or model-name punctuation.',
       );
     }
-    final client = _createClient();
-    _active.add(client);
+    final request = _CatalogRequest(_createClient());
+    _active.add(request);
     try {
-      final raw = await _json(
-        client,
-        Uri.https('huggingface.co', '/api/models', {
-          'author': 'mlx-community',
-          'search': term,
-          'limit': '40',
-          'sort': 'downloads',
-          'direction': '-1',
-        }),
-      ).timeout(const Duration(seconds: 20));
+      final raw = await request.wait(
+        _json(
+          request,
+          Uri.https('huggingface.co', '/api/models', {
+            'author': 'mlx-community',
+            'search': term,
+            'limit': '40',
+            'sort': 'downloads',
+            'direction': '-1',
+          }),
+        ),
+        timeout: const Duration(seconds: 20),
+      );
       if (raw is! List || raw.length > 40) {
         throw const FormatException('Invalid search response');
       }
@@ -148,6 +221,7 @@ class ModelCatalogService {
           ),
         );
       }
+      request.ensureOpen();
       _known.addAll(results.map((e) => e.repository));
       return List.unmodifiable(results);
     } on ModelCatalogFailure {
@@ -157,17 +231,22 @@ class ModelCatalogService {
         'Public model search failed. Retry when online.',
       );
     } finally {
-      _active.remove(client);
-      client.close();
+      _active.remove(request);
+      request.close();
     }
   }
 
   Future<ModelCatalogMetadata> check(ModelCatalogEntry entry) async {
     if (_closed) throw const ModelCatalogFailure('Catalog is closed.');
-    final client = _createClient();
-    _active.add(client);
+    final request = _CatalogRequest(_createClient());
+    _active.add(request);
     try {
-      return await _check(client, entry).timeout(const Duration(seconds: 35));
+      final result = await request.wait(
+        _check(request, entry),
+        timeout: const Duration(seconds: 35),
+      );
+      request.ensureOpen();
+      return result;
     } on ModelCatalogFailure {
       rethrow;
     } catch (_) {
@@ -175,20 +254,20 @@ class ModelCatalogService {
         'Could not validate public model metadata. Retry when online. Existing model settings are unchanged.',
       );
     } finally {
-      _active.remove(client);
-      client.close();
+      _active.remove(request);
+      request.close();
     }
   }
 
   Future<ModelCatalogMetadata> _check(
-    http.Client client,
+    _CatalogRequest request,
     ModelCatalogEntry entry,
   ) async {
     if (!_known.contains(entry.repository)) {
       throw const ModelCatalogFailure('Select a registered catalog source.');
     }
     final raw = await _json(
-      client,
+      request,
       Uri.https('huggingface.co', '/api/models/${entry.repository}', {
         'blobs': 'true',
       }),
@@ -257,7 +336,7 @@ class ModelCatalogService {
     }
     if (names.contains('model.safetensors.index.json')) {
       final index = await _json(
-        client,
+        request,
         Uri.https(
           'huggingface.co',
           '/${entry.repository}/resolve/$revision/model.safetensors.index.json',
@@ -282,7 +361,7 @@ class ModelCatalogService {
       );
     }
     final config = await _json(
-      client,
+      request,
       Uri.https(
         'huggingface.co',
         '/${entry.repository}/resolve/$revision/config.json',
@@ -344,5 +423,80 @@ class ModelCatalogService {
       checkedAt: _now().toUtc(),
       declaredContextTokens: declaredContextTokens,
     );
+  }
+}
+
+// Cancellation is best effort at the transport boundary. Cleanup errors remain
+// private and cannot replace the operation's result or escape as unhandled work.
+void _ignoreMetadataCleanup(Future<void> cleanup) {
+  unawaited(cleanup.catchError((Object _) {}));
+}
+
+void _cancelMetadataBody(Stream<List<int>> stream) {
+  try {
+    _ignoreMetadataCleanup(
+      stream.listen((_) {}, onError: (Object _) {}).cancel(),
+    );
+  } catch (_) {
+    // A malformed injected transport must not expose diagnostics to callers.
+  }
+}
+
+class _CatalogRequest {
+  _CatalogRequest(this.client);
+
+  final http.Client client;
+  final readers = <void Function()>{};
+  final _ended = Completer<void>();
+  bool closed = false;
+
+  void ensureOpen() {
+    if (closed) throw const ModelCatalogFailure('Catalog request is closed.');
+  }
+
+  Future<T> wait<T>(Future<T> operation, {required Duration timeout}) async {
+    final result = Completer<T>();
+    void fail(Object error, [StackTrace? stack]) {
+      if (!result.isCompleted) result.completeError(error, stack);
+    }
+
+    final timer = Timer(
+      timeout,
+      () => fail(TimeoutException('Metadata deadline')),
+    );
+    unawaited(
+      operation.then<void>((value) {
+        if (!result.isCompleted) result.complete(value);
+      }, onError: fail),
+    );
+    unawaited(
+      _ended.future.then<void>((_) {
+        fail(const ModelCatalogFailure('Catalog request is closed.'));
+      }),
+    );
+    try {
+      return await result.future;
+    } finally {
+      timer.cancel();
+    }
+  }
+
+  void close() {
+    if (closed) return;
+    closed = true;
+    _ended.complete();
+    for (final cancel in readers.toList()) {
+      try {
+        cancel();
+      } catch (_) {
+        // Continue cancelling the remaining owned readers and client.
+      }
+    }
+    readers.clear();
+    try {
+      client.close();
+    } catch (_) {
+      // Client cleanup cannot expose transport diagnostics or mask the outcome.
+    }
   }
 }
