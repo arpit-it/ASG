@@ -414,7 +414,7 @@ class CandidateVerificationStore {
     if (execution != null) {
       executionKey = 'studio.agentExecution.v1.${execution.taskId}';
       updatedExecution = jsonEncode(execution.toJson());
-    } else if (runs.last.finished && runs.last.dispatchId != null) {
+    } else if (runs.last.dispatchId != null) {
       final id = runs.last.dispatchId!;
       executionKey = 'studio.agentExecution.v1.${id.split(':').first}';
       expectedExecution = records.getString(executionKey);
@@ -428,9 +428,11 @@ class CandidateVerificationStore {
           saved.phase != AgentExecutionPhase.executing) {
         throw StateError('Verification execution changed.');
       }
-      updatedExecution = jsonEncode(
-        saved.advance(AgentExecutionPhase.verifying).toJson(),
-      );
+      if (runs.last.finished) {
+        updatedExecution = jsonEncode(
+          saved.advance(AgentExecutionPhase.verifying).toJson(),
+        );
+      }
     }
     String? historyKey, historyRaw, sessionRaw, historySessionKey;
     AgentTaskHistory? nextHistory;
@@ -491,7 +493,7 @@ class CandidateVerificationStore {
         },
         key: _expectedJournal,
         candidateKey: _expectedCandidate,
-        if (updatedExecution != null) executionKey!: expectedExecution,
+        ?executionKey: expectedExecution,
       },
       updates: {
         if (lineage != null) lineage.key: lineage.updated,
