@@ -958,6 +958,102 @@ void main() {
     );
   }
 
+  test(
+    'disposed receipt loop must not start another historical disk read',
+    () async {
+      final initial = candidate.result.copy(
+        phase: SourceGenerationPhase.verifying,
+        steps: [],
+        pendingOperation: 'resolve',
+      );
+      final evidence = candidate.evidence;
+      candidate.dispose();
+      final first = CandidateVerificationStore(records, project.id);
+      final old = await first.start(initial, () {});
+      await first.acknowledgeStopped(old, () {});
+      await CandidateVerificationStore(
+        records,
+        project.id,
+      ).start(initial, () {});
+      final host = ReceiptCheckHost()
+        ..deferred = Completer<List<CandidateOperationReceipt>>();
+      final reopened = SourceCandidateController(
+        project: project,
+        candidate: initial,
+        evidence: evidence,
+        records: records,
+        host: host,
+        publish: candidate.publish,
+      );
+      expect(reopened.history, hasLength(2));
+      expect(host.reads, 1);
+      final before = Map.of(records.values);
+      reopened.dispose();
+      host.deferred!.complete([host.receipt(reopened.history.first)]);
+      await tick();
+      expect(records.values, before);
+      expect(
+        host.reads,
+        1,
+        reason: 'A disposed reader must not initiate the next run read.',
+      );
+    },
+  );
+
+  for (final superseded in [false, true]) {
+    test(
+      'current receipt batch completes history without stale continuation superseded=$superseded',
+      () async {
+        final initial = candidate.result.copy(
+          phase: SourceGenerationPhase.verifying,
+          steps: [],
+          pendingOperation: 'resolve',
+        );
+        final evidence = candidate.evidence;
+        candidate.dispose();
+        final first = CandidateVerificationStore(records, project.id);
+        final old = await first.start(initial, () {});
+        await first.acknowledgeStopped(old, () {});
+        await CandidateVerificationStore(
+          records,
+          project.id,
+        ).start(initial, () {});
+        final pending = Completer<List<CandidateOperationReceipt>>();
+        final host = ReceiptCheckHost()..deferred = pending;
+        final reopened = SourceCandidateController(
+          project: project,
+          candidate: initial,
+          evidence: evidence,
+          records: records,
+          host: host,
+          publish: candidate.publish,
+        );
+        addTearDown(reopened.dispose);
+        expect(host.reads, 1);
+        if (superseded) {
+          await reopened.acknowledgeStopped(reopened.history.last);
+          expect(reopened.error, isNull);
+          expect(host.reads, 2);
+        }
+        final before = Map.of(records.values);
+        // Later current reads receive their own matching run evidence.
+        host.deferred = null;
+        pending.complete([host.receipt(reopened.history.first)]);
+        await tick();
+        expect(host.reads, superseded ? 3 : 2);
+        expect(records.values, before);
+        for (final run in reopened.history) {
+          expect(
+            reopened.receiptsFor(run).single.context.dispatchId,
+            run.dispatchId,
+          );
+        }
+        expect(reopened.receiptHistoryError, isNull);
+        expect(workingHost.server, isTrue);
+      },
+    );
+  }
+
   test('separate consent, candidate evidence, atomic promotion and host ownership', () async {
     final original = records.getString('studio.generation.v1.${project.id}');
     await candidate.verify(approved: false);

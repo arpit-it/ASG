@@ -169,7 +169,9 @@ class SourceCandidateController extends BaseController {
       for (final run in runs.where(
         (item) => item.snapshot.pendingOperation.isNotEmpty,
       )) {
+        if (isDisposed || epoch != _receiptEpoch) return;
         final receipts = await receiptReader.readCandidateReceipts(run);
+        if (isDisposed || epoch != _receiptEpoch) return;
         if (receipts.any(
           (receipt) => receipt.context.dispatchId != run.dispatchId,
         )) {
