@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'dart:async';
 import 'dart:convert';
 
 import '../models/app_definition.dart';
@@ -133,8 +134,11 @@ class ApplicationEditor {
         modelRequest: modelRequest.withResponseModel(responseModel),
       );
     } finally {
-      await _provider?.cancel();
-      _provider = null;
+      try {
+        await _provider?.cancel();
+      } finally {
+        _provider = null;
+      }
     }
   }
 
@@ -177,6 +181,10 @@ class ApplicationEditor {
   }
 
   void cancel() {
-    _provider?.cancel();
+    final provider = _provider;
+    if (provider == null) return;
+    // Entry-point cancellation must not expose provider cleanup errors or wait.
+    // The request's awaited finalization still reports failure to its owner.
+    unawaited(Future<void>.sync(provider.cancel).catchError((Object _) {}));
   }
 }
