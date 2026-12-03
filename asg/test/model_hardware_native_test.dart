@@ -1,12 +1,224 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:asg/services/model_hardware_native.dart';
 import 'package:asg/models/model_catalog.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+class _OwnedProbeProcess extends Fake implements Process {
+  _OwnedProbeProcess({bool exited = false, String output = ''})
+    : stdout = Stream.value(utf8.encode(output)),
+      stderr = const Stream.empty() {
+    if (exited) _exit.complete(0);
+  }
+  final _exit = Completer<int>();
+  int kills = 0, exitReads = 0;
+  @override
+  final Stream<List<int>> stdout, stderr;
+  @override
+  Future<int> get exitCode {
+    exitReads++;
+    return _exit.future;
+  }
+
+  @override
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
+    kills++;
+    if (_exit.isCompleted) return false;
+    _exit.complete(-9);
+    return true;
+  }
+}
+
+Future<Object> _outcome(Future<String> operation) async {
+  try {
+    return await operation;
+  } catch (error) {
+    return error;
+  }
+}
+
 void main() {
+  test('pending launch times out and late owned handle is reaped', () async {
+    final launch = Completer<Process>();
+    var completed = false;
+    final result =
+        _outcome(
+          runHardwareProbe(
+            '/fixture',
+            [],
+            timeout: const Duration(milliseconds: 20),
+            start: (_, _) => launch.future,
+          ),
+        ).then((value) {
+          completed = true;
+          return value;
+        });
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    final beforeRelease = completed;
+    final child = _OwnedProbeProcess();
+    launch.complete(child);
+    final value = await result.timeout(const Duration(seconds: 2));
+    await child.exitCode.timeout(const Duration(seconds: 2));
+    expect(beforeRelease, isTrue);
+    expect(value, isA<StateError>());
+    expect(child.kills, 1);
+  });
+
+  test(
+    'late completed handle cannot publish output or receive another signal',
+    () async {
+      final launch = Completer<Process>();
+      final result = _outcome(
+        runHardwareProbe(
+          '/fixture',
+          [],
+          timeout: const Duration(milliseconds: 20),
+          start: (_, _) => launch.future,
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      final child = _OwnedProbeProcess(exited: true, output: 'PRIVATE');
+      launch.complete(child);
+      final value = await result.timeout(const Duration(seconds: 2));
+      await Future<void>.delayed(Duration.zero);
+      expect(value, isA<StateError>());
+      expect(value.toString(), isNot(contains('PRIVATE')));
+      expect(child.exitReads, greaterThan(0));
+      expect(child.kills, 0);
+    },
+  );
+
+  test(
+    'late launch failure stays observed and private after timeout',
+    () async {
+      final launch = Completer<Process>();
+      var completed = false;
+      final result =
+          _outcome(
+            runHardwareProbe(
+              '/fixture',
+              [],
+              timeout: const Duration(milliseconds: 20),
+              start: (_, _) => launch.future,
+            ),
+          ).then((value) {
+            completed = true;
+            return value;
+          });
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      final beforeRelease = completed;
+      launch.completeError(ProcessException('PRIVATE', [], 'PRIVATE'));
+      final value = await result.timeout(const Duration(seconds: 2));
+      await Future<void>.delayed(Duration.zero);
+      expect(beforeRelease, isTrue);
+      expect(value, isA<StateError>());
+      expect(value.toString(), isNot(contains('PRIVATE')));
+    },
+  );
+
+  test('synchronous launch errors are sanitized', () async {
+    final value = await _outcome(
+      runHardwareProbe(
+        '/fixture',
+        [],
+        start: (_, _) => throw ProcessException('PRIVATE', [], 'PRIVATE'),
+      ),
+    );
+    expect(value, isA<StateError>());
+    expect(value.toString(), isNot(contains('PRIVATE')));
+  });
+
+  test('launch work consumes the same total deadline as capture', () async {
+    final child = _OwnedProbeProcess(exited: true, output: '42');
+    final value = await _outcome(
+      runHardwareProbe(
+        '/fixture',
+        [],
+        timeout: const Duration(milliseconds: 10),
+        start: (_, _) {
+          final clock = Stopwatch()..start();
+          while (clock.elapsed < const Duration(milliseconds: 30)) {}
+          return Future.value(child);
+        },
+      ),
+    );
+    expect(value, isA<StateError>());
+    expect(child.kills, 0);
+  });
+
+  test('expired budget refuses before requesting any process', () async {
+    for (final timeout in [Duration.zero, const Duration(milliseconds: -1)]) {
+      var starts = 0;
+      final value = await _outcome(
+        runHardwareProbe(
+          '/fixture',
+          [],
+          timeout: timeout,
+          start: (_, _) {
+            starts++;
+            return Future.value(_OwnedProbeProcess(exited: true));
+          },
+        ),
+      );
+      expect(value, isA<StateError>());
+      expect(starts, 0);
+    }
+  });
+
+  test(
+    'fast completed helper retains output without a cleanup signal',
+    () async {
+      final child = _OwnedProbeProcess(exited: true, output: '42');
+      expect(
+        await runHardwareProbe(
+          '/fixture',
+          [],
+          start: (_, _) => Future.value(child),
+        ),
+        '42',
+      );
+      expect(child.kills, 0);
+    },
+  );
+
+  test(
+    'late native helper is reaped after launch deadline without publishing',
+    () async {
+      final launch = Completer<Process>();
+      final result = _outcome(
+        runHardwareProbe(
+          '/bin/sleep',
+          ['30'],
+          timeout: const Duration(milliseconds: 20),
+          start: (_, _) => launch.future,
+        ),
+      );
+      expect(
+        await result.timeout(const Duration(seconds: 2)),
+        isA<StateError>(),
+      );
+      Process? child;
+      var reaped = false;
+      try {
+        child = await Process.start('/bin/sleep', ['30'], runInShell: false);
+        launch.complete(child);
+        final exit = await child.exitCode.timeout(const Duration(seconds: 2));
+        reaped = true;
+        expect(exit, isNot(0));
+      } finally {
+        if (child != null && !reaped) {
+          child.kill(ProcessSignal.sigkill);
+          await child.exitCode.timeout(const Duration(seconds: 2));
+        }
+      }
+    },
+    skip: Platform.isWindows,
+  );
+
   test('actual macOS read-only snapshot preserves detected memory', () async {
     final result = await probeModelHardware();
     expect(result.memoryBytes, greaterThan(0));

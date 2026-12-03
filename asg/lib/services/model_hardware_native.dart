@@ -90,12 +90,63 @@ Future<String> runHardwareProbe(
   int maxOutputBytes = 65536,
   Future<Process> Function(String, List<String>)? start,
 }) async {
-  final process =
-      await (start ??
-          (command, args) => Process.start(command, args, runInShell: false))(
-        executable,
-        arguments,
-      );
+  if (timeout <= Duration.zero) {
+    throw StateError('Hardware probe failed or exceeded its limits.');
+  }
+  final clock = Stopwatch()..start();
+  final launch = Future<Process>.sync(
+    () =>
+        (start ??
+        (command, args) => Process.start(command, args, runInShell: false))(
+          executable,
+          arguments,
+        ),
+  );
+  final Process process;
+  try {
+    process = await launch.timeout(timeout);
+  } catch (_) {
+    // A start future cannot be cancelled. Keep its continuation: only the
+    // Process it eventually returns may be reaped, never a discovered PID.
+    unawaited(
+      launch.then<void>(
+        _discardLateHardwareProbe,
+        onError: (Object _, StackTrace _) {},
+      ),
+    );
+    throw StateError('Hardware probe failed or exceeded its limits.');
+  }
+  final remaining = timeout - clock.elapsed;
+  if (remaining <= Duration.zero) {
+    await _discardLateHardwareProbe(process);
+    throw StateError('Hardware probe failed or exceeded its limits.');
+  }
+  return _captureHardwareProbe(
+    process,
+    timeout: remaining,
+    maxOutputBytes: maxOutputBytes,
+  );
+}
+
+Future<void> _discardLateHardwareProbe(Process process) async {
+  try {
+    // Reuse bounded owned cleanup, discard every result, and never turn a
+    // timed-out launch into data or a claim that cleanup was verified.
+    await _captureHardwareProbe(
+      process,
+      timeout: Duration.zero,
+      maxOutputBytes: 65536,
+    );
+  } catch (_) {
+    // The public operation already failed. Late output/errors remain private.
+  }
+}
+
+Future<String> _captureHardwareProbe(
+  Process process, {
+  required Duration timeout,
+  required int maxOutputBytes,
+}) async {
   var exited = false;
   final exit = process.exitCode.then((code) {
     exited = true;
@@ -111,7 +162,7 @@ Future<String> runHardwareProbe(
     received += chunk.length;
     if (received > maxOutputBytes) {
       failed = true;
-      process.kill(ProcessSignal.sigkill);
+      if (!exited) process.kill(ProcessSignal.sigkill);
     } else if (retain) {
       bytes.addAll(chunk);
     }
@@ -119,7 +170,7 @@ Future<String> runHardwareProbe(
 
   void streamError(Completer<void> done) {
     failed = true;
-    process.kill(ProcessSignal.sigkill);
+    if (!exited) process.kill(ProcessSignal.sigkill);
     if (!done.isCompleted) done.complete();
   }
 
