@@ -11,6 +11,9 @@ import 'package:asg/models/source_edit_proposal.dart';
 import 'package:asg/services/plan_approval_store.dart';
 import 'package:asg/models/candidate_verification_run.dart';
 import 'package:asg/services/candidate_verification_store.dart';
+import 'package:asg/services/agent_execution_checkpoint_store.dart';
+import 'package:asg/models/agent_execution_checkpoint.dart';
+import 'package:asg/models/source_generation.dart';
 import 'package:asg/services/studio_database.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sembast/sembast_io.dart';
@@ -526,6 +529,131 @@ void main() {
       }
     },
   );
+
+  for (final missing in [true, false]) {
+    for (final duringCommit in [false, true]) {
+      test(
+        'progress refuses changed execution (missing: $missing, during commit: $duringCommit)',
+        () async {
+          final records = AtomicRecords();
+          final store = CandidateVerificationStore(records, 'p');
+          final initial = failure().copy(
+            phase: SourceGenerationPhase.verifying,
+            steps: [],
+            pendingOperation: '',
+          );
+          final run = await store.start(initial, () {});
+          final task = run.dispatchId!.split(':').first;
+          final executionKey = 'studio.agentExecution.v1.$task';
+          final execution = records.values[executionKey]!;
+          Future<void> changeExecution() async {
+            if (missing) {
+              records.values.remove(executionKey);
+            } else {
+              final executions = AgentExecutionCheckpointStore(records);
+              var saved = executions.load(task)!;
+              saved = await executions.advance(
+                saved,
+                AgentExecutionPhase.recovering,
+              );
+              saved = await executions.advance(
+                saved,
+                AgentExecutionPhase.awaitingApproval,
+                authorize: () {},
+                reconciledDispatchId: run.dispatchId,
+              );
+              await executions.advance(
+                saved,
+                AgentExecutionPhase.executing,
+                authorize: () {},
+              );
+            }
+          }
+
+          if (duringCommit) {
+            records.beforeCommit = () async {
+              records.beforeCommit = null;
+              await changeExecution();
+            };
+          } else {
+            await changeExecution();
+          }
+          final before = Map.of(records.values)..remove(executionKey);
+          var authorized = false;
+          await expectLater(
+            store.checkpoint(initial.copy(pendingOperation: 'resolve'), () {
+              authorized = true;
+            }),
+            throwsStateError,
+          );
+          expect(authorized, isFalse);
+          expect(Map.of(records.values)..remove(executionKey), before);
+          expect(store.load().runs.single.snapshot.pendingOperation, isEmpty);
+          if (missing) {
+            expect(records.values.containsKey(executionKey), isFalse);
+          } else {
+            expect(
+              AgentExecutionCheckpointStore(records).load(task)!.dispatchId,
+              isNot(run.dispatchId),
+            );
+          }
+          records.values[executionKey] = execution;
+          await store.checkpoint(
+            initial.copy(pendingOperation: 'resolve'),
+            () {},
+          );
+          expect(store.load().runs.single.snapshot.pendingOperation, 'resolve');
+          expect(records.values[executionKey], execution);
+        },
+      );
+    }
+  }
+
+  for (final duringCommit in [false, true]) {
+    test(
+      'terminal save refuses missing execution (during commit: $duringCommit)',
+      () async {
+        final records = AtomicRecords();
+        final store = CandidateVerificationStore(records, 'p');
+        await store.start(
+          failure().copy(steps: [], pendingOperation: 'resolve'),
+          () {},
+        );
+        final run = store.load().runs.single;
+        final executionKey =
+            'studio.agentExecution.v1.${run.dispatchId!.split(':').first}';
+        final execution = records.values[executionKey]!;
+        if (duringCommit) {
+          records.beforeCommit = () async {
+            records.beforeCommit = null;
+            records.values.remove(executionKey);
+          };
+        } else {
+          records.values.remove(executionKey);
+        }
+        final before = Map.of(records.values)..remove(executionKey);
+        var authorized = false;
+        await expectLater(
+          store.checkpoint(failure(), () {
+            authorized = true;
+          }, finished: true),
+          throwsStateError,
+        );
+        expect(authorized, isFalse);
+        expect(records.values, before);
+        expect(store.load().runs.single.finished, isFalse);
+        expect(store.load().runs.single.snapshot.pendingOperation, 'resolve');
+        expect(store.load().runs.single.snapshot.steps, isEmpty);
+
+        // Refusal must not consume the writer's saved run or invent completion.
+        records.values[executionKey] = execution;
+        await store.checkpoint(failure(), () {}, finished: true);
+        expect(store.load().runs.single.finished, isTrue);
+        final checkpoint = jsonDecode(records.values[executionKey]!) as Map;
+        expect(checkpoint['phase'], 'verifying');
+      },
+    );
+  }
 
   test(
     'missing linked execution refuses recovery and preserves unknown exit',
