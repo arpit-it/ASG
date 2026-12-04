@@ -40067,6 +40067,13 @@ Status: Done via PR #1048 merge50a19146e2220cd02d5bdbd2854d625a225e1610. A repor
 
 ### F16-HC1 — Runtime host/backend report consistency — #401
 
-- Status: In progress. Typed runtime reports currently accept Linux/Windows Metal/MPS support and Intel Mac MLX support, contradicting the fixed runtime probe. Refuse contradictory known-host capability assertions before displaying availability.
+- Status: Done via PR #1049 merge7a561629f94cea4d6745e1e5e8f2fdaed5f43ece. Typed runtime reports previously accepted Linux/Windows Metal/MPS support and Intel Mac MLX support, contradicting the fixed runtime probe. Refuse contradictory known-host capability assertions before displaying availability.
 - Acceptance: Linux/Windows cannot advertise supported Metal/MPS; Intel macOS cannot advertise supported MLX. Valid Apple ARM, Intel MPS and unsupported-host reports remain readable; fixed private errors preserve privacy. No process launch or inference support is added.
 - Validation: reproduce old parser acceptance, permanent positive/negative regressions, relevant model/controller/widget tests and selected policy checks. External host acceptance stays deferred under #400.
+
+
+### F20-CC1 — Generation review cleanup isolation — #404
+
+- Status: In progress. Candidate and working-generation controller disposal calls external cleanup before marking itself disposed. A synchronous cleanup failure can prevent authority revocation and independent cleanup.
+- Acceptance: revoke controller authority before external cleanup; isolate cancellation and synchronous/asynchronous disposal failures; preserve host transfer and pending promotion ownership; recovery parent must also revoke itself before child-host cleanup reentry. Cleanup attempts do not prove process cessation.
+- Validation: actual controller fault fixtures, candidate/promotion regressions and final selected policy/format/analyze checks. No candidate processes or model/runtime execution.

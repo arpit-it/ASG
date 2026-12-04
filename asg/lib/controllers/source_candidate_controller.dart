@@ -591,11 +591,19 @@ class SourceCandidateController extends BaseController {
 
   @override
   void dispose() {
-    if (!_transferred) {
-      host.cancelVerification();
-      // Publication owns the host until its durable commit resolves.
-      if (!_promoting) host.dispose().catchError((Object _) {});
-    }
+    if (isDisposed) return;
+    // Revoke callbacks before invoking external cleanup, including reentry.
     super.dispose();
+    if (!_transferred) {
+      try {
+        host.cancelVerification();
+      } catch (_) {
+        // A failed cancellation request cannot skip independent disposal.
+      }
+      // Publication owns the host until its durable commit resolves.
+      if (!_promoting) {
+        unawaited(Future<void>.sync(host.dispose).catchError((Object _) {}));
+      }
+    }
   }
 }
