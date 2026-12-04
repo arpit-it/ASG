@@ -17,6 +17,133 @@ import 'candidate_failure_test.dart' show failure;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  for (final settled in [false, true]) {
+    test('native reopen preserves pending retry boundary settled=$settled', () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final folder = await Directory.systemTemp.createTemp(
+        'asg-native-pending-',
+      );
+      final path = '${folder.path}/studio.db';
+      var db = await databaseFactoryIo.openDatabase(path);
+      try {
+        var records = await StudioDatabase.migrate(db, preferences);
+        final initial = failure().copy(
+          phase: SourceGenerationPhase.verifying,
+          steps: [],
+          pendingOperation: '',
+        );
+        const workingKey = 'studio.generation.v1.p';
+        final retainedWorking = jsonEncode(
+          failure()
+              .copy(
+                phase: SourceGenerationPhase.ready,
+                steps: [
+                  for (final operation in [
+                    'resolve',
+                    'analyze',
+                    'test',
+                    'build',
+                  ])
+                    GenerationStep(
+                      operation: operation,
+                      exitCode: 0,
+                      output: 'retained working',
+                    ),
+                ],
+                outputs: {'index.html': 'a' * 64, 'main.dart.js': 'b' * 64},
+              )
+              .toJson(),
+        );
+        await records.commitRecords(
+          expected: {workingKey: null},
+          updates: {workingKey: retainedWorking},
+          authorize: () {},
+        );
+        final originalStore = CandidateVerificationStore(records, 'p');
+        final original = await originalStore.start(initial, () {});
+        await originalStore.checkpoint(
+          initial.copy(pendingOperation: 'resolve'),
+          () {},
+        );
+        if (settled) {
+          // A supplied result is an observation, not an actual process fixture.
+          await originalStore.checkpoint(
+            failure(operation: 'resolve'),
+            () {},
+            finished: true,
+          );
+        }
+        final raw = StoreRef<String, String>('records');
+        Future<Map<String, String>> disk() async => {
+          for (final row in await raw.find(db)) row.key: row.value,
+        };
+        final before = await disk();
+        await db.close();
+        db = await databaseFactoryIo.openDatabase(path);
+        records = await StudioDatabase.migrate(db, preferences);
+        final reopenedStore = CandidateVerificationStore(records, 'p');
+        final reopened = reopenedStore.load().runs.single;
+        expect(reopened.dispatchId, original.dispatchId);
+        expect(reopened.finished, settled);
+        expect(
+          reopened.snapshot.pendingOperation,
+          settled ? isEmpty : 'resolve',
+        );
+        expect(reopened.snapshot.steps, hasLength(settled ? 1 : 0));
+        expect(await disk(), before);
+        if (settled) {
+          // Settled history permits a new admission only with current authority.
+          await expectLater(
+            reopenedStore.start(initial, () {
+              throw StateError('Current approval withdrawn');
+            }),
+            throwsA(
+              isA<StateError>().having(
+                (error) => error.message,
+                'reason',
+                'Current approval withdrawn',
+              ),
+            ),
+          );
+          expect(await disk(), before);
+          final next = await reopenedStore.start(initial, () {});
+          expect(next.number, original.number + 1);
+          expect(next.dispatchId, isNot(original.dispatchId));
+          expect(reopenedStore.load().runs.first.toJson(), reopened.toJson());
+        } else {
+          for (var attempt = 0; attempt < 2; attempt++) {
+            final retryStore = CandidateVerificationStore(records, 'p');
+            var authorized = false;
+            await expectLater(
+              retryStore.start(initial, () {
+                authorized = true;
+              }),
+              throwsA(
+                isA<StateError>().having(
+                  (error) => error.message,
+                  'reason',
+                  'Reconcile the interrupted candidate operation first.',
+                ),
+              ),
+            );
+            expect(authorized, isFalse);
+            expect(await disk(), before);
+            expect(retryStore.load().runs, hasLength(1));
+            await db.close();
+            db = await databaseFactoryIo.openDatabase(path);
+            records = await StudioDatabase.migrate(db, preferences);
+            expect(await disk(), before);
+          }
+        }
+        expect(records.getString(workingKey), retainedWorking);
+        expect(await raw.record(workingKey).get(db), retainedWorking);
+      } finally {
+        await db.close();
+        await folder.delete(recursive: true);
+      }
+    });
+  }
   for (final missing in [true, false]) {
     test(
       'native stale-cache execution refusal survives close/reopen missing=$missing',
