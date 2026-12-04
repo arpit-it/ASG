@@ -219,9 +219,12 @@ class LocalModelProvider
       _responseTooLarge();
     }
     final bodyStream = _boundedResponse(response.stream);
-    if (!(response.headers['content-type'] ?? '').contains(
-      'text/event-stream',
-    )) {
+    final mediaType = (response.headers['content-type'] ?? '')
+        .split(';')
+        .first
+        .trim()
+        .toLowerCase();
+    if (mediaType != 'text/event-stream') {
       // Compatibility with older non-streaming providers, without fake tokenization.
       late final String body;
       try {

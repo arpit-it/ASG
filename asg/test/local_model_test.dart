@@ -31,6 +31,53 @@ class HeaderOnlyClient extends http.BaseClient {
 }
 
 void main() {
+  for (final fixture in <(String, bool)>[
+    ('text/event-stream', true),
+    ('Text/Event-Stream; Charset=UTF-8', true),
+    (' TEXT/EVENT-STREAM ; charset=utf-8', true),
+    ('application/json; note="text/event-stream"', false),
+    ('application/text/event-stream', false),
+    ('text/event-stream-extra', false),
+    ('', false),
+  ]) {
+    final (mediaType, streaming) = fixture;
+    test('exact response media type $mediaType', () async {
+      final wire = streaming
+          ? 'data: ${jsonEncode({
+              'model': 'selected',
+              'choices': [
+                {
+                  'delta': {'content': 'answer'},
+                },
+              ],
+            })}\n\ndata: [DONE]\n\n'
+          : jsonEncode({
+              'model': 'selected',
+              'choices': [
+                {
+                  'message': {'content': 'answer'},
+                  'finish_reason': 'stop',
+                },
+              ],
+            });
+      final provider = LocalModelProvider(
+        const LocalModelConfig(model: 'selected'),
+        client: HeaderOnlyClient(
+          http.StreamedResponse(
+            Stream.value(utf8.encode(wire)),
+            200,
+            headers: {'content-type': mediaType},
+          ),
+        ),
+      );
+      try {
+        expect(await provider.generate('fixed').join(), 'answer');
+        expect(provider.completedResponseModel, 'selected');
+      } finally {
+        await provider.cancel();
+      }
+    });
+  }
   for (final mode in ['progress', 'idle-gap', 'total-limit', 'cancel']) {
     testWidgets('nonstream JSON inactivity respects byte progress $mode', (
       tester,
