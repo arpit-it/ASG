@@ -27,7 +27,42 @@ class FixturePicker extends FolderPicker {
   Future<String?> pick() async => folders.moveNext() ? folders.current : null;
 }
 
+// Place with test helpers. The callback runs after notification unwinds;
+// disposal is never invoked inside ChangeNotifier.notifyListeners.
+class _ClosingInspectionOwner extends SelfSnapshotController {
+  _ClosingInspectionOwner({super.inspect});
+  void Function()? afterNotification;
+
+  @override
+  void update() {
+    super.update();
+    final callback = afterNotification;
+    afterNotification = null;
+    callback?.call();
+  }
+}
+
 void main() {
+  // Insert inside existing self_snapshot_test.dart main().
+  test(
+    'closing initial inspection notification prevents service dispatch',
+    () async {
+      var calls = 0;
+      final controller = _ClosingInspectionOwner(
+        inspect: (_) async {
+          calls++;
+          return SnapshotRecoveryInventory(paths: [], additionalCount: 0);
+        },
+      );
+      controller.afterNotification = controller.dispose;
+      await controller.inspect('/destination');
+      expect(controller.isDisposed, true);
+      expect(controller.busy, false);
+      expect(controller.status, isNull);
+      expect(calls, 0);
+    },
+  );
+
   final commitId = 'a' * 40;
 
   CandidateComparison comparison(String digest, String commit) =>
