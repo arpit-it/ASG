@@ -26,7 +26,197 @@ Map<String, Object?> limits([Object? context = 8192]) => {
   'checkpoint_context_tokens': context,
 };
 
+class FaultSubscription implements StreamSubscription<List<int>> {
+  FaultSubscription(this.real, this.synchronous, this.observed);
+  final StreamSubscription<List<int>> real;
+  final bool synchronous;
+  final void Function() observed;
+  @override
+  Future<void> cancel() {
+    observed();
+    unawaited(real.cancel());
+    if (synchronous) throw StateError('PRIVATE_CANCEL');
+    return Future.error(StateError('PRIVATE_CANCEL'));
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation call) => super.noSuchMethod(call);
+}
+
+class OwnedBody extends Stream<List<int>> {
+  OwnedBody(this.fault);
+  final bool? fault;
+  final controller = StreamController<List<int>>();
+  int cancellations = 0;
+  @override
+  StreamSubscription<List<int>> listen(
+    void Function(List<int>)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) {
+    final subscription = controller.stream.listen(
+      onData,
+      onError: onError,
+      onDone: onDone,
+      cancelOnError: cancelOnError,
+    );
+    if (fault != null) {
+      return FaultSubscription(subscription, fault!, () => cancellations++);
+    }
+    return CountSubscription(subscription, () => cancellations++);
+  }
+}
+
+class CountSubscription implements StreamSubscription<List<int>> {
+  CountSubscription(this.real, this.observed);
+  final StreamSubscription<List<int>> real;
+  final void Function() observed;
+  @override
+  Future<void> cancel() {
+    observed();
+    return real.cancel();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation call) => super.noSuchMethod(call);
+}
+
+class InventoryClient extends http.BaseClient {
+  InventoryClient(this.body, this.kind);
+  final OwnedBody body;
+  final String kind;
+  http.BaseRequest? request;
+  bool aborted = false, closed = false;
+  int sends = 0;
+  final headers = Completer<http.StreamedResponse>();
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest value) async {
+    sends++;
+    if (sends > 1) {
+      return http.StreamedResponse(
+        Stream.value(utf8.encode('{"data":[{"id":"Qwen3.8-27B-4bit"}]}')),
+        200,
+      );
+    }
+    request = value;
+    if (value is http.AbortableRequest) {
+      unawaited(value.abortTrigger!.then((_) => aborted = true));
+    }
+    if (kind == 'grown') {
+      scheduleMicrotask(() => body.controller.add(List.filled(65537, 120)));
+    }
+    if (kind == 'late') {
+      return headers.future; // Deliberately ignores transport abort.
+    }
+    return http.StreamedResponse(
+      body,
+      kind == 'refused' ? 503 : 200,
+      contentLength: kind == 'oversized' ? 65537 : null,
+    );
+  }
+
+  @override
+  void close() {
+    closed = true;
+  }
+}
+
 void main() {
+  for (final fault in [false, true]) {
+    for (final kind in ['refused', 'oversized', 'grown']) {
+      test('inventory $kind cleanup private sync=$fault', () async {
+        final uncaught = <Object>[], failures = <Object>[];
+        final settled = Completer<void>();
+        Future<void> scenario() async {
+          final body = OwnedBody(fault);
+          final owned = InventoryClient(body, kind);
+          try {
+            final result = await ModelInventory.check(
+              const LocalModelConfig(),
+              client: owned,
+            );
+            expect(
+              result,
+              contains(kind == 'refused' ? 'unavailable' : 'invalid'),
+            );
+            expect(result, isNot(contains('PRIVATE')));
+            await Future<void>.delayed(Duration.zero);
+            expect(
+              {
+                'abortable': owned.request is http.AbortableRequest,
+                'aborted': owned.aborted,
+                'cancels': body.cancellations,
+                'closed': owned.closed,
+              },
+              {
+                'abortable': true,
+                'aborted': true,
+                'cancels': 1,
+                'closed': false,
+              },
+            );
+            expect(
+              await ModelInventory.check(
+                const LocalModelConfig(),
+                client: owned,
+              ),
+              contains('advertises the exact'),
+            );
+          } finally {
+            unawaited(body.controller.close());
+          }
+        }
+
+        runZonedGuarded(() {
+          scenario().then(
+            (_) => settled.complete(),
+            onError: (Object e) {
+              failures.add(e);
+              settled.complete();
+            },
+          );
+        }, (error, stack) => uncaught.add(error));
+        await settled.future.timeout(const Duration(seconds: 5));
+        expect(failures, isEmpty);
+        expect(uncaught, isEmpty);
+      });
+    }
+  }
+  for (final kind in ['held', 'late']) {
+    test('inventory $kind deadline cancels ignored-abort response', () async {
+      final body = OwnedBody(null);
+      final owned = InventoryClient(body, kind);
+      try {
+        final result = await ModelInventory.check(
+          const LocalModelConfig(),
+          client: owned,
+        );
+        expect(result, contains('timed out'));
+        await Future<void>.delayed(Duration.zero);
+        if (kind == 'late') {
+          owned.headers.complete(http.StreamedResponse(body, 200));
+          await Future<void>.delayed(Duration.zero);
+        }
+        expect(
+          {
+            'abortable': owned.request is http.AbortableRequest,
+            'aborted': owned.aborted,
+            'cancels': body.cancellations,
+            'closed': owned.closed,
+          },
+          {'abortable': true, 'aborted': true, 'cancels': 1, 'closed': false},
+        );
+        expect(
+          await ModelInventory.check(const LocalModelConfig(), client: owned),
+          contains('advertises the exact'),
+        );
+      } finally {
+        unawaited(body.controller.close());
+      }
+    });
+  }
+
   test(
     'ambiguous inventory JSON refuses membership and advertised limits',
     () async {
