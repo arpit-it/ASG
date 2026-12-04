@@ -94,6 +94,7 @@ class HtmlSourceExportNative
       );
     }
     final parent = await Directory(parentPath).resolveSymbolicLinks();
+    check();
     if (parent != path.normalize(parentPath)) {
       throw const FormatException('Choose a real parent, not a symbolic link.');
     }
@@ -174,11 +175,17 @@ class HtmlSourceExportNative
     try {
       Future<void> checkDirectory(String directory) async {
         check();
-        if (await Directory(directory).resolveSymbolicLinks() != directory ||
-            await Directory(parent).resolveSymbolicLinks() != parent) {
+        final actualDirectory = await Directory(directory)
+            .resolveSymbolicLinks();
+        check();
+        if (actualDirectory != directory) {
           throw StateError('Export path changed.');
         }
+        final actualParent = await Directory(parent).resolveSymbolicLinks();
         check();
+        if (actualParent != parent) {
+          throw StateError('Export path changed.');
+        }
       }
 
       await checkDirectory(destination);
