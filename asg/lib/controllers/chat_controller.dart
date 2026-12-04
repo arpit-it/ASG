@@ -640,7 +640,11 @@ class ChatController extends BaseController {
 
   @override
   void dispose() {
-    _cancelProvider();
-    super.dispose();
+    if (isDisposed) return;
+    try {
+      super.dispose();
+    } finally {
+      _cancelProvider();
+    }
   }
 }
