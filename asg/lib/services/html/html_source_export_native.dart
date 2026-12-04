@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:path/path.dart' as path;
@@ -121,16 +122,40 @@ class HtmlSourceExportNative
       int? pendingPid;
       if (directoryProcess != null) {
         final process = directoryProcess;
-        process.kill(ProcessSignal.sigkill);
+        final pid = process.pid;
+        pendingPid = pid;
+        // Reserve before external cleanup, which may fail or reenter.
+        _unconfirmedProcesses[pid] = process;
+        void releaseObservedProcess() {
+          if (identical(_unconfirmedProcesses[pid], process)) {
+            _unconfirmedProcesses.remove(pid);
+          }
+        }
+
+        Future<int>? exit;
         try {
-          await process.exitCode.timeout(const Duration(seconds: 2));
+          exit = process.exitCode;
+          unawaited(
+            exit.then<void>((_) {
+              releaseObservedProcess();
+            }, onError: (Object _) {}),
+          );
         } catch (_) {
-          // Retain ownership and refuse another export until exit is observed.
-          pendingPid = process.pid;
-          _unconfirmedProcesses[process.pid] = process;
-          process.exitCode.then((_) {
-            _unconfirmedProcesses.remove(process.pid);
-          }, onError: (Object _) {});
+          // Failed observation leaves ownership uncertain.
+        }
+        try {
+          process.kill(ProcessSignal.sigkill);
+        } catch (_) {
+          // Termination failure must not skip independent exit observation.
+        }
+        if (exit != null) {
+          try {
+            await exit.timeout(const Duration(seconds: 2));
+            releaseObservedProcess();
+            pendingPid = null;
+          } catch (_) {
+            // Retain ownership until successful exit observation arrives.
+          }
         }
       }
       // Dispatch/deadline failure is uncertain even if no directory is visible

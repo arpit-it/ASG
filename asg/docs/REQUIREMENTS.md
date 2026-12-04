@@ -40186,6 +40186,13 @@ Status: Done via PR #1048 merge50a19146e2220cd02d5bdbd2854d625a225e1610. A repor
 
 ### F11-MR1 — Reauthorize HTML metadata resolution after file-type completion — #402
 
-- Status: In progress; claimed402-html-metadata-admission; implemented,35source-check+32preview regressionsPASS andanalysisclean;finalselected/review/CI/merge pending. Both actual-file checker baselines start one new path resolution after read authority is revoked while file-type result delivery is held. Existing guards still refuse content reads and successful verification.
+- Status: Done; PR #1067 merged fddbd869cf3882897e91487d01d8e6d7ee7f451e; exact-head review6187885613 and actual CI47322357400 passed. 35source-check+32preview regressionsPASS andanalysisclean. Both actual-file checker baselines start one new path resolution after read authority is revoked while file-type result delivery is held. Existing guards still refuse content reads and successful verification.
 - Acceptance: fixed-starter snapshot and reviewed source checking reauthorize after file-type completion, before resolving the file path. Revoked fixtures dispatch zero new resolve/open/read operations; unchanged-source controls pass and bytes remain intact. No pending-filesystem preemption, mutation, execution or broader platform/support claim.
 - Validation: two actual-file revocation cases and two positive controls, existing HTML source/preview regressions, format/analyze/inventory/selected checks/fresh review/actual CI/protected merge. Explicit native macOS eligibility under #400.
+
+
+### F11-EC1 — HTML export cleanup ownership (#402)
+
+- [ ] In progress: reserve the exact owned directory process before external cleanup; reject reentrant export while unsettled.
+- Acceptance: kill failure still performs bounded exit observation and reports private typed HtmlExportFailure; pending/error exit retains ownership, confirmed exit clears only the matching handle. Fixed and reviewed exports preserve files and uncertain destinations.
+- Validation: injected cleanup faults for fixed/reviewed exports with pending, successful and failed exit observation, existing exporter regressions, format/analyze and selected PR checks. No normal OS kill-failure or unavailable-platform acceptance claim.
