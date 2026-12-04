@@ -4,6 +4,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:asg/models/generation_directory_failure.dart';
+
 import 'package:asg/services/folder_picker.dart';
 
 import 'board_mapped_build_plan_test.dart'
@@ -300,6 +302,33 @@ void main() {
         before,
       );
     });
+  }
+
+  for (final unsettled in [false, true]) {
+    test(
+      'folder creation uncertainty stays private and preserves working output $unsettled',
+      () async {
+        expect(await generate(true), isTrue);
+        final before = store.records.getString(
+          'studio.generation.v1.${project.id}',
+        );
+        final working = c.result;
+        final failure = GenerationDirectoryFailure(
+          'PRIVATE directory diagnostic',
+          unsettled: unsettled,
+        );
+        host.beforeGenerationWrite = () async => throw failure;
+        expect(await generate(true), isFalse);
+        expect(c.error, failure.guidance);
+        expect(c.error, isNot(contains('PRIVATE')));
+        expect(c.busy, isFalse);
+        expect(c.result, same(working));
+        expect(
+          store.records.getString('studio.generation.v1.${project.id}'),
+          before,
+        );
+      },
+    );
   }
 
   test(

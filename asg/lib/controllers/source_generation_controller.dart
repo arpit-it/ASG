@@ -9,6 +9,7 @@ import '../services/candidate_verification_store.dart';
 import '../models/app_definition.dart';
 import '../models/generation_capabilities.dart';
 import '../models/generation_toolchain.dart';
+import '../models/generation_directory_failure.dart';
 import '../models/build_history_entry.dart';
 import '../models/artifact_inspection.dart';
 import '../models/build_plan.dart';
@@ -590,7 +591,9 @@ class SourceGenerationController extends BaseController {
 
   Future<void> _failure(GeneratedProject? active, Object error) async {
     if (isDisposed) return;
-    _error = _stopRequested
+    _error = error is GenerationDirectoryFailure
+        ? error.guidance
+        : _stopRequested
         ? 'Verification stopped by user. Existing files and completed results are retained.'
         : error is MissingFlutterLauncher
         ? 'The selected SDK is missing bin/flutter. Choose an installed Flutter SDK and retry. Existing files were preserved.'

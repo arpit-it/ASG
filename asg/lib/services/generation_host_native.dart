@@ -21,6 +21,7 @@ import '../models/source_generation.dart';
 import 'flutter_source_template.dart';
 import 'generation_host.dart';
 import 'generation_process_capture.dart';
+import 'generation_directory_creation_native.dart';
 import 'generation_fingerprint_reader_native.dart';
 import 'candidate_receipt_native.dart';
 import '../models/candidate_verification_run.dart';
@@ -46,12 +47,16 @@ class NativeGenerationHost
   NativeGenerationHost({
     this.loadAsset = _loadAsset,
     CandidateReceiptFiles? receiptFiles,
+    NativeGenerationDirectoryCreation? directoryCreation,
     NativeGenerationFingerprintReader Function()? createPreviewReader,
     Future<GenerationStep> Function(GeneratedProject, String)? runOperation,
-  }) : _operationOverride = runOperation,
+  }) : _directoryCreation =
+           directoryCreation ?? NativeGenerationDirectoryCreation(),
+       _operationOverride = runOperation,
        _createPreviewReader =
            createPreviewReader ?? NativeGenerationFingerprintReader.new,
        _receiptFiles = receiptFiles ?? CandidateReceiptFiles();
+  final NativeGenerationDirectoryCreation _directoryCreation;
   final Future<String> Function(String) loadAsset;
   final Future<GenerationStep> Function(GeneratedProject, String)?
   _operationOverride;
@@ -218,15 +223,7 @@ class NativeGenerationHost
       );
     }
     // Exclusive single-directory creation prevents races with an existing file.
-    checkWrite();
-    final created = await Process.run('/bin/mkdir', [
-      destination,
-    ], runInShell: false).timeout(const Duration(seconds: 5));
-    if (created.exitCode != 0) {
-      throw StateError(
-        'A new directory could not be created. Check parent permissions or choose a different new name; nothing was overwritten.',
-      );
-    }
+    await _directoryCreation.create(destination, authorizeWrite: checkWrite);
     if (await Directory(destination).resolveSymbolicLinks() != destination) {
       throw StateError('Destination changed during creation.');
     }
@@ -946,15 +943,19 @@ class NativeGenerationHost
   @override
   Future<void> dispose() async {
     _closed = true;
-    final fingerprintCleanup = _fingerprintReader.dispose();
-    final previewInspectionCleanup = _previewInspectionReader.dispose();
-    _stopCapture();
-    _activeProcess?.kill(ProcessSignal.sigterm);
-    await Future.wait([
-      fingerprintCleanup,
-      previewInspectionCleanup,
-      stopPreview(),
+    final cleanup = Future.wait<void>([
+      Future<void>.sync(_directoryCreation.dispose),
+      Future<void>.sync(_fingerprintReader.dispose),
+      Future<void>.sync(_previewInspectionReader.dispose),
+      Future<void>.sync(stopPreview),
     ]);
+    _stopCapture();
+    try {
+      _activeProcess?.kill(ProcessSignal.sigterm);
+    } catch (_) {
+      // Other owned cleanup must still settle if verification signalling fails.
+    }
+    await cleanup;
   }
 
   @override

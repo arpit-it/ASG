@@ -54,6 +54,21 @@ class _CaptureProcess extends Fake implements Process {
   }
 }
 
+class _FailedListenStream extends Stream<List<int>> {
+  @override
+  StreamSubscription<List<int>> listen(
+    void Function(List<int>)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) => throw StateError('PRIVATE subscription setup');
+}
+
+class _PartialCaptureProcess extends _CaptureProcess {
+  @override
+  Stream<List<int>> get stderr => _FailedListenStream();
+}
+
 Future<Object> _captureOutcome(Future<Object> operation) async {
   try {
     return await operation;
@@ -70,17 +85,93 @@ void main() {
     await process.exitCode;
   }
 
+  for (final observerThrows in [false, true]) {
+    test(
+      'two released pipes notify privately observerThrows=$observerThrows',
+      () async {
+        final process = _CaptureProcess();
+        var released = false;
+        final work = captureGenerationProcess(
+          process,
+          timeout: const Duration(seconds: 1),
+          onOutputReleased: () {
+            released = true;
+            if (observerThrows) throw StateError('PRIVATE release observer');
+          },
+        );
+        process.finish();
+        final result = await work;
+        expect(result.stdout, '42');
+        expect(released, isTrue);
+        expect(process.kills, 0);
+      },
+    );
+  }
+
+  test('partial subscription setup cannot confirm both output pipes', () async {
+    final process = _PartialCaptureProcess();
+    var released = false;
+    final result = await _captureOutcome(
+      captureGenerationProcess(
+        process,
+        timeout: const Duration(seconds: 1),
+        onOutputReleased: () => released = true,
+      ),
+    );
+    expect(result, isA<StateError>());
+    expect(released, isFalse);
+    expect(process.outputCancels, 1);
+    process.finish();
+  });
+
+  testWidgets(
+    'late successful pipe release observes without changing settled failure',
+    (tester) async {
+      final output = Completer<void>(), error = Completer<void>();
+      final process = _CaptureProcess(
+        outputCleanup: () => output.future,
+        errorCleanup: () => error.future,
+      );
+      var released = false;
+      Object? result;
+      unawaited(
+        _captureOutcome(
+          captureGenerationProcess(
+            process,
+            timeout: const Duration(milliseconds: 20),
+            onOutputReleased: () => released = true,
+          ),
+        ).then((value) => result = value),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.pump(const Duration(seconds: 2));
+      final settled = result;
+      expect(settled, isA<StateError>());
+      expect(released, isFalse);
+      output.complete();
+      error.complete();
+      process.finish();
+      await tester.pump();
+      expect(released, isTrue);
+      expect(identical(result, settled), isTrue);
+      expect(process.kills, 0);
+    },
+  );
+
   test('reader cleanup failures refuse privately and attempt both pipes', () async {
     final process = _CaptureProcess(
       outputCleanup: () => Future.error(StateError('PRIVATE_OUTPUT_CLEANUP')),
       errorCleanup: () => Future.error(StateError('PRIVATE_ERROR_CLEANUP')),
     );
     final cancellation = Completer<void>();
+    var released = false;
     final operation = _captureOutcome(
       captureGenerationProcess(
         process,
         timeout: const Duration(seconds: 5),
         cancellation: cancellation.future,
+        onOutputReleased: () => released = true,
       ),
     );
     cancellation.completeError(StateError('PRIVATE_CANCELLATION'));
@@ -89,6 +180,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(process.outputCancels, 1);
     expect(process.errorCancels, 1);
+    expect(released, isFalse);
     expect(process.kills, 0);
     expect(
       result,
