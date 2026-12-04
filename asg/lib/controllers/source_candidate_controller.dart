@@ -556,9 +556,11 @@ class SourceCandidateController extends BaseController {
             ? null
             : AgentSessionRunAdmission(records, project, binding),
       );
-      _error = null;
+      if (!isDisposed) _error = null;
     } catch (_) {
-      _error = 'Recovery acknowledgement could not be confirmed. Review saved history before another action.';
+      if (!isDisposed) {
+        _error = 'Recovery acknowledgement could not be confirmed. Review saved history before another action.';
+      }
     } finally {
       _busy = false;
       if (!isDisposed) _refreshHistory();
@@ -579,7 +581,9 @@ class SourceCandidateController extends BaseController {
     try {
       host.cancelVerification();
     } catch (_) {
-      _error = 'Stop was requested, but local cancellation could not be signalled. Check runtime activity.';
+      if (!isDisposed) {
+        _error = 'Stop was requested, but local cancellation could not be signalled. Check runtime activity.';
+      }
     }
     update();
   }
@@ -591,7 +595,9 @@ class SourceCandidateController extends BaseController {
     try {
       await store.requestStop(requestedAt);
     } catch (_) {
-      _stopSaveError = 'The Stop request could not be saved. Check runtime activity and retained command evidence before retrying.';
+      if (!isDisposed) {
+        _stopSaveError = 'The Stop request could not be saved. Check runtime activity and retained command evidence before retrying.';
+      }
     } finally {
       _stopSaving = false;
       if (!isDisposed) {

@@ -97,6 +97,18 @@ class InterruptedCheckHost extends FixtureHost {
   }
 }
 
+class ClosingStopSignalHost extends InterruptedCheckHost {
+  void Function()? onSignal;
+  @override
+  void cancelVerification() {
+    super.cancelVerification();
+    final callback = onSignal;
+    onSignal = null;
+    callback?.call();
+    if (callback != null) throw StateError('PRIVATE_CANDIDATE_SIGNAL');
+  }
+}
+
 class FailingStopSignalHost extends InterruptedCheckHost {
   bool failNextSignal = true;
   @override
@@ -2302,6 +2314,110 @@ void main() {
       expect(workingHost.server, isTrue);
     },
   );
+
+  for (final fail in [false, true]) {
+    test(
+      'recovery acknowledgement retains closed error state failure=$fail',
+      () async {
+        final initial = candidate.result, evidence = candidate.evidence;
+        final publish = candidate.publish;
+        candidate.dispose();
+        final host = InterruptedCheckHost()..stop = () {};
+        candidate = SourceCandidateController(
+          project: project,
+          candidate: initial,
+          evidence: evidence,
+          records: records,
+          host: host,
+          publish: publish,
+        );
+        await candidate.verify(approved: true);
+        final run = candidate.history.single;
+        final priorError = candidate.error;
+        expect(priorError, isNotNull);
+        final before = Map.of(records.values);
+        final workingKey = 'studio.generation.v1.${project.id}';
+        final entered = Completer<void>(), release = Completer<void>();
+        Future<void> hold() async {
+          records.beforeCommit = null;
+          records.afterCommit = null;
+          entered.complete();
+          await release.future;
+          if (fail) throw StateError('PRIVATE_ACK_STORAGE');
+        }
+
+        if (fail) {
+          records.beforeCommit = hold;
+        } else {
+          records.afterCommit = hold;
+        }
+        var notifications = 0;
+        candidate.addListener(() {
+          notifications++;
+        });
+        final acknowledgement = candidate.acknowledgeStopped(run);
+        await entered.future;
+        candidate.dispose();
+        final closedNotifications = notifications;
+        release.complete();
+        await acknowledgement;
+        expect(candidate.error, priorError);
+        expect(notifications, closedNotifications);
+        expect(candidate.busy, isFalse);
+        expect(records.getString(workingKey), before[workingKey]);
+        if (fail) expect(records.values, before);
+      },
+    );
+  }
+
+  for (final mode in ['signalDispose', 'lateStopWrite']) {
+    test('candidate Stop retains closed error state $mode', () async {
+      final initial = candidate.result, evidence = candidate.evidence;
+      final publish = candidate.publish;
+      candidate.dispose();
+      final host = ClosingStopSignalHost();
+      candidate = SourceCandidateController(
+        project: project,
+        candidate: initial,
+        evidence: evidence,
+        records: records,
+        host: host,
+        publish: publish,
+      );
+      final workingKey = 'studio.generation.v1.${project.id}';
+      final workingBefore = records.getString(workingKey);
+      expect(workingBefore, isNotNull);
+      final release = Completer<void>();
+      var notifications = 0, closedNotifications = 0;
+      candidate.addListener(() {
+        notifications++;
+      });
+      host.stop = () {
+        if (mode == 'signalDispose') {
+          host.onSignal = candidate.dispose;
+          candidate.cancel();
+        } else {
+          records.beforeCommit = () async {
+            records.beforeCommit = null;
+            await release.future;
+            throw StateError('PRIVATE_STOP_STORAGE');
+          };
+          candidate.cancel();
+          candidate.dispose();
+          release.complete();
+        }
+        closedNotifications = notifications;
+      };
+      await candidate.verify(approved: true);
+      expect(candidate.isDisposed, isTrue);
+      expect(notifications, closedNotifications);
+      expect(candidate.error, isNull);
+      expect(candidate.stopRequestSaveError, isNull);
+      expect(candidate.stopRequestSaving, isFalse);
+      expect(host.operations, isEmpty);
+      expect(records.getString(workingKey), workingBefore);
+    });
+  }
 
   test(
     'runtime signalling failure does not discard the durable Stop request',
