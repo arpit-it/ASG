@@ -536,10 +536,14 @@ class SourceCandidateController extends BaseController {
     _busy = true;
     _cancelled = false;
     try {
-      await CandidateVerificationStore(
-        records,
-        project.id,
-      ).acknowledgeStopped(expected, _authorize);
+      final binding = _sessionBinding;
+      await CandidateVerificationStore(records, project.id).acknowledgeStopped(
+        expected,
+        _authorize,
+        sessionAdmission: binding == null
+            ? null
+            : AgentSessionRunAdmission(records, project, binding),
+      );
       _error = null;
     } catch (_) {
       _error = 'Recovery could not be saved. Reopen the saved check history.';

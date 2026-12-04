@@ -109,6 +109,29 @@ void main() {
     }
   });
 
+  test('bound reopen context cannot downgrade missing history to legacy acknowledgement', () async {
+    final f = await reopenFixture();
+    final journal = CandidateVerificationStore(f.records, project.id);
+    final run = await startReopen(f, journal);
+    await journal.checkpoint(
+      run.snapshot.copy(pendingOperation: 'resolve'),
+      () {},
+    );
+    final pending = journal.load().runs.single;
+    f.records.values.remove(
+      'studio.agentTaskHistory.v1.${project.id}.${pending.number}',
+    );
+    final before = Map.of(f.records.values);
+    await expectLater(
+      CandidateVerificationStore(
+        f.records,
+        project.id,
+      ).acknowledgeStopped(pending, () {}),
+      throwsStateError,
+    );
+    expect(f.records.values, before);
+  });
+
   test('pending checkpoint and explicit acknowledgment never rewrite context', () async {
     final f = await reopenFixture();
     final journal = CandidateVerificationStore(f.records, project.id);
@@ -122,10 +145,19 @@ void main() {
     final pending = journal.load().runs.single;
     expect(f.records.getString(key), contextRaw);
     // Supplied operator confirmation only; no actual command or cleanup claim.
-    await CandidateVerificationStore(
-      f.records,
-      project.id,
-    ).acknowledgeStopped(pending, () {});
+    await CandidateVerificationStore(f.records, project.id).acknowledgeStopped(
+      pending,
+      () {},
+      sessionAdmission: AgentSessionRunAdmission(
+        f.records,
+        project,
+        AgentSessionBinding.select(
+          session: journal.admittedSession!,
+          projectId: project.id,
+          boardTaskId: 'Tanalyze',
+        ),
+      ),
+    );
     final after = Map.of(f.records.values);
     final context = CandidateReopenContextStore(
       f.records,
@@ -156,10 +188,19 @@ void main() {
       throwsStateError,
     );
     await expectLater(
-      CandidateVerificationStore(
-        f.records,
-        project.id,
-      ).acknowledgeStopped(pending, () {}),
+      CandidateVerificationStore(f.records, project.id).acknowledgeStopped(
+        pending,
+        () {},
+        sessionAdmission: AgentSessionRunAdmission(
+          f.records,
+          project,
+          AgentSessionBinding.select(
+            session: journal.admittedSession!,
+            projectId: project.id,
+            boardTaskId: 'Tanalyze',
+          ),
+        ),
+      ),
       throwsFormatException,
     );
     expect(f.records.values, before);
