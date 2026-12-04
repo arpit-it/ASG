@@ -75,6 +75,82 @@ void main() {
     ],
   );
 
+  test(
+    'bound acknowledgement refuses omitted session authority without writes',
+    () async {
+      final run = await start();
+      await sessions.requestCancellation(sessions.load('history')!);
+      final before = Map.of(records.values);
+      await expectLater(
+        journal.acknowledgeStopped(run, () {}),
+        throwsStateError,
+      );
+      expect(records.values, before);
+      expect(journal.load().runs.single.finished, isFalse);
+    },
+  );
+
+  for (final mode in [
+    'current',
+    'wrong',
+    'cancelled',
+    'stale',
+    'race',
+    'historyRace',
+  ]) {
+    test('bound acknowledgement owning-session boundary $mode', () async {
+      final run = await start();
+      final owner = sessions.load('history')!;
+      final other = mode == 'wrong'
+          ? await sessions.create('other', selection(records))
+          : owner;
+      final authority = AgentSessionRunAdmission(
+        records,
+        project,
+        AgentSessionBinding.select(
+          session: mode == 'stale' ? admission.binding.session : other,
+          projectId: project.id,
+          boardTaskId: 'Tresolve',
+        ),
+      );
+      if (mode == 'cancelled') {
+        await sessions.requestCancellation(owner);
+      }
+      Map<String, String>? raced;
+      if (mode == 'historyRace') {
+        records.beforeCommit = () async {
+          records.beforeCommit = null;
+          final key = histories.keyFor(run.number);
+          records.values[key] = '${records.values[key]} ';
+          raced = Map.of(records.values);
+        };
+      }
+      if (mode == 'race') {
+        records.beforeCommit = () async {
+          records.beforeCommit = null;
+          await sessions.requestCancellation(owner);
+          raced = Map.of(records.values);
+        };
+      }
+      final before = Map.of(records.values);
+      final pending = journal.acknowledgeStopped(
+        run,
+        () {},
+        sessionAdmission: authority,
+      );
+      if (mode == 'current') {
+        await pending;
+        expect(journal.load().runs.single.finished, isTrue);
+        expect(histories.load(journal.load().runs.single)!.results, isEmpty);
+        expect(sessions.load('history')!.cancellationRequested, isFalse);
+      } else {
+        await expectLater(pending, throwsStateError);
+        expect(records.values, raced ?? before);
+        expect(journal.load().runs.single.finished, isFalse);
+      }
+    });
+  }
+
   test('admission history joins the startup transaction and failed startup leaves no trace', () async {
     final before = Map.of(records.values);
     records.beforeCommit = () async {
@@ -315,7 +391,19 @@ void main() {
       );
       final interrupted = journal.load().runs.single;
       final raw = records.getString(histories.keyFor(1));
-      await journal.acknowledgeStopped(interrupted, () {});
+      await journal.acknowledgeStopped(
+        interrupted,
+        () {},
+        sessionAdmission: AgentSessionRunAdmission(
+          records,
+          project,
+          AgentSessionBinding.select(
+            session: sessions.load('history')!,
+            projectId: project.id,
+            boardTaskId: 'Tresolve',
+          ),
+        ),
+      );
       expect(records.getString(histories.keyFor(1)), raw);
       final acknowledged = journal.load().runs.single;
       expect(acknowledged.finished, isTrue);

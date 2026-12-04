@@ -17,6 +17,7 @@ import 'package:asg/controllers/source_candidate_controller.dart';
 import 'package:asg/models/agent_session_binding.dart';
 import 'package:asg/models/chat_message.dart';
 import 'package:asg/services/agent_session_store.dart';
+import 'package:asg/services/agent_session_admission.dart';
 import 'package:asg/services/agent_task_history_store.dart';
 import 'package:asg/controllers/source_generation_controller.dart';
 import 'package:asg/models/approved_source_proposal.dart';
@@ -1191,6 +1192,52 @@ void main() {
     expect(notifications, 0);
     expect(records.values, before);
   });
+
+  test(
+    'unbound candidate cannot acknowledge cancelled bound project history',
+    () async {
+      final sessions = AgentSessionStore(records, project);
+      final owner = await sessions.create(
+        'ack-owner',
+        RequirementsStore(records)
+            .load(project.id)
+            .tasks
+            .map((task) => task.id)
+            .toList(),
+      );
+      final admission = AgentSessionRunAdmission(
+        records,
+        project,
+        AgentSessionBinding.select(
+          session: owner,
+          projectId: project.id,
+          boardTaskId: candidate.evidence.boardTaskId,
+        ),
+      );
+      final journal = CandidateVerificationStore(records, project.id);
+      final run = await journal.start(
+        candidate.result.copy(
+          phase: SourceGenerationPhase.verifying,
+          steps: [],
+          pendingOperation: 'resolve',
+        ),
+        () {},
+        sessionAdmission: admission,
+      );
+      await sessions.requestCancellation(sessions.load('ack-owner')!);
+      final before = Map.of(records.values);
+      await candidate.acknowledgeStopped(run);
+      expect(candidate.error, isNotNull);
+      expect(records.values, before);
+      expect(journal.load().runs.single.finished, isFalse);
+      expect(
+        records.getString(
+          '${CandidateVerificationStore.recoveryPrefix}${run.dispatchId}',
+        ),
+        isNull,
+      );
+    },
+  );
 
   test('acknowledgement keeps matched historical launch without accepting stale refresh', () async {
     final host = await openLaunchHistory(deferred: true);

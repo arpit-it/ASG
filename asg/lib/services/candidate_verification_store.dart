@@ -308,8 +308,9 @@ class CandidateVerificationStore {
 
   Future<void> acknowledgeStopped(
     CandidateVerificationRun expected,
-    void Function() authorize,
-  ) async {
+    void Function() authorize, {
+    AgentSessionRunAdmission? sessionAdmission,
+  }) async {
     final storage = records;
     if (storage is! ConditionalRecordStorage) {
       throw StateError('Atomic storage is required.');
@@ -322,6 +323,35 @@ class CandidateVerificationStore {
         expected.finished ||
         expected.snapshot.pendingOperation.isEmpty) {
       throw StateError('Interrupted verification changed.');
+    }
+    // Project-wide history is observational: only the owning current session
+    // may acknowledge its interrupted run. Pin both records through the CAS.
+    final historyStore = AgentTaskHistoryStore(records, projectId);
+    final historyKey = historyStore.keyFor(expected.number);
+    final historyRaw = records.getString(historyKey);
+    final history = historyStore.load(expected);
+    String? sessionKey, sessionRaw;
+    if (history != null) {
+      final admission = sessionAdmission;
+      if (admission == null ||
+          !identical(admission.records, records) ||
+          admission.project.id != projectId ||
+          admission.binding.session.storageKey != history.session.storageKey ||
+          admission.binding.boardTaskId != history.reference.boardTaskId ||
+          !admission.binding.session.dispatches.any(
+            (reference) =>
+                reference.runNumber == expected.number &&
+                reference.dispatchId == expected.dispatchId &&
+                reference.boardTaskId == history.reference.boardTaskId,
+          )) {
+        throw StateError(
+          'Interrupted verification requires its owning session.',
+        );
+      }
+      sessionKey = admission.binding.session.storageKey;
+      sessionRaw = admission.requireCurrent();
+    } else if (sessionAdmission != null) {
+      throw StateError('Bound interrupted task history is unavailable.');
     }
     final stopped = CandidateVerificationRun(
       number: expected.number,
@@ -376,6 +406,9 @@ class CandidateVerificationStore {
         throw const FormatException('Candidate context key changed.');
       }
       savedContext.requireRun(expected);
+      if (history == null) {
+        throw StateError('Bound interrupted task history is unavailable.');
+      }
     }
     final acknowledgementRaw = acknowledgement == null
         ? null
@@ -383,6 +416,8 @@ class CandidateVerificationStore {
     await storage.commitRecords(
       expected: {
         key: raw,
+        historyKey: historyRaw,
+        ?sessionKey: sessionRaw,
         reopenKey: reopenRaw,
         if (reconciled != null) executionKey!: executionRaw,
         ?acknowledgementKey: null,
