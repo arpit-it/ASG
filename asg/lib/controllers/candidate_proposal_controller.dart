@@ -74,6 +74,7 @@ class CandidateProposalController extends BaseController {
     _status = 'Reading candidate source…';
     update();
     try {
+      if (stop.isCompleted || isDisposed || epoch != _epoch) return;
       final value = await _read(
         snapshot: snapshot,
         file: file,
@@ -156,6 +157,7 @@ class CandidateProposalController extends BaseController {
     _status = 'Creating a new unverified snapshot…';
     update();
     try {
+      if (stop.isCompleted || isDisposed || epoch != _epoch) return;
       final result = await _apply(
         proposal: proposal,
         stop: stop.future,

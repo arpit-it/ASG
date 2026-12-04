@@ -47,6 +47,105 @@ class Picker extends FolderPicker {
 
 void main() {
   for (final action in ['normal', 'stop', 'invalidate']) {
+    test('proposal apply listener $action gates service admission', () async {
+      var applies = 0;
+      var acted = false;
+      final c = CandidateProposalController(
+        snapshot: '/snapshot',
+        python: '/python',
+        read: ({
+          required snapshot,
+          required file,
+          required python,
+          required stop,
+          required stopped,
+        }) async => source(),
+        canonicalize: (value) async => value,
+        apply: ({required proposal, required stop, required stopped}) async {
+          applies++;
+          return result(proposal);
+        },
+      );
+      addTearDown(c.dispose);
+      await c.load(file);
+      final proposal = (await c.review(
+        replacement: after,
+        destination: '/destination',
+      ))!;
+      c.addListener(() {
+        if (acted ||
+            !c.busy ||
+            c.status != 'Creating a new unverified snapshot…') {
+          return;
+        }
+        acted = true;
+        if (action == 'stop') c.stop();
+        if (action == 'invalidate') c.invalidate();
+      });
+      await c.apply(proposal, approved: true);
+      expect(acted, isTrue);
+      expect(applies, action == 'normal' ? 1 : 0);
+      expect(c.busy, isFalse);
+      expect(c.stopping, isFalse);
+      expect(c.source, isNull);
+      expect(c.isCurrent(proposal), isFalse);
+      expect(c.result, action == 'normal' ? isNotNull : isNull);
+      if (action == 'stop') expect(c.status, contains('Proposal stopped.'));
+      if (action == 'invalidate') expect(c.status, isNull);
+    });
+  }
+  for (final action in ['normal', 'stop', 'invalidate']) {
+    test('source loading listener $action gates service admission', () async {
+      var reads = 0;
+      var acted = false;
+      final c = CandidateProposalController(
+        snapshot: '/snapshot',
+        python: '/python',
+        read:
+            ({
+              required snapshot,
+              required file,
+              required python,
+              required stop,
+              required stopped,
+            }) async {
+              reads++;
+              return source();
+            },
+        canonicalize: (value) async => value,
+      );
+      addTearDown(c.dispose);
+      await c.load(file);
+      final captured = c.source;
+      final oldProposal = (await c.review(
+        replacement: after,
+        destination: '/destination',
+      ))!;
+      expect(c.isCurrent(oldProposal), isTrue);
+      final previousReads = reads;
+      c.addListener(() {
+        if (acted || !c.busy || c.status != 'Reading candidate source…') return;
+        acted = true;
+        if (action == 'stop') c.stop();
+        if (action == 'invalidate') c.invalidate(sourceChanged: true);
+      });
+      await c.load(file);
+      expect(acted, isTrue);
+      expect(reads - previousReads, action == 'normal' ? 1 : 0);
+      expect(c.busy, isFalse);
+      expect(c.stopping, isFalse);
+      expect(c.result, isNull);
+      expect(c.isCurrent(oldProposal), isFalse);
+      if (action == 'normal') {
+        expect(c.source!.before, captured!.before);
+      } else {
+        expect(c.source, isNull);
+      }
+      if (action == 'stop') expect(c.status, 'Source read stopped.');
+      if (action == 'invalidate') expect(c.status, isNull);
+    });
+  }
+  for (final action in ['normal', 'stop', 'invalidate']) {
     test('review listener $action gates the first canonical read', () async {
       final reads = <String>[];
       final c = CandidateProposalController(
