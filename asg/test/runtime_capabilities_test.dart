@@ -102,6 +102,44 @@ void main() {
       await c.stop();
     },
   );
+  test('host support cannot contradict the reported platform', () {
+    for (final system in ['Linux', 'Windows']) {
+      for (final backendIndex in [0, 1]) {
+        final value = report();
+        value['host']['system'] = system;
+        for (final entry in value['backends']) {
+          entry['host_supported'] = false;
+          entry['readiness'] = 'unavailable';
+        }
+        value['backends'][backendIndex]['host_supported'] = true;
+        value['backends'][backendIndex]['readiness'] = 'unverified';
+        value['backends'][backendIndex]['device_ready'] = true;
+        expect(
+          () => RuntimeCapabilities.fromJson(value),
+          throwsFormatException,
+        );
+      }
+    }
+    for (final machine in ['arm64', 'aarch64', 'ARM64', 'AARCH64']) {
+      final apple = report();
+      apple['host']['machine'] = machine;
+      final parsedApple = RuntimeCapabilities.fromJson(apple);
+      expect(parsedApple.backends.first.hostSupported, isTrue);
+      expect(parsedApple.host, 'macOS / ARM64');
+    }
+    final intel = report();
+    intel['host']['machine'] = 'x86_64';
+    expect(() => RuntimeCapabilities.fromJson(intel), throwsFormatException);
+    intel['backends'][0]['host_supported'] = false;
+    intel['backends'][0]['readiness'] = 'unavailable';
+    final supportedIntel = RuntimeCapabilities.fromJson(intel);
+    expect(supportedIntel.backends.first.hostSupported, isFalse);
+    expect(supportedIntel.backends.last.hostSupported, isTrue);
+    expect(
+      RuntimeCapabilities.fromJson(report()).backends.first.hostSupported,
+      isTrue,
+    );
+  });
   test('discovery sanitizes host and rejects untrusted identity/readiness', () {
     final value = report();
     value['host'] = {'system': 'PRIVATE /secret', 'machine': 'token=private'};
