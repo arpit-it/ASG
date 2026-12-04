@@ -30,9 +30,9 @@ class RuntimeCapabilities {
       'Windows' => 'Windows',
       _ => 'Unknown host',
     };
-    final machine = switch (host['machine']) {
+    final machine = switch ((host['machine'] as String).toLowerCase()) {
       'arm64' || 'aarch64' => 'ARM64',
-      'x86_64' || 'AMD64' => 'x64',
+      'x86_64' || 'amd64' => 'x64',
       _ => 'unknown architecture',
     };
     final parsed = <BackendCapability>[];
@@ -49,7 +49,19 @@ class RuntimeCapabilities {
       final allowed = backend == RuntimeBackend.mlx
           ? const ['mlx_lm', 'mlx']
           : const ['torch', 'transformers', 'accelerate'];
-      if (supported is! bool ||
+      // Device assertions cannot override the fixed backend host restriction.
+      final contradictsHost =
+          supported == true &&
+          (system == 'Linux' ||
+              system == 'Windows' ||
+              (system == 'macOS' &&
+                  backend == RuntimeBackend.mlx &&
+                  !const [
+                    'arm64',
+                    'aarch64',
+                  ].contains((host['machine'] as String).toLowerCase())));
+      if (contradictsHost ||
+          supported is! bool ||
           missing is! List ||
           missing.any((name) => !allowed.contains(name)) ||
           missing.toSet().length != missing.length ||

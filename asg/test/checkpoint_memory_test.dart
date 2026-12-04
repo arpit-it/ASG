@@ -154,9 +154,13 @@ void main() {
       );
       final value = fixture.report();
       value['host']['system'] = 'Linux';
+      for (final entry in value['backends']) {
+        entry['host_supported'] = false;
+        entry['readiness'] = 'unavailable';
+      }
       expect(
         assess(report: RuntimeCapabilities.fromJson(value)).state,
-        CheckpointMemoryState.unknown,
+        CheckpointMemoryState.unavailable,
       );
     },
   );
