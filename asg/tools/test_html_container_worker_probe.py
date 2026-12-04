@@ -571,5 +571,39 @@ class WorkerLifecycleStateTests(unittest.TestCase):
                     self.assertNotIn('observed_exit_code', result)
 
 
+class ReadyChildDaemon(Daemon):
+    """Deliver only a synthetic marker; all lifecycle calls remain fixtures."""
+    def __init__(self, child):
+        super().__init__()
+        self.child = child
+
+    def __call__(self, argv):
+        args = argv[3:] if argv[1:2] == ['--host'] else argv[1:]
+        value = super().__call__(argv)
+        if args[0] == 'logs':
+            return json.dumps({'kind': 'ASG_INERT_READY', 'child': self.child})
+        return value
+
+
+READY_CHILD_CASES = [(1, True), (2147483647, True), (True, False),
+                     (1.0, False), (0, False), (-1, False),
+                     (2147483648, False), (10 ** 100, False)]
+
+
+class ReadyChildTests(unittest.TestCase):
+    def test_full_execution_refuses_impossible_child_without_ready_or_pass(self):
+        for child, accepted in READY_CHILD_CASES:
+            with self.subTest(child=child, kind=type(child).__name__):
+                daemon = ReadyChildDaemon(child)
+                with patch.object(p.secrets, 'token_hex', return_value=NONCE):
+                    result = p.Probe('/fixture-docker', run=daemon).execute()
+                self.assertEqual(result['passed'], accepted)
+                self.assertEqual(result.get('ready', False), accepted)
+                self.assertEqual(result['cleanup'], 'own-container-removed')
+                self.assertTrue(result['stop_requested'])
+                self.assertEqual([c[0] for c in daemon.calls
+                                  if c[0] in ('start', 'stop', 'rm')], ['start', 'stop', 'rm'])
+
+
 if __name__ == '__main__':
     unittest.main()
