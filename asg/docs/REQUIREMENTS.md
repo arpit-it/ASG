@@ -40200,6 +40200,13 @@ Status: Done via PR #1048 merge50a19146e2220cd02d5bdbd2854d625a225e1610. A repor
 
 ### F11-EM1 — Reauthorize export metadata dispatches — #402
 
-- Status: In progress; claimed402-html-export-metadata-admission after verified PR1068 merge.
+- Status: Done (bounded increment); PR #1069 verified merge b37a6f52f29b0ff851400745efb544b00880a3b8, reviewed head df2f82f721a7331e631dfe2a3fc34547aa20b01c, fresh review6188375557 and actual CI47328303991 required SUCCESS.
 - Acceptance: after held initial-parent resolution delivery, revoked fixed/reviewed exports start zero destination-type reads and no mkdir; after created-directory resolution, start zero new parent resolutions and no content writes. Preserve exact positive-control outputs, parent sentinel, typed refusal and uncertain destination.
 - Validation: actual private-filesystem matrix baseline2controlsPASS/4revocationsFAIL; six permanent regressions, related export/controller checks, format/analyze/inventory/selected PR checks, fresh exact review/CI/protected merge. Native macOS eligibility under400; no kernel-I/O cancellation, browser, execution or live-model claim.
+
+
+### F12-OP1 — Require explicit observed worker stdin/TTY policy — #406
+
+- Status: In progress; claimed406-worker-stdio-policy after verified PR1069 merge. Existing fixed-inert probe prerequisite regression; no broader execution dependency waived.
+- Acceptance: OpenStdin and Tty observations must each be explicit false before Start/Stop/removal. Missing/null/nonboolean observations refuse with unknown cleanup; recorded execution retains exact creation intent without ownership publication. Valid explicit-false controls and existing policy/identity/cleanup behavior remain unchanged.
+- Validation: ordinary execute controlPASS/12malformed subcasesFAIL and recorded actual-private-publication controlPASS/4missing-null subcasesFAIL on baseline. Permanent matrices, related container/probe regressions, selected Python/policy checks, exact fresh review/CI/protected merge. Deterministic daemon only; no live Docker, arbitrary candidate, runtime/model, actual containment or new recovery authority claim.
