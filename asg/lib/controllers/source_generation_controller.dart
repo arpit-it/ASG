@@ -568,6 +568,7 @@ class SourceGenerationController extends BaseController {
     _error = null;
     update();
     try {
+      if (isDisposed) return null;
       final selected = await picker.pick();
       return isDisposed ? null : selected;
     } catch (_) {
@@ -773,6 +774,7 @@ class SourceGenerationController extends BaseController {
     _error = null;
     update();
     try {
+      if (isDisposed || intent != _previewIntent) return;
       final uri = await host.startPreview(current);
       if (isDisposed || intent != _previewIntent) {
         // Also close legacy hosts that bind after an earlier Stop completed.
@@ -800,10 +802,12 @@ class SourceGenerationController extends BaseController {
   Future<void> openPreview() async {
     final uri = _preview;
     if (uri == null || _busy || isDisposed) return;
+    final intent = _previewIntent;
     _busy = true;
     _error = null;
     update();
     try {
+      if (isDisposed || intent != _previewIntent || uri != _preview) return;
       await host.openPreview(uri);
     } catch (_) {
       if (!isDisposed) {

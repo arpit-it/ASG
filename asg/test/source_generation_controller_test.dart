@@ -225,6 +225,37 @@ class GenerationCleanupFailureHost extends FixtureHost {
   }
 }
 
+class PreviewDispatchHost extends FixtureHost {
+  int starts = 0, opens = 0;
+  @override
+  Future<Uri> startPreview(GeneratedProject project) {
+    starts++;
+    return super.startPreview(project);
+  }
+
+  @override
+  Future<void> openPreview(Uri uri) async {
+    opens++;
+  }
+}
+
+class PreviewDispatchController extends SourceGenerationController {
+  PreviewDispatchController({
+    required super.project,
+    required super.definition,
+    required super.store,
+    required super.host,
+  });
+  void Function()? afterNotification;
+  @override
+  void update() {
+    super.update();
+    final action = afterNotification;
+    afterNotification = null;
+    action?.call();
+  }
+}
+
 void main() {
   late FixtureHost host;
   late SourceGenerationStore store;
@@ -600,6 +631,28 @@ void main() {
       },
     );
   }
+
+  test('disposed destination request never dispatches the picker', () async {
+    c.dispose();
+    host = FixtureHost();
+    final controller = PreviewDispatchController(
+      project: project,
+      definition: definition,
+      store: store,
+      host: host,
+    );
+    c = controller;
+    expect(await generate(true), isTrue);
+    final saved = store.records.getString('studio.generation.v1.p');
+    final working = c.result;
+    final picker = BuildFolderPicker();
+    controller.afterNotification = c.dispose;
+    expect(await c.chooseDirectory(picker), isNull);
+    expect(picker.calls, 0);
+    expect(c.busy, isFalse);
+    expect(c.result, same(working));
+    expect(store.records.getString('studio.generation.v1.p'), saved);
+  });
 
   test(
     'Build picker failure is private and retry preserves generated history',
@@ -1587,6 +1640,52 @@ void main() {
     expect(store.load('p'), isNull);
     expect(host.disposed, isTrue);
   });
+  for (final mode in ['start-dispose', 'start-stop', 'open-dispose']) {
+    test('preview revocation prevents host dispatch $mode', () async {
+      c.dispose();
+      final previewHost = PreviewDispatchHost();
+      host = previewHost;
+      final controller = PreviewDispatchController(
+        project: project,
+        definition: definition,
+        store: store,
+        host: host,
+      );
+      c = controller;
+      expect(await generate(true), isTrue);
+      if (mode == 'open-dispose') await c.startPreview();
+      final saved = store.records.getString('studio.generation.v1.p');
+      final priorPreview = c.preview;
+      final working = c.result;
+      Future<void>? stopping;
+      controller.afterNotification = mode == 'start-stop'
+          ? () => stopping = c.stopPreview()
+          : c.dispose;
+      if (mode == 'open-dispose') {
+        await c.openPreview();
+        expect(previewHost.opens, 0);
+      } else {
+        await c.startPreview();
+        expect(previewHost.starts, 0);
+      }
+      await stopping;
+      expect(c.busy, isFalse);
+      expect(c.previewStarting, isFalse);
+      expect(c.preview, priorPreview);
+      expect(c.result, same(working));
+      expect(store.records.getString('studio.generation.v1.p'), saved);
+      if (mode == 'start-stop') {
+        expect(c.error, isNull);
+        await c.startPreview();
+        await c.openPreview();
+        expect(previewHost.starts, 1);
+        expect(previewHost.opens, 1);
+        expect(c.preview, isNotNull);
+        expect(store.records.getString('studio.generation.v1.p'), saved);
+      }
+    });
+  }
+
   test('Stop during preview startup closes a late-bound server', () async {
     expect(await generate(true), isTrue);
     final saved = store.load('p')!.toJson();
