@@ -40144,6 +40144,12 @@ Status: Done via PR #1048 merge50a19146e2220cd02d5bdbd2854d625a225e1610. A repor
 
 ### F22-TM1 — Invalid optional runtime telemetry preserves valid answers — #396
 
-- Status: In progress; claimed396-optional-runtime-metrics. Actual mocked MLX to SSE wire emits NaN/Infinity and actual app parser discards otherwise valid text; normalization prototype preserves text/identity/counts in seven cases. No live model observation claimed.
+- Status: Done via PR #1060 merge15be0955e87b1eb5cec94ccbf5fc20c37b09d49c; claimed396-optional-runtime-metrics. Actual mocked MLX to SSE wire emits NaN/Infinity and actual app parser discards otherwise valid text; normalization prototype preserves text/identity/counts in seven cases. No live model observation claimed.
 - Acceptance: malformed optional speed/memory metrics become unavailable while finite values, generated text, model identity, counts and finish reason remain intact. Both SSE and JSON serialize strict JSON; unexpected essential serialization corruption fails privately without invented facts. Preserve deadline/cancellation/lock behavior.
 - Validation: permanent actual handler wire tests with injected backend/queue/executor and strict JSON parsing; existing backend/server regressions, final selected policy checks, fresh review and protected merge. No model/network execution required.
+
+### F22-MT1 — Exact case-insensitive streaming media type — #396
+
+- Status: In progress; claimed396-sse-media-type; actual provider mixed-case valid SSE baseline refuses while identical lowercase succeeds.
+- Acceptance: match trimmed media-type token before parameters case-insensitively and exactly. Valid SSE capitalization/charset works; JSON parameter decoys and prefix/suffix types retain JSON compatibility parsing. Preserve identity, byte ceilings, cancellation and idle/total limits.
+- Validation: permanent fake-client SSE/JSON matrix, relevant transport/provenance tests, format/analyze, selected checks/freshreview/actualCI/protectedmerge. No runtime/network inference.
