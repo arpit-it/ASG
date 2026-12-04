@@ -286,7 +286,7 @@ class Probe:
                     ready = decoded(raw)
                     require(isinstance(ready, dict) and set(ready) == {'kind', 'child'} and
                             ready['kind'] == self.ready_kind and
-                            type(ready['child']) is int and ready['child'] > 0,
+                            type(ready['child']) is int and 0 < ready['child'] <= 2147483647,
                             'invalid-worker-ready')
                     result['ready'] = True
                     break

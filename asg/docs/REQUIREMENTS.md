@@ -40263,4 +40263,9 @@ Status: Done via PR #1048 merge50a19146e2220cd02d5bdbd2854d625a225e1610. A repor
 
 ### F12-CS1 — consistent fixed-worker lifecycle observations (#406)
 
-Status: In progress. Require the same strict created/running/exited state domain for fixed inert lifecycle and read-only ownership observation. Reject missing or contradictory Running, PID, or exited code before any further lifecycle action; retain private records and unknown cleanup on refusal. Validate full worker and recorded-publication phase matrices, normal controls, and owner inspection regressions. This grants no candidate execution or recovery authority; prior FV1 live evidence remains bound to its original source.
+Status: Done via PR #1077; reviewed head f0891128a2c410b3f62f2fba03b692eace39ee71, fresh review 6192500597, actual CI 47374333895, verified merge 3dd34d7d14e5172657245209afeee70f82ef72d0. Require the same strict created/running/exited state domain for fixed inert lifecycle and read-only ownership observation. Reject missing or contradictory Running, PID, or exited code before any further lifecycle action; retain private records and unknown cleanup on refusal. Validate full worker and recorded-publication phase matrices, normal controls, and owner inspection regressions. This grants no candidate execution or recovery authority; prior FV1 live evidence remains bound to its original source.
+
+
+### F12-RP1 — bounded ready-marker child PID (#406)
+
+Status: In progress; claimed406-ready-child-pid after verified PR1077/current-source fixed validation. Full mocked execution accepts impossible child2147483648 as ready/passed. Require exact integer child1..2147483647 for all inherited fixed probe marker admission; reject bool/float/zero/negative/overflow without publishing ready or pass. Preserve normal marker controls, verified own cleanup and recorded private records; PID never grants action or recovery authority. Validate failing full worker/recorded cases, related container regressions, focused PR policy checks, fresh exact review/requiredCI/protectedmerge. No candidate or authenticated ownership claim.

@@ -13,7 +13,8 @@ import html_container_recorded_probe as recorded
 import html_container_ownership as ownership
 import html_container_worker_probe as worker
 from test_html_container_worker_probe import (Daemon, ID, NONCE,
-                                               StateObservationDaemon, STATE_OBSERVATION_CASES)
+                                               StateObservationDaemon, STATE_OBSERVATION_CASES,
+                                               ReadyChildDaemon, READY_CHILD_CASES)
 
 
 class RecordedTests(unittest.TestCase):
@@ -324,6 +325,26 @@ class RecordedLifecycleStateTests(unittest.TestCase):
                                      ownership.identity('unix:///local.sock', ID, NONCE))
                 if phase is not None:
                     self.assertNotIn('observed_exit_code', result)
+
+
+class RecordedReadyChildTests(unittest.TestCase):
+    def test_invalid_child_retains_private_records_without_ready_or_pass(self):
+        for child, accepted in READY_CHILD_CASES:
+            with self.subTest(child=child, kind=type(child).__name__), \
+                    tempfile.TemporaryDirectory(prefix='asg406-ready-child-') as folder:
+                root = Path(folder).resolve()
+                daemon = ReadyChildDaemon(child)
+                with patch.object(worker.secrets, 'token_hex', return_value=NONCE):
+                    result = recorded.RecordedInertProbe('/fixture-docker', root,
+                                                         run=daemon).execute()
+                self.assertEqual(result['passed'], accepted)
+                self.assertEqual(result.get('ready', False), accepted)
+                self.assertEqual(result['cleanup'], 'own-container-removed')
+                self.assertEqual(result['ownership_publication'], 'confirmed')
+                self.assertEqual(ownership.read(root),
+                                 ownership.identity('unix:///local.sock', ID, NONCE))
+                self.assertEqual(ownership.read_intent(root),
+                                 ownership.creation_intent('unix:///local.sock', NONCE))
 
 
 if __name__ == '__main__':
