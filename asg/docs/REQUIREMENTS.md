@@ -40242,6 +40242,13 @@ Status: Done via PR #1048 merge50a19146e2220cd02d5bdbd2854d625a225e1610. A repor
 
 ### F22-OD1 — Closed-first idempotent model-owner disposal — #396
 
-- Status: In progress; claimed396-model-owner-disposal after verified PR1074 merge. Coherent Chat/workspace cleanup ownership regression, distinct from CC1/CC2 cancellation-error privacy.
+- Status: Done (bounded increment); PR #1075 verified merge112d36b220f9358becd1fb8fd73c8ed2322ac262, reviewed headffbe6624047b4f2b016d3e74163186135e0c5a39, freshreview6191757803 and actualCI47366345940 requiredSUCCESS. Coherent Chat/workspace cleanup ownership regression, distinct from CC1/CC2 cancellation-error privacy.
 - Acceptance: both owners are closed before external provider cleanup; injected cleanup callback reentry and repeated disposal must not escape FlutterError or initiate another owner cancellation. Preserve saved Chat question and last working application/records through private request settlement.
 - Validation: actual LocalModelProvider/ApplicationEditor synthetic transport callback matrix4baselineFAIL, closedAtCallbackfalse and reentryouterFlutterError/immediateclose2. Permanent normal/reentrant callbacks plus postsettlement repeat checks, relevant privacy/Chat/workspace/provenance regressions, format/analyze/inventory/selected checks, fresh exactreview/requiredCI/protectedmerge. Counts distinguish immediate owner disposal from independent later request finalization. No ordinary IOClient callback, physical server cleanup, total HTTPclose-once, live inference or disposal-inside-notification claim.
+
+
+### F12-SD1 — Preserve the snapshot inspection scan budget — #406
+
+- Status: In progress; claimed406-snapshot-scan-deadline after verified PR1075 merge. Existing delivered read-only scan prerequisite; numeric scan bound comes from its current Stopwatch/deadline guards, not a new root-plus-scan promise.
+- Acceptance: use the remaining existing five-second scan budget for every enumeration/metadata await; start no new metadata read after exhaustion, and release the owned listing privately without delaying refusal. Preserve separate root-resolution bound,512-entry/display20 caps, sorting, link refusal, source bytes and normal inspection.
+- Validation: actual private-filesystem controlPASS/delayedmetadataFAIL; two held real type-result deliveries admitted a new pending-directory resolution at6008ms past the scan budget. Existing finalguard already refused the report and preserved marker/list cleanup. Permanent real-file and listing cases, related snapshot/controller regressions, format/analyze/inventory/selectedchecks, fresh exactreview/requiredCI/protectedmerge. No kernel-I/O cancellation, mutation, late accepted report or unavailable-platform claim; nativeMac#400explicit.

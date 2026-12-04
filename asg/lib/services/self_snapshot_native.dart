@@ -305,47 +305,63 @@ Future<SnapshotRecoveryInventory> inspectIncompleteSnapshots(
   final found = <String>[];
   final runName = RegExp(r'^asg-self-candidate-[a-z0-9_]{8}$');
   var scanned = 0;
-  await for (final entry in Directory(
-    root,
-  ).list(followLinks: false).timeout(limit)) {
-    if (++scanned > 512 || elapsed.elapsed >= limit) {
+  Future<T> withinScanBudget<T>(Future<T> Function() operation) {
+    final remaining = limit - elapsed.elapsed;
+    if (remaining <= Duration.zero) {
       throw StateError('Snapshot inspection exceeded its limits.');
     }
-    if (entry is! Directory || !runName.hasMatch(path.basename(entry.path))) {
-      continue;
-    }
-    final staging = path.join(entry.path, 'incomplete');
-    final pending = path.join(entry.path, _pendingPublication);
-    String? retained;
-    if (await FileSystemEntity.type(
-              staging,
-              followLinks: false,
-            ).timeout(limit) ==
-            FileSystemEntityType.directory &&
-        await Directory(staging).resolveSymbolicLinks().timeout(limit) ==
-            staging) {
-      retained = staging;
-    } else if (await FileSystemEntity.type(
-              pending,
-              followLinks: false,
-            ).timeout(limit) ==
-            FileSystemEntityType.directory &&
-        await Directory(pending).resolveSymbolicLinks().timeout(limit) ==
-            pending) {
-      retained = entry.path;
-    }
-    if (retained != null) found.add(retained);
+    return operation().timeout(remaining);
   }
-  if (elapsed.elapsed >= limit) {
-    throw StateError('Snapshot inspection exceeded its limits.');
+
+  final entries = StreamIterator(Directory(root).list(followLinks: false));
+  try {
+    while (await withinScanBudget(entries.moveNext)) {
+      final entry = entries.current;
+      if (++scanned > 512 || elapsed.elapsed >= limit) {
+        throw StateError('Snapshot inspection exceeded its limits.');
+      }
+      if (entry is! Directory || !runName.hasMatch(path.basename(entry.path))) {
+        continue;
+      }
+      final staging = path.join(entry.path, 'incomplete');
+      final pending = path.join(entry.path, _pendingPublication);
+      String? retained;
+      if (await withinScanBudget(
+                () => FileSystemEntity.type(staging, followLinks: false),
+              ) ==
+              FileSystemEntityType.directory &&
+          await withinScanBudget(
+                () => Directory(staging).resolveSymbolicLinks(),
+              ) ==
+              staging) {
+        retained = staging;
+      } else if (await withinScanBudget(
+                () => FileSystemEntity.type(pending, followLinks: false),
+              ) ==
+              FileSystemEntityType.directory &&
+          await withinScanBudget(
+                () => Directory(pending).resolveSymbolicLinks(),
+              ) ==
+              pending) {
+        retained = entry.path;
+      }
+      if (retained != null) found.add(retained);
+    }
+    if (elapsed.elapsed >= limit) {
+      throw StateError('Snapshot inspection exceeded its limits.');
+    }
+    const displayLimit = 20;
+    found.sort();
+    final paths = found.take(displayLimit).toList();
+    return SnapshotRecoveryInventory(
+      paths: paths,
+      additionalCount: found.length - paths.length,
+    );
+  } finally {
+    // Request owned enumeration release without retaining the result or exposing
+    // cleanup failures. This does not prove admitted kernel IO was recalled.
+    unawaited(Future<void>.sync(entries.cancel).catchError((Object _) {}));
   }
-  const displayLimit = 20;
-  found.sort();
-  final paths = found.take(displayLimit).toList();
-  return SnapshotRecoveryInventory(
-    paths: paths,
-    additionalCount: found.length - paths.length,
-  );
 }
 
 Future<GenerationCommandResult> checkSelfSnapshot({
