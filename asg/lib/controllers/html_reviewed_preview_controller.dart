@@ -195,9 +195,14 @@ class HtmlReviewedPreviewController extends BaseController {
 
   @override
   void dispose() {
-    _generation++;
-    url = null;
-    unawaited(preview.stop().catchError((Object _) {}));
-    super.dispose();
+    if (isDisposed) return;
+    try {
+      super.dispose();
+    } finally {
+      _generation++;
+      url = null;
+      // Preserve framework disposal errors while still revoking owned cleanup.
+      unawaited(Future<void>.sync(preview.stop).catchError((Object _) {}));
+    }
   }
 }
