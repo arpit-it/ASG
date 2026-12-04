@@ -53,7 +53,10 @@ class _SourceCandidateViewState extends State<SourceCandidateView> {
           title: const Text('I approve confined candidate verification'),
           value: consent,
           onChanged:
-              !widget.actionsEnabled || controller.busy || controller.promoted
+              !widget.actionsEnabled ||
+                  controller.busy ||
+                  controller.promoted ||
+                  controller.promotionUnconfirmed
               ? null
               : (value) => setState(() => consent = value ?? false),
         ),
@@ -61,7 +64,10 @@ class _SourceCandidateViewState extends State<SourceCandidateView> {
             !controller.history.last.finished &&
             controller.history.last.snapshot.pendingOperation.isNotEmpty)
           TextButton(
-            onPressed: controller.busy || !widget.actionsEnabled
+            onPressed:
+                controller.busy ||
+                    controller.promotionUnconfirmed ||
+                    !widget.actionsEnabled
                 ? null
                 : () async {
                     final run = controller.history.last;
@@ -106,6 +112,7 @@ class _SourceCandidateViewState extends State<SourceCandidateView> {
                   !controller.verificationSupported ||
                   controller.busy ||
                   controller.promoted ||
+                  controller.promotionUnconfirmed ||
                   !consent
               ? null
               : () => controller.verify(approved: consent),

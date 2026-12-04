@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import '../models/agent_execution_checkpoint.dart';
+import '../models/candidate_promotion_failure.dart';
 import '../services/agent_execution_checkpoint_store.dart';
 import '../services/candidate_verification_store.dart';
 import '../models/app_definition.dart';
@@ -231,7 +232,7 @@ class SourceGenerationController extends BaseController {
   String get initialPython => _result?.python ?? _initialPython;
   String? _error;
   String? get error => _error;
-  bool _busy = false, _historyInvalid = false;
+  bool _busy = false, _historyInvalid = false, _publicationUnconfirmed = false;
   bool get busy => _busy;
   bool _verifying = false;
   bool get verifying => _verifying;
@@ -245,7 +246,10 @@ class SourceGenerationController extends BaseController {
   }
 
   bool get available =>
-      host.supported && !_historyInvalid && project.type == 'Flutter';
+      host.supported &&
+      !_historyInvalid &&
+      !_publicationUnconfirmed &&
+      project.type == 'Flutter';
   Uri? _preview;
   Uri? get preview => _preview;
 
@@ -277,7 +281,9 @@ class SourceGenerationController extends BaseController {
     void Function() authorize, {
     required GeneratedProject expectedWorking,
   }) async {
-    if (_busy || isDisposed) throw StateError('Build session unavailable.');
+    if (_busy || isDisposed || _publicationUnconfirmed) {
+      throw StateError('Build session unavailable.');
+    }
     final records = store.records;
     if (records is! ConditionalRecordStorage) {
       throw UnsupportedError(
@@ -296,7 +302,7 @@ class SourceGenerationController extends BaseController {
     GeneratedProject.fromJson(candidate.toJson());
     _busy = true;
     update();
-    var committed = false;
+    var committed = false, unconfirmed = false;
     try {
       void check() {
         if (isDisposed) throw StateError('Build session closed.');
@@ -455,16 +461,51 @@ class SourceGenerationController extends BaseController {
           publication.toJson(),
         );
       }
-      await records.commitRecords(
-        expected: expected,
-        updates: {
-          ...executionUpdates,
-          ...publicationUpdates,
-          generationKey: publishedWorking,
-          'studio.generationPrevious.v1.${project.id}': old,
-        },
-        authorize: check,
+      // Freeze timestamped build history/publication bytes once. A delivery
+      // failure must never rerun encoding or repeat the transaction.
+      final updates = <String, String>{
+        ...executionUpdates,
+        ...publicationUpdates,
+        generationKey: publishedWorking,
+        'studio.generationPrevious.v1.${project.id}': old,
+      };
+      final before = <String, String?>{
+        for (final key in updates.keys) key: records.getString(key),
+      };
+      final published = <String, String?>{...expected, ...updates};
+      bool matches(Map<String, String?> snapshot) => snapshot.entries.every(
+        (entry) => records.getString(entry.key) == entry.value,
       );
+      var publicationAuthorized = false;
+      try {
+        await records.commitRecords(
+          expected: expected,
+          updates: updates,
+          authorize: () {
+            check();
+            publicationAuthorized = true;
+          },
+        );
+      } catch (error, stack) {
+        var observedPublished = false, observedBefore = false;
+        try {
+          observedPublished = matches(published) && matches(published);
+          observedBefore = matches(before) && matches(before);
+        } catch (_) {
+          // An unreadable or mixed observation is uncertainty, never refusal.
+        }
+        if (!publicationAuthorized || !observedPublished) {
+          // The storage contract calls authorize before any publication. Once
+          // authorized, cached old bytes cannot establish that commit failed.
+          if (!publicationAuthorized && observedBefore) {
+            Error.throwWithStackTrace(error, stack);
+          }
+          unconfirmed = true;
+          _publicationUnconfirmed = true;
+          _error = CandidatePromotionUnconfirmed.message;
+          throw const CandidatePromotionUnconfirmed();
+        }
+      }
       // The atomic commit is the publication point. No cancellable work follows.
       final previousHost = _host;
       _host = candidateHost;
@@ -472,13 +513,17 @@ class SourceGenerationController extends BaseController {
       _preview = uri;
       committed = true;
       if (isDisposed) {
-        unawaited(candidateHost.dispose().catchError((Object _) {}));
+        unawaited(
+          Future<void>.sync(candidateHost.dispose).catchError((Object _) {}),
+        );
       }
-      unawaited(previousHost.dispose().catchError((Object _) {}));
+      unawaited(
+        Future<void>.sync(previousHost.dispose).catchError((Object _) {}),
+      );
       return uri;
     } finally {
       try {
-        if (!committed) await candidateHost.stopPreview();
+        if (!committed && !unconfirmed) await candidateHost.stopPreview();
       } finally {
         _busy = false;
         update();
