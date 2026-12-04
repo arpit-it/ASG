@@ -121,7 +121,8 @@ class _SourceGenerationScreenState extends State<SourceGenerationScreen> {
   @override
   Widget build(BuildContext context) {
     final result = controller.result;
-    final List<BuildHistoryEntry> history = result == null
+    final List<BuildHistoryEntry> history =
+        result == null || controller.progressSaveUnconfirmed
         ? const []
         : controller.buildHistory;
     final snapshotStatus = controller.snapshotStatus;

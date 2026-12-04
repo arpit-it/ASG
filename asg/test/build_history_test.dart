@@ -31,18 +31,36 @@ GeneratedProject result(SourceGenerationPhase phase) => GeneratedProject(
 
 class Records implements RecordStorage {
   final data = <String, String>{};
-  bool fail = false;
+  bool fail = false, loseDelivery = false;
+  int writes = 0;
   @override
   String? getString(String key) => data[key];
   @override
   Future<bool> setString(String key, String value) async {
+    writes++;
     if (fail) return false;
     data[key] = value;
+    if (loseDelivery) throw StateError('PRIVATE_HISTORY_DELIVERY');
     return true;
   }
 }
 
 void main() {
+  test(
+    'lost terminal save delivery confirms frozen bytes once with custom prefix',
+    () async {
+      final records = Records()..loseDelivery = true;
+      final store = SourceGenerationStore(records, prefix: 'test.generation.');
+      final ready = result(SourceGenerationPhase.ready);
+      await store.save('p', ready);
+      expect(records.writes, 1);
+      expect(records.data.keys, ['test.generation.p']);
+      expect(store.load('p')!.toJson(), ready.toJson());
+      expect(store.history('p'), hasLength(1));
+      expect(store.history('p').single.recordedAt, isNotNull);
+    },
+  );
+
   test(
     'terminal history survives native reopen with exact success and failure',
     () async {

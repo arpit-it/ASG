@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import '../models/agent_execution_checkpoint.dart';
 import '../models/candidate_promotion_failure.dart';
+import '../models/generation_save_failure.dart';
 import '../services/agent_execution_checkpoint_store.dart';
 import '../services/candidate_verification_store.dart';
 import '../models/app_definition.dart';
@@ -298,6 +299,8 @@ class SourceGenerationController extends BaseController {
   String? get error => _error;
   bool _busy = false, _historyInvalid = false, _publicationUnconfirmed = false;
   final _uncertainRollbackHosts = Set<GenerationHost>.identity();
+  bool _progressSaveUnconfirmed = false;
+  bool get progressSaveUnconfirmed => _progressSaveUnconfirmed;
   bool get busy => _busy;
   bool _verifying = false;
   bool get verifying => _verifying;
@@ -314,6 +317,7 @@ class SourceGenerationController extends BaseController {
       host.supported &&
       !_historyInvalid &&
       !_publicationUnconfirmed &&
+      !_progressSaveUnconfirmed &&
       project.type == 'Flutter';
   Uri? _preview;
   Uri? get preview => _preview;
@@ -672,7 +676,17 @@ class SourceGenerationController extends BaseController {
 
   Future<void> _save(GeneratedProject value) async {
     if (isDisposed) throw StateError('Generation screen closed.');
-    await store.save(project.id, value);
+    try {
+      await store.save(project.id, value);
+    } on GenerationSaveUnconfirmed {
+      if (!isDisposed) {
+        _progressSaveUnconfirmed = true;
+        _result = value;
+        _error = GenerationSaveUnconfirmed.guidance;
+        update();
+      }
+      rethrow;
+    }
     if (isDisposed) return;
     _result = value;
     update();
@@ -680,6 +694,10 @@ class SourceGenerationController extends BaseController {
 
   Future<void> _failure(GeneratedProject? active, Object error) async {
     if (isDisposed) return;
+    if (_progressSaveUnconfirmed) {
+      _error = GenerationSaveUnconfirmed.guidance;
+      return;
+    }
     _error = error is GenerationDirectoryFailure
         ? error.guidance
         : _stopRequested
@@ -698,8 +716,12 @@ class SourceGenerationController extends BaseController {
         latest.copy(phase: SourceGenerationPhase.failed, error: _error!),
       );
     } catch (_) {
-      _error =
-          '$_error The failed outcome could not be saved; previous durable history remains intact.';
+      if (_progressSaveUnconfirmed) {
+        _error = GenerationSaveUnconfirmed.guidance;
+      } else {
+        _error =
+            '$_error The failed outcome could not be saved; previous durable history remains intact.';
+      }
     }
   }
 
