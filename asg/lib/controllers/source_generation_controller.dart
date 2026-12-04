@@ -10,6 +10,7 @@ import '../models/app_definition.dart';
 import '../models/generation_capabilities.dart';
 import '../models/generation_toolchain.dart';
 import '../models/generation_directory_failure.dart';
+import '../models/generation_preview_launch_failure.dart';
 import '../models/build_history_entry.dart';
 import '../models/artifact_inspection.dart';
 import '../models/build_plan.dart';
@@ -809,9 +810,9 @@ class SourceGenerationController extends BaseController {
     try {
       if (isDisposed || intent != _previewIntent || uri != _preview) return;
       await host.openPreview(uri);
-    } catch (_) {
+    } catch (error) {
       if (!isDisposed) {
-        _error = 'The browser could not open compiled preview. Check the default browser and local preview host. Retry opening preview; saved output is preserved.';
+        _error = error is GenerationPreviewLaunchFailure ? error.guidance : 'The browser could not open compiled preview. Check the default browser and local preview host. Retry opening preview; saved output is preserved.';
       }
     } finally {
       _busy = false;

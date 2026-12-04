@@ -22,6 +22,7 @@ import 'flutter_source_template.dart';
 import 'generation_host.dart';
 import 'generation_process_capture.dart';
 import 'generation_directory_creation_native.dart';
+import 'generation_preview_launcher_native.dart';
 import 'generation_fingerprint_reader_native.dart';
 import 'candidate_receipt_native.dart';
 import '../models/candidate_verification_run.dart';
@@ -48,15 +49,18 @@ class NativeGenerationHost
     this.loadAsset = _loadAsset,
     CandidateReceiptFiles? receiptFiles,
     NativeGenerationDirectoryCreation? directoryCreation,
+    NativeGenerationPreviewLauncher? previewLauncher,
     NativeGenerationFingerprintReader Function()? createPreviewReader,
     Future<GenerationStep> Function(GeneratedProject, String)? runOperation,
   }) : _directoryCreation =
            directoryCreation ?? NativeGenerationDirectoryCreation(),
+       _previewLauncher = previewLauncher ?? NativeGenerationPreviewLauncher(),
        _operationOverride = runOperation,
        _createPreviewReader =
            createPreviewReader ?? NativeGenerationFingerprintReader.new,
        _receiptFiles = receiptFiles ?? CandidateReceiptFiles();
   final NativeGenerationDirectoryCreation _directoryCreation;
+  final NativeGenerationPreviewLauncher _previewLauncher;
   final Future<String> Function(String) loadAsset;
   final Future<GenerationStep> Function(GeneratedProject, String)?
   _operationOverride;
@@ -931,19 +935,23 @@ class NativeGenerationHost
 
   @override
   Future<void> openPreview(Uri uri) async {
-    if (_server == null || uri != _preview || !Platform.isMacOS) {
-      throw StateError('Start a current local preview first.');
+    final intent = _previewIntent;
+    void authorizeLaunch() {
+      _checkPreviewIntent(intent);
+      if (_server == null || uri != _preview || !Platform.isMacOS) {
+        throw StateError('Start a current local preview first.');
+      }
     }
-    final result = await Process.run('/usr/bin/open', [
-      uri.toString(),
-    ]).timeout(const Duration(seconds: 10));
-    if (result.exitCode != 0) throw StateError('Browser could not be opened.');
+
+    authorizeLaunch();
+    await _previewLauncher.open(uri, authorizeLaunch: authorizeLaunch);
   }
 
   @override
   Future<void> dispose() async {
     _closed = true;
     final cleanup = Future.wait<void>([
+      Future<void>.sync(_previewLauncher.dispose),
       Future<void>.sync(_directoryCreation.dispose),
       Future<void>.sync(_fingerprintReader.dispose),
       Future<void>.sync(_previewInspectionReader.dispose),

@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:asg/models/generation_directory_failure.dart';
+import 'package:asg/models/generation_preview_launch_failure.dart';
 
 import 'package:asg/services/folder_picker.dart';
 
@@ -226,6 +227,7 @@ class GenerationCleanupFailureHost extends FixtureHost {
 }
 
 class PreviewDispatchHost extends FixtureHost {
+  Object? openError;
   int starts = 0, opens = 0;
   @override
   Future<Uri> startPreview(GeneratedProject project) {
@@ -236,6 +238,7 @@ class PreviewDispatchHost extends FixtureHost {
   @override
   Future<void> openPreview(Uri uri) async {
     opens++;
+    if (openError case final error?) throw error;
   }
 }
 
@@ -1640,6 +1643,43 @@ void main() {
     expect(store.load('p'), isNull);
     expect(host.disposed, isTrue);
   });
+  for (final unsettled in [false, true]) {
+    test(
+      'browser launch uncertainty stays private and preserves output $unsettled',
+      () async {
+        c.dispose();
+        final previewHost = PreviewDispatchHost();
+        host = previewHost;
+        c = SourceGenerationController(
+          project: project,
+          definition: definition,
+          store: store,
+          host: host,
+        );
+        expect(await generate(true), isTrue);
+        await c.startPreview();
+        final saved = store.records.getString('studio.generation.v1.p');
+        final working = c.result;
+        final failure = GenerationPreviewLaunchFailure(
+          Uri.parse('http://127.0.0.1:1234/PRIVATE/'),
+          unsettled: unsettled,
+        );
+        previewHost.openError = failure;
+        await c.openPreview();
+        expect(c.error, failure.guidance);
+        expect(c.error, isNot(contains('PRIVATE')));
+        expect(c.error, contains('cannot be recalled'));
+        expect(c.result, same(working));
+        expect(c.busy, isFalse);
+        expect(store.records.getString('studio.generation.v1.p'), saved);
+        previewHost.openError = null;
+        await c.openPreview();
+        expect(previewHost.opens, 2);
+        expect(c.error, isNull);
+      },
+    );
+  }
+
   for (final mode in ['start-dispose', 'start-stop', 'open-dispose']) {
     test('preview revocation prevents host dispatch $mode', () async {
       c.dispose();
