@@ -111,7 +111,9 @@ class CandidateProposalController extends BaseController {
     _reviewing = true;
     update();
     try {
+      if (isDisposed || epoch != _epoch) return null;
       final target = await _canonicalize(destination);
+      if (isDisposed || epoch != _epoch) return null;
       final trusted = trustedSource.isEmpty
           ? ''
           : await _canonicalize(trustedSource);
