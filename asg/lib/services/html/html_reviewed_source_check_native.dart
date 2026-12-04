@@ -58,8 +58,9 @@ class NativeHtmlReviewedSourceChecker implements HtmlReviewedSourceChecker {
     for (final entry in proposal.files.entries) {
       await checkDirectory();
       final file = File(path.join(directory, entry.key));
-      if (await FileSystemEntity.type(file.path, followLinks: false) !=
-              FileSystemEntityType.file ||
+      final type = await FileSystemEntity.type(file.path, followLinks: false);
+      authorizeRead();
+      if (type != FileSystemEntityType.file ||
           await file.resolveSymbolicLinks() != file.path) {
         throw const FormatException('Exported source is missing or symbolic.');
       }
