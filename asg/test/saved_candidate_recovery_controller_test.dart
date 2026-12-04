@@ -4,6 +4,11 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:asg/controllers/source_candidate_controller.dart';
+import 'package:asg/services/record_storage.dart';
+import 'package:asg/views/source_candidate_view.dart';
+import 'package:flutter/material.dart';
+
 import 'package:sembast/sembast_io.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:asg/services/studio_database.dart';
@@ -86,6 +91,107 @@ class ReentrantRecoveryCleanupHost extends ReopenInspectionHost {
 }
 
 void main() {
+  testWidgets(
+    'saved acknowledgement and uncertainty retain fresh consent boundary',
+    (tester) async {
+      final f = await admittedReopen(pending: true);
+      final records = LostAcknowledgementRecords(f.fixture.records);
+      final run = f.journal.load().runs.last;
+      final owner = f.journal.admittedSession!;
+      final host = IntentCheckHost();
+      var promotions = 0;
+      final c = SourceCandidateController(
+        project: project,
+        candidate: run.snapshot,
+        evidence: f.fixture.basis.evidence,
+        records: records,
+        host: host,
+        publish: (_, _, _) async {
+          promotions++;
+          throw StateError('Unexpected promotion');
+        },
+        sessionBinding: AgentSessionBinding.select(
+          session: owner,
+          projectId: project.id,
+          boardTaskId: 'Tanalyze',
+        ),
+      );
+      try {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: AnimatedBuilder(
+                  animation: c,
+                  builder: (_, _) => SourceCandidateView(controller: c),
+                ),
+              ),
+            ),
+          ),
+        );
+        final checkbox = find.byType(CheckboxListTile);
+        await tester.ensureVisible(checkbox);
+        await tester.tap(checkbox);
+        await tester.pump();
+        expect(tester.widget<CheckboxListTile>(checkbox).value, true);
+        final resolve = find.text('Resolve interrupted verification');
+        await tester.ensureVisible(resolve);
+        await tester.tap(resolve);
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsOneWidget);
+        await tester.tap(find.text('I checked the process and changes'));
+        await tester.pumpAndSettle();
+        final savedHistory = find.text('Saved candidate check runs');
+        await tester.ensureVisible(savedHistory);
+        await tester.tap(savedHistory);
+        await tester.pumpAndSettle();
+        final latestRun = find.text(
+          'Run ${c.history.last.number}: ${c.history.last.status}',
+        );
+        await tester.ensureVisible(latestRun);
+        await tester.tap(latestRun);
+        await tester.pumpAndSettle();
+        expect(c.history.last.finished, true);
+        expect(c.acknowledgementFor(c.history.last), isNotNull);
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is SelectableText &&
+                (w.data ?? '').contains(
+                  'Operator recovery acknowledgement saved',
+                ),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is SelectableText &&
+                (w.data ?? '').contains(
+                  'Recovery acknowledgement could not be confirmed',
+                ),
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Resolve interrupted verification'), findsNothing);
+        expect(tester.widget<CheckboxListTile>(checkbox).value, false);
+        final verify = find.widgetWithText(
+          FilledButton,
+          'Verify candidate in sandbox',
+        );
+        expect(tester.widget<FilledButton>(verify).onPressed, isNull);
+        expect(host.verifications, 0);
+        expect(host.operations, isEmpty);
+        expect(promotions, 0);
+        expect(records.commits, 1);
+        expect(find.textContaining('PRIVATE_ACK_DELIVERY'), findsNothing);
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        c.dispose();
+      }
+    },
+  );
   test('recovery cleanup revokes parent before host reentry', () async {
     final admitted = await admittedReopen();
     final hosts = <ReentrantRecoveryCleanupHost>[];
@@ -836,4 +942,30 @@ void main() {
     recovery.dispose();
     sessions.dispose();
   });
+}
+
+// Controlled memory save-response loss; no native durability or process claim.
+class LostAcknowledgementRecords implements ConditionalRecordStorage {
+  LostAcknowledgementRecords(this.source);
+  final ConditionalRecordStorage source;
+  int commits = 0;
+  @override
+  String? getString(String key) => source.getString(key);
+  @override
+  Future<bool> setString(String key, String value) =>
+      source.setString(key, value);
+  @override
+  Future<void> commitRecords({
+    required Map<String, String?> expected,
+    required Map<String, String> updates,
+    required void Function() authorize,
+  }) async {
+    commits++;
+    await source.commitRecords(
+      expected: expected,
+      updates: updates,
+      authorize: authorize,
+    );
+    throw StateError('PRIVATE_ACK_DELIVERY');
+  }
 }
