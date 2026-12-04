@@ -309,7 +309,13 @@ class SourceGenerationController extends BaseController {
   void stopVerification() {
     if (!_verifying || _stopRequested || isDisposed) return;
     _stopRequested = true;
-    host.cancelVerification();
+    try {
+      host.cancelVerification();
+    } catch (_) {
+      if (!isDisposed) {
+        _error = 'Stop was requested, but local cancellation could not be signalled. Check runtime activity.';
+      }
+    }
     update();
   }
 
