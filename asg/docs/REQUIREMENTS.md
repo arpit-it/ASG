@@ -40081,6 +40081,13 @@ Status: Done via PR #1048 merge50a19146e2220cd02d5bdbd2854d625a225e1610. A repor
 
 ### F12-LB1 — Fixed CLI launch timeout accounting — #406
 
-- Status: In progress. Fixed probe helper currently starts its timeout after Popen returns; controlled 2-second launch acquisition returns success with a 1-second budget.
+- Status: Done via PR #1051 mergef20a82dc91a0b746c5006b6a036c48ae3f8fcd4e. Fixed probe helper previously started its timeout after Popen returns; controlled 2-second launch acquisition returns success with a 1-second budget.
 - Acceptance: launch acquisition spends original timeout; expired/equal late handles refuse privately with existing owned cleanup, and partial delay leaves only remaining execution/capture budget. Preserve valid finite durations and cleanup behavior. This does not interrupt blocking Popen or bound the separate cleanup grace.
 - Validation: mocked process/clock/capture regressions and relevant fixed-probe/policy tests; no actual Docker/process/model execution or app recovery integration.
+
+
+### F16-TD1 — Toolchain inspection dispatch revocation — #401
+
+- Status: In progress. Startup state publication may close inspection or invalidate its draft before service dispatch. Existing code suppresses the late report but still calls the metadata service.
+- Acceptance: recheck disposed state and selected revision before host metadata dispatch; preserve existing pending-result suppression, busy reset, private errors/retry and record immutability. Native closed-host guard already prevents real closed-host filesystem reads; this fixes controller dispatch, not a demonstrated filesystem leak.
+- Validation: two controlled actual-controller baseline failures, permanent regressions and relevant selected checks. Artifact inspection already has a disposal guard; no new process/tool/model execution.

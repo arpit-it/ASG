@@ -25,6 +25,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'source_generation_controller_test.dart'
     show FixtureHost, project, definition;
 
+class RevokingInspectionController extends SourceGenerationController {
+  RevokingInspectionController({required super.host, required super.store})
+    : super(project: project, definition: definition);
+  void Function()? afterNotification;
+  @override
+  void update() {
+    super.update();
+    final action = afterNotification;
+    afterNotification = null;
+    action?.call();
+  }
+}
+
 class InspectionHost extends FixtureHost implements GenerationToolchainSource {
   bool generationSupported = true;
   @override
@@ -423,6 +436,29 @@ void main() {
     expect(preferences.getKeys(), isEmpty);
     expect(host.generations, 0);
   });
+  for (final mode in ['dispose', 'invalidate']) {
+    test('startup $mode prevents toolchain service dispatch', () async {
+      controller.dispose();
+      host = InspectionHost();
+      final revoking = RevokingInspectionController(
+        host: host,
+        store: SourceGenerationStore(PreferenceRecords(preferences)),
+      );
+      controller = revoking;
+      revoking.afterNotification = mode == 'dispose'
+          ? revoking.dispose
+          : revoking.invalidateToolchain;
+      final before = preferences.getKeys().toSet();
+      await controller.inspectToolchain('/sdk', 'python3');
+      expect(host.toolInspections, 0);
+      expect(controller.toolchain, isNull);
+      expect(controller.busy, isFalse);
+      expect(preferences.getKeys(), before);
+      await controller.inspectToolchain('/fresh-sdk', 'python3');
+      expect(host.toolInspections, mode == 'dispose' ? 0 : 1);
+    });
+  }
+
   test('changed draft and disposal suppress late observations', () async {
     host.gate = Completer();
     final pending = controller.inspectToolchain('/sdk', 'python3');

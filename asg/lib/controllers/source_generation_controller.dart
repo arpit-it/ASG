@@ -81,6 +81,7 @@ class SourceGenerationController extends BaseController {
     _busy = true;
     update();
     try {
+      if (isDisposed || revision != _toolchainRevision) return;
       final source = host;
       final report = source is GenerationToolchainSource
           ? await (source as GenerationToolchainSource)
