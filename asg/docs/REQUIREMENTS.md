@@ -40088,6 +40088,13 @@ Status: Done via PR #1048 merge50a19146e2220cd02d5bdbd2854d625a225e1610. A repor
 
 ### F16-TD1 — Toolchain inspection dispatch revocation — #401
 
-- Status: In progress. Startup state publication may close inspection or invalidate its draft before service dispatch. Existing code suppresses the late report but still calls the metadata service.
+- Status: Done via PR #1052 merge6d5c691e5f9c014c5be0c552d2f14355a614f3bf. Startup state publication may close inspection or invalidate its draft before service dispatch. Existing code suppresses the late report but still calls the metadata service.
 - Acceptance: recheck disposed state and selected revision before host metadata dispatch; preserve existing pending-result suppression, busy reset, private errors/retry and record immutability. Native closed-host guard already prevents real closed-host filesystem reads; this fixes controller dispatch, not a demonstrated filesystem leak.
 - Validation: two controlled actual-controller baseline failures, permanent regressions and relevant selected checks. Artifact inspection already has a disposal guard; no new process/tool/model execution.
+
+
+### F16-VC1 — Operation-specific candidate verification admission — #401
+
+- Status: In progress. Actual UnsupportedGenerationHost currently adds a failed candidate run before refusing verification (controlled baseline history0→1, records5→8). This is an operative prerequisite for starter-only hosting, not Linux enablement.
+- Acceptance: known unsupported candidate verification refuses before journal/receipt/host dispatch; add a separate optional operative support contract on native/unsupported hosts rather than reinterpret reporting-only GenerationCapabilities. Broad starter availability must not imply candidate confinement. Preserve supported legacy hosts without that optional contract and all source/consent/approval/runtime validation. UI disables unsupported verification with fixed guidance; historical records/acknowledgement and promotion cleanup remain separate.
+- Validation: actual unsupported and mixed starter-only controlled hosts, positive/negative admission, native guard before IO and narrow UI; relevant/final selected checks. No Linux execution, new toolchain, process/model launch or isolation/recovery acceptance claim.

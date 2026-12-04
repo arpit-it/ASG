@@ -35,6 +35,7 @@ GenerationHost createGenerationHost() => NativeGenerationHost();
 class NativeGenerationHost
     implements
         GenerationHost,
+        CandidateVerificationSupport,
         ArtifactInspector,
         NamedTestSession,
         GenerationCapabilitySource,
@@ -141,6 +142,8 @@ class NativeGenerationHost
   Uri? _preview;
   @override
   bool get supported => Platform.isMacOS;
+  @override
+  bool get confinedVerificationSupported => Platform.isMacOS;
   @override
   Future<GenerationToolchain> inspectToolchain(
     String sdk,
@@ -322,6 +325,9 @@ class NativeGenerationHost
     GenerationProgress progress, {
     bool resume = false,
   }) async {
+    if (project.confined && !confinedVerificationSupported) {
+      throw UnsupportedError('Confined candidate verification is unavailable.');
+    }
     if (_commandRunning) throw StateError('A command is already running.');
     _verificationCancelled = false;
     final receiptDirectory = _preparedReceiptDirectory;

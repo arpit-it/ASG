@@ -414,8 +414,31 @@ class SourceCandidateController extends BaseController {
     _authorize();
   }
 
+  static const verificationUnavailable =
+      'Confined candidate verification is unavailable on this host. '
+      'Saved working output and check history are retained.';
+
+  bool get verificationSupported {
+    try {
+      final source = host;
+      return source.supported &&
+          (source is! CandidateVerificationSupport ||
+              (source as CandidateVerificationSupport)
+                  .confinedVerificationSupported);
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> verify({required bool approved}) async {
     if (!approved || _busy || _transferred || isDisposed) return;
+    if (!verificationSupported) {
+      if (_error != verificationUnavailable) {
+        _error = verificationUnavailable;
+        update();
+      }
+      return;
+    }
     _busy = true;
     _cancelled = false;
     _stopSaveError = null;
@@ -425,6 +448,10 @@ class SourceCandidateController extends BaseController {
     update();
     var started = false;
     try {
+      if (!verificationSupported) {
+        _error = verificationUnavailable;
+        return;
+      }
       _authorize();
       final store = CandidateVerificationStore(records, project.id);
       _activeStore = store;
