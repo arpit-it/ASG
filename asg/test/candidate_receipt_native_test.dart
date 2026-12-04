@@ -18,6 +18,12 @@ import 'package:asg/services/receipt_permissions_native.dart';
 import 'package:asg/services/generation_host_native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+class UnsupportedReceiptHost extends NativeGenerationHost {
+  UnsupportedReceiptHost({super.receiptFiles, super.loadAsset});
+  @override
+  bool get confinedVerificationSupported => false;
+}
+
 class GatedReceiptPermissions extends NativeReceiptPermissions {
   final entered = Completer<String>();
   final release = Completer<void>();
@@ -244,6 +250,34 @@ void main() {
     );
   });
   tearDown(() async => temporary.delete(recursive: true));
+
+  test('unsupported confinement refuses prepared verification before helper dispatch', () async {
+    var loads = 0;
+    final host = UnsupportedReceiptHost(
+      receiptFiles: files,
+      loadAsset: (_) async {
+        loads++;
+        throw StateError('Unexpected helper load');
+      },
+    );
+    addTearDown(host.dispose);
+    await host.prepareCandidateReceipts(run, () {});
+    await expectLater(
+      host.verify(run.snapshot, (_) async {}),
+      throwsUnsupportedError,
+    );
+    expect(loads, 0);
+    expect(await files.read(run), isEmpty);
+    final directory = await root
+        .list()
+        .where((entry) => entry is Directory)
+        .cast<Directory>()
+        .single;
+    expect(
+      await File('${directory.path}/resolve.intent.json').exists(),
+      isFalse,
+    );
+  });
 
   test('disposal during permission preparation retains reservation without context', () async {
     final permissions = GatedReceiptPermissions();
@@ -757,57 +791,73 @@ void main() {
   });
 
   for (final lostOutput in [false, true]) {
-    test('native prepared receipt with lost delivery=$lostOutput', () async {
-      for (final relative in [
-        'bin/flutter',
-        'bin/cache/flutter_tools.snapshot',
-        'bin/cache/dart-sdk/bin/dart',
-        'packages/flutter_tools/.dart_tool/package_config.json',
-      ]) {
-        final file = File('${sdk.path}/$relative');
-        await file.parent.create(recursive: true);
-        await file.writeAsString('controlled adapter fixture');
-      }
-      final snapshot = GeneratedProject(
-        directory: candidate.path,
-        sdk: sdk.path,
-        python: 'python3',
-        sources: await NativeGenerationHost.fingerprints(
-          candidate.path,
-          source: true,
-        ),
-        confined: true,
-        approval: run.snapshot.approval,
-        checkpointVersion: 1,
-      );
-      final dispatched = CandidateVerificationRun(
-        number: run.number,
-        startedAt: run.startedAt,
-        snapshot: snapshot,
-        finished: false,
-        dispatchId: run.dispatchId,
-      );
-      final tools = Directory('tools').absolute.path;
-      final script =
-          'import sys,json; sys.path.insert(0,${jsonEncode(tools)}); '
-          'import generation_command as g; '
-          'args=sys.argv; directory=args[args.index("--directory")+1]; sdk=args[args.index("--sdk")+1]; '
-          'operation=args[args.index("--operation")+1]; receipt=args[args.index("--completion-receipts")+1]; '
-          'writer=g.CompletionReceipt(receipt,directory,sdk,operation); '
-          'result=g.run(sys.executable,["-c","print(123); raise SystemExit(7)"],directory,3); '
-          'writer.publish(result); writer.close(); ${lostOutput ? 'raise SystemExit(23)' : 'print(json.dumps(result))'}';
-      final host = NativeGenerationHost(
-        receiptFiles: files,
-        loadAsset: (_) async => script,
-      );
-      addTearDown(host.dispose);
-      await host.prepareCandidateReceipts(dispatched, () {});
-      var observedCompletion = false;
-      GeneratedProject? pending;
-      final verification = host.verify(snapshot, (value) async {
-        pending = value;
-        if (value.steps.isNotEmpty) {
-          observedCompletion = true;
+    test(
+      'native prepared receipt with lost delivery=$lostOutput',
+      () async {
+        for (final relative in [
+          'bin/flutter',
+          'bin/cache/flutter_tools.snapshot',
+          'bin/cache/dart-sdk/bin/dart',
+          'packages/flutter_tools/.dart_tool/package_config.json',
+        ]) {
+          final file = File('${sdk.path}/$relative');
+          await file.parent.create(recursive: true);
+          await file.writeAsString('controlled adapter fixture');
+        }
+        final snapshot = GeneratedProject(
+          directory: candidate.path,
+          sdk: sdk.path,
+          python: 'python3',
+          sources: await NativeGenerationHost.fingerprints(
+            candidate.path,
+            source: true,
+          ),
+          confined: true,
+          approval: run.snapshot.approval,
+          checkpointVersion: 1,
+        );
+        final dispatched = CandidateVerificationRun(
+          number: run.number,
+          startedAt: run.startedAt,
+          snapshot: snapshot,
+          finished: false,
+          dispatchId: run.dispatchId,
+        );
+        final tools = Directory('tools').absolute.path;
+        final script =
+            'import sys,json; sys.path.insert(0,${jsonEncode(tools)}); '
+            'import generation_command as g; '
+            'args=sys.argv; directory=args[args.index("--directory")+1]; sdk=args[args.index("--sdk")+1]; '
+            'operation=args[args.index("--operation")+1]; receipt=args[args.index("--completion-receipts")+1]; '
+            'writer=g.CompletionReceipt(receipt,directory,sdk,operation); '
+            'result=g.run(sys.executable,["-c","print(123); raise SystemExit(7)"],directory,3); '
+            'writer.publish(result); writer.close(); ${lostOutput ? 'raise SystemExit(23)' : 'print(json.dumps(result))'}';
+        final host = NativeGenerationHost(
+          receiptFiles: files,
+          loadAsset: (_) async => script,
+        );
+        addTearDown(host.dispose);
+        await host.prepareCandidateReceipts(dispatched, () {});
+        var observedCompletion = false;
+        GeneratedProject? pending;
+        final verification = host.verify(snapshot, (value) async {
+          pending = value;
+          if (value.steps.isNotEmpty) {
+            observedCompletion = true;
+            expect(
+              (await host.readCandidateReceipts(dispatched))
+                  .single
+                  .result
+                  .exitCode,
+              7,
+            );
+          }
+        });
+        if (lostOutput) {
+          await expectLater(verification, throwsFormatException);
+          expect(observedCompletion, isFalse);
+          expect(pending!.pendingOperation, 'resolve');
+          expect(pending!.steps, isEmpty);
           expect(
             (await host.readCandidateReceipts(dispatched))
                 .single
@@ -815,25 +865,16 @@ void main() {
                 .exitCode,
             7,
           );
+        } else {
+          final failed = await verification;
+          expect(observedCompletion, isTrue);
+          expect(failed.steps.single.exitCode, 7);
+          expect(failed.steps.single.output, '123\n');
+          expect(failed.phase, SourceGenerationPhase.failed);
         }
-      });
-      if (lostOutput) {
-        await expectLater(verification, throwsFormatException);
-        expect(observedCompletion, isFalse);
-        expect(pending!.pendingOperation, 'resolve');
-        expect(pending!.steps, isEmpty);
-        expect(
-          (await host.readCandidateReceipts(dispatched)).single.result.exitCode,
-          7,
-        );
-      } else {
-        final failed = await verification;
-        expect(observedCompletion, isTrue);
-        expect(failed.steps.single.exitCode, 7);
-        expect(failed.steps.single.output, '123\n');
-        expect(failed.phase, SourceGenerationPhase.failed);
-      }
-    });
+      },
+      skip: Platform.isMacOS ? false : 'Confined native verification requires macOS; unavailable-platform acceptance is deferred under #400.',
+    );
   }
 
   for (final target in [
@@ -1087,6 +1128,7 @@ void main() {
         isFalse,
       );
     },
+    skip: Platform.isMacOS ? false : 'Confined native verification requires macOS; unavailable-platform acceptance is deferred under #400.',
   );
 
   test('changed execution inputs cannot reuse a retained result', () async {
