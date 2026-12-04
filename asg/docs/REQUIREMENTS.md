@@ -40377,3 +40377,8 @@ CE01-GS1 validation: implemented save-result preservation; related215+control3+a
 
 ### CE01-GN1 — native generation progress-save outcomes (#404)
 P0 prerequisite under CE01/F03. After verified GS1 merge, STARTED permanent actual native database regression: visible lost delivery completes exact four controlled results; stale/unreadable cache preserves observed resolve and exact durable attempted bytes, blocks further commands and compensation/retry writes. Acceptance: compare complete native map across refused repeated actions; temporary owned database and relative reusable test helper; selected native/controller/history/architecture validation. No real commands/live model/platform acceptance claim. Draft3PASS; permanent source copied on claimed404-native-generation-save, validation/publication pending.
+
+### CE01-SC1 — contain verification Stop cancellation errors (#404)
+P0 under CE01/F03; STARTED claimed404-verification-stop-fault after GN1 merge. Reproduced synchronous cancellation error escapes Stop callback and skips immediate UI notification. Acceptance: contain private cancellation error, always notify latched Stop, signal once, retain busy until task settles and completed result/no downstream command; safe guidance must not claim process cessation. Preserve normal Stop/disposal. Validate permanent fail-first, focused controller/view/architecture and required selected checks; no actual process/model test.
+
+CE01-SC1 implementation: permanent fail-first reproduced raw callback error; guarded cancellation and immediate safe Stop notification implemented. Related115PASS; analysis/format clean. Owned branch/claim retained; selected CI/publication/review/merge pending.

@@ -197,6 +197,16 @@ class FixtureHost implements GenerationHost, ArtifactInspector {
   }
 }
 
+class CancellationFailureHost extends FixtureHost {
+  void Function()? onCancel;
+  @override
+  void cancelVerification() {
+    super.cancelVerification();
+    onCancel?.call();
+    throw StateError('PRIVATE_CANCELLATION_SIGNAL');
+  }
+}
+
 class BuildFolderPicker extends FolderPicker {
   Future<String?> Function() action = () async => '/selected';
   int calls = 0;
@@ -1157,6 +1167,83 @@ void main() {
   });
 
   test(
+    'Stop contains cancellation errors and immediately notifies pending state',
+    () async {
+      c.dispose();
+      host = CancellationFailureHost();
+      c = SourceGenerationController(
+        project: project,
+        definition: definition,
+        store: store,
+        host: host,
+      );
+      final entered = Completer<void>(), release = Completer<void>();
+      host.afterResolve = () async {
+        entered.complete();
+        await release.future;
+      };
+      final running = generate(true);
+      await entered.future;
+      var notified = false;
+      c.addListener(() {
+        if (c.stopRequested && c.busy) notified = true;
+      });
+      try {
+        expect(c.stopVerification, returnsNormally);
+        expect(notified, isTrue);
+        expect(c.stopRequested, isTrue);
+        expect(c.busy, isTrue);
+        expect(c.error, contains('cancellation could not be signalled'));
+        expect(c.error, isNot(contains('PRIVATE')));
+        c.stopVerification();
+        expect(host.cancellations, 1);
+      } finally {
+        release.complete();
+        expect(await running, isFalse);
+      }
+      expect(c.busy, isFalse);
+      expect(host.operations, ['resolve']);
+      expect(store.load('p')!.steps.single.operation, 'resolve');
+      expect(store.load('p')!.error, contains('stopped by user'));
+      expect(c.error, isNot(contains('PRIVATE')));
+    },
+  );
+
+  test(
+    'Stop cancellation closing Build does not publish a late error',
+    () async {
+      c.dispose();
+      final failingHost = CancellationFailureHost();
+      host = failingHost;
+      c = SourceGenerationController(
+        project: project,
+        definition: definition,
+        store: store,
+        host: host,
+      );
+      final reached = Completer<void>(), release = Completer<void>();
+      host.afterResolve = () async {
+        reached.complete();
+        await release.future;
+      };
+      final running = generate(true);
+      await reached.future;
+      failingHost.onCancel = c.dispose;
+      final priorError = c.error;
+      expect(c.stopVerification, returnsNormally);
+      expect(c.isDisposed, isTrue);
+      expect(c.error, priorError);
+      expect(host.cancellations, 1);
+      c.stopVerification();
+      expect(host.cancellations, 1);
+      release.complete();
+      expect(await running, isFalse);
+      expect(host.operations, ['resolve']);
+      expect(c.error, priorError);
+    },
+  );
+
+  test(
     'Stop during final durable Ready write cannot publish success',
     () async {
       c.dispose();
@@ -1179,42 +1266,60 @@ void main() {
     },
   );
 
-  testWidgets('Stop button disables while waiting for verification to stop', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1200, 2400);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(() async => tester.pumpWidget(const SizedBox.shrink()));
-    final reached = Completer<void>(), release = Completer<void>();
-    host.afterResolve = () async {
-      reached.complete();
-      await release.future;
-    };
-    await tester.pumpWidget(
-      MaterialApp(home: SourceGenerationScreen(controller: c)),
+  for (final signalFailure in [false, true]) {
+    testWidgets(
+      'Stop button disables while waiting for verification to stop signalFailure=$signalFailure',
+      (tester) async {
+        if (signalFailure) {
+          c.dispose();
+          host = CancellationFailureHost();
+          c = SourceGenerationController(
+            project: project,
+            definition: definition,
+            store: store,
+            host: host,
+          );
+        }
+        tester.view.physicalSize = const Size(1200, 2400);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(() async => tester.pumpWidget(const SizedBox.shrink()));
+        final reached = Completer<void>(), release = Completer<void>();
+        host.afterResolve = () async {
+          reached.complete();
+          await release.future;
+        };
+        await tester.pumpWidget(
+          MaterialApp(home: SourceGenerationScreen(controller: c)),
+        );
+        final running = generate(true);
+        await tester.pump();
+        await tester.runAsync(() => reached.future);
+        await tester.pump();
+        final stop = find.text('Stop verification');
+        await tester.scrollUntilVisible(
+          stop,
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(stop);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Stopping verification…'), findsOneWidget);
+        if (signalFailure) {
+          expect(c.error, contains('cancellation could not be signalled'));
+          expect(c.error, isNot(contains('PRIVATE')));
+        }
+        expect(host.cancellations, 1);
+        release.complete();
+        await tester.pumpAndSettle();
+        expect(await running, isFalse);
+        expect(find.text('Stopping verification…'), findsNothing);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
     );
-    final running = generate(true);
-    await tester.pump();
-    await tester.runAsync(() => reached.future);
-    await tester.pump();
-    final stop = find.text('Stop verification');
-    await tester.scrollUntilVisible(
-      stop,
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.tap(stop);
-    await tester.pump();
-    expect(find.text('Stopping verification…'), findsOneWidget);
-    expect(host.cancellations, 1);
-    release.complete();
-    await tester.pumpAndSettle();
-    expect(await running, isFalse);
-    expect(find.text('Stopping verification…'), findsNothing);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+  }
 
   for (final variant in [0, 1, 2, 3]) {
     final manuallyDone = variant.isOdd;
