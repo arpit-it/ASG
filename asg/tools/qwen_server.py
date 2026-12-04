@@ -262,17 +262,29 @@ def create_handler(backend, executor, model_id, model_path):
             events = queue.Queue(maxsize=64)
             deadline = time.monotonic() + 180
             phase['value'] = 'thinking'
+            def time_remaining():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError('Generation exceeded 180 seconds')
+                return remaining
+
+            def active_remaining():
+                if cancelled.is_set():
+                    raise GenerationCancelled()
+                return time_remaining()
+
             def publish(kind, value):
-                if kind == 'token':
-                    phase['value'] = 'writing'
-                while not cancelled.is_set():
+                while True:
+                    remaining = active_remaining()
                     try:
-                        events.put((kind, value), timeout=0.25)
-                        return
+                        events.put((kind, value), timeout=min(0.25, remaining))
                     except queue.Full:
-                        if time.monotonic() > deadline:
-                            raise TimeoutError('Client is not reading')
-                raise GenerationCancelled()
+                        continue
+                    # A queue wait can consume the remaining request budget.
+                    active_remaining()
+                    if kind == 'token':
+                        phase['value'] = 'writing'
+                    return
             def generate():
                 # ThreadPoolExecutor can enqueue work before failing to start a
                 # thread. A later submit may run that abandoned work: it must
@@ -281,6 +293,7 @@ def create_handler(backend, executor, model_id, model_path):
                 if abandoned.is_set():
                     return
                 try:
+                    active_remaining()
                     metrics = backend.generate(messages, tokens, publish, cancelled, deadline)
                     publish('finish', metrics)
                 except GenerationCancelled:
@@ -307,7 +320,9 @@ def create_handler(backend, executor, model_id, model_path):
                         else:
                             message = str(error) if isinstance(error, (ValueError, TimeoutError)) else f'Local generation failed ({type(error).__name__})'
                         publish('error', message)
-                    except GenerationCancelled:
+                    except (GenerationCancelled, TimeoutError):
+                        # The HTTP consumer owns deadline refusal; a late error
+                        # must not bypass worker cleanup or release its lock twice.
                         pass
                 finally:
                     phase['value'] = 'idle'
@@ -325,47 +340,57 @@ def create_handler(backend, executor, model_id, model_path):
                 self.respond(503, {'error': 'Generation worker unavailable; retry the request or restart the local runtime'})
                 return
             dispatched.set()
+            def emit(name, data):
+                time_remaining()
+                self.sse(name, data)
+
+            def respond_active(code, data):
+                time_remaining()
+                self.respond(code, data)
+
             try:
                 if streaming:
+                    time_remaining()
                     self.send_headers(200, 'text/event-stream; charset=utf-8')
-                    self.sse('status', {'phase': 'thinking'})
+                    emit('status', {'phase': 'thinking'})
                 fragments = []
                 writing = False
                 while True:
-                    if time.monotonic() > deadline:
-                        raise TimeoutError('Generation exceeded 180 seconds')
+                    remaining = time_remaining()
                     try:
-                        kind, value = events.get(timeout=1)
+                        kind, value = events.get(timeout=min(1, remaining))
                     except queue.Empty:
+                        time_remaining()
                         if streaming:
-                            self.sse('ping', {'phase': phase['value']})
+                            emit('ping', {'phase': phase['value']})
                         continue
+                    time_remaining()
                     if kind == 'token':
                         fragments.append(value)
                         if not writing:
                             writing = True
                             if streaming:
-                                self.sse('status', {'phase': 'writing'})
+                                emit('status', {'phase': 'writing'})
                         if streaming:
-                            self.sse('message', {'choices': [{'delta': {'content': value}}]})
+                            emit('message', {'choices': [{'delta': {'content': value}}]})
                     elif kind == 'finish':
                         reason = value['finish_reason']
                         if streaming:
-                            self.sse('message', {
+                            emit('message', {
                                 'model': model_id,
                                 'choices': [{'delta': {}, 'finish_reason': reason}],
                                 'metrics': value,
                             })
-                            self.sse('message', '[DONE]')
+                            emit('message', '[DONE]')
                         else:
-                            self.respond(200, {'model': model_id, 'choices': [{'message': {'role': 'assistant', 'content': ''.join(fragments)}, 'finish_reason': reason}], 'metrics': value})
+                            respond_active(200, {'model': model_id, 'choices': [{'message': {'role': 'assistant', 'content': ''.join(fragments)}, 'finish_reason': reason}], 'metrics': value})
                         break
                     else:
                         payload = value if kind == 'request_error' else {'error': value}
                         if streaming:
-                            self.sse('error', payload)
+                            emit('error', payload)
                         else:
-                            self.respond(400 if kind == 'request_error' else 500, payload)
+                            respond_active(400 if kind == 'request_error' else 500, payload)
                         break
             except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError) as error:
                 if streaming:

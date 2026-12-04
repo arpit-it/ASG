@@ -146,7 +146,7 @@ class MLXBackend:
         def check(*_):
             if cancelled.is_set():
                 raise GenerationCancelled()
-            if time.monotonic() > deadline:
+            if time.monotonic() >= deadline:
                 raise TimeoutError('Generation deadline exceeded')
         check()
         prompt = self.tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, enable_thinking=False)
@@ -193,7 +193,7 @@ class TorchMPSBackend:
         def check(*_):
             if cancelled.is_set():
                 raise GenerationCancelled()
-            if time.monotonic() > deadline:
+            if time.monotonic() >= deadline:
                 raise TimeoutError('Generation deadline exceeded')
         check()
         prompt = self.tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, enable_thinking=False)
@@ -206,7 +206,7 @@ class TorchMPSBackend:
                     publish('token', text)
         class Stop(StoppingCriteria):
             def __call__(self, *_args, **_kwargs):
-                return cancelled.is_set() or time.monotonic() > deadline
+                return cancelled.is_set() or time.monotonic() >= deadline
         # Count the exact untruncated tensors passed to generation, rather than
         # a separate encode call whose options/result may differ. Refuse before
         # accelerator transfer; the cap is bridge policy, not verified capacity.
