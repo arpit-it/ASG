@@ -21,14 +21,8 @@ def observe(directory, docker, *, run=worker.command):
     endpoint, _ = probe.pin_daemon()
     worker.require(endpoint == saved['daemon'], 'saved-daemon-changed')
     state = probe.inspect(saved['containerId'], saved['nonce'])
-    status, running, pid = state.get('Status'), state.get('Running'), state.get('Pid')
-    worker.require(type(pid) is int and type(running) is bool,
-                   'invalid-owner-state')
-    worker.require((status == 'created' and not running and pid == 0) or
-                   (status == 'running' and running and 0 < pid <= 2147483647) or
-                   (status == 'exited' and not running and pid == 0 and
-                    type(state.get('ExitCode')) is int and
-                    0 <= state['ExitCode'] <= 255), 'unsettled-owner-state')
+    worker.require(worker.valid_container_state(state), 'unsettled-owner-state')
+    status = state['Status']
     # No PID, endpoint, label, raw logs or daemon strings become action inputs.
     return {'observed': True, 'executed': False, 'state': status,
             'cleanup': 'unknown', 'lifecycle_authority': False,

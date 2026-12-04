@@ -501,5 +501,75 @@ class WorkerStdioPolicyTests(unittest.TestCase):
                     self.assertNotIn('private', str(result).lower())
 
 
+class StateObservationDaemon(Daemon):
+    """Malformed observations only; never invokes a real Docker client."""
+    def __init__(self, phase=None, state=None):
+        super().__init__()
+        self.phase, self.state = phase, state
+        if phase == 'created':
+            self.value['State'] = dict(state)
+
+    def __call__(self, argv):
+        args = argv[3:] if argv[1:2] == ['--host'] else argv[1:]
+        result = super().__call__(argv)
+        if (args[0] == 'start' and self.phase == 'running') or \
+                (args[0] == 'stop' and self.phase == 'exited'):
+            self.value['State'] = dict(self.state)
+        return result
+
+
+STATE_OBSERVATION_CASES = [
+    ('created-missing-pid', 'created', {'Status': 'created', 'Running': False}),
+    ('running-status-exited', 'running', {'Status': 'exited', 'Running': True, 'Pid': 0}),
+    ('running-zero-pid', 'running', {'Status': 'running', 'Running': True, 'Pid': 0}),
+    ('running-missing-pid', 'running', {'Status': 'running', 'Running': True}),
+    ('running-boolean-pid', 'running', {'Status': 'running', 'Running': True, 'Pid': True}),
+    ('exited-missing-code', 'exited', {'Status': 'exited', 'Running': False, 'Pid': 0}),
+]
+
+
+class WorkerLifecycleStateTests(unittest.TestCase):
+    def test_transient_malformed_observation_cannot_regain_cleanup_authority(self):
+        daemon = Daemon()
+        original = daemon.__call__
+        inspections = 0
+
+        def run(argv):
+            nonlocal inspections
+            args = argv[3:] if argv[1:2] == ['--host'] else argv[1:]
+            value = original(argv)
+            if args[:2] == ['container', 'inspect']:
+                inspections += 1
+                if inspections == 1:
+                    observed = json.loads(value)
+                    observed[0]['State'].pop('Pid')
+                    return json.dumps(observed)
+            return value
+
+        with patch.object(p.secrets, 'token_hex', return_value=NONCE):
+            result = p.Probe('/fixture-docker', run=run).execute()
+        self.assertFalse(result['passed'])
+        self.assertEqual(result['cleanup'], 'unknown')
+        self.assertFalse(any(c[0] in ('start', 'stop', 'rm') for c in daemon.calls))
+        self.assertEqual(inspections, 1)
+
+    def test_worker_phase_refusal_and_normal_control(self):
+        for name, phase, state in [('normal', None, None)] + STATE_OBSERVATION_CASES:
+            with self.subTest(case=name):
+                daemon = StateObservationDaemon(phase, state)
+                with patch.object(p.secrets, 'token_hex', return_value=NONCE):
+                    result = p.Probe('/fixture-docker', run=daemon).execute()
+                actions = [c[0] for c in daemon.calls if c[0] in ('start', 'stop', 'rm')]
+                expected = {'created': [], 'running': ['start'], 'exited': ['start', 'stop'],
+                            None: ['start', 'stop', 'rm']}[phase]
+                self.assertEqual({'passed': result['passed'], 'cleanup': result['cleanup'],
+                                  'actions': actions},
+                                 {'passed': phase is None,
+                                  'cleanup': 'own-container-removed' if phase is None else 'unknown',
+                                  'actions': expected})
+                if phase is not None:
+                    self.assertNotIn('observed_exit_code', result)
+
+
 if __name__ == '__main__':
     unittest.main()

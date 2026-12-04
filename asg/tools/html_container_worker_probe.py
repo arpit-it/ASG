@@ -118,6 +118,19 @@ def create_arguments(nonce, *, script=SCRIPT):
             '--entrypoint', '/usr/bin/node', IMAGE, '-e', script]
 
 
+def valid_container_state(state):
+    """Admit only consistent fixed-worker lifecycle observations."""
+    if not isinstance(state, dict):
+        return False
+    status, running, pid = state.get('Status'), state.get('Running'), state.get('Pid')
+    if type(running) is not bool or type(pid) is not int:
+        return False
+    return ((status == 'created' and not running and pid == 0) or
+            (status == 'running' and running and 0 < pid <= 2147483647) or
+            (status == 'exited' and not running and pid == 0 and
+             type(state.get('ExitCode')) is int and 0 <= state['ExitCode'] <= 255))
+
+
 def validate_container(value, identifier, nonce, *, script=SCRIPT):
     """Require exact ownership AND observed policy before any lifecycle action."""
     require(isinstance(value, dict), 'invalid-container')
@@ -160,6 +173,7 @@ def validate_container(value, identifier, nonce, *, script=SCRIPT):
     require(host.get('LogConfig') == {'Type': 'json-file',
             'Config': {'max-size': '64k', 'max-file': '1'}}, 'log-policy-changed')
     require(isinstance(value.get('State'), dict), 'missing-container-state')
+    require(valid_container_state(value['State']), 'unsettled-container-state')
     return value['State']
 
 
@@ -172,6 +186,7 @@ class Probe:
         self.docker, self.run, self.pause, self.now = docker, run, pause, now
         self.prefix = [docker]
         self.daemon_endpoint = None
+        self.state_observation_refused = False
 
     def call(self, *args):
         return self.run(self.prefix + list(args))
@@ -211,9 +226,16 @@ class Probe:
         require(bool(re.fullmatch(r'[a-f0-9]{64}', identifier)), 'invalid-container-id')
         value = decoded(self.call('container', 'inspect', identifier))
         require(isinstance(value, list) and len(value) == 1, 'invalid-inspection')
-        return validate_container(value[0], identifier, nonce, script=self.script)
+        try:
+            return validate_container(value[0], identifier, nonce, script=self.script)
+        except Refused as error:
+            if str(error) in ('missing-container-state', 'unsettled-container-state'):
+                self.state_observation_refused = True
+            raise
 
     def cleanup(self, identifier, nonce):
+        # A later plausible response cannot erase an uncertain lifecycle observation.
+        require(not self.state_observation_refused, 'prior-state-observation-refused')
         state = self.inspect(identifier, nonce)
         stop_requested = state.get('Running') is True
         if stop_requested:

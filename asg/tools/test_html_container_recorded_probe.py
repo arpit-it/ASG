@@ -12,7 +12,8 @@ from unittest.mock import patch
 import html_container_recorded_probe as recorded
 import html_container_ownership as ownership
 import html_container_worker_probe as worker
-from test_html_container_worker_probe import Daemon, ID, NONCE
+from test_html_container_worker_probe import (Daemon, ID, NONCE,
+                                               StateObservationDaemon, STATE_OBSERVATION_CASES)
 
 
 class RecordedTests(unittest.TestCase):
@@ -290,6 +291,38 @@ class RecordedStdioPolicyTests(unittest.TestCase):
                                               'files': [ownership.INTENT_NAME], 'actions': []})
                     self.assertEqual(ownership.read_intent(root),
                                      ownership.creation_intent('unix:///local.sock', NONCE))
+                    self.assertNotIn('observed_exit_code', result)
+
+
+class RecordedLifecycleStateTests(unittest.TestCase):
+    def test_recorded_phase_refusal_preserves_exact_publication_boundary(self):
+        for name, phase, state in [('normal', None, None)] + STATE_OBSERVATION_CASES:
+            with self.subTest(case=name), tempfile.TemporaryDirectory(prefix='asg406-state-') as folder:
+                root = Path(folder).resolve()
+                daemon = StateObservationDaemon(phase, state)
+                with patch.object(worker.secrets, 'token_hex', return_value=NONCE):
+                    result = recorded.RecordedInertProbe('/fixture-docker', root, run=daemon).execute()
+                actions = [c[0] for c in daemon.calls if c[0] in ('start', 'stop', 'rm')]
+                expected_actions = {'created': [], 'running': ['start'], 'exited': ['start', 'stop'],
+                                    None: ['start', 'stop', 'rm']}[phase]
+                files = [ownership.INTENT_NAME]
+                if phase != 'created':
+                    files.append(ownership.NAME)
+                self.assertEqual({'passed': result['passed'], 'cleanup': result['cleanup'],
+                                  'actions': actions, 'files': sorted(p.name for p in root.iterdir()),
+                                  'creation': result['creation_intent_publication'],
+                                  'ownership': result['ownership_publication']},
+                                 {'passed': phase is None,
+                                  'cleanup': 'own-container-removed' if phase is None else 'unknown',
+                                  'actions': expected_actions, 'files': sorted(files),
+                                  'creation': 'confirmed',
+                                  'ownership': 'unconfirmed' if phase == 'created' else 'confirmed'})
+                self.assertEqual(ownership.read_intent(root),
+                                 ownership.creation_intent('unix:///local.sock', NONCE))
+                if phase != 'created':
+                    self.assertEqual(ownership.read(root),
+                                     ownership.identity('unix:///local.sock', ID, NONCE))
+                if phase is not None:
                     self.assertNotIn('observed_exit_code', result)
 
 
