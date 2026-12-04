@@ -40174,6 +40174,12 @@ Status: Done via PR #1048 merge50a19146e2220cd02d5bdbd2854d625a225e1610. A repor
 
 ### F22-RG1 — Runtime setup disposal revokes callback admission — #396
 
-- Status: In progress; claimed396-runtime-disposal-admission; implemented,94relevanttestsPASS andanalysisclean; finalselected/review/CI/merge pending. Three controlled actual-controller/client baselines show folder/Python picker dispatch or duplicate disposal during connection cleanup before closure is latched.
+- Status: Done via PR #1065 mergec17066f27ebdbef5e14361d3f89fdf5d00025dd4; claimed396-runtime-disposal-admission; implemented,94relevanttestsPASS andanalysisclean; finalselected/review/CI/merge verified. Three controlled actual-controller/client baselines show folder/Python picker dispatch or duplicate disposal during connection cleanup before closure is latched.
 - Acceptance: mark runtime setup closed before external cleanup; repeated/reentrant disposal must not repeat owned cleanup or admit picker/work requests. Closed initialization must not reacquire event subscriptions or periodic timers. Preserve private cleanup-failure handling, independent resource release, records and owner-started model processes.
 - Validation: fake client/host counter regressions and existing runtime cleanup/setup tests; format/analyze, selected checks, fresh review/actual CI/protected merge. No real picker, network, process or inference in new cases.
+
+### F22-MG1 — Revoked Model Settings diagnostic admission — #396
+
+- Status: In progress; claimed396-model-settings-admission;16newcases and75relevantregressionsPASS,analysisclean;finalselected/review/CI/merge pending. Four controlled actual-controller cases dispatch a provider after Stop/closure or disposal status, or dispatch inventory after closure. No model/network request was executed in these proofs.
+- Acceptance: check closed state and exact request/completion identity after publishing test status, before provider creation. Returned providers, streams and subscriptions are admitted only to the captured current request; stale returns are cleaned independently and stale failures cannot settle a newer request. Finish detaches and settles every captured old slot before external cancellation. Closed inventory refuses before dispatch and resets busy state. Disposal latches closure first, is idempotent and retains private owned cleanup. Preserve Stop guidance, saved settings/observations and normal legacy identity behavior.
+- Validation: fake-provider/inventory regressions with legal post-notification callbacks and controlled-clock/stream cleanup, relevant Model Settings/runtime tests, format/analyze, selected checks/fresh review/actual CI/protected merge.

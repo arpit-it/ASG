@@ -63,6 +63,7 @@ class ModelSettingsController extends BaseController {
     inventoryStatus = 'Checking draft model inventory (3 seconds maximum)…';
     update();
     try {
+      if (isDisposed) return;
       final result = await _inspectInventory(config);
       if (!isDisposed) inventoryStatus = result;
     } catch (_) {
@@ -386,6 +387,10 @@ class ModelSettingsController extends BaseController {
     final request = ++_request;
     final completion = Completer<void>();
     _completion = completion;
+    bool current() =>
+        !isDisposed &&
+        request == _request &&
+        identical(_completion, completion);
     status = 'Connection test active. Waiting for a completed model response…';
     update();
     final started = _elapsed();
@@ -394,105 +399,119 @@ class ModelSettingsController extends BaseController {
     var hasText = false;
     final response = StringBuffer();
     try {
+      if (!current()) return;
       // Validate before creating a provider, including injected providers.
       config.endpoint;
       config.validateChatLimit();
-      _provider = _createProvider(config);
+      final provider = _createProvider(config);
+      if (!current()) {
+        unawaited(_ignoreCleanup(provider.cancel));
+        return;
+      }
+      _provider = provider;
       _deadline = Timer(probeTimeout, () {
-        if (request == _request) {
+        if (current()) {
           _finish('Connection test timed out. Check the runtime and retry.');
         }
       });
-      _subscription = _provider!
-          .generate(
-            jsonFormat ? ModelFormatProbe.prompt : 'Reply with one short sentence confirming you can help plan a software project.',
-          )
-          .listen(
-            (text) {
-              if (request != _request || isDisposed) return;
-              characters += text.length;
-              if (text.trim().isNotEmpty) {
-                firstText ??= _elapsed() - started;
-                hasText = true;
-              }
-              if (characters > probeOutputLimit) {
-                _finish(
-                  'Connection test stopped: response exceeded the text limit.',
-                );
-              } else if (jsonFormat) {
-                response.write(text);
-              }
-            },
-            onError: (Object error) {
-              if (request != _request || isDisposed) return;
-              _finish(
-                error is TimeoutException
-                    ? 'Connection test timed out. Check the runtime and retry.'
-                    : 'Connection test failed. Check the local server, model ID and streaming API, then retry.',
-              );
-            },
-            onDone: () {
-              if (request != _request || isDisposed) return;
-              final provider = _provider;
-              final responseModel = provider is ModelResponseIdentityProvider
-                  ? provider.completedResponseModel
-                  : null;
-              if (responseModel != null && responseModel != config.model) {
-                _finish(
-                  'Connection test failed: the server reported a different model ID. Check the configured model ID and retry.',
-                );
-                return;
-              }
-              final successful = jsonFormat
-                  ? ModelFormatProbe.accepts(response.toString())
-                  : hasText;
-              final firstTextLatency = firstText;
-              final completed = _elapsed() - started;
-              if (successful && firstTextLatency != null) {
-                final metrics = provider is ModelMetricsProvider
-                    ? provider.completedMetrics
-                    : null;
-                final observation = ModelTestObservation(
-                  jsonFormat: jsonFormat,
-                  profileNotes: testedNotes,
-                  observedAt: _now().toUtc(),
-                  firstTextMilliseconds: firstTextLatency.inMilliseconds,
-                  completedMilliseconds: completed.inMilliseconds,
-                  runtimeMetrics: metrics,
-                  responseModel: responseModel,
-                );
-                // A late completion must never create an out-of-budget record.
-                if (firstTextLatency >= Duration.zero &&
-                    completed >= firstTextLatency &&
-                    completed <= probeTimeout) {
-                  _pendingObservation = observation;
-                  _testedConfig = config;
-                  runtimeMetrics = metrics;
-                }
-              }
-              final timing = successful && firstTextLatency != null
-                  ? ' Client-observed first text: ${firstTextLatency.inMilliseconds} ms; completed response: ${completed.inMilliseconds} ms. Requested model ID: ${config.model}. This observation is not saved automatically.'
-                  : '';
-              _finish(
-                (jsonFormat
-                        ? successful
-                              ? 'Draft connection returned the expected JSON object in one completed response. Requested model ID: ${config.model}. Loaded identity and general schema/tool compatibility remain unverified. Settings are unchanged; this observation is not saved.'
-                              : 'JSON format test failed: response did not match the expected JSON object. Response text is omitted. Check the model and retry; settings are unchanged.'
-                        : hasText
-                        ? 'Local server completed the connection test. Response text is omitted.'
-                        : 'Connection test failed: the server returned no text. Check the model ID and runtime.') +
-                    timing,
-              );
-            },
+      final output = provider.generate(
+        jsonFormat ? ModelFormatProbe.prompt : 'Reply with one short sentence confirming you can help plan a software project.',
+      );
+      if (!current()) return;
+      final subscription = output.listen(
+        (text) {
+          if (!current()) return;
+          characters += text.length;
+          if (text.trim().isNotEmpty) {
+            firstText ??= _elapsed() - started;
+            hasText = true;
+          }
+          if (characters > probeOutputLimit) {
+            _finish(
+              'Connection test stopped: response exceeded the text limit.',
+            );
+          } else if (jsonFormat) {
+            response.write(text);
+          }
+        },
+        onError: (Object error) {
+          if (!current()) return;
+          _finish(
+            error is TimeoutException
+                ? 'Connection test timed out. Check the runtime and retry.'
+                : 'Connection test failed. Check the local server, model ID and streaming API, then retry.',
           );
+        },
+        onDone: () {
+          if (!current()) return;
+          final responseModel = provider is ModelResponseIdentityProvider
+              ? provider.completedResponseModel
+              : null;
+          if (responseModel != null && responseModel != config.model) {
+            _finish(
+              'Connection test failed: the server reported a different model ID. Check the configured model ID and retry.',
+            );
+            return;
+          }
+          final successful = jsonFormat
+              ? ModelFormatProbe.accepts(response.toString())
+              : hasText;
+          final firstTextLatency = firstText;
+          final completed = _elapsed() - started;
+          if (successful && firstTextLatency != null) {
+            final metrics = provider is ModelMetricsProvider
+                ? provider.completedMetrics
+                : null;
+            final observation = ModelTestObservation(
+              jsonFormat: jsonFormat,
+              profileNotes: testedNotes,
+              observedAt: _now().toUtc(),
+              firstTextMilliseconds: firstTextLatency.inMilliseconds,
+              completedMilliseconds: completed.inMilliseconds,
+              runtimeMetrics: metrics,
+              responseModel: responseModel,
+            );
+            // A late completion must never create an out-of-budget record.
+            if (firstTextLatency >= Duration.zero &&
+                completed >= firstTextLatency &&
+                completed <= probeTimeout) {
+              _pendingObservation = observation;
+              _testedConfig = config;
+              runtimeMetrics = metrics;
+            }
+          }
+          final timing = successful && firstTextLatency != null
+              ? ' Client-observed first text: ${firstTextLatency.inMilliseconds} ms; completed response: ${completed.inMilliseconds} ms. Requested model ID: ${config.model}. This observation is not saved automatically.'
+              : '';
+          _finish(
+            (jsonFormat
+                    ? successful
+                          ? 'Draft connection returned the expected JSON object in one completed response. Requested model ID: ${config.model}. Loaded identity and general schema/tool compatibility remain unverified. Settings are unchanged; this observation is not saved.'
+                          : 'JSON format test failed: response did not match the expected JSON object. Response text is omitted. Check the model and retry; settings are unchanged.'
+                    : hasText
+                    ? 'Local server completed the connection test. Response text is omitted.'
+                    : 'Connection test failed: the server returned no text. Check the model ID and runtime.') +
+                timing,
+          );
+        },
+      );
+      if (!current()) {
+        unawaited(_ignoreCleanup(subscription.cancel));
+        return;
+      }
+      _subscription = subscription;
     } on FormatException {
-      _finish(
-        'Invalid connection settings. Use a local HTTP URL without credentials, query or fragment, a nonempty model ID and a supported chat token limit.',
-      );
+      if (current()) {
+        _finish(
+          'Invalid connection settings. Use a local HTTP URL without credentials, query or fragment, a nonempty model ID and a supported chat token limit.',
+        );
+      }
     } catch (_) {
-      _finish(
-        'Connection test failed. Check the local server and model ID, then retry.',
-      );
+      if (current()) {
+        _finish(
+          'Connection test failed. Check the local server and model ID, then retry.',
+        );
+      }
     }
     await completion.future;
   }
@@ -506,22 +525,24 @@ class ModelSettingsController extends BaseController {
   }
 
   void _finish(String message) {
-    ++_request;
-    _deadline?.cancel();
-    _deadline = null;
+    final finished = ++_request;
+    final deadline = _deadline;
     final subscription = _subscription;
     final provider = _provider;
+    final completion = _completion;
+    _deadline = null;
     _subscription = null;
     _provider = null;
-    // Cleanup must not keep the UI busy if an external provider stalls or fails.
-    if (subscription != null) unawaited(_ignoreCleanup(subscription.cancel));
-    if (provider != null) unawaited(_ignoreCleanup(provider.cancel));
-    final completion = _completion;
     _completion = null;
-    if (completion != null && !completion.isCompleted) completion.complete();
     busy = false;
     status = message;
-    update();
+    if (completion != null && !completion.isCompleted) completion.complete();
+    // Detach and settle only the captured request before external cleanup can
+    // reenter and start another test. Never publish old state over that test.
+    deadline?.cancel();
+    if (subscription != null) unawaited(_ignoreCleanup(subscription.cancel));
+    if (provider != null) unawaited(_ignoreCleanup(provider.cancel));
+    if (_request == finished) update();
   }
 
   Future<void> _ignoreCleanup(Future<void> Function() cleanup) async {
@@ -534,8 +555,12 @@ class ModelSettingsController extends BaseController {
 
   @override
   void dispose() {
-    runtimeMetrics = null;
-    _finish('Connection test closed.');
-    super.dispose();
+    if (isDisposed) return;
+    try {
+      super.dispose();
+    } finally {
+      runtimeMetrics = null;
+      _finish('Connection test closed.');
+    }
   }
 }
