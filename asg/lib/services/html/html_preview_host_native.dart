@@ -102,6 +102,9 @@ class HtmlPreviewHostNative {
       server.listen((request) async {
         final response = request.response;
         try {
+          // Malformed policy headers may throw while being decoded. Remain a
+          // refusal until the complete request and exact snapshot route pass.
+          response.statusCode = HttpStatus.forbidden;
           // Retained consent is rechecked for every request, including HEAD.
           // Already-dispatched responses cannot be recalled.
           try {
@@ -164,6 +167,7 @@ class HtmlPreviewHostNative {
             return;
           }
           final bytes = snapshot[name]!;
+          response.statusCode = HttpStatus.ok;
           response.headers.contentType = ContentType.parse(switch (name) {
             'index.html' => 'text/html; charset=utf-8',
             'styles.css' => 'text/css; charset=utf-8',
