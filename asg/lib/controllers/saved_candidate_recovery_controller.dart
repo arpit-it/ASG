@@ -163,6 +163,8 @@ class SavedCandidateRecoveryController extends BaseController {
         );
       }
       if (isDisposed || epoch != _epoch) return;
+      _store.requireUnchanged(context);
+      if (isDisposed || epoch != _epoch) return;
       await (workingHost as CandidateSourceInspectionHost).checkSources(
         basis.working,
       );

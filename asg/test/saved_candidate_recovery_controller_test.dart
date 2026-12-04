@@ -2,6 +2,7 @@
 // Copyright 2026 Arpit Sinha
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:asg/controllers/source_candidate_controller.dart';
@@ -782,6 +783,49 @@ void main() {
       c.dispose();
     });
   }
+
+  test(
+    'recovery rechecks captured context before the first inspection',
+    () async {
+      final a = await admittedReopen(pending: true);
+      final records = a.fixture.records;
+      final session = AgentSessionStore(
+        records,
+        project,
+      ).load(a.fixture.session.sessionId)!;
+      final cancelled = jsonEncode(session.requestCancellation().toJson());
+      final expected = Map.of(records.values)..[session.storageKey] = cancelled;
+      final hosts = <ReopenInspectionHost>[];
+      final c = SavedCandidateRecoveryController(
+        project: project,
+        records: records,
+        selectedSession: session,
+        runNumber: a.journal.load().runs.last.number,
+        createHost: () {
+          final host = ReopenInspectionHost();
+          if (hosts.isEmpty) {
+            host.onSupported = () {
+              records.values[session.storageKey] = cancelled;
+            };
+          }
+          hosts.add(host);
+          return host;
+        },
+      );
+      try {
+        await c.open();
+        expect(hosts, hasLength(2));
+        expect(hosts.expand((h) => h.checked), isEmpty);
+        expect(hosts.every((h) => h.disposals == 1), isTrue);
+        expect(c.candidate, isNull);
+        expect(c.error, isNotNull);
+        expect(c.busy, isFalse);
+        expect(records.values, expected);
+      } finally {
+        c.dispose();
+      }
+    },
+  );
 
   for (final closeAt in [
     'none',
