@@ -28,22 +28,34 @@ class ModelInventory {
     LocalModelConfig config, {
     required http.Client client,
   }) async {
+    final abort = Completer<void>();
+    StreamIterator<List<int>>? responseBody;
     try {
       config.validateChatLimit();
       final base = config.endpoint;
       if (config.model.length > 256) throw const FormatException();
       return await (() async {
-        final request = http.Request('GET', base.resolve('models'))
-          ..followRedirects = false;
+        final request = http.AbortableRequest(
+          'GET',
+          base.resolve('models'),
+          abortTrigger: abort.future,
+        )..followRedirects = false;
         final response = await client.send(request);
-        if (response.statusCode != 200) {
+        final oversized = (response.contentLength ?? 0) > maxBytes;
+        if (abort.isCompleted || response.statusCode != 200 || oversized) {
+          // Discard without buffering, including late responses from clients
+          // which ignored request abort. Cleanup cannot replace private guidance.
+          _cancelInventoryResponse(() => response.stream.listen(null).cancel());
+          if (!abort.isCompleted && response.statusCode == 200 && oversized) {
+            throw const FormatException();
+          }
           return 'Model inventory unavailable. Check the local server supports the models endpoint; no model was tested.';
         }
-        if ((response.contentLength ?? 0) > maxBytes) {
-          throw const FormatException();
-        }
+        final iterator = StreamIterator(response.stream);
+        responseBody = iterator;
         final bytes = <int>[];
-        await for (final chunk in response.stream) {
+        while (await iterator.moveNext()) {
+          final chunk = iterator.current;
           if (bytes.length + chunk.length > maxBytes) {
             throw const FormatException();
           }
@@ -86,6 +98,16 @@ class ModelInventory {
       return 'Model inventory or draft settings are invalid or exceed limits. Check the local URL, exact model ID and server response; no model was tested.';
     } catch (_) {
       return 'Model inventory is not reachable. Check the local server and retry; no model was tested.';
+    } finally {
+      final iterator = responseBody;
+      if (iterator != null) _cancelInventoryResponse(iterator.cancel);
+      abort.complete();
     }
   }
+}
+
+void _cancelInventoryResponse(Future<void> Function() cancellation) {
+  // Release owned subscriptions without waiting for arbitrary transport cleanup
+  // or exposing synchronous/async cleanup failures in inventory results.
+  unawaited(Future<void>.sync(cancellation).catchError((Object _) {}));
 }

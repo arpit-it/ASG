@@ -40214,6 +40214,13 @@ Status: Done via PR #1048 merge50a19146e2220cd02d5bdbd2854d625a225e1610. A repor
 
 ### F11-HP1 — Explicit malformed preview-header refusal — #402
 
-- Status: In progress; claimed402-preview-header-refusal after verified PR1070 merge.
+- Status: Done (bounded increment); PR #1071 verified merge29e37c62400b0e2a4a23494f022146e0bfaaa627, reviewed headaf7f2bc6b35e6d2dcd98e87108f1ce30fffd0f39, fresh review6188895627 and actualCI47334366213 requiredSUCCESS.
 - Acceptance: duplicate policy headers return403 with an empty body for fixed/reviewed previews; valid requests still return200/exact snapshot bytes, unchanged host URL and source files. Preserve security headers, routing, consent and Stop behavior.
 - Validation: actual owned loopback baseline duplicate Origin/fetch-site returned200empty, foreign single-origin403 and subsequent valid200. Permanent raw-socket matrix, related native preview/controller regressions, format/analyze/inventory/selected checks, fresh exact review/required CI/protected merge. This is response-status misclassification; no existing content exposure or authorization bypass asserted. Native macOS eligibility under400; no actual-browser/live-inference claim.
+
+
+### F22-IC1 — Release inventory requests after refusal/deadline — #396
+
+- Status: In progress; claimed396-inventory-request-cleanup after verified PR1071 merge.
+- Acceptance: inventory owns abortable request/response-reader cleanup after refusal, oversize, deadline and completion, including late responses from injected clients ignoring abort. Keep cleanup faults private/bounded; borrowed check client remains usable. Preserve3s/64KiB bounds, exact inventory/duplicateJSON/advertised-limits semantics and guidance.
+- Validation: actual Chrome syntheticfetch production inspect baseline held200/503 signal remained unaborted after visible result; expanded browser3FAIL/validcontrolPASS and VM8FAIL cleanup matrices. Permanent VM/Chrome cases, relevant inventory/settings/connection regressions, format/analyze/inventory/selected checks, fresh exact review/requiredCI/protectedmerge. No external HTTP, model/inference, browser-app acceptance, physical server cancellation or capacity certification claim.
