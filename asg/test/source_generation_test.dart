@@ -26,6 +26,8 @@ import 'package:asg/models/source_generation.dart';
 import 'package:asg/models/generation_toolchain.dart';
 import 'package:asg/services/generation_host_native.dart';
 import 'package:asg/services/generation_directory_creation_native.dart';
+import 'package:asg/services/generation_preview_launcher_native.dart';
+import 'package:asg/models/generation_preview_launch_failure.dart';
 import 'package:asg/models/generation_directory_failure.dart';
 
 import 'generation_directory_creation_test.dart'
@@ -68,6 +70,25 @@ const definition = AppDefinition(
     ),
   ],
 );
+
+class FailingPreviewLauncher extends NativeGenerationPreviewLauncher {
+  int cleanupRequests = 0;
+  @override
+  Future<void> dispose() {
+    cleanupRequests++;
+    throw StateError('PRIVATE launcher cleanup');
+  }
+}
+
+class NativePreviewCleanupObserver extends NativeGenerationHost {
+  NativePreviewCleanupObserver({required super.previewLauncher});
+  int previewStops = 0;
+  @override
+  Future<void> stopPreview() {
+    previewStops++;
+    return super.stopPreview();
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -1248,6 +1269,92 @@ time.sleep(30)
       await guarded.dispose();
     },
   );
+
+  test(
+    'launcher cleanup failure cannot skip native preview cleanup request',
+    () async {
+      final launcher = FailingPreviewLauncher();
+      final observed = NativePreviewCleanupObserver(previewLauncher: launcher);
+      expect(await directoryOutcome(observed.dispose()), isA<StateError>());
+      expect(launcher.cleanupRequests, 1);
+      expect(observed.previewStops, 1);
+    },
+  );
+
+  test(
+    'native browser launcher requires the exact current owned preview',
+    () async {
+      final ready = await host.verify(await generate(), (_) async {});
+      final before = jsonEncode(ready.toJson());
+      await host.dispose();
+      var starts = 0;
+      final launcher = NativeGenerationPreviewLauncher(
+        startLauncher: (_) async {
+          starts++;
+          return OwnedDirectoryProcess()..finish();
+        },
+      );
+      host = NativeGenerationHost(loadAsset: assets, previewLauncher: launcher);
+      final uri = await host.startPreview(ready);
+      await expectLater(
+        host.openPreview(uri.replace(path: '/stale/')),
+        throwsStateError,
+      );
+      expect(starts, 0);
+      if (Platform.isMacOS) {
+        await host.openPreview(uri);
+        expect(starts, 1);
+        expect(launcher.busy, isFalse);
+      } else {
+        await expectLater(host.openPreview(uri), throwsStateError);
+        expect(starts, 0);
+      }
+      await host.stopPreview();
+      await expectLater(host.openPreview(uri), throwsStateError);
+      expect(jsonEncode(ready.toJson()), before);
+      await host.dispose();
+    },
+  );
+
+  for (final closing in ['stop', 'dispose']) {
+    test('native $closing refuses late browser launcher success', () async {
+      final ready = await host.verify(await generate(), (_) async {});
+      final before = jsonEncode(ready.toJson());
+      await host.dispose();
+      final entered = Completer<void>();
+      final delivery = Completer<Process>();
+      var starts = 0;
+      final launcher = NativeGenerationPreviewLauncher(
+        startLauncher: (_) {
+          starts++;
+          entered.complete();
+          return delivery.future;
+        },
+      );
+      host = NativeGenerationHost(loadAsset: assets, previewLauncher: launcher);
+      final uri = await host.startPreview(ready);
+      if (!Platform.isMacOS) {
+        await expectLater(host.openPreview(uri), throwsStateError);
+        expect(starts, 0);
+        await host.dispose();
+        return;
+      }
+      final opening = directoryOutcome(host.openPreview(uri));
+      await entered.future;
+      final closed = closing == 'dispose'
+          ? directoryOutcome(host.dispose())
+          : directoryOutcome(host.stopPreview());
+      final process = OwnedDirectoryProcess();
+      delivery.complete(process);
+      expect(await opening, isA<GenerationPreviewLaunchFailure>());
+      expect(await closed, isNull);
+      expect(process.signals, [ProcessSignal.sigkill]);
+      expect(launcher.busy, isFalse);
+      expect(starts, 1);
+      expect(jsonEncode(ready.toJson()), before);
+      await host.dispose();
+    });
+  }
 
   test(
     'actual preview serves only fingerprinted output behind an ephemeral path',
