@@ -40074,6 +40074,13 @@ Status: Done via PR #1048 merge50a19146e2220cd02d5bdbd2854d625a225e1610. A repor
 
 ### F20-CC1 — Generation review cleanup isolation — #404
 
-- Status: In progress. Candidate and working-generation controller disposal calls external cleanup before marking itself disposed. A synchronous cleanup failure can prevent authority revocation and independent cleanup.
+- Status: Done via PR #1050 merged5017ef10488b0a7297489e0bf96c06444cba245. Candidate and working-generation controller disposal calls external cleanup before marking itself disposed. A synchronous cleanup failure can prevent authority revocation and independent cleanup.
 - Acceptance: revoke controller authority before external cleanup; isolate cancellation and synchronous/asynchronous disposal failures; preserve host transfer and pending promotion ownership; recovery parent must also revoke itself before child-host cleanup reentry. Cleanup attempts do not prove process cessation.
 - Validation: actual controller fault fixtures, candidate/promotion regressions and final selected policy/format/analyze checks. No candidate processes or model/runtime execution.
+
+
+### F12-LB1 — Fixed CLI launch timeout accounting — #406
+
+- Status: In progress. Fixed probe helper currently starts its timeout after Popen returns; controlled 2-second launch acquisition returns success with a 1-second budget.
+- Acceptance: launch acquisition spends original timeout; expired/equal late handles refuse privately with existing owned cleanup, and partial delay leaves only remaining execution/capture budget. Preserve valid finite durations and cleanup behavior. This does not interrupt blocking Popen or bound the separate cleanup grace.
+- Validation: mocked process/clock/capture regressions and relevant fixed-probe/policy tests; no actual Docker/process/model execution or app recovery integration.

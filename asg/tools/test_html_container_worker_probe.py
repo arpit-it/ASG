@@ -313,6 +313,47 @@ class ProbeTests(unittest.TestCase):
                 child.wait.assert_called_once_with(timeout=2)
                 capture.close.assert_called_once_with()
 
+    def test_partial_launch_delay_leaves_only_remaining_capture_budget(self):
+        child, capture = self._exited_cli()
+        clock = [0.0]
+
+        def launch(*args, **kwargs):
+            clock[0] = .96
+            return child
+
+        with patch.object(p.subprocess, 'Popen', side_effect=launch), \
+                patch.object(p, 'BoundedStageOutput', return_value=capture), \
+                patch.object(p.time, 'monotonic', side_effect=lambda: clock[0]):
+            self.assertEqual(p.command(['/fixture-docker'], timeout=1),
+                             'fixed fixture output')
+        self.assertAlmostEqual(capture.drain.call_args.args[0], .04)
+        capture.close.assert_called_once_with()
+        child.wait.assert_called_once_with(timeout=2)
+
+    def test_launch_acquisition_spends_original_cli_budget(self):
+        for launch_delay, capture_delay in [(2, 0), (1, 0), (.6, .5)]:
+            with self.subTest(launch=launch_delay, capture=capture_delay):
+                child, capture = self._exited_cli()
+                clock = [0.0]
+
+                def launch(*args, **kwargs):
+                    clock[0] += launch_delay
+                    return child
+
+                def setup(_):
+                    clock[0] += capture_delay
+                    return capture
+
+                with patch.object(p.subprocess, 'Popen', side_effect=launch), \
+                        patch.object(p, 'BoundedStageOutput', side_effect=setup), \
+                        patch.object(p.time, 'monotonic', side_effect=lambda: clock[0]):
+                    with self.assertRaisesRegex(p.Refused, '^cli-deadline$'):
+                        p.command(['/fixture-docker'], timeout=1)
+                capture.drain.assert_not_called()
+                capture.close.assert_called_once_with()
+                child.wait.assert_called_once_with(timeout=2)
+                child.kill.assert_not_called()
+
     def test_completed_cli_refuses_when_capture_setup_exhausts_budget(self):
         child, capture = self._exited_cli()
         clock = [0.0]
