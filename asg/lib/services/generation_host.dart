@@ -42,6 +42,13 @@ abstract interface class GenerationHost {
   Future<void> dispose();
 }
 
+/// Optional operation restriction, separate from broad starter support and reports.
+/// An affirmative value is necessary, never permission: approval, source and
+/// runtime confinement checks still apply. Legacy hosts retain their own checks.
+abstract interface class CandidateVerificationSupport {
+  bool get confinedVerificationSupported;
+}
+
 /// Optional reporting contract; unknown integrations do not inherit capabilities.
 abstract interface class GenerationCapabilitySource {
   GenerationCapabilities get capabilities;

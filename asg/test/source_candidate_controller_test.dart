@@ -5,6 +5,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:asg/services/generation_host_stub.dart';
+import 'package:asg/services/generation_host_native.dart';
+
 import 'package:sembast/sembast_io.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:asg/services/agent_execution_checkpoint_store.dart';
@@ -300,6 +303,44 @@ class CleanupFailureHost extends FixtureHost {
       return Future<void>.error(StateError('PRIVATE disposal'));
     }
     return super.dispose();
+  }
+}
+
+class CandidateAdmissionHost extends FixtureHost
+    implements CandidateVerificationSupport {
+  CandidateAdmissionHost(this.confinedVerificationSupported);
+  @override
+  bool confinedVerificationSupported;
+}
+
+class FailedCandidateAdmissionHost extends FixtureHost
+    implements CandidateVerificationSupport {
+  @override
+  bool get confinedVerificationSupported =>
+      throw StateError('PRIVATE operation availability');
+}
+
+class UnsupportedNativeCandidateHost extends NativeGenerationHost {
+  @override
+  bool get confinedVerificationSupported => false;
+}
+
+class RevokingCandidateAdmissionController extends SourceCandidateController {
+  RevokingCandidateAdmissionController({
+    required super.project,
+    required super.candidate,
+    required super.evidence,
+    required super.records,
+    required super.host,
+    required super.publish,
+  });
+  void Function()? afterNotification;
+  @override
+  void update() {
+    super.update();
+    final action = afterNotification;
+    afterNotification = null;
+    action?.call();
   }
 }
 
@@ -678,6 +719,122 @@ void main() {
       expect(workingHost.server, isTrue);
     });
   }
+
+  for (final mode in [
+    'unsupported',
+    'starter-only',
+    'broad-unsupported',
+    'support-error',
+  ]) {
+    test('known $mode candidate refusal creates no admitted run', () async {
+      final previous = candidate;
+      final GenerationHost denied = mode == 'unsupported'
+          ? UnsupportedGenerationHost()
+          : mode == 'starter-only'
+          ? CandidateAdmissionHost(false)
+          : mode == 'support-error'
+          ? FailedCandidateAdmissionHost()
+          : (FixtureHost()..supported = false);
+      candidate = SourceCandidateController(
+        project: project,
+        candidate: previous.result,
+        evidence: previous.evidence,
+        records: records,
+        host: denied,
+        publish: previous.publish,
+      );
+      previous.dispose();
+      final before = Map.of(records.values);
+      final snapshot = jsonEncode(candidate.result.toJson());
+      expect(candidate.verificationSupported, isFalse);
+      await candidate.verify(approved: true);
+      expect(records.values, before);
+      expect(jsonEncode(candidate.result.toJson()), snapshot);
+      expect(candidate.history, isEmpty);
+      expect(candidate.busy, isFalse);
+      expect(
+        candidate.error,
+        SourceCandidateController.verificationUnavailable,
+      );
+      if (denied is FixtureHost) expect(denied.verifications, 0);
+      expect(workingHost.server, isTrue);
+    });
+  }
+
+  test(
+    'affirmative operation support still requires explicit consent',
+    () async {
+      final previous = candidate;
+      final host = CandidateAdmissionHost(true);
+      candidate = SourceCandidateController(
+        project: project,
+        candidate: previous.result,
+        evidence: previous.evidence,
+        records: records,
+        host: host,
+        publish: previous.publish,
+      );
+      previous.dispose();
+      final before = Map.of(records.values);
+      await candidate.verify(approved: false);
+      expect(records.values, before);
+      expect(host.verifications, 0);
+      await candidate.verify(approved: true);
+      expect(host.verifications, 1);
+      expect(candidate.result.phase, SourceGenerationPhase.ready);
+      expect(workingHost.server, isTrue);
+    },
+  );
+
+  test(
+    'startup confinement revocation refuses before journal admission',
+    () async {
+      final previous = candidate;
+      final host = CandidateAdmissionHost(true);
+      final revoking = RevokingCandidateAdmissionController(
+        project: project,
+        candidate: previous.result,
+        evidence: previous.evidence,
+        records: records,
+        host: host,
+        publish: previous.publish,
+      );
+      candidate = revoking;
+      previous.dispose();
+      final before = Map.of(records.values);
+      revoking.afterNotification = () =>
+          host.confinedVerificationSupported = false;
+      await candidate.verify(approved: true);
+      expect(host.verifications, 0);
+      expect(records.values, before);
+      expect(candidate.history, isEmpty);
+      expect(candidate.busy, isFalse);
+      expect(
+        candidate.error,
+        SourceCandidateController.verificationUnavailable,
+      );
+    },
+  );
+
+  test(
+    'native confined entry refuses unsupported operation before source IO',
+    () async {
+      final host = UnsupportedNativeCandidateHost();
+      addTearDown(host.dispose);
+      expect(candidate.result.confined, isTrue);
+      await expectLater(
+        host.verify(candidate.result, (_) async {}),
+        throwsUnsupportedError,
+      );
+      final native = NativeGenerationHost();
+      addTearDown(native.dispose);
+      expect(native.confinedVerificationSupported, Platform.isMacOS);
+      expect(
+        UnsupportedGenerationHost().confinedVerificationSupported,
+        isFalse,
+      );
+    },
+  );
 
   const privateFailure = 'private-prompt token=private-token /private/path';
   void expectPrivate(String? message) {

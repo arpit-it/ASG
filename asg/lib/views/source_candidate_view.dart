@@ -98,9 +98,12 @@ class _SourceCandidateViewState extends State<SourceCandidateView> {
                   },
             child: const Text('Resolve interrupted verification'),
           ),
+        if (!controller.verificationSupported)
+          const Text(SourceCandidateController.verificationUnavailable),
         FilledButton(
           onPressed:
               !widget.actionsEnabled ||
+                  !controller.verificationSupported ||
                   controller.busy ||
                   controller.promoted ||
                   !consent

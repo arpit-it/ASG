@@ -10,12 +10,17 @@ import 'generation_host.dart';
 GenerationHost createGenerationHost() => UnsupportedGenerationHost();
 
 class UnsupportedGenerationHost
-    implements GenerationHost, GenerationCapabilitySource {
+    implements
+        GenerationHost,
+        GenerationCapabilitySource,
+        CandidateVerificationSupport {
   @override
   GenerationCapabilities get capabilities =>
       const GenerationCapabilities.unavailable('Browser or unsupported host');
   @override
   bool get supported => false;
+  @override
+  bool get confinedVerificationSupported => false;
   Never unavailable() => throw UnsupportedError(
     'Source generation currently requires the macOS app and an installed Flutter SDK.',
   );
