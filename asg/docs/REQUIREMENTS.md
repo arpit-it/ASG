@@ -40193,6 +40193,13 @@ Status: Done via PR #1048 merge50a19146e2220cd02d5bdbd2854d625a225e1610. A repor
 
 ### F11-EC1 — HTML export cleanup ownership (#402)
 
-- [ ] In progress: reserve the exact owned directory process before external cleanup; reject reentrant export while unsettled.
+- [x] Done (bounded increment): PR #1068 merged9f9ef4016a6e8e639143a694a47ff7d6d6c4a9d9; reviewed head9b333854ddf88cf9a4cba894ab484ee2777ab693, fresh review6188151685, CI47325496315 required SUCCESS. Reserve the exact owned directory process before external cleanup; reject reentrant export while unsettled.
 - Acceptance: kill failure still performs bounded exit observation and reports private typed HtmlExportFailure; pending/error exit retains ownership, confirmed exit clears only the matching handle. Fixed and reviewed exports preserve files and uncertain destinations.
 - Validation: injected cleanup faults for fixed/reviewed exports with pending, successful and failed exit observation, existing exporter regressions, format/analyze and selected PR checks. No normal OS kill-failure or unavailable-platform acceptance claim.
+
+
+### F11-EM1 — Reauthorize export metadata dispatches — #402
+
+- Status: In progress; claimed402-html-export-metadata-admission after verified PR1068 merge.
+- Acceptance: after held initial-parent resolution delivery, revoked fixed/reviewed exports start zero destination-type reads and no mkdir; after created-directory resolution, start zero new parent resolutions and no content writes. Preserve exact positive-control outputs, parent sentinel, typed refusal and uncertain destination.
+- Validation: actual private-filesystem matrix baseline2controlsPASS/4revocationsFAIL; six permanent regressions, related export/controller checks, format/analyze/inventory/selected PR checks, fresh exact review/CI/protected merge. Native macOS eligibility under400; no kernel-I/O cancellation, browser, execution or live-model claim.
