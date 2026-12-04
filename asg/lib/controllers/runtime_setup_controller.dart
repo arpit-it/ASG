@@ -113,6 +113,7 @@ class RuntimeSetupController extends BaseController {
 
   void stopTest() => _probe.stopTest();
   void initialize() {
+    if (isDisposed) return;
     try {
       _setup = store.load();
       _connectionConfig = modelStore.load();
@@ -747,24 +748,28 @@ class RuntimeSetupController extends BaseController {
 
   @override
   void dispose() {
-    final transfer = _transfer;
-    final stopTransfer = downloadProgress.active;
-    final downloadSubscription = _downloadSubscription;
-    final subscription = _subscription;
-    _downloadSubscription = null;
-    _subscription = null;
-    _timer?.cancel();
-    _timer = null;
-    if (stopTransfer && transfer != null) {
-      _disposeCleanup(transfer.stopDownload);
+    if (isDisposed) return;
+    try {
+      super.dispose();
+    } finally {
+      final transfer = _transfer;
+      final stopTransfer = downloadProgress.active;
+      final downloadSubscription = _downloadSubscription;
+      final subscription = _subscription;
+      _downloadSubscription = null;
+      _subscription = null;
+      _timer?.cancel();
+      _timer = null;
+      if (stopTransfer && transfer != null) {
+        _disposeCleanup(transfer.stopDownload);
+      }
+      if (downloadSubscription != null) {
+        _disposeCleanup(downloadSubscription.cancel);
+      }
+      if (subscription != null) _disposeCleanup(subscription.cancel);
+      _probe.removeListener(_probeChanged);
+      _disposeCleanup(_probe.dispose);
+      _disposeCleanup(connection.close);
     }
-    if (downloadSubscription != null) {
-      _disposeCleanup(downloadSubscription.cancel);
-    }
-    if (subscription != null) _disposeCleanup(subscription.cancel);
-    _probe.removeListener(_probeChanged);
-    _disposeCleanup(_probe.dispose);
-    _disposeCleanup(connection.close);
-    super.dispose();
   }
 }
