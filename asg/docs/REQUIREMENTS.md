@@ -40368,3 +40368,9 @@ RC1 validation extension: use explicit version1 changed test manifest selecting 
 ### CE01-RN1 — native rollback publication and retained previews (#404)
 
 In progress; claimed404-native-rollback-outcome after PR1093 verified merge. Permanent native visible/stale-primary cache controls: actual seed/rollback writes, exact selected/history/previous bytes, authorized stale cache remains uncertain/no duplicate rollback, both previews retained until independent cleanup on owner close. Fresh native reads confirm durable output. No host verification/generation or file restoration, OS concurrency/physical cleanup/crash guarantee. Validate focused native/rollback/controller checks, format/analyze and final selected checks.
+
+### CE01-GS1 — generation progress save outcome and result preservation (#404)
+
+In progress; claimed404-generation-save-confirmation after PR1094 verified merge. Root actual-native normal1PASS/lost1FAIL proves first resolve result commits, response loss leaves stale _result, and _failure overwrites saved/visible result with steps0. Freeze encoded bytes once inside existing store.save; exact readable match after setter failure confirms that save, otherwise typed uncertainty preserves attempted observations and disables work until Build reload. No compensating stale failure save, duplicate history/next command, private details or false prior-history-intact claim. Keep pre-setter encoding/validation refusal and store.save override Stop/READY semantics, post-save approval/Stop checks. Uncertain view must avoid rereading unavailable history. Validate fail-first/visible/stale/refused/unreadable/READY/failure-save/Stop controls before normal reviewed publication.
+
+CE01-GS1 validation: implemented save-result preservation; related215+control3+actual-native2PASS, analyze/format clean, read-only review no blockers. Publication/required CI/merge pending; #404 remains open.

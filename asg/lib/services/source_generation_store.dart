@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import '../models/build_history_entry.dart';
 import '../models/source_generation.dart';
+import '../models/generation_save_failure.dart';
 import 'record_storage.dart';
 
 class SourceGenerationStore {
@@ -108,9 +109,23 @@ class SourceGenerationStore {
   }
 
   Future<void> save(String id, GeneratedProject project) async {
+    // Encoding/validation precedes the setter. Reconciliation must use these
+    // exact timestamped history bytes, without retrying the write or encoding.
     final value = encodeUpdate(id, project);
-    if (!await records.setString('$prefix$id', value)) {
-      throw StateError('Generation outcome could not be saved.');
+    final key = '$prefix$id';
+    try {
+      if (!await records.setString(key, value)) {
+        throw StateError('Generation outcome could not be saved.');
+      }
+    } catch (_) {
+      var confirmed = false;
+      try {
+        confirmed =
+            records.getString(key) == value && records.getString(key) == value;
+      } catch (_) {
+        // Cached old or unreadable bytes never establish a failed write.
+      }
+      if (!confirmed) throw GenerationSaveUnconfirmed();
     }
   }
 }

@@ -259,6 +259,52 @@ class PreviewDispatchController extends SourceGenerationController {
   }
 }
 
+class ProgressDeliveryRecords implements RecordStorage {
+  ProgressDeliveryRecords(
+    this.source,
+    this.mode, {
+    this.targetPhase = 'verifying',
+    this.targetSteps = 1,
+  });
+  final RecordStorage source;
+  final String mode, targetPhase;
+  final int targetSteps;
+  bool triggered = false;
+  String? attempted, before;
+  int laterWrites = 0;
+  Future<void> Function()? afterTargetSave;
+  static const key = 'studio.generation.v1.p';
+  @override
+  String? getString(String name) {
+    if (triggered && name == key) {
+      if (mode == 'stale') return before;
+      if (mode == 'unreadable') throw StateError('PRIVATE_PROGRESS_READ');
+    }
+    return source.getString(name);
+  }
+
+  @override
+  Future<bool> setString(String name, String value) async {
+    if (triggered && name == key) laterWrites++;
+    if (!triggered && name == key) {
+      final data = jsonDecode(value) as Map<String, dynamic>;
+      if (data['phase'] == targetPhase &&
+          (data['steps'] as List).length == targetSteps) {
+        triggered = true;
+        attempted = value;
+        before = source.getString(name);
+        if (mode == 'refused') return false;
+        if (mode == 'throwBefore') throw StateError('PRIVATE_PROGRESS_REFUSED');
+        final saved = await source.setString(name, value);
+        await afterTargetSave?.call();
+        if (mode != 'normal') throw StateError('PRIVATE_PROGRESS_DELIVERY');
+        return saved;
+      }
+    }
+    return source.setString(name, value);
+  }
+}
+
 void main() {
   late FixtureHost host;
   late SourceGenerationStore store;
@@ -299,6 +345,218 @@ void main() {
   tearDown(() {
     if (!c.isDisposed) c.dispose();
   });
+
+  test('committed progress result survives lost save delivery without stale failure overwrite', () async {
+    c.dispose();
+    host = FixtureHost();
+    final records = ProgressDeliveryRecords(store.records, 'lost');
+    store = SourceGenerationStore(records);
+    c = SourceGenerationController(
+      project: project,
+      definition: definition,
+      store: store,
+      host: host,
+    );
+    expect(await generate(true), isTrue);
+    expect(records.attempted, isNotNull);
+    expect(host.operations, ['resolve', 'analyze', 'test', 'build']);
+    expect(store.load('p')!.steps, hasLength(4));
+    expect(c.result!.steps, hasLength(4));
+    expect(c.error, isNull);
+  });
+
+  for (final action in ['stop', 'withdraw', 'dispose']) {
+    test('confirmed save delivery cannot override $action', () async {
+      c.dispose();
+      host = FixtureHost();
+      final records = ProgressDeliveryRecords(store.records, 'lost');
+      store = SourceGenerationStore(records);
+      c = SourceGenerationController(
+        project: project,
+        definition: definition,
+        store: store,
+        host: host,
+      );
+      records.afterTargetSave = () async {
+        switch (action) {
+          case 'stop':
+            c.stopVerification();
+          case 'withdraw':
+            final messages = ConversationStore(records).load('p');
+            await PlanApprovalStore(records).save(project, messages, false);
+          case 'dispose':
+            c.dispose();
+        }
+      };
+      expect(await generate(true), isFalse);
+      expect(host.operations, ['resolve']);
+      expect(store.load('p')!.steps.single.operation, 'resolve');
+      expect(c.progressSaveUnconfirmed, isFalse);
+      if (action != 'dispose') {
+        expect(store.load('p')!.phase, SourceGenerationPhase.failed);
+        expect(
+          c.error,
+          contains(
+            action == 'stop' ? 'stopped by user' : 'current Plan approval',
+          ),
+        );
+      }
+    });
+  }
+
+  for (final mode in ['stale', 'unreadable', 'refused', 'throwBefore']) {
+    test(
+      'unconfirmed observed-result save $mode preserves evidence without compensation',
+      () async {
+        c.dispose();
+        host = FixtureHost();
+        final records = ProgressDeliveryRecords(store.records, mode);
+        store = SourceGenerationStore(records);
+        c = SourceGenerationController(
+          project: project,
+          definition: definition,
+          store: store,
+          host: host,
+        );
+        expect(await generate(true), isFalse);
+        expect(records.triggered, isTrue);
+        expect(c.progressSaveUnconfirmed, isTrue);
+        expect(c.available, isFalse);
+        expect(c.result!.steps.single.operation, 'resolve');
+        expect(c.result!.steps.single.exitCode, 0);
+        expect(host.operations, ['resolve']);
+        expect(records.laterWrites, 0);
+        expect(c.error, contains('could not be confirmed'));
+        expect(c.error, isNot(contains('PRIVATE')));
+        expect(
+          c.error,
+          isNot(contains('previous durable history remains intact')),
+        );
+        final durable = records.source.getString(ProgressDeliveryRecords.key);
+        expect(
+          durable,
+          mode == 'refused' || mode == 'throwBefore'
+              ? records.before
+              : records.attempted,
+        );
+        final operations = List.of(host.operations);
+        expect(await c.verifyAgain(approved: true), isFalse);
+        expect(await generate(true), isFalse);
+        expect(host.operations, operations);
+        expect(records.laterWrites, 0);
+        expect(records.source.getString(ProgressDeliveryRecords.key), durable);
+      },
+    );
+  }
+
+  test(
+    'confirmed Ready delivery preserves one terminal history entry',
+    () async {
+      c.dispose();
+      host = FixtureHost();
+      final records = ProgressDeliveryRecords(
+        store.records,
+        'lost',
+        targetPhase: 'ready',
+        targetSteps: 4,
+      );
+      store = SourceGenerationStore(records);
+      c = SourceGenerationController(
+        project: project,
+        definition: definition,
+        store: store,
+        host: host,
+      );
+      expect(await generate(true), isTrue);
+      expect(records.triggered, isTrue);
+      expect(store.load('p')!.phase, SourceGenerationPhase.ready);
+      expect(
+        store
+            .history('p')
+            .where(
+              (entry) => entry.project.phase == SourceGenerationPhase.ready,
+            ),
+        hasLength(1),
+      );
+      expect(c.result!.steps, hasLength(4));
+      expect(c.error, isNull);
+    },
+  );
+
+  test(
+    'unconfirmed failure-outcome save does not claim old history intact',
+    () async {
+      c.dispose();
+      host = FixtureHost()..failAfterResolveEvidence = true;
+      final records = ProgressDeliveryRecords(
+        store.records,
+        'stale',
+        targetPhase: 'failed',
+        targetSteps: 1,
+      );
+      store = SourceGenerationStore(records);
+      c = SourceGenerationController(
+        project: project,
+        definition: definition,
+        store: store,
+        host: host,
+      );
+      expect(await generate(true), isFalse);
+      expect(records.triggered, isTrue);
+      expect(
+        records.source.getString(ProgressDeliveryRecords.key),
+        records.attempted,
+      );
+      expect(c.progressSaveUnconfirmed, isTrue);
+      expect(c.result!.steps.single.operation, 'resolve');
+      expect(c.error, contains('could not be confirmed'));
+      expect(
+        c.error,
+        isNot(contains('previous durable history remains intact')),
+      );
+      expect(records.laterWrites, 0);
+      expect(host.operations, ['resolve']);
+    },
+  );
+
+  testWidgets(
+    'uncertain unreadable progress renders observation without reading saved history',
+    (tester) async {
+      c.dispose();
+      host = FixtureHost();
+      final records = ProgressDeliveryRecords(store.records, 'unreadable');
+      store = SourceGenerationStore(records);
+      c = SourceGenerationController(
+        project: project,
+        definition: definition,
+        store: store,
+        host: host,
+      );
+      expect(await generate(true), isFalse);
+      await tester.pumpWidget(
+        MaterialApp(home: SourceGenerationScreen(controller: c)),
+      );
+      await tester.pump();
+      final guidance = find.byWidgetPredicate(
+        (widget) =>
+            widget is SelectableText &&
+            (widget.data ?? '').contains(
+              'Build progress save could not be confirmed',
+            ),
+      );
+      await tester.scrollUntilVisible(
+        guidance,
+        300,
+        scrollable: find.byType(Scrollable).first,
+        maxScrolls: 30,
+      );
+      expect(guidance, findsOneWidget);
+      expect(find.textContaining('PRIVATE_PROGRESS'), findsNothing);
+      expect(tester.takeException(), isNull);
+      expect(host.operations, ['resolve']);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   for (final mode in ['sync', 'async', 'reentry']) {
     test('working generation disposal isolates cleanup $mode', () async {
