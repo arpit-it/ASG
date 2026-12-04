@@ -53,6 +53,16 @@ class AtomicRecords extends ControlledRecords
     implements ConditionalRecordStorage {
   bool failCommit = false;
   Future<void> Function()? beforeCommit;
+  Future<void> Function()? afterCommit;
+  final unreadableKeys = <String>{};
+  final readOverrides = <String, String?>{};
+  @override
+  String? getString(String key) {
+    if (unreadableKeys.contains(key)) throw StateError('PRIVATE_STORAGE_READ');
+    if (readOverrides.containsKey(key)) return readOverrides[key];
+    return super.getString(key);
+  }
+
   @override
   Future<void> commitRecords({
     required Map<String, String?> expected,
@@ -68,6 +78,7 @@ class AtomicRecords extends ControlledRecords
       StudioDatabase.validate(e.key, e.value);
     }
     values.addAll(updates);
+    await afterCommit?.call();
   }
 }
 
@@ -1348,6 +1359,233 @@ void main() {
       expect(candidate.result.phase, SourceGenerationPhase.ready);
     },
   );
+
+  for (final cleanup in ['dispose-sync', 'dispose-async']) {
+    for (final lost in [false, true]) {
+      test(
+        'committed promotion contains old-host cleanup $cleanup lost=$lost',
+        () async {
+          await candidate.verify(approved: true);
+          working.dispose();
+          final retired = CleanupFailureHost(cleanup);
+          workingHost = retired;
+          working = SourceGenerationController(
+            project: project,
+            definition: ApplicationStore(records).load(project).definition,
+            store: SourceGenerationStore(records),
+            host: retired,
+          );
+          await working.startPreview();
+          if (lost) {
+            records.afterCommit = () async {
+              records.afterCommit = null;
+              throw StateError('PRIVATE_PROMOTION_DELIVERY');
+            };
+          }
+          expect(await candidate.promote(approved: true), isTrue);
+          await tick();
+          expect(retired.cleanupRequests, 1);
+          expect(candidate.promoted, isTrue);
+          expect(candidate.error, isNull);
+          expect(candidateHost.server, isTrue);
+          expect(working.result!.directory, '/candidate');
+          expect(
+            SourceGenerationStore(records).load(project.id)!.directory,
+            '/candidate',
+          );
+          candidate.dispose();
+          expect(candidateHost.server, isTrue);
+          expect(candidateHost.disposed, isFalse);
+        },
+      );
+    }
+  }
+
+  for (final outcome in ['exact', 'closedReview', 'changedPublication']) {
+    test(
+      'bound promotion lost delivery preserves publication outcome=$outcome',
+      () async {
+        final prepared = candidate.result;
+        final evidence = candidate.evidence;
+        candidate.dispose();
+        working.dispose();
+        final sessions = AgentSessionStore(records, project);
+        final selected = await sessions.create(
+          'publication-owner',
+          RequirementsStore(records)
+              .load(project.id)
+              .tasks
+              .map((task) => task.id)
+              .toList(),
+        );
+        workingHost = FixtureHost();
+        candidateHost = IntentCheckHost();
+        working = SourceGenerationController(
+          project: project,
+          definition: ApplicationStore(records).load(project).definition,
+          store: SourceGenerationStore(records),
+          host: workingHost,
+          selectedSession: selected,
+        );
+        await working.startPreview();
+        candidate = SourceCandidateController(
+          project: project,
+          candidate: prepared,
+          evidence: evidence,
+          records: records,
+          host: candidateHost,
+          publish: (value, host, guard) => working.promoteCandidate(
+            value,
+            host,
+            guard,
+            expectedWorking: saved,
+          ),
+          sessionBinding: AgentSessionBinding.select(
+            session: selected,
+            projectId: project.id,
+            boardTaskId: 'Tanalyze',
+          ),
+        );
+        await candidate.verify(approved: true);
+        expect(candidate.error, isNull);
+        final run = candidate.history.single;
+        final previous = records.getString(
+          'studio.generation.v1.${project.id}',
+        );
+        Map<String, String>? published;
+        var deliveries = 0;
+        records.afterCommit = () async {
+          records.afterCommit = null;
+          deliveries++;
+          if (outcome == 'closedReview') candidate.dispose();
+          if (outcome == 'changedPublication') {
+            final key = records.values.keys.singleWhere(
+              (key) => key.startsWith('studio.agentSessionPublication.v1.'),
+            );
+            records.values[key] = '${records.values[key]} ';
+          }
+          published = Map.of(records.values);
+          throw StateError('PRIVATE_BOUND_PROMOTION_DELIVERY');
+        };
+        final confirmed = outcome != 'changedPublication';
+        expect(await candidate.promote(approved: true), confirmed);
+        expect(deliveries, 1);
+        expect(records.values, published);
+        expect(candidate.promoted, confirmed);
+        expect(candidateHost.server, isTrue);
+        expect(workingHost.server, !confirmed);
+        expect(
+          working.result!.directory,
+          confirmed ? '/candidate' : '/working',
+        );
+        expect(
+          records.getString('studio.generationPrevious.v1.${project.id}'),
+          previous,
+        );
+        expect(
+          records.values.keys.where(
+            (key) => key.startsWith('studio.agentSessionPublication.v1.'),
+          ),
+          hasLength(1),
+        );
+        expect(
+          AgentExecutionCheckpointStore(records)
+              .load(run.dispatchId!.split(':').first)!
+              .phase,
+          AgentExecutionPhase.completed,
+        );
+        if (!confirmed) {
+          expect(candidate.promotionUnconfirmed, isTrue);
+          expect(candidate.canPromote, isFalse);
+          expect(await candidate.promote(approved: true), isFalse);
+          expect(records.values, published);
+        }
+      },
+    );
+  }
+
+  test('committed promotion with lost delivery transfers the published preview once', () async {
+    await candidate.verify(approved: true);
+    var deliveries = 0;
+    records.afterCommit = () async {
+      records.afterCommit = null;
+      deliveries++;
+      throw StateError('PRIVATE_PROMOTION_DELIVERY_LOST');
+    };
+    expect(await candidate.promote(approved: true), isTrue);
+    expect(deliveries, 1);
+    expect(
+      SourceGenerationStore(records).load(project.id)!.directory,
+      '/candidate',
+    );
+    expect(working.result!.directory, '/candidate');
+    expect(candidate.promoted, isTrue);
+    expect(candidate.error, isNull);
+    expect(workingHost.server, isFalse);
+    expect(candidateHost.server, isTrue);
+    final saved = Map.of(records.values);
+    expect(await candidate.promote(approved: true), isFalse);
+    expect(records.values, saved);
+  });
+
+  for (final changed in [
+    'working',
+    'execution',
+    'context',
+    'unreadable',
+    'staleRead',
+  ]) {
+    test(
+      'changed publication outcome $changed requires reload without retry or rollback',
+      () async {
+        await candidate.verify(approved: true);
+        final executionKey =
+            'studio.agentExecution.v1.${candidate.history.last.dispatchId!.split(':').first}';
+        final beforeCache = Map.of(records.values);
+        records.afterCommit = () async {
+          records.afterCommit = null;
+          final key = switch (changed) {
+            'execution' => executionKey,
+            'context' => 'studio.planApproval.v1.${project.id}',
+            _ => 'studio.generation.v1.${project.id}',
+          };
+          if (changed == 'unreadable') {
+            records.unreadableKeys.add(key);
+          } else if (changed == 'staleRead') {
+            records.readOverrides.addAll({
+              for (final key in records.values.keys) key: beforeCache[key],
+            });
+          } else {
+            records.values[key] = '${records.values[key]} ';
+          }
+          throw StateError('PRIVATE_PUBLICATION_DELIVERY');
+        };
+        expect(await candidate.promote(approved: true), isFalse);
+        expect(candidate.promotionUnconfirmed, isTrue);
+        expect(candidate.canPromote, isFalse);
+        expect(working.available, isFalse);
+        expect(working.createSourceReview(), isNull);
+        expect(candidate.error, contains('Reopen Build'));
+        expect(candidate.error, isNot(contains('working output retained')));
+        expect(candidate.error, isNot(contains('PRIVATE')));
+        expect(workingHost.server, isTrue);
+        expect(candidateHost.server, isTrue);
+        final saved = Map.of(records.values);
+        final operations = List.of(candidateHost.operations);
+        expect(await candidate.promote(approved: true), isFalse);
+        await candidate.verify(approved: true);
+        expect(records.values, saved);
+        expect(candidateHost.operations, operations);
+        records.unreadableKeys.clear();
+        records.readOverrides.clear();
+        expect(
+          SourceGenerationStore(records).load(project.id)!.directory,
+          '/candidate',
+        );
+        expect(working.result!.directory, '/working');
+      },
+    );
+  }
 
   test('promotion exception stays private, preserves working output and allows retry', () async {
     await candidate.verify(approved: true);

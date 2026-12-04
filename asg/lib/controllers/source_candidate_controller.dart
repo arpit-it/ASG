@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import '../models/agent_execution_checkpoint.dart';
+import '../models/candidate_promotion_failure.dart';
 import '../models/agent_recovery_decision.dart';
 import '../models/agent_session_binding.dart';
 import '../services/agent_session_admission.dart';
@@ -328,6 +329,8 @@ class SourceCandidateController extends BaseController {
   bool get busy => _busy;
   bool get promoting => _promoting;
   bool get promoted => _transferred;
+  bool _promotionUnconfirmed = false;
+  bool get promotionUnconfirmed => _promotionUnconfirmed;
   String? _error;
   String? get error => _error;
   CandidateFailure? get failureDiagnosis =>
@@ -336,7 +339,7 @@ class SourceCandidateController extends BaseController {
   Uri? get preview => _preview;
 
   void _authorize() {
-    if (isDisposed || _cancelled) {
+    if (isDisposed || _cancelled || _promotionUnconfirmed) {
       throw StateError('Candidate operation stopped.');
     }
     if (!_result.confined) {
@@ -385,7 +388,10 @@ class SourceCandidateController extends BaseController {
   }
 
   bool get canPromote {
-    if (_busy || _transferred || _result.phase != SourceGenerationPhase.ready) {
+    if (_busy ||
+        _transferred ||
+        _promotionUnconfirmed ||
+        _result.phase != SourceGenerationPhase.ready) {
       return false;
     }
     try {
@@ -431,7 +437,13 @@ class SourceCandidateController extends BaseController {
   }
 
   Future<void> verify({required bool approved}) async {
-    if (!approved || _busy || _transferred || isDisposed) return;
+    if (!approved ||
+        _busy ||
+        _transferred ||
+        _promotionUnconfirmed ||
+        isDisposed) {
+      return;
+    }
     if (!verificationSupported) {
       if (_error != verificationUnavailable) {
         _error = verificationUnavailable;
@@ -600,6 +612,10 @@ class SourceCandidateController extends BaseController {
       _preview = await publish(_result, host, _authorize);
       _transferred = true;
       return true;
+    } on CandidatePromotionUnconfirmed {
+      _promotionUnconfirmed = true;
+      if (!isDisposed) _error = CandidatePromotionUnconfirmed.message;
+      return false;
     } catch (_) {
       if (!isDisposed) {
         _error = 'Promotion refused; working output retained. Check local preview and storage access and the current Plan approval, then retry promotion.';
