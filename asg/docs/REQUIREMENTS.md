@@ -40156,6 +40156,12 @@ Status: Done via PR #1048 merge50a19146e2220cd02d5bdbd2854d625a225e1610. A repor
 
 ### CE01-RP1 — Owned bounded receipt-directory permission helper — #404
 
-- Status: In progress; claimed404-receipt-permission-lifecycle. Implemented retained fixed chmod700 ownership and disposal;43focusedPASS1existingoptionalSkip; finalselected/review/CI/merge pending. The previous Process.run had no deadline or retained handle. No actual OS hang/leak proven; bounded ownership is a local prerequisite, not automatic recovery acceptance.
+- Status: Done (bounded ownership prerequisite) via PR #1062 merge1f372121d011c8c1764958c365526e64287c1291; claimed404-receipt-permission-lifecycle. Implemented retained fixed chmod700 ownership and disposal;43focusedPASS1existingoptionalSkip; finalselected/review/CI/merge pending. The previous Process.run had no deadline or retained handle. No actual OS hang/leak proven; bounded ownership is a local prerequisite, not automatic recovery acceptance.
 - Acceptance: fixed argv/no shell, validate owned absolute destination; original wait deadline plus bounded owned cleanup; retain late handle/unknown exit or pipe release and refuse overlap. Recheck authorization before context publication; disposal requests owned cleanup. Preserve reserved dispatch/private folder and never delete uncertain evidence or grant PID-only/restart authority.
 - Validation: controlled process acquisition/exit/pipe/deadline/privacy/disposal fixtures and native receipt integration guards, relevant regression checks/format/analyze/finalselected/freshreview/CI/merge. No model/download/arbitrary execution.
+
+### CE01-OT1 — Actual observation lease refusal after owner exit — #404
+
+- Status: In progress; claimed404-inherited-observation-lease; source fixture implementation started from passing bounded Mac prototype. Existing pure owner-change check does not establish actual fork/reparent behavior.
+- Acceptance: real Darwin ARM64 owner captures a directly owned child lease and exits; inherited handle refuses observation before any backend query after reparenting. Fixed descendants have finite self-deadlines and nonce terminal handshakes; failure cleanup waits bounded handshakes or retains private files. Signal only the retained direct parent, never discovered/orphan PIDs.
+- Validation: actual positive and injected early-observer-failure cases, existing owned-child regressions and selected policy checks; explicit unsupported-host skip under400, fresh review/CI/merge. This proves non-transferability only; no surviving authentication, kernel descendant cessation or automatic recovery.
