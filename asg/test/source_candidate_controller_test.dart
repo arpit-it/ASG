@@ -2999,7 +2999,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(candidate.history.single.finished, isFalse);
     expect(records.getString(key), replacement);
-    expect(candidate.error, contains('Recovery could not be saved'));
+    expect(
+      candidate.error,
+      contains('Recovery acknowledgement could not be confirmed'),
+    );
     expect(candidate.history.single.snapshot.steps, isEmpty);
     final verify = tester.widget<FilledButton>(
       find.widgetWithText(FilledButton, 'Verify candidate in sandbox'),
