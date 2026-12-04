@@ -237,7 +237,11 @@ class AppWorkspaceController extends BaseController {
 
   @override
   void dispose() {
-    _editor.cancel();
-    super.dispose();
+    if (isDisposed) return;
+    try {
+      super.dispose();
+    } finally {
+      _editor.cancel();
+    }
   }
 }

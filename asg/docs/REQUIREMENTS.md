@@ -40235,6 +40235,13 @@ Status: Done via PR #1048 merge50a19146e2220cd02d5bdbd2854d625a225e1610. A repor
 
 ### F22-WA1 — Refuse workspace model dispatch after Stop/closure — #396
 
-- Status: In progress; claimed396-workspace-request-admission after verified PR1073 merge. Existing F22 prototype connection/provenance flow; no dependency waiver.
+- Status: Done (bounded increment); PR #1074 verified merge489f6ee3d18cf22876797583a4f6cabb2a6a93b1, reviewed head05046e9575a98fad241f454370addad6dcbccfd7, freshreview6191420024 and actualCI47362339400 requiredSUCCESS. Existing F22 prototype connection/provenance flow; no dependency waiver.
 - Acceptance: after initial interaction-save admission, Stop or closure during Thinking notification refuses new editor/provider/model request; apply returnsfalse and busy/phase/pending state resets. Preserve last working definition/history and tested storage bytes when no interactions are pending. Normal edit and fresh retry after Stop still apply with exact request/response provenance.
 - Validation: real ApplicationEditor/LocalModelProvider with synthetic HTTP baseline normalcontrolPASS/Stop-dispose-retry3FAIL, unintended initialfactory/request1. Permanent four-case matrix, relevant streaming/workspace/provenance/persistence regressions, format/analyze/inventory/selectedchecks, fresh exactreview/actualrequiredCI/protectedmerge. No live inference, physical remote cancellation, factory-reentry or pre-save Stop claim.
+
+
+### F22-OD1 — Closed-first idempotent model-owner disposal — #396
+
+- Status: In progress; claimed396-model-owner-disposal after verified PR1074 merge. Coherent Chat/workspace cleanup ownership regression, distinct from CC1/CC2 cancellation-error privacy.
+- Acceptance: both owners are closed before external provider cleanup; injected cleanup callback reentry and repeated disposal must not escape FlutterError or initiate another owner cancellation. Preserve saved Chat question and last working application/records through private request settlement.
+- Validation: actual LocalModelProvider/ApplicationEditor synthetic transport callback matrix4baselineFAIL, closedAtCallbackfalse and reentryouterFlutterError/immediateclose2. Permanent normal/reentrant callbacks plus postsettlement repeat checks, relevant privacy/Chat/workspace/provenance regressions, format/analyze/inventory/selected checks, fresh exactreview/requiredCI/protectedmerge. Counts distinguish immediate owner disposal from independent later request finalization. No ordinary IOClient callback, physical server cleanup, total HTTPclose-once, live inference or disposal-inside-notification claim.
