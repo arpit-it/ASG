@@ -15,6 +15,7 @@ import 'package:asg/models/agent_execution_checkpoint.dart';
 
 import 'package:asg/controllers/source_candidate_controller.dart';
 import 'package:asg/models/agent_session_binding.dart';
+import 'package:asg/models/chat_message.dart';
 import 'package:asg/services/agent_session_store.dart';
 import 'package:asg/services/agent_task_history_store.dart';
 import 'package:asg/controllers/source_generation_controller.dart';
@@ -680,6 +681,195 @@ void main() {
     if (!candidate.isDisposed) candidate.dispose();
     if (!working.isDisposed) working.dispose();
   });
+
+  for (final oldSessionAction in ['none', 'cancelCurrent', 'rejectStale']) {
+    test(
+      'fresh approved session follows reapproval without replaying old history: $oldSessionAction',
+      () async {
+        final sessions = AgentSessionStore(records, project);
+        final selection = RequirementsStore(records)
+            .load(project.id)
+            .tasks
+            .map((task) => task.id)
+            .toList();
+        final admitted = await sessions.create('before-reapproval', selection);
+        final oldHost = IntentCheckHost();
+        final old = SourceCandidateController(
+          project: project,
+          candidate: candidate.result,
+          evidence: candidate.evidence,
+          records: records,
+          host: oldHost,
+          publish: candidate.publish,
+          sessionBinding: AgentSessionBinding.select(
+            session: admitted,
+            projectId: project.id,
+            boardTaskId: 'Tanalyze',
+          ),
+        );
+        addTearDown(old.dispose);
+        var replacedApproval = false;
+        oldHost.beforeResult = (_) async {
+          if (replacedApproval) return;
+          replacedApproval = true;
+          final approvals = PlanApprovalStore(records);
+          final content = boardContent();
+          final replacement = BuildPlan.parse(
+            content,
+            board: RequirementsStore(records).load(project.id),
+          );
+          expect(replacement.tasks.map((task) => task.operation.name), [
+            'resolve',
+            'test',
+            'analyze',
+            'build',
+          ]);
+          final messages = [
+            ...ConversationStore(records).load(project.id),
+            ChatMessage(
+              role: 'assistant',
+              content: content,
+              planContext: approvals.contextFor(project),
+            ),
+          ];
+          await ConversationStore(records).save(project.id, messages);
+          await approvals.save(project, messages, true);
+          expect(
+            approvals
+                .requireCurrentApproval(project)
+                .matches(admitted.approval),
+            isFalse,
+          );
+        };
+        await old.verify(approved: true);
+        expect(replacedApproval, isTrue);
+        expect(oldHost.operations, ['resolve']);
+        expect(old.canPromote, isFalse);
+        final journal = CandidateVerificationStore(records, project.id);
+        final previous = journal.load().runs.single;
+        final histories = AgentTaskHistoryStore(records, project.id);
+        final history = histories.load(previous)!;
+        expect(history.results.single.exitCode, 0);
+        expect(history.operationOrder.map((operation) => operation.name), [
+          'resolve',
+          'analyze',
+          'test',
+          'build',
+        ]);
+        final previousHistoryKey = histories.keyFor(previous.number);
+        final previousHistoryRaw = records.getString(previousHistoryKey);
+        expect(previousHistoryRaw, isNotNull);
+        final previousExecutionKey =
+            'studio.agentExecution.v1.${previous.dispatchId!.split(':').first}';
+        final previousExecutionRaw = records.getString(previousExecutionKey);
+        expect(previousExecutionRaw, isNotNull);
+
+        final approval = PlanApprovalStore(records)
+            .requireCurrentApproval(project);
+        final plan = BuildPlan.parse(
+          approval.content,
+          board: RequirementsStore(records).load(project.id),
+        );
+        final current = await sessions.create('after-reapproval', selection);
+        final freshHost = IntentCheckHost();
+        var oldActionRan = false;
+        freshHost.beforeResult = (_) async {
+          if (oldActionRan || oldSessionAction == 'none') return;
+          oldActionRan = true;
+          final before = Map.of(records.values);
+          final freshRaw = records.getString(current.storageKey);
+          if (oldSessionAction == 'cancelCurrent') {
+            final oldCurrent = sessions.load(admitted.sessionId)!;
+            await sessions.requestCancellation(oldCurrent);
+            final changedKeys = {
+              ...before.keys,
+              ...records.values.keys,
+            }.where((key) => before[key] != records.values[key]).toSet();
+            expect(changedKeys, {oldCurrent.storageKey});
+            expect(records.getString(current.storageKey), freshRaw);
+            expect(
+              sessions.load(current.sessionId)!.cancellationRequested,
+              isFalse,
+            );
+          } else {
+            await expectLater(
+              sessions.requestCancellation(admitted),
+              throwsStateError,
+            );
+            expect(records.values, before);
+          }
+        };
+        final fresh = SourceCandidateController(
+          project: project,
+          candidate: GeneratedProject(
+            directory: '/fresh-candidate',
+            sdk: candidate.result.sdk,
+            python: candidate.result.python,
+            sources: candidate.result.sources,
+            confined: true,
+            approval: approval,
+            tasks: plan.tasks,
+          ),
+          evidence: ApprovedSourceProposal(
+            projectId: project.id,
+            boardTaskId: 'Tanalyze',
+            approval: approval,
+            proposal: candidate.evidence.proposal,
+          ),
+          records: records,
+          host: freshHost,
+          publish: candidate.publish,
+          sessionBinding: AgentSessionBinding.select(
+            session: current,
+            projectId: project.id,
+            boardTaskId: 'Tanalyze',
+          ),
+        );
+        addTearDown(fresh.dispose);
+        final beforeConsent = Map.of(records.values);
+        await fresh.verify(approved: false);
+        expect(freshHost.operations, isEmpty);
+        expect(records.values, beforeConsent);
+        await fresh.verify(approved: true);
+        final latest = journal.load().runs.last;
+        final latestHistory = histories.load(latest)!;
+        expect(latest.number, isNot(previous.number));
+        expect(latest.dispatchId, isNot(previous.dispatchId));
+        expect(freshHost.operations, ['resolve', 'test', 'analyze', 'build']);
+        expect(
+          latestHistory.operationOrder.map((operation) => operation.name),
+          freshHost.operations,
+        );
+        expect(latestHistory.results, hasLength(4));
+        expect(latestHistory.withdrawalSequence, isNull);
+        if (oldSessionAction != 'none') expect(oldActionRan, isTrue);
+        expect(fresh.canPromote, isTrue);
+        expect(records.getString(previousHistoryKey), previousHistoryRaw);
+        expect(records.getString(previousExecutionKey), previousExecutionRaw);
+        expect(
+          histories
+              .load(journal.load().runs.first)!
+              .operationOrder
+              .map((operation) => operation.name),
+          ['resolve', 'analyze', 'test', 'build'],
+        );
+        final beforePromotionConsent = Map.of(records.values);
+        expect(await fresh.promote(approved: false), isFalse);
+        expect(records.values, beforePromotionConsent);
+        expect(
+          SourceGenerationStore(records).load(project.id)!.toJson(),
+          saved.toJson(),
+        );
+        expect(workingHost.server, isTrue);
+        expect(
+          records.values.keys.where(
+            (key) => key.startsWith('studio.agentTaskDecision.'),
+          ),
+          isEmpty,
+        );
+      },
+    );
+  }
 
   for (final wire in ['canonical', 'conflicting', 'identical', 'escaped']) {
     test('promotion requires unambiguous execution wire: $wire', () async {
