@@ -34,7 +34,10 @@ class InspectionTests(unittest.TestCase):
 
     def test_observes_created_running_exited_without_action_or_cleanup_grant(self):
         for state in [{'Status': 'created', 'Running': False, 'Pid': 0},
-                      {'Status': 'running', 'Running': True, 'Pid': 12},
+                      {'Status': 'running', 'Running': True, 'Pid': 1},
+                      {'Status': 'running', 'Running': True, 'Pid': 2147483647},
+                      {'Status': 'exited', 'Running': False, 'Pid': 0, 'ExitCode': 0},
+                      {'Status': 'exited', 'Running': False, 'Pid': 0, 'ExitCode': 255},
                       {'Status': 'exited', 'Running': False, 'Pid': 0, 'ExitCode': 137}]:
             self.daemon.value['State'] = state
             result = self.observe()

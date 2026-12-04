@@ -40249,6 +40249,18 @@ Status: Done via PR #1048 merge50a19146e2220cd02d5bdbd2854d625a225e1610. A repor
 
 ### F12-SD1 — Preserve the snapshot inspection scan budget — #406
 
-- Status: In progress; claimed406-snapshot-scan-deadline after verified PR1075 merge. Existing delivered read-only scan prerequisite; numeric scan bound comes from its current Stopwatch/deadline guards, not a new root-plus-scan promise.
+- Status: Done; PR #1076, reviewed head 8ebb653b23bfc4a831cb0448e1484a5294bb131e, actual CI 47370173594, verified protected merge b80fdc9e6f6b89e00b10c83e292f980fd16087f6. Existing delivered read-only scan prerequisite; numeric scan bound comes from its current Stopwatch/deadline guards, not a new root-plus-scan promise.
 - Acceptance: use the remaining existing five-second scan budget for every enumeration/metadata await; start no new metadata read after exhaustion, and release the owned listing privately without delaying refusal. Preserve separate root-resolution bound,512-entry/display20 caps, sorting, link refusal, source bytes and normal inspection.
 - Validation: actual private-filesystem controlPASS/delayedmetadataFAIL; two held real type-result deliveries admitted a new pending-directory resolution at6008ms past the scan budget. Existing finalguard already refused the report and preserved marker/list cleanup. Permanent real-file and listing cases, related snapshot/controller regressions, format/analyze/inventory/selectedchecks, fresh exactreview/requiredCI/protectedmerge. No kernel-I/O cancellation, mutation, late accepted report or unavailable-platform claim; nativeMac#400explicit.
+
+
+### F12-FV1 — Current fixed-inert recorded validation prerequisite — #406
+
+- Status: Bounded local validation complete on merged b80fdc9e, canonical observation batched with CS1 implementation. Actual trial 2026-12-04T16:03:16Z–16:03:19Z passed six inspections, paired record readback, explicit Stop/own removal/absence; retained records refuse replay before any daemon call. Not acceptance for later modified source or arbitrary candidate containment. Reuse existing canonical positive-preflight fixed-literal probe authorization and recorded execution path; no new execution adapter.
+- Acceptance: one current-source fixed inert trial on the existing eligible local ARM64 daemon/cached approved digest, unchanged pullnever/nonroot/networknone/IPCnone/readonly/defaultseccomp/capdrop/resource limits/nohostmounts. Verify actual explicit-false stdin/TTY policy, exact fullID/nonce/image/policy, durable intent before Create and ownership/readback before Start, fixed ready/explicit Stop/settled nonforce own removal/absence. Unknown cleanup retains private records/identity and halts without retry or guessed authority.
+- Validation: read-only15:55UTC current preflight passed; exact reviewed plan /tmp/asg406-recorded-current-validation-plan.json. Root sole observer, external canonical private0700 record directory and sanitized source-bound artifact. No arbitrary candidate/browser, ownerdaemon/container changes, downloads/provisioning, authenticated renderer/general recovery/deadline/egress/resource or platform acceptance. No evidence-only PR; keep umbrella open and batch canonical observation with next coherent implementation.
+
+
+### F12-CS1 — consistent fixed-worker lifecycle observations (#406)
+
+Status: In progress. Require the same strict created/running/exited state domain for fixed inert lifecycle and read-only ownership observation. Reject missing or contradictory Running, PID, or exited code before any further lifecycle action; retain private records and unknown cleanup on refusal. Validate full worker and recorded-publication phase matrices, normal controls, and owner inspection regressions. This grants no candidate execution or recovery authority; prior FV1 live evidence remains bound to its original source.
