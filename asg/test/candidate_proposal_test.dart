@@ -46,6 +46,108 @@ class Picker extends FolderPicker {
 }
 
 void main() {
+  for (final action in ['normal', 'stop', 'invalidate']) {
+    test('review listener $action gates the first canonical read', () async {
+      final reads = <String>[];
+      final c = CandidateProposalController(
+        snapshot: '/snapshot',
+        python: '/python',
+        trustedSource: '/trusted',
+        read: ({
+          required snapshot,
+          required file,
+          required python,
+          required stop,
+          required stopped,
+        }) async => source(),
+        canonicalize: (value) async {
+          reads.add(value);
+          return value;
+        },
+      );
+      addTearDown(c.dispose);
+      await c.load(file);
+      var notified = false;
+      c.addListener(() {
+        if (notified || !c.busy) return;
+        notified = true;
+        if (action == 'stop') c.stop();
+        if (action == 'invalidate') c.invalidate();
+      });
+      final proposal = await c.review(
+        replacement: after,
+        destination: '/destination',
+      );
+      expect(notified, isTrue);
+      expect(proposal, action == 'normal' ? isNotNull : isNull);
+      expect(
+        reads,
+        action == 'normal' ? ['/destination', '/trusted'] : isEmpty,
+      );
+      expect(c.busy, isFalse);
+      expect(c.source, isNotNull);
+      if (action == 'stop') expect(c.status, 'Proposal review stopped.');
+    });
+  }
+  for (final action in ['normal', 'stop', 'dispose', 'invalidate']) {
+    test(
+      'proposal review $action gates the next trusted-source read',
+      () async {
+        final started = Completer<void>();
+        final release = Completer<String>();
+        final reads = <String>[];
+        var writes = 0;
+        final c = CandidateProposalController(
+          snapshot: '/snapshot',
+          python: '/python',
+          trustedSource: '/trusted',
+          read: ({
+            required snapshot,
+            required file,
+            required python,
+            required stop,
+            required stopped,
+          }) async => source(),
+          canonicalize: (value) async {
+            reads.add(value);
+            if (reads.length == 1) {
+              started.complete();
+              return release.future;
+            }
+            return value;
+          },
+          apply: ({required proposal, required stop, required stopped}) async {
+            writes++;
+            return result(proposal);
+          },
+        );
+        addTearDown(() {
+          if (!c.isDisposed) c.dispose();
+        });
+        await c.load(file);
+        final pending = c.review(
+          replacement: after,
+          destination: '/destination',
+        );
+        await started.future;
+        if (action == 'stop') c.stop();
+        if (action == 'dispose') c.dispose();
+        if (action == 'invalidate') c.invalidate();
+        release.complete('/destination');
+        final proposal = await pending;
+        expect(proposal, action == 'normal' ? isNotNull : isNull);
+        expect(
+          reads,
+          action == 'normal' ? ['/destination', '/trusted'] : ['/destination'],
+        );
+        expect(c.busy, isFalse);
+        expect(c.source, isNotNull);
+        expect(c.result, isNull);
+        expect(writes, 0);
+        if (action == 'stop') expect(c.status, 'Proposal review stopped.');
+      },
+    );
+  }
   test('proposal validates exact bytes and legal prefix', () {
     CandidateSourceProposal create(String text) =>
         CandidateSourceProposal.create(
