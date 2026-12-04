@@ -107,6 +107,7 @@ class SavedCandidateRecoveryController extends BaseController {
     var adopted = false;
     var unsupported = false;
     try {
+      if (isDisposed || epoch != _epoch) return;
       final context = _store.loadLatest(selectedSession, runNumber);
       final basis = context.basis;
       final run = CandidateVerificationStore(
@@ -147,8 +148,10 @@ class SavedCandidateRecoveryController extends BaseController {
       }
       workingHost = _createHost();
       _openingHosts.add(workingHost);
+      if (isDisposed || epoch != _epoch) return;
       candidateHost = _createHost();
       _openingHosts.add(candidateHost);
+      if (isDisposed || epoch != _epoch) return;
       if (identical(workingHost, candidateHost) ||
           !workingHost.supported ||
           !candidateHost.supported ||
@@ -159,6 +162,9 @@ class SavedCandidateRecoveryController extends BaseController {
           'Read-only candidate source inspection is unavailable on this host.',
         );
       }
+      if (isDisposed || epoch != _epoch) return;
+      _store.requireUnchanged(context);
+      if (isDisposed || epoch != _epoch) return;
       await (workingHost as CandidateSourceInspectionHost).checkSources(
         basis.working,
       );
@@ -197,24 +203,32 @@ class SavedCandidateRecoveryController extends BaseController {
             .map((ref) => ref.toJson())
             .toList(),
       });
-      working = SourceGenerationController(
-        project: project,
-        definition: ApplicationStore(records).load(project).definition,
-        store: SourceGenerationStore(records),
-        host: workingHost,
-        selectedSession: before,
-      );
+      // Local children own their hosts before any constructor/getter callback.
+      // Parent closure must not dispose the same host again during cleanup.
+      _openingHosts.remove(workingHost);
+      try {
+        working = SourceGenerationController(
+          project: project,
+          definition: ApplicationStore(records).load(project).definition,
+          store: SourceGenerationStore(records),
+          host: workingHost,
+          selectedSession: before,
+        );
+      } catch (_) {
+        await _disposeHost(workingHost);
+        rethrow;
+      }
+      if (isDisposed || epoch != _epoch) return;
       if (!working.available || working.error != null) {
         throw StateError('Working build is unavailable.');
       }
+      if (isDisposed || epoch != _epoch) return;
       final binding = AgentSessionBinding.select(
         session: before,
         projectId: project.id,
         boardTaskId: basis.evidence.boardTaskId,
       ).admitted(context.session, context.dispatchId);
-      _context = context;
-      _basis = basis;
-      _evidence = ApprovedSourceProposal(
+      final evidence = ApprovedSourceProposal(
         projectId: basis.evidence.projectId,
         boardTaskId: basis.evidence.boardTaskId,
         approval: basis.evidence.approval,
@@ -224,22 +238,32 @@ class SavedCandidateRecoveryController extends BaseController {
         repairRequestReference: repairReference,
       );
       final publisher = working;
-      candidate = SourceCandidateController(
-        project: project,
-        candidate: run.snapshot,
-        evidence: _evidence!,
-        records: records,
-        host: candidateHost,
-        reopenBasis: basis,
-        sessionBinding: binding,
-        requireWorking: _requireCurrent,
-        publish: (value, host, authorize) => publisher.promoteCandidate(
-          value,
-          host,
-          authorize,
-          expectedWorking: basis.working,
-        ),
-      );
+      _openingHosts.remove(candidateHost);
+      try {
+        candidate = SourceCandidateController(
+          project: project,
+          candidate: run.snapshot,
+          evidence: evidence,
+          records: records,
+          host: candidateHost,
+          reopenBasis: basis,
+          sessionBinding: binding,
+          requireWorking: _requireCurrent,
+          publish: (value, host, authorize) => publisher.promoteCandidate(
+            value,
+            host,
+            authorize,
+            expectedWorking: basis.working,
+          ),
+        );
+      } catch (_) {
+        await _disposeHost(candidateHost);
+        rethrow;
+      }
+      if (isDisposed || epoch != _epoch) return;
+      _context = context;
+      _basis = basis;
+      _evidence = evidence;
       _working = working;
       _candidate = candidate;
       working.addListener(_changed);

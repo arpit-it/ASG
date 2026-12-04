@@ -2,6 +2,7 @@
 // Copyright 2026 Arpit Sinha
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:asg/controllers/source_candidate_controller.dart';
@@ -45,8 +46,41 @@ import 'candidate_reopen_context_store_test.dart' show startReopen;
 import 'planning_conversation_test.dart' show project, tick;
 import 'source_candidate_controller_test.dart' show IntentCheckHost;
 
+class AfterOpeningNotificationRecovery
+    extends SavedCandidateRecoveryController {
+  AfterOpeningNotificationRecovery({
+    required super.project,
+    required super.records,
+    required super.selectedSession,
+    required super.runNumber,
+    super.createHost,
+  });
+  bool closeAfterUpdate = false;
+  @override
+  void update() {
+    super.update();
+    if (closeAfterUpdate && !isDisposed) {
+      closeAfterUpdate = false;
+      dispose();
+    }
+  }
+}
+
 class ReopenInspectionHost extends IntentCheckHost
     implements CandidateSourceInspectionHost {
+  void Function()? onSupported;
+  int supportReads = 0, callbackAt = 1;
+  @override
+  bool get supported {
+    supportReads++;
+    if (supportReads == callbackAt) {
+      final callback = onSupported;
+      onSupported = null;
+      callback?.call();
+    }
+    return super.supported;
+  }
+
   final checked = <String>[];
   Completer<void>? sourceGate;
   bool failSource = false;
@@ -747,6 +781,120 @@ void main() {
       );
       expect(f.records.values, before);
       c.dispose();
+    });
+  }
+
+  test(
+    'recovery rechecks captured context before the first inspection',
+    () async {
+      final a = await admittedReopen(pending: true);
+      final records = a.fixture.records;
+      final session = AgentSessionStore(
+        records,
+        project,
+      ).load(a.fixture.session.sessionId)!;
+      final cancelled = jsonEncode(session.requestCancellation().toJson());
+      final expected = Map.of(records.values)..[session.storageKey] = cancelled;
+      final hosts = <ReopenInspectionHost>[];
+      final c = SavedCandidateRecoveryController(
+        project: project,
+        records: records,
+        selectedSession: session,
+        runNumber: a.journal.load().runs.last.number,
+        createHost: () {
+          final host = ReopenInspectionHost();
+          if (hosts.isEmpty) {
+            host.onSupported = () {
+              records.values[session.storageKey] = cancelled;
+            };
+          }
+          hosts.add(host);
+          return host;
+        },
+      );
+      try {
+        await c.open();
+        expect(hosts, hasLength(2));
+        expect(hosts.expand((h) => h.checked), isEmpty);
+        expect(hosts.every((h) => h.disposals == 1), isTrue);
+        expect(c.candidate, isNull);
+        expect(c.error, isNotNull);
+        expect(c.busy, isFalse);
+        expect(records.values, expected);
+      } finally {
+        c.dispose();
+      }
+    },
+  );
+
+  for (final closeAt in [
+    'none',
+    'notification',
+    'first host',
+    'second host',
+    'supported',
+    'adoption',
+  ]) {
+    test('recovery opening admission closes at $closeAt', () async {
+      final a = await admittedReopen(pending: true);
+      final records = a.fixture.records;
+      final session = AgentSessionStore(
+        records,
+        project,
+      ).load(a.fixture.session.sessionId)!;
+      final before = Map.of(records.values);
+      final hosts = <ReopenInspectionHost>[];
+      late AfterOpeningNotificationRecovery c;
+      c = AfterOpeningNotificationRecovery(
+        project: project,
+        records: records,
+        selectedSession: session,
+        runNumber: a.journal.load().runs.last.number,
+        createHost: () {
+          final host = ReopenInspectionHost();
+          hosts.add(host);
+          if ((closeAt == 'supported' || closeAt == 'adoption') &&
+              hosts.length == 1) {
+            host.callbackAt = closeAt == 'adoption' ? 2 : 1;
+            host.onSupported = c.dispose;
+          }
+          if ((closeAt == 'first host' && hosts.length == 1) ||
+              (closeAt == 'second host' && hosts.length == 2)) {
+            c.dispose();
+          }
+          return host;
+        },
+      )..closeAfterUpdate = closeAt == 'notification';
+      try {
+        await c.open();
+        expect(records.values, before);
+        if (closeAt == 'none') {
+          expect(hosts, hasLength(2));
+          expect(hosts.expand((h) => h.checked), hasLength(2));
+          expect(c.candidate, isNotNull);
+        } else {
+          expect(c.isDisposed, isTrue);
+          expect(
+            hosts,
+            hasLength(
+              closeAt == 'notification'
+                  ? 0
+                  : closeAt == 'first host'
+                  ? 1
+                  : 2,
+            ),
+          );
+          expect(
+            hosts.expand((h) => h.checked),
+            hasLength(closeAt == 'adoption' ? 2 : 0),
+          );
+          expect(hosts.every((h) => h.disposals == 1), isTrue);
+          expect(c.candidate, isNull);
+          expect(c.error, isNull);
+        }
+      } finally {
+        c.dispose();
+      }
     });
   }
 
