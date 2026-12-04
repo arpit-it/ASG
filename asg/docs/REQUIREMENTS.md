@@ -40168,6 +40168,12 @@ Status: Done via PR #1048 merge50a19146e2220cd02d5bdbd2854d625a225e1610. A repor
 
 ### F22-CG1 — Catalog probe admission and disposal ordering — #396
 
-- Status: In progress; claimed396-catalog-probe-admission; implemented,60catalog/transport testsPASS andanalysisclean; finalselected/review/CI/merge pending. Controlled actual-controller baselines dispatch probes after legal post-update disposal in initialize/refreshPreferred; an active client-close callback reentering disposal also produces ConcurrentModificationError. Client-close exceptions alone are already contained; no such new defect claimed.
+- Status: Done via PR #1064 mergeb048f6b0303571209921f2e690bf43f5897adc35; claimed396-catalog-probe-admission; implemented,60catalog/transport testsPASS andanalysisclean; finalselected/review/CI/merge pending. Controlled actual-controller baselines dispatch probes after legal post-update disposal in initialize/refreshPreferred; an active client-close callback reentering disposal also produces ConcurrentModificationError. Client-close exceptions alone are already contained; no such new defect claimed.
 - Acceptance: recheck closure after publishing status and before hardware-probe dispatch; reset busy flags on refusal. Latch closure before external service cleanup and make repeated/reentrant disposal safe, preserving normal catalog checks, private late results and existing client cleanup. No new network/process/model authority.
 - Validation: actual controller/fake probe and held HTTP client regressions, existing catalog/transport checks, format/analyze, selected tests/fresh review/actual CI/protected merge. No real hardware probe, network or inference in new cases.
+
+### F22-RG1 — Runtime setup disposal revokes callback admission — #396
+
+- Status: In progress; claimed396-runtime-disposal-admission; implemented,94relevanttestsPASS andanalysisclean; finalselected/review/CI/merge pending. Three controlled actual-controller/client baselines show folder/Python picker dispatch or duplicate disposal during connection cleanup before closure is latched.
+- Acceptance: mark runtime setup closed before external cleanup; repeated/reentrant disposal must not repeat owned cleanup or admit picker/work requests. Closed initialization must not reacquire event subscriptions or periodic timers. Preserve private cleanup-failure handling, independent resource release, records and owner-started model processes.
+- Validation: fake client/host counter regressions and existing runtime cleanup/setup tests; format/analyze, selected checks, fresh review/actual CI/protected merge. No real picker, network, process or inference in new cases.
