@@ -278,8 +278,10 @@ class Probe:
             self.call('start', identifier)
             deadline = self.now() + 5
             while True:
+                require(self.now() < deadline, 'worker-ready-deadline')
                 state = self.inspect(identifier, nonce)
                 require(state.get('Running') is True, 'worker-not-running')
+                require(self.now() < deadline, 'worker-ready-deadline')
                 raw = self.call('logs', identifier)
                 require(self.now() < deadline, 'worker-ready-deadline')
                 if raw:

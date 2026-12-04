@@ -14,7 +14,7 @@ import html_container_ownership as ownership
 import html_container_worker_probe as worker
 from test_html_container_worker_probe import (Daemon, ID, NONCE,
                                                StateObservationDaemon, STATE_OBSERVATION_CASES,
-                                               ReadyChildDaemon, READY_CHILD_CASES)
+                                               ReadyChildDaemon, READY_CHILD_CASES, ReadyDeadlineDaemon)
 
 
 class RecordedTests(unittest.TestCase):
@@ -341,6 +341,25 @@ class RecordedReadyChildTests(unittest.TestCase):
                 self.assertEqual(result.get('ready', False), accepted)
                 self.assertEqual(result['cleanup'], 'own-container-removed')
                 self.assertEqual(result['ownership_publication'], 'confirmed')
+                self.assertEqual(ownership.read(root),
+                                 ownership.identity('unix:///local.sock', ID, NONCE))
+                self.assertEqual(ownership.read_intent(root),
+                                 ownership.creation_intent('unix:///local.sock', NONCE))
+
+
+class RecordedReadyDeadlineTests(unittest.TestCase):
+    def test_deadline_refusal_keeps_records_and_verified_cleanup(self):
+        for phase, logs in [('normal', 1), ('pause', 1), ('inspection', 0), ('late-marker', 1)]:
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory(prefix='asg406-ready-budget-') as folder:
+                root = Path(folder).resolve()
+                daemon = ReadyDeadlineDaemon(phase)
+                with patch.object(worker.secrets, 'token_hex', return_value=NONCE):
+                    result = recorded.RecordedInertProbe('/fixture-docker', root, run=daemon,
+                                                         now=daemon.now, pause=daemon.pause).execute()
+                self.assertEqual(daemon.logs, logs)
+                self.assertEqual(result['passed'], phase == 'normal')
+                self.assertEqual(result.get('ready', False), phase == 'normal')
+                self.assertEqual(result['cleanup'], 'own-container-removed')
                 self.assertEqual(ownership.read(root),
                                  ownership.identity('unix:///local.sock', ID, NONCE))
                 self.assertEqual(ownership.read_intent(root),

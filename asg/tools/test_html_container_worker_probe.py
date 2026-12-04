@@ -605,5 +605,50 @@ class ReadyChildTests(unittest.TestCase):
                                   if c[0] in ('start', 'stop', 'rm')], ['start', 'stop', 'rm'])
 
 
+class ReadyDeadlineDaemon(Daemon):
+    def __init__(self, phase):
+        super().__init__()
+        self.phase, self.clock, self.logs, self.running_inspections = phase, 0.0, 0, 0
+
+    def now(self):
+        return self.clock
+
+    def pause(self, _):
+        self.clock = 6.0
+
+    def __call__(self, argv):
+        args = argv[3:] if argv[1:2] == ['--host'] else argv[1:]
+        value = super().__call__(argv)
+        if args[:2] == ['container', 'inspect'] and self.value['State']['Running']:
+            self.running_inspections += 1
+            if self.phase == 'inspection' and self.running_inspections == 1:
+                self.clock = 6.0
+        if args[0] == 'logs':
+            self.logs += 1
+            if self.phase == 'pause':
+                return ''
+            if self.phase == 'late-marker':
+                self.clock = 6.0
+        return value
+
+
+class ReadyDeadlineTests(unittest.TestCase):
+    def test_no_new_poll_after_budget_without_blocking_verified_cleanup(self):
+        for phase, expected_logs in [('normal', 1), ('pause', 1),
+                                     ('inspection', 0), ('late-marker', 1)]:
+            with self.subTest(phase=phase):
+                daemon = ReadyDeadlineDaemon(phase)
+                with patch.object(p.secrets, 'token_hex', return_value=NONCE):
+                    result = p.Probe('/fixture-docker', run=daemon,
+                                     now=daemon.now, pause=daemon.pause).execute()
+                self.assertEqual(daemon.logs, expected_logs)
+                # One polling inspection plus one independent cleanup inspection.
+                self.assertEqual(daemon.running_inspections, 2)
+                self.assertEqual(result['passed'], phase == 'normal')
+                self.assertEqual(result.get('ready', False), phase == 'normal')
+                self.assertEqual(result['cleanup'], 'own-container-removed')
+                self.assertTrue(result['stop_requested'])
+
+
 if __name__ == '__main__':
     unittest.main()
