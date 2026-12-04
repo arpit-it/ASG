@@ -40150,6 +40150,12 @@ Status: Done via PR #1048 merge50a19146e2220cd02d5bdbd2854d625a225e1610. A repor
 
 ### F22-MT1 — Exact case-insensitive streaming media type — #396
 
-- Status: In progress; claimed396-sse-media-type; actual provider mixed-case valid SSE baseline refuses while identical lowercase succeeds.
+- Status: Done via PR #1061 merge8596a7465d12b3a3763d2937d29121b2109e249b; claimed396-sse-media-type; actual provider mixed-case valid SSE baseline refuses while identical lowercase succeeds.
 - Acceptance: match trimmed media-type token before parameters case-insensitively and exactly. Valid SSE capitalization/charset works; JSON parameter decoys and prefix/suffix types retain JSON compatibility parsing. Preserve identity, byte ceilings, cancellation and idle/total limits.
 - Validation: permanent fake-client SSE/JSON matrix, relevant transport/provenance tests, format/analyze, selected checks/freshreview/actualCI/protectedmerge. No runtime/network inference.
+
+### CE01-RP1 — Owned bounded receipt-directory permission helper — #404
+
+- Status: In progress; claimed404-receipt-permission-lifecycle. Implemented retained fixed chmod700 ownership and disposal;43focusedPASS1existingoptionalSkip; finalselected/review/CI/merge pending. The previous Process.run had no deadline or retained handle. No actual OS hang/leak proven; bounded ownership is a local prerequisite, not automatic recovery acceptance.
+- Acceptance: fixed argv/no shell, validate owned absolute destination; original wait deadline plus bounded owned cleanup; retain late handle/unknown exit or pipe release and refuse overlap. Recheck authorization before context publication; disposal requests owned cleanup. Preserve reserved dispatch/private folder and never delete uncertain evidence or grant PID-only/restart authority.
+- Validation: controlled process acquisition/exit/pipe/deadline/privacy/disposal fixtures and native receipt integration guards, relevant regression checks/format/analyze/finalselected/freshreview/CI/merge. No model/download/arbitrary execution.

@@ -14,8 +14,30 @@ import 'package:asg/models/candidate_verification_run.dart';
 import 'package:asg/models/plan_approval.dart';
 import 'package:asg/models/source_generation.dart';
 import 'package:asg/services/candidate_receipt_native.dart';
+import 'package:asg/services/receipt_permissions_native.dart';
 import 'package:asg/services/generation_host_native.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class GatedReceiptPermissions extends NativeReceiptPermissions {
+  final entered = Completer<String>();
+  final release = Completer<void>();
+  bool disposed = false;
+  @override
+  Future<void> makePrivate(
+    String destination, {
+    required void Function() authorizePermissions,
+  }) async {
+    authorizePermissions();
+    entered.complete(destination);
+    await release.future;
+    authorizePermissions();
+  }
+
+  @override
+  Future<void> dispose() async {
+    disposed = true;
+  }
+}
 
 class GatedDirectory implements Directory {
   GatedDirectory(this.inner, this.started, this.release);
@@ -222,6 +244,27 @@ void main() {
     );
   });
   tearDown(() async => temporary.delete(recursive: true));
+
+  test('disposal during permission preparation retains reservation without context', () async {
+    final permissions = GatedReceiptPermissions();
+    final guarded = CandidateReceiptFiles(
+      root: () async => root,
+      permissions: () => permissions,
+    );
+    final preparing = guarded.prepare(run, () {});
+    final refused = expectLater(preparing, throwsStateError);
+    final directory = await permissions.entered.future;
+    await guarded.dispose();
+    expect(permissions.disposed, isTrue);
+    permissions.release.complete();
+    await refused;
+    expect(await Directory(directory).exists(), isTrue);
+    expect(await File('$directory/context.json').exists(), isFalse);
+    await expectLater(
+      CandidateReceiptFiles(root: () async => root).prepare(run, () {}),
+      throwsStateError,
+    );
+  });
 
   Future<void> publish(String directory) async {
     final tools = Directory('tools').absolute.path;
@@ -984,11 +1027,12 @@ void main() {
   });
 
   test('withdrawal after directory allocation publishes neither context nor result', () async {
-    var checks = 0;
     await expectLater(
       files.prepare(run, () {
-        checks++;
-        if (checks == 4) throw StateError('withdrawn');
+        if (root.existsSync() &&
+            root.listSync().any((entry) => entry is Directory)) {
+          throw StateError('withdrawn');
+        }
       }),
       throwsStateError,
     );

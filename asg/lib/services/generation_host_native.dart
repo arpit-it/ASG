@@ -953,6 +953,7 @@ class NativeGenerationHost
     final cleanup = Future.wait<void>([
       Future<void>.sync(_previewLauncher.dispose),
       Future<void>.sync(_directoryCreation.dispose),
+      Future<void>.sync(_receiptFiles.dispose),
       Future<void>.sync(_fingerprintReader.dispose),
       Future<void>.sync(_previewInspectionReader.dispose),
       Future<void>.sync(stopPreview),
