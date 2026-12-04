@@ -19,6 +19,26 @@ import 'agent_session_store_test.dart' show savedRun;
 import 'planning_conversation_test.dart' show project;
 import 'source_candidate_controller_test.dart' show AtomicRecords;
 
+class LostAcknowledgementRecords extends AtomicRecords {
+  bool loseAcknowledgement = false;
+  var commits = 0;
+
+  @override
+  Future<void> commitRecords({
+    required Map<String, String?> expected,
+    required Map<String, String> updates,
+    required void Function() authorize,
+  }) async {
+    commits++;
+    await super.commitRecords(
+      expected: expected,
+      updates: updates,
+      authorize: authorize,
+    );
+    if (loseAcknowledgement) throw StateError('PRIVATE_LOST_ACKNOWLEDGEMENT');
+  }
+}
+
 class CallbackStatusStore extends AgentSessionRunStatusStore {
   CallbackStatusStore(super.records, super.projectId);
   void Function()? onLoad;
@@ -31,6 +51,118 @@ class CallbackStatusStore extends AgentSessionRunStatusStore {
 }
 
 void main() {
+  for (final operation in ['remember', 'cancel']) {
+    for (final loseAcknowledgement in [false, true]) {
+      test(
+        '$operation acknowledgement lost=$loseAcknowledgement reloads without replay',
+        () async {
+          final records = LostAcknowledgementRecords();
+          await seed(records);
+          final store = AgentSessionStore(records, project);
+          final c = AgentSessionController(
+            store,
+            createSessionId: () => 'existing',
+          )..load();
+          addTearDown(c.dispose);
+          expect(await c.create(approved: true), isTrue);
+          final original = c.selected!;
+          if (operation == 'remember') {
+            records.values.remove('${AgentSessionCatalog.prefix}${project.id}');
+            c.load();
+            expect(c.canRemember, isTrue);
+          }
+          final before = Map.of(records.values);
+          final commits = records.commits;
+          records.loseAcknowledgement = loseAcknowledgement;
+          final succeeded = operation == 'remember'
+              ? await c.rememberSelected()
+              : await c.requestCancellation();
+          expect(succeeded, !loseAcknowledgement);
+          expect(records.commits, commits + 1);
+          final retained = Map.of(records.values);
+          expect(retained, isNot(equals(before)));
+          if (operation == 'remember') {
+            expect(store.sessionIds(), ['existing']);
+            expect(store.load('existing')!.toJson(), original.toJson());
+          } else {
+            expect(store.load('existing')!.cancellationRequested, isTrue);
+            if (loseAcknowledgement) {
+              expect(c.selected!.cancellationRequested, isFalse);
+            }
+          }
+          if (loseAcknowledgement) {
+            expect(c.error, contains('could not be confirmed'));
+            expect(c.error, isNot(contains('PRIVATE')));
+          }
+          c.load();
+          expect(c.error, isNull);
+          expect(records.values, retained);
+          expect(records.commits, commits + 1);
+          if (operation == 'remember') {
+            expect(c.canRemember, isFalse);
+          } else {
+            expect(c.selected!.cancellationRequested, isTrue);
+          }
+        },
+      );
+    }
+  }
+  for (final mode in ['normal', 'closed', 'approval', 'lostAcknowledgement']) {
+    test('session transaction $mode preserves commit uncertainty', () async {
+      final records = LostAcknowledgementRecords();
+      await seed(records);
+      final store = AgentSessionStore(records, project);
+      final c = AgentSessionController(
+        store,
+        createSessionId: () => 'transaction-session',
+      )..load();
+      final gate = Completer<void>();
+      final entered = Completer<void>();
+      records.beforeCommit = () async {
+        entered.complete();
+        await gate.future;
+      };
+      final pending = c.create(approved: true);
+      await entered.future;
+      if (mode == 'closed') c.dispose();
+      if (mode == 'approval') {
+        records.values.remove('studio.planApproval.v1.${project.id}');
+      }
+      if (mode == 'lostAcknowledgement') records.loseAcknowledgement = true;
+      gate.complete();
+      try {
+        final succeeded = await pending;
+        final saved = store.load('transaction-session');
+        expect(succeeded, mode == 'normal');
+        expect(c.busy, isFalse);
+        if (mode == 'approval') {
+          expect(saved, isNull);
+          expect(store.sessionIds(), isEmpty);
+        } else {
+          expect(saved, isNotNull);
+          expect(store.sessionIds(), ['transaction-session']);
+        }
+        if (mode == 'lostAcknowledgement') {
+          expect(c.selected, isNull);
+          expect(c.error, contains('could not be confirmed'));
+          expect(c.error, contains('Reload sessions'));
+          expect(c.error, isNot(contains('PRIVATE')));
+          expect(c.error, isNot(contains('was not saved')));
+          final beforeReload = Map.of(records.values);
+          final commits = records.commits;
+          c.load();
+          expect(c.sessions.single.sessionId, 'transaction-session');
+          c.open('transaction-session');
+          expect(c.selected!.sessionId, 'transaction-session');
+          expect(records.values, beforeReload);
+          expect(records.commits, commits);
+        }
+      } finally {
+        if (!c.isDisposed) c.dispose();
+        if (!gate.isCompleted) gate.complete();
+      }
+    });
+  }
   late AtomicRecords records;
   late AgentSessionStore store;
   late AgentSessionController controller;
@@ -197,7 +329,7 @@ void main() {
     expect(await pending, isFalse);
     expect(controller.selected, isNull);
     expect(controller.sessions, isEmpty);
-    expect(controller.error, contains('not saved'));
+    expect(controller.error, contains('could not be confirmed'));
     expect(store.sessionIds(), isEmpty);
     records.beforeCommit = null;
     records.failCommit = false;
