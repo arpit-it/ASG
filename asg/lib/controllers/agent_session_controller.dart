@@ -265,7 +265,7 @@ final class AgentSessionController extends BaseController {
       return true;
     } catch (_) {
       if (!isDisposed) {
-        _error = 'Session update was not saved. Reload to review current approval and records, then retry. Existing data is retained.';
+        _error = 'Session update could not be confirmed. Reload sessions to review current approval and retained records before retrying.';
       }
       return false;
     } finally {

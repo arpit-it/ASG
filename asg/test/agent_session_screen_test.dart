@@ -916,16 +916,18 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Create saved session'));
       await tester.pumpAndSettle();
-      expect(controller.error, contains('not saved'));
+      expect(controller.error, contains('could not be confirmed'));
       expect(records.values, before);
       await reveal(
         tester,
-        find.textContaining('Session update was not saved'),
+        find.textContaining('Session update could not be confirmed'),
         -200,
       );
       await tester.pumpAndSettle();
       expect(
-        find.textContaining('Session update was not saved').hitTestable(),
+        find
+            .textContaining('Session update could not be confirmed')
+            .hitTestable(),
         findsOneWidget,
       );
       records.failCommit = false;
