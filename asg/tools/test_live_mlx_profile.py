@@ -179,7 +179,7 @@ class ProbeIdentityTest(unittest.TestCase):
     """Owned synthetic HTTP checks only; never evidence of real inference."""
 
     def probe(self, folder, stage=None, identity='other-model', omit=False, *, bridge_source=None, require_bridge_source=False,
-              input_limit=False, refusal_status=400, require_response_model=False, refusal_body=None, actual_handler=False, near_input_limit=False, marker_failure=None, duplicate_stage=None, duplicate_key="model", duplicate_escaped=False, duplicate_identical=False, metadata_growth=False, metadata_size=None, weight_inventory_change=False):
+              input_limit=False, refusal_status=400, require_response_model=False, refusal_body=None, actual_handler=False, near_input_limit=False, marker_failure=None, duplicate_stage=None, duplicate_key="model", duplicate_escaped=False, duplicate_identical=False, metadata_growth=False, metadata_size=None, weight_inventory_change=False, output_mode=None):
         import json
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         from threading import Thread
@@ -211,6 +211,9 @@ class ProbeIdentityTest(unittest.TestCase):
                 self.wfile.write(body)
 
             def do_GET(self):
+                if output_mode in ('equal', 'inside', 'relative', 'alias', 'case-alias',
+                                   'dangling', 'missing-parent', 'file-parent'):
+                    seen.append('unexpected-get-before-refusal')
                 if self.path == '/health':
                     health = {'backend': 'mlx', 'device': 'metal',
                               'phase': 'idle', 'model': 'synthetic'}
@@ -248,6 +251,10 @@ class ProbeIdentityTest(unittest.TestCase):
                 name = ('retry' if 'json' in seen else 'json') if not request['stream'] else (
                     'disconnect' if request['max_tokens'] == 4096 else 'structured')
                 seen.append(name)
+                if output_mode in ('retarget', 'retarget-case-alias') and name == 'retry':
+                    alias = Path(folder) / 'output-alias'
+                    alias.unlink()
+                    alias.symlink_to(Path(folder) / ('CHECKPOINT' if output_mode == 'retarget-case-alias' else 'checkpoint'), target_is_directory=True)
                 metric = {'finish_reason': 'stop', 'prompt_tokens': 20,
                     'completion_tokens': 2, 'tokens_per_second': 10, 'peak_memory_gb': 5}
                 if not request['stream']:
@@ -321,10 +328,6 @@ class ProbeIdentityTest(unittest.TestCase):
             executor = ThreadPoolExecutor(max_workers=1)
             Handler = create_handler(SyntheticBackend(), executor, 'synthetic',
                                      Path(folder) / 'checkpoint')
-        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
-        server.daemon_threads = True
-        worker = Thread(target=server.serve_forever, daemon=True)
-        worker.start()
         checkpoint = Path(folder) / 'checkpoint'
         checkpoint.mkdir()
         for name in ('config.json', 'tokenizer_config.json',
@@ -333,6 +336,40 @@ class ProbeIdentityTest(unittest.TestCase):
         if metadata_size is not None:
             (checkpoint / 'config.json').write_bytes(b'x' * metadata_size)
         output = Path(folder) / 'report.json'
+        if output_mode in ('case-alias', 'retarget-case-alias'):
+            case_alias = Path(folder) / 'CHECKPOINT'
+            if not case_alias.exists() or not case_alias.samefile(checkpoint):
+                raise unittest.SkipTest('Fixture filesystem has distinct case-sensitive paths.')
+        if output_mode == 'case-alias':
+            output = case_alias / 'new.safetensors'
+        elif output_mode == 'equal':
+            output = checkpoint
+        elif output_mode == 'inside':
+            output = checkpoint / 'new.safetensors'
+        elif output_mode == 'relative':
+            import os
+            output = Path(os.path.relpath(checkpoint / 'new.safetensors'))
+        elif output_mode in ('alias', 'retarget', 'retarget-case-alias'):
+            outside = Path(folder) / 'outside'
+            outside.mkdir()
+            alias = Path(folder) / 'output-alias'
+            alias.symlink_to(checkpoint if output_mode == 'alias' else outside,
+                             target_is_directory=True)
+            output = alias / 'new.safetensors'
+        elif output_mode == 'dangling':
+            output.symlink_to(Path(folder) / 'absent-target')
+        elif output_mode == 'missing-parent':
+            output = Path(folder) / 'absent-parent' / 'report.json'
+        elif output_mode == 'file-parent':
+            parent_file = Path(folder) / 'parent-file'
+            parent_file.write_text('retained parent')
+            output = parent_file / 'report.json'
+        elif output_mode == 'outside-extension':
+            output = Path(folder) / 'report.safetensors'
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        server.daemon_threads = True
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
         wrapper = ('import importlib.metadata,runpy,sys; '
             'importlib.metadata.version=lambda _: "fixture-only"; '
             'sys.argv=sys.argv[1:];runpy.run_path(sys.argv[0],run_name="__main__")')
@@ -447,6 +484,82 @@ class ProbeIdentityTest(unittest.TestCase):
                 self.assertEqual(seen, ['near-input'])
                 self.assertFalse(output.exists())
                 self.assertNotIn(b'other-model', result.stderr + result.stdout)
+
+    def test_unpublishable_destination_refuses_before_requests(self):
+        for mode in ('dangling', 'missing-parent', 'file-parent'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as folder:
+                result, output, seen = self.probe(folder, output_mode=mode)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(seen, [])
+                self.assertFalse(output.exists())
+                self.assertNotIn(folder.encode(), result.stderr)
+                self.assertNotIn(b'Traceback', result.stderr)
+                if mode == 'dangling':
+                    self.assertTrue(output.is_symlink())
+                    self.assertEqual(output.readlink(), Path(folder) / 'absent-target')
+                elif mode == 'file-parent':
+                    self.assertEqual((Path(folder) / 'parent-file').read_text(), 'retained parent')
+                else:
+                    self.assertFalse(output.parent.exists())
+
+    def test_report_output_cannot_mutate_checkpoint(self):
+        import hashlib
+        expected = {name: hashlib.sha256(SCRIPT.with_name(name).read_bytes()).hexdigest()
+                    for name in ('qwen_server.py', 'qwen_backends.py')}
+        for mode in ('equal', 'inside', 'relative', 'alias', 'retarget'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as folder:
+                result, output, seen = self.probe(folder, bridge_source=expected,
+                    require_bridge_source=True, require_response_model=True,
+                    output_mode=mode)
+                self.assertNotEqual(result.returncode, 0)
+                if mode == 'equal':
+                    self.assertTrue(output.is_dir())
+                else:
+                    self.assertFalse(output.exists())
+                self.assertEqual(seen, ['json', 'structured', 'disconnect', 'retry']
+                                 if mode == 'retarget' else [])
+                checkpoint = Path(folder) / 'checkpoint'
+                self.assertEqual(sorted(p.name for p in checkpoint.iterdir()),
+                    ['config.json', 'model.safetensors.index.json',
+                     'tokenizer_config.json', 'weights.safetensors'])
+                self.assertTrue(all(p.read_text() == '{}' for p in checkpoint.iterdir()))
+                self.assertNotIn(folder.encode(), result.stderr)
+                self.assertNotIn(b'Traceback', result.stderr)
+
+    def test_case_alias_output_cannot_mutate_checkpoint(self):
+        import hashlib
+        expected = {name: hashlib.sha256(SCRIPT.with_name(name).read_bytes()).hexdigest()
+                    for name in ('qwen_server.py', 'qwen_backends.py')}
+        for mode in ('case-alias', 'retarget-case-alias'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as folder:
+                result, output, seen = self.probe(folder, bridge_source=expected,
+                    require_bridge_source=True, require_response_model=True,
+                    output_mode=mode)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(output.exists())
+                self.assertEqual(seen, [] if mode == 'case-alias' else
+                                 ['json', 'structured', 'disconnect', 'retry'])
+                checkpoint = Path(folder) / 'checkpoint'
+                self.assertEqual(sorted(p.name for p in checkpoint.iterdir()),
+                    ['config.json', 'model.safetensors.index.json',
+                     'tokenizer_config.json', 'weights.safetensors'])
+                self.assertTrue(all(p.read_text() == '{}' for p in checkpoint.iterdir()))
+                self.assertNotIn(folder.encode(), result.stderr)
+
+    def test_outside_report_extension_does_not_change_checkpoint(self):
+        import hashlib
+        import json
+        expected = {name: hashlib.sha256(SCRIPT.with_name(name).read_bytes()).hexdigest()
+                    for name in ('qwen_server.py', 'qwen_backends.py')}
+        with tempfile.TemporaryDirectory() as folder:
+            result, output, _ = self.probe(folder, bridge_source=expected,
+                require_bridge_source=True, require_response_model=True,
+                output_mode='outside-extension')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(output.read_text())['weights']['file_count'], 1)
+            checkpoint = Path(folder) / 'checkpoint'
+            self.assertEqual(len(list(checkpoint.glob('*.safetensors'))), 1)
+            self.assertEqual((checkpoint / 'weights.safetensors').read_text(), '{}')
 
     def test_duplicate_response_members_cannot_publish_strict_profile(self):
         import hashlib

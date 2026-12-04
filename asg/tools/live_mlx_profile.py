@@ -46,8 +46,32 @@ if not args.model or len(args.model) > 256 or args.model.strip() != args.model o
     parser.error('Use the exact configured model ID.')
 if len(args.source_revision) != 40 or any((c not in '0123456789abcdef' for c in args.source_revision)):
     parser.error('Use the tested 40-character source commit.')
-if args.output.exists():
+
+
+def require_report_outside_checkpoint():
+    try:
+        checkpoint = args.checkpoint.resolve()
+        output = args.output.resolve()
+        if output == checkpoint or checkpoint in output.parents:
+            raise ValueError('Report destination overlaps checkpoint')
+        # resolve() preserves spelling on case-insensitive filesystems. Compare
+        # existing ancestors by filesystem identity without lowercasing paths.
+        if checkpoint.exists():
+            for ancestor in (output, *output.parents):
+                if ancestor.exists() and ancestor.samefile(checkpoint):
+                    raise ValueError('Report destination overlaps checkpoint')
+    except (OSError, RuntimeError):
+        raise ValueError('Invalid report destination') from None
+
+
+try:
+    require_report_outside_checkpoint()
+except ValueError:
+    parser.error('Report output must resolve outside the selected checkpoint.')
+if args.output.exists() or args.output.is_symlink():
     parser.error('Output already exists; choose a new report path.')
+if not args.output.parent.is_dir():
+    parser.error('Choose an existing report parent directory.')
 
 class BridgeSourceMismatch(Exception):
     pass
@@ -366,6 +390,7 @@ def run():
     report['checks']['retry'] = {'metrics': safe_metrics(result['metrics'], 32)}
     failure_stage = 'report'
     report['recorded_at'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+    require_report_outside_checkpoint()
     with args.output.open('x') as output:
         output.write(json.dumps(report, indent=2, allow_nan=False) + '\n')
     print('MLX synthetic regression passed; sanitized observations saved.')
