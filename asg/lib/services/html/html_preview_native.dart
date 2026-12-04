@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
-import 'dart:async';
 import 'dart:io';
 
 import '../../models/html/html_site_input.dart';
+import '../generation_preview_launcher_native.dart';
 import 'html_preview.dart';
 import 'html_preview_host_native.dart';
 
 class HtmlPreviewNative implements HtmlPreview {
-  HtmlPreviewNative({HtmlPreviewHostNative? host})
-    : _host = host ?? HtmlPreviewHostNative();
+  HtmlPreviewNative({
+    HtmlPreviewHostNative? host,
+    NativeGenerationPreviewLauncher? launcher,
+  }) : _host = host ?? HtmlPreviewHostNative(),
+       _launcher = launcher ?? NativeGenerationPreviewLauncher();
   final HtmlPreviewHostNative _host;
+  final NativeGenerationPreviewLauncher _launcher;
   @override
   bool get supported => Platform.isMacOS;
   @override
@@ -28,39 +32,22 @@ class HtmlPreviewNative implements HtmlPreview {
   @override
   Future<void> open() async {
     final url = _host.url;
-    if (!supported || url == null) throw StateError('Start a preview first.');
-    // Only the service-owned tokenized loopback URL can reach the OS launcher.
-    final launch = Process.start('/usr/bin/open', [url.toString()]);
-    late Process process;
-    try {
-      process = await launch.timeout(const Duration(seconds: 5));
-    } on TimeoutException {
-      // A timed-out spawn may still complete. Retain cleanup ownership.
-      unawaited(
-        launch
-            .then<void>((lateProcess) {
-              unawaited(lateProcess.stdout.drain<void>());
-              unawaited(lateProcess.stderr.drain<void>());
-              lateProcess.kill();
-            })
-            .catchError((Object _) {}),
-      );
-      rethrow;
-    }
-    unawaited(process.stdout.drain<void>());
-    unawaited(process.stderr.drain<void>());
-    try {
-      if (await process.exitCode.timeout(const Duration(seconds: 5)) != 0) {
-        throw StateError('The browser launch request failed.');
+    void authorizeLaunch() {
+      if (!supported || url == null || _host.url != url) {
+        throw StateError('Start a current preview first.');
       }
-    } on TimeoutException {
-      process.kill();
-      rethrow;
     }
+
+    authorizeLaunch();
+    // Only the service-owned tokenized loopback URL can reach the fixed launcher.
+    await _launcher.open(url!, authorizeLaunch: authorizeLaunch);
   }
 
   @override
-  Future<void> stop() => _host.stop();
+  Future<void> stop() => Future.wait<void>([
+    Future<void>.sync(_launcher.cancelPending),
+    Future<void>.sync(_host.stop),
+  ]);
 }
 
 HtmlPreview createHtmlPreview() => HtmlPreviewNative();

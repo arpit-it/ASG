@@ -7,10 +7,18 @@ import '../../models/html/html_source_proposal.dart';
 import 'html_reviewed_preview.dart';
 import 'html_preview_host_native.dart';
 import 'html_preview_native.dart';
+import '../generation_preview_launcher_native.dart';
 
 class NativeHtmlReviewedPreview implements HtmlReviewedPreview {
-  final _host = HtmlPreviewHostNative();
-  late final _launcher = HtmlPreviewNative(host: _host);
+  NativeHtmlReviewedPreview({
+    HtmlPreviewHostNative? host,
+    NativeGenerationPreviewLauncher? launcher,
+  }) {
+    _host = host ?? HtmlPreviewHostNative();
+    _launcher = HtmlPreviewNative(host: _host, launcher: launcher);
+  }
+  late final HtmlPreviewHostNative _host;
+  late final HtmlPreviewNative _launcher;
   @override
   bool get supported => Platform.isMacOS;
   @override
@@ -26,7 +34,7 @@ class NativeHtmlReviewedPreview implements HtmlReviewedPreview {
   @override
   Future<void> open() => _launcher.open();
   @override
-  Future<void> stop() => _host.stop();
+  Future<void> stop() => _launcher.stop();
 }
 
 HtmlReviewedPreview createHtmlReviewedPreview() => NativeHtmlReviewedPreview();

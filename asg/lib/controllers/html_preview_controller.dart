@@ -151,10 +151,14 @@ class HtmlPreviewController extends BaseController {
 
   @override
   void dispose() {
-    _generation++;
-    _url = null;
-    // Native stop revokes authority synchronously before its first await.
-    unawaited(service.stop().catchError((Object _) {}));
-    super.dispose();
+    if (isDisposed) return;
+    try {
+      super.dispose();
+    } finally {
+      _generation++;
+      _url = null;
+      // Preserve framework disposal errors while still revoking owned cleanup.
+      unawaited(Future<void>.sync(service.stop).catchError((Object _) {}));
+    }
   }
 }

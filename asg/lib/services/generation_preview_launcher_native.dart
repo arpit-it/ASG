@@ -205,6 +205,15 @@ class NativeGenerationPreviewLauncher {
     }
   }
 
+  /// Revokes only the current request; confirmed settlement permits a fresh one.
+  /// An already-dispatched browser request cannot be recalled.
+  Future<void> cancelPending() {
+    final operation = _active;
+    if (operation == null) return Future<void>.value();
+    _revoke(operation);
+    return _disposeOperation(operation);
+  }
+
   Future<void> dispose() {
     final existing = _disposal;
     if (existing != null) return existing;

@@ -430,13 +430,17 @@ class HtmlExportController extends BaseController {
 
   @override
   void dispose() {
-    _exportDeadline?.cancel();
-    _exportDeadline = null;
-    _checkGeneration++;
-    preview.dispose();
-    _exportedRequest = null;
-    _authority++;
-    _review = null;
-    super.dispose();
+    if (isDisposed) return;
+    try {
+      super.dispose();
+    } finally {
+      _exportDeadline?.cancel();
+      _exportDeadline = null;
+      _checkGeneration++;
+      _exportedRequest = null;
+      _authority++;
+      _review = null;
+      preview.dispose();
+    }
   }
 }
