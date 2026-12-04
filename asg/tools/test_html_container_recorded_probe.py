@@ -249,5 +249,49 @@ class RecordedTests(unittest.TestCase):
         self.assertEqual(json.loads(output.getvalue())['cleanup'], 'unknown')
 
 
+class RecordedStdioPolicyTests(unittest.TestCase):
+    def execute(self, root, daemon):
+        with patch.object(worker.secrets, 'token_hex', return_value=NONCE):
+            return recorded.RecordedInertProbe('/fixture-docker', root, run=daemon).execute()
+
+    def test_explicit_false_preserves_actual_private_publication_control(self):
+        with tempfile.TemporaryDirectory(prefix='asg406-recorded-stdio-') as folder:
+            root = Path(folder).resolve()
+            result = self.execute(root, Daemon())
+            self.assertTrue(result['passed'])
+            self.assertEqual(result['ownership_publication'], 'confirmed')
+            self.assertEqual(result['creation_intent_publication'], 'confirmed')
+            self.assertEqual(set(p.name for p in root.iterdir()),
+                             {ownership.INTENT_NAME, ownership.NAME})
+            self.assertEqual(ownership.read_intent(root),
+                             ownership.creation_intent('unix:///local.sock', NONCE))
+            self.assertEqual(ownership.read(root)['nonce'], NONCE)
+
+    def test_missing_or_null_stdio_policy_retains_intent_without_owner_or_lifecycle(self):
+        for field in ('OpenStdin', 'Tty'):
+            for missing in (True, False):
+                with self.subTest(field=field, missing=missing), \
+                        tempfile.TemporaryDirectory(prefix='asg406-recorded-stdio-') as folder:
+                    root = Path(folder).resolve()
+                    daemon = Daemon()
+                    if missing:
+                        daemon.value['Config'].pop(field)
+                    else:
+                        daemon.value['Config'][field] = None
+                    result = self.execute(root, daemon)
+                    actual = {'passed': result['passed'], 'cleanup': result['cleanup'],
+                              'ownership': result['ownership_publication'],
+                              'intent': result['creation_intent_publication'],
+                              'files': sorted(p.name for p in root.iterdir()),
+                              'actions': [c[0] for c in daemon.calls
+                                          if c[0] in ('start', 'stop', 'rm')]}
+                    self.assertEqual(actual, {'passed': False, 'cleanup': 'unknown',
+                                              'ownership': 'unconfirmed', 'intent': 'confirmed',
+                                              'files': [ownership.INTENT_NAME], 'actions': []})
+                    self.assertEqual(ownership.read_intent(root),
+                                     ownership.creation_intent('unix:///local.sock', NONCE))
+                    self.assertNotIn('observed_exit_code', result)
+
+
 if __name__ == '__main__':
     unittest.main()

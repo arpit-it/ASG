@@ -469,5 +469,37 @@ class ProbeTests(unittest.TestCase):
             p.command([sys.executable, '-c', 'import time; time.sleep(5)'], timeout=.1)
 
 
+class WorkerStdioPolicyTests(unittest.TestCase):
+    def execute(self, daemon):
+        with patch.object(p.secrets, 'token_hex', return_value=NONCE):
+            return p.Probe('/fixed-docker', run=daemon).execute()
+
+    def test_explicit_false_observations_preserve_fixed_probe_control(self):
+        daemon = Daemon()
+        result = self.execute(daemon)
+        self.assertTrue(result['passed'])
+        self.assertEqual([c[0] for c in daemon.calls if c[0] in ('start', 'stop', 'rm')],
+                         ['start', 'stop', 'rm'])
+
+    def test_missing_or_nonboolean_falsey_stdio_policy_refuses_all_lifecycle(self):
+        for field in ('OpenStdin', 'Tty'):
+            for label, value in [('missing', None), ('null', None), ('zero', 0),
+                                 ('empty-string', ''), ('empty-list', []), ('empty-map', {})]:
+                with self.subTest(field=field, value=label):
+                    daemon = Daemon()
+                    if label == 'missing':
+                        del daemon.value['Config'][field]
+                    else:
+                        daemon.value['Config'][field] = value
+                    result = self.execute(daemon)
+                    self.assertEqual({'passed': result['passed'],
+                                      'actions': [c[0] for c in daemon.calls
+                                                  if c[0] in ('start', 'stop', 'rm')]},
+                                     {'passed': False, 'actions': []})
+                    self.assertEqual(result['cleanup'], 'unknown')
+                    self.assertNotIn('observed_exit_code', result)
+                    self.assertNotIn('private', str(result).lower())
+
+
 if __name__ == '__main__':
     unittest.main()

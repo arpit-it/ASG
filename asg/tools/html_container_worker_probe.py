@@ -134,7 +134,8 @@ def validate_container(value, identifier, nonce, *, script=SCRIPT):
             config.get('Entrypoint') == ['/usr/bin/node'] and
             config.get('Cmd') == ['-e', script] and
             config.get('WorkingDir') == '/tmp' and config.get('StopSignal') == 'SIGTERM' and
-            not config.get('OpenStdin') and not config.get('Tty'), 'worker-config-changed')
+            config.get('OpenStdin') is False and config.get('Tty') is False,
+            'worker-config-changed')
     require(host.get('NetworkMode') == 'none' and host.get('IpcMode') == 'none' and
             host.get('ReadonlyRootfs') is True and host.get('Init') is True and
             host.get('Privileged') is False and
