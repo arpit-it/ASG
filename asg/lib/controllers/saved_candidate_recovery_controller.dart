@@ -107,6 +107,7 @@ class SavedCandidateRecoveryController extends BaseController {
     var adopted = false;
     var unsupported = false;
     try {
+      if (isDisposed || epoch != _epoch) return;
       final context = _store.loadLatest(selectedSession, runNumber);
       final basis = context.basis;
       final run = CandidateVerificationStore(
@@ -147,8 +148,10 @@ class SavedCandidateRecoveryController extends BaseController {
       }
       workingHost = _createHost();
       _openingHosts.add(workingHost);
+      if (isDisposed || epoch != _epoch) return;
       candidateHost = _createHost();
       _openingHosts.add(candidateHost);
+      if (isDisposed || epoch != _epoch) return;
       if (identical(workingHost, candidateHost) ||
           !workingHost.supported ||
           !candidateHost.supported ||
@@ -159,6 +162,7 @@ class SavedCandidateRecoveryController extends BaseController {
           'Read-only candidate source inspection is unavailable on this host.',
         );
       }
+      if (isDisposed || epoch != _epoch) return;
       await (workingHost as CandidateSourceInspectionHost).checkSources(
         basis.working,
       );
