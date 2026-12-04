@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import '../models/agent_execution_checkpoint.dart';
+import '../services/agent_execution_checkpoint_store.dart';
 import '../services/candidate_verification_store.dart';
 import '../models/app_definition.dart';
 import '../models/generation_capabilities.dart';
@@ -343,8 +344,9 @@ class SourceGenerationController extends BaseController {
           if (executionRaw == null) {
             throw StateError('Candidate execution checkpoint is missing.');
           }
-          final execution = AgentExecutionCheckpoint.fromJson(
-            jsonDecode(executionRaw),
+          final execution = AgentExecutionCheckpointStore.decode(
+            executionRaw,
+            dispatched.taskId,
           );
           // Verification may follow this dispatch directly or after recovery.
           // A later retry has a different dispatch, even if its phase matches.
@@ -440,8 +442,9 @@ class SourceGenerationController extends BaseController {
           run: run,
           originalWorkingRecord: old,
           publishedWorkingRecord: publishedWorking,
-          executionBefore: AgentExecutionCheckpoint.fromJson(
-            jsonDecode(before),
+          executionBefore: AgentExecutionCheckpointStore.decode(
+            before,
+            run.dispatchId!.split(':').first,
           ),
         );
         if (jsonEncode(publication.executionAfter.toJson()) != after) {

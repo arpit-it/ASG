@@ -11,7 +11,157 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sembast/sembast_io.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'source_candidate_controller_test.dart' show AtomicRecords;
+
 void main() {
+  test(
+    'ambiguous duplicate checkpoint members never load or advance',
+    () async {
+      const key = 'studio.agentExecution.v1.task';
+      final expected = AgentExecutionCheckpoint.fromJson({
+        'version': 1,
+        'taskId': 'task',
+        'revision': 3,
+        'phase': 'executing',
+      });
+      for (final raw in [
+        '{"version":1,"taskId":"task","revision":3,"phase":"executing","phase":"executing"}',
+        '{"version":1,"taskId":"task","revision":3,"phase":"planning","phase":"executing"}',
+        r'{"version":1,"taskId":"task","revision":3,"ph\u0061se":"executing","phase":"executing"}',
+      ]) {
+        final records = AtomicRecords()..values[key] = raw;
+        final store = AgentExecutionCheckpointStore(records);
+        final before = Map.of(records.values);
+        expect(() => store.load('task'), throwsFormatException);
+        await expectLater(
+          store.advance(expected, AgentExecutionPhase.recovering),
+          throwsFormatException,
+        );
+        expect(records.values, before);
+      }
+    },
+  );
+  test(
+    'exact checkpoint bytes still conflict after a concurrent format change',
+    () async {
+      const key = 'studio.agentExecution.v1.task';
+      final expected = AgentExecutionCheckpoint.fromJson({
+        'version': 1,
+        'taskId': 'task',
+        'revision': 3,
+        'phase': 'executing',
+      });
+      final records = AtomicRecords()
+        ..values[key] = jsonEncode(expected.toJson());
+      final changed = const JsonEncoder.withIndent('  ')
+          .convert(expected.toJson());
+      var reachedCommit = false;
+      var authorized = false;
+      records.beforeCommit = () async {
+        reachedCommit = true;
+        records.values[key] = changed;
+      };
+      await expectLater(
+        AgentExecutionCheckpointStore(records).advance(
+          expected,
+          AgentExecutionPhase.recovering,
+          authorize: () {
+            authorized = true;
+          },
+        ),
+        throwsStateError,
+      );
+      expect(reachedCommit, isTrue);
+      expect(authorized, isFalse);
+      expect(records.values, {key: changed});
+    },
+  );
+  for (final style in ['canonical', 'whitespace', 'reordered']) {
+    test(
+      'accepted $style checkpoint reopens with its dispatch identity',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final folder = await Directory.systemTemp.createTemp(
+          'asg-checkpoint-json-',
+        );
+        final file = '${folder.path}/studio.db';
+        var db = await databaseFactoryIo.openDatabase(file);
+        try {
+          var records = await StudioDatabase.migrate(db, prefs);
+          var store = AgentExecutionCheckpointStore(records);
+          await store.create('unrelated');
+          final unrelated = records.getString(
+            'studio.agentExecution.v1.unrelated',
+          );
+          var checkpoint = await store.create('wire-task');
+          checkpoint = await store.advance(
+            checkpoint,
+            AgentExecutionPhase.planning,
+          );
+          checkpoint = await store.advance(
+            checkpoint,
+            AgentExecutionPhase.awaitingApproval,
+          );
+          checkpoint = await store.advance(
+            checkpoint,
+            AgentExecutionPhase.executing,
+            authorize: () {},
+          );
+          final raw = switch (style) {
+            'whitespace' => const JsonEncoder.withIndent(
+              '  ',
+            ).convert(checkpoint.toJson()),
+            'reordered' => jsonEncode({
+              'phase': checkpoint.phase.name,
+              'revision': checkpoint.revision,
+              'taskId': checkpoint.taskId,
+              'version': 1,
+            }),
+            _ => jsonEncode(checkpoint.toJson()),
+          };
+          const key = 'studio.agentExecution.v1.wire-task';
+          expect(await records.setString(key, raw), isTrue);
+          await db.close();
+          db = await databaseFactoryIo.openDatabase(file);
+          records = await StudioDatabase.migrate(db, prefs);
+          store = AgentExecutionCheckpointStore(records);
+          expect(records.getString(key), raw);
+          expect(store.load('wire-task')!.toJson(), checkpoint.toJson());
+          final recovering = (await store.reopen('wire-task'))!;
+          expect(recovering.phase, AgentExecutionPhase.recovering);
+          expect(recovering.dispatchId, checkpoint.dispatchId);
+          expect(recovering.revision, checkpoint.revision + 1);
+          expect(
+            records.getString('studio.agentExecution.v1.unrelated'),
+            unrelated,
+          );
+          final retained = records.getString(key);
+          await expectLater(
+            store.advance(checkpoint, AgentExecutionPhase.verifying),
+            throwsStateError,
+          );
+          await expectLater(
+            store.advance(recovering, AgentExecutionPhase.awaitingApproval),
+            throwsStateError,
+          );
+          await expectLater(
+            store.advance(
+              recovering,
+              AgentExecutionPhase.awaitingApproval,
+              authorize: () {},
+              reconciledDispatchId: 'another:3',
+            ),
+            throwsStateError,
+          );
+          expect(records.getString(key), retained);
+        } finally {
+          await db.close();
+          await folder.delete(recursive: true);
+        }
+      },
+    );
+  }
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('premature phases and repeated planning are corrupt evidence', () {

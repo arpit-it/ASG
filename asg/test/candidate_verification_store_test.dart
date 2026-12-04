@@ -26,6 +26,52 @@ import 'candidate_failure_test.dart' show failure;
 import 'source_candidate_controller_test.dart' show AtomicRecords;
 
 void main() {
+  for (final operation in ['progress', 'complete', 'stop', 'acknowledge']) {
+    test('ambiguous execution checkpoint refuses journal $operation', () async {
+      final records = AtomicRecords();
+      final store = CandidateVerificationStore(records, 'p');
+      final initial = failure().copy(
+        phase: SourceGenerationPhase.verifying,
+        steps: [],
+        pendingOperation: operation == 'progress' ? '' : 'resolve',
+      );
+      final run = await store.start(initial, () {});
+      final key =
+          'studio.agentExecution.v1.${run.dispatchId!.split(':').first}';
+      final original = records.values[key]!;
+      records.values[key] = original.replaceFirst(
+        '"phase":',
+        '"phase":"cancelled","phase":',
+      );
+      final before = Map.of(records.values);
+      var authorized = false;
+      var commits = 0;
+      records.beforeCommit = () async {
+        commits++;
+      };
+      final pending = () async {
+        if (operation == 'progress') {
+          await store.checkpoint(initial.copy(pendingOperation: 'resolve'), () {
+            authorized = true;
+          });
+        } else if (operation == 'complete') {
+          await store.checkpoint(failure(), () {
+            authorized = true;
+          }, finished: true);
+        } else if (operation == 'stop') {
+          await store.requestStop(DateTime.now().toUtc());
+        } else {
+          await store.acknowledgeStopped(run, () {
+            authorized = true;
+          });
+        }
+      }();
+      await expectLater(pending, throwsFormatException);
+      expect(authorized, isFalse);
+      expect(commits, 0);
+      expect(records.values, before);
+    });
+  }
   TestWidgetsFlutterBinding.ensureInitialized();
   Map<String, dynamic> timestampRun(String text) => {
     'number': 1,
@@ -350,7 +396,11 @@ void main() {
       final before = Map.of(records.values);
       await expectLater(
         store.requestStop(DateTime.now().toUtc()),
-        throwsStateError,
+        // A corrupt key/task identity now refuses at strict wire decoding;
+        // a valid but later execution still fails the lifecycle comparison.
+        changed['taskId'] != original['taskId']
+            ? throwsFormatException
+            : throwsStateError,
       );
       expect(records.values, before);
     }

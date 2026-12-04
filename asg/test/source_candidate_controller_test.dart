@@ -681,6 +681,36 @@ void main() {
     if (!working.isDisposed) working.dispose();
   });
 
+  for (final wire in ['canonical', 'conflicting', 'identical', 'escaped']) {
+    test('promotion requires unambiguous execution wire: $wire', () async {
+      await candidate.verify(approved: true);
+      final run = candidate.history.last;
+      final key =
+          'studio.agentExecution.v1.${run.dispatchId!.split(':').first}';
+      if (wire != 'canonical') {
+        final prefix = switch (wire) {
+          'conflicting' => '"phase":"cancelled","phase":',
+          'identical' => '"phase":"verifying","phase":',
+          _ => r'"ph\u0061se":"cancelled","phase":',
+        };
+        records.values[key] = records.values[key]!.replaceFirst(
+          '"phase":',
+          prefix,
+        );
+      }
+      final before = Map.of(records.values);
+      final promoted = await candidate.promote(approved: true);
+      expect(promoted, wire == 'canonical');
+      if (wire == 'canonical') {
+        expect(working.result!.directory, '/candidate');
+      } else {
+        expect(records.values, before);
+        expect(working.result!.directory, '/working');
+        expect(workingHost.server, isTrue);
+      }
+    });
+  }
+
   for (final mode in ['cancel', 'dispose-sync', 'dispose-async', 'reentry']) {
     test('candidate disposal isolates owned cleanup $mode', () async {
       final previous = candidate;
