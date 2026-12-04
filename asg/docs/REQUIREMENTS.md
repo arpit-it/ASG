@@ -40228,6 +40228,13 @@ Status: Done via PR #1048 merge50a19146e2220cd02d5bdbd2854d625a225e1610. A repor
 
 ### F12-SI1 — Refuse snapshot inspection dispatch after closure — #406
 
-- Status: In progress; claimed406-snapshot-inspection-admission after verified PR1072 merge.
+- Status: Done (bounded increment); PR #1073 verified mergec0eafa7cf070049abaf7afafb8273777e5952973, reviewed head27479466ea74538a9352e6f66a5b9c2200b20bd5, freshreview6189528536 and actualCI47340753591 requiredSUCCESS.
 - Acceptance: closure after initial notification prevents a new inspection service call/native directory resolution/enumeration, busy resets and status remains unpublished. Normal inspection preserves exact selected-destination behavior and marker bytes.
 - Validation: portable baseline unwantedservicecalls1 and actual defaultnative baseline resolve1/list1/postclose2; positivecontrolPASS. Permanent portable and actualprivatefilesystem cases, relevant snapshot/controller regressions, format/analyze/inventory/selectedchecks, fresh exactreview/requiredCI/protectedmerge. Existingpostawaitguard already suppresses report; no Stop/mutation/execution/admitted-scan cancellation or unavailable-platform claim; nativeMac#400explicit.
+
+
+### F22-WA1 — Refuse workspace model dispatch after Stop/closure — #396
+
+- Status: In progress; claimed396-workspace-request-admission after verified PR1073 merge. Existing F22 prototype connection/provenance flow; no dependency waiver.
+- Acceptance: after initial interaction-save admission, Stop or closure during Thinking notification refuses new editor/provider/model request; apply returnsfalse and busy/phase/pending state resets. Preserve last working definition/history and tested storage bytes when no interactions are pending. Normal edit and fresh retry after Stop still apply with exact request/response provenance.
+- Validation: real ApplicationEditor/LocalModelProvider with synthetic HTTP baseline normalcontrolPASS/Stop-dispose-retry3FAIL, unintended initialfactory/request1. Permanent four-case matrix, relevant streaming/workspace/provenance/persistence regressions, format/analyze/inventory/selectedchecks, fresh exactreview/actualrequiredCI/protectedmerge. No live inference, physical remote cancellation, factory-reentry or pre-save Stop claim.

@@ -181,6 +181,7 @@ class AppWorkspaceController extends BaseController {
     _error = null;
     update();
     try {
+      if (_cancelRequested || isDisposed) return false;
       final change = await _editor.apply(
         _connectionPreset?.config ?? ModelSettingsStore(store.records).load(),
         _runtimeDefinition ?? current.definition,
