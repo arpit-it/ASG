@@ -25,6 +25,12 @@ import 'package:asg/models/artifact_inspection.dart';
 import 'package:asg/models/source_generation.dart';
 import 'package:asg/models/generation_toolchain.dart';
 import 'package:asg/services/generation_host_native.dart';
+import 'package:asg/services/generation_directory_creation_native.dart';
+import 'package:asg/models/generation_directory_failure.dart';
+
+import 'generation_directory_creation_test.dart'
+    show OwnedDirectoryProcess, HeldDirectoryStart, directoryOutcome;
+
 import 'package:asg/services/generation_input.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/foundation.dart';
@@ -112,6 +118,102 @@ void main() {
     await host.stopPreview();
     await temp.delete(recursive: true);
   });
+
+  test(
+    'owned creation success preserves native exclusive source export',
+    () async {
+      await host.dispose();
+      final starts = <String>[];
+      final creator = NativeGenerationDirectoryCreation(
+        startDirectoryProcess: (destination) async {
+          starts.add(destination);
+          await Directory(destination).create();
+          return OwnedDirectoryProcess()..finish();
+        },
+      );
+      host = NativeGenerationHost(
+        loadAsset: assets,
+        directoryCreation: creator,
+      );
+      final generated = await generate();
+      expect(starts, ['${temp.path}/generated_app']);
+      expect(generated.sources, isNotEmpty);
+      expect(
+        await File('${generated.directory}/lib/main.dart').exists(),
+        isTrue,
+      );
+      await expectLater(generate(), throwsStateError);
+      expect(starts, hasLength(1));
+      await host.dispose();
+    },
+  );
+
+  test(
+    'native disposal owns delayed creation and prevents all asset/source reads',
+    () async {
+      await host.dispose();
+      final start = HeldDirectoryStart();
+      var assetReads = 0;
+      final creator = NativeGenerationDirectoryCreation(
+        startDirectoryProcess: start.call,
+      );
+      host = NativeGenerationHost(
+        directoryCreation: creator,
+        loadAsset: (name) async {
+          assetReads++;
+          return assets(name);
+        },
+      );
+      final work = directoryOutcome(generate().then<void>((_) {}));
+      await start.entered.future;
+      final disposed = directoryOutcome(host.dispose());
+      final destination = Directory(start.destinations.single);
+      // A previously dispatched fixed mkdir may finish after revocation.
+      await destination.create();
+      final process = OwnedDirectoryProcess();
+      start.delivery.complete(process);
+      expect(await work, isA<GenerationDirectoryFailure>());
+      expect(await disposed, isNull);
+      expect(process.signals, [ProcessSignal.sigkill]);
+      expect(assetReads, 0);
+      expect(await destination.list().toList(), isEmpty);
+    },
+  );
+
+  test(
+    'native creation deadline retains late destination without writing sources',
+    () async {
+      await host.dispose();
+      final start = HeldDirectoryStart();
+      var assetReads = 0;
+      final creator = NativeGenerationDirectoryCreation(
+        startDirectoryProcess: start.call,
+        timeout: const Duration(milliseconds: 20),
+        cleanupTimeout: const Duration(milliseconds: 100),
+      );
+      host = NativeGenerationHost(
+        directoryCreation: creator,
+        loadAsset: (name) async {
+          assetReads++;
+          return assets(name);
+        },
+      );
+      final failure = await directoryOutcome(generate().then<void>((_) {}));
+      expect(failure, isA<GenerationDirectoryFailure>());
+      expect((failure as GenerationDirectoryFailure).unsettled, isTrue);
+      expect(creator.pendingDestination, '${temp.path}/generated_app');
+      final destination = Directory(start.destinations.single);
+      await destination.create();
+      final process = OwnedDirectoryProcess();
+      start.delivery.complete(process);
+      await process.exitCode;
+      await Future<void>.delayed(Duration.zero);
+      expect(assetReads, 0);
+      expect(start.destinations, hasLength(1));
+      expect(await destination.list().toList(), isEmpty);
+      await host.dispose();
+    },
+  );
 
   test('history inspection detects missing, changed and unsafe files without writes', () async {
     final saved = await host.verify(await generate(), (_) async {});

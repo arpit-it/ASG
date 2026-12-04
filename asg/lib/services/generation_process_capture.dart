@@ -13,6 +13,8 @@ Future<({int exitCode, String stdout, String stderr})> captureGenerationProcess(
   Process process, {
   required Duration timeout,
   Future<void>? cancellation,
+  // Confirms only owned subscription release, never process/descendant exit.
+  void Function()? onOutputReleased,
 }) async {
   const byteLimit = 512 * 1024;
   final output = BytesBuilder(copy: false);
@@ -101,9 +103,23 @@ Future<({int exitCode, String stdout, String stderr})> captureGenerationProcess(
     try {
       // Request every owned release even if a subscription throws synchronously.
       // A stalled cleanup cannot retain capture beyond one bounded grace.
-      await Future.wait<void>([
+      final released = Future.wait<void>([
         for (final stream in streams) Future<void>.sync(stream.cancel),
-      ]).timeout(const Duration(seconds: 2));
+      ]);
+      if (streams.length == 2 && onOutputReleased != null) {
+        // Observe a late successful release too, without changing a settled
+        // capture result. Partial subscription setup cannot confirm both pipes.
+        unawaited(
+          released.then<void>((_) {
+            try {
+              onOutputReleased();
+            } catch (_) {
+              // Observation callbacks cannot escape into unrelated async work.
+            }
+          }, onError: (Object _, StackTrace _) {}),
+        );
+      }
+      await released.timeout(const Duration(seconds: 2));
     } catch (_) {
       throw StateError(
         'Generation helper output cleanup failed. Process cleanup is required.',
