@@ -546,7 +546,7 @@ class SourceCandidateController extends BaseController {
       );
       _error = null;
     } catch (_) {
-      _error = 'Recovery could not be saved. Reopen the saved check history.';
+      _error = 'Recovery acknowledgement could not be confirmed. Review saved history before another action.';
     } finally {
       _busy = false;
       if (!isDisposed) _refreshHistory();
