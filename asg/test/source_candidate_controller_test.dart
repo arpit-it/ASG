@@ -280,6 +280,29 @@ class BeforeIntentProbeHost extends IntentCheckHost {
   }
 }
 
+class CleanupFailureHost extends FixtureHost {
+  CleanupFailureHost(this.mode);
+  final String mode;
+  int cleanupRequests = 0;
+  void Function()? onCancel;
+  @override
+  void cancelVerification() {
+    super.cancelVerification();
+    onCancel?.call();
+    if (mode == 'cancel') throw StateError('PRIVATE cancellation');
+  }
+
+  @override
+  Future<void> dispose() {
+    cleanupRequests++;
+    if (mode == 'dispose-sync') throw StateError('PRIVATE disposal');
+    if (mode == 'dispose-async') {
+      return Future<void>.error(StateError('PRIVATE disposal'));
+    }
+    return super.dispose();
+  }
+}
+
 void main() {
   late AtomicRecords records;
   late FixtureHost workingHost, candidateHost;
@@ -616,6 +639,45 @@ void main() {
     if (!candidate.isDisposed) candidate.dispose();
     if (!working.isDisposed) working.dispose();
   });
+
+  for (final mode in ['cancel', 'dispose-sync', 'dispose-async', 'reentry']) {
+    test('candidate disposal isolates owned cleanup $mode', () async {
+      final previous = candidate;
+      final host = CleanupFailureHost(mode);
+      candidate = SourceCandidateController(
+        project: project,
+        candidate: previous.result,
+        evidence: previous.evidence,
+        records: records,
+        host: host,
+        publish: previous.publish,
+      );
+      previous.dispose();
+      final before = Map.of(records.values);
+      var notifications = 0;
+      var revokedAtCleanup = false;
+      candidate.addListener(() => notifications++);
+      host.onCancel = () {
+        revokedAtCleanup = candidate.isDisposed;
+        if (mode == 'reentry') candidate.dispose();
+      };
+      expect(candidate.dispose, returnsNormally);
+      expect(candidate.isDisposed, isTrue);
+      expect(revokedAtCleanup, isTrue);
+      await tick();
+      expect(host.cleanupRequests, 1);
+      expect(host.cancellations, 1);
+      await candidate.verify(approved: true);
+      expect(host.verifications, 0);
+      candidate.update();
+      candidate.dispose();
+      expect(host.cleanupRequests, 1);
+      expect(host.cancellations, 1);
+      expect(notifications, 0);
+      expect(records.values, before);
+      expect(workingHost.server, isTrue);
+    });
+  }
 
   const privateFailure = 'private-prompt token=private-token /private/path';
   void expectPrivate(String? message) {

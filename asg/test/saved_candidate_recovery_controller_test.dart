@@ -74,7 +74,48 @@ admittedReopen({bool pending = false}) async {
   return (fixture: f, journal: journal);
 }
 
+class ReentrantRecoveryCleanupHost extends ReopenInspectionHost {
+  void Function()? onCleanup;
+  @override
+  Future<void> dispose() {
+    final callback = onCleanup;
+    onCleanup = null;
+    callback?.call();
+    return super.dispose();
+  }
+}
+
 void main() {
+  test('recovery cleanup revokes parent before host reentry', () async {
+    final admitted = await admittedReopen();
+    final hosts = <ReentrantRecoveryCleanupHost>[];
+    final controller = SavedCandidateRecoveryController(
+      project: project,
+      records: admitted.fixture.records,
+      selectedSession: admitted.journal.admittedSession!,
+      runNumber: 1,
+      createHost: () {
+        final host = ReentrantRecoveryCleanupHost();
+        hosts.add(host);
+        return host;
+      },
+    );
+    await controller.open();
+    expect(controller.error, isNull);
+    final before = Map.of(admitted.fixture.records.values);
+    bool? revokedAtCleanup;
+    hosts.first.onCleanup = () {
+      revokedAtCleanup = controller.isDisposed;
+      controller.dispose();
+    };
+    expect(controller.dispose, returnsNormally);
+    await tick();
+    expect(revokedAtCleanup, isTrue);
+    controller.dispose();
+    expect(hosts.map((host) => host.disposals), [1, 1]);
+    expect(admitted.fixture.records.values, before);
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   test('native repair pointer survives cold reopen, Stop acknowledgement and fresh-consent retry', () async {
     final f = await repairPreparationFixture();

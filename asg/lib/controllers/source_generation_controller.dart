@@ -849,7 +849,8 @@ class SourceGenerationController extends BaseController {
 
   @override
   void dispose() {
-    unawaited(host.dispose().catchError((Object _) {}));
+    if (isDisposed) return;
     super.dispose();
+    unawaited(Future<void>.sync(host.dispose).catchError((Object _) {}));
   }
 }

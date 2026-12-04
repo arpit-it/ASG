@@ -299,6 +299,8 @@ class SavedCandidateRecoveryController extends BaseController {
   void _changed() => update();
   @override
   void dispose() {
+    if (isDisposed) return;
+    super.dispose();
     _epoch++;
     final opening = _openingHosts.toList();
     _openingHosts.clear();
@@ -309,6 +311,5 @@ class SavedCandidateRecoveryController extends BaseController {
     _working?.removeListener(_changed);
     _candidate?.dispose();
     _working?.dispose();
-    super.dispose();
   }
 }

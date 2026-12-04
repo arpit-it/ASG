@@ -206,6 +206,23 @@ class BuildFolderPicker extends FolderPicker {
   }
 }
 
+class GenerationCleanupFailureHost extends FixtureHost {
+  GenerationCleanupFailureHost(this.mode);
+  final String mode;
+  int cleanupRequests = 0;
+  void Function()? onDispose;
+  @override
+  Future<void> dispose() {
+    cleanupRequests++;
+    onDispose?.call();
+    if (mode == 'sync') throw StateError('PRIVATE disposal');
+    if (mode == 'async') {
+      return Future<void>.error(StateError('PRIVATE disposal'));
+    }
+    return super.dispose();
+  }
+}
+
 void main() {
   late FixtureHost host;
   late SourceGenerationStore store;
@@ -246,6 +263,44 @@ void main() {
   tearDown(() {
     if (!c.isDisposed) c.dispose();
   });
+
+  for (final mode in ['sync', 'async', 'reentry']) {
+    test('working generation disposal isolates cleanup $mode', () async {
+      c.dispose();
+      final cleanupHost = GenerationCleanupFailureHost(mode);
+      host = cleanupHost;
+      c = SourceGenerationController(
+        project: project,
+        definition: definition,
+        store: store,
+        host: host,
+      );
+      final before = store.records.getString(
+        'studio.generation.v1.${project.id}',
+      );
+      var revokedAtCleanup = false;
+      var notifications = 0;
+      c.addListener(() => notifications++);
+      cleanupHost.onDispose = () {
+        revokedAtCleanup = c.isDisposed;
+        if (mode == 'reentry') c.dispose();
+      };
+      expect(c.dispose, returnsNormally);
+      expect(c.isDisposed, isTrue);
+      expect(revokedAtCleanup, isTrue);
+      await Future<void>.delayed(Duration.zero);
+      expect(await generate(true), isFalse);
+      c.update();
+      c.dispose();
+      expect(cleanupHost.cleanupRequests, 1);
+      expect(host.generations, 0);
+      expect(notifications, 0);
+      expect(
+        store.records.getString('studio.generation.v1.${project.id}'),
+        before,
+      );
+    });
+  }
 
   test(
     'custom host without report stays uninspected despite supported flag',
