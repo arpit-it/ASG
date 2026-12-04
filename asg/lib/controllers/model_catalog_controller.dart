@@ -62,6 +62,7 @@ class ModelCatalogController extends BaseController {
     _refreshing = true;
     update();
     try {
+      if (isDisposed) return;
       _running = null;
       final hardware = await _probe();
       if (isDisposed) return;
@@ -130,6 +131,7 @@ class ModelCatalogController extends BaseController {
     _running = null;
     update();
     try {
+      if (isDisposed) return;
       try {
         final value = await _probe();
         if (isDisposed) return;
@@ -246,7 +248,12 @@ class ModelCatalogController extends BaseController {
 
   @override
   void dispose() {
-    service.close();
-    super.dispose();
+    if (isDisposed) return;
+    try {
+      super.dispose();
+    } finally {
+      // External client cleanup can reenter this controller. Revoke first.
+      service.close();
+    }
   }
 }

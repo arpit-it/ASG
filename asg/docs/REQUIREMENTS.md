@@ -40162,6 +40162,12 @@ Status: Done via PR #1048 merge50a19146e2220cd02d5bdbd2854d625a225e1610. A repor
 
 ### CE01-OT1 — Actual observation lease refusal after owner exit — #404
 
-- Status: In progress; claimed404-inherited-observation-lease; source fixture implementation started from passing bounded Mac prototype. Existing pure owner-change check does not establish actual fork/reparent behavior.
+- Status: Done (bounded non-transferability prerequisite) via PR #1063 merged7a7ca230a3fc06f6653d45647f06f3bd5a65fac; claimed404-inherited-observation-lease; source fixture implementation started from passing bounded Mac prototype. Existing pure owner-change check does not establish actual fork/reparent behavior.
 - Acceptance: real Darwin ARM64 owner captures a directly owned child lease and exits; inherited handle refuses observation before any backend query after reparenting. Fixed descendants have finite self-deadlines and nonce terminal handshakes; failure cleanup waits bounded handshakes or retains private files. Signal only the retained direct parent, never discovered/orphan PIDs.
 - Validation: actual positive and injected early-observer-failure cases, existing owned-child regressions and selected policy checks; explicit unsupported-host skip under400, fresh review/CI/merge. This proves non-transferability only; no surviving authentication, kernel descendant cessation or automatic recovery.
+
+### F22-CG1 — Catalog probe admission and disposal ordering — #396
+
+- Status: In progress; claimed396-catalog-probe-admission; implemented,60catalog/transport testsPASS andanalysisclean; finalselected/review/CI/merge pending. Controlled actual-controller baselines dispatch probes after legal post-update disposal in initialize/refreshPreferred; an active client-close callback reentering disposal also produces ConcurrentModificationError. Client-close exceptions alone are already contained; no such new defect claimed.
+- Acceptance: recheck closure after publishing status and before hardware-probe dispatch; reset busy flags on refusal. Latch closure before external service cleanup and make repeated/reentrant disposal safe, preserving normal catalog checks, private late results and existing client cleanup. No new network/process/model authority.
+- Validation: actual controller/fake probe and held HTTP client regressions, existing catalog/transport checks, format/analyze, selected tests/fresh review/actual CI/protected merge. No real hardware probe, network or inference in new cases.

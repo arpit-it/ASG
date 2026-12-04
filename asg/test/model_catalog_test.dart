@@ -121,7 +121,116 @@ class PendingPreferredService extends ModelCatalogService {
   }
 }
 
+class ClosingUpdateCatalog extends ModelCatalogController {
+  ClosingUpdateCatalog({required super.service, required super.probe});
+  void Function()? afterNotification;
+  @override
+  void update() {
+    super.update();
+    final action = afterNotification;
+    afterNotification = null;
+    action?.call();
+  }
+}
+
+class HeldClosingCatalogClient extends http.BaseClient {
+  final entered = Completer<void>();
+  final response = Completer<http.StreamedResponse>();
+  int closes = 0;
+  void Function()? onClose;
+  bool throwOnClose = false;
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    entered.complete();
+    return response.future;
+  }
+
+  @override
+  void close() {
+    closes++;
+    final action = onClose;
+    onClose = null;
+    action?.call();
+    if (throwOnClose) throw StateError('PRIVATE_CLIENT_CLOSE');
+  }
+}
+
 void main() {
+  for (final initialize in [true, false]) {
+    test(
+      'catalog refuses probe after status update closes initialize=$initialize',
+      () async {
+        var probes = 0, requests = 0;
+        final controller = ClosingUpdateCatalog(
+          service: ModelCatalogService(
+            client: MockClient((_) async {
+              requests++;
+              return http.Response('{}', 500);
+            }),
+          ),
+          probe: () async {
+            probes++;
+            return const ModelHardware(appleSilicon: false);
+          },
+        );
+        // Dispose only after notification has returned, never inside notifyListeners.
+        controller.afterNotification = controller.dispose;
+        if (initialize) {
+          await controller.initialize();
+        } else {
+          await controller.refreshPreferred();
+        }
+        expect(controller.isDisposed, isTrue);
+        expect(probes, 0);
+        expect(requests, 0);
+        expect(controller.busy, isFalse);
+      },
+    );
+  }
+
+  for (final mode in ['throw', 'reenter-dispose', 'reenter-probe']) {
+    test('catalog closes before external client cleanup $mode', () async {
+      final client = HeldClosingCatalogClient();
+      var probes = 0;
+      final controller = ModelCatalogController(
+        service: ModelCatalogService(client: client),
+        probe: () async {
+          probes++;
+          return const ModelHardware(appleSilicon: false);
+        },
+      );
+      final checking = controller.check(entry);
+      await client.entered.future;
+      bool? closedInCallback;
+      client.throwOnClose = mode == 'throw';
+      client.onClose = () {
+        closedInCallback = controller.isDisposed;
+        if (mode == 'reenter-dispose') controller.dispose();
+        if (mode == 'reenter-probe') unawaited(controller.initialize());
+      };
+      Object? escaped;
+      try {
+        controller.dispose();
+      } catch (error) {
+        escaped = error;
+      }
+      final closed = controller.isDisposed;
+      client.throwOnClose = false;
+      if (!controller.isDisposed) controller.dispose();
+      client.response.complete(
+        http.StreamedResponse(const Stream.empty(), 503),
+      );
+      await checking;
+      expect(escaped, isNull);
+      expect(closed, isTrue);
+      expect(closedInCallback, isTrue);
+      expect(probes, 0);
+      expect(client.closes, 1);
+      expect(controller.busy, isFalse);
+      expect(controller.error(entry), isNull);
+      expect(controller.metadata(entry), isNull);
+    });
+  }
   test(
     'source context binds to pinned config and text context takes precedence',
     () async {
