@@ -40207,6 +40207,13 @@ Status: Done via PR #1048 merge50a19146e2220cd02d5bdbd2854d625a225e1610. A repor
 
 ### F12-OP1 — Require explicit observed worker stdin/TTY policy — #406
 
-- Status: In progress; claimed406-worker-stdio-policy after verified PR1069 merge. Existing fixed-inert probe prerequisite regression; no broader execution dependency waived.
+- Status: Done (bounded increment); PR #1070 verified merge c430bebdf6cf921faa5ee5f7c9d4090adc9dfdff, reviewed headc37584cd01d65289f7c6e14ba67e16c046b43674, fresh review6188630896 and actualCI47331248068 requiredSUCCESS. Existing fixed-inert probe prerequisite regression; no broader execution dependency waived.
 - Acceptance: OpenStdin and Tty observations must each be explicit false before Start/Stop/removal. Missing/null/nonboolean observations refuse with unknown cleanup; recorded execution retains exact creation intent without ownership publication. Valid explicit-false controls and existing policy/identity/cleanup behavior remain unchanged.
 - Validation: ordinary execute controlPASS/12malformed subcasesFAIL and recorded actual-private-publication controlPASS/4missing-null subcasesFAIL on baseline. Permanent matrices, related container/probe regressions, selected Python/policy checks, exact fresh review/CI/protected merge. Deterministic daemon only; no live Docker, arbitrary candidate, runtime/model, actual containment or new recovery authority claim.
+
+
+### F11-HP1 — Explicit malformed preview-header refusal — #402
+
+- Status: In progress; claimed402-preview-header-refusal after verified PR1070 merge.
+- Acceptance: duplicate policy headers return403 with an empty body for fixed/reviewed previews; valid requests still return200/exact snapshot bytes, unchanged host URL and source files. Preserve security headers, routing, consent and Stop behavior.
+- Validation: actual owned loopback baseline duplicate Origin/fetch-site returned200empty, foreign single-origin403 and subsequent valid200. Permanent raw-socket matrix, related native preview/controller regressions, format/analyze/inventory/selected checks, fresh exact review/required CI/protected merge. This is response-status misclassification; no existing content exposure or authorization bypass asserted. Native macOS eligibility under400; no actual-browser/live-inference claim.
