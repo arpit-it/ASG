@@ -15,7 +15,98 @@ import 'package:asg/models/candidate_source_proposal.dart';
 import 'package:asg/services/self_snapshot.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+// Place with test helpers. The callback runs after notification unwinds;
+// disposal is never invoked inside ChangeNotifier.notifyListeners.
+class _ClosingInspectionOwner extends SelfSnapshotController {
+  void Function()? afterNotification;
+
+  @override
+  void update() {
+    super.update();
+    final callback = afterNotification;
+    afterNotification = null;
+    callback?.call();
+  }
+}
+
+class _ObservedInspectionDirectory implements Directory {
+  _ObservedInspectionDirectory(this.real, this.observe);
+  final Directory real;
+  final void Function(String operation) observe;
+
+  @override
+  String get path => real.path;
+  @override
+  Future<String> resolveSymbolicLinks() {
+    observe('resolve');
+    return real.resolveSymbolicLinks();
+  }
+
+  @override
+  Stream<FileSystemEntity> list({
+    bool recursive = false,
+    bool followLinks = true,
+  }) {
+    observe('list');
+    return real.list(recursive: recursive, followLinks: followLinks);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
+  // Insert inside existing self_snapshot_native_test.dart main().
+  for (final close in [false, true]) {
+    test(
+      'native recovery inspection ${close ? 'closed before dispatch' : 'normal control'}',
+      () async {
+        final temp = await Directory.systemTemp.createTemp(
+          'asg406-inspection-',
+        );
+        final root = Directory(await temp.resolveSymbolicLinks());
+        final marker = File('${root.path}/retained.txt');
+        await marker.writeAsString('preserved');
+        final controller = _ClosingInspectionOwner();
+        var resolves = 0, lists = 0, postClose = 0;
+        if (close) controller.afterNotification = controller.dispose;
+        try {
+          // Use the production inspection service. Only the actual Directory
+          // metadata calls are counted; no process is launched or signalled.
+          await IOOverrides.runZoned(
+            () => controller.inspect(root.path),
+            createDirectory: (_) =>
+                _ObservedInspectionDirectory(root, (operation) {
+                  if (controller.isDisposed) postClose++;
+                  if (operation == 'resolve') {
+                    resolves++;
+                  } else {
+                    lists++;
+                  }
+                }),
+          );
+          expect(await marker.readAsString(), 'preserved');
+          expect(controller.busy, false);
+          if (close) {
+            expect(controller.status, isNull);
+          } else {
+            expect(controller.status, 'No incomplete snapshot folders found.');
+          }
+          expect(
+            {'resolve': resolves, 'list': lists, 'postClose': postClose},
+            close
+                ? {'resolve': 0, 'list': 0, 'postClose': 0}
+                : {'resolve': 1, 'list': 1, 'postClose': 0},
+          );
+        } finally {
+          if (!controller.isDisposed) controller.dispose();
+          await root.delete(recursive: true);
+        }
+      },
+      skip: Platform.isMacOS ? false : 'Native snapshot inspection requires macOS; acceptance deferred under #400.',
+    );
+  }
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(

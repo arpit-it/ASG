@@ -444,6 +444,7 @@ class SelfSnapshotController extends BaseController {
     final retained = _retainedPreparation;
     var containsRetainedPath = false;
     try {
+      if (isDisposed) return;
       final found = await _inspect(destination);
       if (isDisposed) return;
       containsRetainedPath = found.paths.contains(retained?.path);

@@ -40221,6 +40221,13 @@ Status: Done via PR #1048 merge50a19146e2220cd02d5bdbd2854d625a225e1610. A repor
 
 ### F22-IC1 — Release inventory requests after refusal/deadline — #396
 
-- Status: In progress; claimed396-inventory-request-cleanup after verified PR1071 merge.
+- Status: Done (bounded increment); PR #1072 verified mergeb519c2a59563bd5204037e682d6e117c223eeb1f, reviewed head80990946f224e48fa97c39884e9b5d6bbcc13382, freshreview6189197988 and actualCI47337504121 requiredSUCCESS.
 - Acceptance: inventory owns abortable request/response-reader cleanup after refusal, oversize, deadline and completion, including late responses from injected clients ignoring abort. Keep cleanup faults private/bounded; borrowed check client remains usable. Preserve3s/64KiB bounds, exact inventory/duplicateJSON/advertised-limits semantics and guidance.
 - Validation: actual Chrome syntheticfetch production inspect baseline held200/503 signal remained unaborted after visible result; expanded browser3FAIL/validcontrolPASS and VM8FAIL cleanup matrices. Permanent VM/Chrome cases, relevant inventory/settings/connection regressions, format/analyze/inventory/selected checks, fresh exact review/requiredCI/protectedmerge. No external HTTP, model/inference, browser-app acceptance, physical server cancellation or capacity certification claim.
+
+
+### F12-SI1 — Refuse snapshot inspection dispatch after closure — #406
+
+- Status: In progress; claimed406-snapshot-inspection-admission after verified PR1072 merge.
+- Acceptance: closure after initial notification prevents a new inspection service call/native directory resolution/enumeration, busy resets and status remains unpublished. Normal inspection preserves exact selected-destination behavior and marker bytes.
+- Validation: portable baseline unwantedservicecalls1 and actual defaultnative baseline resolve1/list1/postclose2; positivecontrolPASS. Permanent portable and actualprivatefilesystem cases, relevant snapshot/controller regressions, format/analyze/inventory/selectedchecks, fresh exactreview/requiredCI/protectedmerge. Existingpostawaitguard already suppresses report; no Stop/mutation/execution/admitted-scan cancellation or unavailable-platform claim; nativeMac#400explicit.
