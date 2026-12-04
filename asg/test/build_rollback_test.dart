@@ -26,8 +26,17 @@ class AtomicRecords implements ConditionalRecordStorage {
   final values = <String, String>{};
   bool fail = false;
   Object? privateFailure;
+  Future<void> Function()? afterCommit;
+  final unreadableKeys = <String>{};
+  final readOverrides = <String, String?>{};
+  int commits = 0;
   @override
-  String? getString(String key) => values[key];
+  String? getString(String key) {
+    if (unreadableKeys.contains(key)) throw StateError('PRIVATE_ROLLBACK_READ');
+    if (readOverrides.containsKey(key)) return readOverrides[key];
+    return values[key];
+  }
+
   @override
   Future<bool> setString(String key, String value) async {
     values[key] = value;
@@ -40,13 +49,32 @@ class AtomicRecords implements ConditionalRecordStorage {
     required Map<String, String> updates,
     required void Function() authorize,
   }) async {
-    authorize();
+    commits++;
     if (privateFailure != null) throw privateFailure!;
     if (fail ||
         expected.entries.any((entry) => values[entry.key] != entry.value)) {
       throw StateError('Commit refused');
     }
+    authorize();
     values.addAll(updates);
+    await afterCommit?.call();
+  }
+}
+
+class CleanupRollbackHost extends FixtureHost {
+  CleanupRollbackHost(this.mode);
+  final String mode;
+  int cleanups = 0;
+  @override
+  Future<void> dispose() {
+    cleanups++;
+    disposed = true;
+    server = false;
+    if (mode == 'sync') throw StateError('PRIVATE_ROLLBACK_CLEANUP');
+    if (mode == 'async') {
+      return Future<void>.error(StateError('PRIVATE_ROLLBACK_CLEANUP'));
+    }
+    return Future<void>.value();
   }
 }
 
@@ -87,6 +115,147 @@ void main() {
     expectedWorking: current,
     confirmed: confirmed,
   );
+  test(
+    'committed rollback with lost delivery keeps the published preview',
+    () async {
+      records.afterCommit = () async {
+        records.afterCommit = null;
+        throw StateError('PRIVATE_ROLLBACK_DELIVERY');
+      };
+      expect(await restore(), isTrue);
+      expect(store.load('p')!.toJson(), selected.project.toJson());
+      expect(controller.result!.toJson(), selected.project.toJson());
+      expect(controller.host, newHost);
+      expect(newHost.server, isTrue);
+      expect(newHost.disposed, isFalse);
+      expect(controller.error, isNull);
+    },
+  );
+
+  for (final stale in ['changed', 'unreadable', 'staleCache']) {
+    test(
+      'uncertain rollback $stale retains replacement ownership until close',
+      () async {
+        controller.dispose();
+        final retainedOld = CleanupRollbackHost('sync');
+        final retainedNew = CleanupRollbackHost('async');
+        oldHost = retainedOld;
+        newHost = retainedNew;
+        controller = SourceGenerationController(
+          project: project,
+          definition: definition,
+          store: store,
+          host: oldHost,
+          createRollbackHost: () => newHost,
+        );
+        await controller.startPreview();
+        final oldCache = Map.of(records.values);
+        records.afterCommit = () async {
+          records.afterCommit = null;
+          if (stale == 'changed') {
+            records.values[key] = '${records.values[key]} ';
+          } else if (stale == 'unreadable') {
+            records.unreadableKeys.add(key);
+          } else {
+            records.readOverrides.addAll({
+              for (final key in records.values.keys) key: oldCache[key],
+            });
+          }
+          throw StateError('PRIVATE_ROLLBACK_DELIVERY');
+        };
+        expect(await restore(), isFalse);
+        expect(controller.available, isFalse);
+        expect(controller.busy, isFalse);
+        expect(controller.error, contains('could not be confirmed'));
+        expect(controller.error, isNot(contains('PRIVATE')));
+        expect(controller.error, isNot(contains('current work is preserved')));
+        expect(controller.host, oldHost);
+        expect(oldHost.server, isTrue);
+        expect(newHost.server, isTrue);
+        expect(newHost.disposed, isFalse);
+        final saved = Map.of(records.values);
+        final commits = records.commits;
+        expect(await restore(), isFalse);
+        expect(records.values, saved);
+        expect(records.commits, commits);
+        records.unreadableKeys.clear();
+        records.readOverrides.clear();
+        expect(store.load('p')!.toJson(), selected.project.toJson());
+        expect(controller.result!.toJson(), current.toJson());
+        controller.dispose();
+        await Future<void>.delayed(Duration.zero);
+        expect(retainedOld.cleanups, 1);
+        expect(retainedNew.cleanups, 1);
+        expect(newHost.disposed, isTrue);
+        expect(newHost.server, isFalse);
+        expect(newHost.verifications + newHost.generations, 0);
+      },
+    );
+  }
+
+  for (final cleanup in ['sync', 'async']) {
+    for (final lost in [false, true]) {
+      test(
+        'published rollback contains old cleanup $cleanup lost=$lost',
+        () async {
+          controller.dispose();
+          final retired = CleanupRollbackHost(cleanup);
+          oldHost = retired;
+          controller = SourceGenerationController(
+            project: project,
+            definition: definition,
+            store: store,
+            host: oldHost,
+            createRollbackHost: () => newHost,
+          );
+          await controller.startPreview();
+          if (lost) {
+            records.afterCommit = () async {
+              records.afterCommit = null;
+              throw StateError('PRIVATE_ROLLBACK_DELIVERY');
+            };
+          }
+          expect(await restore(), isTrue);
+          await Future<void>.delayed(Duration.zero);
+          expect(controller.host, newHost);
+          expect(controller.result!.toJson(), selected.project.toJson());
+          expect(controller.error, isNull);
+          expect(retired.cleanups, 1);
+          expect(newHost.server, isTrue);
+          expect(newHost.disposed, isFalse);
+        },
+      );
+    }
+    test(
+      'precommit rollback refusal contains replacement cleanup $cleanup',
+      () async {
+        final rejected = CleanupRollbackHost(cleanup);
+        newHost = rejected;
+        records.fail = true;
+        expect(await restore(), isFalse);
+        expect(controller.busy, isFalse);
+        expect(records.getString(key), before);
+        expect(controller.host, oldHost);
+        expect(oldHost.server, isTrue);
+        expect(rejected.cleanups, 1);
+        expect(controller.error, isNot(contains('PRIVATE')));
+      },
+    );
+  }
+
+  test('rollback closed after commit delivery retains saved result and cleans owned hosts', () async {
+    records.afterCommit = () async {
+      records.afterCommit = null;
+      controller.dispose();
+      throw StateError('PRIVATE_ROLLBACK_DELIVERY');
+    };
+    expect(await restore(), isTrue);
+    await Future<void>.delayed(Duration.zero);
+    expect(store.load('p')!.toJson(), selected.project.toJson());
+    expect(newHost.disposed, isTrue);
+    expect(controller.busy, isFalse);
+  });
+
   test('requires confirmation and exact saved successful selection', () async {
     expect(await restore(confirmed: false), isFalse);
     expect(
