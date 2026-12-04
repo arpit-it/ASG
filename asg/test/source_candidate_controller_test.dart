@@ -97,6 +97,21 @@ class InterruptedCheckHost extends FixtureHost {
   }
 }
 
+class FailedOutcomeCheckpointHost extends FixtureHost {
+  void Function()? beforeFailure;
+  @override
+  Future<GeneratedProject> verify(
+    GeneratedProject value,
+    GenerationProgress progress, {
+    bool resume = false,
+  }) async {
+    verifications++;
+    await progress(value.copy(pendingOperation: 'resolve'));
+    beforeFailure?.call();
+    throw StateError('PRIVATE_VERIFY_FAILURE');
+  }
+}
+
 class ClosingStopSignalHost extends InterruptedCheckHost {
   void Function()? onSignal;
   @override
@@ -2314,6 +2329,58 @@ void main() {
       expect(workingHost.server, isTrue);
     },
   );
+
+  for (final close in [false, true]) {
+    test(
+      'failed outcome checkpoint retains closed state close=$close',
+      () async {
+        final initial = candidate.result, evidence = candidate.evidence;
+        final publish = candidate.publish;
+        candidate.dispose();
+        final host = FailedOutcomeCheckpointHost();
+        candidate = SourceCandidateController(
+          project: project,
+          candidate: initial,
+          evidence: evidence,
+          records: records,
+          host: host,
+          publish: publish,
+        );
+        final entered = Completer<void>(), release = Completer<void>();
+        host.beforeFailure = () {
+          records.beforeCommit = () async {
+            records.beforeCommit = null;
+            entered.complete();
+            await release.future;
+            throw StateError('PRIVATE_FAILURE_CHECKPOINT');
+          };
+        };
+        var notifications = 0;
+        candidate.addListener(() {
+          notifications++;
+        });
+        final running = candidate.verify(approved: true);
+        await entered.future;
+        final priorError = candidate.error;
+        expect(priorError, isNotNull);
+        final before = Map.of(records.values);
+        if (close) candidate.dispose();
+        final count = notifications;
+        release.complete();
+        await running;
+        expect(records.values, before);
+        expect(candidate.busy, isFalse);
+        expect(candidate.error, isNot(contains('PRIVATE')));
+        expect(host.operations, isEmpty);
+        if (close) {
+          expect(candidate.error, priorError);
+          expect(notifications, count);
+        } else {
+          expect(candidate.error, contains('checkpoint could not be saved'));
+        }
+      },
+    );
+  }
 
   for (final fail in [false, true]) {
     test(

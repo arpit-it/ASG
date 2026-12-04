@@ -527,7 +527,9 @@ class SourceCandidateController extends BaseController {
             );
           }
         } catch (_) {
-          _error = '$_error Candidate checkpoint could not be saved.';
+          if (!isDisposed) {
+            _error = '$_error Candidate checkpoint could not be saved.';
+          }
         }
       }
     } finally {

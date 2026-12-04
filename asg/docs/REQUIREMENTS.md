@@ -40402,3 +40402,11 @@ P0 CE01/F03; admitted next bounded regression from exact controlled fixture2FAIL
 CE01-CS1 claimed404-candidate-stop-closed-state and implemented both closed-error guards. Permanent baseline2FAIL then related139PASS; analysis/format clean. Preserve normal live failure reporting and Stop draining; final selected checks/review/publication/merge pending. Active ownership retained.
 
 CE01-CS1 coherent scope includes interrupted-check acknowledgement success/error after closure; transaction admission remains unchanged. Final related141PASS; selected exact revision checks/publication pending.
+
+### CE01-NK1 — native acknowledgement closure commit boundary (#404)
+P0 CE01/F03; STARTED claimed404-native-ack-close after CS1 verified merge. Permanent real native owner-bound admission/pending checkpoint and cold reopen: close while ack held beforeauthorization preserves full map/ackabsent/unfinished; close afterdurablecommit retains exact intended updates/ackpresent/finished. Both retain prior closed error, no latenotifications, drain/busy finish and exact nonnull working bytes; pending resolve/results0 remain observationally unchanged. No host commands, actual exit/cleanup or new reconciliation authority. Clean draft2PASS; copied afterclaim, permanent focused checks/publication pending.
+
+CE01-NK1 permanent native boundary implementation validated related143PASS, analysis/format clean. Owned branch/claim retained; final selected checks/review/publication/merge pending.
+
+### CE01-FC1 — failed outcome checkpoint error after closure (#404)
+P0 CE01/F03; actual controlled baseline normal1PASS/closed1FAIL /tmp/asg404-failure-checkpoint-closed-state.log. Failure handling begins while alive, awaits failed-outcome checkpoint, then appends an error after closure if storage refuses. Acceptance: closed diagnostic/notifications and exact records unchanged; live controller retains safe save-failure suffix; busy/drain finish, no fabricated command outcome. Preserve native NK1 work locally; explicit clean scope handoff to claimed404-closed-recovery-batch includes candidate controller/existing tests; batch related native+code in one PR.
