@@ -13,6 +13,7 @@ import '../models/candidate_recovery_acknowledgement.dart';
 import '../models/agent_execution_checkpoint.dart';
 import '../models/source_generation.dart';
 import 'record_storage.dart';
+import 'agent_execution_checkpoint_store.dart';
 import 'candidate_request_lineage_store.dart';
 import '../models/session_proposal_reference.dart';
 import 'agent_task_history_store.dart';
@@ -118,8 +119,9 @@ class CandidateVerificationStore {
         if (executionRaw == null) {
           throw StateError('Execution evidence is missing.');
         }
-        final execution = AgentExecutionCheckpoint.fromJson(
-          jsonDecode(executionRaw),
+        final execution = AgentExecutionCheckpointStore.decode(
+          executionRaw,
+          request.dispatchId.split(':').first,
         );
         final dispatch = request.dispatchId.split(':');
         final matchesExecution =
@@ -340,7 +342,10 @@ class CandidateVerificationStore {
       if (executionRaw == null) {
         throw StateError('Interrupted execution evidence is missing.');
       }
-      var saved = AgentExecutionCheckpoint.fromJson(jsonDecode(executionRaw));
+      var saved = AgentExecutionCheckpointStore.decode(
+        executionRaw,
+        expected.dispatchId!.split(':').first,
+      );
       if (saved.dispatchId != expected.dispatchId) {
         throw StateError('Interrupted execution changed.');
       }
@@ -421,8 +426,9 @@ class CandidateVerificationStore {
       if (expectedExecution == null) {
         throw StateError('Verification execution evidence is missing.');
       }
-      final saved = AgentExecutionCheckpoint.fromJson(
-        jsonDecode(expectedExecution),
+      final saved = AgentExecutionCheckpointStore.decode(
+        expectedExecution,
+        id.split(':').first,
       );
       if (saved.dispatchId != id ||
           saved.phase != AgentExecutionPhase.executing) {
