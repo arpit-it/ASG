@@ -534,8 +534,11 @@ Future<String> _proposalHelper({
   if (!supportsSelfSnapshot || ![snapshot, python].every(path.isAbsolute)) {
     throw const FormatException('Invalid proposal inputs.');
   }
+  if (stopped()) throw StateError('Proposal stopped.');
   final candidate = await Directory(snapshot).resolveSymbolicLinks();
+  if (stopped()) throw StateError('Proposal stopped.');
   final interpreter = await File(python).resolveSymbolicLinks();
+  if (stopped()) throw StateError('Proposal stopped.');
   if (path.isWithin(candidate.toLowerCase(), interpreter.toLowerCase())) {
     throw const FormatException('Choose trusted Python outside the candidate.');
   }
@@ -545,11 +548,16 @@ Future<String> _proposalHelper({
   Process? process;
   var settled = false;
   try {
+    // Acquired temporary work still belongs to finally even if Stop arrived
+    // during acquisition. Refuse each new preparation step after an await.
+    if (stopped()) throw StateError('Proposal stopped.');
     final helper = File(path.join(temporary.path, 'prepare_self_candidate.py'));
-    await helper.writeAsString(
-      await rootBundle.loadString('tools/prepare_self_candidate.py'),
-      flush: true,
+    final helperSource = await rootBundle.loadString(
+      'tools/prepare_self_candidate.py',
     );
+    if (stopped()) throw StateError('Proposal stopped.');
+    await helper.writeAsString(helperSource, flush: true);
+    if (stopped()) throw StateError('Proposal stopped.');
     final arguments = ['-I', '-S', '-B', helper.path];
     if (proposal == null) {
       arguments.addAll(['--proposal-read', snapshot, file!]);
