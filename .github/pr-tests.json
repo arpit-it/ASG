@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "flutter": [
+    "asg/test/source_candidate_controller_test.dart",
+    "asg/test/candidate_promotion_native_test.dart",
+    "asg/test/architecture_test.dart"
+  ],
+  "browser": [],
+  "python": []
+}

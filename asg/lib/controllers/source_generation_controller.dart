@@ -164,7 +164,7 @@ class SourceGenerationController extends BaseController {
     _error = null;
     update();
     GenerationHost? replacement;
-    var committed = false;
+    var committed = false, retained = false;
     try {
       final records = store.records;
       if (records is! ConditionalRecordStorage) {
@@ -196,23 +196,41 @@ class SourceGenerationController extends BaseController {
       // The existing host remains alive until the durable switch succeeds.
       final uri = await replacement.startPreview(entry.project);
       check();
-      await records.commitRecords(
+      final updates = <String, String>{
+        key: value,
+        'studio.generationPrevious.v1.${project.id}': old,
+      };
+      if (!await _commitWorkingPublication(
+        records: records,
         expected: {key: old},
-        updates: {
-          key: value,
-          'studio.generationPrevious.v1.${project.id}': old,
-        },
+        updates: updates,
         authorize: check,
-      );
+      )) {
+        _publicationUnconfirmed = true;
+        retained = true;
+        if (isDisposed) {
+          unawaited(
+            Future<void>.sync(replacement.dispose).catchError((Object _) {}),
+          );
+        } else {
+          _uncertainRollbackHosts.add(replacement);
+          _error = 'Rollback could not be confirmed. Reopen Build and inspect the saved working version before another action.';
+        }
+        return false;
+      }
       final previousHost = _host;
       _host = replacement;
       _result = entry.project;
       _preview = uri;
       committed = true;
       if (isDisposed) {
-        unawaited(replacement.dispose().catchError((Object _) {}));
+        unawaited(
+          Future<void>.sync(replacement.dispose).catchError((Object _) {}),
+        );
       }
-      unawaited(previousHost.dispose().catchError((Object _) {}));
+      unawaited(
+        Future<void>.sync(previousHost.dispose).catchError((Object _) {}),
+      );
       return true;
     } catch (_) {
       if (!isDisposed) {
@@ -220,11 +238,57 @@ class SourceGenerationController extends BaseController {
       }
       return false;
     } finally {
-      if (!committed && replacement != null) {
-        await replacement.dispose().catchError((Object _) {});
+      try {
+        if (!committed && !retained && replacement != null) {
+          await Future<void>.sync(replacement.dispose)
+              .catchError((Object _) {});
+        }
+      } finally {
+        _busy = false;
+        update();
       }
-      _busy = false;
-      update();
+    }
+  }
+
+  /// Confirms only this caller's frozen output set. A stale cache after
+  /// authorization is uncertainty, never proof that publication was refused.
+  Future<bool> _commitWorkingPublication({
+    required ConditionalRecordStorage records,
+    required Map<String, String?> expected,
+    required Map<String, String> updates,
+    required void Function() authorize,
+  }) async {
+    final before = <String, String?>{
+      for (final key in updates.keys) key: records.getString(key),
+    };
+    final published = <String, String?>{...expected, ...updates};
+    bool matches(Map<String, String?> snapshot) => snapshot.entries.every(
+      (entry) => records.getString(entry.key) == entry.value,
+    );
+    var publicationAuthorized = false;
+    try {
+      await records.commitRecords(
+        expected: expected,
+        updates: updates,
+        authorize: () {
+          authorize();
+          publicationAuthorized = true;
+        },
+      );
+      return true;
+    } catch (error, stack) {
+      var observedPublished = false, observedBefore = false;
+      try {
+        observedPublished = matches(published) && matches(published);
+        observedBefore = matches(before) && matches(before);
+      } catch (_) {
+        // Unreadable or mixed observations cannot establish either outcome.
+      }
+      if (publicationAuthorized && observedPublished) return true;
+      if (!publicationAuthorized && observedBefore) {
+        Error.throwWithStackTrace(error, stack);
+      }
+      return false;
     }
   }
 
@@ -233,6 +297,7 @@ class SourceGenerationController extends BaseController {
   String? _error;
   String? get error => _error;
   bool _busy = false, _historyInvalid = false, _publicationUnconfirmed = false;
+  final _uncertainRollbackHosts = Set<GenerationHost>.identity();
   bool get busy => _busy;
   bool _verifying = false;
   bool get verifying => _verifying;
@@ -469,42 +534,16 @@ class SourceGenerationController extends BaseController {
         generationKey: publishedWorking,
         'studio.generationPrevious.v1.${project.id}': old,
       };
-      final before = <String, String?>{
-        for (final key in updates.keys) key: records.getString(key),
-      };
-      final published = <String, String?>{...expected, ...updates};
-      bool matches(Map<String, String?> snapshot) => snapshot.entries.every(
-        (entry) => records.getString(entry.key) == entry.value,
-      );
-      var publicationAuthorized = false;
-      try {
-        await records.commitRecords(
-          expected: expected,
-          updates: updates,
-          authorize: () {
-            check();
-            publicationAuthorized = true;
-          },
-        );
-      } catch (error, stack) {
-        var observedPublished = false, observedBefore = false;
-        try {
-          observedPublished = matches(published) && matches(published);
-          observedBefore = matches(before) && matches(before);
-        } catch (_) {
-          // An unreadable or mixed observation is uncertainty, never refusal.
-        }
-        if (!publicationAuthorized || !observedPublished) {
-          // The storage contract calls authorize before any publication. Once
-          // authorized, cached old bytes cannot establish that commit failed.
-          if (!publicationAuthorized && observedBefore) {
-            Error.throwWithStackTrace(error, stack);
-          }
-          unconfirmed = true;
-          _publicationUnconfirmed = true;
-          _error = CandidatePromotionUnconfirmed.message;
-          throw const CandidatePromotionUnconfirmed();
-        }
+      if (!await _commitWorkingPublication(
+        records: records,
+        expected: expected,
+        updates: updates,
+        authorize: check,
+      )) {
+        unconfirmed = true;
+        _publicationUnconfirmed = true;
+        _error = CandidatePromotionUnconfirmed.message;
+        throw const CandidatePromotionUnconfirmed();
       }
       // The atomic commit is the publication point. No cancellable work follows.
       final previousHost = _host;
@@ -908,6 +947,12 @@ class SourceGenerationController extends BaseController {
   void dispose() {
     if (isDisposed) return;
     super.dispose();
-    unawaited(Future<void>.sync(host.dispose).catchError((Object _) {}));
+    final owned = Set<GenerationHost>.identity()
+      ..add(host)
+      ..addAll(_uncertainRollbackHosts);
+    _uncertainRollbackHosts.clear();
+    for (final ownedHost in owned) {
+      unawaited(Future<void>.sync(ownedHost.dispose).catchError((Object _) {}));
+    }
   }
 }
