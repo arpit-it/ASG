@@ -223,9 +223,14 @@ class LocalModelProvider
       'text/event-stream',
     )) {
       // Compatibility with older non-streaming providers, without fake tokenization.
-      final body = await http.ByteStream(bodyStream)
-          .bytesToString()
-          .timeout(idleTimeout);
+      late final String body;
+      try {
+        body = await utf8.decoder.bind(bodyStream.timeout(idleTimeout)).join();
+      } on TimeoutException {
+        // Body inactivity must abort the owned request after headers too.
+        _closeClient();
+        rethrow;
+      }
       final data = _decodeResponse(body);
       _validateResponseModel(data);
       final choice = (data['choices'] as List).first as Map;

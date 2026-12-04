@@ -31,6 +31,137 @@ class HeaderOnlyClient extends http.BaseClient {
 }
 
 void main() {
+  for (final mode in ['progress', 'idle-gap', 'total-limit', 'cancel']) {
+    testWidgets('nonstream JSON inactivity respects byte progress $mode', (
+      tester,
+    ) async {
+      final body = StreamController<List<int>>();
+      final client = HeaderOnlyClient(
+        http.StreamedResponse(
+          body.stream,
+          200,
+          headers: {'content-type': 'application/json'},
+        ),
+      );
+      final provider = LocalModelProvider(
+        const LocalModelConfig(model: 'selected'),
+        client: client,
+        idleTimeout: const Duration(seconds: 1),
+        totalTimeout: Duration(seconds: mode == 'total-limit' ? 2 : 10),
+      );
+      String? answer;
+      Object? failure;
+      var finished = false;
+      final work = provider
+          .generate('PRIVATE_FIXED_PROMPT')
+          .join()
+          .then(
+            (value) {
+              answer = value;
+              finished = true;
+            },
+            onError: (Object error) {
+              failure = error;
+              finished = true;
+            },
+          );
+      await tester.pump();
+      var aborted = false;
+      (client.request! as http.AbortableRequest).abortTrigger!.then(
+        (_) => aborted = true,
+      );
+      final bytes = utf8.encode(
+        jsonEncode({
+          'model': 'selected',
+          'choices': [
+            {
+              'message': {'content': 'answer'},
+              'finish_reason': 'stop',
+            },
+          ],
+          'metrics': {
+            'finish_reason': 'stop',
+            'prompt_tokens': 1,
+            'completion_tokens': 1,
+          },
+        }),
+      );
+      try {
+        if (mode == 'progress') {
+          for (var index = 0; index < 4; index++) {
+            await tester.pump(const Duration(milliseconds: 600));
+            body.add(
+              bytes.sublist(
+                bytes.length * index ~/ 4,
+                bytes.length * (index + 1) ~/ 4,
+              ),
+            );
+            await tester.pump();
+            expect(provider.completedResponseModel, isNull);
+            expect(provider.completedMetrics, isNull);
+          }
+        } else {
+          await tester.pump(const Duration(milliseconds: 600));
+          body.add(bytes.sublist(0, bytes.length ~/ 4));
+          await tester.pump();
+          if (mode == 'idle-gap') {
+            await tester.pump(const Duration(milliseconds: 1100));
+          } else if (mode == 'total-limit') {
+            for (var index = 1; index < 3; index++) {
+              await tester.pump(const Duration(milliseconds: 600));
+              body.add(
+                bytes.sublist(
+                  bytes.length * index ~/ 4,
+                  bytes.length * (index + 1) ~/ 4,
+                ),
+              );
+              await tester.pump();
+            }
+            await tester.pump(const Duration(milliseconds: 250));
+          } else {
+            await provider.cancel();
+            body.addError(StateError('PRIVATE_LATE_BODY'));
+          }
+        }
+        unawaited(body.close());
+        // Drain EOF/cancellation futures outside the fake-clock microtask queue.
+        // Progress, idle and total timing above remains clock-controlled.
+        await tester.runAsync(() async {
+          await Future<void>.delayed(Duration.zero);
+        });
+        await tester.pump();
+        expect(
+          finished,
+          isTrue,
+          reason: 'Response EOF or refusal must settle the public request.',
+        );
+        await work;
+        if (mode == 'progress') {
+          expect(failure, isNull);
+          expect(answer, 'answer');
+          expect(provider.completedResponseModel, 'selected');
+          expect(provider.completedMetrics?.promptTokens, 1);
+        } else {
+          expect(answer, mode == 'cancel' ? '' : isNull);
+          if (mode == 'cancel') {
+            expect(failure, isNull);
+          } else {
+            expect(failure, isA<TimeoutException>());
+            expect('$failure', isNot(contains('PRIVATE')));
+          }
+          expect(aborted, isTrue);
+          expect(client.closes, greaterThanOrEqualTo(1));
+          expect(provider.completedResponseModel, isNull);
+          expect(provider.completedMetrics, isNull);
+        }
+      } finally {
+        unawaited(provider.cancel());
+        if (!body.isClosed) unawaited(body.close());
+        await tester.pump();
+      }
+    });
+  }
+
   for (final inputCeiling in [true, false]) {
     test(
       'HTTP 400 keeps typed token-limit reason inputCeiling=$inputCeiling',
