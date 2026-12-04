@@ -30,8 +30,9 @@ Future<Map<String, List<int>>> readHtmlStarterSnapshot({
   for (final entry in sources.entries) {
     check();
     final file = File(path.join(directory, entry.key));
-    if (await FileSystemEntity.type(file.path, followLinks: false) !=
-            FileSystemEntityType.file ||
+    final type = await FileSystemEntity.type(file.path, followLinks: false);
+    check();
+    if (type != FileSystemEntityType.file ||
         await file.resolveSymbolicLinks() != file.path) {
       throw const FormatException('Export file is missing or symbolic.');
     }
