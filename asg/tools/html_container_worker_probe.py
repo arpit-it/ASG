@@ -56,10 +56,12 @@ def command(argv, timeout=10):
     environment = dict(os.environ)
     for key in ('DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_TLS_VERIFY', 'DOCKER_CERT_PATH'):
         environment.pop(key, None)
+    # Acquisition spends the same budget. Popen itself is not interruptible here;
+    # a late returned handle is refused and still receives owned cleanup.
+    deadline = time.monotonic() + budget
     child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, env=environment)
     capture = None
-    deadline = time.monotonic() + budget
     try:
         capture = BoundedStageOutput(child.stdout)
         while child.poll() is None:
