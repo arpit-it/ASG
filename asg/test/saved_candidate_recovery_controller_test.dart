@@ -68,11 +68,15 @@ class AfterOpeningNotificationRecovery
 class ReopenInspectionHost extends IntentCheckHost
     implements CandidateSourceInspectionHost {
   void Function()? onSupported;
+  int supportReads = 0, callbackAt = 1;
   @override
   bool get supported {
-    final callback = onSupported;
-    onSupported = null;
-    callback?.call();
+    supportReads++;
+    if (supportReads == callbackAt) {
+      final callback = onSupported;
+      onSupported = null;
+      callback?.call();
+    }
     return super.supported;
   }
 
@@ -785,6 +789,7 @@ void main() {
     'first host',
     'second host',
     'supported',
+    'adoption',
   ]) {
     test('recovery opening admission closes at $closeAt', () async {
       final a = await admittedReopen(pending: true);
@@ -804,7 +809,9 @@ void main() {
         createHost: () {
           final host = ReopenInspectionHost();
           hosts.add(host);
-          if (closeAt == 'supported' && hosts.length == 1) {
+          if ((closeAt == 'supported' || closeAt == 'adoption') &&
+              hosts.length == 1) {
+            host.callbackAt = closeAt == 'adoption' ? 2 : 1;
             host.onSupported = c.dispose;
           }
           if ((closeAt == 'first host' && hosts.length == 1) ||
@@ -833,7 +840,10 @@ void main() {
                   : 2,
             ),
           );
-          expect(hosts.expand((h) => h.checked), isEmpty);
+          expect(
+            hosts.expand((h) => h.checked),
+            hasLength(closeAt == 'adoption' ? 2 : 0),
+          );
           expect(hosts.every((h) => h.disposals == 1), isTrue);
           expect(c.candidate, isNull);
           expect(c.error, isNull);
