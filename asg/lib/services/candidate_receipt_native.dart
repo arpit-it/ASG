@@ -9,6 +9,8 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
+import 'receipt_permissions_native.dart';
+
 import '../models/agent_recovery_decision.dart';
 import '../models/candidate_operation_receipt.dart';
 import '../models/candidate_launch_observation.dart';
@@ -19,8 +21,23 @@ import '../models/structured_proposal_json.dart';
 /// App-owned evidence outside the inherited candidate write boundary.
 /// This does not defend against another unrestricted process running as the user.
 final class CandidateReceiptFiles {
-  CandidateReceiptFiles({Future<Directory> Function()? root})
-    : _root = root ?? _defaultRoot;
+  CandidateReceiptFiles({
+    Future<Directory> Function()? root,
+    NativeReceiptPermissions Function()? permissions,
+  }) : _root = root ?? _defaultRoot,
+       _permissions = permissions ?? NativeReceiptPermissions.new;
+  final NativeReceiptPermissions Function() _permissions;
+  final _permissionOperations = <NativeReceiptPermissions>{};
+  bool _disposed = false;
+
+  Future<void> dispose() {
+    _disposed = true;
+    return Future.wait<void>([
+      for (final operation in _permissionOperations)
+        Future<void>.sync(operation.dispose),
+    ]);
+  }
+
   final Future<Directory> Function() _root;
 
   static Future<Directory> _defaultRoot() async => Directory(
@@ -91,8 +108,15 @@ final class CandidateReceiptFiles {
 
   Future<String> prepare(
     CandidateVerificationRun run,
-    void Function() authorize,
+    void Function() authorizeWrite,
   ) async {
+    void authorize() {
+      if (_disposed) throw StateError('Receipt preparation is closed.');
+      authorizeWrite();
+      if (_disposed) throw StateError('Receipt preparation is closed.');
+    }
+
+    authorize();
     if (run.finished) {
       throw StateError('Completed checks cannot dispatch receipts.');
     }
@@ -156,12 +180,21 @@ final class CandidateReceiptFiles {
     // before writing context, outside candidate and scratch profiles.
     final directory = await root.createTemp(_prefix(context.dispatchId));
     authorize();
-    final permissions = await Process.run('/bin/chmod', [
-      '700',
-      directory.path,
-    ]);
-    if (permissions.exitCode != 0 ||
-        (await directory.stat()).mode & 0x3f != 0) {
+    final permissionOperation = _permissions();
+    _permissionOperations.add(permissionOperation);
+    try {
+      await permissionOperation.makePrivate(
+        directory.path,
+        authorizePermissions: authorize,
+      );
+    } finally {
+      // Unknown acquisition/exit/pipe release remains retained for disposal.
+      if (!permissionOperation.busy) {
+        _permissionOperations.remove(permissionOperation);
+      }
+    }
+    authorize();
+    if ((await directory.stat()).mode & 0x3f != 0) {
       throw StateError('Candidate receipt storage could not be made private.');
     }
     authorize();
