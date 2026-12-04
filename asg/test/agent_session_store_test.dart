@@ -5,6 +5,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:asg/models/agent_session.dart';
+import 'package:asg/models/agent_session_binding.dart';
+import 'package:asg/services/agent_session_admission.dart';
+import 'package:asg/services/agent_task_history_store.dart';
+import 'package:asg/controllers/agent_session_controller.dart';
 import 'package:asg/models/agent_execution_checkpoint.dart';
 import 'package:asg/services/agent_execution_checkpoint_store.dart';
 import 'package:asg/models/build_plan.dart';
@@ -65,6 +69,146 @@ void main() {
     await seed(records);
     store = AgentSessionStore(records, project);
   });
+
+  test(
+    'native pending cancellation retains unknown outcome and working bytes',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final folder = await Directory.systemTemp.createTemp(
+        'asg-pending-cancel-',
+      );
+      final path = '${folder.path}/records.db';
+      var db = await databaseFactoryIo.openDatabase(path);
+      try {
+        var native = await StudioDatabase.migrate(db, preferences);
+        // Only baseline project/approval fixtures are copied; admission and
+        // cancellation below commit directly through the real native store.
+        for (final entry in records.values.entries) {
+          await native.setString(entry.key, entry.value);
+        }
+        final sessions = AgentSessionStore(native, project);
+        final selected = await sessions.create('pending', selection(records));
+        final approval = PlanApprovalStore(native)
+            .requireCurrentApproval(project);
+        final snapshot = GeneratedProject(
+          directory: '/candidate',
+          sdk: '/sdk',
+          python: 'python3',
+          confined: true,
+          sources: {'lib/main.dart': 'a' * 64},
+          approval: approval,
+          tasks: BuildPlan.parse(
+            approval.content,
+            board: RequirementsStore(native).load(project.id),
+          ).tasks,
+          phase: SourceGenerationPhase.verifying,
+          checkpointVersion: 1,
+          pendingOperation: 'resolve',
+        );
+        final workingKey = 'studio.generation.v1.${project.id}';
+        final working = jsonEncode(
+          GeneratedProject(
+            directory: '/working',
+            sdk: '/sdk',
+            python: 'python3',
+            sources: snapshot.sources,
+            phase: SourceGenerationPhase.ready,
+            steps: [
+              for (final operation in ['resolve', 'analyze', 'test', 'build'])
+                GenerationStep(
+                  operation: operation,
+                  exitCode: 0,
+                  output: 'retained working',
+                ),
+            ],
+            outputs: {'index.html': 'a' * 64, 'main.dart.js': 'b' * 64},
+          ).toJson(),
+        );
+        await native.setString(workingKey, working);
+        final journal = CandidateVerificationStore(native, project.id);
+        final run = await journal.start(
+          snapshot,
+          () {},
+          sessionAdmission: AgentSessionRunAdmission(
+            native,
+            project,
+            AgentSessionBinding.select(
+              session: selected,
+              projectId: project.id,
+              boardTaskId: 'Tresolve',
+            ),
+          ),
+        );
+        final raw = StoreRef<String, String>('records');
+        Future<Map<String, String>> disk() async => {
+          for (final row in await raw.find(db)) row.key: row.value,
+        };
+        final before = await disk();
+        await db.close();
+        db = await databaseFactoryIo.openDatabase(path);
+        native = await StudioDatabase.migrate(db, preferences);
+        final reopened = AgentSessionStore(native, project);
+        final controller = AgentSessionController(reopened)
+          ..load()
+          ..open('pending');
+        try {
+          expect(await disk(), before);
+          expect(controller.recoverySummary!.unresolved, 1);
+          expect(await controller.requestCancellation(), isTrue);
+          final after = await disk();
+          final changed = {
+            ...before.keys,
+            ...after.keys,
+          }.where((key) => before[key] != after[key]).toSet();
+          expect(changed, {selected.storageKey});
+          expect(controller.selected!.cancellationRequested, isTrue);
+          expect(controller.recoverySummary!.unresolved, 1);
+          final retained = CandidateVerificationStore(
+            native,
+            project.id,
+          ).load().runs.single;
+          expect(retained.dispatchId, run.dispatchId);
+          expect(retained.finished, isFalse);
+          expect(retained.snapshot.pendingOperation, 'resolve');
+          expect(retained.snapshot.steps, isEmpty);
+          expect(
+            AgentTaskHistoryStore(native, project.id).load(retained)!.results,
+            isEmpty,
+          );
+          expect(
+            after.keys.where(
+              (key) =>
+                  key.startsWith(CandidateVerificationStore.recoveryPrefix),
+            ),
+            isEmpty,
+          );
+          expect(native.getString(workingKey), working);
+          expect(
+            () => AgentSessionBinding.select(
+              session: controller.selected!,
+              projectId: project.id,
+              boardTaskId: 'Tresolve',
+            ),
+            throwsFormatException,
+          );
+          await expectLater(
+            CandidateVerificationStore(
+              native,
+              project.id,
+            ).start(snapshot, () {}),
+            throwsStateError,
+          );
+          expect(await disk(), after);
+        } finally {
+          controller.dispose();
+        }
+      } finally {
+        await db.close();
+        await folder.delete(recursive: true);
+      }
+    },
+  );
 
   test(
     'create/observe records only session data; reopen is a pure read',
