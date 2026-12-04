@@ -28,6 +28,21 @@ from qwen_backends import (GenerationCancelled, RequestTokenLimitError, discover
 
 
 
+def optional_runtime_metrics(metrics):
+    """Keep malformed optional telemetry from invalidating generated text."""
+    result = dict(metrics)
+    for field in ('tokens_per_second', 'peak_memory_gb'):
+        if field not in result:
+            continue
+        value = result[field]
+        # Match the app's optional telemetry range. Check bounds before isfinite
+        # so an unexpected huge integer cannot fail float conversion.
+        if (type(value) not in (int, float) or not 0 <= value <= 1000000000
+                or not math.isfinite(value)):
+            result[field] = None
+    return result
+
+
 class DuplicateRequestField(ValueError):
     pass
 
@@ -117,7 +132,7 @@ def create_handler(backend, executor, model_id, model_path):
             self.end_headers()
 
         def respond(self, code, data):
-            body = json.dumps(data).encode()
+            body = json.dumps(data, allow_nan=False).encode()
             self.send_headers(code, 'application/json', len(body))
             try:
                 self.wfile.write(body)
@@ -127,7 +142,7 @@ def create_handler(backend, executor, model_id, model_path):
         def sse(self, event, data):
             # Every current JSON event identifies this configured server, even
             # before content arrives. Keep the literal DONE sentinel unchanged.
-            body = data if isinstance(data, str) else json.dumps({**data, 'model': model_id})
+            body = data if isinstance(data, str) else json.dumps({**data, 'model': model_id}, allow_nan=False)
             self.wfile.write(f'event: {event}\ndata: {body}\n\n'.encode())
             self.wfile.flush()
 
@@ -374,6 +389,7 @@ def create_handler(backend, executor, model_id, model_path):
                         if streaming:
                             emit('message', {'choices': [{'delta': {'content': value}}]})
                     elif kind == 'finish':
+                        value = optional_runtime_metrics(value)
                         reason = value['finish_reason']
                         if streaming:
                             emit('message', {
@@ -392,6 +408,17 @@ def create_handler(backend, executor, model_id, model_path):
                         else:
                             respond_active(400 if kind == 'request_error' else 500, payload)
                         break
+            except (ValueError, TypeError):
+                # Serialization happens before response bytes/headers are sent.
+                # Never expose unexpected metadata values or fabricate facts.
+                payload = {'error': 'Generation response unavailable'}
+                if streaming:
+                    try:
+                        self.sse('error', payload)
+                    except OSError:
+                        pass
+                else:
+                    self.respond(500, payload)
             except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError) as error:
                 if streaming:
                     try:
