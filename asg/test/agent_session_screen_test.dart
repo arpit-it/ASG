@@ -41,6 +41,33 @@ Future<void> reveal(WidgetTester tester, Finder target, double delta) async {
 
 void main() {
   testWidgets(
+    'selected repair source review returns without duplicate disposal',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(home: await selectedRepairFixtureHome()),
+      );
+      await tester.pumpAndSettle();
+      final open = find.text('Open selected repair history');
+      await reveal(tester, open, 200);
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final unchanged = find.text('Records unchanged: true');
+      await reveal(tester, unchanged, -200);
+      expect(unchanged.hitTestable(), findsOneWidget);
+      expect(
+        find.text(
+          'Writes after setup: 0 · Captures: 0 · Providers: 0 · Inspections: 0 · Tools: 0',
+        ),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
     'repair fixture navigation and reload preserve records at narrow enlarged text',
     (tester) async {
       tester.view.physicalSize = const Size(320, 740);
