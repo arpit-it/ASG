@@ -12,7 +12,7 @@ import 'package:asg/services/saved_dart_observation_store.dart';
 import 'imported_commit_edit_comparison_controller_test.dart'
     show comparisonRecords;
 import 'imported_dart_diagnostics_controller_test.dart'
-    show DiagnosticHost, diagnosticController;
+    show DiagnosticHost, diagnosticController, supportControllerFixture;
 
 Future<void> reveal(WidgetTester t, Finder finder) async {
   await t.scrollUntilVisible(
@@ -25,6 +25,79 @@ Future<void> reveal(WidgetTester t, Finder finder) async {
 }
 
 void main() {
+  testWidgets(
+    'captured support opt-in has separate exact consent and historical scope without restored consent',
+    (t) async {
+      t.view.physicalSize = const Size(390, 844);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final f = await supportControllerFixture(),
+          c = f.controller,
+          before = Map.of(f.records.values);
+      await t.pumpWidget(
+        MaterialApp(home: ImportedDartDiagnosticsScreen(controller: c)),
+      );
+      await t.pumpAndSettle();
+      Future<void> tap(String label) async {
+        final target = find.text(label);
+        await reveal(t, target);
+        await t.tap(target);
+        await t.pumpAndSettle();
+      }
+
+      expect(c.includeCapturedSupport, false);
+      await tap('Include captured Dart support files');
+      expect(c.includeCapturedSupport, true);
+      await reveal(t, find.byType(TextField));
+      await t.enterText(find.byType(TextField), '/trusted/sdk');
+      await tap('Review SDK identity');
+      await tap('Review diagnostics consent');
+      expect(find.text('Captured support scope'), findsOneWidget);
+      expect(find.text('Selected file: lib/src/main.dart'), findsOneWidget);
+      expect(find.textContaining('lib/src/helper.dart:'), findsOneWidget);
+      expect(
+        find.textContaining('Errors in support files may be absent'),
+        findsOneWidget,
+      );
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(f.host.calls, 0);
+      expect(f.records.values, before);
+      await tap('Review diagnostics consent');
+      await t.tap(find.text('Run isolated diagnostics'));
+      await t.pumpAndSettle();
+      expect(f.host.calls, 1);
+      expect(c.resultRequest!.supportManifest, isNotNull);
+      await tap('Review observation save');
+      expect(
+        find.textContaining('support file bodies are not included'),
+        findsOneWidget,
+      );
+      await t.tap(find.text('Save observation locally'));
+      await t.pumpAndSettle();
+      expect(c.savedObservation!.request.supportManifest, isNotNull);
+      final nextHost = DiagnosticHost(),
+          next = diagnosticController(f.records, nextHost);
+      await t.pumpWidget(
+        MaterialApp(home: ImportedDartDiagnosticsScreen(controller: next)),
+      );
+      await t.pumpAndSettle();
+      expect(next.includeCapturedSupport, false);
+      expect(next.canDiagnose, false);
+      expect(nextHost.calls, 0);
+      expect(nextHost.reviews, 0);
+      await reveal(t, find.text('Saved historical observation'));
+      expect(find.text('Saved historical observation'), findsOneWidget);
+      expect(
+        next.savedObservation!.request.supportManifest!.selectedPath,
+        'lib/src/main.dart',
+      );
+      await t.pumpWidget(const SizedBox());
+      await t.pumpAndSettle();
+    },
+  );
+
   testWidgets(
     'local save and replacement need separate consent and reopen as historical at double text',
     (t) async {

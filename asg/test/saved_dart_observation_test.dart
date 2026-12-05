@@ -2,6 +2,11 @@
 // Copyright 2026 Arpit Sinha
 import 'dart:convert';
 
+import 'imported_dart_diagnostics_test.dart' show supportDiagnosticsFixture;
+
+import 'package:asg/services/imported_commit_copy_store.dart';
+import 'package:asg/services/imported_commit_edit_store.dart';
+
 import 'package:asg/models/imported_commit_edit_comparison.dart';
 import 'package:asg/models/imported_dart_diagnostics.dart';
 import 'package:asg/models/saved_dart_observation.dart';
@@ -22,8 +27,19 @@ Future<
     ImportedCommitEditComparisonObservation comparison,
   })
 >
-savedObservationFixture({String status = 'clean', String run = 'e'}) async {
+savedObservationFixture({
+  String status = 'clean',
+  String run = 'e',
+  bool support = false,
+}) async {
   final records = await comparisonRecords();
+  if (support) {
+    final f = supportDiagnosticsFixture();
+    records.values[ImportedCommitCopyStore.key(f.compared.root)] =
+        f.copies.recordJson;
+    records.values[ImportedCommitEditStore.key(f.compared.root)] =
+        f.edits.recordJson;
+  }
   final compared = ImportedCommitEditComparisonStore(records)
       .read('/project', 'd' * 32)
       .request;
@@ -35,6 +51,7 @@ savedObservationFixture({String status = 'clean', String run = 'e'}) async {
     observation: comparison,
     sdk: diagnosticSdk(),
     runId: run * 32,
+    includeCapturedSupport: support,
   );
   final data =
       jsonDecode(diagnosticResult(request).recordJson) as Map<String, dynamic>;
@@ -70,6 +87,18 @@ savedObservationFixture({String status = 'clean', String run = 'e'}) async {
 }
 
 void main() {
+  test('saved v2 history restores exact support metadata without support bodies or authority', () async {
+    final f = await savedObservationFixture(support: true),
+        restored = SavedDartObservation.decode(f.record.recordJson);
+    expect(
+      restored.request.supportManifest!.recordJson,
+      f.record.request.supportManifest!.recordJson,
+    );
+    expect(restored.request.selectedPath, 'lib/src/main.dart');
+    expect(restored.request.authorizesProjectExecution, false);
+    expect(restored.recordJson, isNot(contains('const answer = 42;')));
+  });
+
   for (final status in ['clean', 'issues', 'incomplete']) {
     test(
       'saved $status preserves exact bound evidence without authority',

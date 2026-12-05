@@ -42,6 +42,30 @@ class ImportedDartDiagnosticsController extends BaseController {
       _ready = false,
       _resultValid = false;
   String? _error;
+  bool _includeCapturedSupport = false;
+  bool get includeCapturedSupport => _includeCapturedSupport;
+  bool get canIncludeCapturedSupport {
+    if (isDisposed || _busy || _selected == null || cleanupUncertain || stale) {
+      return false;
+    }
+    try {
+      return store.hasCapturedSupport(_selected!);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void setIncludeCapturedSupport(bool value) {
+    if (isDisposed ||
+        _busy ||
+        value == _includeCapturedSupport ||
+        (value && !canIncludeCapturedSupport)) {
+      return;
+    }
+    _includeCapturedSupport = value;
+    clearReview();
+  }
+
   SavedDartObservation? _savedObservation, _completedSaveRecord;
   SavedDartObservationSelection? _saveReview;
   String? _savedHistoryError, _saveError;
@@ -271,6 +295,7 @@ class ImportedDartDiagnosticsController extends BaseController {
         observation: observation,
         sdk: sdk,
         runId: _runId(),
+        includeCapturedSupport: _includeCapturedSupport,
       );
     });
   }

@@ -89,66 +89,72 @@ void main() {
     );
   }
 
-  for (final status in ['clean', 'issues', 'incomplete']) {
-    test(
-      'native saved $status reopens exact historical bytes without current consent',
-      () async {
-        final fixture = await savedObservationFixture(status: status);
-        final root = await Directory.systemTemp.createTemp(
-          'asg-saved-observation-',
-        );
-        final file = '${root.path}/records.db';
-        SharedPreferences.setMockInitialValues({});
-        final prefs = await SharedPreferences.getInstance();
-        var db = await databaseFactoryIo.openDatabase(file);
-        try {
-          var records = await StudioDatabase.migrate(db, prefs);
-          for (final entry in fixture.records.values.entries) {
-            await records.setString(entry.key, entry.value);
+  for (final support in [false, true]) {
+    for (final status in ['clean', 'issues', 'incomplete']) {
+      test(
+        'native saved $status support=$support reopens exact historical bytes without current consent',
+        () async {
+          final fixture = await savedObservationFixture(
+            status: status,
+            support: support,
+          );
+          final root = await Directory.systemTemp.createTemp(
+            'asg-saved-observation-',
+          );
+          final file = '${root.path}/records.db';
+          SharedPreferences.setMockInitialValues({});
+          final prefs = await SharedPreferences.getInstance();
+          var db = await databaseFactoryIo.openDatabase(file);
+          try {
+            var records = await StudioDatabase.migrate(db, prefs);
+            for (final entry in fixture.records.values.entries) {
+              await records.setString(entry.key, entry.value);
+            }
+            var store = SavedDartObservationStore(records);
+            final before = await nativeRows(db);
+            final selected = store.select(
+              fixture.record,
+              comparisonObservation: fixture.comparison,
+              expectedPrevious: null,
+            );
+            await expectLater(
+              store.save(selected, consent: false, authorized: () => true),
+              throwsStateError,
+            );
+            expect(await nativeRows(db), before);
+            await store.save(selected, consent: true, authorized: () => true);
+            final expected = {
+              ...before,
+              SavedDartObservationStore.key('/project'):
+                  fixture.record.recordJson,
+            };
+            expect(await nativeRows(db), expected);
+            await db.close();
+            db = await databaseFactoryIo.openDatabase(file);
+            records = await StudioDatabase.migrate(db, prefs);
+            store = SavedDartObservationStore(records);
+            final saved = store.load('/project')!;
+            expect(saved.recordJson, fixture.record.recordJson);
+            expect(saved.request.supportManifest != null, support);
+            expect(saved.request.digest, saved.observation.requestDigest);
+            expect(saved.request.authorizesProjectExecution, isFalse);
+            expect(saved.request.authorizesMutation, isFalse);
+            expect(await nativeRows(db), expected);
+            await expectLater(
+              records.setString(
+                SavedDartObservationStore.key('/foreign'),
+                saved.recordJson,
+              ),
+              throwsFormatException,
+            );
+            expect(await nativeRows(db), expected);
+          } finally {
+            await db.close();
+            await root.delete(recursive: true);
           }
-          var store = SavedDartObservationStore(records);
-          final before = await nativeRows(db);
-          final selected = store.select(
-            fixture.record,
-            comparisonObservation: fixture.comparison,
-            expectedPrevious: null,
-          );
-          await expectLater(
-            store.save(selected, consent: false, authorized: () => true),
-            throwsStateError,
-          );
-          expect(await nativeRows(db), before);
-          await store.save(selected, consent: true, authorized: () => true);
-          final expected = {
-            ...before,
-            SavedDartObservationStore.key('/project'):
-                fixture.record.recordJson,
-          };
-          expect(await nativeRows(db), expected);
-          await db.close();
-          db = await databaseFactoryIo.openDatabase(file);
-          records = await StudioDatabase.migrate(db, prefs);
-          store = SavedDartObservationStore(records);
-          final saved = store.load('/project')!;
-          expect(saved.recordJson, fixture.record.recordJson);
-          expect(saved.request.digest, saved.observation.requestDigest);
-          expect(saved.request.authorizesProjectExecution, isFalse);
-          expect(saved.request.authorizesMutation, isFalse);
-          expect(await nativeRows(db), expected);
-          await expectLater(
-            records.setString(
-              SavedDartObservationStore.key('/foreign'),
-              saved.recordJson,
-            ),
-            throwsFormatException,
-          );
-          expect(await nativeRows(db), expected);
-        } finally {
-          await db.close();
-          await root.delete(recursive: true);
-        }
-      },
-    );
+        },
+      );
+    }
   }
   for (final slotChanged in [false, true]) {
     test(

@@ -2,6 +2,7 @@
 // Copyright 2026 Arpit Sinha
 import '../models/imported_commit_edit_comparison.dart';
 import '../models/imported_dart_diagnostics.dart';
+import '../models/imported_dart_support_manifest.dart';
 import 'imported_commit_copy_store.dart';
 import 'imported_commit_edit_store.dart';
 import 'imported_commit_edit_comparison_store.dart';
@@ -45,11 +46,28 @@ class ImportedDartDiagnosticsStore {
     void Function() alive,
   ) => _comparison.verify(selected, alive);
 
+  bool hasCapturedSupport(ImportedCommitEditComparisonSelection selected) {
+    requireInputs(selected.inputs);
+    final captured = ImportedCommitCopyStore(records)
+        .history(selected.request.root)
+        .record
+        .lastPrepared!
+        .request
+        .selectedFiles;
+    ImportedDartSupportManifest.fromCaptured(
+      selectedPath: selected.request.selectedPath,
+      selectedByteLength: 1,
+      captured: captured,
+    );
+    return true;
+  }
+
   ImportedDartDiagnosticsRequest request({
     required ImportedCommitEditComparisonSelection selected,
     required ImportedCommitEditComparisonObservation observation,
     required ImportedDartSdkIdentity sdk,
     required String runId,
+    bool includeCapturedSupport = false,
   }) {
     requireInputs(selected.inputs);
     return ImportedDartDiagnosticsRequest.create(
@@ -64,6 +82,7 @@ class ImportedDartDiagnosticsStore {
       sdk: sdk,
       python: selected.request.python,
       runId: runId,
+      includeCapturedSupport: includeCapturedSupport,
     );
   }
 }
