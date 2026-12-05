@@ -104,6 +104,7 @@ class ControlledRepairFailureHost extends ReopenInspectionHost {
 }
 
 enum _ConfirmationBoundary {
+  competingConfirmations,
   sessionCancellation,
   sessionCancellationAfterDecision,
   dependentTaskAfterRepair,
@@ -119,6 +120,7 @@ enum _ConfirmationBoundary {
 class _DecisionBoundaryRecords implements ConditionalRecordStorage {
   _DecisionBoundaryRecords(this.inner);
   final ConditionalRecordStorage inner;
+  Future<void> Function()? beforeCommit;
   void Function()? beforeSave, afterSave;
   int commits = 0;
   Map<String, String> updates = {};
@@ -135,6 +137,7 @@ class _DecisionBoundaryRecords implements ConditionalRecordStorage {
   }) async {
     commits++;
     this.updates = Map.of(updates);
+    await beforeCommit?.call();
     await inner.commitRecords(
       expected: expected,
       updates: updates,
@@ -154,6 +157,7 @@ void main() {
         (null, null),
         (false, null),
         (true, null),
+        (null, _ConfirmationBoundary.competingConfirmations),
         (null, _ConfirmationBoundary.sessionCancellation),
         (null, _ConfirmationBoundary.sessionCancellationAfterDecision),
         (null, _ConfirmationBoundary.dependentTaskAfterRepair),
@@ -496,6 +500,104 @@ void main() {
           expect(await decision.confirm(), false);
           expect(await snapshot(), beforeConsent);
           decision.setConsent(true);
+          if (boundary == _ConfirmationBoundary.competingConfirmations) {
+            final firstArrived = Completer<void>();
+            final secondArrived = Completer<void>();
+            final releaseFirst = Completer<void>();
+            final releaseSecond = Completer<void>();
+            final otherRecords = _DecisionBoundaryRecords(records);
+            final other = PublishedTaskEvidenceController(
+              PublishedTaskEvidenceStore(otherRecords, project),
+              candidate.sessionBinding!.session,
+              run.number,
+            )..load();
+            Future<bool>? firstResult, secondResult;
+            try {
+              expect(other.canConsent, isTrue);
+              other.setConsent(true);
+              decisionRecords.beforeCommit = () async {
+                firstArrived.complete();
+                await releaseFirst.future;
+              };
+              otherRecords.beforeCommit = () async {
+                secondArrived.complete();
+                await releaseSecond.future;
+              };
+              firstResult = decision.confirm();
+              secondResult = other.confirm();
+              await Future.wait([firstArrived.future, secondArrived.future]);
+              expect(decision.busy, isTrue);
+              expect(other.busy, isTrue);
+              expect(await snapshot(), beforeConsent);
+              releaseFirst.complete();
+              expect(await firstResult, isTrue);
+              final winner = decision.decision!;
+              final winnerRaw = records.getString(winner.storageKey)!;
+              final committed = {
+                ...beforeConsent,
+                winner.storageKey: winnerRaw,
+              };
+              expect(await snapshot(), committed);
+              releaseSecond.complete();
+              expect(await secondResult, isFalse);
+              expect(other.decision, isNull);
+              expect(other.consent, isFalse);
+              expect(other.canConfirm, isFalse);
+              expect(other.decisionError, contains('not confirmed'));
+              expect(await snapshot(), committed);
+              expect(decisionRecords.commits, 1);
+              expect(otherRecords.commits, 1);
+              expect(decisionRecords.updates.keys, [winner.storageKey]);
+              expect(otherRecords.updates.keys, [winner.storageKey]);
+              other.load();
+              expect(other.decision!.fingerprint, winner.fingerprint);
+              expect(other.canConsent, isFalse);
+              expect(await other.confirm(), isFalse);
+              expect(await snapshot(), committed);
+              other.dispose();
+              decision.dispose();
+              decision = null;
+              recovery.dispose();
+              recovery = null;
+              await db.close();
+              db = await databaseFactoryIo.openDatabase(dbPath);
+              records = await StudioDatabase.migrate(db, prefs);
+              final reopened = AgentSessionStore(
+                records,
+                project,
+              ).load(selected.sessionId)!;
+              decision = PublishedTaskEvidenceController(
+                PublishedTaskEvidenceStore(records, project),
+                reopened,
+                run.number,
+              )..load();
+              expect(decision.decision!.fingerprint, winner.fingerprint);
+              expect(records.getString(winner.storageKey), winnerRaw);
+              expect(decision.consent, isFalse);
+              expect(decision.canConsent, isFalse);
+              expect(await decision.confirm(), isFalse);
+              expect(await snapshot(), committed);
+              winner.evidence.publication.requireRun(run);
+              expect(
+                CandidateRepairLineageStore(
+                  records,
+                  project.id,
+                ).load(run)!.lineage.repairRequestReference.encode(),
+                repairReference.encode(),
+              );
+              expect(records.getString(failedExecutionKey), failedExecution);
+              expect(records.getString(failedHistoryKey), failedHistory);
+              expect(records.getString(repairBudgetKey), repairBudget);
+              expect(records.getString(repairOriginKey), repairOrigin);
+            } finally {
+              if (!releaseFirst.isCompleted) releaseFirst.complete();
+              if (!releaseSecond.isCompleted) releaseSecond.complete();
+              await firstResult;
+              await secondResult;
+              if (!other.isDisposed) other.dispose();
+            }
+            return;
+          }
           if (boundary != null &&
               boundary !=
                   _ConfirmationBoundary.sessionCancellationAfterDecision &&
