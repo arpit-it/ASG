@@ -970,26 +970,24 @@ void main() {
           find.text('3. Resolve dependencies — recorded exit 0'),
           findsOneWidget,
         );
-        expect(find.text('Session withdrawal recorded'), findsOneWidget);
+        expect(controller.selected!.cancellationRequested, isTrue);
+        expect(
+          find.text('Session withdrawal recorded'),
+          id == 'late-result' ? findsOneWidget : findsNothing,
+        );
         final finalText = id == 'unknown'
             ? 'Run tests has no saved result. Its outcome is unknown.'
             : '6. Verification attempt finished';
         await reveal(tester, find.text(finalText), 220);
         expect(find.text(finalText).hitTestable(), findsOneWidget);
-        expect(
-          tester.getTopLeft(find.text('Session withdrawal recorded')).dy,
-          lessThan(
-            tester
-                .getTopLeft(
-                  find.text(
-                    id == 'unknown'
-                        ? '5. Run tests — interrupted; outcome unknown'
-                        : '5. Run tests — recorded exit 0',
-                  ),
-                )
-                .dy,
-          ),
-        );
+        if (id == 'late-result') {
+          expect(
+            tester.getTopLeft(find.text('Session withdrawal recorded')).dy,
+            lessThan(
+              tester.getTopLeft(find.text('5. Run tests — recorded exit 0')).dy,
+            ),
+          );
+        }
         expect(find.textContaining('fixture-result-private'), findsNothing);
         expect(find.textContaining('```asg-build'), findsNothing);
         expect(find.textContaining('Build Flutter web — intent'), findsNothing);

@@ -1,0 +1,445 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:asg/controllers/published_task_evidence_controller.dart';
+import 'package:asg/controllers/saved_candidate_recovery_controller.dart';
+import 'package:asg/controllers/source_review_controller.dart';
+import 'package:asg/models/selected_repair_request.dart';
+import 'package:asg/models/source_generation.dart';
+import 'package:asg/services/agent_session_admission.dart';
+import 'package:asg/services/agent_session_store.dart';
+import 'package:asg/services/agent_task_history_store.dart';
+import 'package:asg/services/approved_source_proposer.dart';
+import 'package:asg/services/candidate_repair_lineage_store.dart';
+import 'package:asg/services/candidate_verification_store.dart';
+import 'package:asg/services/generation_host.dart';
+import 'package:asg/services/model_provider.dart';
+import 'package:asg/services/published_task_evidence_store.dart';
+import 'package:asg/services/requirement_check_report_store.dart';
+import 'package:asg/services/source_edit_proposer.dart';
+import 'package:asg/services/source_generation_store.dart';
+import 'package:asg/services/studio_database.dart';
+import 'package:crypto/crypto.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sembast/sembast_io.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'candidate_reopen_context_test.dart' show reopenAfter;
+import 'named_check_observation_test.dart' as named;
+import 'planning_conversation_test.dart' show project;
+import 'published_task_evidence_store_test.dart' show evidenceFixture;
+import 'saved_candidate_recovery_controller_test.dart'
+    show ReopenInspectionHost;
+import 'source_edit_proposer_test.dart' show FakeProvider;
+import 'source_review_controller_test.dart' show CandidateFolderPicker;
+
+class ControlledRequestIdentityProvider extends FakeProvider
+    implements ModelResponseIdentityProvider {
+  String? responseId;
+  final started = Completer<void>();
+  @override
+  Stream<String> generate(String prompt) {
+    if (!started.isCompleted) {
+      started.complete();
+    }
+    return super.generate(prompt);
+  }
+
+  @override
+  String? get completedResponseModel => responseId;
+}
+
+// SUPPLIED fixed command observations only; no command or source file runs.
+class ControlledRepairFailureHost extends ReopenInspectionHost {
+  @override
+  Future<GeneratedProject> verify(
+    GeneratedProject p,
+    GenerationProgress progress, {
+    bool resume = false,
+  }) async {
+    verifications++;
+    var current = p.copy(
+      phase: SourceGenerationPhase.verifying,
+      steps: [],
+      checkpointVersion: 1,
+    );
+    for (final task in p.tasks!) {
+      current = current.copy(pendingOperation: task.operation.name);
+      await progress(current);
+      operations.add(task.operation.name);
+      final failed = task.operation.name == 'analyze';
+      current = current.copy(
+        phase: failed
+            ? SourceGenerationPhase.failed
+            : SourceGenerationPhase.verifying,
+        pendingOperation: '',
+        failedOperation: '',
+        steps: [
+          ...current.steps,
+          GenerationStep(
+            operation: task.operation.name,
+            exitCode: failed ? 65 : 0,
+            output: failed
+                ? 'CONTROLLED analyze diagnostic lib/main.dart:7'
+                : 'passed',
+          ),
+        ],
+      );
+      await progress(current);
+      if (failed) return current;
+    }
+    throw StateError('Controlled fixture expected analysis failure');
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('native selected repair reaches confirmation with SUPPLIED CONTROLLED results', () async {
+    final seed = await evidenceFixture(
+      allAuthoredRules: true,
+      taskId: 'Tresolve',
+    );
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final root = await Directory.systemTemp.createTemp('asg-lineage-decision-');
+    final dbPath = '${root.path}/records.db';
+    var db = await databaseFactoryIo.openDatabase(dbPath);
+    SourceReviewController? review;
+    SavedCandidateRecoveryController? recovery;
+    PublishedTaskEvidenceController? decision;
+    try {
+      var records = await StudioDatabase.migrate(db, prefs);
+      for (final e in seed.records.values.entries) {
+        await records.setString(e.key, e.value);
+      }
+      final current = SourceGenerationStore(records).load(project.id)!;
+      final selected = AgentSessionStore(
+        records,
+        project,
+      ).load(seed.session.sessionId)!;
+      final provider = ControlledRequestIdentityProvider();
+      final repairProvider = ControlledRequestIdentityProvider();
+      var providerCalls = 0, candidateHosts = 0, preparations = 0;
+      final after = '$reopenAfter\n// controlled subsequent request';
+      final repairAfter = '$after\n// controlled repair';
+      review = SourceReviewController(
+        project: project,
+        generated: current,
+        records: records,
+        selectedSession: selected,
+        proposer: ApprovedSourceProposer(
+          records,
+          proposer: SourceEditProposer(
+            createProvider: (config) {
+              final active = providerCalls++ == 0 ? provider : repairProvider;
+              active.responseId = config.model;
+              return active;
+            },
+          ),
+        ),
+        readSnapshot: (source, paths) async => {
+          'lib/main.dart': source.directory == '/lineage-candidate'
+              ? after
+              : reopenAfter,
+        },
+        folderPicker: CandidateFolderPicker(),
+        createCandidateHost: () => candidateHosts++ == 0
+            ? ControlledRepairFailureHost()
+            : ReopenInspectionHost(),
+        publishCandidate: (_, _, _) async =>
+            throw StateError('Unexpected early promotion'),
+        prepareCandidate:
+            ({
+              required project,
+              required generated,
+              required evidence,
+              required records,
+              required parent,
+              required checkActive,
+            }) async {
+              checkActive();
+              return GeneratedProject(
+                directory: ++preparations == 1
+                    ? '/lineage-candidate'
+                    : '/repair-lineage-candidate',
+                sdk: generated.sdk,
+                python: generated.python,
+                confined: true,
+                sources: {
+                  ...generated.sources,
+                  'lib/main.dart': sha256
+                      .convert(
+                        utf8.encode(evidence.proposal.changes.single.after),
+                      )
+                      .toString(),
+                },
+                sourceRequest: evidence.modelRequest,
+                approval: evidence.approval,
+                tasks: generated.tasks,
+              );
+            },
+      );
+      final requesting = review.request('Tresolve', ['lib/main.dart']);
+      await provider.started.future.timeout(const Duration(seconds: 5));
+      expect(provider.prompt, isNotNull);
+      provider.stream.add(
+        jsonEncode({
+          'summary': 'Controlled lineage change',
+          'changes': [
+            {'path': 'lib/main.dart', 'before': reopenAfter, 'after': after},
+          ],
+        }),
+      );
+      unawaited(provider.stream.close());
+      await requesting;
+      expect(review.error, isNull);
+      expect(review.proposal!.initialRequestOrigin, isNotNull);
+      await review.selectCandidateParent();
+      await review.prepareCandidate();
+      expect(review.error, isNull);
+      final failedCandidate = review.candidateSession!;
+      await failedCandidate.verify(approved: true);
+      final failedRun = failedCandidate.history.last;
+      expect(failedCandidate.error, isNull);
+      expect(failedRun.dispatchId, isNotNull);
+      expect(failedRun.number, greaterThan(seed.run.number));
+      expect(failedRun.dispatchId, isNot(seed.run.dispatchId));
+      expect(failedRun.snapshot.phase, SourceGenerationPhase.failed);
+      expect(failedRun.snapshot.steps.map((step) => step.operation), [
+        'resolve',
+        'test',
+        'analyze',
+      ]);
+      expect(failedRun.finished, true);
+      expect(failedRun.snapshot.pendingOperation, isEmpty);
+      expect(failedRun.snapshot.steps.last.operation, 'analyze');
+      expect(failedRun.snapshot.steps.last.exitCode, 65);
+      final failedEncoded = jsonEncode(failedRun.toJson());
+      final failedExecutionKey =
+          'studio.agentExecution.v1.${failedRun.dispatchId!.split(':').first}';
+      final failedExecution = records.getString(failedExecutionKey);
+      expect(failedExecution, isNotNull);
+      final failedHistoryKey = AgentTaskHistoryStore(
+        records,
+        project.id,
+      ).keyFor(failedRun.number);
+      final failedHistory = records.getString(failedHistoryKey);
+      expect(failedHistory, isNotNull);
+      expect(review.canRequestRepair, true);
+      final repairing = review.requestRepair(['lib/main.dart']);
+      await repairProvider.started.future.timeout(const Duration(seconds: 5));
+      expect(repairProvider.prompt, contains('CONTROLLED analyze diagnostic'));
+      repairProvider.stream.add(
+        jsonEncode({
+          'summary': 'Controlled selected repair',
+          'changes': [
+            {'path': 'lib/main.dart', 'before': after, 'after': repairAfter},
+          ],
+        }),
+      );
+      unawaited(repairProvider.stream.close());
+      await repairing;
+      expect(review.error, isNull);
+      expect(review.proposal!.repairRun!.number, failedRun.number);
+      expect(review.proposal!.repairRequestReference, isNotNull);
+      final repairReference = review.proposal!.repairRequestReference!;
+      expect(repairReference.attemptNumber, greaterThan(0));
+      expect(repairReference.attemptSha256, matches(RegExp(r'^[a-f0-9]{64}$')));
+      expect(repairReference.originSha256, matches(RegExp(r'^[a-f0-9]{64}$')));
+      final repairBudgetKey = 'studio.repairAttempts.v1.${project.id}';
+      final repairBudget = records.getString(repairBudgetKey);
+      expect(repairBudget, isNotNull);
+      final repairOriginKey =
+          '${SelectedRepairRequest.prefix}${project.id}.${repairReference.attemptNumber}';
+      final repairOrigin = records.getString(repairOriginKey);
+      expect(repairOrigin, isNotNull);
+      await review.selectCandidateParent();
+      await review.prepareCandidate();
+      expect(review.error, isNull);
+      final prepared = review.candidateSession!;
+      expect(prepared.evidence.initialRequestOrigin, isNull);
+      expect(
+        prepared.evidence.repairRequestReference!.encode(),
+        repairReference.encode(),
+      );
+      final requestModel = prepared.evidence.modelRequest!;
+      expect(requestModel.model, repairProvider.responseId);
+      expect(requestModel.responseModel, repairProvider.responseId);
+      final journal = CandidateVerificationStore(records, project.id);
+      final admission = await journal.start(
+        prepared.result.copy(
+          phase: SourceGenerationPhase.verifying,
+          steps: [],
+          pendingOperation: '',
+        ),
+        () {},
+        reopenBasis: prepared.reopenBasis,
+        repairRequestReference: repairReference,
+        sessionAdmission: AgentSessionRunAdmission(
+          records,
+          project,
+          prepared.sessionBinding!,
+        ),
+      );
+      final initialLineage = CandidateRepairLineageStore(
+        records,
+        project.id,
+      ).load(admission);
+      expect(initialLineage, isNotNull);
+      expect(
+        initialLineage!.lineage.repairRequestReference.encode(),
+        repairReference.encode(),
+      );
+      review.dispose();
+      review = null;
+      await db.close();
+      db = await databaseFactoryIo.openDatabase(dbPath);
+      records = await StudioDatabase.migrate(db, prefs);
+      Future<Map<String, String>> snapshot() async => {
+        for (final row in await StoreRef<String, String>('records').find(db))
+          row.key: row.value,
+      };
+      final initialRecords = await snapshot();
+      final hosts = <ReopenInspectionHost>[];
+      recovery = SavedCandidateRecoveryController(
+        project: project,
+        records: records,
+        selectedSession: AgentSessionStore(
+          records,
+          project,
+        ).load(selected.sessionId)!,
+        runNumber: admission.number,
+        createHost: () {
+          final h = ReopenInspectionHost();
+          hosts.add(h);
+          return h;
+        },
+      );
+      await recovery.open();
+      expect(recovery.error, isNull);
+      expect(recovery.evidence!.initialRequestOrigin, isNull);
+      expect(
+        recovery.evidence!.repairRequestReference!.encode(),
+        repairReference.encode(),
+      );
+      expect(await snapshot(), initialRecords);
+      final candidate = recovery.candidate!;
+      await candidate.verify(approved: false);
+      expect(await snapshot(), initialRecords);
+      await candidate.verify(approved: true);
+      expect(candidate.error, isNull);
+      expect(hosts.last.operations, ['resolve', 'test', 'analyze', 'build']);
+      final run = candidate.history.last;
+      expect(run.dispatchId, isNot(admission.dispatchId));
+      expect(await candidate.promote(approved: true), true);
+      final retainedLineage = CandidateRepairLineageStore(
+        records,
+        project.id,
+      ).load(run);
+      expect(retainedLineage, isNotNull);
+      expect(
+        retainedLineage!.lineage.repairRequestReference.encode(),
+        repairReference.encode(),
+      );
+      expect(retainedLineage.attempt.number, repairReference.attemptNumber);
+      expect(
+        jsonEncode(retainedLineage.attempt.failure.toJson()),
+        failedEncoded,
+      );
+      expect(
+        retainedLineage.origin.failedRunSha256,
+        SelectedRepairRequest.fingerprint(failedEncoded),
+      );
+      expect(run.snapshot.sourceRequest, isNotNull);
+      expect(run.snapshot.sourceRequest!.toJson(), requestModel.toJson());
+      expect(
+        jsonEncode(
+          CandidateVerificationStore(records, project.id)
+              .load()
+              .runs
+              .singleWhere((r) => r.number == failedRun.number)
+              .toJson(),
+        ),
+        failedEncoded,
+      );
+      final reports = RequirementCheckReportStore(records);
+      // SUPPLIED controlled named-test metadata exercises admission only.
+      // No named test, generated code, source inspection or inference ran.
+      await reports.recordNamedTestResult(
+        project,
+        reports.load(project),
+        'R1',
+        'Auto',
+        named.result(true),
+        DateTime.utc(2026, 12, 5),
+        authorized: () => true,
+      );
+      expect(reports.load(project).revisionIdentity, isNotNull);
+      decision = PublishedTaskEvidenceController(
+        PublishedTaskEvidenceStore(records, project),
+        candidate.sessionBinding!.session,
+        run.number,
+      )..load();
+      expect(decision.error, isNull);
+      expect(decision.evidence, isNotNull);
+      expect(decision.canConsent, true);
+      final beforeConsent = await snapshot();
+      expect(await decision.confirm(), false);
+      expect(await snapshot(), beforeConsent);
+      decision.setConsent(true);
+      expect(await decision.confirm(), true);
+      expect(decision.decision, isNotNull);
+      final retainedDecision = decision.decision!;
+      final retainedDecisionRaw = records.getString(
+        retainedDecision.storageKey,
+      );
+      expect(retainedDecisionRaw, isNotNull);
+      expect(retainedDecisionRaw, jsonEncode(retainedDecision.toJson()));
+      expect(await snapshot(), {
+        ...beforeConsent,
+        retainedDecision.storageKey: retainedDecisionRaw!,
+      });
+      expect(
+        decision.decision!.evidence.publication.reference.dispatchId,
+        run.dispatchId,
+      );
+      expect(
+        decision.decision!.evidence.publication.reference.boardTaskId,
+        'Tresolve',
+      );
+      expect(
+        decision.decision!.evidence.publication.session.approval.matches(
+          candidate.evidence.approval,
+        ),
+        true,
+      );
+      expect(
+        run.snapshot.sources['lib/main.dart'],
+        sha256.convert(utf8.encode(repairAfter)).toString(),
+      );
+      decision.decision!.evidence.publication.requireRun(run);
+      expect(
+        decision.decision!.evidence.toJson()['identity'],
+        reports.load(project).revisionIdentity!.toJson(),
+      );
+      expect(records.getString(failedExecutionKey), failedExecution);
+      expect(records.getString(failedHistoryKey), failedHistory);
+      expect(records.getString(repairBudgetKey), repairBudget);
+      expect(records.getString(repairOriginKey), repairOrigin);
+      expect(
+        failedRun.snapshot.steps.last.output,
+        contains('CONTROLLED analyze diagnostic'),
+      );
+    } finally {
+      decision?.dispose();
+      recovery?.dispose();
+      review?.dispose();
+      await db.close();
+      await root.delete(recursive: true);
+    }
+  });
+}

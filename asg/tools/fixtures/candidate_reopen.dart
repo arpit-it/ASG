@@ -473,7 +473,19 @@ class CandidateReopenFixture {
       () {},
     );
     // These are supplied deterministic observations, not SDK/promotion execution.
-    await journal.acknowledgeStopped(journal.load().runs.last, () {});
+    await journal.acknowledgeStopped(
+      journal.load().runs.last,
+      () {},
+      sessionAdmission: AgentSessionRunAdmission(
+        records,
+        project,
+        AgentSessionBinding.select(
+          session: journal.admittedSession!,
+          projectId: project.id,
+          boardTaskId: 'Tresolve',
+        ),
+      ),
+    );
     final publicationSelection = await sessions.create(
       'published',
       board.tasks.map((task) => task.id).toList(),
