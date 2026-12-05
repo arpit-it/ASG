@@ -181,9 +181,11 @@ class TaskHistoryFixture {
       await store.checkpoint(resolved, () {});
       final pending = resolved.copy(pendingOperation: 'test');
       await store.checkpoint(pending, () {});
-      await sessions.requestCancellation(
-        id == 'legacy' ? selected : store.admittedSession!,
-      );
+      if (id != 'unknown') {
+        await sessions.requestCancellation(
+          id == 'legacy' ? selected : store.admittedSession!,
+        );
+      }
       final unknown = id != 'late-result';
       final last = unknown
           ? pending.copy(
@@ -203,7 +205,24 @@ class TaskHistoryFixture {
             );
       await store.checkpoint(last, () {}, finished: !unknown);
       if (unknown) {
-        await store.acknowledgeStopped(store.load().runs.last, () {});
+        await store.acknowledgeStopped(
+          store.load().runs.last,
+          () {},
+          sessionAdmission: id == 'legacy'
+              ? null
+              : AgentSessionRunAdmission(
+                  records,
+                  project,
+                  AgentSessionBinding.select(
+                    session: store.admittedSession!,
+                    projectId: project.id,
+                    boardTaskId: 'Tresolve',
+                  ),
+                ),
+        );
+        if (id == 'unknown') {
+          await sessions.requestCancellation(store.admittedSession!);
+        }
       }
     }
     records.readOnly = true;
