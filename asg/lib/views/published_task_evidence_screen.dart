@@ -67,6 +67,10 @@ class _PublishedTaskEvidenceScreenState
         const Text(
           'Saved check facts do not establish live files, prose coverage, task completion or dependency readiness.',
         ),
+        if (controller.selectedSession.cancellationRequested)
+          const Text(
+            'Session cancellation was requested. These are read-only saved facts.',
+          ),
         if (controller.decision case final decision?) ...[
           const Text('Retained authored-check completion decision'),
           Text(
@@ -173,10 +177,6 @@ class _PublishedTaskEvidenceScreenState
           Text(
             'Session ${evidence.sessionId} · published run ${evidence.runNumber} · task ${evidence.taskId}',
           ),
-          if (evidence.withdrawn)
-            const Text(
-              'Session cancellation was requested. These are read-only saved facts.',
-            ),
           Text(
             '${evidence.requirementId}: ${evidence.title}',
             style: Theme.of(context).textTheme.titleLarge,

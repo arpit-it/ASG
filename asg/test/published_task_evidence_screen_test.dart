@@ -25,6 +25,79 @@ import '../tools/fixtures/agent_session_task_history.dart'
 import 'package:asg/models/prerequisite_preparation_evidence.dart';
 
 void main() {
+  for (final unavailable in [false, true]) {
+    testWidgets(
+      'cancelled retained decision keeps one notice with current evidence unavailable=$unavailable',
+      (tester) async {
+        final f = await evidenceFixture(
+          allAuthoredRules: true,
+          taskId: 'Tresolve',
+        );
+        final decisions = AgentTaskDecisionStore(f.records, project);
+        final retained = await decisions.confirm(
+          decisions.select(f.session, f.run.number),
+          consent: true,
+          authorized: () => true,
+        );
+        final cancelled = await AgentSessionStore(
+          f.records,
+          project,
+        ).requestCancellation(f.session);
+        if (unavailable) {
+          f.records.values['studio.generation.v1.${project.id}'] =
+              '{fixture-working-private';
+        }
+        final before = Map.of(f.records.values);
+        final c = PublishedTaskEvidenceController(
+          PublishedTaskEvidenceStore(f.records, project),
+          cancelled,
+          f.run.number,
+        );
+        tester.view.physicalSize = const Size(320, 740);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(2)),
+              child: child!,
+            ),
+            home: PublishedTaskEvidenceScreen(controller: c),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(c.decision!.fingerprint, retained.fingerprint);
+        expect(c.evidence == null, unavailable);
+        expect(c.error, unavailable ? contains('unavailable') : isNull);
+        final notice = find.text(
+          'Session cancellation was requested. These are read-only saved facts.',
+        );
+        await reveal(tester, notice, 220);
+        expect(notice.hitTestable(), findsOneWidget);
+        expect(notice, findsOneWidget);
+        expect(c.canConsent, isFalse);
+        expect(find.byType(CheckboxListTile), findsNothing);
+        expect(
+          find.text('Record authored-check completion decision'),
+          findsNothing,
+        );
+        expect(find.textContaining('fixture-working-private'), findsNothing);
+        expect(c.error, isNot(contains('fixture-working-private')));
+        expect(f.records.values, before);
+        await tester.tap(find.byTooltip('Reload saved evidence'));
+        await tester.pumpAndSettle();
+        await reveal(tester, notice, 220);
+        expect(notice, findsOneWidget);
+        expect(c.decision!.fingerprint, retained.fingerprint);
+        expect(c.canConsent, isFalse);
+        expect(f.records.values, before);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
   testWidgets(
     'replacement evidence owner loads records and revokes old authority',
     (tester) async {
