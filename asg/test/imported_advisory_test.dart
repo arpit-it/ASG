@@ -12,7 +12,9 @@ import 'package:asg/services/imported_advisory_store.dart';
 import 'package:asg/services/inspected_folder_store.dart';
 import 'package:asg/services/model_settings_store.dart';
 import 'package:asg/services/model_provider.dart';
-import 'package:asg/services/local_model.dart' show ModelOutputLimitFailure;
+import 'package:asg/services/local_model.dart';
+import 'package:asg/models/imported_advisory_request.dart';
+import 'package:http/http.dart' as http;
 import 'package:asg/services/record_storage.dart';
 import 'package:asg/services/requirements_store.dart';
 import 'package:asg/services/studio_database.dart';
@@ -26,6 +28,36 @@ import 'package:asg/models/imported_source_context.dart';
 import 'package:asg/models/project_source_observation.dart';
 
 import 'imported_plan_test.dart' show Records, finding, capturedPlan;
+
+class SuppliedAdvisoryTransportClient extends http.BaseClient {
+  SuppliedAdvisoryTransportClient(this.model, this.answer);
+  final String model, answer;
+  final requests = <http.Request>[];
+  int closes = 0;
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    requests.add(request as http.Request);
+    final wire =
+        'data: ${jsonEncode({
+          'model': model,
+          'choices': [
+            {
+              'delta': {'content': answer},
+            },
+          ],
+        })}\n\ndata: [DONE]\n\n';
+    return http.StreamedResponse(
+      Stream.value(utf8.encode(wire)),
+      200,
+      headers: {'content-type': 'text/event-stream'},
+    );
+  }
+
+  @override
+  void close() {
+    closes++;
+  }
+}
 
 class AdvisoryProvider implements ModelResponseIdentityProvider {
   Stream<String>? source;
@@ -86,6 +118,134 @@ Future<ImportedAdvisoryController> controller(
 Future<void> tick() => Future<void>.delayed(Duration.zero);
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('captured source real transport binds native advisory and refuses replacement identity', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'asg-source-transport-',
+    );
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final dbPath = '${directory.path}/records.db';
+    var db = await databaseFactoryIo.openDatabase(dbPath);
+    ImportedAdvisoryController? active;
+    final accepted = SuppliedAdvisoryTransportClient(
+      LocalModelConfig.defaultModel,
+      'SUPPLIED transport advisory answer',
+    );
+    final rejected = SuppliedAdvisoryTransportClient(
+      'wrong-private-response-model',
+      'private-response-canary',
+    );
+    try {
+      var records = await StudioDatabase.migrate(db, prefs);
+      await InspectedFolderStore(records).save('/project');
+      final context = capturedSource();
+      Future<Map<String, String>> snapshot() async => {
+        for (final row in await StoreRef<String, String>('records').find(db))
+          row.key: row.value,
+      };
+      var factories = 0;
+      ImportedAdvisoryController make(SuppliedAdvisoryTransportClient client) =>
+          ImportedAdvisoryController(
+            inspection: finding(),
+            context: context,
+            store: ImportedAdvisoryStore(records),
+            createProvider: (config) {
+              factories++;
+              return LocalModelProvider(
+                config,
+                client: client,
+                maxTokens: config.chatOutputTokens,
+              );
+            },
+          )..load();
+      active = make(accepted);
+      final baseline = await snapshot();
+      await active.ask('Declined question', confirm: (_) async => false);
+      expect(factories, 0);
+      expect(accepted.requests, isEmpty);
+      expect(await snapshot(), baseline);
+      ImportedAdvisoryRequest? selected;
+      await active.ask(
+        'Explain captured source',
+        confirm: (request) async {
+          selected = request;
+          return true;
+        },
+      );
+      expect(active.error, isNull);
+      expect(factories, 1);
+      expect(accepted.requests, hasLength(1));
+      final request = accepted.requests.single;
+      expect(request.method, 'POST');
+      expect(
+        request.url,
+        selected!.config.endpoint.resolve('chat/completions'),
+      );
+      expect(request.followRedirects, isFalse);
+      final body = jsonDecode(request.body) as Map;
+      expect(body['model'], selected!.config.model);
+      expect(body['max_tokens'], selected!.config.chatOutputTokens);
+      expect(body['stream'], isTrue);
+      expect(body['messages'], [
+        {'role': 'user', 'content': selected!.prompt},
+      ]);
+      final supplied = jsonDecode(
+        selected!.prompt.split('User data JSON follows:\n').last,
+      ) as Map;
+      expect(supplied['captured_context'], jsonDecode(context.recordJson));
+      expect(selected!.sourceVerified, isFalse);
+      final saved = active.saved!;
+      expect(saved.requestDigest, selected!.digest);
+      expect(saved.contextDigest, context.digest);
+      expect(saved.model, LocalModelConfig.defaultModel);
+      expect(saved.responseModel, LocalModelConfig.defaultModel);
+      expect(saved.answer, accepted.answer);
+      final raw = saved.encode();
+      final key = ImportedAdvisoryStore.key('/project');
+      final committed = {...baseline, key: raw};
+      expect(await snapshot(), committed);
+      expect(accepted.closes, greaterThanOrEqualTo(1));
+      expect(active.cleanupUncertain, isFalse);
+      active.dispose();
+      active = null;
+      await db.close();
+      db = await databaseFactoryIo.openDatabase(dbPath);
+      records = await StudioDatabase.migrate(db, prefs);
+      active = make(rejected);
+      expect(active.saved!.encode(), raw);
+      expect(factories, 1);
+      expect(rejected.requests, isEmpty);
+      await active.ask('Second question', confirm: (_) async => true);
+      expect(factories, 2);
+      expect(rejected.requests, hasLength(1));
+      expect(rejected.closes, greaterThanOrEqualTo(1));
+      expect(active.error, isNotNull);
+      expect(active.error, isNot(contains('private-response')));
+      expect(active.draft, isEmpty);
+      expect(active.unsaved, isNull);
+      expect(active.saved!.encode(), raw);
+      expect(active.cleanupUncertain, isFalse);
+      expect(await snapshot(), committed);
+      active.dispose();
+      active = null;
+      await db.close();
+      db = await databaseFactoryIo.openDatabase(dbPath);
+      records = await StudioDatabase.migrate(db, prefs);
+      expect(ImportedAdvisoryStore(records).load('/project')!.encode(), raw);
+      expect(await snapshot(), committed);
+      expect(factories, 2);
+      expect(accepted.requests, hasLength(1));
+      expect(rejected.requests, hasLength(1));
+    } finally {
+      active?.dispose();
+      accepted.close();
+      rejected.close();
+      await db.close();
+      await directory.delete(recursive: true);
+    }
+  });
+
   for (final identity in <String?>[null, 'wrong-source-fixture']) {
     test('source response identity refusal $identity', () async {
       final p = AdvisoryProvider()..identity = identity;
