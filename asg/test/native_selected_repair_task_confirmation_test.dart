@@ -99,6 +99,7 @@ class ControlledRepairFailureHost extends ReopenInspectionHost {
 
 enum _ConfirmationBoundary {
   sessionCancellation,
+  sessionCancellationAfterDecision,
   withdrawBeforeSave,
   withdrawAfterSave,
   disposeBeforeSave,
@@ -145,6 +146,7 @@ void main() {
         (false, null),
         (true, null),
         (null, _ConfirmationBoundary.sessionCancellation),
+        (null, _ConfirmationBoundary.sessionCancellationAfterDecision),
         (null, _ConfirmationBoundary.withdrawBeforeSave),
         (null, _ConfirmationBoundary.withdrawAfterSave),
         (null, _ConfirmationBoundary.disposeBeforeSave),
@@ -476,7 +478,9 @@ void main() {
           expect(await decision.confirm(), false);
           expect(await snapshot(), beforeConsent);
           decision.setConsent(true);
-          if (boundary != null) {
+          if (boundary != null &&
+              boundary !=
+                  _ConfirmationBoundary.sessionCancellationAfterDecision) {
             final activeDecision = decision;
             var disposed = false;
             final savedBeforeInterruption =
@@ -675,6 +679,54 @@ void main() {
             failedRun.snapshot.steps.last.output,
             contains('CONTROLLED analyze diagnostic'),
           );
+          if (boundary ==
+              _ConfirmationBoundary.sessionCancellationAfterDecision) {
+            final confirmed = await snapshot();
+            final cancelled = await AgentSessionStore(records, project)
+                .requestCancellation(
+                  AgentSessionStore(records, project).load(selected.sessionId)!,
+                );
+            final withdrawn = {
+              ...confirmed,
+              cancelled.storageKey: jsonEncode(cancelled.toJson()),
+            };
+            expect(await snapshot(), withdrawn);
+            decision.dispose();
+            decision = null;
+            recovery.dispose();
+            recovery = null;
+            await db.close();
+            db = await databaseFactoryIo.openDatabase(dbPath);
+            records = await StudioDatabase.migrate(db, prefs);
+            final reopenedSession = AgentSessionStore(
+              records,
+              project,
+            ).load(selected.sessionId)!;
+            expect(reopenedSession.cancellationRequested, isTrue);
+            decision = PublishedTaskEvidenceController(
+              PublishedTaskEvidenceStore(records, project),
+              reopenedSession,
+              run.number,
+            )..load();
+            expect(
+              decision.decision!.fingerprint,
+              retainedDecision.fingerprint,
+            );
+            expect(
+              records.getString(retainedDecision.storageKey),
+              retainedDecisionRaw,
+            );
+            decision.decision!.evidence.publication.requireRun(run);
+            expect(decision.canConsent, isFalse);
+            expect(decision.consent, isFalse);
+            decision.setConsent(true);
+            expect(await decision.confirm(), isFalse);
+            expect(await snapshot(), withdrawn);
+            expect(records.getString(failedExecutionKey), failedExecution);
+            expect(records.getString(failedHistoryKey), failedHistory);
+            expect(records.getString(repairBudgetKey), repairBudget);
+            expect(records.getString(repairOriginKey), repairOrigin);
+          }
         } finally {
           decision?.dispose();
           recovery?.dispose();
