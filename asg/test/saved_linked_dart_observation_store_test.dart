@@ -68,6 +68,32 @@ SavedLinkedDartObservationStore savingStore(SavingRecords r) =>
       ),
     );
 void main() {
+  test(
+    'linked exact retry rechecks authorization without another write',
+    () async {
+      final records = SavingRecords()..values.addAll(ready().values),
+          store = savingStore(records),
+          f = linkedSavedFixture();
+      final selected = await store.select(
+        f,
+        expectedPrevious: null,
+        alive: () {},
+      );
+      await store.save(selected, consent: true, authorized: () => true);
+      final before = Map.of(records.values);
+      var allowed = true;
+      records.beforeCommit = () {
+        allowed = false;
+      };
+      await expectLater(
+        store.save(selected, consent: true, authorized: () => allowed),
+        throwsStateError,
+      );
+      expect(records.values, before);
+      expect(records.saves, 1);
+    },
+  );
+
   test('explicit save only, exact retry no additional write and foreign owner refusal', () async {
     final r = SavingRecords()..values.addAll(ready().values),
         s = savingStore(r),

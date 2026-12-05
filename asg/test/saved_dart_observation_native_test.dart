@@ -20,6 +20,75 @@ Future<Map<String, String>> nativeRows(Database db) async => {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  for (final mode in ['slot', 'corrupt', 'input']) {
+    test(
+      'exact retry rechecks native records behind stale cache mode=$mode',
+      () async {
+        final root = await Directory.systemTemp.createTemp(
+          'asg-history-retry-',
+        );
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        var db = await databaseFactoryIo.openDatabase(
+          '${root.path}/records.db',
+        );
+        try {
+          final f = await savedObservationFixture(),
+              other = await savedObservationFixture(run: 'b');
+          var records = await StudioDatabase.migrate(db, prefs);
+          for (final e in f.records.values.entries) {
+            await records.setString(e.key, e.value);
+          }
+          final store = SavedDartObservationStore(records),
+              selected = store.select(
+                f.record,
+                comparisonObservation: f.comparison,
+                expectedPrevious: null,
+              );
+          await store.save(selected, consent: true, authorized: () => true);
+          final savedMap = await nativeRows(db);
+          await store.save(selected, consent: true, authorized: () => true);
+          expect(await nativeRows(db), savedMap);
+          final slot = SavedDartObservationStore.key(f.record.root),
+              key = mode == 'input'
+                  ? ImportedCommitEditComparisonStore.runtimeKey
+                  : slot;
+          final changed = mode == 'input'
+              ? jsonEncode({
+                  ...jsonDecode(records.getString(key)!)
+                      as Map<String, dynamic>,
+                  'python': '/changed/python',
+                })
+              : mode == 'corrupt'
+              ? 'corrupt retry record'
+              : other.record.recordJson;
+          await StoreRef<String, String>('records')
+              .record(key)
+              .put(db, changed);
+          final expected = await nativeRows(db);
+          await expectLater(
+            store.save(selected, consent: true, authorized: () => true),
+            throwsStateError,
+          );
+          expect(await nativeRows(db), expected);
+          await db.close();
+          db = await databaseFactoryIo.openDatabase('${root.path}/records.db');
+          records = await StudioDatabase.migrate(db, prefs);
+          final reopened = SavedDartObservationStore(records);
+          if (mode == 'corrupt') {
+            expect(() => reopened.load(f.record.root), throwsFormatException);
+          } else {
+            expect(reopened.load(f.record.root)!.recordJson, expected[slot]);
+          }
+          expect(await nativeRows(db), expected);
+        } finally {
+          await db.close();
+          await root.delete(recursive: true);
+        }
+      },
+    );
+  }
+
   for (final status in ['clean', 'issues', 'incomplete']) {
     test(
       'native saved $status reopens exact historical bytes without current consent',

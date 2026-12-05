@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 import 'dart:io';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sembast/sembast_io.dart';
@@ -16,6 +17,81 @@ import 'saved_dart_observation_native_test.dart' show nativeRows;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  for (final mode in ['slot', 'corrupt', 'input']) {
+    test(
+      'exact retry rechecks native records behind stale cache mode=$mode',
+      () async {
+        final root = await Directory.systemTemp.createTemp(
+          'asg-history-retry-',
+        );
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        var db = await databaseFactoryIo.openDatabase(
+          '${root.path}/records.db',
+        );
+        try {
+          final f = linkedSavedFixture(),
+              other = linkedSavedFixture(status: 'issues');
+          var records = await StudioDatabase.migrate(db, prefs);
+          for (final e in ready().values.entries) {
+            await records.setString(e.key, e.value);
+          }
+          final store = SavedLinkedDartObservationStore(
+                records,
+                diagnostics: ImportedLinkedDartDiagnosticsStore(
+                  records,
+                  selectionRunner: (job) async =>
+                      runLinkedComparisonSelectionJob(job),
+                ),
+              ),
+              selected = await store.select(
+                f,
+                expectedPrevious: null,
+                alive: () {},
+              );
+          await store.save(selected, consent: true, authorized: () => true);
+          final savedMap = await nativeRows(db);
+          await store.save(selected, consent: true, authorized: () => true);
+          expect(await nativeRows(db), savedMap);
+          final slot = SavedLinkedDartObservationStore.key(f.root),
+              key = mode == 'input'
+                  ? ImportedLinkedCommitEditComparisonStore.runtimeKey
+                  : slot;
+          final changed = mode == 'input'
+              ? jsonEncode({
+                  ...jsonDecode(records.getString(key)!)
+                      as Map<String, dynamic>,
+                  'python': '/changed/python',
+                })
+              : mode == 'corrupt'
+              ? 'corrupt retry record'
+              : other.recordJson;
+          await StoreRef<String, String>('records')
+              .record(key)
+              .put(db, changed);
+          final expected = await nativeRows(db);
+          await expectLater(
+            store.save(selected, consent: true, authorized: () => true),
+            throwsStateError,
+          );
+          expect(await nativeRows(db), expected);
+          await db.close();
+          db = await databaseFactoryIo.openDatabase('${root.path}/records.db');
+          records = await StudioDatabase.migrate(db, prefs);
+          final reopened = SavedLinkedDartObservationStore(records);
+          if (mode == 'corrupt') {
+            expect(() => reopened.load(f.root), throwsFormatException);
+          } else {
+            expect(reopened.load(f.root)!.recordJson, expected[slot]);
+          }
+          expect(await nativeRows(db), expected);
+        } finally {
+          await db.close();
+          await root.delete(recursive: true);
+        }
+      },
+    );
+  }
 
   for (final corrupt in [false, true]) {
     test('native backing data protection corrupt=$corrupt', () async {
