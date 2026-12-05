@@ -123,6 +123,37 @@ ImportedDartDiagnosticsController diagnosticController(
 }
 
 void main() {
+  test('cleared SDK review retires applicability but preserves observed diagnostics', () async {
+    final r = await comparisonRecords(), h = DiagnosticHost();
+    final c = diagnosticController(r, h);
+    addTearDown(c.dispose);
+    await c.load();
+    await c.reviewSdk('/trusted/sdk');
+    await c.diagnose(c.request!);
+    final result = c.result, request = c.resultRequest;
+    final before = Map.of(r.values);
+    expect(c.resultCurrent, isTrue);
+    c.clearReview();
+    expect(c.request, isNull);
+    expect(c.resultCurrent, isFalse);
+    expect(c.result, same(result));
+    expect(c.resultRequest, same(request));
+    expect(c.lastObserved, same(result));
+    expect(c.canDiagnose, isFalse);
+    expect(h.reviews, 1);
+    expect(h.calls, 1);
+    expect(r.values, before);
+    await c.reviewSdk('/trusted/other-sdk');
+    expect(c.resultCurrent, isFalse);
+    expect(c.request!.sdk.root, '/trusted/other-sdk');
+    await c.diagnose(c.request!);
+    expect(c.resultCurrent, isTrue);
+    expect(c.resultRequest!.sdk.root, '/trusted/other-sdk');
+    expect(h.reviews, 2);
+    expect(h.calls, 2);
+    expect(r.values, before);
+  });
+
   test('loading never launches; SDK review and exact consent produce one bounded observation with zero writes', () async {
     final r = await comparisonRecords(),
         h = DiagnosticHost(),

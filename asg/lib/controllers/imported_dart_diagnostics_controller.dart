@@ -112,6 +112,7 @@ class ImportedDartDiagnosticsController extends BaseController {
   void clearReview() {
     if (isDisposed || _busy) return;
     _request = null;
+    _resultValid = false;
     update();
   }
 
