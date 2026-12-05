@@ -253,7 +253,10 @@ class ImportedCommitEditController extends BaseController {
   Future<void> _settleWorkers() async {
     if (cleanupUncertain) {
       try {
-        await Future.wait([host.cancel(), reader.cancel()]);
+        await Future.wait([
+          Future<void>.sync(host.cancel),
+          Future<void>.sync(reader.cancel),
+        ]);
       } catch (_) {
         /* Retain uncertain shared ownership. */
       }
@@ -361,7 +364,10 @@ class ImportedCommitEditController extends BaseController {
     _stopped = true;
     update();
     try {
-      await Future.wait([host.cancel(), reader.cancel()]);
+      await Future.wait([
+        Future<void>.sync(host.cancel),
+        Future<void>.sync(reader.cancel),
+      ]);
     } catch (_) {
       if (!isDisposed) {
         _error =
@@ -423,7 +429,10 @@ class ImportedCommitEditController extends BaseController {
     _generation++;
     _stopped = true;
     unawaited(
-      Future.wait([host.dispose(), reader.dispose()]).then<void>(
+      Future.wait([
+        Future<void>.sync(host.dispose),
+        Future<void>.sync(reader.dispose),
+      ]).then<void>(
         (_) {
           if (!cleanupUncertain && _lease != null) {
             store.release(_lease!);

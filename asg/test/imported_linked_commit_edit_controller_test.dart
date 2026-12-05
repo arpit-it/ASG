@@ -49,7 +49,103 @@ class LinkedEditHost implements ImportedLinkedCommitEditHost {
   Future<void> dispose() async {}
 }
 
+class SyncThrowLinkedEditHost extends LinkedEditHost {
+  bool throwSync = true;
+  int cancelAttempts = 0, disposeAttempts = 0;
+  @override
+  Future<void> cancel() {
+    cancelAttempts++;
+    if (throwSync) throw StateError('private-sync-cleanup');
+    return super.cancel();
+  }
+
+  @override
+  Future<void> dispose() {
+    disposeAttempts++;
+    if (throwSync) throw StateError('private-sync-cleanup');
+    return super.dispose();
+  }
+}
+
+class CountingLinkedEditReader extends LinkedRecheckHost {
+  int disposeAttempts = 0;
+  @override
+  Future<void> dispose() {
+    disposeAttempts++;
+    return super.dispose();
+  }
+}
+
 void main() {
+  for (final dispose in [false, true]) {
+    test(
+      'synchronous cleanup failure still signals linked reader dispose=$dispose',
+      () async {
+        final f = await readyOriginalCopy();
+        final store = ImportedLinkedCommitEditStore(f.records);
+        final host = SyncThrowLinkedEditHost();
+        final reader = CountingLinkedEditReader()..gate = Completer();
+        final c = ImportedLinkedCommitEditController(
+          root: '/project',
+          inspection: planningInspection(),
+          store: store,
+          host: host,
+          reader: reader,
+        );
+        Future<void>? pending;
+        try {
+          await c.load();
+          final before = Map.of(f.records.values);
+          pending = c.review(
+            '/proposal-output',
+            readAuthorized: true,
+            expectedReview: c.readReview,
+          );
+          for (var i = 0; i < 100 && reader.calls == 0; i++) {
+            await Future<void>.delayed(Duration.zero);
+          }
+          expect(reader.calls, 1);
+          expect(store.readBusy, isTrue);
+          host.clean = false;
+          if (dispose) {
+            expect(c.dispose, returnsNormally);
+            expect(c.isDisposed, isTrue);
+            await Future<void>.delayed(Duration.zero);
+            expect(host.disposeAttempts, 1);
+            expect(reader.disposeAttempts, 1);
+          } else {
+            await c.stop();
+            expect(host.cancelAttempts, greaterThanOrEqualTo(1));
+            expect(reader.cancels, greaterThanOrEqualTo(1));
+            expect(c.error, isNot(contains('private-sync-cleanup')));
+          }
+          if (!reader.gate!.isCompleted) {
+            reader.gate!.completeError(StateError('owned read stopped'));
+          }
+          await pending;
+          expect(c.busy, isFalse);
+          expect(c.draft, isNull);
+          expect(host.calls, 0);
+          expect(f.records.values, before);
+          expect(c.cleanupUncertain, isTrue);
+          expect(store.readBusy, isTrue);
+          expect(c.canReview, isFalse);
+          expect(c.error, isNot(contains('private-sync-cleanup')));
+        } finally {
+          if (!reader.gate!.isCompleted) {
+            reader.gate!.completeError(StateError('owned fixture drained'));
+          }
+          await pending;
+          host.throwSync = false;
+          host.clean = true;
+          reader.clean = true;
+          if (!c.isDisposed) c.dispose();
+          await Future<void>.delayed(Duration.zero);
+        }
+      },
+    );
+  }
+
   TestWidgetsFlutterBinding.ensureInitialized();
   test('separate authorized read then exact one-use confirmation persists before dispatch', () async {
     final f = await readyOriginalCopy(),
