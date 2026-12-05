@@ -108,6 +108,7 @@ enum _ConfirmationBoundary {
   sessionCancellationAfterDecision,
   dependentTaskAfterRepair,
   dependentTaskWithChangedPrerequisite,
+  dependentTaskWithCorruptWorking,
   withdrawBeforeSave,
   withdrawAfterSave,
   disposeBeforeSave,
@@ -157,6 +158,7 @@ void main() {
         (null, _ConfirmationBoundary.sessionCancellationAfterDecision),
         (null, _ConfirmationBoundary.dependentTaskAfterRepair),
         (null, _ConfirmationBoundary.dependentTaskWithChangedPrerequisite),
+        (null, _ConfirmationBoundary.dependentTaskWithCorruptWorking),
         (null, _ConfirmationBoundary.withdrawBeforeSave),
         (null, _ConfirmationBoundary.withdrawAfterSave),
         (null, _ConfirmationBoundary.disposeBeforeSave),
@@ -165,6 +167,11 @@ void main() {
     test(
       'native selected repair confirmation with SUPPLIED CONTROLLED results changedReport=$changedReport boundary=$boundary',
       () async {
+        final dependentWorkflow = const {
+          _ConfirmationBoundary.dependentTaskAfterRepair,
+          _ConfirmationBoundary.dependentTaskWithChangedPrerequisite,
+          _ConfirmationBoundary.dependentTaskWithCorruptWorking,
+        }.contains(boundary);
         final seed = await evidenceFixture(
           allAuthoredRules: true,
           taskId: 'Tresolve',
@@ -492,9 +499,7 @@ void main() {
           if (boundary != null &&
               boundary !=
                   _ConfirmationBoundary.sessionCancellationAfterDecision &&
-              boundary != _ConfirmationBoundary.dependentTaskAfterRepair &&
-              boundary !=
-                  _ConfirmationBoundary.dependentTaskWithChangedPrerequisite) {
+              !dependentWorkflow) {
             final activeDecision = decision;
             var disposed = false;
             final savedBeforeInterruption =
@@ -741,9 +746,7 @@ void main() {
             expect(records.getString(repairBudgetKey), repairBudget);
             expect(records.getString(repairOriginKey), repairOrigin);
           }
-          if (boundary == _ConfirmationBoundary.dependentTaskAfterRepair ||
-              boundary ==
-                  _ConfirmationBoundary.dependentTaskWithChangedPrerequisite) {
+          if (dependentWorkflow) {
             decision.dispose();
             decision = null;
             recovery?.dispose();
@@ -1020,6 +1023,73 @@ void main() {
               retainedDecisionRaw,
             );
             expect(await snapshot(), withdrawn);
+            if (boundary ==
+                _ConfirmationBoundary.dependentTaskWithCorruptWorking) {
+              // Fixture-only raw corruption bypasses normal application writes.
+              final workingKey = 'studio.generation.v1.${project.id}';
+              const malformedWorking = '{private-current-working-token';
+              await StoreRef<String, String>('records')
+                  .record(workingKey)
+                  .put(db, malformedWorking);
+              decision.dispose();
+              decision = null;
+              await db.close();
+              db = await databaseFactoryIo.openDatabase(dbPath);
+              records = await StudioDatabase.migrate(db, prefs);
+              expect(
+                () => SourceGenerationStore(records).load(project.id),
+                throwsFormatException,
+              );
+              final preservedSession = AgentSessionStore(
+                records,
+                project,
+              ).load(selected.sessionId)!;
+              final preserved = AgentPrerequisitePreparationStore(
+                records,
+                project.id,
+              ).load(preservedSession, nextRun.number)!;
+              expect(preserved.decisionSha256, dependent.fingerprint);
+              expect(
+                preserved.prerequisites.single.reference.sha256,
+                retainedDecision.fingerprint,
+              );
+              expect(
+                preserved.prerequisites.single.state,
+                PrerequisitePreparationState.directRecordedLink,
+              );
+              decision = PublishedTaskEvidenceController(
+                PublishedTaskEvidenceStore(records, project),
+                preservedSession,
+                nextRun.number,
+              )..load();
+              expect(decision.decision!.fingerprint, dependent.fingerprint);
+              expect(
+                decision.preparationReview!.decisionSha256,
+                dependent.fingerprint,
+              );
+              expect(decision.evidence, isNull);
+              expect(decision.canConsent, isFalse);
+              expect(decision.error, isNotNull);
+              expect(
+                decision.error,
+                isNot(contains('private-current-working-token')),
+              );
+              decision.setConsent(true);
+              expect(await decision.confirm(), isFalse);
+              expect(await snapshot(), {
+                ...withdrawn,
+                workingKey: malformedWorking,
+              });
+              expect(
+                records.getString('studio.projects.v1'),
+                withdrawn['studio.projects.v1'],
+              );
+              expect(
+                records.getString(retainedDecision.storageKey),
+                retainedDecisionRaw,
+              );
+              expect(records.getString(dependent.storageKey), dependentRaw);
+            }
             expect(records.getString(failedExecutionKey), failedExecution);
             expect(records.getString(failedHistoryKey), failedHistory);
             expect(records.getString(repairBudgetKey), repairBudget);
