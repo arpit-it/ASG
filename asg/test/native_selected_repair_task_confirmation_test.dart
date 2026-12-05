@@ -8,9 +8,14 @@ import 'dart:io';
 import 'package:asg/controllers/published_task_evidence_controller.dart';
 import 'package:asg/controllers/saved_candidate_recovery_controller.dart';
 import 'package:asg/controllers/source_review_controller.dart';
+import 'package:asg/controllers/source_generation_controller.dart';
 import 'package:asg/models/selected_repair_request.dart';
 import 'package:asg/models/source_generation.dart';
+import 'package:asg/models/prerequisite_preparation_evidence.dart';
 import 'package:asg/services/agent_session_admission.dart';
+import 'package:asg/services/agent_task_decision_store.dart';
+import 'package:asg/services/application_store.dart';
+import 'package:asg/services/candidate_request_lineage_store.dart';
 import 'package:asg/services/agent_session_store.dart';
 import 'package:asg/services/agent_task_history_store.dart';
 import 'package:asg/services/approved_source_proposer.dart';
@@ -100,6 +105,7 @@ class ControlledRepairFailureHost extends ReopenInspectionHost {
 enum _ConfirmationBoundary {
   sessionCancellation,
   sessionCancellationAfterDecision,
+  dependentTaskAfterRepair,
   withdrawBeforeSave,
   withdrawAfterSave,
   disposeBeforeSave,
@@ -147,6 +153,7 @@ void main() {
         (true, null),
         (null, _ConfirmationBoundary.sessionCancellation),
         (null, _ConfirmationBoundary.sessionCancellationAfterDecision),
+        (null, _ConfirmationBoundary.dependentTaskAfterRepair),
         (null, _ConfirmationBoundary.withdrawBeforeSave),
         (null, _ConfirmationBoundary.withdrawAfterSave),
         (null, _ConfirmationBoundary.disposeBeforeSave),
@@ -169,6 +176,7 @@ void main() {
         SourceReviewController? review;
         SavedCandidateRecoveryController? recovery;
         PublishedTaskEvidenceController? decision;
+        SourceGenerationController? nextOwner;
         try {
           var records = await StudioDatabase.migrate(db, prefs);
           for (final e in seed.records.values.entries) {
@@ -480,7 +488,8 @@ void main() {
           decision.setConsent(true);
           if (boundary != null &&
               boundary !=
-                  _ConfirmationBoundary.sessionCancellationAfterDecision) {
+                  _ConfirmationBoundary.sessionCancellationAfterDecision &&
+              boundary != _ConfirmationBoundary.dependentTaskAfterRepair) {
             final activeDecision = decision;
             var disposed = false;
             final savedBeforeInterruption =
@@ -727,7 +736,242 @@ void main() {
             expect(records.getString(repairBudgetKey), repairBudget);
             expect(records.getString(repairOriginKey), repairOrigin);
           }
+          if (boundary == _ConfirmationBoundary.dependentTaskAfterRepair) {
+            decision.dispose();
+            decision = null;
+            recovery?.dispose();
+            recovery = null;
+            final nextProvider = ControlledRequestIdentityProvider();
+            final nextAfter = '$repairAfter\n// controlled dependent task';
+            final nextWorking = SourceGenerationStore(records)
+                .load(project.id)!;
+            nextOwner = SourceGenerationController(
+              project: project,
+              definition: ApplicationStore(records).load(project).definition,
+              store: SourceGenerationStore(records),
+              host: ReopenInspectionHost(),
+              selectedSession: AgentSessionStore(
+                records,
+                project,
+              ).load(selected.sessionId)!,
+            );
+            review = SourceReviewController(
+              project: project,
+              generated: nextWorking,
+              publishCandidate: (value, host, authorize) =>
+                  nextOwner!.promoteCandidate(
+                    value,
+                    host,
+                    authorize,
+                    expectedWorking: nextWorking,
+                  ),
+              records: records,
+              selectedSession: AgentSessionStore(
+                records,
+                project,
+              ).load(selected.sessionId)!,
+              proposer: ApprovedSourceProposer(
+                records,
+                proposer: SourceEditProposer(
+                  createProvider: (config) {
+                    nextProvider.responseId = config.model;
+                    return nextProvider;
+                  },
+                ),
+              ),
+              readSnapshot: (_, _) async => {'lib/main.dart': repairAfter},
+              folderPicker: CandidateFolderPicker(),
+              createCandidateHost: () => ReopenInspectionHost(),
+              prepareCandidate:
+                  ({
+                    required project,
+                    required generated,
+                    required evidence,
+                    required records,
+                    required parent,
+                    required checkActive,
+                  }) async {
+                    checkActive();
+                    return GeneratedProject(
+                      directory: '/dependent-lineage-candidate',
+                      sdk: generated.sdk,
+                      python: generated.python,
+                      confined: true,
+                      sources: {
+                        ...generated.sources,
+                        'lib/main.dart': sha256
+                            .convert(utf8.encode(nextAfter))
+                            .toString(),
+                      },
+                      sourceRequest: evidence.modelRequest,
+                      approval: evidence.approval,
+                      tasks: generated.tasks,
+                    );
+                  },
+            );
+            final requestingNext = review.request('Ttest', ['lib/main.dart']);
+            await nextProvider.started.future.timeout(
+              const Duration(seconds: 5),
+            );
+            nextProvider.stream.add(
+              jsonEncode({
+                'summary': 'CONTROLLED dependent task',
+                'changes': [
+                  {
+                    'path': 'lib/main.dart',
+                    'before': repairAfter,
+                    'after': nextAfter,
+                  },
+                ],
+              }),
+            );
+            unawaited(nextProvider.stream.close());
+            await requestingNext;
+            expect(review.error, isNull);
+            expect(review.proposal!.boardTaskId, 'Ttest');
+            final nextOrigin = review.proposal!.initialRequestOrigin!;
+            await review.selectCandidateParent();
+            await review.prepareCandidate();
+            expect(review.error, isNull);
+            final nextCandidate = review.candidateSession!;
+            await nextCandidate.verify(approved: true);
+            expect(nextCandidate.error, isNull);
+            final nextRun = nextCandidate.history.last;
+            expect(nextRun.number, greaterThan(run.number));
+            expect(
+              nextRun.snapshot.sourceRequest!.responseModel,
+              nextProvider.responseId,
+            );
+            expect(
+              CandidateRequestLineageStore(
+                records,
+                project.id,
+              ).load(nextRun)!.lineage.origin.reference.requestSha256,
+              nextOrigin.reference.requestSha256,
+            );
+            expect(await nextCandidate.promote(approved: true), isTrue);
+            await reports.recordNamedTestResult(
+              project,
+              reports.load(project),
+              'R1',
+              'Auto',
+              named.result(true),
+              DateTime.utc(2026, 12, 5, 1),
+              authorized: () => true,
+            );
+            final nextSession = nextCandidate.sessionBinding!.session;
+            decision = PublishedTaskEvidenceController(
+              PublishedTaskEvidenceStore(records, project),
+              nextSession,
+              nextRun.number,
+            )..load();
+            expect(
+              decision.prerequisiteOptions['Tresolve'],
+              contains(run.number),
+            );
+            expect(decision.canConsent, isFalse);
+            decision.choosePrerequisite('Tresolve', run.number);
+            expect(decision.canConsent, isTrue);
+            decision.setConsent(true);
+            expect(await decision.confirm(), isTrue);
+            final dependent = decision.decision!;
+            expect(
+              dependent.evidence.prerequisites.single.sha256,
+              retainedDecision.fingerprint,
+            );
+            expect(
+              records.getString(retainedDecision.storageKey),
+              retainedDecisionRaw,
+            );
+            final preparation = AgentPrerequisitePreparationStore(
+              records,
+              project.id,
+            ).load(nextSession, nextRun.number)!;
+            expect(
+              preparation.prerequisites.single.state,
+              PrerequisitePreparationState.directRecordedLink,
+            );
+            final beforeReopen = await snapshot();
+            decision.dispose();
+            decision = null;
+            review.dispose();
+            review = null;
+            nextOwner.dispose();
+            nextOwner = null;
+            await db.close();
+            db = await databaseFactoryIo.openDatabase(dbPath);
+            records = await StudioDatabase.migrate(db, prefs);
+            final reopenedSession = AgentSessionStore(
+              records,
+              project,
+            ).load(selected.sessionId)!;
+            final reopened = AgentPrerequisitePreparationStore(
+              records,
+              project.id,
+            ).load(reopenedSession, nextRun.number)!;
+            expect(reopened.decisionSha256, dependent.fingerprint);
+            expect(
+              reopened.prerequisites.single.reference.sha256,
+              retainedDecision.fingerprint,
+            );
+            expect(
+              reopened.prerequisites.single.state,
+              PrerequisitePreparationState.directRecordedLink,
+            );
+            expect(await snapshot(), beforeReopen);
+            final dependentRaw = records.getString(dependent.storageKey);
+            final cancelled = await AgentSessionStore(
+              records,
+              project,
+            ).requestCancellation(reopenedSession);
+            final withdrawn = {
+              ...beforeReopen,
+              cancelled.storageKey: jsonEncode(cancelled.toJson()),
+            };
+            expect(await snapshot(), withdrawn);
+            await db.close();
+            db = await databaseFactoryIo.openDatabase(dbPath);
+            records = await StudioDatabase.migrate(db, prefs);
+            final cancelledSession = AgentSessionStore(
+              records,
+              project,
+            ).load(selected.sessionId)!;
+            expect(cancelledSession.cancellationRequested, isTrue);
+            final retainedPreparation = AgentPrerequisitePreparationStore(
+              records,
+              project.id,
+            ).load(cancelledSession, nextRun.number)!;
+            expect(retainedPreparation.decisionSha256, dependent.fingerprint);
+            expect(
+              retainedPreparation.prerequisites.single.reference.sha256,
+              retainedDecision.fingerprint,
+            );
+            expect(
+              retainedPreparation.prerequisites.single.state,
+              PrerequisitePreparationState.directRecordedLink,
+            );
+            decision = PublishedTaskEvidenceController(
+              PublishedTaskEvidenceStore(records, project),
+              cancelledSession,
+              nextRun.number,
+            )..load();
+            expect(decision.decision!.fingerprint, dependent.fingerprint);
+            expect(decision.canConsent, isFalse);
+            decision.setConsent(true);
+            expect(await decision.confirm(), isFalse);
+            expect(records.getString(dependent.storageKey), dependentRaw);
+            expect(
+              records.getString(retainedDecision.storageKey),
+              retainedDecisionRaw,
+            );
+            expect(await snapshot(), withdrawn);
+            expect(records.getString(failedExecutionKey), failedExecution);
+            expect(records.getString(failedHistoryKey), failedHistory);
+            expect(records.getString(repairBudgetKey), repairBudget);
+            expect(records.getString(repairOriginKey), repairOrigin);
+          }
         } finally {
+          nextOwner?.dispose();
           decision?.dispose();
           recovery?.dispose();
           review?.dispose();
