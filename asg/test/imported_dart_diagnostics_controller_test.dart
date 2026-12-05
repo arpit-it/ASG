@@ -10,6 +10,10 @@ import 'package:asg/models/imported_commit_edit_comparison.dart';
 import 'package:asg/models/imported_dart_diagnostics.dart';
 import 'package:asg/services/imported_dart_diagnostics_host.dart';
 import 'package:asg/services/imported_dart_diagnostics_store.dart';
+import 'package:asg/services/saved_dart_observation_store.dart';
+
+import 'saved_dart_observation_store_test.dart' show SaveBoundaryRecords;
+
 import 'package:asg/services/imported_commit_copy_store.dart';
 import 'package:asg/services/imported_commit_edit_store.dart';
 import 'package:asg/services/imported_commit_edit_comparison_store.dart';
@@ -113,6 +117,7 @@ ImportedDartDiagnosticsController diagnosticController(
   CopyRecords r,
   DiagnosticHost h, {
   String status = 'matching',
+  SavedDartObservationStore? savedObservations,
 }) {
   final compared = ImportedCommitEditComparisonStore(r)
       .read('/project', 'd' * 32)
@@ -122,11 +127,183 @@ ImportedDartDiagnosticsController diagnosticController(
     observation: comparisonResult(compared, status: status),
     store: ImportedDartDiagnosticsStore(r),
     host: h,
+    savedObservations: savedObservations,
     runId: () => 'e' * 32,
   );
 }
 
 void main() {
+  test(
+    'saved observation needs separate consent and reopening is historical only',
+    () async {
+      final r = await comparisonRecords(), h = DiagnosticHost();
+      final c = diagnosticController(r, h);
+      await c.load();
+      final opening = Map.of(r.values);
+      expect(c.savedObservation, isNull);
+      expect(c.prepareObservationSave(), isNull);
+      expect(r.values, opening);
+      await c.reviewSdk('/trusted/sdk');
+      await c.diagnose(c.request!);
+      final before = Map.of(r.values);
+      final declined = c.prepareObservationSave()!;
+      expect(await c.saveObservation(declined, consent: false), isFalse);
+      expect(await c.saveObservation(declined, consent: true), isFalse);
+      expect(r.values, before);
+      final selected = c.prepareObservationSave()!;
+      expect(await c.saveObservation(selected, consent: true), isTrue);
+      final raw = c.savedObservation!.recordJson;
+      expect(r.values, {
+        ...before,
+        SavedDartObservationStore.key('/project'): raw,
+      });
+      expect(c.canPrepareSave, isFalse);
+      expect(h.calls, 1);
+      expect(h.reviews, 1);
+      c.dispose();
+      final nextHost = DiagnosticHost(),
+          reopened = diagnosticController(r, nextHost);
+      await reopened.load();
+      expect(reopened.savedObservation!.recordJson, raw);
+      expect(reopened.request, isNull);
+      expect(reopened.result, isNull);
+      expect(reopened.canDiagnose, isFalse);
+      expect(reopened.canPrepareSave, isFalse);
+      expect(nextHost.calls, 0);
+      expect(nextHost.reviews, 0);
+      r.values[ImportedCommitEditComparisonStore.runtimeKey] = 'changed';
+      await reopened.load();
+      expect(reopened.error, isNotNull);
+      expect(reopened.savedObservation!.recordJson, raw);
+      expect(reopened.canDiagnose, isFalse);
+      reopened.dispose();
+    },
+  );
+  test('SDK edits revoke pending save dialog and failed save retries without diagnosis', () async {
+    final r = await comparisonRecords(), h = DiagnosticHost();
+    final records = SaveBoundaryRecords(r)..dropCommit = true;
+    final c = diagnosticController(
+      r,
+      h,
+      savedObservations: SavedDartObservationStore(records),
+    );
+    addTearDown(c.dispose);
+    await c.load();
+    await c.reviewSdk('/trusted/sdk');
+    await c.diagnose(c.request!);
+    final staleDialog = c.prepareObservationSave()!;
+    c.clearReview();
+    expect(await c.saveObservation(staleDialog, consent: true), isFalse);
+    final before = Map.of(r.values), completed = c.lastObserved;
+    final selected = c.prepareObservationSave()!;
+    expect(await c.saveObservation(selected, consent: true), isFalse);
+    expect(c.saveError, isNotNull);
+    expect(c.lastObserved, same(completed));
+    expect(c.savedObservation, isNull);
+    expect(r.values, before);
+    records.dropCommit = false;
+    expect(c.prepareObservationSave(), same(selected));
+    expect(await c.saveObservation(selected, consent: true), isTrue);
+    expect(h.calls, 1);
+    expect(h.reviews, 1);
+  });
+  test('listener withdrawal before save entry cannot publish', () async {
+    final r = await comparisonRecords(), h = DiagnosticHost();
+    final c = diagnosticController(r, h);
+    addTearDown(c.dispose);
+    await c.load();
+    await c.reviewSdk('/trusted/sdk');
+    await c.diagnose(c.request!);
+    final selected = c.prepareObservationSave()!, before = Map.of(r.values);
+    var notifications = 0, withdrawn = false;
+    c.addListener(() {
+      notifications++;
+      if (c.saving && !withdrawn) {
+        withdrawn = true;
+        c.withdrawObservationSave();
+      }
+    });
+    expect(await c.saveObservation(selected, consent: true), isFalse);
+    expect(withdrawn, isTrue);
+    expect(c.saving, isFalse);
+    expect(notifications, greaterThanOrEqualTo(2));
+    expect(r.values, before);
+  });
+  for (final dispose in [false, true]) {
+    for (final afterCommit in [false, true]) {
+      test(
+        'save interrupted dispose=$dispose afterCommit=$afterCommit preserves transaction boundary',
+        () async {
+          final r = await comparisonRecords(), h = DiagnosticHost();
+          final records = SaveBoundaryRecords(r);
+          final c = diagnosticController(
+            r,
+            h,
+            savedObservations: SavedDartObservationStore(records),
+          );
+          await c.load();
+          await c.reviewSdk('/trusted/sdk');
+          await c.diagnose(c.request!);
+          final selected = c.prepareObservationSave()!,
+              before = Map.of(r.values);
+          void interrupt() {
+            if (dispose) {
+              c.dispose();
+            } else {
+              c.withdrawObservationSave();
+            }
+          }
+
+          if (afterCommit) {
+            records.afterCommit = interrupt;
+          } else {
+            records.beforeCommit = () async {
+              interrupt();
+            };
+          }
+          expect(await c.saveObservation(selected, consent: true), isFalse);
+          expect(
+            r.values,
+            afterCommit
+                ? {
+                    ...before,
+                    SavedDartObservationStore.key('/project'):
+                        selected.record.recordJson,
+                  }
+                : before,
+          );
+          expect(h.calls, 1);
+          if (!c.isDisposed) c.dispose();
+          final reopened = diagnosticController(r, DiagnosticHost());
+          await reopened.load();
+          expect(
+            reopened.savedObservation?.recordJson,
+            afterCommit ? selected.record.recordJson : null,
+          );
+          expect(reopened.canDiagnose, isFalse);
+          reopened.dispose();
+        },
+      );
+    }
+  }
+  test('corrupt saved slot does not block readonly diagnostics or allow replacement', () async {
+    final r = await comparisonRecords(), h = DiagnosticHost();
+    final key = SavedDartObservationStore.key('/project');
+    r.values[key] = 'private-corrupt-history';
+    final c = diagnosticController(r, h);
+    addTearDown(c.dispose);
+    await c.load();
+    expect(c.savedHistoryError, isNotNull);
+    expect(c.savedHistoryError, isNot(contains('private-corrupt-history')));
+    expect(c.canReview, isTrue);
+    await c.reviewSdk('/trusted/sdk');
+    await c.diagnose(c.request!);
+    expect(c.resultCurrent, isTrue);
+    expect(c.canPrepareSave, isFalse);
+    expect(c.prepareObservationSave(), isNull);
+    expect(r.values[key], 'private-corrupt-history');
+  });
+
   test(
     'unavailable retry preserves the successful observation paired request',
     () async {

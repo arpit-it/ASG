@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/views/imported_dart_diagnostics_screen.dart';
 import 'package:asg/models/imported_dart_diagnostics.dart';
 import 'package:asg/services/imported_commit_edit_comparison_store.dart';
+import 'package:asg/services/saved_dart_observation_store.dart';
 
 import 'imported_commit_edit_comparison_controller_test.dart'
     show comparisonRecords;
@@ -19,11 +20,171 @@ Future<void> reveal(WidgetTester t, Finder finder) async {
     180,
     scrollable: find.byType(Scrollable).first,
   );
-  await t.ensureVisible(finder);
+  await Scrollable.ensureVisible(t.element(finder), alignment: 0.5);
   await t.pump();
 }
 
 void main() {
+  testWidgets(
+    'local save and replacement need separate consent and reopen as historical at double text',
+    (t) async {
+      t.view.physicalSize = const Size(390, 844);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final r = await comparisonRecords(), h = DiagnosticHost();
+      final c = diagnosticController(r, h);
+      Widget surface(Widget child) => MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: child,
+      );
+      await t.pumpWidget(surface(ImportedDartDiagnosticsScreen(controller: c)));
+      await t.pumpAndSettle();
+      final opening = Map.of(r.values);
+      expect(c.savedObservation, isNull);
+      expect(h.calls, 0);
+      expect(r.values, opening);
+      Future<void> top() async {
+        t
+            .state<ScrollableState>(find.byType(Scrollable).first)
+            .position
+            .jumpTo(0);
+        await t.pumpAndSettle();
+      }
+
+      Future<void> tapScreen(String text) async {
+        await top();
+        await reveal(t, find.text(text));
+        await t.tap(find.text(text));
+        await t.pumpAndSettle();
+      }
+
+      Future<void> run(String sdk) async {
+        await top();
+        await reveal(t, find.byType(TextField));
+        await t.enterText(find.byType(TextField), sdk);
+        await tapScreen('Review SDK identity');
+        await tapScreen('Review diagnostics consent');
+        await t.tap(find.text('Run isolated diagnostics'));
+        await t.pumpAndSettle();
+      }
+
+      await run('/trusted/sdk-A');
+      final before = Map.of(r.values);
+      await tapScreen('Review observation save');
+      expect(find.text('Save historical observation?'), findsOneWidget);
+      expect(
+        find.textContaining('replacement source text below'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('does not rerun diagnostics'), findsOneWidget);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(r.values, before);
+      expect(c.savedObservation, isNull);
+      expect(h.calls, 1);
+      await tapScreen('Review observation save');
+      await t.tap(find.text('Save observation locally'));
+      await t.pumpAndSettle();
+      final first = c.savedObservation!.recordJson;
+      expect(r.values, {
+        ...before,
+        SavedDartObservationStore.key('/project'): first,
+      });
+      expect(h.calls, 1);
+      expect(h.reviews, 1);
+      await run('/trusted/sdk-B');
+      await tapScreen('Review observation save');
+      expect(find.text('Replace saved observation?'), findsOneWidget);
+      expect(
+        find.textContaining('replaces the previously saved observation'),
+        findsOneWidget,
+      );
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(c.savedObservation!.recordJson, first);
+      expect(r.values[SavedDartObservationStore.key('/project')], first);
+      await tapScreen('Review observation save');
+      await t.tap(find.text('Replace observation locally'));
+      await t.pumpAndSettle();
+      final second = c.savedObservation!.recordJson;
+      expect(second, isNot(first));
+      expect(h.calls, 2);
+      expect(h.reviews, 2);
+      expect(r.values, {
+        ...before,
+        SavedDartObservationStore.key('/project'): second,
+      });
+      final nextHost = DiagnosticHost(),
+          next = diagnosticController(r, nextHost);
+      await t.pumpWidget(
+        surface(ImportedDartDiagnosticsScreen(controller: next)),
+      );
+      await t.pumpAndSettle();
+      expect(c.isDisposed, isTrue);
+      expect(next.savedObservation!.recordJson, second);
+      expect(next.request, isNull);
+      expect(next.result, isNull);
+      expect(next.canDiagnose, isFalse);
+      expect(nextHost.calls, 0);
+      expect(nextHost.reviews, 0);
+      await tapScreen('Reload saved history');
+      expect(r.values, {
+        ...before,
+        SavedDartObservationStore.key('/project'): second,
+      });
+      r.values[ImportedCommitEditComparisonStore.runtimeKey] = 'changed';
+      await next.load();
+      await t.pumpAndSettle();
+      expect(next.error, isNotNull);
+      expect(next.savedObservation!.recordJson, second);
+      await top();
+      await reveal(t, find.text('Saved historical observation'));
+      expect(find.text('Saved historical observation'), findsOneWidget);
+      await reveal(t, find.text('Observed SDK: /trusted/sdk-B'));
+      expect(find.text('Observed SDK: /trusted/sdk-B'), findsOneWidget);
+      expect(nextHost.calls, 0);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets('replaced diagnostics owner cannot inherit an open save dialog', (
+    t,
+  ) async {
+    final r = await comparisonRecords(), h = DiagnosticHost();
+    final c = diagnosticController(r, h);
+    await t.pumpWidget(
+      MaterialApp(home: ImportedDartDiagnosticsScreen(controller: c)),
+    );
+    await t.pumpAndSettle();
+    await c.reviewSdk('/trusted/sdk');
+    await c.diagnose(c.request!);
+    await t.pumpAndSettle();
+    final before = Map.of(r.values);
+    await reveal(t, find.text('Review observation save'));
+    await t.tap(find.text('Review observation save'));
+    await t.pumpAndSettle();
+    final nextHost = DiagnosticHost(), next = diagnosticController(r, nextHost);
+    await t.pumpWidget(
+      MaterialApp(home: ImportedDartDiagnosticsScreen(controller: next)),
+    );
+    await t.pumpAndSettle();
+    expect(c.isDisposed, isTrue);
+    await t.tap(find.text('Save observation locally'));
+    await t.pumpAndSettle();
+    expect(next.savedObservation, isNull);
+    expect(next.canPrepareSave, isFalse);
+    expect(r.values, before);
+    expect(nextHost.calls, 0);
+    expect(nextHost.reviews, 0);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'historical successful diagnostics keep SDK identity after unavailable retry',
     (t) async {
