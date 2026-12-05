@@ -104,6 +104,7 @@ class ControlledRepairFailureHost extends ReopenInspectionHost {
 }
 
 enum _ConfirmationBoundary {
+  reportChangedWhileCommitWaits,
   competingConfirmations,
   sessionCancellation,
   sessionCancellationAfterDecision,
@@ -157,6 +158,7 @@ void main() {
         (null, null),
         (false, null),
         (true, null),
+        (null, _ConfirmationBoundary.reportChangedWhileCommitWaits),
         (null, _ConfirmationBoundary.competingConfirmations),
         (null, _ConfirmationBoundary.sessionCancellation),
         (null, _ConfirmationBoundary.sessionCancellationAfterDecision),
@@ -500,6 +502,89 @@ void main() {
           expect(await decision.confirm(), false);
           expect(await snapshot(), beforeConsent);
           decision.setConsent(true);
+          if (boundary == _ConfirmationBoundary.reportChangedWhileCommitWaits) {
+            final arrived = Completer<void>();
+            final release = Completer<void>();
+            decisionRecords.beforeCommit = () async {
+              arrived.complete();
+              await release.future;
+            };
+            final confirming = decision.confirm();
+            try {
+              await arrived.future;
+              expect(decision.busy, isTrue);
+              expect(await snapshot(), beforeConsent);
+              // SUPPLIED observation replacement through the real native store.
+              await reports.recordNamedTestResult(
+                project,
+                reports.load(project),
+                'R1',
+                'Auto',
+                named.result(true),
+                DateTime.utc(2026, 12, 5, 0, 2),
+                authorized: () => true,
+              );
+              final changed = await snapshot();
+              expect(changed, isNot(beforeConsent));
+              release.complete();
+              expect(await confirming, isFalse);
+              expect(decisionRecords.commits, 1);
+              expect(decision.decision, isNull);
+              expect(decision.consent, isFalse);
+              expect(decision.canConfirm, isFalse);
+              expect(decision.decisionError, contains('not confirmed'));
+              expect(await snapshot(), changed);
+              decision.dispose();
+              decision = null;
+              recovery.dispose();
+              recovery = null;
+              await db.close();
+              db = await databaseFactoryIo.openDatabase(dbPath);
+              records = await StudioDatabase.migrate(db, prefs);
+              final reopened = AgentSessionStore(
+                records,
+                project,
+              ).load(selected.sessionId)!;
+              decision = PublishedTaskEvidenceController(
+                PublishedTaskEvidenceStore(records, project),
+                reopened,
+                run.number,
+              )..load();
+              expect(decision.decision, isNull);
+              expect(decision.consent, isFalse);
+              expect(decision.canConsent, isTrue);
+              expect(await decision.confirm(), isFalse);
+              expect(await snapshot(), changed);
+              decision.setConsent(true);
+              expect(await decision.confirm(), isTrue);
+              final fresh = decision.decision!;
+              final raw = records.getString(fresh.storageKey)!;
+              expect(raw, jsonEncode(fresh.toJson()));
+              expect(
+                fresh.evidence.toJson()['identity'],
+                reports.load(project).revisionIdentity!.toJson(),
+              );
+              expect(await snapshot(), {...changed, fresh.storageKey: raw});
+              fresh.evidence.publication.requireRun(run);
+              expect(await decision.confirm(), isFalse);
+              expect(await snapshot(), {...changed, fresh.storageKey: raw});
+              expect(
+                CandidateRepairLineageStore(
+                  records,
+                  project.id,
+                ).load(run)!.lineage.repairRequestReference.encode(),
+                repairReference.encode(),
+              );
+              expect(records.getString(failedExecutionKey), failedExecution);
+              expect(records.getString(failedHistoryKey), failedHistory);
+              expect(records.getString(repairBudgetKey), repairBudget);
+              expect(records.getString(repairOriginKey), repairOrigin);
+            } finally {
+              if (!release.isCompleted) release.complete();
+              await confirming;
+            }
+            return;
+          }
           if (boundary == _ConfirmationBoundary.competingConfirmations) {
             final firstArrived = Completer<void>();
             final secondArrived = Completer<void>();
