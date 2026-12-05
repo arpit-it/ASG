@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:asg/models/imported_linked_dart_diagnostics.dart';
+
+import 'imported_linked_dart_diagnostics_test.dart' show reviewData;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/views/imported_linked_dart_diagnostics_screen.dart';
 import 'package:asg/services/inspected_folder_store.dart';
@@ -10,6 +16,100 @@ import 'imported_linked_commit_edit_comparison_store_test.dart' show ready;
 import 'imported_commit_copy_screen_test.dart' show reveal;
 
 void main() {
+  testWidgets('linked historical diagnostics retain their own SDK provenance', (
+    t,
+  ) async {
+    t.view.physicalSize = const Size(390, 844);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final records = ready(), host = f.Host();
+    host.review = (request) async {
+      final data = reviewData(request);
+      final identity =
+          jsonDecode(data['sdk_identity'] as String) as Map<String, dynamic>;
+      final first = request.sdkRoot.endsWith('-a');
+      identity['runtime_sha256'] = (first ? 'a' : 'd') * 64;
+      identity['analyzer_sha256'] = (first ? 'b' : 'e') * 64;
+      identity['library_manifest_sha256'] = (first ? 'c' : 'f') * 64;
+      data['sdk_identity'] = jsonEncode(identity);
+      return ImportedLinkedDartSdkReviewObservation.fromJson(
+        jsonEncode(data),
+        request: request,
+      );
+    };
+    final c = f.controller(records, host);
+    await t.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: ImportedLinkedDartDiagnosticsScreen(controller: c),
+      ),
+    );
+    await t.pumpAndSettle();
+    Future<void> tapScreen(String label) async {
+      final target = find.text(label);
+      await reveal(t, target);
+      await Scrollable.ensureVisible(t.element(target), alignment: 0.5);
+      await t.pumpAndSettle();
+      await t.tap(target);
+      await t.pumpAndSettle();
+    }
+
+    Future<void> diagnose(String sdk) async {
+      await reveal(t, find.byType(TextField));
+      await t.enterText(find.byType(TextField), sdk);
+      await tapScreen('Review SDK read scope');
+      await t.tap(find.text('Allow one SDK review read'));
+      await t.pumpAndSettle();
+      await tapScreen('Review isolated analysis scope');
+      await t.tap(find.text('Allow one isolated analysis'));
+      await t.pumpAndSettle();
+    }
+
+    await diagnose('/installed/sdk-a');
+    final historical = c.result!;
+    final before = Map.of(records.values);
+    host.analysis = (request) async =>
+        f.analyzed(request, reason: 'unavailable');
+    await diagnose('/installed/sdk-b');
+    expect(c.lastObserved, same(historical));
+    expect(c.result!.status.name, 'unavailable');
+    expect(c.result!.request.sdk.root, '/installed/sdk-b');
+    expect(host.reviews, 2);
+    expect(host.analyses, 2);
+    expect(records.values, before);
+    await reveal(t, find.text('Historical isolated-file result: clean'));
+    expect(find.text('Diagnostic SDK: /installed/sdk-a'), findsOneWidget);
+    Future<void> showLabel(String label, {bool reverse = false}) async {
+      final target = find.text(label);
+      await t.scrollUntilVisible(
+        target,
+        reverse ? -180 : 180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.ensureVisible(target);
+      await t.pumpAndSettle();
+      expect(target, findsOneWidget);
+    }
+
+    await showLabel('Diagnostic SDK: /installed/sdk-a');
+    await showLabel('Diagnostic runtime SHA-256: ${'a' * 64}');
+    await showLabel('Diagnostic analyzer SHA-256: ${'b' * 64}');
+    await showLabel('Diagnostic libraries SHA-256: ${'c' * 64}');
+    await showLabel('Diagnostic SDK: /installed/sdk-b', reverse: true);
+    await showLabel('Diagnostic runtime SHA-256: ${'d' * 64}');
+    await showLabel('Diagnostic analyzer SHA-256: ${'e' * 64}');
+    await showLabel('Diagnostic libraries SHA-256: ${'f' * 64}');
+    expect(records.values, before);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox.shrink());
+    await c.cleanupFuture;
+  });
+
   testWidgets(
     'opening and cancellation have zero SDK effects; SDK and analysis require distinct confirmations',
     (tester) async {

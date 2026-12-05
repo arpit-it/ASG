@@ -179,6 +179,17 @@ class _ImportedLinkedDartDiagnosticsScreenState
     ),
     SelectableText('Observed at: ${value.recordedAt.toIso8601String()}'),
     SelectableText('Diagnostic request SHA-256: ${value.requestDigest}'),
+    SelectableText('Diagnostic SDK: ${value.request.sdk.root}'),
+    Text('Diagnostic Dart version: ${value.request.sdk.version}'),
+    SelectableText(
+      'Diagnostic runtime SHA-256: ${value.request.sdk.runtimeHash}',
+    ),
+    SelectableText(
+      'Diagnostic analyzer SHA-256: ${value.request.sdk.analyzerHash}',
+    ),
+    SelectableText(
+      'Diagnostic libraries SHA-256: ${value.request.sdk.libraryHash}',
+    ),
     if (value.reason != null) Text('Diagnostic reason: ${value.reason}'),
     const Text(
       'This result does not verify the project or authorize another operation.',

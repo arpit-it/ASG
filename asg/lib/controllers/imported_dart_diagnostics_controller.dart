@@ -24,7 +24,9 @@ class ImportedDartDiagnosticsController extends BaseController {
   final ImportedDartDiagnosticsHost host;
   final String Function() _runId;
   ImportedCommitEditComparisonSelection? _selected;
-  ImportedDartDiagnosticsRequest? _request, _resultRequest;
+  ImportedDartDiagnosticsRequest? _request,
+      _resultRequest,
+      _lastObservedRequest;
   ImportedDartDiagnosticsObservation? _result, _lastObserved;
   Object? _lease;
   int _generation = 0;
@@ -36,6 +38,8 @@ class ImportedDartDiagnosticsController extends BaseController {
   String? _error;
   ImportedDartDiagnosticsRequest? get request => _request;
   ImportedDartDiagnosticsRequest? get resultRequest => _resultRequest;
+  ImportedDartDiagnosticsRequest? get lastObservedRequest =>
+      _lastObservedRequest;
   ImportedDartDiagnosticsObservation? get result => _result;
   ImportedDartDiagnosticsObservation? get lastObserved => _lastObserved;
   String? get error => _error;
@@ -161,7 +165,10 @@ class ImportedDartDiagnosticsController extends BaseController {
       _result = value;
       _resultRequest = expected;
       _resultValid = true;
-      if (value.completed) _lastObserved = value;
+      if (value.completed) {
+        _lastObserved = value;
+        _lastObservedRequest = expected;
+      }
       if (!value.completed) _error = 'Isolated diagnostics were unavailable or stopped. Review again before retrying.';
     });
   }
