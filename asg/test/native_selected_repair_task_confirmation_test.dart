@@ -98,9 +98,9 @@ class ControlledRepairFailureHost extends ReopenInspectionHost {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  for (final staleReport in [false, true]) {
+  for (final changedReport in [null, false, true]) {
     test(
-      'native selected repair confirmation with SUPPLIED CONTROLLED results stale=$staleReport',
+      'native selected repair confirmation with SUPPLIED CONTROLLED results changedReport=$changedReport',
       () async {
         final seed = await evidenceFixture(
           allAuthoredRules: true,
@@ -424,14 +424,14 @@ void main() {
           expect(await decision.confirm(), false);
           expect(await snapshot(), beforeConsent);
           decision.setConsent(true);
-          if (staleReport) {
+          if (changedReport != null) {
             // Deliberate SUPPLIED observation update, not an actual named-test run.
             await reports.recordNamedTestResult(
               project,
               reports.load(project),
               'R1',
               'Auto',
-              named.result(false),
+              named.result(changedReport),
               DateTime.utc(2026, 12, 5, 0, 1),
               authorized: () => true,
             );
@@ -441,7 +441,8 @@ void main() {
             expect(decision.canConfirm, isFalse);
             expect(await snapshot(), changed);
             decision.load();
-            expect(decision.canConsent, isFalse);
+            expect(decision.canConsent, changedReport);
+            expect(decision.consent, isFalse);
             expect(await snapshot(), changed);
             final retainedSession = candidate.sessionBinding!.session;
             decision.dispose();
@@ -457,7 +458,8 @@ void main() {
               run.number,
             )..load();
             expect(decision.decision, isNull);
-            expect(decision.canConsent, isFalse);
+            expect(decision.canConsent, changedReport);
+            expect(decision.consent, isFalse);
             expect(await decision.confirm(), isFalse);
             expect(await snapshot(), changed);
             expect(
@@ -471,6 +473,27 @@ void main() {
             expect(records.getString(failedHistoryKey), failedHistory);
             expect(records.getString(repairBudgetKey), repairBudget);
             expect(records.getString(repairOriginKey), repairOrigin);
+            if (changedReport) {
+              // A newer passing report still needs NEW consent after cold reopen.
+              decision.setConsent(true);
+              expect(await decision.confirm(), isTrue);
+              final fresh = decision.decision!;
+              final freshRaw = records.getString(fresh.storageKey)!;
+              expect(freshRaw, jsonEncode(fresh.toJson()));
+              final committed = {...changed, fresh.storageKey: freshRaw};
+              expect(await snapshot(), committed);
+              fresh.evidence.publication.requireRun(run);
+              expect(await decision.confirm(), isFalse);
+              expect(await snapshot(), committed);
+              decision.load();
+              expect(decision.decision!.fingerprint, fresh.fingerprint);
+              expect(decision.canConsent, isFalse);
+              expect(await snapshot(), committed);
+              expect(records.getString(failedExecutionKey), failedExecution);
+              expect(records.getString(failedHistoryKey), failedHistory);
+              expect(records.getString(repairBudgetKey), repairBudget);
+              expect(records.getString(repairOriginKey), repairOrigin);
+            }
             return;
           }
           expect(await decision.confirm(), true);
