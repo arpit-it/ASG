@@ -10,6 +10,7 @@ import 'package:asg/controllers/saved_candidate_recovery_controller.dart';
 import 'package:asg/controllers/source_review_controller.dart';
 import 'package:asg/controllers/source_generation_controller.dart';
 import 'package:asg/models/selected_repair_request.dart';
+import 'package:asg/models/agent_task_decision.dart';
 import 'package:asg/models/source_generation.dart';
 import 'package:asg/models/prerequisite_preparation_evidence.dart';
 import 'package:asg/services/agent_session_admission.dart';
@@ -106,6 +107,7 @@ enum _ConfirmationBoundary {
   sessionCancellation,
   sessionCancellationAfterDecision,
   dependentTaskAfterRepair,
+  dependentTaskWithChangedPrerequisite,
   withdrawBeforeSave,
   withdrawAfterSave,
   disposeBeforeSave,
@@ -154,6 +156,7 @@ void main() {
         (null, _ConfirmationBoundary.sessionCancellation),
         (null, _ConfirmationBoundary.sessionCancellationAfterDecision),
         (null, _ConfirmationBoundary.dependentTaskAfterRepair),
+        (null, _ConfirmationBoundary.dependentTaskWithChangedPrerequisite),
         (null, _ConfirmationBoundary.withdrawBeforeSave),
         (null, _ConfirmationBoundary.withdrawAfterSave),
         (null, _ConfirmationBoundary.disposeBeforeSave),
@@ -489,7 +492,9 @@ void main() {
           if (boundary != null &&
               boundary !=
                   _ConfirmationBoundary.sessionCancellationAfterDecision &&
-              boundary != _ConfirmationBoundary.dependentTaskAfterRepair) {
+              boundary != _ConfirmationBoundary.dependentTaskAfterRepair &&
+              boundary !=
+                  _ConfirmationBoundary.dependentTaskWithChangedPrerequisite) {
             final activeDecision = decision;
             var disposed = false;
             final savedBeforeInterruption =
@@ -736,7 +741,9 @@ void main() {
             expect(records.getString(repairBudgetKey), repairBudget);
             expect(records.getString(repairOriginKey), repairOrigin);
           }
-          if (boundary == _ConfirmationBoundary.dependentTaskAfterRepair) {
+          if (boundary == _ConfirmationBoundary.dependentTaskAfterRepair ||
+              boundary ==
+                  _ConfirmationBoundary.dependentTaskWithChangedPrerequisite) {
             decision.dispose();
             decision = null;
             recovery?.dispose();
@@ -873,6 +880,54 @@ void main() {
             decision.choosePrerequisite('Tresolve', run.number);
             expect(decision.canConsent, isTrue);
             decision.setConsent(true);
+            if (boundary ==
+                _ConfirmationBoundary.dependentTaskWithChangedPrerequisite) {
+              // Explicit fixture-only replacement; not an app record-edit API.
+              final beforeReplacement = await snapshot();
+              final replacement = AgentTaskDecision.fromJson({
+                ...retainedDecision.toJson(),
+                'confirmedAt': retainedDecision.confirmedAt
+                    .add(const Duration(milliseconds: 1))
+                    .toIso8601String(),
+              });
+              expect(
+                replacement.fingerprint,
+                isNot(retainedDecision.fingerprint),
+              );
+              final replacementRaw = jsonEncode(replacement.toJson());
+              await records.setString(
+                retainedDecision.storageKey,
+                replacementRaw,
+              );
+              final changedPrerequisite = {
+                ...beforeReplacement,
+                retainedDecision.storageKey: replacementRaw,
+              };
+              expect(await snapshot(), changedPrerequisite);
+              expect(await decision.confirm(), isFalse);
+              expect(decision.decision, isNull);
+              expect(decision.canConfirm, isFalse);
+              expect(await snapshot(), changedPrerequisite);
+              decision.load();
+              expect(decision.canConsent, isFalse);
+              expect(decision.consent, isFalse);
+              expect(await snapshot(), changedPrerequisite);
+              await records.setString(
+                retainedDecision.storageKey,
+                retainedDecisionRaw,
+              );
+              expect(await snapshot(), beforeReplacement);
+              decision.load();
+              decision.setConsent(true);
+              expect(await decision.confirm(), isFalse);
+              expect(await snapshot(), beforeReplacement);
+              decision.choosePrerequisite('Tresolve', run.number);
+              expect(decision.canConsent, isTrue);
+              expect(decision.consent, isFalse);
+              expect(await decision.confirm(), isFalse);
+              expect(await snapshot(), beforeReplacement);
+              decision.setConsent(true);
+            }
             expect(await decision.confirm(), isTrue);
             final dependent = decision.decision!;
             expect(
