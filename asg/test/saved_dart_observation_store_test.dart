@@ -35,11 +35,38 @@ class SaveBoundaryRecords implements ConditionalRecordStorage {
       authorize: authorize,
     );
     afterCommit?.call();
-    if (failAfterCommit) throw StateError('private delivery fault');
+    if (failAfterCommit && updates.isNotEmpty) {
+      throw StateError('private delivery fault');
+    }
   }
 }
 
 void main() {
+  test(
+    'exact retry rechecks authorization at its read-only transaction boundary',
+    () async {
+      final f = await savedObservationFixture(),
+          records = SaveBoundaryRecords(f.records),
+          store = SavedDartObservationStore(records);
+      final selected = store.select(
+        f.record,
+        comparisonObservation: f.comparison,
+        expectedPrevious: null,
+      );
+      await store.save(selected, consent: true, authorized: () => true);
+      final before = Map.of(f.records.values);
+      var allowed = true;
+      records.beforeCommit = () async {
+        allowed = false;
+      };
+      await expectLater(
+        store.save(selected, consent: true, authorized: () => allowed),
+        throwsStateError,
+      );
+      expect(f.records.values, before);
+    },
+  );
+
   test('denied consent writes nothing; accepted save changes only history slot and retry is read-only', () async {
     final f = await savedObservationFixture(),
         store = SavedDartObservationStore(f.records);
@@ -70,7 +97,8 @@ void main() {
     expect(f.records.updatesSeen, hasLength(1));
     await store.save(selected, consent: true, authorized: () => true);
     expect(f.records.values, expected);
-    expect(f.records.updatesSeen, hasLength(1));
+    expect(f.records.updatesSeen.where((m) => m.isNotEmpty), hasLength(1));
+    expect(f.records.updatesSeen.last, isEmpty);
     f.records.values[ImportedCommitEditComparisonStore.runtimeKey] = 'changed';
     expect(store.load('/project')!.recordJson, f.record.recordJson);
     expect(
@@ -224,7 +252,8 @@ void main() {
         authorized: () => true,
       );
       expect(saved.recordJson, f.record.recordJson);
-      expect(f.records.updatesSeen, hasLength(1));
+      expect(f.records.updatesSeen.where((m) => m.isNotEmpty), hasLength(1));
+      expect(f.records.updatesSeen.last, isEmpty);
     },
   );
 }

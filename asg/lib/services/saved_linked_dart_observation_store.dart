@@ -109,6 +109,19 @@ class SavedLinkedDartObservationStore {
     _require(selection._expected, except: target);
     // An exact retry observes the retained fact without another write.
     if (records.getString(target) == record.recordJson) {
+      // Cached equality is not proof of the retained native fact.
+      await storage.commitRecords(
+        expected: {...selection._expected, target: record.recordJson},
+        updates: const {},
+        authorize: () {
+          if (!authorized()) {
+            throw StateError('Save confirmation was withdrawn.');
+          }
+        },
+      );
+      if (records.getString(target) != record.recordJson) {
+        throw StateError('Saved observation changed during confirmation.');
+      }
       return load(record.root)!;
     }
     _require(selection._expected);
