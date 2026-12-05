@@ -24,6 +24,69 @@ Future<void> reveal(WidgetTester t, Finder finder) async {
 
 void main() {
   testWidgets(
+    'SDK folder edits retain diagnostic evidence as historical at narrow double text',
+    (t) async {
+      t.view.physicalSize = const Size(390, 844);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final r = await comparisonRecords(), h = DiagnosticHost();
+      final c = diagnosticController(r, h);
+      await t.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: ImportedDartDiagnosticsScreen(controller: c),
+        ),
+      );
+      await t.pumpAndSettle();
+      await reveal(t, find.byType(TextField));
+      await t.enterText(find.byType(TextField), '/trusted/sdk');
+      await reveal(t, find.text('Review SDK identity'));
+      await t.tap(find.text('Review SDK identity'));
+      await t.pumpAndSettle();
+      await reveal(t, find.text('Review diagnostics consent'));
+      await t.tap(find.text('Review diagnostics consent'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Run isolated diagnostics'));
+      await t.pumpAndSettle();
+      expect(c.resultCurrent, isTrue);
+      final result = c.result, request = c.resultRequest;
+      final before = Map.of(r.values);
+      await reveal(t, find.byType(TextField));
+      await t.enterText(find.byType(TextField), '/trusted/other-sdk');
+      await t.pumpAndSettle();
+      expect(c.resultCurrent, isFalse);
+      expect(c.request, isNull);
+      expect(c.result, same(result));
+      expect(c.resultRequest, same(request));
+      expect(c.lastObserved, same(result));
+      expect(c.canDiagnose, isFalse);
+      expect(h.reviews, 1);
+      expect(h.calls, 1);
+      expect(r.values, before);
+      final button = find.widgetWithText(
+        FilledButton,
+        'Review diagnostics consent',
+      );
+      expect(t.widget<FilledButton>(button).onPressed, isNull);
+      await reveal(t, find.text('Historical isolated diagnostics: clean'));
+      expect(find.text('Completed isolated diagnostics: clean'), findsNothing);
+      expect(
+        find.text('Historical isolated diagnostics: clean'),
+        findsOneWidget,
+      );
+      await reveal(t, find.text('Observed SDK: /trusted/sdk'));
+      expect(find.text('Observed SDK: /trusted/sdk'), findsOneWidget);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
     'SDK review is explicit and cancelled consent cannot dispatch; confirmed consent produces isolated evidence',
     (t) async {
       final r = await comparisonRecords(), h = DiagnosticHost();
