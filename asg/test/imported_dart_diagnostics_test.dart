@@ -6,11 +6,80 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/models/imported_dart_diagnostics.dart';
 import 'package:asg/models/imported_commit_edit_record.dart';
+import 'package:asg/models/imported_commit_proposal.dart';
+import 'package:asg/models/imported_commit_proposal_record.dart';
+import 'package:asg/models/imported_plan.dart';
+import 'package:asg/models/imported_commit_edit_request.dart';
+import 'package:asg/models/imported_commit_edit_comparison.dart';
+import 'package:asg/models/imported_commit_copy_record.dart';
 
-import 'imported_commit_proposal_record_test.dart' show historicalRecord;
+import 'imported_commit_edit_observation_test.dart' show editResult;
+
+import 'imported_commit_proposal_record_test.dart'
+    show historicalRecord, capturedCommitPlan;
 import 'imported_commit_edit_request_test.dart' show editBasis;
 import 'imported_commit_edit_comparison_controller_test.dart'
     show sampleComparisonRequest, comparisonResult, preparedEdits;
+
+({
+  ImportedCommitCopyRecord copies,
+  ImportedCommitEditRecord edits,
+  ImportedCommitEditComparisonRequest compared,
+  ImportedCommitEditComparisonObservation observed,
+})
+supportDiagnosticsFixture() {
+  final context = capturedCommitPlan(
+    texts: {
+      'lib/src/main.dart': '// original selected file\n',
+      'lib/src/helper.dart': 'const answer = 42;\n',
+    },
+  );
+  final at = DateTime.utc(2026, 12, 5);
+  final plan = ImportedPlan(
+    text: 'Reviewed owned support fixture',
+    context: context.recordJson,
+    approved: true,
+    recordedAt: at,
+  );
+  final proposal = ImportedCommitProposal.create(
+    context: context,
+    plan: plan,
+    path: 'lib/src/main.dart',
+    replacement:
+        '// café 🐈\nimport \'helper.dart\';\nvoid main() { print(answer); }\n',
+  );
+  final saved = ImportedCommitProposalRecord.create(
+    context: context,
+    plan: plan,
+    proposal: proposal,
+    recordedAt: at,
+  );
+  final b = editBasis(saved);
+  final edit = ImportedCommitEditRequest.create(
+    copyHistory: b.history,
+    proposal: saved,
+    reviewed: b.read,
+    observation: b.result,
+    python: '/fresh/python',
+    destination: '/output',
+    attemptId: 'c' * 32,
+  );
+  final edits = ImportedCommitEditRecord.empty(edit.root)
+      .begin(edit, at)
+      .settle(edit, editResult(edit), at);
+  final compared = ImportedCommitEditComparisonRequest.create(
+    copyHistory: b.history,
+    editHistory: edits,
+    python: '/trusted/python',
+    comparisonId: 'd' * 32,
+  );
+  return (
+    copies: b.history,
+    edits: edits,
+    compared: compared,
+    observed: comparisonResult(compared),
+  );
+}
 
 void main() {
   ImportedDartSdkIdentity sdk({
@@ -43,6 +112,57 @@ void main() {
       runId: run * 32,
     );
   }
+
+  test('v2 opt-in derives every support peer and UTF8 replacement length from current captured history', () {
+    final f = supportDiagnosticsFixture();
+    ImportedDartDiagnosticsRequest make(bool include) =>
+        ImportedDartDiagnosticsRequest.create(
+          copyHistory: f.copies,
+          editHistory: f.edits,
+          compared: f.compared,
+          observation: f.observed,
+          sdk: sdk(),
+          python: f.compared.python,
+          runId: 'f' * 32,
+          includeCapturedSupport: include,
+        );
+    final legacy = make(false), r = make(true), manifest = r.supportManifest!;
+    expect(jsonDecode(legacy.requestJson)['version'], 1);
+    expect(legacy.supportManifest, isNull);
+    expect(jsonDecode(r.requestJson)['version'], 2);
+    expect(r.matches(legacy), false);
+    expect(manifest.selectedPath, 'lib/src/main.dart');
+    expect(manifest.selectedByteLength, utf8.encode(r.replacement).length);
+    final peer = f.copies.lastPrepared!.request.selectedFiles.singleWhere(
+      (f) => f.path == 'lib/src/helper.dart',
+    );
+    expect(manifest.files.single.path, peer.path);
+    expect(manifest.files.single.digest, peer.digest);
+    expect(manifest.files.single.byteLength, peer.byteLength);
+    expect(
+      ImportedDartDiagnosticsRequest.restore(r.requestJson).matches(r),
+      true,
+    );
+    final changed = jsonDecode(r.requestJson) as Map<String, dynamic>;
+    final scope = jsonDecode(
+      changed['support_manifest'] as String,
+    ) as Map<String, dynamic>;
+    changed['support_manifest'] = jsonEncode({
+      ...scope,
+      'selected_byte_length': manifest.selectedByteLength + 1,
+    });
+    expect(
+      () => ImportedDartDiagnosticsRequest.restore(jsonEncode(changed)),
+      throwsFormatException,
+    );
+    changed['version'] = 1;
+    expect(
+      () => ImportedDartDiagnosticsRequest.restore(jsonEncode(changed)),
+      throwsFormatException,
+    );
+    expect(r.verifiesProject, false);
+    expect(r.authorizesProjectExecution, false);
+  });
 
   test('isolated intent binds exact compared bytes and reviewed tool identity without project authority', () {
     final r = request();

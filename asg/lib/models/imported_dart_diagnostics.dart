@@ -2,6 +2,8 @@
 // Copyright 2026 Arpit Sinha
 import 'dart:convert';
 
+import 'imported_dart_support_manifest.dart';
+
 import 'package:crypto/crypto.dart';
 
 import 'imported_commit_copy_record.dart';
@@ -112,9 +114,11 @@ final class ImportedDartDiagnosticsRequest {
     this.replacement,
     this.runId,
     this.requestJson,
+    this.supportManifest,
   ) : digest = sha256.convert(utf8.encode(requestJson)).toString();
   static const byteLimit = 64 * 1024;
   final ImportedCommitEditComparisonRequest comparison;
+  final ImportedDartSupportManifest? supportManifest;
   final ImportedDartSdkIdentity sdk;
   final String comparisonReceiptDigest, replacement, runId, requestJson, digest;
   String get root => comparison.root;
@@ -131,6 +135,7 @@ final class ImportedDartDiagnosticsRequest {
     required ImportedDartSdkIdentity sdk,
     required String python,
     required String runId,
+    bool includeCapturedSupport = false,
   }) {
     final rebuilt = ImportedCommitEditComparisonRequest.create(
       copyHistory: copyHistory,
@@ -147,9 +152,18 @@ final class ImportedDartDiagnosticsRequest {
       throw const FormatException('A current matching comparison is required.');
     }
     final edits = ImportedCommitEditRecord.decode(editHistory.recordJson);
+    final support = includeCapturedSupport
+        ? ImportedDartSupportManifest.fromCaptured(
+            selectedPath: compared.selectedPath,
+            selectedByteLength: utf8
+                .encode(edits.lastPrepared!.request.replacement)
+                .length,
+            captured: copyHistory.lastPrepared!.request.selectedFiles,
+          )
+        : null;
     return ImportedDartDiagnosticsRequest.restore(
       jsonEncode({
-        'version': 1,
+        'version': support == null ? 1 : 2,
         'scope': 'imported-dart-diagnostics-request',
         'comparison_request': rebuilt.requestJson,
         'comparison_receipt_sha256': sha256
@@ -158,6 +172,7 @@ final class ImportedDartDiagnosticsRequest {
         'sdk_identity': sdk.recordJson,
         'replacement': edits.lastPrepared!.request.replacement,
         'run_id': runId,
+        if (support != null) 'support_manifest': support.recordJson,
       }),
     );
   }
@@ -180,10 +195,15 @@ final class ImportedDartDiagnosticsRequest {
         'run_id',
       ];
       if (d is! Map<String, dynamic> ||
-          d.length != strings.length + 1 ||
-          !d.keys.toSet().containsAll(['version', ...strings]) ||
           d['version'] is! int ||
-          d['version'] != 1 ||
+          ![1, 2].contains(d['version']) ||
+          d.length != strings.length + (d['version'] == 2 ? 2 : 1) ||
+          !d.keys.toSet().containsAll([
+            'version',
+            ...strings,
+            if (d['version'] == 2) 'support_manifest',
+          ]) ||
+          (d['version'] == 2 && d['support_manifest'] is! String) ||
           d['scope'] != 'imported-dart-diagnostics-request' ||
           strings.any((k) => d[k] is! String) ||
           !RegExp(r'^[a-f0-9]{64}$')
@@ -211,6 +231,14 @@ final class ImportedDartDiagnosticsRequest {
           sha256.convert(bytes).toString() != labels['after_sha256']) {
         throw const FormatException();
       }
+      final support = d['version'] == 2
+          ? ImportedDartSupportManifest.decode(d['support_manifest'] as String)
+          : null;
+      if (support != null &&
+          (support.selectedPath != comparison.selectedPath ||
+              support.selectedByteLength != bytes.length)) {
+        throw const FormatException();
+      }
       bool inside(String root, String value) =>
           value.toLowerCase() == root.toLowerCase() ||
           value.toLowerCase().startsWith('${root.toLowerCase()}/');
@@ -225,8 +253,9 @@ final class ImportedDartDiagnosticsRequest {
         }
       }
       final canonical = jsonEncode({
-        'version': 1,
+        'version': d['version'],
         for (final k in strings) k: d[k],
+        if (support != null) 'support_manifest': support.recordJson,
       });
       return ImportedDartDiagnosticsRequest._(
         comparison,
@@ -235,6 +264,7 @@ final class ImportedDartDiagnosticsRequest {
         text,
         d['run_id'] as String,
         canonical,
+        support,
       );
     } catch (_) {
       throw const FormatException('Invalid isolated Dart diagnostics request.');

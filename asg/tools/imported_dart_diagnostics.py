@@ -191,10 +191,10 @@ def analyzer_limits():
 class Refusal(Exception):pass
 
 
-def analyze(source,work,sdk,text,candidate):
+def analyze(source,work,sdk,text,candidate,*,target_relative="lib/main.dart"):
  policy=work/'policy.sb';policy.write_text(analyzer_profile(sdk,source,work));policy.chmod(0o600)
  package=work/'package_config.json';package.write_text(json.dumps({'configVersion':2,'packages':[{'name':'isolated_fixture','rootUri':source.as_uri()+'/','packageUri':'lib/','languageVersion':'3.0'}]}))
- target=source/'lib/main.dart';events=queue.Queue(maxsize=256);overflow=threading.Event();invalid=threading.Event();lock=threading.Lock()
+ target=source/target_relative;events=queue.Queue(maxsize=256);overflow=threading.Event();invalid=threading.Event();lock=threading.Lock()
  sizes={'stdout':0,'stderr':0};process=None;threads=[];started=time.monotonic();responses={};notifications=0;findings=None;failure=None;shutdown=False
  def check():
   if candidate._stop_requested:raise Refusal('stopped')
@@ -297,17 +297,102 @@ def analyze(source,work,sdk,text,candidate):
  return findings
 
 
+def support_manifest(raw,comparison,selected_length):
+ if not isinstance(raw,str) or len(raw.encode('utf-8'))>8192:raise ValueError('Invalid support scope.')
+ m=json.loads(raw,object_pairs_hook=unique)
+ if (not isinstance(m,dict) or list(m)!=['version','selected_path','selected_byte_length','files']
+  or type(m['version']) is not int or m['version']!=1 or m['selected_path']!=comparison['path']
+  or type(m['selected_byte_length']) is not int or m['selected_byte_length']!=selected_length
+  or not isinstance(m['files'],list) or not 1<=len(m['files'])<=3):raise ValueError('Invalid support scope.')
+ paths=[m['selected_path']];total=selected_length
+ for row in m['files']:
+  if (not isinstance(row,dict) or list(row)!=['path','byte_length','sha256'] or not isinstance(row['path'],str)
+   or type(row['byte_length']) is not int or not 0<=row['byte_length']<=32768
+   or not isinstance(row['sha256'],str) or re.fullmatch(r'[a-f0-9]{64}',row['sha256'],re.ASCII) is None):raise ValueError('Invalid support entry.')
+  paths.append(row['path']);total+=row['byte_length']
+ for p in paths:
+  if not isinstance(p,str) or not 1<=len(p)<=512:raise ValueError('Invalid support path.')
+  parts=p.split('/')
+  if (not 2<=len(parts)<=16 or parts[0] not in ('lib','test') or not parts[-1].endswith('.dart')
+   or any(x in ('.','..') or re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}',x,re.ASCII) is None for x in parts)):raise ValueError('Invalid support path.')
+ folded=[p.lower() for p in paths]
+ if (len(set(folded))!=len(paths) or total>65536 or not 0<selected_length<=16384
+  or any(other.startswith(p+'/') for p in folded for other in folded)
+  or [r['path'] for r in m['files']]!=sorted(r['path'] for r in m['files'])
+  or json.dumps(m,separators=(',',':'),ensure_ascii=False)!=raw):raise ValueError('Invalid support manifest.')
+ return m
+
+
+def read_support_file(root,row,candidate,*,deadline=None):
+ """Read only exact bounded peer bytes through held no-link descriptors."""
+ deadline=time.monotonic()+30 if deadline is None else deadline
+ directories=[];file_fd=None
+ def current():
+  candidate.check_preparation_deadline(deadline)
+  for directory,fd in directories:candidate.require_directory_identity(directory,fd)
+ try:
+  current();root=Path(root);fd=candidate.open_directory_no_links(root);directories.append((root,fd));current()
+  parts=row['path'].split('/');directory=root
+  for component in parts[:-1]:
+   child=os.open(component,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=fd)
+   directory=directory/component;directories.append((directory,child));fd=child;current()
+  file_fd=os.open(parts[-1],os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=fd)
+  before=os.fstat(file_fd)
+  if not stat.S_ISREG(before.st_mode) or before.st_nlink!=1 or before.st_size!=row['byte_length']:raise Refusal('input_changed')
+  content=bytearray()
+  while True:
+   current();part=os.read(file_fd,min(4096,row['byte_length']-len(content)+1))
+   if not part:break
+   content.extend(part)
+   if len(content)>row['byte_length']:raise Refusal('input_changed')
+  current()
+  if (file_identity(before)!=file_identity(os.fstat(file_fd))
+   or file_identity(before)!=file_identity(os.stat(parts[-1],dir_fd=fd,follow_symlinks=False))
+   or len(content)!=row['byte_length'] or hashlib.sha256(content).hexdigest()!=row['sha256']):raise Refusal('input_changed')
+  bytes(content).decode('utf-8')
+  return bytes(content)
+ finally:
+  if file_fd is not None:os.close(file_fd)
+  for _,fd in reversed(directories):os.close(fd)
+
+
+def stage_support_file(root,relative,content,candidate):
+ """Create a private literal path exclusively; never follow staged links."""
+ directories=[];file_fd=None
+ try:
+  root=Path(root);fd=candidate.open_directory_no_links(root);directories.append((root,fd));directory=root
+  for component in relative.split('/')[:-1]:
+   candidate.check_stop()
+   try:os.mkdir(component,0o700,dir_fd=fd)
+   except FileExistsError:pass
+   child=os.open(component,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=fd)
+   directory=directory/component;directories.append((directory,child));fd=child
+   for p,held in directories:candidate.require_directory_identity(p,held)
+  file_fd=os.open(relative.split('/')[-1],os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=fd)
+  view=memoryview(content)
+  while view:
+   candidate.check_stop();written=os.write(file_fd,view)
+   if written<=0:raise Refusal('unavailable')
+   view=view[written:]
+  for p,held in directories:candidate.require_directory_identity(p,held)
+ finally:
+  if file_fd is not None:os.close(file_fd)
+  for _,fd in reversed(directories):os.close(fd)
+
+
 def diagnostics_request(raw,reader):
  if not isinstance(raw,str) or len(raw.encode('utf-8'))>PAYLOAD_LIMIT:raise ValueError('Invalid diagnostics request.')
  d=json.loads(raw,object_pairs_hook=unique)
  keys={'version','scope','comparison_request','comparison_receipt_sha256','sdk_identity','replacement','run_id'}
- if (not isinstance(d,dict) or set(d)!=keys or type(d['version']) is not int or d['version']!=1
+ if isinstance(d,dict) and type(d.get('version')) is int and d['version']==2:keys.add('support_manifest')
+ if (not isinstance(d,dict) or set(d)!=keys or type(d['version']) is not int or d['version'] not in (1,2)
   or d['scope']!='imported-dart-diagnostics-request' or any(not isinstance(d[k],str) for k in keys-{'version'})
   or re.fullmatch(r'[a-f0-9]{64}',d['comparison_receipt_sha256'],re.ASCII) is None
   or re.fullmatch(r'[a-f0-9]{32}',d['run_id'],re.ASCII) is None or d['run_id']=='0'*32):raise ValueError('Invalid diagnostics request.')
  comparison=reader.request(d['comparison_request']);sdk=sdk_labels(d['sdk_identity'],reader);protected_sdk(sdk['root'],comparison,reader)
  content=d['replacement'].encode('utf-8')
  if not 0<len(content)<=16384 or len(content)!=comparison['after_byte_length'] or hashlib.sha256(content).hexdigest()!=comparison['after_sha256']:raise ValueError('Selected bytes changed.')
+ if d['version']==2:support_manifest(d['support_manifest'],comparison,len(content))
  return d,comparison,sdk,content
 
 
@@ -336,7 +421,7 @@ def clear_private_directory(fd):
 
 
 def diagnose(raw,candidate,reader,*,private_parent=None):
- d,comparison,sdk,content=diagnostics_request(raw,reader);scratch=None;scratch_fd=parent_fd=None;failure=None;findings=[];protocol=None
+ d,comparison,sdk,content=diagnostics_request(raw,reader);manifest=support_manifest(d['support_manifest'],comparison,len(content)) if d['version']==2 else None;scratch=None;scratch_fd=parent_fd=None;failure=None;findings=[];protocol=None
  try:
   if candidate._stop_requested:raise Refusal('stopped')
   if read_sdk(sdk['root'],comparison,candidate,reader)!=sdk:raise Refusal('input_changed')
@@ -355,8 +440,21 @@ def diagnose(raw,candidate,reader,*,private_parent=None):
   work=scratch/'work';work.mkdir(mode=0o700)
   copied=read_sdk(sdk['root'],comparison,candidate,reader,copy_to=sdk_copy)
   if copied!=sdk or read_sdk(str(sdk_copy),comparison,candidate,reader)!={**sdk,'root':str(sdk_copy)}:raise Refusal('input_changed')
-  target=source/'lib/main.dart';target.write_bytes(content);(source/'pubspec.yaml').write_text("name: isolated_fixture\nenvironment:\n  sdk: '>=3.0.0 <4.0.0'\n")
-  findings=analyze(source,work,sdk_copy,d['replacement'],candidate)
+  staged={}
+  if manifest is None:
+   target=source/'lib/main.dart';target.write_bytes(content)
+  else:
+   deadline=time.monotonic()+30
+   staged={manifest['selected_path']:content}
+   for row in manifest['files']:staged[row['path']]=read_support_file(comparison['proposed_copy'],row,candidate,deadline=deadline)
+   if reader.observe(d['comparison_request'],candidate)['status']!='matching':raise Refusal('stopped' if candidate._stop_requested else 'input_changed')
+   for relative,body in staged.items():stage_support_file(source,relative,body,candidate)
+   target=source/manifest['selected_path']
+  (source/'pubspec.yaml').write_text("name: isolated_fixture\nenvironment:\n  sdk: '>=3.0.0 <4.0.0'\n")
+  findings=analyze(source,work,sdk_copy,d['replacement'],candidate) if manifest is None else analyze(source,work,sdk_copy,d['replacement'],candidate,target_relative=manifest['selected_path'])
+  for relative,body in staged.items():
+   row={'path':relative,'byte_length':len(body),'sha256':hashlib.sha256(body).hexdigest()}
+   if read_support_file(source,row,candidate)!=body:raise Refusal('input_changed')
   if target.read_bytes()!=content or read_sdk(str(sdk_copy),comparison,candidate,reader)!={**sdk,'root':str(sdk_copy)} or read_sdk(sdk['root'],comparison,candidate,reader)!=sdk:raise Refusal('input_changed')
   if reader.observe(d['comparison_request'],candidate)['status']!='matching':raise Refusal('stopped' if candidate._stop_requested else 'input_changed')
   protocol='1.40.1'

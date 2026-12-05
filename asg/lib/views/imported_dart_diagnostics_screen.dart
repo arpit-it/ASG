@@ -58,9 +58,16 @@ class _ImportedDartDiagnosticsScreenState
                 'Analyze only ${request.selectedPath} using a private verified copy of Dart ${request.sdk.version}.',
               ),
               SelectableText('Reviewed SDK: ${request.sdk.root}'),
-              const Text(
-                'Only the saved replacement is staged with fixed package settings. Project configuration, hooks and commands are ignored. No dependency downloads or model requests. Both saved copies are rechecked and preserved.',
-              ),
+              if (request.supportManifest == null)
+                const Text(
+                  'Only the saved replacement is staged with fixed package settings. Project configuration, hooks and commands are ignored. No dependency downloads or model requests. Both saved copies are rechecked and preserved.',
+                )
+              else ...[
+                const Text(
+                  'Stage the selected replacement and the exact captured support files below at their original relative paths, with fixed package settings. Both saved copies, peer bytes and the SDK are rechecked. No project configuration, hooks, commands, dependency downloads or model requests.',
+                ),
+                ..._supportScope(request),
+              ],
               const Text(
                 'Missing imports produce incomplete evidence. A clean result does not verify, build, test or authorize execution of the project.',
               ),
@@ -82,6 +89,24 @@ class _ImportedDartDiagnosticsScreenState
     if (!mounted || !identical(owner, c) || agreed != true) return;
     await owner.diagnose(request);
   }
+
+  List<Widget> _supportScope(ImportedDartDiagnosticsRequest request) => [
+    if (request.supportManifest case final manifest?) ...[
+      const Text('Captured support scope'),
+      SelectableText('Selected file: ${manifest.selectedPath}'),
+      SelectableText('Support manifest SHA-256: ${manifest.digest}'),
+      Text(
+        '${manifest.files.length} captured support files; ${manifest.aggregateBytes} total staged bytes.',
+      ),
+      for (final file in manifest.files)
+        SelectableText(
+          '${file.path}: ${file.byteLength} bytes; SHA-256 ${file.digest}',
+        ),
+      const Text(
+        'Only selected-file findings are reported. Errors in support files may be absent even when the selected result is clean. Support files and the project remain unverified.',
+      ),
+    ],
+  ];
 
   Future<void> _saveObservation() async {
     final owner = c;
@@ -109,6 +134,11 @@ class _ImportedDartDiagnosticsScreenState
                 'This replaces the previously saved observation from ${previous.observation.recordedAt.toIso8601String()}.',
               ),
             Text('Observed result: ${record.observation.status.name}'),
+            if (record.request.supportManifest != null)
+              const Text(
+                'The captured support scope and byte identities are also stored locally; support file bodies are not included in this observation record.',
+              ),
+            ..._supportScope(record.request),
             SelectableText('Observed SDK: ${record.request.sdk.root}'),
             SelectableText(
               'Observation request SHA-256: ${record.request.digest}',
@@ -158,6 +188,7 @@ class _ImportedDartDiagnosticsScreenState
       SelectableText('Observed runtime SHA-256: ${request.sdk.runtimeHash}'),
       SelectableText('Observed analyzer SHA-256: ${request.sdk.analyzerHash}'),
       SelectableText('Observed libraries SHA-256: ${request.sdk.libraryHash}'),
+      ..._supportScope(request),
     ],
     if (value.reason != null) Text('Unavailable reason: ${value.reason}'),
     if (value.status == ImportedDartDiagnosticsStatus.clean)
@@ -216,6 +247,18 @@ class _ImportedDartDiagnosticsScreenState
             ),
             onChanged: (_) => c.clearReview(),
           ),
+          if (c.canIncludeCapturedSupport || c.includeCapturedSupport)
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Include captured Dart support files'),
+              subtitle: const Text(
+                'Opt in to at most 3 other captured files, 32 KiB each and 64 KiB total. Only the selected file is diagnosed; no dependencies are fetched.',
+              ),
+              value: c.includeCapturedSupport,
+              onChanged: c.busy
+                  ? null
+                  : (value) => c.setIncludeCapturedSupport(value ?? false),
+            ),
           Wrap(
             spacing: 8,
             runSpacing: 8,

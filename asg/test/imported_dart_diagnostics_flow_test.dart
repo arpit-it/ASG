@@ -46,18 +46,31 @@ void main() {
   runNativeDiagnosticsFlow(unresolvedImport: false);
   runNativeDiagnosticsFlow(unresolvedImport: true);
   runNativeDiagnosticsFlow(unresolvedImport: false, typeIssue: true);
+  runNativeDiagnosticsFlow(unresolvedImport: false, capturedSupport: true);
+  runNativeDiagnosticsFlow(
+    unresolvedImport: false,
+    capturedSupport: true,
+    nestedSupport: true,
+  );
 }
 
 void runNativeDiagnosticsFlow({
   required bool unresolvedImport,
   bool typeIssue = false,
+  bool capturedSupport = false,
+  bool nestedSupport = false,
 }) {
   final kind = unresolvedImport
       ? 'incomplete'
       : typeIssue
       ? 'issues'
       : 'clean';
-  test('native isolated diagnostics $kind', () async {
+  final label = capturedSupport
+      ? 'support-${nestedSupport ? 'nested' : 'root'}'
+      : kind;
+  final entryPath = nestedSupport ? 'lib/src/main.dart' : 'lib/main.dart';
+  final supportPath = nestedSupport ? 'lib/src/helper.dart' : 'lib/helper.dart';
+  test('native isolated diagnostics $label', () async {
     const python =
         '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12';
     if (!await File(python).exists()) {
@@ -111,8 +124,13 @@ void runNativeDiagnosticsFlow({
       await Directory('${root.path}/lib').create();
       const original =
           '\ufeff// SPDX-License-Identifier: MPL-2.0\r\n// Copyright 2026 Fixture\r\nvoid main() {}\r\n';
-      final source = File('${root.path}/lib/main.dart');
+      final source = File('${root.path}/$entryPath');
+      await source.parent.create(recursive: true);
       await source.writeAsBytes(utf8.encode(original));
+      if (capturedSupport) {
+        await File('${root.path}/$supportPath')
+            .writeAsString('const answer = 42;\n');
+      }
       await File('${root.path}/peer.bin').writeAsBytes([0, 255, 7]);
       await File('${root.path}/pubspec.yaml').writeAsString('name: fixture\n');
       await git(['add', '.']);
@@ -130,7 +148,8 @@ void runNativeDiagnosticsFlow({
           '--commit',
           commit,
           '--file',
-          'lib/main.dart',
+          entryPath,
+          if (capturedSupport) ...['--file', supportPath],
         ],
         environment: const {},
         includeParentEnvironment: false,
@@ -140,7 +159,7 @@ void runNativeDiagnosticsFlow({
         root: root.path,
         python: python,
         commit: commit,
-        selectedPaths: ['lib/main.dart'],
+        selectedPaths: [entryPath, if (capturedSupport) supportPath],
       );
       final context = ImportedCommitContext.capture(
         inspection: ProjectInspection(
@@ -161,11 +180,15 @@ void runNativeDiagnosticsFlow({
         approved: true,
         recordedAt: DateTime.utc(2026),
       );
-      final missingImport = unresolvedImport
+      final missingImport = capturedSupport
+          ? "import 'helper.dart';\r\n"
+          : unresolvedImport
           ? "import 'package:missing_owned_fixture/absent.dart';\r\n"
           : '';
       final body = typeIssue
           ? "void main() { int value = 'not an int'; /* proposed */ }\r\n"
+          : capturedSupport
+          ? 'void main() { print(answer); /* proposed */ }\r\n'
           : 'void main() { /* proposed */ }\r\n';
       final replacement =
           '\ufeff// SPDX-License-Identifier: MPL-2.0\r\n// Copyright 2026 Fixture\r\n'
@@ -176,7 +199,7 @@ void runNativeDiagnosticsFlow({
         proposal: ImportedCommitProposal.create(
           context: context,
           plan: plan,
-          path: 'lib/main.dart',
+          path: entryPath,
           replacement: replacement,
         ),
         recordedAt: DateTime.utc(2026),
@@ -225,9 +248,9 @@ void runNativeDiagnosticsFlow({
         request: request,
       );
       expect(result.status, ImportedCommitCopyStatus.prepared);
-      expect(result.files, 3);
+      expect(result.files, capturedSupport ? 4 : 3);
       expect(
-        await File('${result.copyPath}/lib/main.dart').readAsBytes(),
+        await File('${result.copyPath}/$entryPath').readAsBytes(),
         utf8.encode(original),
       );
       expect(await File('${result.copyPath}/peer.bin').readAsBytes(), [
@@ -271,7 +294,7 @@ void runNativeDiagnosticsFlow({
       expect(nativeResult.copyPath, isNot(result.copyPath));
       expect(nativeResult.fingerprint, result.fingerprint);
       expect(
-        await File('${nativeResult.copyPath}/lib/main.dart').readAsBytes(),
+        await File('${nativeResult.copyPath}/$entryPath').readAsBytes(),
         utf8.encode(original),
       );
       expect([
@@ -339,7 +362,7 @@ void runNativeDiagnosticsFlow({
         expect(durableCopyFingerprint, nativeResult.fingerprint);
         expect(
           await File(
-            '${completed.lastPrepared!.observation!.copyPath}/lib/main.dart',
+            '${completed.lastPrepared!.observation!.copyPath}/$entryPath',
           ).readAsBytes(),
           utf8.encode(original),
         );
@@ -402,7 +425,7 @@ void runNativeDiagnosticsFlow({
         final edited = editController.history!.lastPrepared!;
         durableEditFingerprint = edited.observation!.fingerprint;
         expect(
-          await File('${edited.observation!.copyPath}/lib/main.dart')
+          await File('${edited.observation!.copyPath}/$entryPath')
               .readAsBytes(),
           utf8.encode(replacement),
         );
@@ -412,7 +435,7 @@ void runNativeDiagnosticsFlow({
         );
         expect(
           await File(
-            '${completed.lastPrepared!.observation!.copyPath}/lib/main.dart',
+            '${completed.lastPrepared!.observation!.copyPath}/$entryPath',
           ).readAsBytes(),
           utf8.encode(original),
         );
@@ -513,9 +536,18 @@ void runNativeDiagnosticsFlow({
         await diagnostics.load();
         expect(diagnostics.canReview, true, reason: diagnostics.error);
         expect(diagnostics.request, isNull);
+        if (capturedSupport) {
+          expect(diagnostics.canIncludeCapturedSupport, true);
+          diagnostics.setIncludeCapturedSupport(true);
+        }
         await diagnostics.reviewSdk(await sdk.resolveSymbolicLinks());
         expect(diagnostics.error, isNull);
         final intent = diagnostics.request!;
+        expect(intent.supportManifest != null, capturedSupport);
+        if (capturedSupport) {
+          expect(intent.supportManifest!.selectedPath, entryPath);
+          expect(intent.supportManifest!.files.single.path, supportPath);
+        }
         expect(intent.comparison.digest, comparator.request!.digest);
         await diagnostics.diagnose(intent);
         expect(diagnostics.error, isNull);
@@ -544,7 +576,10 @@ void runNativeDiagnosticsFlow({
         expect(diagnosticHost.cleanupConfirmed, true);
         diagnosticsEvidence = {
           'unresolvedImport': unresolvedImport,
-          'case': kind,
+          'case': label,
+          'capturedSupport': capturedSupport,
+          'selectedPath': entryPath,
+          'supportManifest': intent.supportManifest?.recordJson,
           'requestSha256': intent.digest,
           'result': jsonDecode(diagnostics.result!.recordJson),
           'sdk': jsonDecode(intent.sdk.recordJson),
@@ -595,12 +630,12 @@ void runNativeDiagnosticsFlow({
         }, allBefore);
         expect(
           await File(
-            '${completed.lastPrepared!.observation!.copyPath}/lib/main.dart',
+            '${completed.lastPrepared!.observation!.copyPath}/$entryPath',
           ).readAsBytes(),
           utf8.encode(original),
         );
         expect(
-          await File('${edited.observation!.copyPath}/lib/main.dart')
+          await File('${edited.observation!.copyPath}/$entryPath')
               .readAsBytes(),
           utf8.encode(replacement),
         );
@@ -697,7 +732,9 @@ void runNativeDiagnosticsFlow({
             .toString(),
       };
       await File(
-        unresolvedImport
+        capturedSupport
+            ? '/tmp/asg404-diagnostics-$label-native-flow.json'
+            : unresolvedImport
             ? '/tmp/asg404-isolated-diagnostics-native-unresolved-flow.json'
             : typeIssue
             ? '/tmp/asg404-isolated-diagnostics-native-issues-flow.json'

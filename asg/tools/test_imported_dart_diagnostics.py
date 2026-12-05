@@ -198,6 +198,68 @@ class SdkReviewTests(ComparisonTests):
    'comparison_receipt_sha256':'c'*64,'sdk_identity':json.dumps(tools,separators=(',',':')),'replacement':text,'run_id':'d'*32}
   return sdk,c,data
  def run_diagnostics(self,data):return diagnostics.diagnose(json.dumps(data,separators=(',',':'),ensure_ascii=False),candidate,reader,private_parent=self.parent)
+ def support_fixture(self):
+  sdk,c,d=self.diagnostic_fixture();peer=self.proposed/'test/peer.dart';body=peer.read_bytes()
+  manifest={'version':1,'selected_path':c['path'],'selected_byte_length':len(d['replacement'].encode()),'files':[{'path':'test/peer.dart','byte_length':len(body),'sha256':hashlib.sha256(body).hexdigest()}]}
+  d.update(version=2,support_manifest=json.dumps(manifest,separators=(',',':')))
+  return sdk,c,d,manifest
+ def test_support_scope_strict_bounds_geometry_and_canonical_binding(self):
+  sdk,c,d,m=self.support_fixture()
+  self.assertEqual(diagnostics.diagnostics_request(json.dumps(d,separators=(',',':')),reader)[0],d)
+  for change in ({'version':True},{'version':1.0},{'extra':1},{'selected_path':'lib/other.dart'},{'selected_byte_length':True},{'selected_byte_length':1},{'files':[]}):
+   bad={**d,'support_manifest':json.dumps({**m,**change},separators=(',',':'))}
+   with self.subTest(change=change),self.assertRaises(ValueError):diagnostics.diagnostics_request(json.dumps(bad,separators=(',',':')),reader)
+  for path in ('lib/../peer.dart','/lib/peer.dart','lib/Main.dart','lib/main.dart','lib/main.dart/peer.dart','pubspec.yaml','lib/peer.json'):
+   m2={**m,'files':[{**m['files'][0],'path':path}]}
+   with self.subTest(path=path),self.assertRaises(ValueError):diagnostics.support_manifest(json.dumps(m2,separators=(',',':')),c,len(d['replacement'].encode()))
+  for raw in (d['support_manifest']+'\n',d['support_manifest'].replace('{','{"version":1,',1)):
+   with self.assertRaises(ValueError):diagnostics.support_manifest(raw,c,len(d['replacement'].encode()))
+  with self.assertRaises(ValueError):diagnostics.diagnostics_request(json.dumps({**d,'version':1},separators=(',',':')),reader)
+ def test_support_private_staging_is_exact_and_target_is_literal(self):
+  sdk,c,d,m=self.support_fixture();before={p:p.read_bytes() for root in (sdk,self.ready,self.proposed) for p in root.rglob('*') if p.is_file()}
+  def analyze(source,work,copy,text,candidate,*,target_relative):
+   self.assertEqual(target_relative,c['path']);self.assertEqual((source/target_relative).read_bytes(),d['replacement'].encode())
+   self.assertEqual((source/'test/peer.dart').read_bytes(),b'')
+   self.assertEqual(sorted(str(p.relative_to(source)) for p in source.rglob('*') if p.is_file()),['lib/main.dart','pubspec.yaml','test/peer.dart'])
+   return []
+  with patch.object(diagnostics,'analyze',analyze):r=self.run_diagnostics(d)
+  self.assertEqual(r['status'],'clean',r);self.assertFalse(r['project_verified']);self.assertEqual(before,{p:p.read_bytes() for p in before});self.assertEqual(list(self.parent.glob('diagnostics-owned-*')),[])
+ def test_support_named_byte_identity_and_link_refusals_close_all_descriptors(self):
+  root=self.parent/'owned-support';(root/'lib').mkdir(parents=True);file=root/'lib/helper.dart';file.write_bytes(b'const a=1;');outside=self.parent/'outside-peer.dart';outside.write_bytes(b'const a=1;')
+  row={'path':'lib/helper.dart','byte_length':len(file.read_bytes()),'sha256':hashlib.sha256(file.read_bytes()).hexdigest()}
+  self.assertEqual(diagnostics.read_support_file(root,row,candidate),file.read_bytes())
+  for mode in ('hash','length','symlink','fifo','hardlink','encoding','stop'):
+   with self.subTest(mode=mode):
+    if file.exists() or file.is_symlink():file.unlink()
+    file.write_bytes(b'const a=1;');changed=dict(row)
+    if mode=='hash':changed['sha256']='0'*64
+    if mode=='length':changed['byte_length']+=1
+    if mode=='symlink':file.unlink();file.symlink_to(self.source/'lib/main.dart')
+    if mode=='fifo':file.unlink();os.mkfifo(file)
+    if mode=='hardlink':file.unlink();os.link(outside,file)
+    if mode=='encoding':file.write_bytes(b'\xff');changed.update(byte_length=1,sha256=hashlib.sha256(b'\xff').hexdigest())
+    if mode=='stop':candidate._stop_requested=True
+    before=len(os.listdir('/dev/fd'))
+    try:
+     with self.assertRaises((ValueError,OSError,UnicodeError,diagnostics.Refusal)):diagnostics.read_support_file(root,changed,candidate)
+    finally:candidate._stop_requested=False
+    self.assertEqual(len(os.listdir('/dev/fd')),before)
+ def test_support_change_before_staging_or_after_analysis_never_returns_clean(self):
+  sdk,c,d,m=self.support_fixture()
+  for after in (False,True):
+   with self.subTest(after=after):
+    (self.proposed/'test/peer.dart').write_bytes(b'')
+    if after:
+     def analyze(source,*args,**kwargs):(source/'test/peer.dart').write_bytes(b'changed');return []
+     with patch.object(diagnostics,'analyze',analyze):r=self.run_diagnostics(d)
+    else:
+     original=diagnostics.read_support_file
+     def changed(root,row,candidate,**kwargs):
+      if root==c['proposed_copy']:(Path(root)/row['path']).write_bytes(b'changed')
+      return original(root,row,candidate,**kwargs)
+     with patch.object(diagnostics,'read_support_file',changed),patch.object(diagnostics,'analyze') as analyzer:r=self.run_diagnostics(d);analyzer.assert_not_called()
+    self.assertEqual(r['status'],'unavailable');self.assertEqual(r['diagnostics'],[]);self.assertEqual(list(self.parent.glob('diagnostics-owned-*')),[])
+
  def test_diagnostic_staging_uses_only_exact_bytes_and_fixed_inputs(self):
   sdk,c,d=self.diagnostic_fixture();before={p:p.read_bytes() for root in (sdk,self.ready,self.proposed) for p in root.rglob('*') if p.is_file()}
   def analyze(source,work,copy,text,candidate):

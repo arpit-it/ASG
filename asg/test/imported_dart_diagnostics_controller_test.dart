@@ -3,6 +3,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'imported_dart_diagnostics_test.dart' show supportDiagnosticsFixture;
+
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/controllers/imported_dart_diagnostics_controller.dart';
@@ -132,7 +134,59 @@ ImportedDartDiagnosticsController diagnosticController(
   );
 }
 
+Future<
+  ({
+    ImportedDartDiagnosticsController controller,
+    CopyRecords records,
+    DiagnosticHost host,
+  })
+>
+supportControllerFixture() async {
+  final f = supportDiagnosticsFixture(),
+      records = await comparisonRecords(),
+      host = DiagnosticHost();
+  records.values[ImportedCommitCopyStore.key(f.compared.root)] =
+      f.copies.recordJson;
+  records.values[ImportedCommitEditStore.key(f.compared.root)] =
+      f.edits.recordJson;
+  final c = ImportedDartDiagnosticsController(
+    comparison: f.compared,
+    observation: f.observed,
+    store: ImportedDartDiagnosticsStore(records),
+    host: host,
+    runId: () => 'f' * 32,
+  );
+  return (controller: c, records: records, host: host);
+}
+
 void main() {
+  test('support opt-in revokes the exact legacy intent and cannot restore consent from history', () async {
+    final f = await supportControllerFixture(), c = f.controller;
+    addTearDown(c.dispose);
+    await c.load();
+    expect(c.canIncludeCapturedSupport, true);
+    expect(c.includeCapturedSupport, false);
+    await c.reviewSdk('/trusted/sdk');
+    final old = c.request!;
+    expect(old.supportManifest, isNull);
+    c.setIncludeCapturedSupport(true);
+    expect(c.request, isNull);
+    expect(c.canDiagnose, false);
+    await c.diagnose(old);
+    expect(f.host.calls, 0);
+    await c.reviewSdk('/trusted/sdk');
+    final current = c.request!;
+    expect(current.supportManifest!.selectedPath, 'lib/src/main.dart');
+    expect(current.supportManifest!.files.single.path, 'lib/src/helper.dart');
+    final before = Map.of(f.records.values);
+    await c.diagnose(current);
+    expect(f.host.calls, 1);
+    expect(f.records.values, before);
+    c.setIncludeCapturedSupport(false);
+    expect(c.canDiagnose, false);
+    expect(c.lastObservedRequest!.supportManifest, isNotNull);
+  });
+
   test(
     'repeated save withdrawal is idempotent under listener notification',
     () async {
