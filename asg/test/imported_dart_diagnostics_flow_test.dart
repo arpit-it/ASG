@@ -43,7 +43,21 @@ import 'package:sembast/sembast_io.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  test('actual isolated diagnostics after native copies and database reopen preserves all durable records and source', () async {
+  runNativeDiagnosticsFlow(unresolvedImport: false);
+  runNativeDiagnosticsFlow(unresolvedImport: true);
+  runNativeDiagnosticsFlow(unresolvedImport: false, typeIssue: true);
+}
+
+void runNativeDiagnosticsFlow({
+  required bool unresolvedImport,
+  bool typeIssue = false,
+}) {
+  final kind = unresolvedImport
+      ? 'incomplete'
+      : typeIssue
+      ? 'issues'
+      : 'clean';
+  test('native isolated diagnostics $kind', () async {
     const python =
         '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12';
     if (!await File(python).exists()) {
@@ -147,8 +161,15 @@ void main() {
         approved: true,
         recordedAt: DateTime.utc(2026),
       );
-      const replacement =
-          '\ufeff// SPDX-License-Identifier: MPL-2.0\r\n// Copyright 2026 Fixture\r\nvoid main() { /* proposed */ }\r\n';
+      final missingImport = unresolvedImport
+          ? "import 'package:missing_owned_fixture/absent.dart';\r\n"
+          : '';
+      final body = typeIssue
+          ? "void main() { int value = 'not an int'; /* proposed */ }\r\n"
+          : 'void main() { /* proposed */ }\r\n';
+      final replacement =
+          '\ufeff// SPDX-License-Identifier: MPL-2.0\r\n// Copyright 2026 Fixture\r\n'
+          '$missingImport$body';
       final saved = ImportedCommitProposalRecord.create(
         context: context,
         plan: plan,
@@ -498,10 +519,32 @@ void main() {
         expect(intent.comparison.digest, comparator.request!.digest);
         await diagnostics.diagnose(intent);
         expect(diagnostics.error, isNull);
-        expect(diagnostics.result!.status, ImportedDartDiagnosticsStatus.clean);
+        expect(
+          diagnostics.result!.status,
+          unresolvedImport
+              ? ImportedDartDiagnosticsStatus.incomplete
+              : typeIssue
+              ? ImportedDartDiagnosticsStatus.issues
+              : ImportedDartDiagnosticsStatus.clean,
+        );
+        expect(
+          diagnostics.result!.diagnostics.any((d) => d.code.startsWith('uri_')),
+          unresolvedImport,
+        );
+        expect(
+          diagnostics.result!.diagnostics.any(
+            (d) => d.code == 'invalid_assignment',
+          ),
+          typeIssue,
+        );
+        expect(intent.verifiesProject, isFalse);
+        expect(intent.authorizesProjectExecution, isFalse);
+        expect(intent.authorizesMutation, isFalse);
         expect(diagnostics.resultCurrent, true);
         expect(diagnosticHost.cleanupConfirmed, true);
         diagnosticsEvidence = {
+          'unresolvedImport': unresolvedImport,
+          'case': kind,
           'requestSha256': intent.digest,
           'result': jsonDecode(diagnostics.result!.recordJson),
           'sdk': jsonDecode(intent.sdk.recordJson),
@@ -653,8 +696,13 @@ void main() {
             )
             .toString(),
       };
-      await File('/tmp/asg404-isolated-diagnostics-native-flow.json')
-          .writeAsString(jsonEncode(event));
+      await File(
+        unresolvedImport
+            ? '/tmp/asg404-isolated-diagnostics-native-unresolved-flow.json'
+            : typeIssue
+            ? '/tmp/asg404-isolated-diagnostics-native-issues-flow.json'
+            : '/tmp/asg404-isolated-diagnostics-native-flow.json',
+      ).writeAsString(jsonEncode(event));
     } finally {
       await base.delete(recursive: true);
     }
