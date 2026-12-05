@@ -1477,7 +1477,7 @@ Future<Widget> selectedRepairFixtureHome({bool lineageMode = false}) async {
                     ),
                   ),
                 );
-                controller.dispose();
+                // AgentSessionScreen owns and disposes its controller.
                 if (context.mounted) refresh(() {});
                 return;
               }
@@ -1506,7 +1506,7 @@ Future<Widget> selectedRepairFixtureHome({bool lineageMode = false}) async {
                   builder: (_) => SourceReviewScreen(controller: controller),
                 ),
               );
-              controller.dispose();
+              // SourceReviewScreen owns and disposes its controller.
               if (context.mounted) refresh(() {});
             },
             child: Text(
