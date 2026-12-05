@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:asg/services/studio_database.dart';
+import 'package:asg/services/saved_dart_observation_store.dart';
+import 'package:asg/services/imported_commit_edit_comparison_store.dart';
+import 'package:asg/services/inspected_folder_store.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sembast/sembast_io.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'saved_dart_observation_test.dart' show savedObservationFixture;
+
+Future<Map<String, String>> nativeRows(Database db) async => {
+  for (final row in await StoreRef<String, String>('records').find(db))
+    row.key: row.value,
+};
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  for (final status in ['clean', 'issues', 'incomplete']) {
+    test(
+      'native saved $status reopens exact historical bytes without current consent',
+      () async {
+        final fixture = await savedObservationFixture(status: status);
+        final root = await Directory.systemTemp.createTemp(
+          'asg-saved-observation-',
+        );
+        final file = '${root.path}/records.db';
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        var db = await databaseFactoryIo.openDatabase(file);
+        try {
+          var records = await StudioDatabase.migrate(db, prefs);
+          for (final entry in fixture.records.values.entries) {
+            await records.setString(entry.key, entry.value);
+          }
+          var store = SavedDartObservationStore(records);
+          final before = await nativeRows(db);
+          final selected = store.select(
+            fixture.record,
+            comparisonObservation: fixture.comparison,
+            expectedPrevious: null,
+          );
+          await expectLater(
+            store.save(selected, consent: false, authorized: () => true),
+            throwsStateError,
+          );
+          expect(await nativeRows(db), before);
+          await store.save(selected, consent: true, authorized: () => true);
+          final expected = {
+            ...before,
+            SavedDartObservationStore.key('/project'):
+                fixture.record.recordJson,
+          };
+          expect(await nativeRows(db), expected);
+          await db.close();
+          db = await databaseFactoryIo.openDatabase(file);
+          records = await StudioDatabase.migrate(db, prefs);
+          store = SavedDartObservationStore(records);
+          final saved = store.load('/project')!;
+          expect(saved.recordJson, fixture.record.recordJson);
+          expect(saved.request.digest, saved.observation.requestDigest);
+          expect(saved.request.authorizesProjectExecution, isFalse);
+          expect(saved.request.authorizesMutation, isFalse);
+          expect(await nativeRows(db), expected);
+          await expectLater(
+            records.setString(
+              SavedDartObservationStore.key('/foreign'),
+              saved.recordJson,
+            ),
+            throwsFormatException,
+          );
+          expect(await nativeRows(db), expected);
+        } finally {
+          await db.close();
+          await root.delete(recursive: true);
+        }
+      },
+    );
+  }
+  for (final slotChanged in [false, true]) {
+    test(
+      'native physical DB conflict behind cache refuses slotChanged=$slotChanged',
+      () async {
+        final f = await savedObservationFixture(),
+            next = await savedObservationFixture(run: 'c'),
+            winner = await savedObservationFixture(run: 'b');
+        final root = await Directory.systemTemp.createTemp(
+          'asg-history-conflict-',
+        );
+        final file = '${root.path}/records.db';
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        var db = await databaseFactoryIo.openDatabase(file);
+        try {
+          var records = await StudioDatabase.migrate(db, prefs);
+          for (final e in f.records.values.entries) {
+            await records.setString(e.key, e.value);
+          }
+          var store = SavedDartObservationStore(records);
+          await store.save(
+            store.select(
+              f.record,
+              comparisonObservation: f.comparison,
+              expectedPrevious: null,
+            ),
+            consent: true,
+            authorized: () => true,
+          );
+          final selected = store.select(
+            next.record,
+            comparisonObservation: f.comparison,
+            expectedPrevious: f.record,
+          );
+          final key = slotChanged
+              ? SavedDartObservationStore.key('/project')
+              : ImportedCommitEditComparisonStore.runtimeKey;
+          final value = slotChanged
+              ? winner.record.recordJson
+              : jsonEncode({
+                  ...jsonDecode(records.getString(key)!)
+                      as Map<String, dynamic>,
+                  'python': '/trusted/changed-python',
+                });
+          final cached = records.getString(key);
+          await StoreRef<String, String>('records').record(key).put(db, value);
+          expect(records.getString(key), cached);
+          final changed = await nativeRows(db);
+          await expectLater(
+            store.save(selected, consent: true, authorized: () => true),
+            throwsStateError,
+          );
+          expect(await nativeRows(db), changed);
+          await db.close();
+          db = await databaseFactoryIo.openDatabase(file);
+          records = await StudioDatabase.migrate(db, prefs);
+          store = SavedDartObservationStore(records);
+          expect(
+            store.load('/project')!.recordJson,
+            slotChanged ? winner.record.recordJson : f.record.recordJson,
+          );
+          expect(await nativeRows(db), changed);
+        } finally {
+          await db.close();
+          await root.delete(recursive: true);
+        }
+      },
+    );
+  }
+  test(
+    'corrupt initialized historical record is isolated and never overwritten',
+    () async {
+      final f = await savedObservationFixture();
+      final root = await Directory.systemTemp.createTemp(
+        'asg-history-corruption-',
+      );
+      final file = '${root.path}/records.db';
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      var db = await databaseFactoryIo.openDatabase(file);
+      try {
+        var records = await StudioDatabase.migrate(db, prefs);
+        for (final e in f.records.values.entries) {
+          await records.setString(e.key, e.value);
+        }
+        final key = SavedDartObservationStore.key('/project');
+        await StoreRef<String, String>('records')
+            .record(key)
+            .put(db, 'private-corrupt-observation');
+        final corrupted = await nativeRows(db);
+        await db.close();
+        db = await databaseFactoryIo.openDatabase(file);
+        records = await StudioDatabase.migrate(db, prefs);
+        final store = SavedDartObservationStore(records);
+        expect(() => store.load('/project'), throwsFormatException);
+        expect(
+          () => store.select(
+            f.record,
+            comparisonObservation: f.comparison,
+            expectedPrevious: null,
+          ),
+          throwsFormatException,
+        );
+        expect(InspectedFolderStore(records).load(), contains('/project'));
+        expect(await nativeRows(db), corrupted);
+      } finally {
+        await db.close();
+        await root.delete(recursive: true);
+      }
+    },
+  );
+}

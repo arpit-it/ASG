@@ -5,6 +5,8 @@ import 'dart:math';
 
 import '../models/imported_commit_edit_comparison.dart';
 import '../models/imported_dart_diagnostics.dart';
+import '../models/saved_dart_observation.dart';
+import '../services/saved_dart_observation_store.dart';
 import '../services/imported_commit_edit_comparison_store.dart';
 import '../services/imported_dart_diagnostics_host.dart';
 import '../services/imported_dart_diagnostics_store.dart';
@@ -17,11 +19,15 @@ class ImportedDartDiagnosticsController extends BaseController {
     required this.store,
     required this.host,
     String Function()? runId,
-  }) : _runId = runId ?? _nonce;
+    SavedDartObservationStore? savedObservations,
+  }) : savedObservations =
+           savedObservations ?? SavedDartObservationStore(store.records),
+       _runId = runId ?? _nonce;
   final ImportedCommitEditComparisonRequest comparison;
   final ImportedCommitEditComparisonObservation observation;
   final ImportedDartDiagnosticsStore store;
   final ImportedDartDiagnosticsHost host;
+  final SavedDartObservationStore savedObservations;
   final String Function() _runId;
   ImportedCommitEditComparisonSelection? _selected;
   ImportedDartDiagnosticsRequest? _request,
@@ -36,6 +42,129 @@ class ImportedDartDiagnosticsController extends BaseController {
       _ready = false,
       _resultValid = false;
   String? _error;
+  SavedDartObservation? _savedObservation, _completedSaveRecord;
+  SavedDartObservationSelection? _saveReview;
+  String? _savedHistoryError, _saveError;
+  int _saveEpoch = 0;
+  bool _saving = false;
+  SavedDartObservation? get savedObservation => _savedObservation;
+  String? get savedHistoryError => _savedHistoryError;
+  String? get saveError => _saveError;
+  bool get saving => _saving;
+  bool get canPrepareSave =>
+      !isDisposed &&
+      !_busy &&
+      _ready &&
+      !cleanupUncertain &&
+      !store.readBusy &&
+      !stale &&
+      _savedHistoryError == null &&
+      _completedSaveRecord != null &&
+      _savedObservation?.recordJson != _completedSaveRecord!.recordJson;
+
+  void _revokeSaveReview() {
+    _saveEpoch++;
+    _saveReview = null;
+  }
+
+  void _loadSavedObservation() {
+    _savedObservation = null;
+    _savedHistoryError = null;
+    _saveError = null;
+    try {
+      _savedObservation = savedObservations.load(comparison.root);
+    } catch (_) {
+      _savedHistoryError = 'Saved historical observation is unavailable. Existing records are preserved.';
+    }
+  }
+
+  void reloadSavedObservation() {
+    if (isDisposed || _busy) return;
+    _revokeSaveReview();
+    _loadSavedObservation();
+    update();
+  }
+
+  SavedDartObservationSelection? prepareObservationSave() {
+    if (!canPrepareSave) return null;
+    if (_saveReview != null) return _saveReview;
+    _saveEpoch++;
+    try {
+      final selected = savedObservations.select(
+        _completedSaveRecord!,
+        comparisonObservation: observation,
+        expectedPrevious: _savedObservation,
+      );
+      _saveReview = selected;
+      _saveError = null;
+      update();
+      return !isDisposed && !_busy && identical(_saveReview, selected)
+          ? selected
+          : null;
+    } catch (_) {
+      _saveReview = null;
+      _saveError = 'Save review could not be prepared. Reload saved history and check the comparison before retrying.';
+      update();
+      return null;
+    }
+  }
+
+  void cancelObservationSave(SavedDartObservationSelection selected) {
+    if (isDisposed || _saving || !identical(_saveReview, selected)) return;
+    _revokeSaveReview();
+    update();
+  }
+
+  void withdrawObservationSave() {
+    if (isDisposed || !_saving) return;
+    _revokeSaveReview();
+    _saveError = 'Save confirmation was withdrawn. A committed observation is not undone; reload saved history to inspect it.';
+    update();
+  }
+
+  Future<bool> saveObservation(
+    SavedDartObservationSelection selected, {
+    required bool consent,
+  }) async {
+    if (!consent) {
+      cancelObservationSave(selected);
+      return false;
+    }
+    if (!canPrepareSave || !identical(_saveReview, selected)) return false;
+    final epoch = _saveEpoch;
+    _busy = true;
+    _saving = true;
+    _saveError = null;
+    bool authorized() =>
+        !isDisposed &&
+        _saving &&
+        epoch == _saveEpoch &&
+        identical(_saveReview, selected);
+    update();
+    try {
+      if (!authorized()) return false;
+      final saved = await savedObservations.save(
+        selected,
+        consent: true,
+        authorized: authorized,
+      );
+      if (!authorized()) return false;
+      _savedObservation = saved;
+      _savedHistoryError = null;
+      _revokeSaveReview();
+      return true;
+    } catch (_) {
+      if (!isDisposed && epoch == _saveEpoch) {
+        _saveError = 'Save could not be confirmed. Reload saved history to inspect the retained observation before trying again.';
+      }
+      return false;
+    } finally {
+      _saving = false;
+      _busy = false;
+      if (!isDisposed) update();
+    }
+  }
+
   ImportedDartDiagnosticsRequest? get request => _request;
   ImportedDartDiagnosticsRequest? get resultRequest => _resultRequest;
   ImportedDartDiagnosticsRequest? get lastObservedRequest =>
@@ -92,6 +221,8 @@ class ImportedDartDiagnosticsController extends BaseController {
   Future<void> load() async {
     if (isDisposed || _busy) return;
     final generation = ++_generation;
+    _revokeSaveReview();
+    _loadSavedObservation();
     _busy = true;
     _ready = false;
     _request = null;
@@ -117,6 +248,7 @@ class ImportedDartDiagnosticsController extends BaseController {
     if (isDisposed || _busy) return;
     _request = null;
     _resultValid = false;
+    _revokeSaveReview();
     update();
   }
 
@@ -168,6 +300,15 @@ class ImportedDartDiagnosticsController extends BaseController {
       if (value.completed) {
         _lastObserved = value;
         _lastObservedRequest = expected;
+        try {
+          _completedSaveRecord = SavedDartObservation.capture(
+            request: expected,
+            observation: value,
+          );
+        } catch (_) {
+          _completedSaveRecord = null;
+          _saveError = 'This observation could not be prepared for local saving. Existing history is preserved.';
+        }
       }
       if (!value.completed) _error = 'Isolated diagnostics were unavailable or stopped. Review again before retrying.';
     });
@@ -185,6 +326,7 @@ class ImportedDartDiagnosticsController extends BaseController {
       return;
     }
     final generation = ++_generation;
+    _revokeSaveReview();
     _busy = true;
     _working = true;
     _stopped = false;
@@ -242,9 +384,10 @@ class ImportedDartDiagnosticsController extends BaseController {
   void dispose() {
     if (isDisposed) return;
     _generation++;
+    _revokeSaveReview();
     _stopped = true;
     unawaited(
-      host.dispose().then<void>(
+      Future<void>.sync(host.dispose).then<void>(
         (_) {
           if (host.cleanupConfirmed && _lease != null) {
             store.release(_lease!);

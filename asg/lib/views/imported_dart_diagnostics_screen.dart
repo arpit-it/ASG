@@ -83,6 +83,64 @@ class _ImportedDartDiagnosticsScreenState
     await owner.diagnose(request);
   }
 
+  Future<void> _saveObservation() async {
+    final owner = c;
+    final selected = owner.prepareObservationSave();
+    if (selected == null) return;
+    final record = selected.record;
+    final agreed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          selected.previous == null
+              ? 'Save historical observation?'
+              : 'Replace saved observation?',
+        ),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Save the exact replacement source text below, SDK identity and diagnostic findings locally. One historical observation is retained for this workspace. This does not rerun diagnostics, change source files, verify the project or grant execution permission.',
+            ),
+            if (selected.previous case final previous?)
+              Text(
+                'This replaces the previously saved observation from ${previous.observation.recordedAt.toIso8601String()}.',
+              ),
+            Text('Observed result: ${record.observation.status.name}'),
+            SelectableText('Observed SDK: ${record.request.sdk.root}'),
+            SelectableText(
+              'Observation request SHA-256: ${record.request.digest}',
+            ),
+            const Text('Replacement source text saved locally:'),
+            SelectableText(record.request.replacement),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(
+              selected.previous == null
+                  ? 'Save observation locally'
+                  : 'Replace observation locally',
+            ),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || !identical(owner, c)) return;
+    if (agreed != true) {
+      owner.cancelObservationSave(selected);
+      return;
+    }
+    await owner.saveObservation(selected, consent: true);
+  }
+
   List<Widget> _result(
     ImportedDartDiagnosticsObservation value, {
     required bool current,
@@ -139,6 +197,8 @@ class _ImportedDartDiagnosticsScreenState
             ),
           if (c.busy) const LinearProgressIndicator(),
           if (c.error != null) SelectableText(c.error!),
+          if (c.savedHistoryError != null) SelectableText(c.savedHistoryError!),
+          if (c.saveError != null) SelectableText(c.saveError!),
           if (c.workerBlocked)
             const Text(
               'Another source worker owns cleanup. Wait for confirmed cleanup.',
@@ -170,6 +230,19 @@ class _ImportedDartDiagnosticsScreenState
                 onPressed: c.canDiagnose ? _consent : null,
                 child: const Text('Review diagnostics consent'),
               ),
+              OutlinedButton(
+                onPressed: c.canPrepareSave ? _saveObservation : null,
+                child: const Text('Review observation save'),
+              ),
+              OutlinedButton(
+                onPressed: c.busy ? null : c.reloadSavedObservation,
+                child: const Text('Reload saved history'),
+              ),
+              if (c.saving)
+                OutlinedButton(
+                  onPressed: c.withdrawObservationSave,
+                  child: const Text('Withdraw save confirmation'),
+                ),
               if (c.canStop)
                 FilledButton(
                   onPressed: c.stop,
@@ -193,18 +266,34 @@ class _ImportedDartDiagnosticsScreenState
             SelectableText(request.replacement),
           ],
           if (c.result case final result?)
-            ..._result(
-              result,
-              current: c.resultCurrent,
-              request: c.resultRequest,
-            ),
+            if (c.resultCurrent ||
+                c.savedObservation?.observation.recordJson != result.recordJson)
+              ..._result(
+                result,
+                current: c.resultCurrent,
+                request: c.resultRequest,
+              ),
           if (c.lastObserved case final previous?)
-            if (!identical(previous, c.result))
+            if (!identical(previous, c.result) &&
+                c.savedObservation?.observation.recordJson !=
+                    previous.recordJson)
               ..._result(
                 previous,
                 current: false,
                 request: c.lastObservedRequest,
               ),
+          if (c.savedObservation case final saved?) ...[
+            const Divider(),
+            const Text('Saved historical observation'),
+            const Text(
+              'Retained locally after separate save confirmation. This history does not restore review consent or execution authority.',
+            ),
+            ..._result(
+              saved.observation,
+              current: false,
+              request: saved.request,
+            ),
+          ],
           if (c.stale)
             const Text(
               'Saved inputs changed. Reopen and compare the copies again.',
