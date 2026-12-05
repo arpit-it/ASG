@@ -19,6 +19,7 @@ import 'package:asg/services/candidate_verification_store.dart';
 import 'package:asg/services/generation_host.dart';
 import 'package:asg/services/model_provider.dart';
 import 'package:asg/services/published_task_evidence_store.dart';
+import 'package:asg/services/record_storage.dart';
 import 'package:asg/services/requirement_check_report_store.dart';
 import 'package:asg/services/source_edit_proposer.dart';
 import 'package:asg/services/source_generation_store.dart';
@@ -96,11 +97,61 @@ class ControlledRepairFailureHost extends ReopenInspectionHost {
   }
 }
 
+enum _ConfirmationBoundary {
+  sessionCancellation,
+  withdrawBeforeSave,
+  withdrawAfterSave,
+  disposeBeforeSave,
+  disposeAfterSave,
+}
+
+// Only decision publication is intercepted; native validation/CAS/commit remain real.
+class _DecisionBoundaryRecords implements ConditionalRecordStorage {
+  _DecisionBoundaryRecords(this.inner);
+  final ConditionalRecordStorage inner;
+  void Function()? beforeSave, afterSave;
+  int commits = 0;
+  Map<String, String> updates = {};
+  @override
+  String? getString(String key) => inner.getString(key);
+  @override
+  Future<bool> setString(String key, String value) =>
+      inner.setString(key, value);
+  @override
+  Future<void> commitRecords({
+    required Map<String, String?> expected,
+    required Map<String, String> updates,
+    required void Function() authorize,
+  }) async {
+    commits++;
+    this.updates = Map.of(updates);
+    await inner.commitRecords(
+      expected: expected,
+      updates: updates,
+      authorize: () {
+        beforeSave?.call();
+        authorize();
+      },
+    );
+    afterSave?.call();
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  for (final changedReport in [null, false, true]) {
+  for (final (changedReport, boundary)
+      in const <(bool?, _ConfirmationBoundary?)>[
+        (null, null),
+        (false, null),
+        (true, null),
+        (null, _ConfirmationBoundary.sessionCancellation),
+        (null, _ConfirmationBoundary.withdrawBeforeSave),
+        (null, _ConfirmationBoundary.withdrawAfterSave),
+        (null, _ConfirmationBoundary.disposeBeforeSave),
+        (null, _ConfirmationBoundary.disposeAfterSave),
+      ]) {
     test(
-      'native selected repair confirmation with SUPPLIED CONTROLLED results changedReport=$changedReport',
+      'native selected repair confirmation with SUPPLIED CONTROLLED results changedReport=$changedReport boundary=$boundary',
       () async {
         final seed = await evidenceFixture(
           allAuthoredRules: true,
@@ -412,8 +463,9 @@ void main() {
             authorized: () => true,
           );
           expect(reports.load(project).revisionIdentity, isNotNull);
+          final decisionRecords = _DecisionBoundaryRecords(records);
           decision = PublishedTaskEvidenceController(
-            PublishedTaskEvidenceStore(records, project),
+            PublishedTaskEvidenceStore(decisionRecords, project),
             candidate.sessionBinding!.session,
             run.number,
           )..load();
@@ -424,6 +476,90 @@ void main() {
           expect(await decision.confirm(), false);
           expect(await snapshot(), beforeConsent);
           decision.setConsent(true);
+          if (boundary != null) {
+            final activeDecision = decision;
+            var disposed = false;
+            final savedBeforeInterruption =
+                boundary == _ConfirmationBoundary.withdrawAfterSave ||
+                boundary == _ConfirmationBoundary.disposeAfterSave;
+            void interrupt() {
+              if (boundary == _ConfirmationBoundary.disposeBeforeSave ||
+                  boundary == _ConfirmationBoundary.disposeAfterSave) {
+                activeDecision.dispose();
+                disposed = true;
+              } else {
+                activeDecision.cancelConfirmation();
+              }
+            }
+
+            if (boundary == _ConfirmationBoundary.sessionCancellation) {
+              await AgentSessionStore(records, project).requestCancellation(
+                AgentSessionStore(records, project).load(selected.sessionId)!,
+              );
+            } else if (savedBeforeInterruption) {
+              decisionRecords.afterSave = interrupt;
+            } else {
+              decisionRecords.beforeSave = interrupt;
+            }
+            final beforeConfirmation = await snapshot();
+            expect(await activeDecision.confirm(), isFalse);
+            expect(activeDecision.isDisposed, disposed);
+            expect(decisionRecords.commits, 1);
+            expect(decisionRecords.updates, hasLength(1));
+            final expected = savedBeforeInterruption
+                ? {...beforeConfirmation, ...decisionRecords.updates}
+                : beforeConfirmation;
+            expect(await snapshot(), expected);
+            if (!disposed) activeDecision.dispose();
+            decision = null;
+            recovery.dispose();
+            recovery = null;
+            await db.close();
+            db = await databaseFactoryIo.openDatabase(dbPath);
+            records = await StudioDatabase.migrate(db, prefs);
+            final reopenedSession = AgentSessionStore(
+              records,
+              project,
+            ).load(selected.sessionId)!;
+            expect(
+              reopenedSession.cancellationRequested,
+              boundary == _ConfirmationBoundary.sessionCancellation,
+            );
+            decision = PublishedTaskEvidenceController(
+              PublishedTaskEvidenceStore(records, project),
+              reopenedSession,
+              run.number,
+            )..load();
+            expect(decision.decision != null, savedBeforeInterruption);
+            expect(decision.consent, isFalse);
+            expect(
+              decision.canConsent,
+              !savedBeforeInterruption &&
+                  !reopenedSession.cancellationRequested,
+            );
+            expect(await decision.confirm(), isFalse);
+            expect(await snapshot(), expected);
+            if (savedBeforeInterruption) {
+              final retained = decision.decision!;
+              expect(
+                records.getString(retained.storageKey),
+                jsonEncode(retained.toJson()),
+              );
+              retained.evidence.publication.requireRun(run);
+            }
+            expect(
+              CandidateRepairLineageStore(
+                records,
+                project.id,
+              ).load(run)!.lineage.repairRequestReference.encode(),
+              repairReference.encode(),
+            );
+            expect(records.getString(failedExecutionKey), failedExecution);
+            expect(records.getString(failedHistoryKey), failedHistory);
+            expect(records.getString(repairBudgetKey), repairBudget);
+            expect(records.getString(repairOriginKey), repairOrigin);
+            return;
+          }
           if (changedReport != null) {
             // Deliberate SUPPLIED observation update, not an actual named-test run.
             await reports.recordNamedTestResult(
