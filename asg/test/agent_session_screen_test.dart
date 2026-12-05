@@ -8,7 +8,8 @@ import 'package:asg/services/agent_session_store.dart';
 import 'package:asg/services/agent_task_history_store.dart';
 
 import '../tools/fixtures/agent_session_task_history.dart';
-import '../tools/fixtures/candidate_reopen.dart' show CandidateReopenFixture;
+import '../tools/fixtures/candidate_reopen.dart'
+    show CandidateReopenFixture, selectedRepairFixtureHome;
 
 import 'package:asg/services/conversation_store.dart';
 import 'package:asg/services/plan_approval_store.dart';
@@ -39,6 +40,68 @@ Future<void> reveal(WidgetTester tester, Finder target, double delta) async {
 }
 
 void main() {
+  testWidgets(
+    'repair fixture navigation and reload preserve records at narrow enlarged text',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final home = await selectedRepairFixtureHome(lineageMode: true);
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: home,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final open = find.text('Open repair candidate lineage');
+      await reveal(tester, open, 220);
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      final link = find.text('Repair request 1 → candidate run 2');
+      await reveal(tester, link, 220);
+      expect(link.hitTestable(), findsOneWidget);
+      expect(
+        find.textContaining('Original failed run 1 · analyze'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Initial request lineage is unavailable.'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(
+          'No pending operation is recorded, but this run remains unresolved.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('fixture-result-private'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byTooltip('Reload sessions'));
+      await tester.pumpAndSettle();
+      await reveal(tester, link, 220);
+      expect(link.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      final unchanged = find.text('Records unchanged: true');
+      await reveal(tester, unchanged, -220);
+      expect(unchanged.hitTestable(), findsOneWidget);
+      expect(
+        find.text(
+          'Writes after setup: 0 · Captures: 0 · Providers: 0 · Inspections: 0 · Tools: 0',
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
   testWidgets(
     'replacement session owner loads history and retires the old owner',
     (tester) async {
