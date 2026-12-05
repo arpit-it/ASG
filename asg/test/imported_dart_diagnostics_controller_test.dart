@@ -134,6 +134,35 @@ ImportedDartDiagnosticsController diagnosticController(
 
 void main() {
   test(
+    'repeated save withdrawal is idempotent under listener notification',
+    () async {
+      final records = await comparisonRecords(),
+          c = diagnosticController(records, DiagnosticHost());
+      addTearDown(c.dispose);
+      await c.load();
+      await c.reviewSdk('/trusted/sdk');
+      await c.diagnose(c.request!);
+      final selected = c.prepareObservationSave()!,
+          before = Map.of(records.values);
+      var calls = 0;
+      c.addListener(() {
+        if (c.saving && calls < 4) {
+          calls++;
+          c.withdrawObservationSave();
+        }
+      });
+      expect(await c.saveObservation(selected, consent: true), false);
+      expect(calls, 2);
+      expect(c.saving, false);
+      expect(records.values, before);
+      final previous = c.saveError;
+      c.withdrawObservationSave();
+      expect(c.saveError, previous);
+      expect(records.values, before);
+    },
+  );
+
+  test(
     'saved observation needs separate consent and reopening is historical only',
     () async {
       final r = await comparisonRecords(), h = DiagnosticHost();

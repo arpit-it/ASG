@@ -116,7 +116,7 @@ class ImportedDartDiagnosticsController extends BaseController {
   }
 
   void withdrawObservationSave() {
-    if (isDisposed || !_saving) return;
+    if (isDisposed || !_saving || _saveReview == null) return;
     _revokeSaveReview();
     _saveError = 'Save confirmation was withdrawn. A committed observation is not undone; reload saved history to inspect it.';
     update();
