@@ -3,6 +3,10 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'saved_linked_dart_observation_store_test.dart' show SavingRecords;
+
+import 'package:asg/services/saved_linked_dart_observation_store.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/controllers/imported_linked_dart_diagnostics_controller.dart';
 import 'package:asg/models/imported_linked_dart_diagnostics.dart';
@@ -141,6 +145,94 @@ Future<void> close(ImportedLinkedDartDiagnosticsController c) async {
 }
 
 void main() {
+  for (final afterCommit in [false, true]) {
+    test(
+      'dispose during linked save releases idle cleanup lease afterCommit=$afterCommit',
+      () async {
+        final records = SavingRecords()..values.addAll(ready().values),
+            host = Host();
+        final c = controller(records, host);
+        await sdkReady(c);
+        await c.diagnose(c.diagnosticRequest!);
+        final selected = await c.prepareObservationSave(),
+            entered = Completer<void>(),
+            gate = Completer<void>();
+        Future<void> pause() async {
+          entered.complete();
+          await gate.future;
+        }
+
+        if (afterCommit) {
+          records.afterUpdate = pause;
+        } else {
+          records.beforeUpdate = pause;
+        }
+        final saving = c.saveObservation(selected!, consent: true);
+        await entered.future;
+        c.dispose();
+        await c.cleanupFuture;
+        gate.complete();
+        expect(await saving, false);
+        expect(c.store.readBusy, false);
+        expect(records.saves, afterCommit ? 1 : 0);
+        final next = controller(records, Host());
+        await next.load();
+        expect(next.savedObservation != null, afterCommit);
+        expect(next.canDiagnose, false);
+        await close(next);
+      },
+    );
+  }
+
+  test('history saving requires separate consent and cold reload restores no authority', () async {
+    final records = SavingRecords()..values.addAll(ready().values);
+    final host = Host(), c = controller(records, Host());
+    await sdkReady(c);
+    await c.diagnose(c.diagnosticRequest!);
+    final before = Map.of(records.values);
+    final selected = await c.prepareObservationSave();
+    expect(selected, isNotNull);
+    expect(records.values, before);
+    expect(await c.saveObservation(selected!, consent: false), false);
+    expect(records.values, before);
+    final next = await c.prepareObservationSave();
+    expect(await c.saveObservation(next!, consent: true), true);
+    final saved = c.savedObservation!;
+    expect(records.saves, 1);
+    await close(c);
+    final reopened = controller(records, host);
+    await reopened.load();
+    expect(reopened.savedObservation!.recordJson, saved.recordJson);
+    expect(reopened.canDiagnose, false);
+    expect(reopened.sdkReviewCurrent, false);
+    expect(host.reviews, 0);
+    expect(host.analyses, 0);
+    records.values[InspectedFolderStore.key] = '[]';
+    await reopened.load();
+    expect(reopened.savedObservation!.recordJson, saved.recordJson);
+    await close(reopened);
+  });
+  test('save withdrawal at notification and corrupt history preserve diagnostic result', () async {
+    final records = SavingRecords()..values.addAll(ready().values);
+    final c = controller(records, Host());
+    await sdkReady(c);
+    await c.diagnose(c.diagnosticRequest!);
+    final selected = await c.prepareObservationSave();
+    c.addListener(() {
+      if (c.saving) c.withdrawObservationSave();
+    });
+    expect(await c.saveObservation(selected!, consent: true), false);
+    expect(records.saves, 0);
+    expect(c.result!.completed, true);
+    records.values[SavedLinkedDartObservationStore.key(c.compared.root)] =
+        'corrupt';
+    c.reloadSavedObservation();
+    expect(c.savedHistoryError, isNotNull);
+    expect(c.canPrepareSave, false);
+    expect(c.result!.completed, true);
+    await close(c);
+  });
+
   test('load prepare and dialog cancellation perform no SDK IO; exact review and diagnostic are single-use', () async {
     final records = ready(),
         host = Host(),

@@ -37,6 +37,8 @@ import '../models/imported_advisory_record.dart';
 import 'imported_advisory_store.dart';
 import '../models/saved_dart_observation.dart';
 import 'saved_dart_observation_store.dart';
+import '../models/saved_linked_dart_observation.dart';
+import 'saved_linked_dart_observation_store.dart';
 import '../models/portable_project_archive.dart';
 
 import '../models/repair_attempt.dart';
@@ -178,6 +180,7 @@ class StudioDatabase implements ModelSettingsRecoveryStorage {
             !record.key.startsWith('studio.importedPlan.v1.') &&
             !record.key.startsWith(ImportedAdvisoryStore.prefix) &&
             !record.key.startsWith(SavedDartObservationStore.prefix) &&
+            !record.key.startsWith(SavedLinkedDartObservationStore.prefix) &&
             !record.key.startsWith(ImportedSourceProposalStore.prefix) &&
             !record.key.startsWith(ImportedCommitProposalStore.prefix) &&
             !record.key.startsWith(ImportedLinkedCommitProposalStore.prefix) &&
@@ -426,6 +429,13 @@ class StudioDatabase implements ModelSettingsRecoveryStorage {
       if (key != SavedDartObservationStore.key(record.root)) {
         throw const FormatException(
           'Saved observation storage identity changed.',
+        );
+      }
+    } else if (key.startsWith(SavedLinkedDartObservationStore.prefix)) {
+      final record = SavedLinkedDartObservation.decode(value);
+      if (key != SavedLinkedDartObservationStore.key(record.root)) {
+        throw const FormatException(
+          'Saved linked observation storage identity changed.',
         );
       }
     } else if (key.startsWith('studio.importedPlan.v1.')) {

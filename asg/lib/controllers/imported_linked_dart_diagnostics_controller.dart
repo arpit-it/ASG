@@ -9,6 +9,8 @@ import '../models/imported_linked_commit_edit_comparison_observation.dart';
 import '../services/imported_linked_dart_diagnostics_host.dart';
 import '../services/imported_linked_dart_diagnostics_store.dart';
 import 'base_controller.dart';
+import '../models/saved_linked_dart_observation.dart';
+import '../services/saved_linked_dart_observation_store.dart';
 
 /// Single-use, leased SDK and isolated-text workflow. Neither supplied review
 /// evidence nor historical results restore consent or establish SDK trust.
@@ -18,15 +20,150 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
     required this.observation,
     required this.store,
     required this.host,
+    SavedLinkedDartObservationStore? savedObservations,
     String Function()? reviewId,
     String Function()? runId,
-  }) : _reviewId = reviewId ?? _nonce,
+  }) : savedObservations =
+           savedObservations ??
+           SavedLinkedDartObservationStore(store.records, diagnostics: store),
+       _reviewId = reviewId ?? _nonce,
        _runId = runId ?? _nonce;
   final ImportedLinkedCommitEditComparisonRequest compared;
   final ImportedLinkedCommitEditComparisonObservation observation;
   final ImportedLinkedDartDiagnosticsStore store;
   final ImportedLinkedDartDiagnosticsHost host;
   final String Function() _reviewId, _runId;
+  final SavedLinkedDartObservationStore savedObservations;
+  SavedLinkedDartObservation? _savedObservation, _completedSaveRecord;
+  SavedLinkedDartObservationSelection? _saveReview;
+  String? _savedHistoryError, _saveError;
+  int _saveEpoch = 0;
+  bool _saving = false;
+  SavedLinkedDartObservation? get savedObservation => _savedObservation;
+  String? get savedHistoryError => _savedHistoryError;
+  String? get saveError => _saveError;
+  bool get saving => _saving;
+  bool get canPrepareSave =>
+      _idle &&
+      _savedHistoryError == null &&
+      _completedSaveRecord != null &&
+      _savedObservation?.recordJson != _completedSaveRecord!.recordJson;
+
+  void _revokeSaveReview() {
+    _saveEpoch++;
+    _saveReview = null;
+  }
+
+  void _loadSavedObservation() {
+    _savedObservation = null;
+    _savedHistoryError = null;
+    _saveError = null;
+    try {
+      _savedObservation = savedObservations.load(compared.root);
+    } catch (_) {
+      _savedHistoryError = 'Saved historical observation is unavailable. Existing records are preserved.';
+    }
+  }
+
+  void reloadSavedObservation() {
+    if (isDisposed || _busy) return;
+    _revokeSaveReview();
+    _loadSavedObservation();
+    update();
+  }
+
+  Future<SavedLinkedDartObservationSelection?> prepareObservationSave() async {
+    if (!canPrepareSave) return null;
+    if (_saveReview != null) return _saveReview;
+    final epoch = ++_saveEpoch;
+    _busy = true;
+    _saveError = null;
+    void alive() {
+      if (isDisposed || epoch != _saveEpoch) {
+        throw StateError('Save review closed.');
+      }
+    }
+
+    update();
+    try {
+      alive();
+      final selected = await savedObservations.select(
+        _completedSaveRecord!,
+        expectedPrevious: _savedObservation,
+        alive: alive,
+      );
+      alive();
+      _saveReview = selected;
+      return selected;
+    } catch (_) {
+      if (!isDisposed && epoch == _saveEpoch) {
+        _saveError = 'Save review could not be prepared. Reload saved history and recompare current copies.';
+      }
+      return null;
+    } finally {
+      _busy = false;
+      _releaseIfSafe();
+      if (!isDisposed) update();
+    }
+  }
+
+  void cancelObservationSave(SavedLinkedDartObservationSelection selected) {
+    if (isDisposed || _saving || !identical(_saveReview, selected)) return;
+    _revokeSaveReview();
+    update();
+  }
+
+  void withdrawObservationSave() {
+    if (isDisposed || !_saving || _saveReview == null) return;
+    _revokeSaveReview();
+    _saveError = 'Save confirmation was withdrawn. A committed observation is not undone; reload saved history to inspect it.';
+    update();
+  }
+
+  Future<bool> saveObservation(
+    SavedLinkedDartObservationSelection selected, {
+    required bool consent,
+  }) async {
+    if (!consent) {
+      cancelObservationSave(selected);
+      return false;
+    }
+    if (!canPrepareSave || !identical(_saveReview, selected)) return false;
+    final epoch = _saveEpoch;
+    _busy = true;
+    _saving = true;
+    _saveError = null;
+    bool authorized() =>
+        !isDisposed &&
+        _saving &&
+        epoch == _saveEpoch &&
+        identical(_saveReview, selected);
+    update();
+    try {
+      if (!authorized()) return false;
+      final saved = await savedObservations.save(
+        selected,
+        consent: true,
+        authorized: authorized,
+      );
+      if (!authorized()) return false;
+      _savedObservation = saved;
+      _savedHistoryError = null;
+      _revokeSaveReview();
+      return true;
+    } catch (_) {
+      if (!isDisposed && epoch == _saveEpoch) {
+        _saveError = 'Save could not be confirmed. Reload saved history to inspect the retained observation before trying again.';
+      }
+      return false;
+    } finally {
+      _saving = false;
+      _busy = false;
+      _releaseIfSafe();
+      if (!isDisposed) update();
+    }
+  }
+
   ImportedLinkedDartDiagnosticsSelection? _selected;
   ImportedLinkedDartSdkReviewRequest? _preparedSdkRequest;
   ImportedLinkedDartDiagnosticsRequest? _diagnosticRequest;
@@ -116,6 +253,7 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
   }
 
   void _clearCurrent() {
+    _revokeSaveReview();
     _preparedSdkRequest = null;
     _diagnosticRequest = null;
     _sdkValid = false;
@@ -149,6 +287,7 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
       return;
     }
     final generation = ++_generation;
+    _revokeSaveReview();
     _busy = true;
     _stopped = false;
     _error = null;
@@ -177,6 +316,7 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
   Future<void> load() async {
     if (isDisposed || _busy || cleanupUncertain) return;
     _clearCurrent();
+    _loadSavedObservation();
     _selected = null;
     await _work((generation) async {
       final selected = await store.select(
@@ -331,6 +471,12 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
       _resultValid = true;
       if (value.completed) {
         _lastObserved = value;
+        try {
+          _completedSaveRecord = SavedLinkedDartObservation.capture(value);
+        } catch (_) {
+          _completedSaveRecord = null;
+          _saveError = 'This observation is too large or unavailable for local saving. Existing history is preserved.';
+        }
       } else {
         _error = 'No complete isolated-file result was confirmed. Previous results remain historical.';
       }
@@ -372,6 +518,7 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
   Future<void> recover() async {
     if (!canRecover) return;
     final generation = ++_generation;
+    _revokeSaveReview();
     _busy = true;
     _stopped = false;
     _clearCurrent();

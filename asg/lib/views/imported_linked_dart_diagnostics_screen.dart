@@ -59,6 +59,64 @@ class _ImportedLinkedDartDiagnosticsScreenState
     SelectableText('SDK review SHA-256: ${r.digest}'),
   ];
 
+  Future<void> _saveObservation() async {
+    final owner = c;
+    final selected = await owner.prepareObservationSave();
+    if (!mounted || !identical(owner, c) || selected == null) return;
+    final record = selected.record;
+    final agreed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          selected.previous == null
+              ? 'Save historical observation?'
+              : 'Replace saved observation?',
+        ),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Save the exact replacement source text below, SDK identity, diagnostic findings and the linked copy/edit/comparison provenance locally. One historical observation is retained for this workspace. This does not rerun diagnostics, change source files, verify the project or grant execution permission.',
+            ),
+            if (selected.previous case final previous?)
+              Text(
+                'This replaces the previously saved observation from ${previous.observation.recordedAt.toIso8601String()}.',
+              ),
+            Text('Observed result: ${record.observation.status.name}'),
+            SelectableText('Observed SDK: ${record.request.sdk.root}'),
+            SelectableText(
+              'Observation request SHA-256: ${record.request.digest}',
+            ),
+            const Text('Replacement source text saved locally:'),
+            SelectableText(record.request.replacement),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(
+              selected.previous == null
+                  ? 'Save observation locally'
+                  : 'Replace observation locally',
+            ),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || !identical(owner, c)) return;
+    if (agreed != true) {
+      owner.cancelObservationSave(selected);
+      return;
+    }
+    await owner.saveObservation(selected, consent: true);
+  }
+
   Future<void> _reviewSdk() async {
     final owner = c;
     final request = await owner.prepareSdkReview(_sdk.text);
@@ -219,6 +277,8 @@ class _ImportedLinkedDartDiagnosticsScreenState
               'Isolated analysis is unavailable pending native confinement and SDK trust verification.',
             ),
           if (c.busy) const LinearProgressIndicator(),
+          if (c.savedHistoryError != null) SelectableText(c.savedHistoryError!),
+          if (c.saveError != null) SelectableText(c.saveError!),
           if (c.error != null) SelectableText(c.error!),
           if (c.workerBlocked)
             const Text(
@@ -250,6 +310,20 @@ class _ImportedLinkedDartDiagnosticsScreenState
                 child: const Text('Review isolated analysis scope'),
               ),
               OutlinedButton(
+                onPressed: c.canPrepareSave ? _saveObservation : null,
+                child: const Text('Review observation save'),
+              ),
+              OutlinedButton(
+                onPressed: c.busy ? null : c.reloadSavedObservation,
+                child: const Text('Reload saved history'),
+              ),
+              if (c.saving)
+                OutlinedButton(
+                  onPressed: c.withdrawObservationSave,
+                  child: const Text('Withdraw save confirmation'),
+                ),
+
+              OutlinedButton(
                 onPressed: c.busy || c.cleanupUncertain ? null : c.load,
                 child: const Text('Reload current comparison'),
               ),
@@ -274,6 +348,14 @@ class _ImportedLinkedDartDiagnosticsScreenState
             ..._result(value, current: c.resultCurrent),
           if (c.lastObserved case final value?)
             if (!identical(value, c.result)) ..._result(value, current: false),
+          if (c.savedObservation case final saved?) ...[
+            const Divider(),
+            const Text('Saved historical observation'),
+            const Text(
+              'Retained after separate save confirmation. Historical provenance does not restore review consent, SDK trust or execution authority.',
+            ),
+            ..._result(saved.observation, current: false),
+          ],
           if (c.stale)
             const Text(
               'Saved inputs changed or are unavailable. Reopen history and compare the copies again.',

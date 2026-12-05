@@ -2,6 +2,11 @@
 // Copyright 2026 Arpit Sinha
 import 'dart:convert';
 
+import 'saved_linked_dart_observation_store_test.dart'
+    show SavingRecords, linkedSavedFixture;
+
+import 'package:asg/services/saved_linked_dart_observation_store.dart';
+
 import 'package:flutter/material.dart';
 import 'package:asg/models/imported_linked_dart_diagnostics.dart';
 
@@ -16,6 +21,104 @@ import 'imported_linked_commit_edit_comparison_store_test.dart' show ready;
 import 'imported_commit_copy_screen_test.dart' show reveal;
 
 void main() {
+  testWidgets(
+    'saved linked history remains readable without current inputs or restored consent',
+    (t) async {
+      final records = SavingRecords()..values.addAll(ready().values);
+      final saved = linkedSavedFixture();
+      records.values[SavedLinkedDartObservationStore.key(saved.root)] =
+          saved.recordJson;
+      records.values[InspectedFolderStore.key] = '[]';
+      final host = f.Host(), c = f.controller(records, host);
+      await t.pumpWidget(
+        MaterialApp(home: ImportedLinkedDartDiagnosticsScreen(controller: c)),
+      );
+      await t.pumpAndSettle();
+      final target = find.text('Saved historical observation');
+      await reveal(t, target);
+      await t.pumpAndSettle();
+      expect(target, findsOneWidget);
+      expect(c.savedObservation!.recordJson, saved.recordJson);
+      expect(c.canDiagnose, false);
+      expect(c.sdkReviewCurrent, false);
+      expect(host.reviews, 0);
+      expect(host.analyses, 0);
+      expect(records.saves, 0);
+      await t.pumpWidget(const SizedBox());
+      await t.pumpAndSettle();
+    },
+  );
+  testWidgets(
+    'separate linked save dialog cancels without writes and saves exactly once',
+    (t) async {
+      t.view.physicalSize = const Size(390, 844);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final records = SavingRecords()..values.addAll(ready().values),
+          host = f.Host();
+      final c = f.controller(records, host);
+      await t.pumpWidget(
+        MaterialApp(home: ImportedLinkedDartDiagnosticsScreen(controller: c)),
+      );
+      await t.pumpAndSettle();
+      Future<void> tapScreen(String text) async {
+        final target = find.text(text);
+        await reveal(t, target);
+        await Scrollable.ensureVisible(t.element(target), alignment: 0.5);
+        await t.pumpAndSettle();
+        await t.tap(target);
+        await t.pumpAndSettle();
+      }
+
+      await reveal(t, find.byType(TextField));
+      await t.enterText(find.byType(TextField), '/installed/dart-sdk');
+      await tapScreen('Review SDK read scope');
+      await t.tap(find.text('Allow one SDK review read'));
+      await t.pumpAndSettle();
+      await tapScreen('Review isolated analysis scope');
+      await t.tap(find.text('Allow one isolated analysis'));
+      await t.pumpAndSettle();
+      expect(host.analyses, 1);
+      expect(records.saves, 0);
+      await tapScreen('Review observation save');
+      expect(find.text('Save historical observation?'), findsOneWidget);
+      expect(
+        find.textContaining('linked copy/edit/comparison provenance locally.'),
+        findsOneWidget,
+      );
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(records.saves, 0);
+      await tapScreen('Review observation save');
+      await t.tap(find.text('Save observation locally'));
+      await t.pumpAndSettle();
+      expect(records.saves, 1);
+      expect(host.reviews, 1);
+      expect(host.analyses, 1);
+      expect(c.savedObservation, isNotNull);
+      final previous = c.savedObservation!.recordJson;
+      await f.sdkReady(c);
+      await c.diagnose(c.diagnosticRequest!);
+      await t.pumpAndSettle();
+      await tapScreen('Review observation save');
+      expect(find.text('Replace saved observation?'), findsOneWidget);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(c.savedObservation!.recordJson, previous);
+      expect(records.saves, 1);
+      await tapScreen('Review observation save');
+      await t.tap(find.text('Replace observation locally'));
+      await t.pumpAndSettle();
+      expect(records.saves, 2);
+      expect(c.savedObservation!.recordJson, isNot(previous));
+      expect(host.analyses, 2);
+
+      await t.pumpWidget(const SizedBox());
+      await t.pumpAndSettle();
+    },
+  );
+
   testWidgets('linked historical diagnostics retain their own SDK provenance', (
     t,
   ) async {
