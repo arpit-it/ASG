@@ -57,6 +57,8 @@ ImportedDartDiagnosticsObservation diagnosticResult(
 
 class DiagnosticHost implements ImportedDartDiagnosticsHost {
   int reviews = 0, calls = 0;
+  String resultStatus = 'clean';
+  ImportedDartSdkIdentity Function(String)? sdkForRoot;
   bool clean = true, fail = false, failCleanup = false, available = true;
   Completer<ImportedDartSdkIdentity>? reviewGate;
   Completer<ImportedDartDiagnosticsObservation>? gate;
@@ -75,7 +77,7 @@ class DiagnosticHost implements ImportedDartDiagnosticsHost {
     reviews++;
     onReview?.call();
     return reviewGate == null
-        ? diagnosticSdk(sdkRoot)
+        ? (sdkForRoot?.call(sdkRoot) ?? diagnosticSdk(sdkRoot))
         : await reviewGate!.future;
   }
 
@@ -86,7 +88,9 @@ class DiagnosticHost implements ImportedDartDiagnosticsHost {
     calls++;
     onRead?.call();
     if (fail) throw StateError('private');
-    return gate == null ? diagnosticResult(r) : await gate!.future;
+    return gate == null
+        ? diagnosticResult(r, status: resultStatus)
+        : await gate!.future;
   }
 
   @override
@@ -123,6 +127,49 @@ ImportedDartDiagnosticsController diagnosticController(
 }
 
 void main() {
+  test(
+    'unavailable retry preserves the successful observation paired request',
+    () async {
+      final r = await comparisonRecords(), h = DiagnosticHost();
+      final c = diagnosticController(r, h);
+      addTearDown(c.dispose);
+      await c.load();
+      await c.reviewSdk('/trusted/sdk-A');
+      await c.diagnose(c.request!);
+      final historical = c.result!, originalRequest = c.resultRequest!;
+      final before = Map.of(r.values);
+      expect(c.lastObservedRequest, same(originalRequest));
+      expect(c.lastObservedRequest!.digest, historical.requestDigest);
+      await c.reviewSdk('/trusted/sdk-B');
+      h.resultStatus = 'unavailable';
+      await c.diagnose(c.request!);
+      expect(c.result!.status, ImportedDartDiagnosticsStatus.unavailable);
+      expect(c.resultRequest!.sdk.root, '/trusted/sdk-B');
+      expect(c.lastObserved, same(historical));
+      expect(c.lastObservedRequest, same(originalRequest));
+      expect(c.lastObservedRequest!.digest, historical.requestDigest);
+      expect(c.lastObservedRequest!.digest, isNot(c.resultRequest!.digest));
+      expect(c.lastObservedRequest!.sdk.root, '/trusted/sdk-A');
+      expect(r.values, before);
+      expect(h.reviews, 2);
+      expect(h.calls, 2);
+      h.resultStatus = 'clean';
+      await c.reviewSdk('/trusted/sdk-C');
+      await c.diagnose(c.request!);
+      expect(c.lastObserved, same(c.result));
+      expect(c.lastObservedRequest, same(c.resultRequest));
+      expect(c.lastObservedRequest!.sdk.root, '/trusted/sdk-C');
+      expect(c.lastObservedRequest!.digest, c.lastObserved!.requestDigest);
+      final retained = c.lastObserved, retainedRequest = c.lastObservedRequest;
+      await c.reviewSdk('/trusted/sdk-D');
+      h.fail = true;
+      await c.diagnose(c.request!);
+      expect(c.lastObserved, same(retained));
+      expect(c.lastObservedRequest, same(retainedRequest));
+      expect(r.values, before);
+    },
+  );
+
   test('cleared SDK review retires applicability but preserves observed diagnostics', () async {
     final r = await comparisonRecords(), h = DiagnosticHost();
     final c = diagnosticController(r, h);

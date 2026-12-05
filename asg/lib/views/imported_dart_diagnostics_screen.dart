@@ -86,6 +86,7 @@ class _ImportedDartDiagnosticsScreenState
   List<Widget> _result(
     ImportedDartDiagnosticsObservation value, {
     required bool current,
+    ImportedDartDiagnosticsRequest? request,
   }) => [
     const Divider(),
     Text(
@@ -93,18 +94,12 @@ class _ImportedDartDiagnosticsScreenState
     ),
     SelectableText('Observed at: ${value.recordedAt.toIso8601String()}'),
     SelectableText('Diagnostics request SHA-256: ${value.requestDigest}'),
-    if (identical(value, c.result) && c.resultRequest != null) ...[
-      SelectableText('Observed SDK: ${c.resultRequest!.sdk.root}'),
-      Text('Observed Dart version: ${c.resultRequest!.sdk.version}'),
-      SelectableText(
-        'Observed runtime SHA-256: ${c.resultRequest!.sdk.runtimeHash}',
-      ),
-      SelectableText(
-        'Observed analyzer SHA-256: ${c.resultRequest!.sdk.analyzerHash}',
-      ),
-      SelectableText(
-        'Observed libraries SHA-256: ${c.resultRequest!.sdk.libraryHash}',
-      ),
+    if (request != null && request.digest == value.requestDigest) ...[
+      SelectableText('Observed SDK: ${request.sdk.root}'),
+      Text('Observed Dart version: ${request.sdk.version}'),
+      SelectableText('Observed runtime SHA-256: ${request.sdk.runtimeHash}'),
+      SelectableText('Observed analyzer SHA-256: ${request.sdk.analyzerHash}'),
+      SelectableText('Observed libraries SHA-256: ${request.sdk.libraryHash}'),
     ],
     if (value.reason != null) Text('Unavailable reason: ${value.reason}'),
     if (value.status == ImportedDartDiagnosticsStatus.clean)
@@ -198,10 +193,18 @@ class _ImportedDartDiagnosticsScreenState
             SelectableText(request.replacement),
           ],
           if (c.result case final result?)
-            ..._result(result, current: c.resultCurrent),
+            ..._result(
+              result,
+              current: c.resultCurrent,
+              request: c.resultRequest,
+            ),
           if (c.lastObserved case final previous?)
             if (!identical(previous, c.result))
-              ..._result(previous, current: false),
+              ..._result(
+                previous,
+                current: false,
+                request: c.lastObservedRequest,
+              ),
           if (c.stale)
             const Text(
               'Saved inputs changed. Reopen and compare the copies again.',
