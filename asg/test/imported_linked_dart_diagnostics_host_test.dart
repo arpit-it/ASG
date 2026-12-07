@@ -5687,6 +5687,22 @@ finally:owner.finish_cleanup()
     expect(frame.complete, false);
   });
 
+  test('finished metadata framing permanently revokes completion on rejected input', () {
+    for (final bytes in <List<int>>[
+      [],
+      [10],
+      utf8.encode('{}\n'),
+    ]) {
+      final frame = ImportedLinkedDartNativeMetadataFrame.forTesting('{}\n')
+        ..add(utf8.encode('{}\n'));
+      frame.finish();
+      expect(frame.complete, true);
+      expect(() => frame.add(bytes), throwsStateError);
+      expect(frame.complete, false);
+      expect(frame.finish, throwsFormatException);
+    }
+  });
+
   test('fixed metadata framing has a fixed 1024 byte cap and no multiline expectations', () {
     for (final expected in ['', '{}', '{}\n{}\n', '${'a' * 1024}\n']) {
       expect(

@@ -2538,6 +2538,7 @@ final class ImportedLinkedDartNativeMetadataFrame {
 
   void add(List<int> chunk) {
     if (_failed || _finished) {
+      _failed = true;
       throw StateError('Fixed metadata frame is no longer writable.');
     }
     if (chunk.length > 1024 - _received) {
