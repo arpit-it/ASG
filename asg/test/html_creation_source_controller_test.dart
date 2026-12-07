@@ -2,12 +2,17 @@
 // Copyright 2026 Arpit Sinha
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:asg/controllers/html_source_review_controller.dart';
+import 'package:asg/controllers/html_reviewed_export_controller.dart';
 import 'package:asg/controllers/html_reviewed_registration_controller.dart';
 import 'package:asg/services/html/html_reviewed_project_store.dart';
 import 'package:asg/controllers/project_wizard_controller.dart';
 import 'package:asg/models/html/html_creation_draft.dart';
+import 'package:asg/models/html/html_export_request.dart';
+import 'package:asg/services/html/html_source_export_native.dart';
+import 'package:asg/services/html/html_reviewed_source_check_native.dart';
 import 'package:asg/models/html/html_reference_report.dart';
 import 'package:asg/models/html/html_source_proposal.dart';
 import 'package:asg/models/local_model_config.dart';
@@ -19,6 +24,7 @@ import 'html_source_draft_test.dart' show Records;
 import 'html_source_proposer_test.dart' show Provider;
 import 'html_source_review_test.dart' show response;
 import 'html_reviewed_registration_test.dart' show Checker;
+import 'html_reviewed_export_flow_test.dart' show Exporter, Picker;
 import 'html_planning_test.dart' as html;
 
 HtmlReferenceReport report() =>
@@ -433,6 +439,159 @@ void main() {
     expect(saved.proposal.files, editedFiles);
     expect(saved.locallyEdited, isTrue);
   });
+
+  for (final failedDiagnostics in [false, true]) {
+    test(
+      'edited creation export requires fresh confirmation after diagnostics failure=$failedDiagnostics',
+      () async {
+        final records = Records();
+        final provider = Provider();
+        var failInspection = false;
+        final source = HtmlSourceReviewController.creation(
+          draft: idea(),
+          records: records,
+          proposer: HtmlSourceProposer(createProvider: (_) => provider),
+          inspectReferences: (_) async {
+            if (failInspection) {
+              throw StateError('Inspection unavailable fixture');
+            }
+            return report();
+          },
+        );
+        addTearDown(source.dispose);
+        final pending = source.request('Create source');
+        provider.stream.add(response());
+        await provider.stream.close();
+        await pending;
+        final original = source.proposal!;
+        final exporter = Exporter();
+        final export = HtmlReviewedExportController(
+          proposal: original,
+          authorizeSource: () => source.authorizeProposal(original),
+          exporter: exporter,
+          picker: Picker(),
+        );
+        addTearDown(export.dispose);
+        await export.pickParent();
+        export.editFolder('gallery');
+        export.prepareReview();
+        final confirmation = export.review!;
+        final edited = Map<String, String>.of(original.files)
+          ..['styles.css'] = 'body { color: purple; }';
+        failInspection = failedDiagnostics;
+        await source.revise(original, edited);
+        expect(source.proposal?.files, failedDiagnostics ? isNull : edited);
+        await export.confirm(confirmation);
+        expect(exporter.calls, 0);
+        expect(export.destination, isNull);
+        expect(export.error, isNotNull);
+        expect(
+          source.lastCompletedSource?.files,
+          failedDiagnostics ? original.files : edited,
+        );
+        expect(records.values, isEmpty);
+        if (failedDiagnostics) {
+          failInspection = false;
+          await source.revise(original, edited);
+        }
+        final current = source.proposal!;
+        final fresh = HtmlReviewedExportController(
+          proposal: current,
+          authorizeSource: () => source.authorizeProposal(current),
+          exporter: exporter,
+          picker: Picker(),
+        );
+        addTearDown(fresh.dispose);
+        await fresh.pickParent();
+        fresh.editFolder('edited_gallery');
+        fresh.prepareReview();
+        expect(exporter.calls, 0);
+        await fresh.confirm(fresh.review!);
+        expect(exporter.calls, 1);
+        expect(exporter.written?.proposal.files, edited);
+        expect(fresh.destination, isNotNull);
+        expect(records.values, isEmpty);
+      },
+    );
+  }
+
+  test('native creation export requires confirmation and registration refuses changed bytes', () async {
+    final temporary = await Directory.systemTemp.createTemp(
+      'asg_creation_export_',
+    );
+    final root = Directory(await temporary.resolveSymbolicLinks());
+    addTearDown(() => root.delete(recursive: true));
+    final records = Records();
+    final provider = Provider();
+    final source = HtmlSourceReviewController.creation(
+      draft: idea(),
+      records: records,
+      proposer: HtmlSourceProposer(createProvider: (_) => provider),
+      inspectReferences: (_) async => report(),
+    );
+    addTearDown(source.dispose);
+    final pending = source.request('Create source');
+    provider.stream.add(response());
+    await provider.stream.close();
+    await pending;
+    final proposal = source.proposal!;
+    final request = HtmlReviewedExportRequest(
+      proposal: proposal,
+      parent: root.path,
+      folderName: 'gallery',
+    );
+    final exporter = HtmlSourceExportNative();
+    expect(root.listSync(), isEmpty);
+    await expectLater(
+      exporter.exportReviewed(
+        request: request,
+        confirmedRequest: null,
+        authorizeWrite: () => source.authorizeProposal(proposal),
+      ),
+      throwsStateError,
+    );
+    expect(root.listSync(), isEmpty);
+    final directory = await exporter.exportReviewed(
+      request: request,
+      confirmedRequest: request,
+      authorizeWrite: () => source.authorizeProposal(proposal),
+    );
+    for (final file in proposal.files.entries) {
+      expect(await File('$directory/${file.key}').readAsString(), file.value);
+    }
+    expect(Directory(directory).listSync().length, proposal.files.length);
+    expect(records.values, isEmpty);
+    final registration = HtmlReviewedRegistrationController(
+      proposal: proposal,
+      directory: directory,
+      locallyEdited: false,
+      authorizeSource: () => source.authorizeProposal(proposal),
+      store: HtmlReviewedProjectStore(records),
+      checker: NativeHtmlReviewedSourceChecker(),
+    );
+    addTearDown(registration.dispose);
+    registration.editName('Native fixture gallery');
+    registration.prepareReview();
+    final confirmation = registration.review!;
+    final stylesheet = File('$directory/styles.css');
+    await stylesheet.writeAsString('body { color: red; }');
+    await registration.confirm(confirmation);
+    expect(registration.registeredProject, isNull);
+    expect(registration.error, isNotNull);
+    expect(records.values, isEmpty);
+    expect(await stylesheet.readAsString(), 'body { color: red; }');
+    await stylesheet.writeAsString(proposal.files['styles.css']!);
+    registration.prepareReview();
+    expect(registration.review, isNotNull);
+    expect(records.values, isEmpty);
+    await registration.confirm(registration.review!);
+    expect(registration.error, isNull);
+    final saved = HtmlReviewedProjectStore(records)
+        .resolve(registration.registeredProject!)!;
+    expect(saved.proposal.files, proposal.files);
+    expect(saved.directory, directory);
+    expect(saved.locallyEdited, isFalse);
+  }, skip: !Platform.isMacOS);
 
   test('registered source guard still refuses unregistered projects', () async {
     final records = Records();
