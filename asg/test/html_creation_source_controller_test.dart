@@ -189,7 +189,11 @@ void main() {
         );
         await provider.stream.close();
         await pending;
-        expect(c.error, isNotNull);
+        expect(
+          c.error,
+          contains('Check the current idea and local model settings'),
+        );
+        expect(c.error, isNot(contains('project records')));
         expect(c.proposal?.files, first.files);
         expect(c.lastCompletedSource, same(first));
         expect(records.values, isEmpty);
@@ -322,6 +326,49 @@ void main() {
       await c.request('x' * 7900);
       expect(calls, 0);
       expect(c.error, isNotNull);
+    },
+  );
+
+  test(
+    'combined instruction limit preserves source and permits corrected retry',
+    () async {
+      final records = Records();
+      var provider = Provider();
+      var calls = 0;
+      final draft = idea('A gallery with "quoted" labels');
+      final c = HtmlSourceReviewController.creation(
+        draft: draft,
+        records: records,
+        proposer: HtmlSourceProposer(
+          createProvider: (_) {
+            calls++;
+            return provider;
+          },
+        ),
+        inspectReferences: (_) async => report(),
+      );
+      addTearDown(c.dispose);
+      var pending = c.request('Initial source');
+      provider.stream.add(response());
+      await provider.stream.close();
+      await pending;
+      final first = c.proposal!;
+      final capacity =
+          8000 - '${draft.instruction}\nAdditional instructions: '.length;
+      await c.request('x' * (capacity + 1));
+      expect(calls, 1);
+      expect(c.error, contains('together exceed 8000'));
+      expect(c.proposal, same(first));
+      expect(c.lastCompletedSource, same(first));
+      provider = Provider();
+      pending = c.request('x' * capacity);
+      expect(calls, 2);
+      provider.stream.add(response());
+      await provider.stream.close();
+      await pending;
+      expect(c.error, isNull);
+      expect(c.proposal, isNotNull);
+      expect(records.values, isEmpty);
     },
   );
 

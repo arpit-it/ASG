@@ -574,7 +574,9 @@ class HtmlSourceReviewController extends BaseController {
       _status = 'Untrusted proposal ready for review. No files changed.';
     } catch (_) {
       if (!isDisposed && !_revoked) {
-        _error = 'Review request failed or saved project context changed. Check local model settings and project records, then retry. No files changed.';
+        _error = _creationDraft != null
+            ? 'HTML idea review failed. Check the current idea and local model settings, then retry. No files changed.'
+            : 'Review request failed or saved project context changed. Check local model settings and project records, then retry. No files changed.';
         try {
           _requireCurrent();
           if (previous != null) {
