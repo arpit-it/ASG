@@ -2461,6 +2461,8 @@ final class ImportedLinkedDartNativeSdkResultFrame {
 
   void add(List<int> chunk) {
     if (_failed || _finished) {
+      _failed = true;
+      _observation = null;
       throw StateError('SDK result is no longer writable.');
     }
     if (chunk.length > byteLimit - _bytes.length ||
@@ -4271,6 +4273,7 @@ final class ImportedLinkedDartOrderedSdkOutput {
 
   void add(List<int> chunk) {
     if (_failed || _finished) {
+      _failed = true;
       throw StateError('Producer output is no longer writable.');
     }
     if (chunk.length > byteLimit - _received ||

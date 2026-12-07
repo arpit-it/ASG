@@ -5870,6 +5870,47 @@ finally:owner.finish_cleanup()
     }
   });
 
+  test(
+    'finished SDK codecs permanently revoke observations after trailing input',
+    () {
+      final request = nativeDiagnostic(), launch = publicationLaunch();
+      final bytes = utf8.encode(
+        '${jsonEncode(sdkResultData(request, launch))}\n',
+      );
+      for (final trailing in <List<int>>[
+        [],
+        [10],
+        bytes,
+      ]) {
+        final frame = ImportedLinkedDartNativeSdkResultFrame.forTesting(
+          request: request,
+          launch: launch,
+          childPid: 123,
+        )..add(bytes);
+        frame.finish();
+        expect(frame.complete, true);
+        expect(() => frame.add(trailing), throwsStateError);
+        expect(frame.complete, false);
+        expect(() => frame.observation, throwsStateError);
+        final output = ImportedLinkedDartOrderedSdkOutput.forTesting(
+          readiness: '{}\n',
+          request: request,
+          launch: launch,
+          childPid: 123,
+        )..add(utf8.encode('{}\n'));
+        output.acknowledgeRelease();
+        output.add([...utf8.encode('{}\n'), ...bytes]);
+        output.finish();
+        expect(output.complete, true);
+        expect(() => output.add(trailing), throwsStateError);
+        expect(output.complete, false);
+        expect(output.framesComplete, false);
+        expect(() => output.observation, throwsStateError);
+        expect(() => output.publicationBytes, throwsStateError);
+      }
+    },
+  );
+
   test('ordered SDK output preserves coalesced publication and result across chunk boundaries', () {
     final request = nativeDiagnostic(), launch = publicationLaunch();
     const readiness = '{"ready":true}\n', publication = '{"published":true}\n';
