@@ -18,6 +18,65 @@ import 'html_planning_test.dart' as html;
 
 void main() {
   testWidgets(
+    'failed idea request shows actionable recovery and retries only explicitly',
+    (tester) async {
+      final records = Records();
+      var provider = Provider();
+      var calls = 0;
+      final c = HtmlSourceReviewController.creation(
+        draft: HtmlCreationDraft(idea: 'A local art gallery'),
+        records: records,
+        proposer: HtmlSourceProposer(
+          createProvider: (_) {
+            calls++;
+            return provider;
+          },
+        ),
+        inspectReferences: (_) async => report(),
+      );
+      await tester.pumpWidget(
+        MaterialApp(home: HtmlSourceReviewScreen(controller: c)),
+      );
+      expect(
+        find.textContaining(
+          'Request source uses the current HTML idea, selected choices',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('from instructions alone'), findsNothing);
+      final request = find.text('Request source for review');
+      await tester.ensureVisible(request);
+      await tester.tap(request);
+      await tester.pump();
+      provider.stream.add('{bad JSON');
+      await provider.stream.close();
+      await tester.pumpAndSettle();
+      final recovery = find.textContaining(
+        'Check the current idea and local model settings',
+      );
+      await tester.ensureVisible(recovery);
+      expect(recovery, findsOneWidget);
+      expect(find.textContaining('project records'), findsNothing);
+      expect(calls, 1);
+      expect(find.text('Export reviewed source…'), findsNothing);
+      expect(records.values, isEmpty);
+      provider = Provider();
+      await tester.ensureVisible(request);
+      await tester.tap(request);
+      await tester.pump();
+      expect(calls, 2);
+      provider.stream.add(response());
+      await provider.stream.close();
+      await tester.pumpAndSettle();
+      expect(c.error, isNull);
+      expect(c.proposal, isNotNull);
+      expect(records.values, isEmpty);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
     'wizard opens experimental idea review and cancel preserves choices without effects',
     (tester) async {
       final records = Records();

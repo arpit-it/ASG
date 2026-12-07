@@ -120,8 +120,10 @@ class _HtmlSourceReviewScreenState extends State<HtmlSourceReviewScreen> {
                   : () => c.request(instruction.text, refinement: proposal),
               child: const Text('Refine reviewed source'),
             ),
-          const Text(
-            'Request source replaces the review from instructions alone. Refine sends the exact current reviewed files, including saved local edits, to your configured model (24000-byte JSON context limit). Neither action reads project files. Save or cancel pending editor changes first.',
+          Text(
+            c.supportsSavedDrafts
+                ? 'Request source replaces the review from instructions alone. Refine sends the exact current reviewed files, including saved local edits, to your configured model (24000-byte JSON context limit). Neither action reads project files. Save or cancel pending editor changes first.'
+                : 'Request source uses the current HTML idea, selected choices and additional instructions to replace the review. Refine also sends the exact current reviewed files, including saved local edits, to your configured model (24000-byte JSON context limit). Neither action reads project files. Save or cancel pending editor changes first.',
           ),
           if (c.busy) ...[
             const LinearProgressIndicator(),
