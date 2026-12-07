@@ -2,6 +2,7 @@
 // Copyright 2026 Arpit Sinha
 
 import '../models/project.dart';
+import '../models/html/html_creation_draft.dart';
 import '../models/project_runner.dart';
 import '../services/project_runner_registry.dart';
 import '../models/html/html_site_input.dart';
@@ -135,6 +136,23 @@ class ProjectWizardController extends BaseController {
       );
       error = null;
       return input;
+    } on FormatException catch (failure) {
+      error = failure.message;
+      update();
+      return null;
+    }
+  }
+
+  HtmlCreationDraft? htmlCreationDraft() {
+    if (isDisposed || _step != CreationStep.options || _type != 'HTML') {
+      return null;
+    }
+    try {
+      return HtmlCreationDraft(
+        idea: _idea,
+        experience: approach?.title ?? '',
+        features: _features,
+      );
     } on FormatException catch (failure) {
       error = failure.message;
       update();

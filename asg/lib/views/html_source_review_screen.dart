@@ -22,10 +22,24 @@ class HtmlSourceReviewScreen extends StatefulWidget {
 
 class _HtmlSourceReviewScreenState extends State<HtmlSourceReviewScreen> {
   final instruction = TextEditingController();
+  final idea = TextEditingController();
   HtmlSourceProposal? editingProposal;
   @override
   void initState() {
     super.initState();
+    idea.text = widget.controller.creationIdeaInput;
+    widget.controller.addListener(refresh);
+  }
+
+  @override
+  void didUpdateWidget(covariant HtmlSourceReviewScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(oldWidget.controller, widget.controller)) return;
+    oldWidget.controller.removeListener(refresh);
+    oldWidget.controller.dispose();
+    editingProposal = null;
+    instruction.clear();
+    idea.text = widget.controller.creationIdeaInput;
     widget.controller.addListener(refresh);
   }
 
@@ -44,6 +58,7 @@ class _HtmlSourceReviewScreenState extends State<HtmlSourceReviewScreen> {
     widget.controller.removeListener(refresh);
     widget.controller.dispose();
     instruction.dispose();
+    idea.dispose();
     super.dispose();
   }
 
@@ -56,9 +71,25 @@ class _HtmlSourceReviewScreenState extends State<HtmlSourceReviewScreen> {
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [
-          const Text(
-            'Request complete HTML/CSS, optional JavaScript and one local image.svg from your configured local model. This creates a temporary review artifact only. Source is untrusted and may contain scripts or network references. No project source is read, applied or previewed. Export requires a separate exact source and destination confirmation. Closing discards unsaved changes. Restoring replaces the current review; save changes first. Save a local source draft explicitly to retain it; restoration requires unchanged project context and fresh diagnostics. Fixed-starter Plan approval does not approve this source.',
-          ),
+          if (c.creationDraft != null) ...[
+            const Text(
+              'Experimental HTML idea review. Full HTML creation remains planned. Nothing is generated until you explicitly request source; no project or files are created. Export and registration require separate confirmation. Closing discards this transient review. Source is untrusted and may contain scripts or network references. No source is applied or previewed automatically.',
+            ),
+            TextField(
+              controller: idea,
+              maxLength: 2000,
+              minLines: 2,
+              maxLines: 5,
+              decoration: const InputDecoration(
+                labelText: 'HTML creation idea',
+              ),
+              onChanged: c.changeCreationIdea,
+            ),
+          ],
+          if (c.supportsSavedDrafts)
+            const Text(
+              'Request complete HTML/CSS, optional JavaScript and one local image.svg from your configured local model. This creates a temporary review artifact only. Source is untrusted and may contain scripts or network references. No project source is read, applied or previewed. Export requires a separate exact source and destination confirmation. Closing discards unsaved changes. Restoring replaces the current review; save changes first. Save a local source draft explicitly to retain it; restoration requires unchanged project context and fresh diagnostics. Fixed-starter Plan approval does not approve this source.',
+            ),
           const SizedBox(height: 16),
           TextField(
             controller: instruction,
@@ -66,12 +97,20 @@ class _HtmlSourceReviewScreenState extends State<HtmlSourceReviewScreen> {
             maxLength: 8000,
             minLines: 3,
             maxLines: 8,
-            decoration: const InputDecoration(labelText: 'HTML instructions'),
+            decoration: InputDecoration(
+              labelText: c.supportsSavedDrafts
+                  ? 'HTML instructions'
+                  : 'Additional HTML instructions',
+            ),
           ),
           FilledButton(
             onPressed: c.busy || editingProposal != null
                 ? null
-                : () => c.request(instruction.text),
+                : () => c.request(
+                    instruction.text.trim().isEmpty && !c.supportsSavedDrafts
+                        ? 'Create source for this idea.'
+                        : instruction.text,
+                  ),
             child: const Text('Request source for review'),
           ),
           if (proposal != null)
@@ -88,13 +127,14 @@ class _HtmlSourceReviewScreenState extends State<HtmlSourceReviewScreen> {
             const LinearProgressIndicator(),
             OutlinedButton(onPressed: c.stop, child: const Text('Stop review')),
           ],
-          OutlinedButton(
-            onPressed:
-                c.busy || editingProposal != null || !c.savedDraftAvailable
-                ? null
-                : c.restoreDraft,
-            child: const Text('Restore saved source draft'),
-          ),
+          if (c.supportsSavedDrafts)
+            OutlinedButton(
+              onPressed:
+                  c.busy || editingProposal != null || !c.savedDraftAvailable
+                  ? null
+                  : c.restoreDraft,
+              child: const Text('Restore saved source draft'),
+            ),
           if (c.savedDraftError != null) Text(c.savedDraftError!),
           Text(c.status),
           if (c.error != null) Text(c.error!),
@@ -104,9 +144,21 @@ class _HtmlSourceReviewScreenState extends State<HtmlSourceReviewScreen> {
               child: const Text("Retry diagnostics (no model request)"),
             ),
           if (c.stale)
-            const Text(
-              'Saved project context changed. Request a new proposal.',
+            Text(
+              c.supportsSavedDrafts
+                  ? 'Saved project context changed. Request a new proposal.'
+                  : 'HTML idea or model settings changed. Request a new proposal.',
             ),
+          if (!c.supportsSavedDrafts && proposal == null)
+            if (c.lastCompletedSource case final retained?) ...[
+              const Text(
+                'Last completed source (read only). Request a current review before exporting.',
+              ),
+              for (final file in retained.files.entries) ...[
+                Text(file.key),
+                SelectableText(file.value),
+              ],
+            ],
           if (editingProposal case final draft?)
             HtmlSourceEditor(
               key: ObjectKey(draft),
@@ -116,17 +168,20 @@ class _HtmlSourceReviewScreenState extends State<HtmlSourceReviewScreen> {
               onCancel: () => setState(() => editingProposal = null),
             ),
           if (proposal != null) ...[
-            OutlinedButton(
-              onPressed:
-                  c.busy || editingProposal != null || c.savedDraftError != null
-                  ? null
-                  : c.saveDraft,
-              child: Text(
-                c.savedDraftAvailable
-                    ? 'Replace saved source draft'
-                    : 'Save source draft locally',
+            if (c.supportsSavedDrafts)
+              OutlinedButton(
+                onPressed:
+                    c.busy ||
+                        editingProposal != null ||
+                        c.savedDraftError != null
+                    ? null
+                    : c.saveDraft,
+                child: Text(
+                  c.savedDraftAvailable
+                      ? 'Replace saved source draft'
+                      : 'Save source draft locally',
+                ),
               ),
-            ),
             if (editingProposal == null)
               OutlinedButton(
                 onPressed: () => setState(() => editingProposal = proposal),

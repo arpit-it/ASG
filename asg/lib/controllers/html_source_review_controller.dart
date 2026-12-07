@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import '../models/html/html_source_proposal.dart';
+import '../models/html/html_creation_draft.dart';
 import '../models/html/html_source_draft.dart';
 import '../services/html/html_source_draft_store.dart';
 import '../models/html/html_reference_report.dart';
@@ -21,7 +22,7 @@ import 'base_controller.dart';
 /// Explicit review-only requests. No source reads, writes or execution authority.
 class HtmlSourceReviewController extends BaseController {
   HtmlSourceReviewController({
-    required this.project,
+    required StudioProject this.project,
     required this.records,
     HtmlSourceProposer? proposer,
     Future<HtmlReferenceReport> Function(HtmlSourceProposal)? inspectReferences,
@@ -32,7 +33,78 @@ class HtmlSourceReviewController extends BaseController {
     _readDraftState();
   }
 
-  final StudioProject project;
+  /// Creation has typed transient intent, never a synthetic registered project.
+  HtmlSourceReviewController.creation({
+    required HtmlCreationDraft draft,
+    required this.records,
+    HtmlSourceProposer? proposer,
+    Future<HtmlReferenceReport> Function(HtmlSourceProposal)? inspectReferences,
+    this.requestDeadline = const Duration(seconds: 90),
+  }) : assert(requestDeadline > Duration.zero),
+       project = null,
+       _creationDraft = draft,
+       _proposer = proposer ?? HtmlSourceProposer(),
+       _inspectReferences = inspectReferences ?? inspectHtmlReferences;
+
+  final StudioProject? project;
+  HtmlCreationDraft? _creationDraft;
+  int _creationRevision = 0;
+  String? _creationIdeaInput;
+  String? _creationInputError;
+  String get creationIdeaInput =>
+      _creationIdeaInput ?? _creationDraft?.idea ?? '';
+
+  /// Raw form input is validated here so invalid Unicode/size edits revoke
+  /// previous authority rather than throwing from a widget callback.
+  void changeCreationIdea(String value) {
+    final draft = _creationDraft;
+    if (isDisposed || draft == null) return;
+    try {
+      final next = HtmlCreationDraft(
+        idea: value,
+        experience: draft.experience,
+        features: draft.features,
+      );
+      if (next.idea.isEmpty) {
+        throw const FormatException('Enter an HTML creation idea.');
+      }
+      changeCreationDraft(next);
+      _creationIdeaInput = value;
+    } on FormatException catch (failure) {
+      if (_busy) stop();
+      _creationIdeaInput = value;
+      _creationInputError = failure.message;
+      _error = failure.message;
+      _creationRevision++;
+      _revoked = true;
+      _discardPendingInspection();
+      update();
+    }
+  }
+
+  HtmlCreationDraft? get creationDraft => _creationDraft;
+  bool get supportsSavedDrafts => project != null;
+  HtmlSourceProposal? _lastCompletedSource;
+
+  /// Retained for reading only; this getter never grants export authority.
+  HtmlSourceProposal? get lastCompletedSource => _lastCompletedSource;
+
+  void changeCreationDraft(HtmlCreationDraft draft) {
+    if (isDisposed || supportsSavedDrafts) return;
+    if (_creationDraft?.identity == draft.identity &&
+        _creationInputError == null) {
+      return;
+    }
+    if (_busy) stop();
+    _creationDraft = draft;
+    _creationIdeaInput = draft.idea;
+    _creationInputError = null;
+    _error = null;
+    _creationRevision++;
+    _discardPendingInspection();
+    update();
+  }
+
   final RecordStorage records;
   final HtmlSourceProposer _proposer;
   final Future<HtmlReferenceReport> Function(HtmlSourceProposal)
@@ -48,7 +120,16 @@ class HtmlSourceReviewController extends BaseController {
   bool get savedDraftAvailable => _savedDraftAvailable;
   String? _savedDraftError;
   String? get savedDraftError => _savedDraftError;
-  HtmlSourceDraftStore get _drafts => HtmlSourceDraftStore(records, project.id);
+  StudioProject get _registeredProject {
+    final value = project;
+    if (value == null) {
+      throw StateError('Transient HTML ideas have no registered project.');
+    }
+    return value;
+  }
+
+  HtmlSourceDraftStore get _drafts =>
+      HtmlSourceDraftStore(records, _registeredProject.id);
 
   void _readDraftState() {
     try {
@@ -61,7 +142,7 @@ class HtmlSourceReviewController extends BaseController {
   }
 
   Future<void> saveDraft() async {
-    if (isDisposed || _busy) return;
+    if (isDisposed || _busy || !supportsSavedDrafts) return;
     final displayed = proposal;
     if (displayed == null) return;
     _deadlineClock = null;
@@ -85,7 +166,7 @@ class HtmlSourceReviewController extends BaseController {
       authorize();
       await _drafts.save(
         HtmlSourceDraft(
-          projectId: project.id,
+          projectId: _registeredProject.id,
           contextDigest: HtmlSourceDraftStore.digest(_snapshot!),
           proposal: displayed,
           provenance: _provenance!,
@@ -109,13 +190,13 @@ class HtmlSourceReviewController extends BaseController {
       );
       _saving = false;
       _busy = false;
-      if (!isDisposed) _readDraftState();
+      if (!isDisposed && supportsSavedDrafts) _readDraftState();
       update();
     }
   }
 
   Future<void> restoreDraft() async {
-    if (isDisposed || _busy) return;
+    if (isDisposed || _busy || !supportsSavedDrafts) return;
     HtmlSourceDraft draft;
     Map<String, String?> context;
     try {
@@ -213,14 +294,26 @@ class HtmlSourceReviewController extends BaseController {
   Future<void>? _cleanup;
 
   Map<String, String?> _capture() {
-    HtmlProjectStore(records).resolve(project);
+    final draft = _creationDraft;
+    if (draft != null) {
+      return {
+        'creationIntent': draft.identity,
+        'creationRevision': '$_creationRevision',
+        ModelSettingsStore.activeKey: records.getString(
+          ModelSettingsStore.activeKey,
+        ),
+      };
+    }
+    // Registered reviews always require their original stored source identity.
+    final registeredProject = _registeredProject;
+    HtmlProjectStore(records).resolve(registeredProject);
     return {
       for (final key in [
         HtmlProjectStore.projectsKey,
         HtmlStarterStore.key,
-        'studio.requirements.v1.${project.id}',
-        'studio.chat.v1.${project.id}',
-        'studio.planApproval.v1.${project.id}',
+        'studio.requirements.v1.${registeredProject.id}',
+        'studio.chat.v1.${registeredProject.id}',
+        'studio.planApproval.v1.${registeredProject.id}',
       ])
         key: records.getString(key),
     };
@@ -254,6 +347,11 @@ class HtmlSourceReviewController extends BaseController {
     if (isDisposed || _revoked) throw StateError('Review revoked.');
     if (_snapshot == null ||
         now.entries.any((entry) => _snapshot![entry.key] != entry.value)) {
+      if (_creationDraft != null) {
+        // Once observed, changed creation inputs cannot revive old consent.
+        if (_busy) stop();
+        _revoked = true;
+      }
       throw StateError('Review inputs changed.');
     }
   }
@@ -327,6 +425,7 @@ class HtmlSourceReviewController extends BaseController {
       final report = await _inspectReferences(pending);
       _requireCurrent();
       _proposal = pending;
+      _lastCompletedSource = pending;
       _references = report;
       _provenance = pendingProvenance;
       _locallyEdited = false;
@@ -372,8 +471,25 @@ class HtmlSourceReviewController extends BaseController {
     HtmlSourceProposal? refinement,
   }) async {
     if (isDisposed || _busy) return;
-    if (instruction.trim().isEmpty || instruction.length > 8000) {
-      _error = 'Enter 1–8000 instruction characters.';
+    if (_creationInputError != null) {
+      _error = _creationInputError;
+      update();
+      return;
+    }
+    if (_creationDraft?.idea.isEmpty == true ||
+        (instruction.trim().isEmpty && _creationDraft == null) ||
+        instruction.length > 8000) {
+      _error = _creationDraft?.idea.isEmpty == true
+          ? 'Enter an HTML creation idea before requesting source.'
+          : 'Enter 1–8000 instruction characters.';
+      update();
+      return;
+    }
+    if (_creationDraft != null &&
+        '${_creationDraft!.instruction}\nAdditional instructions: $instruction'
+                .length >
+            8000) {
+      _error = 'Idea and instructions together exceed 8000 characters.';
       update();
       return;
     }
@@ -427,7 +543,9 @@ class HtmlSourceReviewController extends BaseController {
       });
       final value = await _proposer.propose(
         config: config,
-        instruction: instruction,
+        instruction: _creationDraft == null
+            ? instruction
+            : '${_creationDraft!.instruction}\nAdditional instructions: $instruction',
         refinement: refinement,
         onProgress: (receivedChunks) {
           _requireCurrent();
@@ -450,6 +568,7 @@ class HtmlSourceReviewController extends BaseController {
       _requireCurrent();
       _references = references;
       _proposal = value;
+      _lastCompletedSource = value;
       _provenance = provenance.withResponseModel(value.responseModel);
       _discardPendingInspection();
       _status = 'Untrusted proposal ready for review. No files changed.';
@@ -535,6 +654,7 @@ class HtmlSourceReviewController extends BaseController {
       final references = await _inspectReferences(candidate);
       _requireCurrent();
       _proposal = candidate;
+      _lastCompletedSource = candidate;
       _references = references;
       _locallyEdited = true;
       _status = 'Locally edited proposal ready for review. No files changed.';
