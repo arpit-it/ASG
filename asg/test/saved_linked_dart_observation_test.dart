@@ -10,6 +10,36 @@ import 'imported_linked_dart_diagnostics_test.dart'
     show Fixture, diagnosticsData;
 
 void main() {
+  test('linked v2 saved history restores exact support scope and retains full captured context', () {
+    final f = Fixture(capturedSupport: true),
+        request = f.diagnostics(includeCapturedSupport: true);
+    final observed = ImportedLinkedDartDiagnosticsObservation.fromJson(
+      jsonEncode(diagnosticsData(request)),
+      request: request,
+    );
+    final saved = SavedLinkedDartObservation.capture(observed),
+        restored = SavedLinkedDartObservation.decode(saved.recordJson);
+    expect(
+      restored.request.supportManifest!.recordJson,
+      request.supportManifest!.recordJson,
+    );
+    expect(
+      restored.request.diagnosticsProfile,
+      ImportedLinkedDartDiagnosticsRequest.supportProfile,
+    );
+    expect(
+      restored.request.sdkReviewRequest.matches(request.sdkReviewRequest),
+      true,
+    );
+    expect(restored.request.authorizesExecution, false);
+    expect(restored.observation.verifiesProject, false);
+    expect(restored.recordJson, saved.recordJson);
+    expect(
+      restored.request.comparison.copyHistory.recordJson,
+      request.comparison.copyHistory.recordJson,
+    );
+  });
+
   for (final status in ['unavailable', 'stopped']) {
     test('does not save $status as completed evidence', () {
       final request = Fixture().diagnostics(),

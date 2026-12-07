@@ -3,21 +3,52 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ffi';
+import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
+import 'package:asg/models/imported_linked_dart_bootstrap_launch.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/models/imported_linked_dart_diagnostics.dart';
+import 'package:asg/services/imported_linked_dart_bootstrap_entry.dart';
 import 'package:asg/services/imported_linked_dart_diagnostics_host_native.dart';
 import 'package:asg/services/imported_linked_dart_diagnostics_host_stub.dart'
     show UnsupportedImportedLinkedDartDiagnosticsHost;
 
 import 'imported_linked_commit_edit_comparison_host_test.dart' as comparison;
 import 'imported_linked_commit_edit_host_test.dart' show CopyProcess;
+
+import 'package:asg/models/imported_linked_commit_source_history.dart';
+import 'package:asg/models/imported_linked_commit_source_observation.dart';
+import 'package:asg/models/imported_linked_commit_proposal_record.dart';
+import 'package:asg/models/imported_linked_commit_copy_record.dart';
+import 'package:asg/models/imported_linked_commit_copy_observation.dart';
+import 'package:asg/models/imported_linked_commit_copy_recheck_request.dart';
+import 'package:asg/models/imported_linked_commit_copy_recheck_observation.dart';
+import 'package:asg/models/imported_linked_commit_edit_record.dart';
+import 'package:asg/models/imported_linked_commit_edit_observation.dart';
+import 'package:asg/models/imported_linked_commit_edit_comparison_request.dart';
+
+import 'imported_linked_commit_context_test.dart'
+    show linkedContext, planningInspection;
+import 'imported_linked_commit_source_wire_test.dart' show rehashManifest;
+import 'imported_linked_commit_proposal_test.dart'
+    show linkedApprovedPlan, preview;
+import 'imported_linked_commit_copy_request_test.dart' show linkedCopyIntent;
+import 'imported_linked_commit_copy_observation_test.dart'
+    show linkedCopyReceiptData;
+import 'imported_linked_commit_copy_recheck_observation_test.dart'
+    show linkedRecheckReceiptData;
+import 'imported_linked_commit_edit_request_test.dart' show editRequest, Basis;
+import 'imported_linked_commit_edit_observation_test.dart'
+    show linkedEditReceiptData;
 import 'imported_linked_commit_edit_comparison_observation_test.dart'
     show receipt;
 
 import 'package:asg/models/imported_linked_commit_edit_comparison_observation.dart';
 
-import 'imported_linked_dart_diagnostics_test.dart' show reviewData, Fixture;
+import 'imported_linked_dart_diagnostics_test.dart'
+    show reviewData, Fixture, supportContext;
 
 const sdkAssets = [
   'imported_linked_dart_diagnostics.py',
@@ -25,6 +56,128 @@ const sdkAssets = [
   'imported_linked_commit_copy_recheck.py',
   'prepare_self_candidate.py',
 ];
+
+final class _NativeRoleFixture {
+  _NativeRoleFixture._(this.root);
+  static final lib = DynamicLibrary.process();
+  static final malloc = lib
+      .lookupFunction<
+        Pointer<Void> Function(IntPtr),
+        Pointer<Void> Function(int)
+      >('malloc');
+  static final free = lib
+      .lookupFunction<
+        Void Function(Pointer<Void>),
+        void Function(Pointer<Void>)
+      >('free');
+  static final open = lib
+      .lookupFunction<
+        Int32 Function(Pointer<Uint8>, Int32, VarArgs<()>),
+        int Function(Pointer<Uint8>, int)
+      >('open');
+  static final closeFd = lib
+      .lookupFunction<Int32 Function(Int32), int Function(int)>('close');
+  static final chmod = lib
+      .lookupFunction<Int32 Function(Int32, Uint16), int Function(int, int)>(
+        'fchmod',
+      );
+  static final pipe = lib
+      .lookupFunction<
+        Int32 Function(Pointer<Int32>),
+        int Function(Pointer<Int32>)
+      >('pipe');
+  static final setFlags = lib
+      .lookupFunction<
+        Int32 Function(Int32, Int32, VarArgs<(Int32,)>),
+        int Function(int, int, int)
+      >('fcntl');
+  static final flags = lib
+      .lookupFunction<
+        Int32 Function(Int32, Int32, VarArgs<()>),
+        int Function(int, int)
+      >('fcntl');
+  factory _NativeRoleFixture() {
+    final root = Directory.systemTemp.createTempSync('asg404-role-fixture-');
+    final value = _NativeRoleFixture._(root);
+    try {
+      value.workspace = value.directory('workspace');
+      value.transport = value.directory('transport');
+      final a = value.pair(), b = value.pair(), c = value.pair();
+      value.input = a[0];
+      value.output = b[1];
+      value.error = c[1];
+      return value;
+    } catch (_) {
+      value.close();
+      rethrow;
+    }
+  }
+  final Directory root;
+  final owned = <int>{};
+  late final int workspace, transport, input, output, error;
+  int openPath(String path, int mode) {
+    final bytes = utf8.encode(path),
+        p = malloc(utf8.encode(path).length + 1).cast<Uint8>();
+    try {
+      p.asTypedList(bytes.length + 1).setAll(0, [...bytes, 0]);
+      final fd = open(p, mode);
+      expect(fd, greaterThanOrEqualTo(0));
+      owned.add(fd);
+      return fd;
+    } finally {
+      free(p.cast());
+    }
+  }
+
+  int directory(String name) {
+    final path = Directory('${root.path}/$name')..createSync();
+    final fd = openPath(path.path, 0x00100000 | 0x100 | 0x01000000);
+    expect(chmod(fd, 0x1c0), 0);
+    return fd;
+  }
+
+  List<int> pair() {
+    final p = malloc(8).cast<Int32>();
+    try {
+      expect(pipe(p), 0);
+      final result = [p[0], p[1]];
+      owned.addAll(result);
+      for (final fd in result) {
+        expect(setFlags(fd, 2, 1), 0);
+      }
+      return result;
+    } finally {
+      free(p.cast());
+    }
+  }
+
+  static void changeMode(String path, int mode) {
+    final bytes = utf8.encode(path),
+        pointer = malloc(utf8.encode(path).length + 1).cast<Uint8>();
+    int? fd;
+    try {
+      pointer.asTypedList(bytes.length + 1).setAll(0, [...bytes, 0]);
+      fd = open(pointer, 0x100 | 0x01000000);
+      expect(fd, greaterThanOrEqualTo(0));
+      expect(chmod(fd, mode), 0);
+    } finally {
+      if (fd != null && fd >= 0) expect(closeFd(fd), 0);
+      free(pointer.cast());
+    }
+  }
+
+  void closeOne(int fd) {
+    expect(owned.remove(fd), true);
+    expect(closeFd(fd), 0);
+  }
+
+  void close() {
+    for (final fd in owned.toList().reversed) {
+      closeOne(fd);
+    }
+    if (root.existsSync()) root.deleteSync(recursive: true);
+  }
+}
 
 final class _PlatformIo extends IOOverrides {}
 
@@ -42,7 +195,108 @@ class _InterceptedDirectory implements Directory {
   Future<String> resolveSymbolicLinks() =>
       resolving?.call() ?? delegate.resolveSymbolicLinks();
   @override
+  String resolveSymbolicLinksSync() => delegate.resolveSymbolicLinksSync();
+  @override
+  List<FileSystemEntity> listSync({
+    bool recursive = false,
+    bool followLinks = true,
+  }) => delegate.listSync(recursive: recursive, followLinks: followLinks);
+  @override
+  void deleteSync({bool recursive = false}) =>
+      delegate.deleteSync(recursive: recursive);
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+// Concrete fixture bytes, never a product read grant or synthetic receipt.
+final class _OwnedCopyFixtureFacts {
+  _OwnedCopyFixtureFacts(
+    Map<String, List<int>> files, {
+    Set<String> executable = const {},
+  }) : contents = Map.unmodifiable(
+         files.map(
+           (path, bytes) => MapEntry(path, List<int>.unmodifiable(bytes)),
+         ),
+       ),
+       executable = Set.unmodifiable(executable) {
+    final fingerprintBytes = BytesBuilder()
+      ..add(utf8.encode('ASG candidate tree v1\u0000'));
+    final directories = <String>{''};
+    for (final path in contents.keys) {
+      final parts = path.split('/');
+      for (var i = 1; i < parts.length; i++) {
+        directories.add(parts.take(i).join('/'));
+      }
+    }
+    List<int> walk(String prefix) {
+      final names =
+          contents.keys
+              .where((p) => p.startsWith(prefix))
+              .map((p) => p.substring(prefix.length).split('/').first)
+              .toSet()
+              .toList()
+            ..sort();
+      final rows = <({String order, List<int> bytes})>[];
+      for (final name in names) {
+        final path = '$prefix$name', directory = directories.contains(path);
+        late List<int> object;
+        if (directory) {
+          fingerprintBytes.add(utf8.encode('D$path\u0000'));
+          object = walk('$path/');
+        } else {
+          final body = contents[path]!;
+          object = sha1.convert([
+            ...utf8.encode('blob ${body.length}\u0000'),
+            ...body,
+          ]).bytes;
+          fingerprintBytes.add(
+            utf8.encode('${executable.contains(path) ? 'X' : 'F'}$path\u0000'),
+          );
+          fingerprintBytes.add(sha256.convert(body).bytes);
+        }
+        final mode = directory
+            ? '40000'
+            : executable.contains(path)
+            ? '100755'
+            : '100644';
+        rows.add((
+          order: directory ? '$name/' : name,
+          bytes: [...utf8.encode('$mode $name\u0000'), ...object],
+        ));
+      }
+      rows.sort((a, b) => a.order.compareTo(b.order));
+      final body = rows.expand((row) => row.bytes).toList();
+      return sha1.convert([
+        ...utf8.encode('tree ${body.length}\u0000'),
+        ...body,
+      ]).bytes;
+    }
+
+    tree = walk('').map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    fingerprint = sha256.convert(fingerprintBytes.takeBytes()).toString();
+    directoryCount = directories.length;
+    byteLength = contents.values.fold(0, (total, body) => total + body.length);
+  }
+  final Map<String, List<int>> contents;
+  final Set<String> executable;
+  late final String tree, fingerprint;
+  late final int directoryCount, byteLength;
+  int get fileCount => contents.length;
+  Future<void> materialize(Directory root) async {
+    await root.create(recursive: true);
+    for (final entry in contents.entries) {
+      final file = File('${root.path}/${entry.key}');
+      await file.parent.create(recursive: true);
+      await file.writeAsBytes(entry.value, flush: true);
+      final result = await Process.run('/bin/chmod', [
+        executable.contains(entry.key) ? '0755' : '0644',
+        file.path,
+      ]);
+      if (result.exitCode != 0) {
+        throw StateError('Fixture file mode was not applied.');
+      }
+    }
+  }
 }
 
 class SdkFixture {
@@ -264,6 +518,443 @@ Future<void> until(bool Function() check) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'fixed workspace program purposes are literal, distinct and bounded',
+    () {
+      const preflightPrefix = '_publication_probe=False\n';
+      const publicationPrefix = '_publication_probe=True\n';
+      expect(
+        importedLinkedDartWorkspaceBootstrapPreflight,
+        startsWith(preflightPrefix),
+      );
+      expect(
+        importedLinkedDartWorkspacePublicationProbe,
+        startsWith(publicationPrefix),
+      );
+      expect(
+        importedLinkedDartWorkspaceBootstrapPreflight.substring(
+          preflightPrefix.length,
+        ),
+        importedLinkedDartWorkspacePublicationProbe.substring(
+          publicationPrefix.length,
+        ),
+      );
+      for (final program in [
+        importedLinkedDartWorkspaceBootstrapPreflight,
+        importedLinkedDartWorkspacePublicationProbe,
+      ]) {
+        expect(utf8.encode(program).length, lessThanOrEqualTo(32768));
+        expect(program.contains('\u0000'), false);
+      }
+    },
+  );
+
+  Uint8List nativeStatBytes({int uid = 501, int gid = 20}) {
+    final raw = Uint8List(144), data = ByteData.sublistView(raw);
+    data.setUint32(0, 1, Endian.host);
+    data.setUint16(4, 0x41c0, Endian.host);
+    data.setUint16(6, 2, Endian.host);
+    data.setUint64(8, 21, Endian.host);
+    data.setUint32(16, uid, Endian.host);
+    data.setUint32(20, gid, Endian.host);
+    data.setInt64(48, 10, Endian.host);
+    data.setInt64(56, 123, Endian.host);
+    data.setInt64(64, 11, Endian.host);
+    data.setInt64(72, 456, Endian.host);
+    data.setInt64(96, 128, Endian.host);
+    return raw;
+  }
+
+  test('native observation comparison refuses changed uid despite equal inode and timestamps', () {
+    expect(
+      ImportedLinkedDartNativePublicationFrame.statMatchesForTesting(
+        nativeStatBytes(),
+        nativeStatBytes(),
+      ),
+      true,
+    );
+    expect(
+      ImportedLinkedDartNativePublicationFrame.statMatchesForTesting(
+        nativeStatBytes(),
+        nativeStatBytes(uid: 502),
+      ),
+      false,
+    );
+  });
+  test('native observation comparison refuses changed gid despite equal inode and timestamps', () {
+    expect(
+      ImportedLinkedDartNativePublicationFrame.statMatchesForTesting(
+        nativeStatBytes(),
+        nativeStatBytes(gid: 21),
+      ),
+      false,
+    );
+  });
+
+  test('native publication observations preserve owner and exact bounded nanoseconds', () {
+    final raw = nativeStatBytes();
+    final observed =
+        ImportedLinkedDartNativePublicationFrame.statObservationForTesting(raw);
+    expect(observed, [
+      1,
+      21,
+      0x41c0,
+      2,
+      128,
+      10000000123,
+      11000000456,
+      501,
+      20,
+    ]);
+    raw[16] = 0;
+    expect(observed.last, 20);
+    expect(observed[7], 501);
+    expect(() => observed[7] = 0, throwsUnsupportedError);
+    expect(
+      () => ImportedLinkedDartNativePublicationFrame.statObservationForTesting(
+        Uint8List(143),
+      ),
+      throwsA(isA<FileSystemException>()),
+    );
+    final invalid = nativeStatBytes();
+    ByteData.sublistView(invalid).setInt64(56, 1000000000, Endian.host);
+    expect(
+      () => ImportedLinkedDartNativePublicationFrame.statObservationForTesting(
+        invalid,
+      ),
+      throwsA(isA<FileSystemException>()),
+    );
+    final overflow = nativeStatBytes();
+    ByteData.sublistView(overflow)
+        .setInt64(48, 0x7fffffffffffffff, Endian.host);
+    expect(
+      () => ImportedLinkedDartNativePublicationFrame.statObservationForTesting(
+        overflow,
+      ),
+      throwsA(isA<FileSystemException>()),
+    );
+  });
+
+  Uint8List catalogRecord(String name, {int type = 8, int inode = 1}) {
+    final nameBytes = ascii.encode(name),
+        length = (22 + nameBytes.length + 3) & ~3;
+    final raw = Uint8List(length), data = ByteData.sublistView(raw);
+    data.setUint64(0, inode, Endian.host);
+    data.setUint16(16, length, Endian.host);
+    data.setUint16(18, nameBytes.length, Endian.host);
+    raw[20] = type;
+    raw.setAll(21, nameBytes);
+    return raw;
+  }
+
+  List<String> catalogNames(ImportedLinkedDartNativeCatalogShape shape) => [
+    if (shape != ImportedLinkedDartNativeCatalogShape.workspaceEmpty) ...[
+      ...sdkAssets,
+      'request.json',
+      if (shape == ImportedLinkedDartNativeCatalogShape.pending ||
+          shape == ImportedLinkedDartNativeCatalogShape.linked)
+        'sdk-session.pending',
+      if (shape == ImportedLinkedDartNativeCatalogShape.published ||
+          shape == ImportedLinkedDartNativeCatalogShape.linked)
+        'sdk-session',
+    ],
+  ];
+  List<Uint8List> catalogRows(ImportedLinkedDartNativeCatalogShape shape) => [
+    catalogRecord('.', type: 4),
+    catalogRecord('..', type: 4),
+    for (final name in catalogNames(shape)) catalogRecord(name),
+  ];
+  test('bounded catalog validates only each fixed phase and retires before completing', () {
+    for (final shape in ImportedLinkedDartNativeCatalogShape.values) {
+      final frame = ImportedLinkedDartNativeCatalogFrame.forTesting(shape);
+      var retired = 0;
+      frame.consumeForTesting(
+        catalogRows(shape),
+        check: () {},
+        retire: () {
+          retired++;
+          expect(frame.complete, false);
+        },
+      );
+      expect(frame.complete, true);
+      expect(frame.names, catalogNames(shape).toSet());
+      expect(frame.observedRecords, lessThanOrEqualTo(9));
+      expect(retired, 1);
+      expect(frame.establishesOwnership, false);
+      expect(frame.authorizesExecution, false);
+      expect(() => frame.names.clear(), throwsUnsupportedError);
+      expect(
+        () => frame.consumeForTesting(
+          [],
+          check: () => fail('No replay IO'),
+          retire: () => fail('No repeated retirement'),
+        ),
+        throwsStateError,
+      );
+    }
+  });
+  test('bounded catalog rejects missing foreign duplicate and overflowing records lazily', () {
+    const shape = ImportedLinkedDartNativeCatalogShape.sealed;
+    for (final rows in <Iterable<Uint8List>>[
+      catalogRows(shape).take(3),
+      [...catalogRows(shape), catalogRecord('foreign')],
+      [catalogRecord('.'), ...catalogRows(shape)],
+      [
+        catalogRecord('.', type: 4),
+        catalogRecord('.', type: 4),
+        ...catalogRows(shape),
+      ],
+      [catalogRecord('request.json'), catalogRecord('request.json')],
+    ]) {
+      final frame = ImportedLinkedDartNativeCatalogFrame.forTesting(shape);
+      var retired = 0;
+      expect(
+        () => frame.consumeForTesting(
+          rows,
+          check: () {},
+          retire: () {
+            retired++;
+          },
+        ),
+        throwsFormatException,
+      );
+      expect(frame.complete, false);
+      expect(retired, 1);
+      expect(() => frame.names, throwsStateError);
+    }
+    var visits = 0, retired = 0;
+    Iterable<Uint8List> flood() sync* {
+      for (final row in catalogRows(shape)) {
+        visits++;
+        yield row;
+      }
+      for (var i = 0; i < 1000000; i++) {
+        visits++;
+        yield catalogRecord('foreign');
+      }
+    }
+
+    final frame = ImportedLinkedDartNativeCatalogFrame.forTesting(shape);
+    expect(
+      () => frame.consumeForTesting(
+        flood(),
+        check: () {},
+        retire: () {
+          retired++;
+        },
+      ),
+      throwsFormatException,
+    );
+    expect(visits, 8);
+    expect(frame.observedRecords, 8);
+    expect(retired, 1);
+  });
+  test(
+    'bounded catalog refuses malformed Darwin entries without source adoption',
+    () {
+      final badLength = catalogRecord('request.json');
+      ByteData.sublistView(badLength).setUint16(16, 65535, Endian.host);
+      final badName = catalogRecord('request.json');
+      ByteData.sublistView(badName).setUint16(18, 129, Endian.host);
+      final badTerminator = catalogRecord('request.json');
+      badTerminator[21 + 'request.json'.length] = 1;
+      final nonAscii = catalogRecord('request.json');
+      nonAscii[21] = 255;
+      for (final row in [
+        Uint8List(21),
+        Uint8List(1049),
+        badLength,
+        badName,
+        badTerminator,
+        nonAscii,
+        catalogRecord('request.json', inode: 0),
+        catalogRecord('request.json', type: 10),
+        catalogRecord('../outside'),
+      ]) {
+        final frame = ImportedLinkedDartNativeCatalogFrame.forTesting(
+          ImportedLinkedDartNativeCatalogShape.sealed,
+        );
+        var retired = 0;
+        expect(
+          () => frame.consumeForTesting(
+            [row],
+            check: () {},
+            retire: () {
+              retired++;
+            },
+          ),
+          throwsFormatException,
+        );
+        expect(frame.complete, false);
+        expect(retired, 1);
+        expect(frame.establishesOwnership, false);
+      }
+    },
+  );
+  test(
+    'bounded catalog source failure or Stop still attempts retirement once',
+    () {
+      Iterable<Uint8List> failing() sync* {
+        yield catalogRecord('request.json');
+        throw StateError('Source failed');
+      }
+
+      for (final stop in [false, true]) {
+        final frame = ImportedLinkedDartNativeCatalogFrame.forTesting(
+          ImportedLinkedDartNativeCatalogShape.sealed,
+        );
+        var retired = 0;
+        expect(
+          () => frame.consumeForTesting(
+            failing(),
+            check: () {
+              if (stop) throw StateError('Stop');
+            },
+            retire: () {
+              retired++;
+            },
+          ),
+          throwsStateError,
+        );
+        expect(retired, 1);
+        expect(frame.complete, false);
+        expect(frame.retirementAttempted, true);
+      }
+    },
+  );
+  test(
+    'bounded catalog lost close acknowledgement is sticky and never retried',
+    () {
+      final frame = ImportedLinkedDartNativeCatalogFrame.forTesting(
+        ImportedLinkedDartNativeCatalogShape.sealed,
+      );
+      var retired = 0;
+      expect(
+        () => frame.consumeForTesting(
+          catalogRows(ImportedLinkedDartNativeCatalogShape.sealed),
+          check: () {},
+          retire: () {
+            retired++;
+            throw StateError('Close acknowledgement lost');
+          },
+        ),
+        throwsStateError,
+      );
+      expect(retired, 1);
+      expect(frame.complete, false);
+      expect(frame.retirementReturned, false);
+      expect(
+        () => frame.consumeForTesting(
+          [],
+          check: () => fail('No replay IO'),
+          retire: () {
+            retired++;
+          },
+        ),
+        throwsStateError,
+      );
+      expect(retired, 1);
+    },
+  );
+  test('bounded catalog retirement Stop and hidden reentry cannot report completion', () {
+    for (final reentry in [false, true]) {
+      final frame = ImportedLinkedDartNativeCatalogFrame.forTesting(
+        ImportedLinkedDartNativeCatalogShape.sealed,
+      );
+      var stopped = false, retired = 0;
+      expect(
+        () => frame.consumeForTesting(
+          catalogRows(ImportedLinkedDartNativeCatalogShape.sealed),
+          check: () {
+            if (stopped) throw StateError('Stop');
+          },
+          retire: () {
+            retired++;
+            if (reentry) {
+              try {
+                frame.consumeForTesting(
+                  [],
+                  check: () {},
+                  retire: () => fail('No reentrant close'),
+                );
+              } on StateError {
+                /* Owner catches a callback failure. */
+              }
+            } else {
+              stopped = true;
+            }
+          },
+        ),
+        throwsStateError,
+      );
+      expect(retired, 1);
+      expect(frame.complete, false);
+      expect(frame.retirementReturned, true);
+    }
+  });
+
+  Uint8List filesystemBytes({
+    String name = 'apfs',
+    int flags = 0x1000,
+    int type = 17,
+    int fsidA = 1,
+    int fsidB = 2,
+  }) {
+    final bytes = Uint8List(2168), data = ByteData.sublistView(bytes);
+    data.setInt32(48, fsidA, Endian.host);
+    data.setInt32(52, fsidB, Endian.host);
+    data.setUint32(60, type, Endian.host);
+    data.setUint32(64, flags, Endian.host);
+    bytes.setAll(72, ascii.encode(name));
+    return bytes;
+  }
+
+  test(
+    'catalog filesystem profile requires identified local non-union APFS',
+    () {
+      expect(
+        ImportedLinkedDartNativeCatalogFrame.filesystemAdmittedForTesting(
+          filesystemBytes(),
+        ),
+        true,
+      );
+      for (final bytes in [
+        filesystemBytes(flags: 0x1020),
+        filesystemBytes(flags: 0),
+        filesystemBytes(name: 'nfs'),
+        filesystemBytes(name: 'hfs'),
+        filesystemBytes(type: 0),
+        filesystemBytes(fsidA: 0, fsidB: 0),
+      ]) {
+        expect(
+          ImportedLinkedDartNativeCatalogFrame.filesystemAdmittedForTesting(
+            bytes,
+          ),
+          false,
+        );
+      }
+    },
+  );
+  test('catalog filesystem profile refuses truncated and malformed native metadata', () {
+    final noTerminator = filesystemBytes(name: 'abcdefghijklmnop');
+    final invalid = filesystemBytes();
+    invalid[72] = 255;
+    for (final bytes in [
+      Uint8List(2167),
+      Uint8List(2169),
+      filesystemBytes(name: ''),
+      noTerminator,
+      invalid,
+    ]) {
+      expect(
+        () => ImportedLinkedDartNativeCatalogFrame.filesystemAdmittedForTesting(
+          bytes,
+        ),
+        throwsFormatException,
+      );
+    }
+  });
+
   if (!Platform.isMacOS) {
     test('non-Mac override fails closed before native metadata assets or processes', () async {
       final host = NativeImportedLinkedDartDiagnosticsHost(
@@ -287,6 +978,8118 @@ void main() {
     f = await sdkFixture();
   });
   tearDown(() async => f.clean());
+  test('actual fixture facts match trusted readonly scanner including modes and Git directory ordering', () async {
+    final facts = _OwnedCopyFixtureFacts(
+      {
+        'README.md': utf8.encode('owned fixture\n'),
+        'lib.dart': utf8.encode('library root;\n'),
+        'lib/main.dart': [
+          0xef,
+          0xbb,
+          0xbf,
+          ...utf8.encode('void main() {}\r\n'),
+        ],
+        'lib/helper.dart': utf8.encode('const answer = 42;\n'),
+        'bin/tool': utf8.encode('# fixture bytes; never executed\n'),
+      },
+      executable: {'bin/tool'},
+    );
+    final candidate = Directory(
+      '${f.pair.original.base.path}/facts/asg-self-candidate-1234abcd/source-${'b' * 40}',
+    );
+    await facts.materialize(candidate);
+    const probe = r'''
+import sys,json
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+import prepare_self_candidate as candidate
+from test_imported_linked_commit_edit_comparison import tree
+root=Path(sys.argv[2])
+fingerprint,index=candidate.scan_candidate(root)
+print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
+ directories=1+sum(p.is_dir() for p in root.rglob('*')),
+ bytes=sum(p.stat().st_size for p in root.rglob('*') if p.is_file()),
+ executable=index['bin/tool'][0])))
+''';
+    final observed = await Process.run(
+      '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12',
+      [
+        '-I',
+        '-S',
+        '-B',
+        '-c',
+        probe,
+        Directory('tools').resolveSymbolicLinksSync(),
+        candidate.resolveSymbolicLinksSync(),
+      ],
+    );
+    expect(observed.exitCode, 0, reason: observed.stderr.toString());
+    final data = jsonDecode(observed.stdout.toString()) as Map<String, dynamic>;
+    expect(data['fingerprint'], facts.fingerprint);
+    expect(data['tree'], facts.tree);
+    expect(data['files'], facts.fileCount);
+    expect(data['directories'], facts.directoryCount);
+    expect(data['bytes'], facts.byteLength);
+    expect(data['executable'], '100755');
+  });
+
+  ImportedLinkedDartDiagnosticsRequest nativeDiagnostic({
+    String runId = 'b',
+    String? sdkRoot,
+  }) {
+    final compared = f.request.comparison;
+    final observed = ImportedLinkedCommitEditComparisonObservation.fromJson(
+      jsonEncode(receipt(compared)),
+      request: compared,
+    );
+    final sdkRequest = sdkRoot == null
+        ? f.request
+        : ImportedLinkedDartSdkReviewRequest.create(
+            copyHistory: compared.copyHistory,
+            editHistory: compared.editHistory,
+            compared: compared,
+            observation: observed,
+            python: compared.python,
+            sdkRoot: sdkRoot,
+            reviewId: f.request.reviewId,
+          );
+    final reviewed = ImportedLinkedDartSdkReviewObservation.fromJson(
+      jsonEncode(reviewData(sdkRequest)),
+      request: sdkRequest,
+    );
+    return ImportedLinkedDartDiagnosticsRequest.create(
+      copyHistory: compared.copyHistory,
+      editHistory: compared.editHistory,
+      compared: compared,
+      observation: observed,
+      python: compared.python,
+      sdkReviewRequest: sdkRequest,
+      sdkReviewObservation: reviewed,
+      runId: runId * 32,
+    );
+  }
+
+  Future<ImportedLinkedDartDiagnosticsRequest>
+  matchingNativeSupportDiagnostic() async {
+    const python =
+        '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12';
+    final before = _OwnedCopyFixtureFacts({
+      'lib/main.dart': utf8.encode('void main() {}\n'),
+      'lib/helper.dart': utf8.encode('const answer = 42;\n'),
+    });
+    const replacement =
+        "import 'helper.dart';\nvoid main() { print(answer); }\n";
+    final after = _OwnedCopyFixtureFacts({
+      ...before.contents,
+      'lib/main.dart': utf8.encode(replacement),
+    });
+    final basis = f.request.comparison;
+    final seed = supportContext(
+      source: basis
+          .copyHistory
+          .lastPrepared!
+          .request
+          .saved
+          .context
+          .sourceRecord
+          .request,
+    ).sourceRecord;
+    final data =
+        jsonDecode(seed.observation.recordJson) as Map<String, dynamic>;
+    final paths = before.contents.keys.toList()..sort();
+    final rows = [
+      for (final path in paths)
+        {
+          'path': path,
+          'mode': '100644',
+          'git_blob': sha1.convert([
+            ...utf8.encode('blob ${before.contents[path]!.length}\u0000'),
+            ...before.contents[path]!,
+          ]).toString(),
+          'byte_length': before.contents[path]!.length,
+          'sha256': sha256.convert(before.contents[path]!).toString(),
+          'content_base64': base64Encode(before.contents[path]!),
+        },
+    ];
+    data['tree'] = before.tree;
+    data['manifest_directories'] = before.directoryCount;
+    data['files'] = rows;
+    data['manifest'] = [
+      for (final row in rows)
+        {'path': row['path'], 'mode': row['mode'], 'git_blob': row['git_blob']},
+    ];
+    rehashManifest(data);
+    final source = ImportedLinkedCommitSourceRecord.capture(
+      seed.request,
+      ImportedLinkedCommitSourceObservation.fromJson(
+        jsonEncode(data),
+        request: seed.request,
+      ),
+    );
+    final context = linkedContext(
+      source: source,
+      inspection: planningInspection(root: source.request.roots.root),
+    );
+    final plan = linkedApprovedPlan(context), at = DateTime.utc(2026, 11, 22);
+    final saved = ImportedLinkedCommitProposalRecord.create(
+      context: context,
+      plan: plan,
+      proposal: preview(context, plan: plan, replacement: replacement),
+      recordedAt: at,
+    );
+    final copyRequest = linkedCopyIntent(
+      saved: saved,
+      destination: basis.originalDestination,
+    );
+    final copyData = linkedCopyReceiptData(copyRequest)
+      ..['fingerprint'] = before.fingerprint
+      ..['bytes'] = before.byteLength
+      ..['files'] = before.fileCount
+      ..['directories'] = before.directoryCount
+      ..['object_count'] = 8;
+    (copyData['object_acquisition'] as Map)['loose_object_count'] = 8;
+    final copyObserved = ImportedLinkedCommitCopyObservation.fromJson(
+      jsonEncode(copyData),
+      request: copyRequest,
+    );
+    final copies = ImportedLinkedCommitCopyRecord.empty(saved.root)
+        .begin(copyRequest, at)
+        .settle(copyRequest, copyObserved, at);
+    final read = ImportedLinkedCommitCopyRecheckRequest.create(
+      history: copies,
+      python: python,
+      recheckId: 'b' * 32,
+    );
+    final readObserved = ImportedLinkedCommitCopyRecheckObservation.fromJson(
+      jsonEncode(linkedRecheckReceiptData(read)),
+      request: read,
+    );
+    final Basis editBasis = (
+      saved: saved,
+      history: copies,
+      read: read,
+      observed: readObserved,
+    );
+    final edit = editRequest(
+      editBasis,
+      destination: basis.proposedDestination,
+      python: python,
+    );
+    final editData = linkedEditReceiptData(edit)
+      ..['fingerprint'] = after.fingerprint
+      ..['tree'] = after.tree;
+    final editObserved = ImportedLinkedCommitEditObservation.fromJson(
+      jsonEncode(editData),
+      request: edit,
+    );
+    final edits = ImportedLinkedCommitEditRecord.empty(saved.root)
+        .begin(edit, at)
+        .settle(edit, editObserved, at);
+    final compared = ImportedLinkedCommitEditComparisonRequest.create(
+      copyHistory: copies,
+      editHistory: edits,
+      selectedAttemptId: edit.attemptId,
+      python: python,
+      comparisonId: 'f' * 32,
+    );
+    await before.materialize(Directory(compared.originalCopy));
+    await after.materialize(Directory(compared.proposedCopy));
+    for (final path in [compared.originalCopy, compared.proposedCopy]) {
+      final applied = await Process.run('/bin/chmod', [
+        '0700',
+        Directory(path).parent.path,
+      ]);
+      if (applied.exitCode != 0) {
+        throw StateError('Fixture run privacy was not applied.');
+      }
+    }
+    final observed = ImportedLinkedCommitEditComparisonObservation.fromJson(
+      jsonEncode(receipt(compared)),
+      request: compared,
+    );
+    final review = ImportedLinkedDartSdkReviewRequest.create(
+      copyHistory: copies,
+      editHistory: edits,
+      compared: compared,
+      observation: observed,
+      python: python,
+      sdkRoot: f.request.sdkRoot,
+      reviewId: 'a' * 32,
+    );
+    final reviewed = ImportedLinkedDartSdkReviewObservation.fromJson(
+      jsonEncode(reviewData(review)),
+      request: review,
+    );
+    return ImportedLinkedDartDiagnosticsRequest.create(
+      copyHistory: copies,
+      editHistory: edits,
+      compared: compared,
+      observation: observed,
+      python: python,
+      sdkReviewRequest: review,
+      sdkReviewObservation: reviewed,
+      runId: 'b' * 32,
+      includeCapturedSupport: true,
+    );
+  }
+
+  ImportedLinkedDartDiagnosticsRequest nativeSupportDiagnostic() {
+    final compared = f.request.comparison;
+    final support = Fixture(
+      python: compared.python,
+      capturedSupport: true,
+      supportSource: compared
+          .copyHistory
+          .lastPrepared!
+          .request
+          .saved
+          .context
+          .sourceRecord
+          .request,
+      copyDestination: compared.originalDestination,
+      editDestination: compared.proposedDestination,
+    );
+    final reviewed = support.review(root: f.request.sdkRoot);
+    final observation = ImportedLinkedDartSdkReviewObservation.fromJson(
+      jsonEncode(reviewData(reviewed)),
+      request: reviewed,
+    );
+    return support.diagnostics(
+      reviewed: reviewed,
+      observation: observation,
+      includeCapturedSupport: true,
+    );
+  }
+
+  test(
+    'actual native publication stat matches existing Python owner and nanosecond observations',
+    () async {
+      final fixture = _NativeRoleFixture();
+      addTearDown(fixture.close);
+      final fd = fixture.directory('stat-observation');
+      final buffer = _NativeRoleFixture.malloc(144);
+      expect(buffer.address, isNot(0));
+      try {
+        final fstat = _NativeRoleFixture.lib
+            .lookupFunction<
+              Int32 Function(Int32, Pointer<Void>),
+              int Function(int, Pointer<Void>)
+            >(Abi.current() == Abi.macosArm64 ? 'fstat' : r'fstat$INODE64');
+        expect(fstat(fd, buffer), 0);
+        final observed =
+            ImportedLinkedDartNativePublicationFrame.statObservationForTesting(
+              buffer.cast<Uint8>().asTypedList(144),
+            );
+        final child = await Process.start(
+          '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12',
+          [
+            '-I',
+            '-S',
+            '-B',
+            '-c',
+            'import os,json,sys; s=os.lstat(sys.argv[1]); print(json.dumps([s.st_dev,s.st_ino,s.st_mode,s.st_nlink,s.st_size,s.st_mtime_ns,s.st_ctime_ns,s.st_uid,s.st_gid]))',
+            '${fixture.root.path}/stat-observation',
+          ],
+          runInShell: false,
+          includeParentEnvironment: false,
+          environment: const {
+            'PATH': '/usr/bin:/bin',
+            'PYTHONDONTWRITEBYTECODE': '1',
+          },
+        );
+        var exited = false;
+        final exit = child.exitCode.then((code) {
+          exited = true;
+          return code;
+        });
+        Future<String> boundedOutput(Stream<List<int>> stream) async {
+          final bytes = BytesBuilder();
+          await for (final chunk in stream) {
+            if (bytes.length + chunk.length > 1024) {
+              throw StateError('ABI fixture output limit.');
+            }
+            bytes.add(chunk);
+          }
+          return utf8.decode(bytes.takeBytes());
+        }
+
+        try {
+          final result = await Future.wait<Object>([
+            boundedOutput(child.stdout),
+            boundedOutput(child.stderr),
+            exit,
+          ]).timeout(const Duration(seconds: 5));
+          expect(result[2], 0);
+          expect(result[1], '');
+          expect(observed, jsonDecode(result[0] as String));
+        } finally {
+          if (!exited) {
+            child.kill(
+              ProcessSignal.sigkill,
+            ); // This fixture's owned child only.
+          }
+          await exit.timeout(const Duration(seconds: 5));
+        }
+      } finally {
+        _NativeRoleFixture.free(buffer);
+      }
+    },
+    skip:
+        !File(
+          '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12',
+        ).existsSync()
+        ? 'Owner-existing Python3.12 fixture unavailable; native ABI acceptance pending.'
+        : false,
+  );
+
+  test('current sealed original handle observes filesystem profile without opening a scanner', () async {
+    final owned = ImportedLinkedDartWorkspaceDirectories();
+    late ImportedLinkedDartOriginalHandoff saved;
+    await owned.prepareWithSealedHandoffForTesting(
+      request: nativeDiagnostic(),
+      nonce: 'a' * 32,
+      assets: {for (final name in sdkAssets) name: '# fixed'},
+      budgetMilliseconds: 30000,
+      handoff: (borrow) async {
+        saved = borrow;
+        final admitted = borrow.catalogFilesystemAdmittedForTesting;
+        if (!admitted) {
+          markTestSkipped(
+            'Owner local non-union APFS profile unavailable; storage acceptance pending.',
+          );
+          return;
+        }
+        expect(admitted, true);
+        expect(borrow.authorizesExecution, false);
+        expect(owned.transport.listSync().length, 5);
+        expect(owned.workspace.listSync(), isEmpty);
+        expect(borrow.catalogFilesystemAdmittedForTesting, true);
+      },
+    );
+    final container = owned.transport.parent;
+    addTearDown(() {
+      if (container.existsSync()) container.deleteSync(recursive: true);
+    });
+    expect(() => saved.catalogFilesystemAdmittedForTesting, throwsStateError);
+    await owned.retireTransport();
+    await owned.recoverEmpty();
+    expect(owned.cleanupConfirmed, true);
+  });
+
+  test('independent catalog handle preserves original flags and retires before callback expiry', () async {
+    final owned = ImportedLinkedDartWorkspaceDirectories();
+    late ImportedLinkedDartOriginalHandoff saved;
+    await owned.prepareWithSealedHandoffForTesting(
+      request: nativeDiagnostic(),
+      nonce: 'a' * 32,
+      assets: {for (final name in sdkAssets) name: '# fixed'},
+      budgetMilliseconds: 30000,
+      handoff: (borrow) async {
+        saved = borrow;
+        if (!borrow.catalogFilesystemAdmittedForTesting) {
+          markTestSkipped(
+            'Owner local non-union APFS unavailable; storage acceptance pending.',
+          );
+          return;
+        }
+        borrow.verifyIndependentCatalogHandleForTesting();
+        expect(owned.catalogHandleVerifiedForTesting, true);
+        expect(owned.catalogStreamTransferredForTesting, true);
+        expect(owned.catalogNamesForTesting, {...sdkAssets, 'request.json'});
+        expect(owned.catalogHandleRetiredForTesting, true);
+        borrow.verify();
+        expect(borrow.authorizesExecution, false);
+        expect(
+          borrow.verifyIndependentCatalogHandleForTesting,
+          throwsStateError,
+        );
+        expect(owned.transport.listSync().length, 5);
+        expect(owned.workspace.listSync(), isEmpty);
+      },
+    );
+    final container = owned.transport.parent;
+    addTearDown(() {
+      if (container.existsSync()) container.deleteSync(recursive: true);
+    });
+    expect(saved.verifyIndependentCatalogHandleForTesting, throwsStateError);
+    await owned.retireTransport();
+    await owned.recoverEmpty();
+    expect(owned.cleanupConfirmed, true);
+  });
+  test('independent catalog handle closes known source after Stop or witness callback error', () async {
+    for (final stop in [false, true]) {
+      late ImportedLinkedDartWorkspaceDirectories owned;
+      owned = ImportedLinkedDartWorkspaceDirectories(
+        afterCatalogWitnessForTesting: () {
+          if (stop) {
+            owned.stop();
+          } else {
+            throw StateError('Injected witness callback error');
+          }
+        },
+      );
+      await expectLater(
+        owned.prepareWithSealedHandoffForTesting(
+          request: nativeDiagnostic(),
+          nonce: 'a' * 32,
+          assets: {for (final name in sdkAssets) name: '# fixed'},
+          budgetMilliseconds: 30000,
+          handoff: (borrow) async {
+            borrow.verifyIndependentCatalogHandleForTesting();
+          },
+        ),
+        throwsStateError,
+      );
+      final container = owned.transport.parent;
+      addTearDown(() {
+        if (container.existsSync()) container.deleteSync(recursive: true);
+      });
+      expect(owned.catalogHandleVerifiedForTesting, false);
+      expect(owned.catalogHandleRetiredForTesting, true);
+    }
+  });
+
+  test(
+    'transferred catalog stream closes after Stop or callback error',
+    () async {
+      for (final stop in [false, true]) {
+        late ImportedLinkedDartWorkspaceDirectories owned;
+        owned = ImportedLinkedDartWorkspaceDirectories(
+          afterCatalogStreamForTesting: () {
+            if (stop) {
+              owned.stop();
+            } else {
+              throw StateError('Injected witness callback error');
+            }
+          },
+        );
+        await expectLater(
+          owned.prepareWithSealedHandoffForTesting(
+            request: nativeDiagnostic(),
+            nonce: 'a' * 32,
+            assets: {for (final name in sdkAssets) name: '# fixed'},
+            budgetMilliseconds: 30000,
+            handoff: (borrow) async {
+              borrow.verifyIndependentCatalogHandleForTesting();
+            },
+          ),
+          throwsStateError,
+        );
+        final container = owned.transport.parent;
+        addTearDown(() {
+          if (container.existsSync()) container.deleteSync(recursive: true);
+        });
+        expect(owned.catalogHandleVerifiedForTesting, false);
+        expect(owned.catalogHandleRetiredForTesting, true);
+        expect(owned.catalogStreamTransferredForTesting, true);
+      }
+    },
+  );
+
+  test('swallowed catalog reentry still invalidates acquisition and retires source', () async {
+    late ImportedLinkedDartOriginalHandoff active;
+    var refused = false;
+    final owned = ImportedLinkedDartWorkspaceDirectories(
+      afterCatalogWitnessForTesting: () {
+        try {
+          active.verifyIndependentCatalogHandleForTesting();
+        } on StateError {
+          refused = true;
+        }
+      },
+    );
+    await expectLater(
+      owned.prepareWithSealedHandoffForTesting(
+        request: nativeDiagnostic(),
+        nonce: 'a' * 32,
+        assets: {for (final name in sdkAssets) name: '# fixed'},
+        budgetMilliseconds: 30000,
+        handoff: (borrow) async {
+          active = borrow;
+          borrow.verifyIndependentCatalogHandleForTesting();
+        },
+      ),
+      throwsStateError,
+    );
+    final container = owned.transport.parent;
+    addTearDown(() {
+      if (container.existsSync()) container.deleteSync(recursive: true);
+    });
+    expect(refused, true);
+    expect(owned.catalogHandleVerifiedForTesting, false);
+    expect(owned.catalogHandleRetiredForTesting, true);
+  });
+
+  test(
+    'native catalog record Stop error and swallowed reentry close the stream',
+    () async {
+      for (final mode in ['stop', 'error', 'reentry']) {
+        late ImportedLinkedDartWorkspaceDirectories owned;
+        late ImportedLinkedDartOriginalHandoff active;
+        var records = 0;
+        owned = ImportedLinkedDartWorkspaceDirectories(
+          afterCatalogRecordForTesting: () {
+            records++;
+            if (mode == 'stop') {
+              owned.stop();
+            } else if (mode == 'error') {
+              throw StateError('Injected native record callback error');
+            } else {
+              try {
+                active.verifyIndependentCatalogHandleForTesting();
+              } on StateError {
+                // Deliberately swallowed; outer observation must still fail.
+              }
+            }
+          },
+        );
+        await expectLater(
+          owned.prepareWithSealedHandoffForTesting(
+            request: nativeDiagnostic(),
+            nonce: 'a' * 32,
+            assets: {for (final name in sdkAssets) name: '# fixed'},
+            budgetMilliseconds: 30000,
+            handoff: (borrow) async {
+              active = borrow;
+              borrow.verifyIndependentCatalogHandleForTesting();
+            },
+          ),
+          throwsStateError,
+        );
+        final container = owned.transport.parent;
+        addTearDown(() {
+          if (container.existsSync()) container.deleteSync(recursive: true);
+        });
+        expect(records, 1);
+        expect(owned.catalogStreamTransferredForTesting, true);
+        expect(owned.catalogHandleVerifiedForTesting, false);
+        expect(owned.catalogHandleRetiredForTesting, true);
+        expect(() => owned.catalogNamesForTesting, throwsStateError);
+      }
+    },
+  );
+
+  test('bulk catalog supplied profile preserves ordered immutable entries', () {
+    Uint8List record(String name, int type, {int alignment = 4}) {
+      final value = Uint8List(
+        ((37 + name.length + alignment - 1) ~/ alignment) * alignment,
+      );
+      final data = ByteData.sublistView(value);
+      data.setUint32(0, value.length, Endian.host);
+      data.setUint32(4, 0x80000009, Endian.host);
+      data.setInt32(24, 12, Endian.host);
+      data.setUint32(28, name.length + 1, Endian.host);
+      data.setUint32(32, type, Endian.host);
+      value.setAll(36, name.codeUnits);
+      return value;
+    }
+
+    final bytes = Uint8List.fromList([
+      ...record('request.json', 1),
+      ...record('.', 2),
+      ...List.filled(32, 0),
+    ]);
+    final entries = ImportedLinkedDartNativeBulkCatalog.decodeForTesting(
+      bytes,
+      2,
+    );
+    expect(entries, [('request.json', 1), ('.', 2)]);
+    expect(
+      ImportedLinkedDartNativeBulkCatalog.decodeForTesting(
+        record('abcde', 1, alignment: 8),
+        1,
+      ),
+      [('abcde', 1)],
+    );
+    expect(() => entries.add(('foreign', 1)), throwsUnsupportedError);
+    bytes.fillRange(0, bytes.length, 0);
+    expect(entries.first, ('request.json', 1));
+    expect(
+      ImportedLinkedDartNativeBulkCatalog.decodeForTesting(Uint8List(64), 0),
+      isEmpty,
+    );
+  });
+
+  test(
+    'bulk catalog refuses malformed offsets masks counts names and tails',
+    () {
+      final good = Uint8List(40);
+      final d = ByteData.sublistView(good);
+      d.setUint32(0, 40, Endian.host);
+      d.setUint32(4, 0x80000009, Endian.host);
+      d.setInt32(24, 12, Endian.host);
+      d.setUint32(28, 2, Endian.host);
+      d.setUint32(32, 1, Endian.host);
+      good[36] = 97;
+      for (final patch in <void Function(ByteData)>[
+        (x) => x.setUint32(0, 0, Endian.host),
+        (x) => x.setUint32(0, 4096, Endian.host),
+        (x) => x.setUint32(0, 39, Endian.host),
+        (x) => x.setUint32(4, 0x80000001, Endian.host),
+        (x) => x.setUint32(8, 1, Endian.host),
+        (x) => x.setInt32(24, -1, Endian.host),
+        (x) => x.setInt32(24, 8, Endian.host),
+        (x) => x.setInt32(24, 0x7fffffff, Endian.host),
+        (x) => x.setUint32(28, 0, Endian.host),
+        (x) => x.setUint32(28, 130, Endian.host),
+        (x) => x.setUint32(32, 5, Endian.host),
+        (x) => x.setUint8(36, 0),
+        (x) => x.setUint8(36, 47),
+        (x) => x.setUint8(36, 255),
+        (x) => x.setUint8(37, 97),
+        (x) => x.setUint8(39, 1),
+      ]) {
+        final changed = Uint8List.fromList(good);
+        patch(ByteData.sublistView(changed));
+        expect(
+          () =>
+              ImportedLinkedDartNativeBulkCatalog.decodeForTesting(changed, 1),
+          throwsFormatException,
+        );
+      }
+      for (final count in [-1, 0, 2, 9, 1000000]) {
+        expect(
+          () =>
+              ImportedLinkedDartNativeBulkCatalog.decodeForTesting(good, count),
+          throwsFormatException,
+        );
+      }
+      expect(
+        () => ImportedLinkedDartNativeBulkCatalog.decodeForTesting(
+          Uint8List(4097),
+          0,
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => ImportedLinkedDartNativeBulkCatalog.decodeForTesting(
+          Uint8List(35),
+          1,
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => ImportedLinkedDartNativeBulkCatalog.decodeForTesting(
+          Uint8List.fromList([...good, ...good]),
+          2,
+        ),
+        throwsFormatException,
+      );
+    },
+  );
+
+  test('scoped observer launch derives current original parents and consumes original startup time', () async {
+    var elapsed = Duration.zero;
+    final owned = ImportedLinkedDartWorkspaceDirectories(
+      observerClockForTesting: () => elapsed,
+    );
+    late ImportedLinkedDartOriginalHandoff saved;
+    await owned.prepareWithSealedHandoffForTesting(
+      request: nativeDiagnostic(),
+      nonce: 'a' * 32,
+      assets: {for (final name in sdkAssets) name: '# fixed'},
+      budgetMilliseconds: 30000,
+      handoff: (borrow) async {
+        saved = borrow;
+        elapsed = const Duration(milliseconds: 4990);
+        final launch = borrow.createObserverLaunchForTesting();
+        final wire = jsonDecode(launch.contextJson) as Map<String, dynamic>;
+        expect(wire['budget_ms'], 10);
+        expect((wire['transport'] as List)[2], 0x41c0);
+        expect((wire['workspace'] as List)[2], 0x41c0);
+        expect(
+          (wire['transport'] as List).take(2),
+          isNot((wire['workspace'] as List).take(2)),
+        );
+        expect(launch.authorizesExecution, false);
+        expect(launch.establishesOwnership, false);
+        expect(borrow.createObserverLaunchForTesting, throwsStateError);
+      },
+    );
+    final container = owned.transport.parent;
+    addTearDown(() {
+      if (container.existsSync()) container.deleteSync(recursive: true);
+    });
+    expect(saved.createObserverLaunchForTesting, throwsStateError);
+    await owned.retireTransport();
+    await owned.recoverEmpty();
+    expect(owned.cleanupConfirmed, true);
+  });
+
+  test('observer startup expiry or clock rollback cannot create or renew scoped launch', () async {
+    for (final backwards in [false, true]) {
+      var elapsed = const Duration(milliseconds: 100);
+      final owned = ImportedLinkedDartWorkspaceDirectories(
+        observerClockForTesting: () => elapsed,
+      );
+      await owned.prepareWithSealedHandoffForTesting(
+        request: nativeDiagnostic(),
+        nonce: 'a' * 32,
+        assets: {for (final name in sdkAssets) name: '# fixed'},
+        budgetMilliseconds: 30000,
+        handoff: (borrow) async {
+          elapsed = Duration(milliseconds: backwards ? 99 : 5100);
+          expect(borrow.createObserverLaunchForTesting, throwsStateError);
+          elapsed = const Duration(milliseconds: 101);
+          expect(borrow.createObserverLaunchForTesting, throwsStateError);
+        },
+      );
+      final container = owned.transport.parent;
+      addTearDown(() {
+        if (container.existsSync()) container.deleteSync(recursive: true);
+      });
+      await owned.retireTransport();
+      await owned.recoverEmpty();
+      expect(owned.cleanupConfirmed, true);
+    }
+  });
+
+  test('observer startup Stop and swallowed reentry during clock observation cannot publish context', () async {
+    for (final stop in [false, true]) {
+      late ImportedLinkedDartWorkspaceDirectories owned;
+      late ImportedLinkedDartOriginalHandoff active;
+      var ticks = 0, refused = false;
+      owned = ImportedLinkedDartWorkspaceDirectories(
+        observerClockForTesting: () {
+          ticks++;
+          if (ticks == 2) {
+            if (stop) {
+              owned.stop();
+            } else {
+              try {
+                active.createObserverLaunchForTesting();
+              } on StateError {
+                refused = true;
+              }
+            }
+          }
+          return Duration.zero;
+        },
+      );
+      final future = owned.prepareWithSealedHandoffForTesting(
+        request: nativeDiagnostic(),
+        nonce: 'a' * 32,
+        assets: {for (final name in sdkAssets) name: '# fixed'},
+        budgetMilliseconds: 30000,
+        handoff: (borrow) async {
+          active = borrow;
+          expect(borrow.createObserverLaunchForTesting, throwsStateError);
+          expect(borrow.createObserverLaunchForTesting, throwsStateError);
+        },
+      );
+      if (stop) {
+        await expectLater(future, throwsStateError);
+      } else {
+        await future;
+        expect(refused, true);
+      }
+      final container = owned.transport.parent;
+      addTearDown(() {
+        if (container.existsSync()) container.deleteSync(recursive: true);
+      });
+      expect(ticks, 2);
+      if (!stop) {
+        await owned.retireTransport();
+        await owned.recoverEmpty();
+        expect(owned.cleanupConfirmed, true);
+      }
+    }
+  });
+
+  test('unused observer borrow expiry refuses before reading the retained startup clock', () async {
+    var ticks = 0;
+    final owned = ImportedLinkedDartWorkspaceDirectories(
+      observerClockForTesting: () {
+        ticks++;
+        return Duration.zero;
+      },
+    );
+    late ImportedLinkedDartOriginalHandoff saved;
+    await owned.prepareWithSealedHandoffForTesting(
+      request: nativeDiagnostic(),
+      nonce: 'a' * 32,
+      assets: {for (final name in sdkAssets) name: '# fixed'},
+      budgetMilliseconds: 30000,
+      handoff: (borrow) async {
+        saved = borrow;
+      },
+    );
+    final container = owned.transport.parent;
+    addTearDown(() {
+      if (container.existsSync()) container.deleteSync(recursive: true);
+    });
+    expect(saved.createObserverLaunchForTesting, throwsStateError);
+    expect(ticks, 1);
+    await owned.retireTransport();
+    await owned.recoverEmpty();
+    expect(owned.cleanupConfirmed, true);
+  });
+
+  test('native observer admission rejection settles before physical handoff retirement', () async {
+    for (final unawaitedThrow in [false, true]) {
+      final owned = ImportedLinkedDartWorkspaceDirectories();
+      await expectLater(
+        owned.prepareWithSealedHandoffForTesting(
+          request: nativeDiagnostic(),
+          nonce: 'a' * 32,
+          assets: {for (final name in sdkAssets) name: '# fixed'},
+          budgetMilliseconds: 30000,
+          handoff: (borrow) async {
+            borrow.installFixedActions();
+            final future = borrow.runFixedCatalogObserverForTesting();
+            if (unawaitedThrow) {
+              throw StateError('Callback left owned observer pending');
+            }
+            await expectLater(future, throwsStateError);
+            expect(borrow.runFixedCatalogObserverForTesting, throwsStateError);
+          },
+        ),
+        throwsStateError,
+      );
+      final container = owned.transport.parent;
+      addTearDown(() {
+        if (container.existsSync()) container.deleteSync(recursive: true);
+      });
+      expect(owned.observerProcessSettledForTesting, true);
+      expect(owned.observerNativeEnteredForTesting, false);
+    }
+  });
+
+  test('original immutable input fence tolerates only root metadata changes without admitting publication', () async {
+    for (final corrupt in [false, true]) {
+      final owned = ImportedLinkedDartWorkspaceDirectories();
+      late ImportedLinkedDartOriginalHandoff saved;
+      var transitionChecked = false, corruptionChecked = false;
+      var stage = 'initial';
+      Object? guardError;
+      await expectLater(
+        owned.prepareWithSealedHandoffForTesting(
+          request: nativeDiagnostic(),
+          nonce: 'a' * 32,
+          assets: {for (final name in sdkAssets) name: '# fixed'},
+          budgetMilliseconds: 30000,
+          handoff: (borrow) async {
+            saved = borrow;
+            try {
+              borrow.verifyImmutableInputsForTesting();
+            } catch (error) {
+              guardError = error;
+              rethrow;
+            }
+            stage = 'marker';
+            final marker = File('${owned.transport.path}/sdk-session');
+            marker.writeAsStringSync('fixture-only');
+            try {
+              borrow.verifyImmutableInputsForTesting();
+            } catch (error) {
+              guardError = error;
+              rethrow;
+            }
+            transitionChecked = true;
+            expect(
+              borrow.verify,
+              throwsStateError,
+            ); // Existing sealed catalog/root fence stays strict.
+            expect(borrow.authorizesExecution, false);
+            if (corrupt) {
+              final input = File('${owned.transport.path}/${sdkAssets.first}');
+              final original = input.lastModifiedSync();
+              input.setLastModifiedSync(
+                original.add(const Duration(seconds: 1)),
+              );
+              expect(borrow.verifyImmutableInputsForTesting, throwsStateError);
+              input.setLastModifiedSync(original);
+              expect(
+                borrow.verifyImmutableInputsForTesting,
+                throwsStateError,
+              ); // Restoring mtime cannot restore the original ctime.
+              corruptionChecked = true;
+            }
+          },
+        ),
+        throwsStateError,
+      );
+      final container = owned.transport.parent;
+      addTearDown(() {
+        if (container.existsSync()) container.deleteSync(recursive: true);
+      });
+      expect(transitionChecked, true, reason: '$stage: $guardError');
+      expect(corruptionChecked, corrupt);
+      expect(saved.verifyImmutableInputsForTesting, throwsStateError);
+    }
+  });
+
+  test('original session readback verifies exact PID and closes its independent source without publication admission', () async {
+    for (final body in ['12345', '99999', '12345x']) {
+      final owned = ImportedLinkedDartWorkspaceDirectories();
+      var observed = false;
+      await expectLater(
+        owned.prepareWithSealedHandoffForTesting(
+          request: nativeDiagnostic(),
+          nonce: 'a' * 32,
+          assets: {for (final name in sdkAssets) name: '# fixed'},
+          budgetMilliseconds: 30000,
+          handoff: (borrow) async {
+            final marker = File('${owned.transport.path}/sdk-session')
+              ..writeAsStringSync(body);
+            _NativeRoleFixture.changeMode(marker.path, 0x180);
+            if (body == '12345') {
+              borrow.readSessionForTesting(12345);
+              observed = true;
+            } else {
+              expect(
+                () => borrow.readSessionForTesting(12345),
+                throwsStateError,
+              );
+              observed = true;
+            }
+            expect(owned.sessionReadbackRetiredForTesting, true);
+            expect(owned.sessionReadbackVerifiedForTesting, body == '12345');
+            expect(() => borrow.readSessionForTesting(12345), throwsStateError);
+            expect(borrow.verify, throwsStateError);
+            expect(borrow.authorizesExecution, false);
+          },
+        ),
+        throwsStateError,
+      );
+      final container = owned.transport.parent;
+      addTearDown(() {
+        if (container.existsSync()) container.deleteSync(recursive: true);
+      });
+      expect(observed, true);
+    }
+  });
+
+  test('session readback Stop or callback error retires the known source without success', () async {
+    for (final stop in [false, true]) {
+      late ImportedLinkedDartWorkspaceDirectories owned;
+      var reached = false;
+      owned = ImportedLinkedDartWorkspaceDirectories(
+        afterSessionWitnessForTesting: () {
+          reached = true;
+          if (stop) {
+            owned.stop();
+          } else {
+            throw StateError('Injected session witness error');
+          }
+        },
+      );
+      await expectLater(
+        owned.prepareWithSealedHandoffForTesting(
+          request: nativeDiagnostic(),
+          nonce: 'a' * 32,
+          assets: {for (final name in sdkAssets) name: '# fixed'},
+          budgetMilliseconds: 30000,
+          handoff: (borrow) async {
+            final marker = File('${owned.transport.path}/sdk-session')
+              ..writeAsStringSync('12345');
+            _NativeRoleFixture.changeMode(marker.path, 0x180);
+            borrow.readSessionForTesting(12345);
+          },
+        ),
+        throwsStateError,
+      );
+      final container = owned.transport.parent;
+      addTearDown(() {
+        if (container.existsSync()) container.deleteSync(recursive: true);
+      });
+      expect(reached, true);
+      expect(owned.sessionReadbackRetiredForTesting, true);
+      expect(owned.sessionReadbackVerifiedForTesting, false);
+    }
+  });
+
+  test('session readback lost close acknowledgement blocks retirement without retry or deleting output', () async {
+    var closes = 0;
+    final owned = ImportedLinkedDartWorkspaceDirectories(
+      afterSessionCloseForTesting: () {
+        closes++;
+        throw StateError('Injected lost close acknowledgement');
+      },
+    );
+    await expectLater(
+      owned.prepareWithSealedHandoffForTesting(
+        request: nativeDiagnostic(),
+        nonce: 'a' * 32,
+        assets: {for (final name in sdkAssets) name: '# fixed'},
+        budgetMilliseconds: 30000,
+        handoff: (borrow) async {
+          final marker = File('${owned.transport.path}/sdk-session')
+            ..writeAsStringSync('12345');
+          _NativeRoleFixture.changeMode(marker.path, 0x180);
+          borrow.readSessionForTesting(12345);
+        },
+      ),
+      throwsStateError,
+    );
+    final container = owned.transport.parent;
+    addTearDown(() {
+      if (container.existsSync()) container.deleteSync(recursive: true);
+    });
+    expect(closes, 1);
+    expect(owned.sessionReadbackVerifiedForTesting, false);
+    expect(owned.sessionReadbackRetiredForTesting, false);
+    await expectLater(owned.retireTransport(), throwsStateError);
+    expect(closes, 1);
+    expect(
+      File('${owned.transport.path}/sdk-session').readAsStringSync(),
+      '12345',
+    );
+  });
+
+  test('session readback hidden reentry before owner publication at witness and at close remains sticky', () async {
+    for (final phase in ['before-owner', 'witness', 'close']) {
+      late ImportedLinkedDartWorkspaceDirectories owned;
+      late ImportedLinkedDartOriginalHandoff active;
+      var ticks = 0, closes = 0, refused = false;
+      void reenter() {
+        try {
+          active.readSessionForTesting(12345);
+        } on StateError {
+          refused = true;
+        }
+      }
+
+      owned = ImportedLinkedDartWorkspaceDirectories(
+        observerClockForTesting: () {
+          ticks++;
+          if (phase == 'before-owner' && ticks == 2) reenter();
+          return Duration.zero;
+        },
+        afterSessionWitnessForTesting: () {
+          if (phase == 'witness') reenter();
+        },
+        afterSessionCloseForTesting: () {
+          closes++;
+          if (phase == 'close') reenter();
+        },
+      );
+      await expectLater(
+        owned.prepareWithSealedHandoffForTesting(
+          request: nativeDiagnostic(),
+          nonce: 'a' * 32,
+          assets: {for (final name in sdkAssets) name: '# fixed'},
+          budgetMilliseconds: 30000,
+          handoff: (borrow) async {
+            active = borrow;
+            final marker = File('${owned.transport.path}/sdk-session')
+              ..writeAsStringSync('12345');
+            _NativeRoleFixture.changeMode(marker.path, 0x180);
+            expect(() => borrow.readSessionForTesting(12345), throwsStateError);
+          },
+        ),
+        throwsStateError,
+      );
+      final container = owned.transport.parent;
+      addTearDown(() {
+        if (container.existsSync()) container.deleteSync(recursive: true);
+      });
+      expect(refused, true, reason: phase);
+      expect(owned.sessionReadbackVerifiedForTesting, false, reason: phase);
+      expect(closes, phase == 'before-owner' ? 0 : 1, reason: phase);
+      expect(
+        owned.sessionReadbackRetiredForTesting,
+        phase != 'before-owner',
+        reason: phase,
+      );
+    }
+  });
+
+  test('unused expired session borrow refuses before startup clock or resource owner publication', () async {
+    var ticks = 0;
+    final owned = ImportedLinkedDartWorkspaceDirectories(
+      observerClockForTesting: () {
+        ticks++;
+        return Duration.zero;
+      },
+    );
+    late ImportedLinkedDartOriginalHandoff saved;
+    await owned.prepareWithSealedHandoffForTesting(
+      request: nativeDiagnostic(),
+      nonce: 'a' * 32,
+      assets: {for (final name in sdkAssets) name: '# fixed'},
+      budgetMilliseconds: 30000,
+      handoff: (borrow) async {
+        saved = borrow;
+      },
+    );
+    final container = owned.transport.parent;
+    addTearDown(() {
+      if (container.existsSync()) container.deleteSync(recursive: true);
+    });
+    expect(() => saved.readSessionForTesting(12345), throwsStateError);
+    expect(ticks, 1);
+    expect(owned.sessionReadbackRetiredForTesting, false);
+    await owned.retireTransport();
+    await owned.recoverEmpty();
+    expect(owned.cleanupConfirmed, true);
+  });
+
+  test('retained session observations reject changed bytes Stop and hidden revalidation reentry', () async {
+    for (final mode in ['mutate', 'stop', 'reentry']) {
+      late ImportedLinkedDartWorkspaceDirectories owned;
+      late ImportedLinkedDartOriginalHandoff active;
+      var armed = false,
+          clocks = 0,
+          closes = 0,
+          reentered = false,
+          checked = false;
+      owned = ImportedLinkedDartWorkspaceDirectories(
+        observerClockForTesting: () {
+          if (armed) {
+            clocks++;
+            if (mode == 'stop' && clocks == 2) {
+              armed = false;
+              owned.stop();
+            }
+            if (mode == 'reentry' && clocks == 1) {
+              armed = false;
+              try {
+                active.verifySessionReadbackForTesting();
+              } on StateError {
+                reentered = true;
+              }
+            }
+          }
+          return Duration.zero;
+        },
+        afterSessionCloseForTesting: () {
+          closes++;
+        },
+      );
+      await expectLater(
+        owned.prepareWithSealedHandoffForTesting(
+          request: nativeDiagnostic(),
+          nonce: 'a' * 32,
+          assets: {for (final name in sdkAssets) name: '# fixed'},
+          budgetMilliseconds: 30000,
+          handoff: (borrow) async {
+            active = borrow;
+            final marker = File('${owned.transport.path}/sdk-session')
+              ..writeAsStringSync('12345');
+            _NativeRoleFixture.changeMode(marker.path, 0x180);
+            borrow.readSessionForTesting(12345);
+            borrow.verifySessionReadbackForTesting();
+            expect(owned.sessionReadbackVerifiedForTesting, true);
+            if (mode == 'mutate') {
+              marker.writeAsStringSync('99999');
+            } else {
+              armed = true;
+            }
+            expect(borrow.verifySessionReadbackForTesting, throwsStateError);
+            if (mode == 'mutate') {
+              marker.writeAsStringSync('12345');
+            }
+            expect(borrow.verifySessionReadbackForTesting, throwsStateError);
+            checked = true;
+          },
+        ),
+        throwsStateError,
+      );
+      final container = owned.transport.parent;
+      addTearDown(() {
+        if (container.existsSync()) container.deleteSync(recursive: true);
+      });
+      expect(checked, true, reason: mode);
+      expect(closes, 1);
+      expect(owned.sessionReadbackRetiredForTesting, true);
+      expect(owned.sessionReadbackVerifiedForTesting, false);
+      if (mode == 'reentry') expect(reentered, true);
+      if (mode == 'stop') expect(clocks, 2);
+    }
+  });
+
+  test('retained session observations cannot be restored through an expired borrow', () async {
+    final owned = ImportedLinkedDartWorkspaceDirectories();
+    late ImportedLinkedDartOriginalHandoff saved;
+    var checked = false;
+    await expectLater(
+      owned.prepareWithSealedHandoffForTesting(
+        request: nativeDiagnostic(),
+        nonce: 'a' * 32,
+        assets: {for (final name in sdkAssets) name: '# fixed'},
+        budgetMilliseconds: 30000,
+        handoff: (borrow) async {
+          saved = borrow;
+          final marker = File('${owned.transport.path}/sdk-session')
+            ..writeAsStringSync('12345');
+          _NativeRoleFixture.changeMode(marker.path, 0x180);
+          borrow.readSessionForTesting(12345);
+          borrow.verifySessionReadbackForTesting();
+          checked = true;
+        },
+      ),
+      throwsStateError,
+    );
+    final container = owned.transport.parent;
+    addTearDown(() {
+      if (container.existsSync()) container.deleteSync(recursive: true);
+    });
+    expect(checked, true);
+    expect(saved.verifySessionReadbackForTesting, throwsStateError);
+    expect(owned.sessionReadbackVerifiedForTesting, false);
+    expect(owned.sessionReadbackRetiredForTesting, true);
+  });
+
+  test('original sealed v2 owner runs only fixed metadata producer and independent observer', () async {
+    const python =
+        '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12';
+    expect(
+      File(python).existsSync(),
+      true,
+      reason: 'Owner-existing Python3.12 fixture prerequisite.',
+    );
+    final request = nativeSupportDiagnostic();
+    File(request.python).deleteSync();
+    Link(
+      request.python,
+    ).createSync(python); // Replace only this test-owned synthetic interpreter.
+    final owned = ImportedLinkedDartWorkspaceDirectories();
+    var completed = false;
+    late ImportedLinkedDartOriginalHandoff expired;
+    addTearDown(() {
+      if (!completed) {
+        return; // Preserve failed native scratch for explicit investigation.
+      }
+      expect(owned.producerProcessSettledForTesting, true);
+      expect(owned.outputObserverProcessSettledForTesting, true);
+      final container = owned.transport.parent;
+      if (container.existsSync()) container.deleteSync(recursive: true);
+    });
+    await owned.prepareWithSealedHandoffForTesting(
+      request: request,
+      nonce: 'a' * 32,
+      assets: {for (final name in sdkAssets) name: '# fixed'},
+      budgetMilliseconds: 30000,
+      handoff: (borrow) async {
+        expired = borrow;
+        borrow.installFixedActions();
+        try {
+          await borrow.runFixedWorkspaceLifecycleForTesting();
+          borrow.verifyPublishedOutputForTesting();
+          expect(owned.publishedOutputObservedForTesting, true);
+          expect(owned.publishedDirectoryAnchorRetiredForTesting, false);
+        } catch (_) {
+          stdout.writeln(
+            jsonEncode({
+              'owned_fixture': owned.transport.path,
+              'producer_entered': owned.producerNativeEnteredForTesting,
+              'producer_settled': owned.producerProcessSettledForTesting,
+              'readback': owned.sessionReadbackVerifiedForTesting,
+              'observer_started': owned.outputObserverStartedForTesting,
+              'observer_entered': owned.outputObserverNativeEnteredForTesting,
+              'observer_settled': owned.outputObserverProcessSettledForTesting,
+            }),
+          );
+          rethrow;
+        }
+      },
+    );
+    completed = true;
+    expect(expired.authorizesExecution, false);
+    expect(expired.runFixedWorkspaceLifecycleForTesting, throwsStateError);
+    expect(owned.producerNativeEnteredForTesting, true);
+    expect(owned.producerProcessSettledForTesting, true);
+    expect(owned.sessionReadbackVerifiedForTesting, true);
+    expect(owned.sessionReadbackRetiredForTesting, true);
+    expect(owned.publishedDirectoryAnchorRetiredForTesting, true);
+    expect(owned.outputObserverStartedForTesting, true);
+    expect(owned.outputObserverNativeEnteredForTesting, true);
+    expect(owned.outputObserverProcessSettledForTesting, true);
+    expect(owned.outputObserverResourcesPreparedForTesting, false);
+    expect(owned.transport.listSync().length, 6);
+    expect(
+      File('${owned.transport.path}/sdk-session').readAsStringSync(),
+      matches(RegExp(r'^[0-9]{1,10}$')),
+    );
+    final published = {
+      for (final entry in owned.transport.listSync())
+        entry.path: File(entry.path).readAsBytesSync(),
+    };
+    for (var attempt = 0; attempt < 2; attempt++) {
+      await expectLater(
+        owned.retireTransport(),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'reason',
+            'Published output requires scoped retirement; preserve outputs.',
+          ),
+        ),
+      );
+      expect({
+        for (final entry in owned.transport.listSync())
+          entry.path: File(entry.path).readAsBytesSync(),
+      }, published);
+    }
+    expect(owned.workspace.listSync(), isEmpty);
+    expect(expired.verifyPublishedOutputForTesting, throwsStateError);
+    expect(owned.publishedOutputObservedForTesting, false);
+  });
+
+  test('published directory lost close acknowledgement and swallowed reentry preserve outputs without retry', () async {
+    for (final mode in ['lost acknowledgement', 'reentry']) {
+      const python =
+          '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12';
+      final request = nativeSupportDiagnostic();
+      File(request.python).deleteSync();
+      Link(request.python).createSync(python);
+      var closes = 0, reachedOutput = false, completed = false;
+      late ImportedLinkedDartWorkspaceDirectories owned;
+      owned = ImportedLinkedDartWorkspaceDirectories(
+        afterPublishedAnchorCloseForTesting: () {
+          closes++;
+          if (mode == 'reentry') {
+            expect(
+              owned.closePublishedDirectoryAnchorForTesting,
+              throwsStateError,
+            );
+          } else {
+            throw StateError('Deliberately lost anchor close acknowledgement');
+          }
+        },
+      );
+      addTearDown(() {
+        if (!completed) return;
+        // Harness-only removal after positive native close and both reapers;
+        // module acknowledgement intentionally remains unknown.
+        final container = owned.transport.parent;
+        if (container.existsSync()) container.deleteSync(recursive: true);
+      });
+      await expectLater(
+        owned.prepareWithSealedHandoffForTesting(
+          request: request,
+          nonce: 'a' * 32,
+          assets: {for (final name in sdkAssets) name: '# fixed'},
+          budgetMilliseconds: 30000,
+          handoff: (borrow) async {
+            borrow.installFixedActions();
+            await borrow.runFixedWorkspaceLifecycleForTesting();
+            borrow.verifyPublishedOutputForTesting();
+            reachedOutput = true;
+          },
+        ),
+        throwsStateError,
+      );
+      expect(reachedOutput, true, reason: mode);
+      expect(closes, 1);
+      expect(owned.publishedDirectoryAnchorRetiredForTesting, false);
+      expect(owned.producerProcessSettledForTesting, true);
+      expect(owned.outputObserverProcessSettledForTesting, true);
+      final before = {
+        for (final entry in owned.transport.listSync())
+          entry.path: File(entry.path).readAsBytesSync(),
+      };
+      expect(before.length, 6);
+      for (var attempt = 0; attempt < 2; attempt++) {
+        expect(owned.closePublishedDirectoryAnchorForTesting, throwsStateError);
+        await expectLater(owned.retireTransport(), throwsStateError);
+        expect(closes, 1);
+        expect(owned.publishedDirectoryAnchorRetiredForTesting, false);
+        expect({
+          for (final entry in owned.transport.listSync())
+            entry.path: File(entry.path).readAsBytesSync(),
+        }, before);
+      }
+      completed = true;
+    }
+  });
+
+  test(
+    'original published handle transfers only to closed-scope metadata checks',
+    () async {
+      for (final mode in [
+        'positive',
+        'marker',
+        'extra',
+        'Stop',
+        'close Stop',
+        'close failure',
+        'premature',
+        'replay',
+      ]) {
+        const python =
+            '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12';
+        final request = nativeSupportDiagnostic();
+        File(request.python).deleteSync();
+        Link(request.python).createSync(python);
+        late ImportedLinkedDartWorkspaceDirectories owned;
+        owned = ImportedLinkedDartWorkspaceDirectories(
+          afterParentCloseForTesting: (_) {
+            if (mode == 'close Stop') owned.stop();
+            if (mode == 'close failure') {
+              throw StateError(
+                'Deliberately lost creator close acknowledgement',
+              );
+            }
+          },
+        );
+        var reachedOutput = false, completed = false;
+        late ImportedLinkedDartOriginalHandoff expired;
+        addTearDown(() {
+          if (!completed) return;
+          expect(owned.publishedDirectoryAnchorRetiredForTesting, true);
+          final container = owned.transport.parent;
+          if (container.existsSync()) container.deleteSync(recursive: true);
+        });
+        final preparation = owned.prepareWithSealedHandoffForTesting(
+          request: request,
+          nonce: 'a' * 32,
+          assets: {for (final name in sdkAssets) name: '# fixed'},
+          budgetMilliseconds: 30000,
+          handoff: (borrow) async {
+            expired = borrow;
+            borrow.installFixedActions();
+            await borrow.runFixedWorkspaceLifecycleForTesting();
+            borrow.retainPublishedDirectoryForTesting();
+            reachedOutput = true;
+            if (mode == 'premature') {
+              expect(
+                owned.verifyRetainedPublishedDirectoryForTesting,
+                throwsStateError,
+              );
+            } else if (mode == 'replay') {
+              expect(
+                borrow.retainPublishedDirectoryForTesting,
+                throwsStateError,
+              );
+            }
+          },
+        );
+        if (mode == 'premature' ||
+            mode == 'replay' ||
+            mode == 'close failure') {
+          await expectLater(preparation, throwsStateError);
+          expect(owned.publishedDirectoryAnchorRetiredForTesting, true);
+          expect(
+            owned.verifyRetainedPublishedDirectoryForTesting,
+            throwsStateError,
+          );
+        } else if (mode == 'close Stop') {
+          await preparation;
+          expect(owned.publishedDirectoryAnchorRetiredForTesting, true);
+          expect(
+            owned.verifyRetainedPublishedDirectoryForTesting,
+            throwsStateError,
+          );
+        } else {
+          await preparation;
+          expect(owned.publishedDirectoryAnchorRetiredForTesting, false);
+          owned.verifyRetainedPublishedDirectoryForTesting();
+          expect(expired.retainPublishedDirectoryForTesting, throwsStateError);
+          owned.verifyRetainedPublishedDirectoryForTesting();
+          if (mode != 'positive') {
+            final marker = File('${owned.transport.path}/sdk-session');
+            final before = marker.readAsBytesSync();
+            final extra = File('${owned.transport.path}/unexpected');
+            if (mode == 'marker') {
+              marker.writeAsBytesSync(List.filled(before.length, 48));
+            } else if (mode == 'extra') {
+              extra.writeAsStringSync('extra');
+            } else {
+              owned.stop();
+            }
+            expect(
+              owned.verifyRetainedPublishedDirectoryForTesting,
+              throwsStateError,
+            );
+            if (mode == 'marker') marker.writeAsBytesSync(before);
+            if (mode == 'extra') extra.deleteSync();
+            expect(
+              owned.verifyRetainedPublishedDirectoryForTesting,
+              throwsStateError,
+            );
+          }
+          owned.closePublishedDirectoryAnchorForTesting();
+          expect(owned.publishedDirectoryAnchorRetiredForTesting, true);
+          owned.closePublishedDirectoryAnchorForTesting(); // Known close is idempotent.
+        }
+        expect(reachedOutput, true, reason: mode);
+        expect(owned.producerProcessSettledForTesting, true);
+        expect(owned.outputObserverProcessSettledForTesting, true);
+        expect(owned.transport.listSync().length, 6);
+        await expectLater(owned.retireTransport(), throwsStateError);
+        expect(owned.transport.listSync().length, 6);
+        completed = true;
+      }
+    },
+  );
+
+  test('original held directory retires only six witnessed files and preserves uncertain remainder', () async {
+    for (final mode in [
+      'positive',
+      'Stop',
+      'lost unlink acknowledgement',
+      'extra',
+      'reentry',
+      'prechange',
+      'lost close acknowledgement',
+    ]) {
+      const python =
+          '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12';
+      final request = nativeSupportDiagnostic();
+      File(request.python).deleteSync();
+      Link(request.python).createSync(python);
+      var unlinks = 0, closes = 0, completed = false;
+      late ImportedLinkedDartWorkspaceDirectories owned;
+      owned = ImportedLinkedDartWorkspaceDirectories(
+        afterPublishedUnlinkForTesting: (_) {
+          unlinks++;
+          if (unlinks != 1) return;
+          if (mode == 'Stop') owned.stop();
+          if (mode == 'lost unlink acknowledgement') {
+            throw StateError('Lost unlink acknowledgement');
+          }
+          if (mode == 'extra') {
+            File('${owned.transport.path}/unexpected')
+                .writeAsStringSync('preserve');
+          }
+          if (mode == 'reentry') {
+            expect(owned.retirePublishedFilesForTesting, throwsStateError);
+          }
+        },
+        afterPublishedAnchorCloseForTesting: () {
+          closes++;
+          if (mode == 'lost close acknowledgement') {
+            throw StateError('Lost retirement close acknowledgement');
+          }
+        },
+      );
+      addTearDown(() {
+        if (!completed) return; // Preserve unexpected failed scratch.
+        final container = owned.transport.parent;
+        if (container.existsSync()) container.deleteSync(recursive: true);
+      });
+      await owned.prepareWithSealedHandoffForTesting(
+        request: request,
+        nonce: 'a' * 32,
+        assets: {for (final name in sdkAssets) name: '# fixed'},
+        budgetMilliseconds: 30000,
+        handoff: (borrow) async {
+          borrow.installFixedActions();
+          await borrow.runFixedWorkspaceLifecycleForTesting();
+          borrow.retainPublishedDirectoryForTesting();
+        },
+      );
+      owned.verifyRetainedPublishedDirectoryForTesting();
+      expect(owned.producerProcessSettledForTesting, true);
+      expect(owned.outputObserverProcessSettledForTesting, true);
+      final originals = {
+        for (final entry in owned.transport.listSync())
+          entry.path: File(entry.path).readAsBytesSync(),
+      };
+      expect(originals.length, 6);
+      if (mode == 'prechange') {
+        File('${owned.transport.path}/unexpected')
+            .writeAsStringSync('preserve');
+      }
+      if (mode == 'positive') {
+        owned.retirePublishedFilesForTesting();
+        expect(owned.publishedFilesRetiredForTesting, true);
+        expect(owned.transport.listSync(), isEmpty);
+      } else {
+        expect(
+          owned.retirePublishedFilesForTesting,
+          throwsStateError,
+          reason: mode,
+        );
+        expect(owned.publishedFilesRetiredForTesting, false);
+      }
+      final remaining = {
+        for (final entry in owned.transport.listSync())
+          entry.path: File(entry.path).readAsBytesSync(),
+      };
+      for (final entry in originals.entries) {
+        if (remaining.containsKey(entry.key)) {
+          expect(remaining[entry.key], entry.value);
+        }
+      }
+      if (mode == 'positive' || mode == 'lost close acknowledgement') {
+        expect(unlinks, 6);
+        expect(remaining, isEmpty);
+      } else if (mode == 'prechange') {
+        expect(unlinks, 0);
+        expect(remaining.length, 7);
+        owned.closePublishedDirectoryAnchorForTesting();
+      } else {
+        expect(unlinks, 1);
+        expect(remaining.length, mode == 'extra' ? 6 : 5);
+      }
+      expect(closes, 1);
+      expect(
+        owned.publishedDirectoryAnchorRetiredForTesting,
+        mode != 'lost close acknowledgement',
+      );
+      for (var attempt = 0; attempt < 2; attempt++) {
+        expect(owned.retirePublishedFilesForTesting, throwsStateError);
+        expect({
+          for (final entry in owned.transport.listSync())
+            entry.path: File(entry.path).readAsBytesSync(),
+        }, remaining);
+        expect(closes, 1);
+      }
+      completed =
+          true; // Harness cleanup is separate from lost module acknowledgement.
+    }
+  });
+
+  test('acknowledged published empty-root cleanup removes only unchanged original parents', () async {
+    for (final mode in [
+      'positive',
+      'transport extra',
+      'transport metadata',
+      'workspace extra',
+      'container extra',
+      'Stop',
+      'lost close',
+    ]) {
+      const python =
+          '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12';
+      final request = nativeSupportDiagnostic();
+      File(request.python).deleteSync();
+      Link(request.python).createSync(python);
+      var closes = 0, completed = false, forbidEnumeration = false;
+      var enumerations = 0;
+      final owned = ImportedLinkedDartWorkspaceDirectories(
+        beforeContainerEnumerationForTesting: () {
+          if (forbidEnumeration) throw StateError('Cleanup must not enumerate');
+          enumerations++;
+        },
+        afterPublishedAnchorCloseForTesting: () {
+          closes++;
+          if (mode == 'lost close') {
+            throw StateError('Lost final close acknowledgement');
+          }
+        },
+      );
+      addTearDown(() {
+        if (!completed) return;
+        final container = owned.transport.parent;
+        if (container.existsSync()) container.deleteSync(recursive: true);
+      });
+      await owned.prepareWithSealedHandoffForTesting(
+        request: request,
+        nonce: 'a' * 32,
+        assets: {for (final name in sdkAssets) name: '# fixed'},
+        budgetMilliseconds: 30000,
+        handoff: (borrow) async {
+          borrow.installFixedActions();
+          await borrow.runFixedWorkspaceLifecycleForTesting();
+          borrow.retainPublishedDirectoryForTesting();
+        },
+      );
+      expect(owned.producerProcessSettledForTesting, true);
+      expect(owned.outputObserverProcessSettledForTesting, true);
+      if (mode == 'lost close') {
+        expect(owned.retirePublishedFilesForTesting, throwsStateError);
+        expect(owned.publishedFilesRetiredForTesting, false);
+      } else {
+        owned.retirePublishedFilesForTesting();
+        expect(owned.publishedFilesRetiredForTesting, true);
+      }
+      expect(owned.transport.listSync(), isEmpty);
+      expect(closes, 1);
+      expect(
+        enumerations,
+        greaterThan(0),
+      ); // Prove the fault seam was active during preparation.
+      final beforeCleanup = enumerations;
+      forbidEnumeration = true;
+      final container = owned.transport.parent;
+      if (mode == 'transport extra' || mode == 'transport metadata') {
+        final file = File('${owned.transport.path}/preserve');
+        file.writeAsStringSync('preserve');
+        if (mode == 'transport metadata') file.deleteSync();
+      } else if (mode == 'workspace extra') {
+        File('${owned.workspace.path}/preserve').writeAsStringSync('preserve');
+      } else if (mode == 'container extra') {
+        File('${container.path}/preserve').writeAsStringSync('preserve');
+      } else if (mode == 'Stop') {
+        owned.stop();
+      }
+      if (mode == 'positive') {
+        await owned.recoverEmpty();
+        expect(owned.cleanupConfirmed, true);
+        expect(container.existsSync(), false);
+        await owned.recoverEmpty(); // Acknowledged completion is idempotent.
+      } else {
+        for (var attempt = 0; attempt < 2; attempt++) {
+          await expectLater(
+            owned.recoverEmpty(),
+            throwsA(anyOf(isA<StateError>(), isA<FileSystemException>())),
+          );
+          expect(owned.cleanupConfirmed, false);
+          expect(container.existsSync(), true);
+          expect(owned.transport.existsSync(), true);
+          expect(owned.workspace.existsSync(), true);
+          expect(closes, 1);
+        }
+        if (mode == 'transport extra') {
+          expect(
+            File('${owned.transport.path}/preserve').readAsStringSync(),
+            'preserve',
+          );
+        }
+        if (mode == 'workspace extra') {
+          expect(
+            File('${owned.workspace.path}/preserve').readAsStringSync(),
+            'preserve',
+          );
+        }
+        if (mode == 'container extra') {
+          expect(
+            File('${container.path}/preserve').readAsStringSync(),
+            'preserve',
+          );
+        }
+      }
+      expect(enumerations, beforeCleanup);
+      completed = true;
+    }
+  });
+
+  test('anchor close callback cannot queue recovery that observes a later retirement', () async {
+    for (final loseClose in [false, true]) {
+      const python =
+          '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12';
+      final request = nativeSupportDiagnostic();
+      File(request.python).deleteSync();
+      Link(request.python).createSync(python);
+      Future<void>? premature;
+      var closes = 0, completed = false;
+      late ImportedLinkedDartWorkspaceDirectories owned;
+      owned = ImportedLinkedDartWorkspaceDirectories(
+        afterPublishedAnchorCloseForTesting: () {
+          closes++;
+          premature = expectLater(owned.recoverEmpty(), throwsStateError);
+          if (loseClose) {
+            throw StateError('Deliberately lost outer close acknowledgement');
+          }
+        },
+      );
+      addTearDown(() {
+        if (!completed) return;
+        final container = owned.transport.parent;
+        if (container.existsSync()) container.deleteSync(recursive: true);
+      });
+      await owned.prepareWithSealedHandoffForTesting(
+        request: request,
+        nonce: 'a' * 32,
+        assets: {for (final name in sdkAssets) name: '# fixed'},
+        budgetMilliseconds: 30000,
+        handoff: (borrow) async {
+          borrow.installFixedActions();
+          await borrow.runFixedWorkspaceLifecycleForTesting();
+          borrow.retainPublishedDirectoryForTesting();
+        },
+      );
+      if (loseClose) {
+        expect(owned.retirePublishedFilesForTesting, throwsStateError);
+      } else {
+        owned.retirePublishedFilesForTesting();
+      }
+      expect(premature, isNotNull);
+      await premature!; // Observe the callback's deliberately unawaited action.
+      expect(closes, 1);
+      expect(owned.producerProcessSettledForTesting, true);
+      expect(owned.outputObserverProcessSettledForTesting, true);
+      expect(owned.transport.existsSync(), true);
+      expect(owned.workspace.existsSync(), true);
+      expect(owned.transport.listSync(), isEmpty);
+      expect(owned.publishedFilesRetiredForTesting, !loseClose);
+      if (loseClose) {
+        await expectLater(owned.recoverEmpty(), throwsStateError);
+        expect(owned.cleanupConfirmed, false);
+      } else {
+        await owned.recoverEmpty();
+        expect(owned.cleanupConfirmed, true);
+      }
+      expect(closes, 1);
+      completed = true;
+    }
+  });
+
+  test('lost original parent removal acknowledgement never adopts restored paths or retries', () async {
+    for (final index in [1, 2, 3]) {
+      for (final restore in [false, true]) {
+        const python =
+            '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12';
+        final request = nativeSupportDiagnostic();
+        File(request.python).deleteSync();
+        Link(request.python).createSync(python);
+        var removals = 0, completed = false;
+        String? removed;
+        final owned = ImportedLinkedDartWorkspaceDirectories(
+          afterPublishedParentRemovalForTesting: (name) {
+            removals++;
+            if (removals != index) return;
+            removed = name;
+            expect(Directory(name).existsSync(), false);
+            if (restore) {
+              Directory(name).createSync();
+              File('$name/preserve').writeAsStringSync('new fixture bytes');
+            }
+            throw StateError(
+              'Deliberately lost parent removal acknowledgement',
+            );
+          },
+        );
+        addTearDown(() {
+          if (!completed) return;
+          final container = owned.transport.parent;
+          if (container.existsSync()) container.deleteSync(recursive: true);
+        });
+        await owned.prepareWithSealedHandoffForTesting(
+          request: request,
+          nonce: 'a' * 32,
+          assets: {for (final name in sdkAssets) name: '# fixed'},
+          budgetMilliseconds: 30000,
+          handoff: (borrow) async {
+            borrow.installFixedActions();
+            await borrow.runFixedWorkspaceLifecycleForTesting();
+            borrow.retainPublishedDirectoryForTesting();
+          },
+        );
+        owned.retirePublishedFilesForTesting();
+        expect(owned.publishedFilesRetiredForTesting, true);
+        expect(owned.publishedDirectoryAnchorRetiredForTesting, true);
+        expect(owned.producerProcessSettledForTesting, true);
+        expect(owned.outputObserverProcessSettledForTesting, true);
+        await expectLater(owned.recoverEmpty(), throwsStateError);
+        expect(removed, isNotNull);
+        final remaining = [
+          owned.workspace.existsSync(),
+          owned.transport.existsSync(),
+          owned.transport.parent.existsSync(),
+        ];
+        for (var attempt = 0; attempt < 2; attempt++) {
+          await expectLater(owned.recoverEmpty(), throwsStateError);
+          expect(removals, index);
+          expect(owned.cleanupConfirmed, false);
+          expect([
+            owned.workspace.existsSync(),
+            owned.transport.existsSync(),
+            owned.transport.parent.existsSync(),
+          ], remaining);
+          expect(Directory(removed!).existsSync(), restore);
+          if (restore) {
+            expect(
+              File('$removed/preserve').readAsStringSync(),
+              'new fixture bytes',
+            );
+          }
+        }
+        completed = true; // Harness owns any restored replacement fixture.
+      }
+    }
+  });
+
+  test('original native snapshot precheck binds real app helpers without SDK execution', () async {
+    for (final mode in [
+      'positive',
+      'malformed helper',
+      'input mutation',
+      'Stop',
+    ]) {
+      const python =
+          '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12';
+      final request = nativeSupportDiagnostic();
+      File(request.python).deleteSync();
+      Link(request.python).createSync(python);
+      final assets = {
+        for (final name in sdkAssets)
+          name: File('tools/$name').readAsStringSync(),
+      };
+      if (mode == 'malformed helper') {
+        assets[sdkAssets.first] = 'not valid Python @';
+      }
+      var mutated = false, stopped = false, completed = false;
+      final watch = Stopwatch()..start();
+      late ImportedLinkedDartWorkspaceDirectories owned;
+      owned = ImportedLinkedDartWorkspaceDirectories(
+        afterSessionWitnessForTesting: () {
+          if (mode == 'input mutation') {
+            mutated = true;
+            File('${owned.transport.path}/request.json')
+                .setLastModifiedSync(DateTime.utc(2001));
+          }
+        },
+        observerClockForTesting: () {
+          if (mode == 'Stop' &&
+              !stopped &&
+              owned.outputObserverNativeEnteredForTesting) {
+            stopped = true;
+            owned.stop();
+          }
+          return watch.elapsed;
+        },
+      );
+      late ImportedLinkedDartOriginalHandoff expired;
+      addTearDown(() {
+        if (!completed) return; // Preserve unexpected native failure scratch.
+        final container = owned.transport.parent;
+        if (container.existsSync()) container.deleteSync(recursive: true);
+      });
+      final prepared = owned.prepareWithSealedHandoffForTesting(
+        request: request,
+        nonce: 'a' * 32,
+        assets: assets,
+        budgetMilliseconds: 30000,
+        handoff: (borrow) async {
+          expired = borrow;
+          borrow.installFixedActions();
+          await borrow.runFixedSnapshotPrecheckForTesting();
+          expect(borrow.authorizesExecution, false);
+          borrow.verifyPublishedOutputForTesting();
+          borrow.retainPublishedDirectoryForTesting();
+        },
+      );
+      if (mode == 'positive') {
+        await prepared;
+        expect(owned.publishedOutputObservedForTesting, true);
+        expect(owned.transport.listSync().length, 6);
+        expect(expired.runFixedSnapshotPrecheckForTesting, throwsStateError);
+        owned.verifyRetainedPublishedDirectoryForTesting();
+        owned.retirePublishedFilesForTesting();
+        await owned.recoverEmpty();
+        expect(owned.cleanupConfirmed, true);
+        expect(owned.transport.parent.existsSync(), false);
+      } else {
+        await expectLater(prepared, throwsStateError);
+        expect(owned.publishedOutputObservedForTesting, false);
+        expect(owned.transport.existsSync(), true);
+        expect(
+          owned.transport.listSync().length,
+          mode == 'malformed helper' ? 5 : 6,
+        );
+        if (mode == 'malformed helper') {
+          expect(owned.outputObserverStartedForTesting, false);
+        }
+        if (mode == 'input mutation') expect(mutated, true);
+        if (mode == 'Stop') expect(stopped, true);
+      }
+      expect(owned.producerNativeEnteredForTesting, true);
+      expect(owned.producerProcessSettledForTesting, true);
+      if (owned.outputObserverStartedForTesting) {
+        expect(owned.outputObserverProcessSettledForTesting, true);
+      }
+      completed = true;
+    }
+  });
+
+  test('original native ownership purpose reaches only its fixed captured phase and settles refusal', () async {
+    const python =
+        '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12';
+    final request = nativeSupportDiagnostic();
+    File(request.python).deleteSync();
+    Link(request.python).createSync(python);
+    final assets = {
+      for (final name in sdkAssets)
+        name: File('tools/$name').readAsStringSync(),
+    };
+    assets[sdkAssets.first] =
+        '${assets[sdkAssets.first]}\n'
+        'def _preflight_captured_sdk_owner(*args):\n'
+        '    raise ValueError("fixed ownership phase fixture refusal")\n';
+    final owned = ImportedLinkedDartWorkspaceDirectories();
+    var settled = false;
+    addTearDown(() {
+      if (!settled) {
+        return; // Preserve scratch until the actual child is reaped.
+      }
+      final container = owned.transport.parent;
+      if (container.existsSync()) container.deleteSync(recursive: true);
+    });
+    await expectLater(
+      owned.prepareWithSealedHandoffForTesting(
+        request: request,
+        nonce: 'a' * 32,
+        assets: assets,
+        budgetMilliseconds: 30000,
+        handoff: (borrow) async {
+          borrow.installFixedActions();
+          await borrow.runFixedOwnershipPrecheckForTesting();
+        },
+      ),
+      throwsStateError,
+    );
+    expect(owned.producerNativeEnteredForTesting, true);
+    expect(owned.producerProcessSettledForTesting, true);
+    expect(owned.outputObserverStartedForTesting, false);
+    expect(owned.transport.listSync().length, 5);
+    expect(File('${owned.transport.path}/sdk-session').existsSync(), false);
+    expect(
+      owned.cleanupConfirmed,
+      false,
+    ); // Fixture removal is not ASG cleanup evidence.
+    settled = true;
+  });
+
+  test('original native ownership precheck accepts actual matching typed copy histories', () async {
+    final request = await matchingNativeSupportDiagnostic();
+    const qualify = r'''
+import sys,json
+sys.path.insert(0,sys.argv[1])
+import imported_linked_dart_diagnostics as diagnostic
+import imported_linked_commit_edit_comparison as comparison
+import imported_linked_commit_copy_recheck as reader
+import prepare_self_candidate as candidate
+data,_,compared,_=diagnostic.diagnostics_request(sys.argv[2],comparison,reader)
+owner=diagnostic.acquisition_owner_class(comparison,reader)(compared,candidate)
+actual=[]
+original=owner.classify
+def classify(*args):
+ actual.extend(args[0])
+ return original(*args)
+owner.classify=classify
+try:
+ try:
+  owner.acquire_copies_readonly()
+  print(json.dumps(dict(matching=True)))
+ except reader.Refusal as error:
+  print(json.dumps(dict(matching=False,reason=error.reason,actual=actual,expected=compared)))
+finally:owner.finish_cleanup()
+''';
+    final qualification = await Process.run(
+      '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12',
+      [
+        '-I',
+        '-S',
+        '-B',
+        '-c',
+        qualify,
+        Directory('tools').resolveSymbolicLinksSync(),
+        request.requestJson,
+      ],
+    );
+    expect(qualification.exitCode, 0, reason: qualification.stderr.toString());
+    final checked =
+        jsonDecode(qualification.stdout.toString()) as Map<String, dynamic>;
+    expect(checked['matching'], true, reason: qualification.stdout.toString());
+    final owned = ImportedLinkedDartWorkspaceDirectories();
+    var completed = false;
+    addTearDown(() {
+      if (!completed) return;
+      final container = owned.transport.parent;
+      if (container.existsSync()) container.deleteSync(recursive: true);
+    });
+    await owned.prepareWithSealedHandoffForTesting(
+      request: request,
+      nonce: 'a' * 32,
+      assets: {
+        for (final name in sdkAssets)
+          name: File('tools/$name').readAsStringSync(),
+      },
+      budgetMilliseconds: 30000,
+      handoff: (borrow) async {
+        borrow.installFixedActions();
+        await borrow.runFixedOwnershipPrecheckForTesting();
+        expect(borrow.authorizesExecution, false);
+        borrow.verifyPublishedOutputForTesting();
+        borrow.retainPublishedDirectoryForTesting();
+      },
+    );
+    expect(owned.producerProcessSettledForTesting, true);
+    expect(owned.publishedOutputObservedForTesting, true);
+    owned.verifyRetainedPublishedDirectoryForTesting();
+    owned.retirePublishedFilesForTesting();
+    await owned.recoverEmpty();
+    expect(owned.cleanupConfirmed, true);
+    expect(owned.transport.parent.existsSync(), false);
+    completed = true;
+  });
+
+  test(
+    'native matching ownership refuses Stop and copy or sealed input mutation',
+    () async {
+      for (final mode in ['Stop', 'copy mutation', 'sealed mutation']) {
+        final request = await matchingNativeSupportDiagnostic();
+        var stopped = false, mutated = false, settled = false;
+        final watch = Stopwatch()..start();
+        late ImportedLinkedDartWorkspaceDirectories owned;
+        owned = ImportedLinkedDartWorkspaceDirectories(
+          afterSessionWitnessForTesting: () {
+            if (mode == 'sealed mutation') {
+              File('${owned.transport.path}/request.json')
+                  .setLastModifiedSync(DateTime.utc(2001));
+              mutated = true;
+            }
+          },
+          observerClockForTesting: () {
+            if (mode == 'Stop' &&
+                !stopped &&
+                owned.producerNativeEnteredForTesting) {
+              stopped = true;
+              owned.stop();
+            }
+            return watch.elapsed;
+          },
+        );
+        addTearDown(() {
+          if (!settled) return;
+          final container = owned.transport.parent;
+          if (container.existsSync()) container.deleteSync(recursive: true);
+        });
+        await expectLater(
+          owned.prepareWithSealedHandoffForTesting(
+            request: request,
+            nonce: 'a' * 32,
+            assets: {
+              for (final name in sdkAssets)
+                name: File('tools/$name').readAsStringSync(),
+            },
+            budgetMilliseconds: 30000,
+            handoff: (borrow) async {
+              borrow.installFixedActions();
+              if (mode == 'copy mutation') {
+                File(
+                  '${request.comparison.proposedCopy}/${request.selectedPath}',
+                ).writeAsStringSync('changed fixture bytes\n');
+                mutated = true;
+              }
+              await borrow.runFixedOwnershipPrecheckForTesting();
+            },
+          ),
+          throwsStateError,
+        );
+        expect(owned.producerNativeEnteredForTesting, true);
+        expect(owned.producerProcessSettledForTesting, true);
+        if (owned.outputObserverStartedForTesting) {
+          expect(owned.outputObserverProcessSettledForTesting, true);
+        }
+        expect(owned.publishedOutputObservedForTesting, false);
+        expect(owned.cleanupConfirmed, false);
+        expect(owned.workspace.listSync(), isEmpty);
+        expect(
+          owned.transport.listSync().length,
+          mode == 'sealed mutation' ? 6 : 5,
+        );
+        if (mode == 'Stop') expect(stopped, true);
+        if (mode != 'Stop') expect(mutated, true);
+        if (mode == 'sealed mutation') {
+          final marker = File('${owned.transport.path}/sdk-session');
+          final bytes = marker.readAsBytesSync();
+          await expectLater(owned.retireTransport(), throwsStateError);
+          expect(marker.readAsBytesSync(), bytes);
+          expect(owned.transport.listSync().length, 6);
+        }
+        settled = true;
+      }
+    },
+  );
+
+  test('native ownership refuses parser-only copy labels with actual missing selected files', () async {
+    const python =
+        '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12';
+    final request = nativeSupportDiagnostic();
+    expect(
+      File('${request.comparison.originalCopy}/${request.selectedPath}')
+          .existsSync(),
+      false,
+    );
+    expect(
+      File('${request.comparison.proposedCopy}/${request.selectedPath}')
+          .existsSync(),
+      false,
+    );
+    File(request.python).deleteSync();
+    Link(request.python).createSync(python);
+    final owned = ImportedLinkedDartWorkspaceDirectories();
+    var settled = false;
+    addTearDown(() {
+      if (!settled) {
+        return; // Keep unconfirmed failure scratch for recovery.
+      }
+      final container = owned.transport.parent;
+      if (container.existsSync()) container.deleteSync(recursive: true);
+    });
+    await expectLater(
+      owned.prepareWithSealedHandoffForTesting(
+        request: request,
+        nonce: 'a' * 32,
+        assets: {
+          for (final name in sdkAssets)
+            name: File('tools/$name').readAsStringSync(),
+        },
+        budgetMilliseconds: 30000,
+        handoff: (borrow) async {
+          borrow.installFixedActions();
+          await borrow.runFixedOwnershipPrecheckForTesting();
+        },
+      ),
+      throwsStateError,
+    );
+    expect(owned.producerNativeEnteredForTesting, true);
+    expect(owned.producerProcessSettledForTesting, true);
+    expect(owned.outputObserverStartedForTesting, false);
+    expect(owned.transport.listSync().length, 5);
+    expect(File('${owned.transport.path}/sdk-session').existsSync(), false);
+    expect(owned.cleanupConfirmed, false);
+    settled = true;
+  });
+
+  test('native ownership precheck refuses legacy profile and missing original actions before child ownership', () async {
+    for (final legacy in [true, false]) {
+      final owned = ImportedLinkedDartWorkspaceDirectories();
+      await owned.prepareWithSealedHandoffForTesting(
+        request: legacy ? nativeDiagnostic() : nativeSupportDiagnostic(),
+        nonce: 'a' * 32,
+        assets: {for (final name in sdkAssets) name: '# fixed'},
+        budgetMilliseconds: 30000,
+        handoff: (borrow) async {
+          if (legacy) borrow.installFixedActions();
+          expect(borrow.runFixedOwnershipPrecheckForTesting, throwsStateError);
+          expect(borrow.authorizesExecution, false);
+        },
+      );
+      expect(owned.producerNativeEnteredForTesting, false);
+      expect(owned.outputObserverStartedForTesting, false);
+      await owned.retireTransport();
+      await owned.recoverEmpty();
+      expect(owned.cleanupConfirmed, true);
+    }
+  });
+
+  test('native snapshot precheck refuses legacy profile and missing original actions before child ownership', () async {
+    for (final legacy in [true, false]) {
+      final owned = ImportedLinkedDartWorkspaceDirectories();
+      await owned.prepareWithSealedHandoffForTesting(
+        request: legacy ? nativeDiagnostic() : nativeSupportDiagnostic(),
+        nonce: 'a' * 32,
+        assets: {for (final name in sdkAssets) name: '# fixed'},
+        budgetMilliseconds: 30000,
+        handoff: (borrow) async {
+          if (legacy) borrow.installFixedActions();
+          expect(borrow.runFixedSnapshotPrecheckForTesting, throwsStateError);
+          expect(borrow.authorizesExecution, false);
+        },
+      );
+      expect(owned.producerNativeEnteredForTesting, false);
+      expect(owned.producerProcessSettledForTesting, false);
+      expect(owned.outputObserverStartedForTesting, false);
+      expect(owned.transport.listSync().length, 5);
+      await owned.retireTransport();
+      await owned.recoverEmpty();
+      expect(owned.cleanupConfirmed, true);
+    }
+  });
+
+  test('original fixed metadata lifecycle Stop joins producer and observer before fixture retirement', () async {
+    for (final boundary in ['producer', 'observer']) {
+      const python =
+          '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12';
+      final request = nativeSupportDiagnostic();
+      File(request.python).deleteSync();
+      Link(request.python).createSync(python);
+      var stopped = false, confirmed = false;
+      final watch = Stopwatch()..start();
+      late ImportedLinkedDartWorkspaceDirectories owned;
+      owned = ImportedLinkedDartWorkspaceDirectories(
+        observerClockForTesting: () {
+          if (!stopped &&
+              (boundary == 'producer'
+                  ? owned.producerNativeEnteredForTesting
+                  : owned.outputObserverNativeEnteredForTesting)) {
+            stopped = true;
+            owned.stop();
+          }
+          return watch.elapsed; // Original real monotonic budget, never frozen.
+        },
+      );
+      addTearDown(() {
+        if (!confirmed) return;
+        final container = owned.transport.parent;
+        if (container.existsSync()) container.deleteSync(recursive: true);
+      });
+      await expectLater(
+        owned.prepareWithSealedHandoffForTesting(
+          request: request,
+          nonce: 'a' * 32,
+          assets: {for (final name in sdkAssets) name: '# fixed'},
+          budgetMilliseconds: 30000,
+          handoff: (borrow) async {
+            borrow.installFixedActions();
+            await borrow.runFixedWorkspaceLifecycleForTesting();
+          },
+        ),
+        throwsStateError,
+      );
+      expect(stopped, true);
+      expect(owned.producerNativeEnteredForTesting, true);
+      expect(owned.producerProcessSettledForTesting, true);
+      expect(
+        owned.outputObserverNativeEnteredForTesting,
+        boundary == 'observer',
+      );
+      if (boundary == 'observer') {
+        expect(owned.outputObserverProcessSettledForTesting, true);
+      }
+      expect(owned.transport.listSync().length, boundary == 'observer' ? 6 : 5);
+      expect(owned.workspace.listSync(), isEmpty);
+      if (boundary == 'observer') {
+        // Publication may complete before an output witness exists. Stop must
+        // preserve those files even though the witness was never captured.
+        expect(owned.publishedOutputObservedForTesting, false);
+        final marker = File('${owned.transport.path}/sdk-session');
+        final before = marker.readAsBytesSync();
+        await expectLater(owned.retireTransport(), throwsStateError);
+        expect(marker.readAsBytesSync(), before);
+        expect(owned.transport.listSync().length, 6);
+      }
+      confirmed = true;
+    }
+  });
+
+  test('unentered observer keeps strict pipe payload snapshots before positive native group', () {
+    final f = _NativeRoleFixture();
+    addTearDown(f.close);
+    final resources = ImportedLinkedDartObserverResources.forTesting(
+      request: nativeDiagnostic(),
+      issuer: Object(),
+      checkOwner: () {},
+    );
+    addTearDown(() {
+      if (!resources.cleanupConfirmed) resources.close();
+    });
+    resources.prepare();
+    resources.installDescriptorsForTesting(
+      workspace: f.workspace,
+      transport: f.transport,
+    );
+    final buffer = _NativeRoleFixture.malloc(1).cast<Uint8>();
+    try {
+      buffer.value = 65;
+      final write = _NativeRoleFixture.lib
+          .lookupFunction<
+            IntPtr Function(Int32, Pointer<Uint8>, IntPtr),
+            int Function(int, Pointer<Uint8>, int)
+          >('write');
+      expect(write(resources.endpointsForTesting[1], buffer, 1), 1);
+      expect(resources.verify, throwsStateError);
+      expect(resources.observerNativeEnteredForTesting, false);
+      expect(resources.descriptorsInstalled, false);
+    } finally {
+      _NativeRoleFixture.free(buffer.cast());
+    }
+    resources.close();
+    expect(resources.cleanupConfirmed, true);
+  });
+
+  test('original native source close acknowledgement loss preserves outputs and never retries', () async {
+    const python =
+        '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12';
+    final request = nativeSupportDiagnostic();
+    File(request.python).deleteSync();
+    Link(request.python).createSync(python);
+    var closes = 0;
+    final owned = ImportedLinkedDartWorkspaceDirectories(
+      afterSessionCloseForTesting: () {
+        closes++;
+        throw StateError(
+          'Deliberately lost outer source-close acknowledgement',
+        );
+      },
+    );
+    await expectLater(
+      owned.prepareWithSealedHandoffForTesting(
+        request: request,
+        nonce: 'a' * 32,
+        assets: {for (final name in sdkAssets) name: '# fixed'},
+        budgetMilliseconds: 30000,
+        handoff: (borrow) async {
+          borrow.installFixedActions();
+          try {
+            await borrow.runFixedWorkspaceLifecycleForTesting();
+          } catch (error) {
+            stdout.writeln(
+              jsonEncode({
+                'unknown_close_fixture': owned.transport.path,
+                'error': error.toString(),
+                'closes': closes,
+                'producer_entered': owned.producerNativeEnteredForTesting,
+                'producer_settled': owned.producerProcessSettledForTesting,
+              }),
+            );
+            rethrow;
+          }
+        },
+      ),
+      throwsStateError,
+    );
+    final container = owned.transport.parent;
+    addTearDown(() {
+      // Harness-only cleanup after this intentional callback fault: the hook is
+      // reached AFTER positive native close, and the original child is reaped.
+      if (owned.producerProcessSettledForTesting &&
+          closes == 1 &&
+          container.existsSync()) {
+        container.deleteSync(recursive: true);
+      }
+    });
+    expect(owned.producerNativeEnteredForTesting, true);
+    expect(owned.producerProcessSettledForTesting, true);
+    expect(closes, 1);
+    expect(owned.sessionReadbackVerifiedForTesting, false);
+    expect(owned.sessionReadbackRetiredForTesting, false);
+    expect(owned.outputObserverStartedForTesting, false);
+    expect(owned.cleanupConfirmed, false);
+    final names = owned.transport.listSync().map((entry) => entry.path).toSet();
+    expect(names.length, 6);
+    expect(File('${owned.transport.path}/sdk-session').existsSync(), true);
+    await expectLater(owned.retireTransport(), throwsStateError);
+    expect(closes, 1);
+    expect(
+      owned.transport.listSync().map((entry) => entry.path).toSet(),
+      names,
+    );
+    expect(owned.cleanupConfirmed, false);
+  });
+
+  test('current native output witness rejects marker changes extra names Stop and hidden reentry permanently', () async {
+    for (final mode in ['marker', 'extra', 'stop', 'reentry']) {
+      const python =
+          '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12';
+      final request = nativeSupportDiagnostic();
+      File(request.python).deleteSync();
+      Link(request.python).createSync(python);
+      final watch = Stopwatch()..start();
+      var armed = false, checked = false, reentered = false, confirmed = false;
+      late ImportedLinkedDartOriginalHandoff active;
+      late ImportedLinkedDartWorkspaceDirectories owned;
+      owned = ImportedLinkedDartWorkspaceDirectories(
+        observerClockForTesting: () {
+          if (armed) {
+            armed = false;
+            try {
+              active.verifyPublishedOutputForTesting();
+            } on StateError {
+              reentered = true;
+            }
+          }
+          return watch.elapsed;
+        },
+      );
+      addTearDown(() {
+        if (!confirmed) return;
+        final container = owned.transport.parent;
+        if (container.existsSync()) container.deleteSync(recursive: true);
+      });
+      await expectLater(
+        owned.prepareWithSealedHandoffForTesting(
+          request: request,
+          nonce: 'a' * 32,
+          assets: {for (final name in sdkAssets) name: '# fixed'},
+          budgetMilliseconds: 30000,
+          handoff: (borrow) async {
+            active = borrow;
+            borrow.installFixedActions();
+            await borrow.runFixedWorkspaceLifecycleForTesting();
+            borrow.verifyPublishedOutputForTesting();
+            expect(owned.publishedOutputObservedForTesting, true);
+            checked = true;
+            final marker = File('${owned.transport.path}/sdk-session');
+            final body = marker.readAsStringSync();
+            final extra = File('${owned.transport.path}/owned-extra');
+            if (mode == 'marker') {
+              marker.writeAsStringSync(
+                '${body.startsWith('9') ? '8' : '9'}${body.substring(1)}',
+              );
+            }
+            if (mode == 'extra') extra.writeAsStringSync('owned fixture');
+            if (mode == 'stop') owned.stop();
+            if (mode == 'reentry') armed = true;
+            expect(borrow.verifyPublishedOutputForTesting, throwsStateError);
+            if (mode == 'marker') marker.writeAsStringSync(body);
+            if (mode == 'extra') extra.deleteSync();
+            expect(borrow.verifyPublishedOutputForTesting, throwsStateError);
+            expect(owned.publishedOutputObservedForTesting, false);
+          },
+        ),
+        throwsStateError,
+      );
+      expect(checked, true, reason: mode);
+      expect(reentered, mode == 'reentry');
+      expect(owned.publishedOutputObservedForTesting, false);
+      expect(owned.publishedDirectoryAnchorRetiredForTesting, true);
+      expect(owned.producerProcessSettledForTesting, true);
+      expect(owned.outputObserverProcessSettledForTesting, true);
+      confirmed = true;
+    }
+  });
+
+  test(
+    'native producer legacy profile refuses before retaining any child owner',
+    () async {
+      final owned = ImportedLinkedDartWorkspaceDirectories();
+      var refused = false;
+      await owned.prepareWithSealedHandoffForTesting(
+        request: nativeDiagnostic(),
+        nonce: 'a' * 32,
+        assets: {for (final name in sdkAssets) name: '# fixed'},
+        budgetMilliseconds: 30000,
+        handoff: (borrow) async {
+          borrow.installFixedActions();
+          expect(borrow.runFixedPublicationProbeForTesting, throwsStateError);
+          refused = true;
+        },
+      );
+      final container = owned.transport.parent;
+      addTearDown(() {
+        if (container.existsSync()) container.deleteSync(recursive: true);
+      });
+      expect(refused, true);
+      expect(owned.producerNativeEnteredForTesting, false);
+      expect(
+        owned.producerProcessSettledForTesting,
+        false,
+      ); // No child owner exists.
+      expect(owned.outputObserverStartedForTesting, false);
+      expect(owned.transport.listSync().length, 5);
+      await owned.retireTransport();
+      await owned.recoverEmpty();
+      expect(owned.cleanupConfirmed, true);
+    },
+  );
+
+  test('native producer v2 fixture seals exact support request and inert captured assets', () async {
+    final request = nativeSupportDiagnostic();
+    final wire = jsonDecode(request.requestJson) as Map<String, dynamic>;
+    expect(wire['version'], 2);
+    expect(request.supportManifest!.files.single.path, 'lib/helper.dart');
+    expect(wire['execution_authorized'], false);
+    final owned = ImportedLinkedDartWorkspaceDirectories();
+    var prepared = false;
+    await owned.prepareWithSealedHandoffForTesting(
+      request: request,
+      nonce: 'a' * 32,
+      assets: {for (final name in sdkAssets) name: '# fixed'},
+      budgetMilliseconds: 30000,
+      handoff: (borrow) async {
+        expect(
+          File('${owned.transport.path}/request.json').readAsStringSync(),
+          request.requestJson,
+        );
+        for (final name in sdkAssets) {
+          expect(
+            File('${owned.transport.path}/$name').readAsStringSync(),
+            '# fixed',
+          );
+        }
+        borrow.installFixedActions();
+        borrow.verifyFixedPublicationArgumentsForTesting();
+        prepared = true;
+      },
+    );
+    final container = owned.transport.parent;
+    addTearDown(() {
+      if (container.existsSync()) container.deleteSync(recursive: true);
+    });
+    expect(prepared, true);
+    expect(owned.producerNativeEnteredForTesting, false);
+    expect(owned.outputObserverStartedForTesting, false);
+    await owned.retireTransport();
+    await owned.recoverEmpty();
+    expect(owned.cleanupConfirmed, true);
+  });
+
+  test('native producer admission rejection joins owned settlement even when callback leaves result unawaited', () async {
+    for (final leave in [false, true]) {
+      final owned = ImportedLinkedDartWorkspaceDirectories();
+      await expectLater(
+        owned.prepareWithSealedHandoffForTesting(
+          request: nativeSupportDiagnostic(),
+          nonce: 'a' * 32,
+          assets: {for (final name in sdkAssets) name: '# fixed'},
+          budgetMilliseconds: 30000,
+          handoff: (borrow) async {
+            borrow.installFixedActions();
+            final future = borrow.runFixedPublicationProbeForTesting();
+            if (leave) throw StateError('Callback left producer pending');
+            await expectLater(future, throwsStateError);
+            expect(borrow.runFixedPublicationProbeForTesting, throwsStateError);
+          },
+        ),
+        throwsStateError,
+      );
+      final container = owned.transport.parent;
+      addTearDown(() {
+        if (container.existsSync()) container.deleteSync(recursive: true);
+      });
+      expect(owned.producerProcessSettledForTesting, true);
+      expect(owned.producerNativeEnteredForTesting, false);
+      expect(owned.outputObserverResourcesPreparedForTesting, false);
+      expect(owned.outputObserverStartedForTesting, false);
+      expect(owned.outputObserverNativeEnteredForTesting, false);
+      expect(owned.sessionReadbackVerifiedForTesting, false);
+      expect(owned.sessionReadbackRetiredForTesting, false);
+      expect(owned.transport.listSync().length, 5);
+      expect(owned.workspace.listSync(), isEmpty);
+    }
+  });
+
+  test(
+    'producer Stop deadline and swallowed replay never enter session readback',
+    () async {
+      for (final phase in ['stop', 'deadline', 'replay']) {
+        late ImportedLinkedDartWorkspaceDirectories owned;
+        late ImportedLinkedDartOriginalHandoff active;
+        var armed = false, visited = false, replayRefused = false;
+        owned = ImportedLinkedDartWorkspaceDirectories(
+          observerClockForTesting: () {
+            if (armed) {
+              armed = false;
+              visited = true;
+              if (phase == 'stop') owned.stop();
+              if (phase == 'replay') {
+                try {
+                  active.runFixedPublicationProbeForTesting();
+                } on StateError {
+                  replayRefused = true;
+                }
+              }
+              if (phase == 'deadline') return const Duration(seconds: 6);
+            }
+            return Duration.zero;
+          },
+        );
+        await expectLater(
+          owned.prepareWithSealedHandoffForTesting(
+            request: nativeSupportDiagnostic(),
+            nonce: 'a' * 32,
+            assets: {for (final name in sdkAssets) name: '# fixed'},
+            budgetMilliseconds: 30000,
+            handoff: (borrow) async {
+              active = borrow;
+              borrow.installFixedActions();
+              armed = true;
+              await expectLater(
+                borrow.runFixedPublicationProbeForTesting(),
+                throwsStateError,
+              );
+            },
+          ),
+          throwsStateError,
+        );
+        final container = owned.transport.parent;
+        addTearDown(() {
+          if (container.existsSync()) container.deleteSync(recursive: true);
+        });
+        expect(visited, true, reason: phase);
+        expect(replayRefused, phase == 'replay');
+        expect(owned.producerNativeEnteredForTesting, false);
+        expect(owned.producerProcessSettledForTesting, true);
+        expect(owned.sessionReadbackVerifiedForTesting, false);
+        expect(owned.sessionReadbackRetiredForTesting, false);
+        expect(File('${owned.transport.path}/sdk-session').existsSync(), false);
+        expect(owned.workspace.listSync(), isEmpty);
+      }
+    },
+  );
+
+  test('unused expired catalog borrow cannot start acquisition or publish an owner', () async {
+    final owned = ImportedLinkedDartWorkspaceDirectories();
+    late ImportedLinkedDartOriginalHandoff saved;
+    await owned.prepareWithSealedHandoffForTesting(
+      request: nativeDiagnostic(),
+      nonce: 'a' * 32,
+      assets: {for (final name in sdkAssets) name: '# fixed'},
+      budgetMilliseconds: 30000,
+      handoff: (borrow) async {
+        saved = borrow;
+      },
+    );
+    final container = owned.transport.parent;
+    addTearDown(() {
+      if (container.existsSync()) container.deleteSync(recursive: true);
+    });
+    expect(saved.verifyIndependentCatalogHandleForTesting, throwsStateError);
+    expect(owned.catalogHandleVerifiedForTesting, false);
+    expect(owned.catalogHandleRetiredForTesting, false);
+    await owned.retireTransport();
+    await owned.recoverEmpty();
+    expect(owned.cleanupConfirmed, true);
+  });
+
+  test('protected and aliased temporary parents refuse before any scratch creation', () async {
+    final io = _PlatformIo(), request = nativeDiagnostic();
+    final c = request.comparison;
+    final roots = {
+      ...c.protectedRoots,
+      c.originalDestination,
+      c.proposedDestination,
+      request.sdkReviewRequest.sdkRoot,
+    };
+    var index = 0;
+    for (final protected in roots) {
+      final nested = await Directory('$protected/admission-parent-${index++}')
+          .create();
+      for (final parent in [Directory(protected), nested]) {
+        final before = parent
+            .listSync(followLinks: false)
+            .map((entry) => entry.path)
+            .toSet();
+        var calls = 0;
+        final wrapper = _InterceptedDirectory(
+          parent,
+          creating: (_) async {
+            calls++;
+            throw StateError('No creator call');
+          },
+        );
+        final owned = ImportedLinkedDartWorkspaceDirectories();
+        await IOOverrides.runZoned(
+          () async {
+            await expectLater(
+              owned.prepare(request: request),
+              throwsFormatException,
+            );
+            await owned.recoverEmpty();
+          },
+          getSystemTempDirectory: () => wrapper,
+          createDirectory: (value) =>
+              value == parent.path ? wrapper : io.createDirectory(value),
+        );
+        expect(calls, 0);
+        expect(
+          parent
+              .listSync(followLinks: false)
+              .map((entry) => entry.path)
+              .toSet(),
+          before,
+        );
+        expect(owned.cleanupConfirmed, true);
+      }
+    }
+    final target = Directory(c.root);
+    final alias = await Link('${f.pair.original.base.path}/protected-tmp-alias')
+        .create(target.path);
+    var calls = 0;
+    final wrapper = _InterceptedDirectory(
+      target,
+      creating: (_) async {
+        calls++;
+        throw StateError('No alias creator');
+      },
+    );
+    final owned = ImportedLinkedDartWorkspaceDirectories();
+    await IOOverrides.runZoned(
+      () async {
+        await expectLater(
+          owned.prepare(request: request),
+          throwsFormatException,
+        );
+        await owned.recoverEmpty();
+      },
+      getSystemTempDirectory: () => io.createDirectory(alias.path),
+      createDirectory: (value) =>
+          value == target.path ? wrapper : io.createDirectory(value),
+    );
+    expect(calls, 0);
+    expect(owned.cleanupConfirmed, true);
+  });
+  test(
+    'workspace admission cannot be reused for a different diagnostic request',
+    () async {
+      final owned = ImportedLinkedDartWorkspaceDirectories();
+      await owned.prepare(request: nativeDiagnostic());
+      final container = owned.transport.parent;
+      addTearDown(() async {
+        if (await container.exists()) await container.delete(recursive: true);
+      });
+      final request = nativeDiagnostic(runId: 'c');
+      final assets = {for (final name in sdkAssets) name: '# fixed source\n'};
+      expect(
+        () => owned.launch(
+          request: request,
+          nonce: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+          assets: assets,
+          budgetMilliseconds: 30000,
+        ),
+        throwsStateError,
+      );
+      await expectLater(
+        owned.populateTransport(
+          request: request,
+          nonce: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+          assets: assets,
+          budgetMilliseconds: 30000,
+        ),
+        throwsStateError,
+      );
+      expect(await owned.transport.list().isEmpty, true);
+      owned.closeEmpty();
+      expect(owned.cleanupConfirmed, true);
+    },
+  );
+  test('Stop during temporary parent admission creates no scratch and drains before recovery', () async {
+    final io = _PlatformIo(), root = f.pair.original.base;
+    final entered = Completer<void>(), release = Completer<void>();
+    final owned = ImportedLinkedDartWorkspaceDirectories();
+    var calls = 0;
+    final wrapper = _InterceptedDirectory(
+      root,
+      resolving: () async {
+        entered.complete();
+        await release.future;
+        return root.resolveSymbolicLinks();
+      },
+      creating: (_) async {
+        calls++;
+        throw StateError('No stopped creator');
+      },
+    );
+    await IOOverrides.runZoned(
+      () async {
+        final failed = expectLater(
+          owned.prepare(request: nativeDiagnostic()),
+          throwsStateError,
+        );
+        await entered.future;
+        owned.stop();
+        var recovered = false;
+        final recovery = owned.recoverEmpty().then((_) {
+          recovered = true;
+        });
+        await Future<void>.delayed(Duration.zero);
+        expect(recovered, false);
+        release.complete();
+        await failed;
+        await recovery;
+        expect(calls, 0);
+        expect(owned.cleanupConfirmed, true);
+      },
+      getSystemTempDirectory: () => wrapper,
+      createDirectory: (value) =>
+          value == root.path ? wrapper : io.createDirectory(value),
+    );
+  });
+  test('retargeted admitted parent refuses before creation and closes its held handle', () async {
+    final root = await Directory('${f.pair.original.base.path}/pinned-parent')
+        .create();
+    final moved = Directory('${root.path}-original');
+    var calls = 0;
+    final io = _PlatformIo();
+    final owned = ImportedLinkedDartWorkspaceDirectories(
+      afterParentPinForTesting: (_) {
+        root.renameSync(moved.path);
+        root.createSync();
+        File('${root.path}/replacement-canary').writeAsStringSync('keep');
+      },
+    );
+    final wrapper = _InterceptedDirectory(
+      root,
+      creating: (_) async {
+        calls++;
+        throw StateError('No retargeted creator');
+      },
+    );
+    await IOOverrides.runZoned(
+      () async {
+        await expectLater(
+          owned.prepare(request: nativeDiagnostic()),
+          throwsA(isA<FormatException>()),
+        );
+        await owned.recoverEmpty();
+        expect(owned.cleanupConfirmed, true);
+        expect(calls, 0);
+        expect(moved.listSync(), isEmpty);
+        expect(
+          File('${root.path}/replacement-canary').readAsStringSync(),
+          'keep',
+        );
+        expect(root.listSync().length, 1);
+      },
+      getSystemTempDirectory: () => root,
+      createDirectory: (value) =>
+          value == root.path ? wrapper : io.createDirectory(value),
+    );
+  });
+
+  test(
+    'Stop after parent pin closes the handle without creating scratch',
+    () async {
+      final root = await Directory('${f.pair.original.base.path}/pin-stop')
+          .create();
+      late ImportedLinkedDartWorkspaceDirectories owned;
+      var closes = 0;
+      owned = ImportedLinkedDartWorkspaceDirectories(
+        afterParentPinForTesting: (_) => owned.stop(),
+        afterParentCloseForTesting: (_) => closes++,
+      );
+      await IOOverrides.runZoned(() async {
+        await expectLater(
+          owned.prepare(request: nativeDiagnostic()),
+          throwsStateError,
+        );
+        await owned.recoverEmpty();
+        await owned.recoverEmpty();
+        expect(closes, 1);
+        expect(root.listSync(), isEmpty);
+        expect(owned.cleanupConfirmed, true);
+      }, getSystemTempDirectory: () => root);
+    },
+  );
+
+  test(
+    'native spawn binds one attempt to request issuer Stop and deadline',
+    () async {
+      final request = nativeDiagnostic(), issuer = Object();
+      var now = Duration.zero, calls = 0;
+      ImportedLinkedDartSpawnAttempt make() => ImportedLinkedDartSpawnAttempt(
+        request: request,
+        issuer: issuer,
+        checkOwner: () {},
+        pollExit: (_) {
+          calls++;
+          return 0;
+        },
+        signalChild: (_, _) {
+          calls++;
+        },
+        clockForTesting: () => now,
+      );
+      for (final variant in ['issuer', 'request', 'stop', 'deadline']) {
+        now = Duration.zero;
+        final value = make();
+        if (variant == 'stop') value.stop();
+        if (variant == 'deadline') now = const Duration(seconds: 30);
+        expect(
+          () => value.begin(
+            request: variant == 'request'
+                ? nativeDiagnostic(runId: 'c')
+                : request,
+            issuer: variant == 'issuer' ? Object() : issuer,
+          ),
+          throwsStateError,
+        );
+        await value.settle();
+        expect(value.processSettled, true);
+      }
+      expect(calls, 0);
+      now = Duration.zero;
+      final value = make()..begin(request: request, issuer: issuer);
+      expect(
+        () => value.begin(request: request, issuer: issuer),
+        throwsStateError,
+      );
+      value.observeResult(code: 2, childPid: 0);
+      await value.settle();
+      expect(value.processSettled, true);
+      expect(value.authorizesExecution, false);
+      expect(calls, 0);
+    },
+  );
+
+  test(
+    'native unknown PID publication never signals and settlement cannot renew',
+    () async {
+      final request = nativeDiagnostic(), issuer = Object();
+      for (final fault in [
+        'missing-return',
+        'zero',
+        'init',
+        'own-pid',
+        'overflow',
+        'error-with-pid',
+      ]) {
+        var calls = 0;
+        final value = ImportedLinkedDartSpawnAttempt(
+          request: request,
+          issuer: issuer,
+          checkOwner: () {},
+          pollExit: (_) {
+            calls++;
+            return null;
+          },
+          signalChild: (_, _) {
+            calls++;
+          },
+        );
+        value.begin(request: request, issuer: issuer);
+        if (fault != 'missing-return') {
+          expect(
+            () => value.observeResult(
+              code: fault == 'error-with-pid' ? 2 : 0,
+              childPid: switch (fault) {
+                'zero' => 0,
+                'init' => 1,
+                'own-pid' => pid,
+                'overflow' => 0xffffffff,
+                _ => 424242,
+              },
+            ),
+            throwsStateError,
+          );
+        }
+        final first = value.settle(), second = value.settle();
+        expect(identical(first, second), true);
+        await expectLater(first, throwsStateError);
+        expect(value.ownershipUnknown, true);
+        expect(value.processSettled, false);
+        expect(calls, 0);
+      }
+    },
+  );
+
+  test('native settlement retains PID after Stop and requires terminal wait status', () async {
+    final request = nativeDiagnostic(), issuer = Object();
+    for (final status in [0, 7 << 8, 15, 0x7f, 0xffff, -1]) {
+      final signals = <int>[];
+      final value = ImportedLinkedDartSpawnAttempt(
+        request: request,
+        issuer: issuer,
+        checkOwner: () {
+          throw StateError('Owner stopped');
+        },
+        pollExit: (child) {
+          expect(child, 424242);
+          return status;
+        },
+        signalChild: (_, signal) => signals.add(signal),
+      );
+      // Retained PID publication must not call current-owner/Stop checks.
+      final active = ImportedLinkedDartSpawnAttempt(
+        request: request,
+        issuer: issuer,
+        checkOwner: () {},
+        pollExit: (child) {
+          expect(child, 424242);
+          return status;
+        },
+        signalChild: (_, signal) => signals.add(signal),
+      );
+      expect(
+        () => value.begin(request: request, issuer: issuer),
+        throwsStateError,
+      );
+      active.begin(request: request, issuer: issuer);
+      active.stop();
+      active.observeResult(code: 0, childPid: 424242);
+      expect(
+        () => active.observeGroup(childPid: 424243, observedGroup: 424242),
+        throwsStateError,
+      );
+      expect(
+        () => active.observeGroup(childPid: 424242, observedGroup: 1),
+        throwsStateError,
+      );
+      active.observeGroup(childPid: 424242, observedGroup: 424242);
+      expect(active.groupVerified, true);
+      if ([0, 7 << 8, 15].contains(status)) {
+        await active.settle();
+        expect(active.processSettled, true);
+        expect(active.exitStatus, status);
+      } else {
+        await expectLater(active.settle(), throwsStateError);
+        expect(active.processSettled, false);
+      }
+      expect(signals, isEmpty);
+    }
+  });
+
+  test('native drain checks wait ownership before signalling and ignores Stop for cleanup', () async {
+    final request = nativeDiagnostic(), issuer = Object();
+    final signals = <(int, int)>[];
+    var now = Duration.zero;
+    final value = ImportedLinkedDartSpawnAttempt(
+      request: request,
+      issuer: issuer,
+      checkOwner: () {},
+      pollExit: (_) => signals.length == 2 ? 9 : null,
+      signalChild: (child, signal) => signals.add((child, signal)),
+      clockForTesting: () => now,
+      delayForTesting: (d) async {
+        now += d;
+      },
+    );
+    value.begin(request: request, issuer: issuer);
+    value.observeResult(code: 0, childPid: 424242);
+    value.stop();
+    await value.settle();
+    expect(signals, [(424242, 15), (424242, 9)]);
+    expect(now, const Duration(milliseconds: 500));
+    expect(value.processSettled, true);
+    final lost = ImportedLinkedDartSpawnAttempt(
+      request: request,
+      issuer: issuer,
+      checkOwner: () {},
+      pollExit: (_) => throw StateError('ECHILD'),
+      signalChild: (child, signal) => signals.add((child, signal)),
+    );
+    lost.begin(request: request, issuer: issuer);
+    lost.observeResult(code: 0, childPid: 424243);
+    await expectLater(lost.settle(), throwsStateError);
+    expect(signals.length, 2);
+    expect(lost.ownershipUnknown, true);
+    var failedSignals = 0;
+    final failedSignal = ImportedLinkedDartSpawnAttempt(
+      request: request,
+      issuer: issuer,
+      checkOwner: () {},
+      pollExit: (_) => null,
+      signalChild: (_, _) {
+        failedSignals++;
+        throw StateError('Native signal failed');
+      },
+    );
+    failedSignal.begin(request: request, issuer: issuer);
+    failedSignal.observeResult(code: 0, childPid: 424244);
+    await expectLater(failedSignal.settle(), throwsStateError);
+    await expectLater(failedSignal.settle(), throwsStateError);
+    expect(failedSignals, 1);
+    expect(failedSignal.ownershipUnknown, true);
+    expect(failedSignal.processSettled, false);
+  });
+
+  test('native unsuccessful drain has one shared cleanup budget and cannot restart', () async {
+    final request = nativeDiagnostic(), issuer = Object();
+    var now = Duration.zero, polls = 0;
+    final signals = <(int, int)>[];
+    late ImportedLinkedDartSpawnAttempt value;
+    Future<void>? reentered;
+    value = ImportedLinkedDartSpawnAttempt(
+      request: request,
+      issuer: issuer,
+      checkOwner: () {},
+      pollExit: (_) {
+        polls++;
+        reentered ??= value.settle();
+        return null;
+      },
+      signalChild: (child, signal) => signals.add((child, signal)),
+      clockForTesting: () => now,
+      delayForTesting: (d) async {
+        now += d;
+      },
+    );
+    value.begin(request: request, issuer: issuer);
+    value.observeResult(code: 0, childPid: 424242);
+    final first = value.settle();
+    await expectLater(first, throwsStateError);
+    expect(identical(first, reentered), true);
+    expect(now, const Duration(milliseconds: 2500));
+    expect(signals, [(424242, 15), (424242, 9)]);
+    final before = polls;
+    await expectLater(value.settle(), throwsStateError);
+    expect(polls, before);
+    expect(value.processSettled, false);
+    expect(value.ownershipUnknown, true);
+  });
+
+  test(
+    'fresh observer resources own six pipes and opaque setup without execution',
+    () {
+      final resources = ImportedLinkedDartObserverResources.forTesting(
+        request: nativeDiagnostic(),
+        issuer: Object(),
+        checkOwner: () {},
+      );
+      addTearDown(() {
+        if (!resources.cleanupConfirmed) resources.close();
+      });
+      resources.prepare();
+      resources.verify();
+      expect(resources.prepared, true);
+      expect(resources.authorizesExecution, false);
+      final endpoints = resources.endpointsForTesting;
+      expect(endpoints.length, 6);
+      expect(endpoints.toSet().length, 6);
+      expect(resources.prepare, throwsStateError);
+      expect(resources.prepared, false);
+      resources.close();
+      resources.close();
+      expect(resources.cleanupConfirmed, true);
+      expect(resources.verify, throwsStateError);
+      for (final fd in endpoints) {
+        expect(_NativeRoleFixture.flags(fd, 1), -1);
+      }
+    },
+  );
+
+  test(
+    'fresh observer resources retain and drain partial Stop and setup failures',
+    () {
+      for (final phase in ['before', 'pipe', 'attrs-stop', 'attrs-throw']) {
+        late ImportedLinkedDartObserverResources resources;
+        var visited = false;
+        resources = ImportedLinkedDartObserverResources.forTesting(
+          request: nativeDiagnostic(),
+          issuer: Object(),
+          checkOwner: () {
+            if (phase == 'before') {
+              visited = true;
+              resources.stop();
+            }
+          },
+          afterPipeForTesting: (_, _) {
+            if (phase == 'pipe') {
+              visited = true;
+              resources.stop();
+            }
+          },
+          beforeSetupOperationForTesting: (name) {
+            if (name == 'attrs-init' && phase.startsWith('attrs-')) {
+              visited = true;
+              if (phase == 'attrs-throw') {
+                throw StateError('Known partial setup');
+              }
+              resources.stop();
+            }
+          },
+        );
+        addTearDown(() {
+          if (!resources.cleanupConfirmed) resources.close();
+        });
+        expect(resources.prepare, throwsStateError);
+        expect(visited, true, reason: phase);
+        expect(resources.prepared, false);
+        final endpoints = resources.endpointsForTesting;
+        expect(
+          endpoints.length,
+          phase == 'before'
+              ? 0
+              : phase == 'pipe'
+              ? 2
+              : 6,
+        );
+        resources.close();
+        resources.close();
+        expect(resources.cleanupConfirmed, true);
+        for (final fd in endpoints) {
+          expect(_NativeRoleFixture.flags(fd, 1), -1);
+        }
+      }
+    },
+  );
+
+  test('fresh observer descriptor roles install only fixed actions and preserve borrowed parents', () {
+    final f = _NativeRoleFixture();
+    addTearDown(f.close);
+    final calls = <String>[];
+    final resources = ImportedLinkedDartObserverResources.forTesting(
+      request: nativeDiagnostic(),
+      issuer: Object(),
+      checkOwner: () {},
+      beforeSetupOperationForTesting: calls.add,
+    );
+    addTearDown(() {
+      if (!resources.cleanupConfirmed) resources.close();
+    });
+    resources.prepare();
+    resources.installDescriptorsForTesting(
+      workspace: f.workspace,
+      transport: f.transport,
+    );
+    resources.verify();
+    expect(resources.descriptorsInstalled, true);
+    expect(resources.actionMutationCount, 10);
+    expect(resources.authorizesExecution, false);
+    expect(calls.skip(4), [
+      'dup-91',
+      'dup-90',
+      'dup-0',
+      'dup-1',
+      'dup-2',
+      'close-91',
+      'close-90',
+      'close-0',
+      'close-1',
+      'close-2',
+    ]);
+    expect(
+      () => resources.installDescriptorsForTesting(
+        workspace: f.workspace,
+        transport: f.transport,
+      ),
+      throwsStateError,
+    );
+    expect(resources.descriptorsInstalled, false);
+    resources.close();
+    expect(resources.cleanupConfirmed, true);
+    expect(_NativeRoleFixture.flags(f.workspace, 1), greaterThanOrEqualTo(0));
+    expect(_NativeRoleFixture.flags(f.transport, 1), greaterThanOrEqualTo(0));
+  });
+
+  test(
+    'fresh observer descriptor snapshot rejects changed parent metadata',
+    () {
+      final f = _NativeRoleFixture();
+      addTearDown(f.close);
+      final resources = ImportedLinkedDartObserverResources.forTesting(
+        request: nativeDiagnostic(),
+        issuer: Object(),
+        checkOwner: () {},
+      );
+      addTearDown(() {
+        if (!resources.cleanupConfirmed) resources.close();
+      });
+      resources.prepare();
+      resources.installDescriptorsForTesting(
+        workspace: f.workspace,
+        transport: f.transport,
+      );
+      resources.verify();
+      File('${f.root.path}/transport/changed').writeAsStringSync('changed');
+      expect(resources.verify, throwsStateError);
+      expect(resources.descriptorsInstalled, false);
+      resources.close();
+      expect(resources.cleanupConfirmed, true);
+    },
+  );
+
+  test('fresh observer descriptor Stop and swallowed replay refuse the next action', () {
+    for (final phase in ['stop', 'replay']) {
+      final f = _NativeRoleFixture();
+      addTearDown(f.close);
+      late ImportedLinkedDartObserverResources resources;
+      var visited = false, refused = false;
+      resources = ImportedLinkedDartObserverResources.forTesting(
+        request: nativeDiagnostic(),
+        issuer: Object(),
+        checkOwner: () {},
+        beforeSetupOperationForTesting: (name) {
+          if (name == 'dup-0') {
+            visited = true;
+            if (phase == 'stop') {
+              resources.stop();
+            } else {
+              try {
+                resources.installDescriptorsForTesting(
+                  workspace: f.workspace,
+                  transport: f.transport,
+                );
+              } on StateError {
+                refused = true;
+              }
+            }
+          }
+        },
+      );
+      addTearDown(() {
+        if (!resources.cleanupConfirmed) resources.close();
+      });
+      resources.prepare();
+      expect(
+        () => resources.installDescriptorsForTesting(
+          workspace: f.workspace,
+          transport: f.transport,
+        ),
+        throwsStateError,
+      );
+      expect(visited, true);
+      expect(refused, phase == 'replay');
+      expect(resources.actionMutationCount, 2);
+      expect(resources.descriptorsInstalled, false);
+      resources.close();
+      expect(resources.cleanupConfirmed, true);
+      expect(_NativeRoleFixture.flags(f.workspace, 1), greaterThanOrEqualTo(0));
+      expect(_NativeRoleFixture.flags(f.transport, 1), greaterThanOrEqualTo(0));
+    }
+  });
+
+  test(
+    'fresh observer resources swallowed owner replay cannot create pipes',
+    () {
+      late ImportedLinkedDartObserverResources resources;
+      var calls = 0, refused = false;
+      resources = ImportedLinkedDartObserverResources.forTesting(
+        request: nativeDiagnostic(),
+        issuer: Object(),
+        checkOwner: () {
+          calls++;
+          try {
+            resources.prepare();
+          } on StateError {
+            refused = true;
+          }
+        },
+      );
+      expect(resources.prepare, throwsStateError);
+      expect(calls, 1);
+      expect(refused, true);
+      expect(resources.endpointsForTesting, isEmpty);
+      expect(resources.prepared, false);
+      resources.close();
+      expect(resources.cleanupConfirmed, true);
+    },
+  );
+
+  test('native opaque setup configures only close-default attributes and retires once', () {
+    final request = nativeDiagnostic(), issuer = Object();
+    final calls = <String>[];
+    for (var i = 0; i < 12; i++) {
+      final setup = ImportedLinkedDartSpawnSetup(
+        request: request,
+        issuer: issuer,
+        checkOwner: () {},
+        failureForTesting: (name) {
+          calls.add(name);
+          return null;
+        },
+      );
+      setup.prepare(request: request, issuer: issuer);
+      expect(setup.prepared, true);
+      expect(setup.authorizesExecution, false);
+      setup.close();
+      setup.close();
+      expect(setup.cleanupConfirmed, true);
+      expect(setup.prepared, false);
+    }
+    expect(
+      calls,
+      List.generate(
+        12,
+        (_) => [
+          'actions-init',
+          'attrs-init',
+          'attrs-flags',
+          'attrs-group',
+          'attrs-destroy',
+          'actions-destroy',
+        ],
+      ).expand((e) => e).toList(),
+    );
+  });
+
+  test(
+    'native opaque setup swallowed prepare reentry revokes outer configuration',
+    () {
+      final request = nativeDiagnostic(), issuer = Object();
+      for (final phase in ['first-owner', 'after-actions', 'before-attrs']) {
+        late ImportedLinkedDartSpawnSetup setup;
+        var checks = 0, nestedRefused = false;
+        final calls = <String>[];
+        void reenter() {
+          try {
+            setup.prepare(request: request, issuer: issuer);
+          } on StateError {
+            nestedRefused = true;
+          }
+        }
+
+        setup = ImportedLinkedDartSpawnSetup(
+          request: request,
+          issuer: issuer,
+          checkOwner: () {
+            checks++;
+            if (phase == 'first-owner' && checks == 1 ||
+                phase == 'after-actions' && checks == 4) {
+              reenter();
+            }
+          },
+          beforeOperationForTesting: (name) {
+            if (phase == 'before-attrs' && name == 'attrs-init') reenter();
+          },
+          failureForTesting: (name) {
+            calls.add(name);
+            return null;
+          },
+        );
+        addTearDown(() {
+          if (!setup.cleanupConfirmed) setup.close();
+        });
+        expect(
+          () => setup.prepare(request: request, issuer: issuer),
+          throwsStateError,
+        );
+        expect(nestedRefused, true);
+        expect(setup.prepared, false);
+        expect(setup.descriptorsInstalled, false);
+        expect(setup.actionMutationCount, 0);
+        expect(calls, phase == 'first-owner' ? isEmpty : ['actions-init']);
+        setup.close();
+        setup.close();
+        expect(setup.cleanupConfirmed, true);
+        expect(
+          calls,
+          phase == 'first-owner'
+              ? isEmpty
+              : ['actions-init', 'actions-destroy'],
+        );
+      }
+    },
+  );
+
+  test('native opaque setup rejects stale ownership and Stop before any allocation', () {
+    final request = nativeDiagnostic(), issuer = Object();
+    for (final fault in ['issuer', 'request', 'stop', 'owner']) {
+      final calls = <String>[];
+      final setup = ImportedLinkedDartSpawnSetup(
+        request: request,
+        issuer: issuer,
+        checkOwner: () {
+          if (fault == 'owner') throw StateError('Owner revoked');
+        },
+        failureForTesting: (name) {
+          calls.add(name);
+          return null;
+        },
+      );
+      if (fault == 'stop') setup.stop();
+      expect(
+        () => setup.prepare(
+          request: fault == 'request' ? nativeDiagnostic(runId: 'c') : request,
+          issuer: fault == 'issuer' ? Object() : issuer,
+        ),
+        throwsStateError,
+      );
+      setup.close();
+      expect(setup.cleanupConfirmed, true);
+      expect(calls, isEmpty);
+    }
+  });
+
+  test('native opaque partial Stop drains initialized resources without owner rechecks', () {
+    final request = nativeDiagnostic(), issuer = Object();
+    for (final phase in [
+      'actions-init',
+      'attrs-init',
+      'attrs-flags',
+      'attrs-group',
+    ]) {
+      final calls = <String>[];
+      var ownerRevoked = false;
+      late ImportedLinkedDartSpawnSetup setup;
+      setup = ImportedLinkedDartSpawnSetup(
+        request: request,
+        issuer: issuer,
+        checkOwner: () {
+          if (ownerRevoked) throw StateError('No current owner IO');
+        },
+        beforeOperationForTesting: (name) {
+          if (name == phase) {
+            ownerRevoked = true;
+            setup.stop();
+          }
+        },
+        failureForTesting: (name) {
+          calls.add(name);
+          return null;
+        },
+      );
+      expect(
+        () => setup.prepare(request: request, issuer: issuer),
+        throwsStateError,
+      );
+      setup.close();
+      setup.close();
+      expect(setup.cleanupConfirmed, true);
+      final expected = switch (phase) {
+        'actions-init' => <String>[],
+        'attrs-init' => ['actions-init', 'actions-destroy'],
+        'attrs-group' => [
+          'actions-init',
+          'attrs-init',
+          'attrs-flags',
+          'attrs-destroy',
+          'actions-destroy',
+        ],
+        _ => ['actions-init', 'attrs-init', 'attrs-destroy', 'actions-destroy'],
+      };
+      expect(calls, expected);
+    }
+  });
+
+  test(
+    'native configuration faults retain only initialized cleanup authority',
+    () {
+      final request = nativeDiagnostic(), issuer = Object();
+      for (final phase in ['attrs-flags', 'attrs-group']) {
+        final calls = <String>[];
+        final setup = ImportedLinkedDartSpawnSetup(
+          request: request,
+          issuer: issuer,
+          checkOwner: () {},
+          failureForTesting: (name) {
+            calls.add(name);
+            return name == phase ? 22 : null;
+          },
+        );
+        expect(
+          () => setup.prepare(request: request, issuer: issuer),
+          throwsStateError,
+        );
+        expect(setup.prepared, false);
+        setup.close();
+        expect(calls.sublist(calls.length - 2), [
+          'attrs-destroy',
+          'actions-destroy',
+        ]);
+        expect(setup.cleanupConfirmed, true);
+        expect(
+          () => setup.prepare(request: request, issuer: issuer),
+          throwsStateError,
+        );
+      }
+    },
+  );
+
+  test(
+    'native uncertain init never destroys or recaptures that opaque lifetime',
+    () {
+      final request = nativeDiagnostic(), issuer = Object();
+      for (final phase in ['actions-init', 'attrs-init']) {
+        final calls = <String>[];
+        final setup = ImportedLinkedDartSpawnSetup(
+          request: request,
+          issuer: issuer,
+          checkOwner: () {},
+          failureForTesting: (name) {
+            calls.add(name);
+            return name == phase ? 12 : null;
+          },
+        );
+        expect(
+          () => setup.prepare(request: request, issuer: issuer),
+          throwsStateError,
+        );
+        expect(setup.close, throwsStateError);
+        final first = List<String>.of(calls);
+        expect(setup.close, throwsStateError);
+        expect(calls, first);
+        expect(
+          calls.contains(
+            phase == 'actions-init' ? 'actions-destroy' : 'attrs-destroy',
+          ),
+          false,
+        );
+        expect(setup.cleanupConfirmed, false);
+        expect(
+          () => setup.prepare(request: request, issuer: issuer),
+          throwsStateError,
+        );
+      }
+    },
+  );
+
+  test(
+    'native uncertain destructor drains other handles once and never retries',
+    () {
+      final request = nativeDiagnostic(), issuer = Object();
+      for (final phase in ['attrs-destroy', 'actions-destroy']) {
+        final calls = <String>[];
+        final setup = ImportedLinkedDartSpawnSetup(
+          request: request,
+          issuer: issuer,
+          checkOwner: () {},
+          failureForTesting: (name) {
+            calls.add(name);
+            return name == phase ? 22 : null;
+          },
+        );
+        setup.prepare(request: request, issuer: issuer);
+        expect(setup.close, throwsStateError);
+        expect(calls.sublist(calls.length - 2), [
+          'attrs-destroy',
+          'actions-destroy',
+        ]);
+        final first = List<String>.of(calls);
+        expect(setup.close, throwsStateError);
+        expect(calls, first);
+        expect(setup.cleanupConfirmed, false);
+        expect(setup.prepared, false);
+      }
+    },
+  );
+
+  test('native callbacks cannot revive stopped admission or configure retired handles', () async {
+    final request = nativeDiagnostic(), issuer = Object();
+    late ImportedLinkedDartSpawnAttempt attempt;
+    attempt = ImportedLinkedDartSpawnAttempt(
+      request: request,
+      issuer: issuer,
+      checkOwner: () => attempt.stop(),
+      pollExit: (_) => throw StateError('No wait'),
+      signalChild: (_, _) => throw StateError('No signal'),
+    );
+    expect(
+      () => attempt.begin(request: request, issuer: issuer),
+      throwsStateError,
+    );
+    await attempt.settle();
+    expect(attempt.processSettled, true);
+    for (final via in ['owner', 'failure']) {
+      for (final phase in ['attrs-flags', 'attrs-group']) {
+        final calls = <String>[];
+        var current = '';
+        late ImportedLinkedDartSpawnSetup setup;
+        setup = ImportedLinkedDartSpawnSetup(
+          request: request,
+          issuer: issuer,
+          beforeOperationForTesting: (name) => current = name,
+          checkOwner: () {
+            if (via == 'owner' && current == phase) setup.close();
+          },
+          failureForTesting: (name) {
+            calls.add(name);
+            if (via == 'failure' && name == phase) setup.close();
+            return null;
+          },
+        );
+        expect(
+          () => setup.prepare(request: request, issuer: issuer),
+          throwsA(
+            predicate(
+              (e) =>
+                  e is StateError &&
+                  e.message == 'Native spawn setup inactive.',
+            ),
+          ),
+        );
+        expect(setup.cleanupConfirmed, true);
+        expect(setup.prepared, false);
+        setup.close();
+        expect(calls.where((name) => name == 'attrs-destroy').length, 1);
+        expect(calls.where((name) => name == 'actions-destroy').length, 1);
+        if (via == 'owner') expect(calls.contains(phase), false);
+      }
+    }
+  });
+
+  test(
+    'fixed native role actions leave original descriptors owned and unchanged',
+    () {
+      final f = _NativeRoleFixture();
+      addTearDown(f.close);
+      final request = nativeDiagnostic(), issuer = Object();
+      final plan = ImportedLinkedDartSpawnDescriptorPlan.captureForTesting(
+        request: request,
+        issuer: issuer,
+        checkOriginalLifetimes: () {},
+        workspace: f.workspace,
+        transport: f.transport,
+        input: f.input,
+        output: f.output,
+        error: f.error,
+      );
+      final calls = <String>[];
+      final setup = ImportedLinkedDartSpawnSetup(
+        request: request,
+        issuer: issuer,
+        checkOwner: () {},
+        failureForTesting: (op) {
+          calls.add(op);
+          return null;
+        },
+      );
+      setup.prepare(request: request, issuer: issuer);
+      setup.installDescriptors(request: request, issuer: issuer, plan: plan);
+      expect(setup.descriptorsInstalled, true);
+      expect(plan.authorizesExecution, false);
+      expect(plan.childTargets, {0, 1, 2, 90, 91});
+      expect(calls.skip(4), [
+        'dup-91',
+        'dup-90',
+        'dup-0',
+        'dup-1',
+        'dup-2',
+        'close-91',
+        'close-90',
+        'close-0',
+        'close-1',
+        'close-2',
+      ]);
+      expect(
+        () => setup.installDescriptors(
+          request: request,
+          issuer: issuer,
+          plan: plan,
+        ),
+        throwsStateError,
+      );
+      setup.close();
+      expect(setup.cleanupConfirmed, true);
+      for (final fd in f.owned) {
+        expect(_NativeRoleFixture.flags(fd, 1) & 1, 1);
+      }
+    },
+  );
+
+  test('native descriptor roles reject aliases kinds access inheritance and target collisions', () {
+    final f = _NativeRoleFixture();
+    addTearDown(f.close);
+    final request = nativeDiagnostic(), issuer = Object();
+    ImportedLinkedDartSpawnDescriptorPlan plan({
+      int? workspace,
+      int? transport,
+      int? input,
+      int? output,
+    }) => ImportedLinkedDartSpawnDescriptorPlan.captureForTesting(
+      request: request,
+      issuer: issuer,
+      checkOriginalLifetimes: () {},
+      workspace: workspace ?? f.workspace,
+      transport: transport ?? f.transport,
+      input: input ?? f.input,
+      output: output ?? f.output,
+      error: f.error,
+    );
+    expect(() => plan(transport: f.workspace), throwsStateError);
+    expect(() => plan(workspace: f.input), throwsStateError);
+    expect(() => plan(input: f.output), throwsStateError);
+    expect(() => plan(output: f.input), throwsStateError);
+    expect(() => plan(workspace: 0), throwsStateError);
+    expect(() => plan(workspace: 90), throwsStateError);
+    expect(() => plan(workspace: 91), throwsStateError);
+    final alias = f.openPath(
+      '${f.root.path}/workspace',
+      0x00100000 | 0x100 | 0x01000000,
+    );
+    expect(() => plan(transport: alias), throwsStateError);
+    expect(_NativeRoleFixture.setFlags(f.input, 2, 0), 0);
+    expect(plan, throwsStateError);
+    expect(_NativeRoleFixture.setFlags(f.input, 2, 1), 0);
+    final original = _NativeRoleFixture.flags(f.input, 3);
+    expect(_NativeRoleFixture.setFlags(f.input, 4, original | 4), 0);
+    expect(plan, throwsStateError);
+    expect(_NativeRoleFixture.setFlags(f.input, 4, original), 0);
+    final file = File('${f.root.path}/regular')..writeAsStringSync('keep');
+    final regular = f.openPath(file.path, 0x100 | 0x01000000);
+    expect(() => plan(input: regular), throwsStateError);
+    expect(plan, returnsNormally);
+  });
+
+  test(
+    'native role action errors are one shot and drain only opaque setup',
+    () {
+      final f = _NativeRoleFixture();
+      addTearDown(f.close);
+      final request = nativeDiagnostic(), issuer = Object();
+      final plan = ImportedLinkedDartSpawnDescriptorPlan.captureForTesting(
+        request: request,
+        issuer: issuer,
+        checkOriginalLifetimes: () {},
+        workspace: f.workspace,
+        transport: f.transport,
+        input: f.input,
+        output: f.output,
+        error: f.error,
+      );
+      for (final phase in ['dup-91', 'dup-0', 'close-91', 'close-2']) {
+        final calls = <String>[];
+        final setup = ImportedLinkedDartSpawnSetup(
+          request: request,
+          issuer: issuer,
+          checkOwner: () {},
+          failureForTesting: (op) {
+            calls.add(op);
+            return op == phase ? 22 : null;
+          },
+        );
+        setup.prepare(request: request, issuer: issuer);
+        expect(
+          () => setup.installDescriptors(
+            request: request,
+            issuer: issuer,
+            plan: plan,
+          ),
+          throwsStateError,
+        );
+        expect(setup.descriptorsInstalled, false);
+        final before = List<String>.of(calls);
+        expect(
+          () => setup.installDescriptors(
+            request: request,
+            issuer: issuer,
+            plan: plan,
+          ),
+          throwsStateError,
+        );
+        expect(calls, before);
+        setup.close();
+        expect(setup.cleanupConfirmed, true);
+        for (final fd in f.owned) {
+          expect(_NativeRoleFixture.flags(fd, 1), greaterThanOrEqualTo(0));
+        }
+      }
+    },
+  );
+
+  test('native roles enforce original lifetime revocation and callback retirement before actions', () {
+    final f = _NativeRoleFixture();
+    addTearDown(f.close);
+    final request = nativeDiagnostic(), issuer = Object();
+    for (final fault in [
+      'revoked',
+      'stop',
+      'close',
+      'same-inode-reuse',
+      'wrong-issuer',
+      'source-closed',
+    ]) {
+      var revoked = false;
+      final plan = ImportedLinkedDartSpawnDescriptorPlan.captureForTesting(
+        request: request,
+        issuer: issuer,
+        checkOriginalLifetimes: () {
+          if (revoked) throw StateError('Original lifetime ended');
+        },
+        workspace: f.workspace,
+        transport: f.transport,
+        input: f.input,
+        output: f.output,
+        error: f.error,
+      );
+      final calls = <String>[];
+      late ImportedLinkedDartSpawnSetup setup;
+      setup = ImportedLinkedDartSpawnSetup(
+        request: request,
+        issuer: issuer,
+        checkOwner: () {},
+        failureForTesting: (op) {
+          calls.add(op);
+          return null;
+        },
+        beforeOperationForTesting: (op) {
+          if (op == 'dup-91') {
+            if (fault == 'revoked') revoked = true;
+            if (fault == 'stop') setup.stop();
+            if (fault == 'close') setup.close();
+            if (fault == 'same-inode-reuse') {
+              f.closeOne(f.workspace);
+              final reopened = f.openPath(
+                '${f.root.path}/workspace',
+                0x00100000 | 0x100 | 0x01000000,
+              );
+              expect(reopened, f.workspace);
+              revoked =
+                  true; // Same inode/integer, different original lifetime.
+            }
+            if (fault == 'source-closed') f.closeOne(f.error);
+          }
+        },
+      );
+      setup.prepare(request: request, issuer: issuer);
+      expect(
+        () => setup.installDescriptors(
+          request: request,
+          issuer: fault == 'wrong-issuer' ? Object() : issuer,
+          plan: plan,
+        ),
+        throwsStateError,
+      );
+      expect(calls.contains('dup-91'), false);
+      setup.close();
+      expect(setup.cleanupConfirmed, true);
+      if (fault == 'source-closed') {
+        break; // Later fixtures must not recapture ended lifetime.
+      }
+    }
+  });
+
+  test('original lifetime callback Stop cannot mutate native actions after source fences', () {
+    final f = _NativeRoleFixture();
+    addTearDown(f.close);
+    final request = nativeDiagnostic(), issuer = Object();
+    var armed = false;
+    late ImportedLinkedDartSpawnSetup setup;
+    final plan = ImportedLinkedDartSpawnDescriptorPlan.captureForTesting(
+      request: request,
+      issuer: issuer,
+      checkOriginalLifetimes: () {
+        if (armed) setup.stop();
+      },
+      workspace: f.workspace,
+      transport: f.transport,
+      input: f.input,
+      output: f.output,
+      error: f.error,
+    );
+    setup = ImportedLinkedDartSpawnSetup(
+      request: request,
+      issuer: issuer,
+      checkOwner: () {},
+      failureForTesting: (op) {
+        if (op == 'dup-91') armed = true;
+        return null;
+      },
+    );
+    setup.prepare(request: request, issuer: issuer);
+    expect(
+      () => setup.installDescriptors(
+        request: request,
+        issuer: issuer,
+        plan: plan,
+      ),
+      throwsStateError,
+    );
+    expect(setup.actionMutationCount, 0);
+    expect(setup.descriptorsInstalled, false);
+    setup.close();
+    expect(setup.cleanupConfirmed, true);
+    for (final fd in f.owned) {
+      expect(_NativeRoleFixture.flags(fd, 1), greaterThanOrEqualTo(0));
+    }
+  });
+
+  test('owned native pipes register six endpoints with isolated direction flags and close once', () {
+    final request = nativeDiagnostic(), issuer = Object();
+    final before = <int>[];
+    late ImportedLinkedDartOwnedPipes pipes;
+    pipes = ImportedLinkedDartOwnedPipes(
+      request: request,
+      issuer: issuer,
+      checkOwner: () {},
+      beforeWitnessForTesting: (role) {
+        expect(pipes.endpointsForTesting.length, isIn([2, 4, 6]));
+      },
+      afterCloseForTesting: (_, fd) => before.add(fd),
+    );
+    pipes.prepare(request: request, issuer: issuer);
+    expect(pipes.prepared, true);
+    expect(pipes.authorizesExecution, false);
+    final ends = pipes.endpointsForTesting;
+    expect(ends.length, 6);
+    expect(ends.toSet().length, 6);
+    for (var i = 0; i < 6; i++) {
+      expect(_NativeRoleFixture.flags(ends[i], 1) & 1, 1);
+      expect(
+        _NativeRoleFixture.flags(ends[i], 3) & 4 != 0,
+        ![0, 3, 5].contains(i),
+      );
+    }
+    pipes.stop();
+    pipes.close();
+    pipes.close();
+    expect(pipes.cleanupConfirmed, true);
+    expect(before, ends.reversed.toList());
+    for (final fd in ends) {
+      expect(_NativeRoleFixture.flags(fd, 1), -1);
+    }
+  });
+
+  test('owned native pipe Stop before creation and after publication retains safe cleanup', () {
+    final request = nativeDiagnostic(), issuer = Object();
+    for (final phase in ['before', 'after', 'witness']) {
+      var creations = 0;
+      late ImportedLinkedDartOwnedPipes pipes;
+      pipes = ImportedLinkedDartOwnedPipes(
+        request: request,
+        issuer: issuer,
+        checkOwner: () {},
+        pipeForTesting: (p) {
+          creations++;
+          return _NativeRoleFixture.pipe(p);
+        },
+        afterPipeForTesting: (_, _) {
+          if (phase == 'after') pipes.stop();
+        },
+        beforeWitnessForTesting: (_) {
+          if (phase == 'witness') pipes.stop();
+        },
+      );
+      if (phase == 'before') pipes.stop();
+      expect(
+        () => pipes.prepare(request: request, issuer: issuer),
+        throwsStateError,
+      );
+      pipes.close();
+      expect(pipes.cleanupConfirmed, true);
+      expect(creations, phase == 'before' ? 0 : 1);
+    }
+  });
+
+  test('owned native pipe unknown first witness never recaptures and known mate drains', () {
+    final request = nativeDiagnostic(), issuer = Object();
+    late List<int> pair;
+    final closed = <int>[];
+    final pipes = ImportedLinkedDartOwnedPipes(
+      request: request,
+      issuer: issuer,
+      checkOwner: () {},
+      afterPipeForTesting: (_, fds) => pair = fds,
+      beforeWitnessForTesting: (role) {
+        if (role == 'input-read') throw StateError('First fstat unavailable');
+      },
+      afterCloseForTesting: (_, fd) => closed.add(fd),
+    );
+    expect(
+      () => pipes.prepare(request: request, issuer: issuer),
+      throwsStateError,
+    );
+    expect(pipes.close, throwsStateError);
+    expect(closed, [pair[1]]);
+    expect(_NativeRoleFixture.flags(pair[0], 1), greaterThanOrEqualTo(0));
+    expect(pipes.close, throwsStateError);
+    expect(closed.length, 1);
+    expect(pipes.cleanupConfirmed, false);
+    expect(
+      _NativeRoleFixture.closeFd(pair[0]),
+      0,
+    ); // Harness owns original unseen endpoint.
+  });
+
+  test('owned pipe failed partial return and unknown syscall retain reported identities', () {
+    final request = nativeDiagnostic(), issuer = Object();
+    for (final fault in [
+      'empty-error',
+      'partial',
+      'throw',
+      'duplicate',
+      'standard-fd',
+    ]) {
+      final actual = <int>[];
+      final pipes = ImportedLinkedDartOwnedPipes(
+        request: request,
+        issuer: issuer,
+        checkOwner: () {},
+        pipeForTesting: (p) {
+          if (fault == 'empty-error') return -1;
+          expect(_NativeRoleFixture.pipe(p), 0);
+          actual.addAll([p[0], p[1]]);
+          if (fault == 'partial') {
+            p[1] = -1;
+            return -1;
+          }
+          if (fault == 'throw') throw StateError('Unknown native return');
+          if (fault == 'duplicate') p[1] = p[0];
+          if (fault == 'standard-fd') p[0] = 0;
+          return 0;
+        },
+      );
+      final standard = _NativeRoleFixture.flags(0, 1);
+      expect(
+        () => pipes.prepare(request: request, issuer: issuer),
+        throwsStateError,
+      );
+      if (fault == 'empty-error') {
+        pipes.close();
+        expect(pipes.cleanupConfirmed, true);
+      } else {
+        expect(pipes.close, throwsStateError);
+        expect(pipes.close, throwsStateError);
+        expect(pipes.cleanupConfirmed, false);
+      }
+      expect(_NativeRoleFixture.flags(0, 1), standard);
+      for (final fd in actual) {
+        expect(_NativeRoleFixture.flags(fd, 1), greaterThanOrEqualTo(0));
+        expect(_NativeRoleFixture.closeFd(fd), 0);
+      }
+    }
+  });
+
+  test('owned pipe same-inode descriptor replacement after close is never closed again', () {
+    final request = nativeDiagnostic(), issuer = Object();
+    final lib = DynamicLibrary.process();
+    final dup = lib
+        .lookupFunction<
+          Int32 Function(Int32, Int32, VarArgs<(Int32,)>),
+          int Function(int, int, int)
+        >('fcntl');
+    final dup2 = lib
+        .lookupFunction<Int32 Function(Int32, Int32), int Function(int, int)>(
+          'dup2',
+        );
+    int? held, replacement;
+    final pipes = ImportedLinkedDartOwnedPipes(
+      request: request,
+      issuer: issuer,
+      checkOwner: () {},
+      afterCloseForTesting: (role, fd) {
+        if (role != 'input-read') return;
+        expect(dup2(held!, fd), fd);
+        replacement = fd;
+        expect(_NativeRoleFixture.setFlags(fd, 2, 1), 0);
+      },
+    );
+    pipes.prepare(request: request, issuer: issuer);
+    held = dup(pipes.endpointsForTesting[0], 0, 100);
+    expect(held, greaterThanOrEqualTo(100));
+    try {
+      expect(pipes.close, throwsStateError);
+      expect(replacement, isNotNull);
+      expect(pipes.cleanupConfirmed, false);
+      expect(pipes.close, throwsStateError);
+      expect(
+        _NativeRoleFixture.flags(replacement!, 1),
+        greaterThanOrEqualTo(0),
+      );
+    } finally {
+      if (replacement != null) {
+        expect(_NativeRoleFixture.closeFd(replacement!), 0);
+      }
+      expect(_NativeRoleFixture.closeFd(held), 0);
+    }
+  });
+
+  test(
+    'owned pipe owner callback retirement cannot revive native preparation',
+    () {
+      final request = nativeDiagnostic(), issuer = Object();
+      var calls = 0;
+      late ImportedLinkedDartOwnedPipes pipes;
+      pipes = ImportedLinkedDartOwnedPipes(
+        request: request,
+        issuer: issuer,
+        checkOwner: () => pipes.close(),
+        pipeForTesting: (p) {
+          calls++;
+          return _NativeRoleFixture.pipe(p);
+        },
+      );
+      expect(
+        () => pipes.prepare(request: request, issuer: issuer),
+        throwsStateError,
+      );
+      expect(calls, 0);
+      expect(pipes.cleanupConfirmed, true);
+    },
+  );
+
+  test('owned pipe swallowed owner reentry revokes creation and later flag mutation', () {
+    final request = nativeDiagnostic(), issuer = Object();
+    for (final trigger in [1, 4]) {
+      var checks = 0, creations = 0, nestedRefused = false;
+      final closed = <int>[];
+      late ImportedLinkedDartOwnedPipes pipes;
+      pipes = ImportedLinkedDartOwnedPipes(
+        request: request,
+        issuer: issuer,
+        checkOwner: () {
+          checks++;
+          if (checks == trigger) {
+            try {
+              pipes.prepare(request: request, issuer: issuer);
+            } on StateError {
+              nestedRefused = true;
+            }
+          }
+        },
+        pipeForTesting: (slot) {
+          creations++;
+          return _NativeRoleFixture.pipe(slot);
+        },
+        afterCloseForTesting: (_, fd) => closed.add(fd),
+      );
+      addTearDown(() {
+        if (!pipes.cleanupConfirmed) pipes.close();
+      });
+      expect(
+        () => pipes.prepare(request: request, issuer: issuer),
+        throwsStateError,
+      );
+      expect(nestedRefused, true);
+      expect(creations, trigger == 1 ? 0 : 1);
+      expect(pipes.prepared, false);
+      final endpoints = pipes.endpointsForTesting;
+      for (final fd in endpoints) {
+        expect(_NativeRoleFixture.flags(fd, 1), 0); // No CLOEXEC mutation.
+        expect(
+          _NativeRoleFixture.flags(fd, 3) & 4,
+          0,
+        ); // No nonblocking mutation.
+      }
+      pipes.close();
+      pipes.close();
+      expect(pipes.cleanupConfirmed, true);
+      expect(closed, endpoints.reversed.toList());
+      expect(closed.toSet().length, closed.length);
+      for (final fd in endpoints) {
+        expect(_NativeRoleFixture.flags(fd, 1), -1);
+      }
+    }
+  });
+
+  test('owned pipe retirement during native publication never claims cleanup or adopts late FDs', () {
+    final request = nativeDiagnostic(), issuer = Object();
+    final actual = <int>[];
+    late ImportedLinkedDartOwnedPipes pipes;
+    pipes = ImportedLinkedDartOwnedPipes(
+      request: request,
+      issuer: issuer,
+      checkOwner: () {},
+      pipeForTesting: (p) {
+        expect(_NativeRoleFixture.pipe(p), 0);
+        actual.addAll([p[0], p[1]]);
+        expect(pipes.close, throwsStateError);
+        expect(pipes.cleanupConfirmed, false);
+        return 0;
+      },
+    );
+    expect(
+      () => pipes.prepare(request: request, issuer: issuer),
+      throwsStateError,
+    );
+    expect(pipes.endpointsForTesting, actual);
+    expect(pipes.close, throwsStateError);
+    expect(pipes.cleanupConfirmed, false);
+    for (final fd in actual) {
+      expect(_NativeRoleFixture.flags(fd, 1), greaterThanOrEqualTo(0));
+      expect(_NativeRoleFixture.closeFd(fd), 0);
+    }
+  });
+
+  test('original directory and pipe handoff installs fixed actions only while live', () async {
+    final request = nativeDiagnostic();
+    final flags = DynamicLibrary.process()
+        .lookupFunction<
+          Int32 Function(Int32, Int32, VarArgs<()>),
+          int Function(int, int)
+        >('fcntl');
+    int census() => [
+      for (var fd = 0; fd < 4096; fd++)
+        if (flags(fd, 1) >= 0) fd,
+    ].length;
+    final before = census();
+    for (var i = 0; i < 3; i++) {
+      final owned = ImportedLinkedDartWorkspaceDirectories();
+      late ImportedLinkedDartOriginalHandoff saved;
+      var callbacks = 0;
+      await owned.prepareWithOriginalHandoffForTesting(
+        request: request,
+        handoff: (borrow) async {
+          callbacks++;
+          saved = borrow;
+          borrow.verify();
+          expect(borrow.authorizesExecution, false);
+          expect(borrow.descriptorsInstalled, false);
+          borrow.installFixedActions();
+          expect(borrow.descriptorsInstalled, true);
+          expect(borrow.installFixedActions, throwsStateError);
+        },
+      );
+      expect(callbacks, 1);
+      expect(saved.verify, throwsStateError);
+      expect(saved.installFixedActions, throwsStateError);
+      await expectLater(
+        owned.prepareWithOriginalHandoffForTesting(
+          request: request,
+          handoff: (_) async {
+            callbacks++;
+          },
+        ),
+        throwsStateError,
+      );
+      owned.closeEmpty();
+      expect(owned.cleanupConfirmed, true);
+      expect(callbacks, 1);
+    }
+    expect(census(), before);
+  });
+
+  test(
+    'Stop revokes original handle borrow before draining settled preparation',
+    () async {
+      final owned = ImportedLinkedDartWorkspaceDirectories();
+      final entered = Completer<void>(), release = Completer<void>();
+      late ImportedLinkedDartOriginalHandoff saved;
+      final failed = expectLater(
+        owned.prepareWithOriginalHandoffForTesting(
+          request: nativeDiagnostic(),
+          handoff: (borrow) async {
+            saved = borrow;
+            borrow.verify();
+            entered.complete();
+            await release.future;
+            expect(borrow.verify, throwsStateError);
+          },
+        ),
+        throwsStateError,
+      );
+      await entered.future;
+      owned.stop();
+      expect(saved.installFixedActions, throwsStateError);
+      var recovered = false;
+      final recovery = owned.recoverEmpty().then((_) {
+        recovered = true;
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(recovered, false);
+      release.complete();
+      await failed;
+      await recovery;
+      expect(owned.cleanupConfirmed, true);
+      expect(saved.verify, throwsStateError);
+    },
+  );
+
+  test('failed original handoff callback preserves revocation and drains all known resources', () async {
+    final owned = ImportedLinkedDartWorkspaceDirectories();
+    late ImportedLinkedDartOriginalHandoff saved;
+    await expectLater(
+      owned.prepareWithOriginalHandoffForTesting(
+        request: nativeDiagnostic(),
+        handoff: (borrow) async {
+          saved = borrow;
+          borrow.installFixedActions();
+          throw StateError('Injected callback failure');
+        },
+      ),
+      throwsStateError,
+    );
+    expect(saved.verify, throwsStateError);
+    expect(saved.installFixedActions, throwsStateError);
+    await owned.recoverEmpty();
+    expect(owned.cleanupConfirmed, true);
+  });
+
+  test('retargeted original handoff refuses success and preserves both workspace trees', () async {
+    final owned = ImportedLinkedDartWorkspaceDirectories();
+    late Directory container, moved, replacement;
+    late ImportedLinkedDartOriginalHandoff saved;
+    await expectLater(
+      owned.prepareWithOriginalHandoffForTesting(
+        request: nativeDiagnostic(),
+        handoff: (borrow) async {
+          saved = borrow;
+          container = owned.transport.parent;
+          replacement = owned.workspace;
+          moved = replacement.renameSync('${replacement.path}-original');
+          replacement.createSync();
+          File('${replacement.path}/canary').writeAsStringSync('keep');
+          expect(borrow.verify, throwsA(isA<FileSystemException>()));
+        },
+      ),
+      throwsA(isA<FileSystemException>()),
+    );
+    addTearDown(() {
+      if (container.existsSync()) container.deleteSync(recursive: true);
+    });
+    expect(saved.verify, throwsStateError);
+    await expectLater(
+      owned.recoverEmpty(),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(owned.cleanupConfirmed, false);
+    expect(moved.existsSync(), true);
+    expect(moved.listSync(), isEmpty);
+    expect(File('${replacement.path}/canary').readAsStringSync(), 'keep');
+    expect(owned.transport.existsSync(), true);
+  });
+
+  test(
+    'handoff failure joins unawaited population before original parent closure',
+    () async {
+      final observations = <bool>[];
+      late ImportedLinkedDartWorkspaceDirectories owned;
+      owned = ImportedLinkedDartWorkspaceDirectories(
+        afterParentCloseForTesting: (_) =>
+            observations.add(owned.transportPopulated),
+      );
+      final request = nativeDiagnostic();
+      Future<void>? population;
+      await expectLater(
+        owned.prepareWithOriginalHandoffForTesting(
+          request: request,
+          handoff: (_) async {
+            population = owned
+                .populateTransport(
+                  request: request,
+                  nonce: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                  assets: {for (final name in sdkAssets) name: '# fixed\n'},
+                  budgetMilliseconds: 30000,
+                )
+                .then<void>((_) {});
+            throw StateError('Trusted callback failed after starting worker.');
+          },
+        ),
+        throwsStateError,
+      );
+      await population;
+      expect(observations, isNotEmpty);
+      expect(observations.every((settled) => settled), true);
+      final container = owned.transport.parent;
+      addTearDown(() {
+        if (container.existsSync()) container.deleteSync(recursive: true);
+      });
+      await owned.retireTransport();
+    },
+  );
+
+  test('handoff failure joins unawaited sealed readback before original parent closure', () async {
+    final observations = <bool>[];
+    late ImportedLinkedDartWorkspaceDirectories owned;
+    owned = ImportedLinkedDartWorkspaceDirectories(
+      afterParentCloseForTesting: (_) =>
+          observations.add(owned.sealedReadbackVerifiedForTesting),
+    );
+    final request = nativeDiagnostic();
+    final assets = {for (final name in sdkAssets) name: '# fixed\n'};
+    const nonce = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    Future<void>? readback;
+    await expectLater(
+      owned.prepareWithOriginalHandoffForTesting(
+        request: request,
+        handoff: (_) async {
+          await owned.populateTransport(
+            request: request,
+            nonce: nonce,
+            assets: assets,
+            budgetMilliseconds: 30000,
+          );
+          readback = owned.verifyPopulatedTransportForTesting(
+            request: request,
+            nonce: nonce,
+            assets: assets,
+          );
+          throw StateError('Trusted callback failed after starting readback.');
+        },
+      ),
+      throwsStateError,
+    );
+    await readback;
+    expect(observations, isNotEmpty);
+    expect(observations.every((settled) => settled), true);
+    final container = owned.transport.parent;
+    addTearDown(() {
+      if (container.existsSync()) container.deleteSync(recursive: true);
+    });
+    await owned.retireTransport();
+  });
+
+  for (final boundary in [
+    'normal',
+    'publication-stop',
+    'group-stop',
+    'spawn-error',
+    'before-stop',
+    'unawaited-throw',
+    'frame-stop',
+    'deadline-before-spawn',
+    'deadline-after-frame',
+    'clock-rollback-after-frame',
+  ]) {
+    test(
+      'fixed native metadata child settles original resources $boundary',
+      () async {
+        const python =
+            '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12';
+        final request = nativeDiagnostic();
+        if (boundary != 'spawn-error') {
+          expect(
+            File(python).existsSync(),
+            true,
+            reason: 'Owner-existing Python3.12 fixture prerequisite.',
+          );
+          File(request.python).deleteSync();
+          Link(request.python).createSync(python);
+        }
+        final canary = _NativeRoleFixture();
+        addTearDown(canary.close);
+        expect(canary.workspace, lessThan(4096));
+        expect(_NativeRoleFixture.setFlags(canary.workspace, 2, 0), 0);
+        var published = false;
+        var elapsed = boundary == 'deadline-before-spawn'
+            ? const Duration(seconds: 5)
+            : const Duration(seconds: 1);
+        late ImportedLinkedDartWorkspaceDirectories owned;
+        owned = ImportedLinkedDartWorkspaceDirectories(
+          metadataClockForTesting:
+              boundary.startsWith('deadline-') || boundary.startsWith('clock-')
+              ? () => elapsed
+              : null,
+          afterMetadataPublicationForTesting: () {
+            published = true;
+            if (boundary == 'publication-stop') owned.stop();
+          },
+          afterMetadataGroupForTesting: boundary == 'group-stop'
+              ? () => owned.stop()
+              : null,
+          afterMetadataFrameForTesting: () {
+            if (boundary == 'frame-stop') owned.stop();
+            if (boundary == 'deadline-after-frame') {
+              elapsed = const Duration(seconds: 5);
+            }
+            if (boundary == 'clock-rollback-after-frame') {
+              elapsed = Duration.zero;
+            }
+          },
+        );
+        late ImportedLinkedDartOriginalHandoff saved;
+        final pending = owned.prepareWithSealedHandoffForTesting(
+          request: request,
+          nonce: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+          assets: {for (final name in sdkAssets) name: '# fixed\n'},
+          budgetMilliseconds: 30000,
+          handoff: (borrow) async {
+            saved = borrow;
+            borrow.installFixedActions();
+            if (boundary == 'before-stop') owned.stop();
+            if (boundary == 'unawaited-throw') {
+              unawaited(borrow.runFixedMetadataProbeForTesting());
+              throw StateError('Trusted caller did not await its probe.');
+            }
+            await borrow.runFixedMetadataProbeForTesting();
+            expect(borrow.verify, throwsStateError);
+            expect(borrow.runFixedMetadataProbeForTesting, throwsStateError);
+          },
+        );
+        if (boundary == 'normal') {
+          await pending;
+        } else {
+          await expectLater(pending, throwsStateError);
+        }
+        expect(
+          published,
+          ![
+            'before-stop',
+            'deadline-before-spawn',
+            'spawn-error',
+          ].contains(boundary),
+        );
+        final container = owned.transport.parent;
+        addTearDown(() {
+          if (container.existsSync()) container.deleteSync(recursive: true);
+        });
+        expect(saved.runFixedMetadataProbeForTesting, throwsStateError);
+        expect(_NativeRoleFixture.flags(canary.workspace, 1), 0);
+        expect(owned.transport.listSync().length, 5);
+        expect(owned.workspace.listSync(), isEmpty);
+        await owned.retireTransport();
+        await owned.recoverEmpty();
+        expect(owned.cleanupConfirmed, true);
+      },
+      skip:
+          boundary != 'spawn-error' &&
+              !File(
+                '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12',
+              ).existsSync()
+          ? 'Owner-existing Python3.12 fixture unavailable; native acceptance pending.'
+          : false,
+    );
+  }
+
+  test('fixed metadata frame compares immutable UTF8 bytes across arbitrary chunks', () {
+    final expected = utf8.encode('{"nonce":"😀"}\n');
+    for (var split = 0; split <= expected.length; split++) {
+      final frame = ImportedLinkedDartNativeMetadataFrame.forTesting(
+        '{"nonce":"😀"}\n',
+      );
+      frame.add(expected.sublist(0, split));
+      frame.add(expected.sublist(split));
+      expect(frame.complete, true);
+      frame.finish();
+      expect(() => frame.add([]), throwsStateError);
+    }
+  });
+
+  test('fixed metadata frame rejects trailing, malformed and partial responses permanently', () {
+    for (final bytes in [
+      utf8.encode('{}'),
+      utf8.encode('{}\nextra'),
+      utf8.encode('{"pid":1}\n'),
+      [-1],
+      [256],
+    ]) {
+      final frame = ImportedLinkedDartNativeMetadataFrame.forTesting('{}\n');
+      try {
+        frame.add(bytes);
+        expect(frame.finish, throwsFormatException);
+      } on FormatException {
+        // A mismatch may be detected before the terminal-frame check.
+      }
+      expect(frame.complete, false);
+      expect(() => frame.add(utf8.encode('{}\n')), throwsStateError);
+    }
+    final frame = ImportedLinkedDartNativeMetadataFrame.forTesting('{}\n');
+    frame.add(utf8.encode('{}\n'));
+    expect(() => frame.add([10]), throwsFormatException);
+    expect(frame.complete, false);
+  });
+
+  test('fixed metadata framing has a fixed 1024 byte cap and no multiline expectations', () {
+    for (final expected in ['', '{}', '{}\n{}\n', '${'a' * 1024}\n']) {
+      expect(
+        () => ImportedLinkedDartNativeMetadataFrame.forTesting(expected),
+        throwsFormatException,
+      );
+    }
+    final frame = ImportedLinkedDartNativeMetadataFrame.forTesting(
+      '${'a' * 1023}\n',
+    );
+    expect(() => frame.add(List.filled(1025, 97)), throwsFormatException);
+    expect(frame.complete, false);
+    final exact = ImportedLinkedDartNativeMetadataFrame.forTesting(
+      '${'a' * 1023}\n',
+    );
+    exact.add(utf8.encode('${'a' * 1023}\n'));
+    exact.finish();
+    expect(exact.finish, throwsFormatException);
+  });
+
+  ImportedLinkedDartWorkspaceLaunch publicationLaunch({
+    int budget = 30000,
+    ImportedLinkedDartDiagnosticsRequest? request,
+  }) => ImportedLinkedDartWorkspaceLaunch.create(
+    transportRoot: '/private/tmp/asg-receipt/transport-Abcdef12',
+    transportDevice: 1,
+    transportInode: 21,
+    workspaceRoot: '/private/tmp/asg-receipt/workspace-parent-Abcdef12',
+    workspaceDevice: 1,
+    workspaceInode: 22,
+    nonce: 'a' * 32,
+    request: request ?? nativeDiagnostic(),
+    assets: {for (final name in sdkAssets) name: '# fixed'},
+    budgetMilliseconds: budget,
+  );
+  Map<String, Object?> sdkResultData(
+    ImportedLinkedDartDiagnosticsRequest request,
+    ImportedLinkedDartWorkspaceLaunch launch,
+  ) => {
+    'version': 1,
+    'scope': 'asg-linked-workspace-sdk-review-result',
+    'child_pid': 123,
+    'nonce': launch.nonce,
+    'context_sha256': sha256
+        .convert(utf8.encode(launch.contextJson))
+        .toString(),
+    'request_sha256': request.digest,
+    'sdk_review_request_sha256': request.sdkReviewRequest.digest,
+    'result': reviewData(request.sdkReviewRequest),
+  };
+
+  test(
+    'native SDK result parser binds typed result but grants no child ownership',
+    () {
+      final request = nativeDiagnostic(), launch = publicationLaunch();
+      final bytes = utf8.encode(
+        '${jsonEncode(sdkResultData(request, launch))}\n',
+      );
+      for (final split in [
+        0,
+        1,
+        bytes.length ~/ 2,
+        bytes.length - 1,
+        bytes.length,
+      ]) {
+        final frame = ImportedLinkedDartNativeSdkResultFrame.forTesting(
+          request: request,
+          launch: launch,
+          childPid: 123,
+        );
+        expect(() => frame.observation, throwsStateError);
+        frame.add(bytes.sublist(0, split));
+        frame.add(bytes.sublist(split));
+        expect(frame.complete, false);
+        frame.finish();
+        expect(frame.complete, true);
+        expect(frame.observation.reviewed, true);
+        expect(
+          frame.observation.requestDigest,
+          request.sdkReviewRequest.digest,
+        );
+        expect(frame.authorizesExecution, false);
+        expect(frame.establishesOwnership, false);
+        expect(() => frame.add([]), throwsStateError);
+        expect(frame.finish, throwsFormatException);
+        expect(frame.complete, false);
+        expect(() => frame.observation, throwsStateError);
+      }
+    },
+  );
+
+  test(
+    'native SDK result parser rejects stale bindings and invalid nested facts',
+    () {
+      final request = nativeDiagnostic(), launch = publicationLaunch();
+      final original = sdkResultData(request, launch);
+      final nested = Map<String, Object?>.from(original['result']! as Map);
+      final variants = <Map<String, Object?>>[
+        {...original, 'version': 1.0},
+        {...original, 'child_pid': 124},
+        {...original, 'nonce': 'd' * 32},
+        {...original, 'context_sha256': 'd' * 64},
+        {...original, 'request_sha256': 'd' * 64},
+        {...original, 'sdk_review_request_sha256': 'd' * 64},
+        {...original, 'scope': 'asg-linked-workspace-publication-probe'},
+        {...original, 'extra': false},
+        {
+          ...original,
+          'result': {...nested, 'execution_authorized': true},
+        },
+        {
+          ...original,
+          'result': {...nested, 'source_verified': true},
+        },
+        {
+          ...original,
+          'result': {...nested, 'request_sha256': 'd' * 64},
+        },
+        {
+          ...original,
+          'result': {...nested, 'descriptor_peak': true},
+        },
+        {
+          ...original,
+          'result': {...nested, 'recorded_at': 'invalid'},
+        },
+      ];
+      for (final value in variants) {
+        final frame = ImportedLinkedDartNativeSdkResultFrame.forTesting(
+          request: request,
+          launch: launch,
+          childPid: 123,
+        );
+        frame.add(utf8.encode('${jsonEncode(value)}\n'));
+        expect(frame.finish, throwsFormatException);
+        expect(frame.complete, false);
+        expect(() => frame.observation, throwsStateError);
+        expect(() => frame.add([]), throwsStateError);
+      }
+      expect(
+        () => ImportedLinkedDartNativeSdkResultFrame.forTesting(
+          request: nativeDiagnostic(runId: 'd'),
+          launch: launch,
+          childPid: 123,
+        ),
+        throwsFormatException,
+      );
+    },
+  );
+
+  test('native SDK result parser refuses duplicate malformed extra and oversized frames', () {
+    final request = nativeDiagnostic(), launch = publicationLaunch();
+    final raw = jsonEncode(sdkResultData(request, launch));
+    for (final bytes in <List<int>>[
+      utf8.encode(raw),
+      utf8.encode('$raw\n$raw\n'),
+      utf8.encode(' {"version":1}\n'),
+      utf8.encode('${raw.replaceFirst('{', '{"version":1,')}\n'),
+      utf8.encode(
+        '${raw.replaceFirst('"result":{', '"result":{"status":"refused",')}\n',
+      ),
+      [255, 10],
+      [-1],
+      [256],
+      List.filled(32769, 32),
+    ]) {
+      final frame = ImportedLinkedDartNativeSdkResultFrame.forTesting(
+        request: request,
+        launch: launch,
+        childPid: 123,
+      );
+      try {
+        frame.add(bytes);
+        expect(frame.finish, throwsFormatException);
+      } on FormatException {
+        // Bounded framing may reject before the decoding attempt.
+      }
+      expect(frame.complete, false);
+      expect(() => frame.observation, throwsStateError);
+      expect(() => frame.add([]), throwsStateError);
+    }
+  });
+
+  test('ordered SDK output preserves coalesced publication and result across chunk boundaries', () {
+    final request = nativeDiagnostic(), launch = publicationLaunch();
+    const readiness = '{"ready":true}\n', publication = '{"published":true}\n';
+    final tail = utf8.encode(
+      '$publication${jsonEncode(sdkResultData(request, launch))}\n',
+    );
+    for (final split in [
+      0,
+      1,
+      publication.length - 1,
+      publication.length,
+      publication.length + 1,
+      tail.length ~/ 2,
+      tail.length - 1,
+      tail.length,
+    ]) {
+      final output = ImportedLinkedDartOrderedSdkOutput.forTesting(
+        readiness: readiness,
+        request: request,
+        launch: launch,
+        childPid: 123,
+      );
+      for (final byte in utf8.encode(readiness)) {
+        output.add([byte]);
+      }
+      expect(output.readinessComplete, true);
+      expect(() => output.observation, throwsStateError);
+      output.acknowledgeRelease();
+      output.add(tail.sublist(0, split));
+      output.add(tail.sublist(split));
+      expect(output.framesComplete, true);
+      expect(output.complete, false);
+      expect(output.publicationBytes, utf8.encode(publication));
+      expect(() => output.publicationBytes.add(1), throwsUnsupportedError);
+      expect(() => output.observation, throwsStateError);
+      output.finish();
+      expect(output.observation.reviewed, true);
+      expect(output.establishesOwnership, false);
+      expect(output.authorizesExecution, false);
+      expect(() => output.add([]), throwsStateError);
+    }
+  });
+
+  test('ordered SDK output rejects premature or repeated release and pre-release suffix', () {
+    final request = nativeDiagnostic(), launch = publicationLaunch();
+    ImportedLinkedDartOrderedSdkOutput create() =>
+        ImportedLinkedDartOrderedSdkOutput.forTesting(
+          readiness: '{}\n',
+          request: request,
+          launch: launch,
+          childPid: 123,
+        );
+    final early = create();
+    expect(early.acknowledgeRelease, throwsFormatException);
+    expect(() => early.add([]), throwsStateError);
+    final repeated = create()..add(utf8.encode('{}\n'));
+    repeated.acknowledgeRelease();
+    expect(repeated.acknowledgeRelease, throwsFormatException);
+    expect(() => repeated.add([]), throwsStateError);
+    final premature = create();
+    expect(() => premature.add(utf8.encode('{}\n{}\n')), throwsFormatException);
+    expect(premature.readinessComplete, false);
+    expect(premature.acknowledgeRelease, throwsFormatException);
+  });
+
+  test('ordered SDK output enforces per-frame and total limits and refuses incomplete or trailing data', () {
+    final request = nativeDiagnostic(), launch = publicationLaunch();
+    final result = utf8.encode(
+      '${jsonEncode(sdkResultData(request, launch))}\n',
+    );
+    ImportedLinkedDartOrderedSdkOutput create({String readiness = '{}\n'}) =>
+        ImportedLinkedDartOrderedSdkOutput.forTesting(
+          readiness: readiness,
+          request: request,
+          launch: launch,
+          childPid: 123,
+        );
+    final exactMetadata = create(readiness: '${'a' * 1023}\n');
+    exactMetadata.add(utf8.encode('${'a' * 1023}\n'));
+    exactMetadata.acknowledgeRelease();
+    exactMetadata.add([...utf8.encode('${'b' * 1023}\n'), ...result]);
+    exactMetadata.finish();
+    expect(exactMetadata.complete, true);
+    for (final tail in <List<int>>[
+      List.filled(1025, 32),
+      [...utf8.encode('{}\n'), ...List.filled(32769, 32)],
+      [...utf8.encode('{}\n'), ...result, 10],
+      [...utf8.encode('{}\n'), ...result, ...result],
+      [...utf8.encode('{}\n'), ...utf8.encode('{}\n')],
+    ]) {
+      final output = create()..add(utf8.encode('{}\n'));
+      output.acknowledgeRelease();
+      expect(() => output.add(tail), throwsFormatException);
+      expect(output.framesComplete, false);
+      expect(() => output.observation, throwsStateError);
+      expect(() => output.add([]), throwsStateError);
+    }
+    final oversized = create();
+    expect(() => oversized.add(List.filled(34817, 32)), throwsFormatException);
+    final partial = create()..add(utf8.encode('{}\n'));
+    partial.acknowledgeRelease();
+    partial.add(utf8.encode('{}\n'));
+    expect(partial.finish, throwsFormatException);
+    expect(() => partial.observation, throwsStateError);
+  });
+
+  test('ordered SDK output Stop permanently revokes every partial and finished phase', () {
+    final request = nativeDiagnostic(), launch = publicationLaunch();
+    final result = utf8.encode(
+      '${jsonEncode(sdkResultData(request, launch))}\n',
+    );
+    for (var phase = 0; phase <= 5; phase++) {
+      final output = ImportedLinkedDartOrderedSdkOutput.forTesting(
+        readiness: '{}\n',
+        request: request,
+        launch: launch,
+        childPid: 123,
+      );
+      if (phase >= 1) {
+        output.add(utf8.encode('{}\n'));
+      }
+      if (phase >= 2) {
+        output.acknowledgeRelease();
+      }
+      if (phase >= 3) {
+        output.add(utf8.encode('{}\n'));
+      }
+      if (phase >= 4) {
+        output.add(result);
+      }
+      if (phase >= 5) {
+        output.finish();
+      }
+      output.stop();
+      output.stop(); // Idempotent, with no callback or process operation.
+      expect(output.readinessComplete, false);
+      expect(output.framesComplete, false);
+      expect(output.complete, false);
+      expect(() => output.publicationBytes, throwsStateError);
+      expect(() => output.observation, throwsStateError);
+      expect(() => output.add([]), throwsStateError);
+      expect(output.acknowledgeRelease, throwsFormatException);
+      expect(output.finish, throwsFormatException);
+    }
+  });
+
+  test('ordered SDK output preserves typed refusals without promoting review or authority', () {
+    final request = nativeDiagnostic(), launch = publicationLaunch();
+    for (final reason in [
+      'input_changed',
+      'cleanup_uncertain',
+      'stopped',
+      'deadline',
+    ]) {
+      final data = sdkResultData(request, launch);
+      data['result'] = {
+        ...Map<String, Object?>.from(data['result']! as Map),
+        'status': 'refused',
+        'reason': reason,
+        'sdk_identity': null,
+        'descriptor_peak': null,
+        'read_bytes': null,
+        'metadata_bytes': null,
+      };
+      final output = ImportedLinkedDartOrderedSdkOutput.forTesting(
+        readiness: '{}\n',
+        request: request,
+        launch: launch,
+        childPid: 123,
+      );
+      output.add(utf8.encode('{}\n'));
+      output.acknowledgeRelease();
+      output.add(utf8.encode('{}\n${jsonEncode(data)}\n'));
+      output.finish();
+      final observation = output.observation;
+      expect(observation.reviewed, false);
+      expect(observation.reason, reason);
+      expect(observation.cleanupUncertain, reason == 'cleanup_uncertain');
+      expect(observation.sdk, isNull);
+      expect(observation.descriptorPeak, isNull);
+      expect(observation.readBytes, isNull);
+      expect(observation.metadataBytes, isNull);
+      expect(observation.authorizesRead, false);
+      expect(observation.authorizesExecution, false);
+      expect(observation.authorizesMutation, false);
+      expect(output.establishesOwnership, false);
+    }
+  });
+
+  test(
+    'ordered SDK output preserves UTF8 inside split multibyte SDK root labels',
+    () {
+      final request = nativeDiagnostic(sdkRoot: '/private/tmp/sdk-é-😀');
+      final launch = publicationLaunch(request: request);
+      final raw = '${jsonEncode(sdkResultData(request, launch))}\n';
+      final bytes = utf8.encode(raw);
+      expect(bytes.length, greaterThan(raw.length));
+      final splits = <int>{0, bytes.length};
+      for (var index = 0; index < bytes.length; index++) {
+        if (bytes[index] >= 128) {
+          splits.add(index);
+          splits.add(index + 1);
+        }
+      }
+      for (final split in splits) {
+        final output = ImportedLinkedDartOrderedSdkOutput.forTesting(
+          readiness: '{}\n',
+          request: request,
+          launch: launch,
+          childPid: 123,
+        );
+        output.add(utf8.encode('{}\n'));
+        output.acknowledgeRelease();
+        output.add([...utf8.encode('{}\n'), ...bytes.sublist(0, split)]);
+        output.add([]);
+        output.add(bytes.sublist(split));
+        output.finish();
+        expect(output.observation.sdk!.root, request.sdkReviewRequest.sdkRoot);
+        expect(output.observation.authorizesExecution, false);
+      }
+    },
+  );
+
+  test('SDK result UTF8 byte bound precedes decoding and malformed sequences stay refused', () {
+    final request = nativeDiagnostic(sdkRoot: '/private/tmp/sdk-é-😀');
+    final launch = publicationLaunch(request: request);
+    final raw = '${jsonEncode(sdkResultData(request, launch))}\n';
+    final valid = utf8.encode(raw);
+    final multibyte = valid.indexWhere((byte) => byte >= 128);
+    expect(multibyte, greaterThan(0));
+    final oversizedText = '{"x":"${'😀' * 8192}"}\n';
+    expect(oversizedText.length, lessThan(32768));
+    final oversized = ImportedLinkedDartNativeSdkResultFrame.forTesting(
+      request: request,
+      launch: launch,
+      childPid: 123,
+    );
+    expect(
+      () => oversized.add(utf8.encode(oversizedText)),
+      throwsFormatException,
+    );
+    expect(() => oversized.observation, throwsStateError);
+    for (final replacement in <List<int>>[
+      [255],
+      [192, 175],
+      [237, 160, 128],
+    ]) {
+      final malformed = [
+        ...valid.take(multibyte),
+        ...replacement,
+        ...valid.skip(multibyte + 1),
+      ];
+      final frame = ImportedLinkedDartNativeSdkResultFrame.forTesting(
+        request: request,
+        launch: launch,
+        childPid: 123,
+      );
+      frame.add(malformed);
+      expect(frame.finish, throwsFormatException);
+      expect(frame.complete, false);
+      expect(() => frame.add(valid), throwsStateError);
+    }
+  });
+
+  test('actual Python SDK envelope is accepted byte-exactly by Dart without SDK acquisition', () async {
+    final request = nativeDiagnostic(sdkRoot: '/private/tmp/sdk-é-😀');
+    final launch = publicationLaunch(request: request);
+    const source = r'''
+import sys,json,hashlib,os,subprocess
+sys.path.insert(0,sys.argv[1])
+import imported_linked_dart_diagnostics as diagnostic
+import imported_linked_commit_edit_comparison as comparison
+import imported_linked_commit_copy_recheck as reader
+wire=sys.stdin.buffer.read(131073)
+if len(wire)>131072:raise ValueError('fixture_input_limit')
+data=json.loads(wire.decode('utf-8'),object_pairs_hook=reader.unique)
+def forbidden(*args,**kwargs):raise AssertionError('No SDK/candidate execution or acquisition')
+os.open=os.read=os.stat=os.fstat=os.scandir=forbidden
+subprocess.Popen=forbidden
+diagnostic.acquisition_owner_class=diagnostic.SdkAcquisition=forbidden
+raw=data['sdk_request']
+reviewed,compared=diagnostic.sdk_review_request(raw,comparison,reader)
+digest=hashlib.sha256(raw.encode('utf-8')).hexdigest()
+value=diagnostic.sdk_review_response(reviewed,compared,digest,reader,reason='input_changed')
+class Producer:
+ def __init__(self):self.checked=0
+ def verify_input_entries(self):self.checked+=1
+producer=Producer()
+frame=diagnostic._captured_sdk_result_frame(producer,
+ (diagnostic,comparison,reader,object(),raw),reader.canonical(value),
+ data['nonce'],data['context_digest'],data['request_digest'])
+assert producer.checked>=2
+sys.stdout.buffer.write(frame.encode('utf-8'))
+''';
+    final child = await Process.start(
+      '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12',
+      ['-I', '-S', '-B', '-c', source, Directory('tools').absolute.path],
+    );
+    Future<List<int>> bounded(Stream<List<int>> stream, int limit) async {
+      final bytes = <int>[];
+      await for (final chunk in stream) {
+        if (chunk.length > limit - bytes.length) {
+          throw StateError('Formatter fixture output exceeded its bound.');
+        }
+        bytes.addAll(chunk);
+      }
+      return bytes;
+    }
+
+    final output = bounded(child.stdout, 32768);
+    final errors = bounded(child.stderr, 1024);
+    var settled = false;
+    try {
+      child.stdin.add(
+        utf8.encode(
+          jsonEncode({
+            'sdk_request': request.sdkReviewRequest.requestJson,
+            'nonce': launch.nonce,
+            'context_digest': sha256
+                .convert(utf8.encode(launch.contextJson))
+                .toString(),
+            'request_digest': launch.requestDigest,
+          }),
+        ),
+      );
+      await child.stdin.close();
+      final status = await child.exitCode.timeout(const Duration(seconds: 10));
+      settled = true;
+      final bytes = await output;
+      final stderr = await errors;
+      expect(status, 0, reason: utf8.decode(stderr));
+      expect(stderr, isEmpty);
+      final decoded = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+      expect(decoded['child_pid'], child.pid);
+      expect(
+        decoded['context_sha256'],
+        sha256.convert(utf8.encode(launch.contextJson)).toString(),
+      );
+      expect('${jsonEncode(decoded)}\n', utf8.decode(bytes));
+      final splits = <int>{0, bytes.length};
+      for (var index = 0; index < bytes.length; index++) {
+        if (bytes[index] >= 128) {
+          splits.add(index);
+          splits.add(index + 1);
+        }
+      }
+      for (final split in splits) {
+        final parser = ImportedLinkedDartNativeSdkResultFrame.forTesting(
+          request: request,
+          launch: launch,
+          childPid: child.pid,
+        );
+        parser.add(bytes.sublist(0, split));
+        parser.add(bytes.sublist(split));
+        parser.finish();
+        expect(parser.observation.reason, 'input_changed');
+        expect(parser.observation.reviewed, false);
+        expect(parser.observation.sdk, isNull);
+        expect(parser.observation.authorizesExecution, false);
+        expect(parser.establishesOwnership, false);
+      }
+    } finally {
+      if (!settled) {
+        child.kill(ProcessSignal.sigkill);
+        await child.exitCode;
+      }
+    }
+  });
+
+  test('SDK result deeply nested bounded JSON and escaped duplicate keys refuse permanently', () {
+    final request = nativeDiagnostic(), launch = publicationLaunch();
+    final raw = jsonEncode(sdkResultData(request, launch));
+    final resultAt = raw.indexOf('"result":') + '"result":'.length;
+    expect(resultAt, greaterThan('"result":'.length));
+    final prefix = raw.substring(0, resultAt);
+    final deepArray = '${'[' * 10000}0${']' * 10000}';
+    final deepObject = '${'{"x":' * 4000}0${'}' * 4000}';
+    final escapedTop = raw.replaceFirst('{', r'{"\u0076ersion":1,');
+    final escapedNested = raw.replaceFirst(
+      '"status":"reviewed"',
+      r'"sta\u0074us":"refused","status":"reviewed"',
+    );
+    expect(escapedTop, isNot(raw));
+    expect(escapedNested, isNot(raw));
+    for (final payload in [
+      '$prefix$deepArray}\n',
+      '$prefix$deepObject}\n',
+      '$escapedTop\n',
+      '$escapedNested\n',
+      '$prefix"unterminated\n',
+      '$prefix]}}\n',
+    ]) {
+      final bytes = utf8.encode(payload);
+      expect(bytes.length, lessThanOrEqualTo(32768));
+      final frame = ImportedLinkedDartNativeSdkResultFrame.forTesting(
+        request: request,
+        launch: launch,
+        childPid: 123,
+      );
+      frame.add(bytes);
+      expect(frame.finish, throwsFormatException);
+      expect(frame.complete, false);
+      expect(() => frame.observation, throwsStateError);
+      expect(() => frame.add(utf8.encode('$raw\n')), throwsStateError);
+      expect(frame.finish, throwsFormatException);
+    }
+    // Refused malformed instances cannot poison a separate valid invocation.
+    final valid = ImportedLinkedDartNativeSdkResultFrame.forTesting(
+      request: request,
+      launch: launch,
+      childPid: 123,
+    );
+    valid.add(utf8.encode('$raw\n'));
+    valid.finish();
+    expect(valid.observation.reviewed, true);
+  });
+
+  ImportedLinkedDartWorkspaceLaunch fixtureObserverLaunch(
+    List<int> t,
+    List<int> w,
+  ) => ImportedLinkedDartWorkspaceLaunch.create(
+    transportRoot: '/private/tmp/asg-receipt/transport-Abcdef12',
+    transportDevice: t[0],
+    transportInode: t[1],
+    workspaceRoot: '/private/tmp/asg-receipt/workspace-parent-Abcdef12',
+    workspaceDevice: w[0],
+    workspaceInode: w[1],
+    nonce: 'a' * 32,
+    request: nativeDiagnostic(),
+    assets: {for (final name in sdkAssets) name: '# fixed'},
+    budgetMilliseconds: 30000,
+  );
+
+  test('retained observer context binds native role snapshots and remaining budget once', () {
+    final f = _NativeRoleFixture();
+    addTearDown(f.close);
+    final resources = ImportedLinkedDartObserverResources.forTesting(
+      request: nativeDiagnostic(),
+      issuer: Object(),
+      checkOwner: () {},
+    );
+    addTearDown(() {
+      if (!resources.cleanupConfirmed) resources.close();
+    });
+    resources.prepare();
+    resources.installDescriptorsForTesting(
+      workspace: f.workspace,
+      transport: f.transport,
+    );
+    late ImportedLinkedDartWorkspaceLaunch source;
+    late List<int> transport, workspace;
+    var clocks = 0;
+    final context = resources.createContextForTesting(
+      launchForTesting: (t, w) {
+        transport = List.of(t);
+        workspace = List.of(w);
+        expect(() => t.add(0), throwsUnsupportedError);
+        expect(() => w[0] = 0, throwsUnsupportedError);
+        return source = fixtureObserverLaunch(t, w);
+      },
+      remainingNativeBudget: () =>
+          Duration(milliseconds: ++clocks == 1 ? 1200 : 900),
+    );
+    final wire = jsonDecode(context.contextJson) as Map<String, dynamic>;
+    expect(wire['transport'], transport);
+    expect(wire['workspace'], workspace);
+    expect(wire['budget_ms'], 1200);
+    expect(
+      wire['context_sha256'],
+      sha256.convert(utf8.encode(source.contextJson)).toString(),
+    );
+    expect(clocks, 2);
+    expect(context.authorizesExecution, false);
+    expect(context.establishesOwnership, false);
+    expect(resources.contextJsonForTesting, context.contextJson);
+    expect(resources.observerStartedForTesting, false);
+    expect(resources.observerNativeEnteredForTesting, false);
+    expect(
+      () => resources.createContextForTesting(
+        launchForTesting: fixtureObserverLaunch,
+        remainingNativeBudget: () => const Duration(seconds: 5),
+      ),
+      throwsStateError,
+    );
+    expect(resources.contextJsonForTesting, isNull);
+    resources.close();
+    expect(resources.cleanupConfirmed, true);
+  });
+
+  test('retained observer context final fences reject expiry mutation Stop and hidden replay', () {
+    for (final phase in [
+      'deadline',
+      'mutate',
+      'late-mutate',
+      'stop',
+      'replay',
+    ]) {
+      final f = _NativeRoleFixture();
+      addTearDown(f.close);
+      final resources = ImportedLinkedDartObserverResources.forTesting(
+        request: nativeDiagnostic(),
+        issuer: Object(),
+        checkOwner: () {},
+      );
+      addTearDown(() {
+        if (!resources.cleanupConfirmed) resources.close();
+      });
+      resources.prepare();
+      resources.installDescriptorsForTesting(
+        workspace: f.workspace,
+        transport: f.transport,
+      );
+      var visited = false, refused = false, clocks = 0;
+      expect(
+        () => resources.createContextForTesting(
+          launchForTesting: (t, w) {
+            visited = true;
+            if (phase == 'mutate') {
+              File('${f.root.path}/transport/changed').writeAsStringSync('x');
+            }
+            if (phase == 'stop') resources.stop();
+            if (phase == 'replay') {
+              try {
+                resources.createContextForTesting(
+                  launchForTesting: fixtureObserverLaunch,
+                  remainingNativeBudget: () => const Duration(seconds: 5),
+                );
+              } on StateError {
+                refused = true;
+              }
+            }
+            return fixtureObserverLaunch(t, w);
+          },
+          remainingNativeBudget: () {
+            clocks++;
+            if (clocks == 2 && phase == 'deadline') return Duration.zero;
+            if (clocks == 2 && phase == 'late-mutate') {
+              File('${f.root.path}/transport/changed').writeAsStringSync('x');
+            }
+            return const Duration(seconds: 1);
+          },
+        ),
+        throwsStateError,
+      );
+      expect(visited, true);
+      expect(refused, phase == 'replay');
+      if (phase == 'deadline' || phase == 'late-mutate') expect(clocks, 2);
+      expect(resources.contextJsonForTesting, isNull);
+      expect(resources.prepared, false);
+      resources.close();
+      expect(resources.cleanupConfirmed, true);
+    }
+  });
+
+  test('retained observer context without installed roles refuses before source or clock', () {
+    final resources = ImportedLinkedDartObserverResources.forTesting(
+      request: nativeDiagnostic(),
+      issuer: Object(),
+      checkOwner: () {},
+    );
+    addTearDown(() {
+      if (!resources.cleanupConfirmed) resources.close();
+    });
+    resources.prepare();
+    var calls = 0;
+    expect(
+      () => resources.createContextForTesting(
+        launchForTesting: (t, w) {
+          calls++;
+          return fixtureObserverLaunch(t, w);
+        },
+        remainingNativeBudget: () {
+          calls++;
+          return const Duration(seconds: 1);
+        },
+      ),
+      throwsStateError,
+    );
+    expect(calls, 0);
+    expect(resources.contextJsonForTesting, isNull);
+    resources.close();
+    expect(resources.cleanupConfirmed, true);
+  });
+
+  const publicationTransport = [1, 21, 0x41c0, 2, 128, 100, 101, 501, 20];
+  const publicationWorkspace = [1, 22, 0x41c0, 2, 128, 100, 100, 501, 20];
+  const publicationSession = [1, 23, 0x8180, 1, 5, 100, 102, 501, 20];
+  test('observer launch binds full source context immutable parents and remaining budget', () {
+    final t = List<int>.from(publicationTransport);
+    final w = List<int>.from(publicationWorkspace);
+    final source = publicationLaunch();
+    final launch = ImportedLinkedDartCatalogObserverLaunch.forTesting(
+      launch: source,
+      transport: t,
+      workspace: w,
+      remainingNativeBudget: const Duration(milliseconds: 1234),
+    );
+    final wire = jsonDecode(launch.contextJson) as Map<String, dynamic>;
+    expect(wire.keys, [
+      'version',
+      'scope',
+      'nonce',
+      'context_sha256',
+      'budget_ms',
+      'transport',
+      'workspace',
+    ]);
+    expect(wire['budget_ms'], 1234);
+    expect(
+      wire['context_sha256'],
+      sha256.convert(utf8.encode(source.contextJson)).toString(),
+    );
+    expect(wire['context_sha256'], isNot(source.requestDigest));
+    t[1] = 999;
+    w[7] = 999;
+    expect(jsonDecode(launch.contextJson)['transport'], publicationTransport);
+    expect(launch.authorizesExecution, false);
+    expect(launch.establishesOwnership, false);
+    expect(utf8.encode(launch.contextJson).length, lessThanOrEqualTo(2048));
+    for (final (original, remaining, expected) in [
+      (30000, 9000, 5000),
+      (100, 5000, 100),
+      (30000, 1, 1),
+    ]) {
+      final capped = ImportedLinkedDartCatalogObserverLaunch.forTesting(
+        launch: publicationLaunch(budget: original),
+        transport: publicationTransport,
+        workspace: publicationWorkspace,
+        remainingNativeBudget: Duration(milliseconds: remaining),
+      );
+      expect(jsonDecode(capped.contextJson)['budget_ms'], expected);
+    }
+  });
+
+  test('observer launch refuses mismatched parent identity owner mode and expired budget', () {
+    for (final row in [
+      <int>[],
+      [...publicationTransport, 0],
+      [...publicationTransport]..[1] = 22,
+      [...publicationTransport]..[2] = 0x41ff,
+      [...publicationTransport]..[3] = 0,
+      [...publicationTransport]..[7] = 999,
+      [...publicationTransport]..[8] = 999,
+      [...publicationTransport]..[5] = -1,
+    ]) {
+      expect(
+        () => ImportedLinkedDartCatalogObserverLaunch.forTesting(
+          launch: publicationLaunch(),
+          transport: row,
+          workspace: publicationWorkspace,
+          remainingNativeBudget: const Duration(seconds: 1),
+        ),
+        throwsFormatException,
+      );
+    }
+    for (final remaining in [
+      Duration.zero,
+      const Duration(microseconds: 999),
+      const Duration(milliseconds: -1),
+    ]) {
+      expect(
+        () => ImportedLinkedDartCatalogObserverLaunch.forTesting(
+          launch: publicationLaunch(),
+          transport: publicationTransport,
+          workspace: publicationWorkspace,
+          remainingNativeBudget: remaining,
+        ),
+        throwsFormatException,
+      );
+    }
+  });
+
+  test('observer fixed arguments allocate only app source and propagate expired owner', () {
+    final request = nativeDiagnostic(), issuer = Object();
+    final setup = ImportedLinkedDartSpawnSetup(
+      request: request,
+      issuer: issuer,
+      checkOwner: () {},
+    );
+    final launch = ImportedLinkedDartCatalogObserverLaunch.forTesting(
+      launch: publicationLaunch(),
+      transport: publicationTransport,
+      workspace: publicationWorkspace,
+      remainingNativeBudget: const Duration(seconds: 1),
+    );
+    var checks = 0;
+    launch.verifyFixedArgumentsForTesting(
+      python: '/usr/bin/python3',
+      setup: setup,
+      check: () {
+        checks++;
+      },
+    );
+    expect(checks, 2);
+    expect(setup.descriptorsInstalled, false);
+    for (final python in ['x' * 1024, 'bad\u0000python']) {
+      expect(
+        () => launch.verifyFixedArgumentsForTesting(
+          python: python,
+          setup: setup,
+          check: () {},
+        ),
+        throwsFormatException,
+      );
+    }
+    expect(
+      () => launch.verifyFixedArgumentsForTesting(
+        python: '/usr/bin/python3',
+        setup: setup,
+        check: () {
+          throw StateError('expired');
+        },
+      ),
+      throwsStateError,
+    );
+    expect(
+      utf8.encode(importedLinkedDartCatalogObserver).length,
+      lessThanOrEqualTo(8192),
+    );
+  });
+
+  ImportedLinkedDartCatalogObserverLaunch observerLaunch() =>
+      ImportedLinkedDartCatalogObserverLaunch.forTesting(
+        launch: publicationLaunch(),
+        transport: publicationTransport,
+        workspace: publicationWorkspace,
+        remainingNativeBudget: const Duration(seconds: 1),
+      );
+  Map<String, dynamic> observerWire(
+    ImportedLinkedDartCatalogObserverLaunch launch,
+  ) {
+    final c = jsonDecode(launch.contextJson) as Map<String, dynamic>;
+    return {
+      'version': 1,
+      'scope': 'asg-linked-catalog-observation',
+      'observer_pid': 12345,
+      'nonce': c['nonce'],
+      'context_sha256': c['context_sha256'],
+      'transport': c['transport'],
+      'workspace': c['workspace'],
+      'names': [...sdkAssets, 'request.json', 'sdk-session']..sort(),
+      'workspace_names': <String>[],
+    };
+  }
+
+  ImportedLinkedDartCatalogObservationFrame observerFrame(
+    ImportedLinkedDartCatalogObserverLaunch launch,
+  ) => ImportedLinkedDartCatalogObservationFrame.forTesting(
+    launch: launch,
+    observerPid: 12345,
+  );
+
+  test('observer frame matches every split and never establishes ownership closure or execution', () {
+    final launch = observerLaunch();
+    final bytes = utf8.encode('${jsonEncode(observerWire(launch))}\n');
+    for (var at = 0; at <= bytes.length; at++) {
+      final frame = observerFrame(launch);
+      frame.add(bytes.sublist(0, at));
+      frame.add(bytes.sublist(at));
+      frame.finish();
+      expect(frame.complete, true);
+      expect(frame.establishesOwnership, false);
+      expect(frame.establishesSourceClosure, false);
+      expect(frame.authorizesExecution, false);
+      expect(() => frame.add([0]), throwsStateError);
+    }
+    for (final invalid in [0, 1, -1, 0x80000000, pid]) {
+      expect(
+        () => ImportedLinkedDartCatalogObservationFrame.forTesting(
+          launch: launch,
+          observerPid: invalid,
+        ),
+        throwsFormatException,
+      );
+    }
+  });
+
+  test('observer frame refuses changed identity catalog context framing and replay', () {
+    final launch = observerLaunch();
+    for (final change in <void Function(Map<String, dynamic>)>[
+      (v) => v['observer_pid'] = 12346,
+      (v) => v['nonce'] = 'b' * 32,
+      (v) => v['context_sha256'] = '0' * 64,
+      (v) => v['scope'] = 'asg-linked-workspace-publication-probe',
+      (v) => (v['transport'] as List<dynamic>)[1] = 999,
+      (v) => (v['workspace'] as List<dynamic>)[7] = 999,
+      (v) => (v['names'] as List<String>).removeLast(),
+      (v) => (v['names'] as List<String>).add('foreign'),
+      (v) => v['workspace_names'] = ['foreign'],
+      (v) => v['source_closed'] = true,
+    ]) {
+      final wire = observerWire(launch);
+      change(wire);
+      final frame = observerFrame(launch);
+      expect(
+        () => frame.add(utf8.encode('${jsonEncode(wire)}\n')),
+        throwsFormatException,
+      );
+      expect(frame.complete, false);
+    }
+    final good = '${jsonEncode(observerWire(launch))}\n';
+    for (final raw in [
+      ' $good',
+      good + good,
+      good.replaceFirst('{', '{"version":1,'),
+      '${good}x',
+    ]) {
+      final frame = observerFrame(launch);
+      expect(() => frame.add(utf8.encode(raw)), throwsFormatException);
+    }
+    final partial = observerFrame(launch)
+      ..add(utf8.encode(good.substring(0, good.length - 1)));
+    expect(partial.finish, throwsFormatException);
+    final complete = observerFrame(launch)..add(utf8.encode(good));
+    complete.finish();
+    expect(complete.finish, throwsFormatException);
+    expect(complete.complete, false);
+    expect(
+      () => observerFrame(launch).add(List.filled(1048576, 0)),
+      throwsFormatException,
+    );
+  });
+
+  test('observer result collector drains fragmented output and waits for original exit', () async {
+    final launch = observerLaunch();
+    final bytes = utf8.encode('${jsonEncode(observerWire(launch))}\n');
+    var reads = 0, polls = 0, checks = 0;
+    final pump = ImportedLinkedDartObserverResultPump.forTesting(
+      launch: launch,
+      observerPid: 12345,
+      readStdout: () {
+        reads++;
+        return reads == 1
+            ? bytes.sublist(0, 10)
+            : reads == 2
+            ? bytes.sublist(10)
+            : null;
+      },
+      readStderr: () => null,
+      pollExit: () {
+        polls++;
+        return polls == 1 ? null : 0;
+      },
+      checkOwner: () {
+        checks++;
+      },
+      elapsed: () => Duration.zero,
+    );
+    await pump.run();
+    expect(pump.succeeded, true);
+    expect(reads, 3);
+    expect(polls, 2);
+    expect(checks, greaterThan(10));
+    expect(pump.establishesOwnership, false);
+    expect(pump.authorizesExecution, false);
+    await expectLater(pump.run(), throwsStateError);
+    expect(pump.succeeded, false);
+  });
+
+  test('observer result collector refuses stderr extra stdout EOF failed exit and missing frame', () async {
+    final launch = observerLaunch();
+    final bytes = utf8.encode('${jsonEncode(observerWire(launch))}\n');
+    for (final mode in [
+      'stderr',
+      'extra',
+      'eof',
+      'status',
+      'missing',
+      'invalid-status',
+    ]) {
+      var reads = 0;
+      final pump = ImportedLinkedDartObserverResultPump.forTesting(
+        launch: launch,
+        observerPid: 12345,
+        readStdout: () {
+          reads++;
+          if (mode == 'missing') return null;
+          if (mode == 'eof') return <int>[];
+          return reads == 1
+              ? bytes
+              : mode == 'extra'
+              ? <int>[1]
+              : null;
+        },
+        readStderr: () => mode == 'stderr' ? <int>[1] : null,
+        pollExit: () => mode == 'status'
+            ? 256
+            : mode == 'invalid-status'
+            ? 999999
+            : 0,
+        checkOwner: () {},
+        elapsed: () => Duration.zero,
+      );
+      await expectLater(pump.run(), throwsStateError);
+      expect(pump.succeeded, false);
+    }
+  });
+
+  test('observer result collector Stop deadline and hidden replay invalidate in-flight reads', () async {
+    final launch = observerLaunch();
+    final bytes = utf8.encode('${jsonEncode(observerWire(launch))}\n');
+    for (final mode in [
+      'stop',
+      'deadline',
+      'replay',
+      'owner',
+      'owner-deadline',
+    ]) {
+      var elapsed = Duration.zero, reads = 0;
+      late ImportedLinkedDartObserverResultPump pump;
+      pump = ImportedLinkedDartObserverResultPump.forTesting(
+        launch: launch,
+        observerPid: 12345,
+        readStdout: () {
+          reads++;
+          if (mode == 'stop') pump.stop();
+          if (mode == 'deadline') elapsed = const Duration(seconds: 5);
+          if (mode == 'replay') unawaited(pump.run().catchError((Object _) {}));
+          if (mode == 'owner') throw StateError('Original owner lost');
+          return bytes;
+        },
+        readStderr: () => null,
+        pollExit: () => 0,
+        checkOwner: () {
+          if (mode == 'owner-deadline') elapsed = const Duration(seconds: 5);
+        },
+        elapsed: () => elapsed,
+      );
+      await expectLater(pump.run(), throwsStateError);
+      expect(pump.succeeded, false);
+      expect(reads, mode == 'owner-deadline' ? 0 : 1);
+    }
+  });
+
+  test('observer result collector Stop across an async pause prevents another read', () async {
+    late ImportedLinkedDartObserverResultPump pump;
+    var reads = 0;
+    pump = ImportedLinkedDartObserverResultPump.forTesting(
+      launch: observerLaunch(),
+      observerPid: 12345,
+      readStdout: () {
+        reads++;
+        scheduleMicrotask(pump.stop);
+        return null;
+      },
+      readStderr: () => null,
+      pollExit: () => null,
+      checkOwner: () {},
+      elapsed: () => Duration.zero,
+    );
+    await expectLater(pump.run(), throwsStateError);
+    expect(reads, 1);
+    expect(pump.succeeded, false);
+  });
+
+  test('observer continuity release binds observer PID and complete observer context', () {
+    final launch = observerLaunch();
+    final raw = launch.releaseForTesting(12345);
+    final wire = jsonDecode(raw) as Map<String, dynamic>;
+    expect(wire.keys, [
+      'version',
+      'scope',
+      'observer_pid',
+      'nonce',
+      'observer_context_sha256',
+    ]);
+    expect(wire['observer_pid'], 12345);
+    expect(
+      wire['observer_context_sha256'],
+      sha256.convert(utf8.encode(launch.contextJson)).toString(),
+    );
+    expect(
+      wire['observer_context_sha256'],
+      isNot(jsonDecode(launch.contextJson)['context_sha256']),
+    );
+    expect(raw, endsWith('\n'));
+    expect(utf8.encode(raw).length, lessThanOrEqualTo(1024));
+    for (final invalid in [0, 1, -1, 0x80000000, pid]) {
+      expect(() => launch.releaseForTesting(invalid), throwsFormatException);
+    }
+  });
+
+  Map<String, Object> producerPreflightWire(
+    ImportedLinkedDartWorkspaceLaunch launch,
+  ) => {
+    'version': 1,
+    'scope': 'asg-linked-workspace-parent-preflight',
+    'pid': 12345,
+    'nonce': launch.nonce,
+    'request_sha256': launch.requestDigest,
+    'transport': publicationTransport,
+    'workspace': publicationWorkspace,
+    'captured_files': 5,
+  };
+  ImportedLinkedDartWorkspacePreflightFrame producerPreflight(
+    ImportedLinkedDartWorkspaceLaunch launch,
+  ) => ImportedLinkedDartWorkspacePreflightFrame.forTesting(
+    launch: launch,
+    childPid: 12345,
+    transport: publicationTransport,
+    workspace: publicationWorkspace,
+  );
+
+  test('producer preflight accepts exact chunked input frame and releases complete source context once', () {
+    final launch = publicationLaunch();
+    final bytes = utf8.encode('${jsonEncode(producerPreflightWire(launch))}\n');
+    final frame = producerPreflight(launch);
+    for (var index = 0; index < bytes.length; index += 7) {
+      frame.add(
+        bytes.sublist(
+          index,
+          index + 7 < bytes.length ? index + 7 : bytes.length,
+        ),
+      );
+    }
+    frame.finish();
+    expect(frame.complete, true);
+    expect(frame.establishesOwnership, false);
+    expect(frame.authorizesExecution, false);
+    final release = frame.releaseForTesting();
+    final packet = jsonDecode(release) as Map<String, dynamic>;
+    expect(packet.keys, ['version', 'scope', 'pid', 'nonce', 'context_sha256']);
+    expect(packet['scope'], 'asg-linked-workspace-source-release');
+    expect(packet['pid'], 12345);
+    expect(
+      packet['context_sha256'],
+      sha256.convert(utf8.encode(launch.contextJson)).toString(),
+    );
+    expect(packet['context_sha256'], isNot(launch.requestDigest));
+    expect(release, endsWith('\n'));
+    expect(utf8.encode(release).length, lessThanOrEqualTo(1024));
+    expect(frame.releaseForTesting, throwsStateError);
+  });
+
+  test('producer preflight rejects premature releases mismatched input evidence and unsafe parent profiles', () {
+    final launch = publicationLaunch();
+    final bytes = utf8.encode('${jsonEncode(producerPreflightWire(launch))}\n');
+    final early = producerPreflight(launch);
+    expect(early.releaseForTesting, throwsStateError);
+    early.add(bytes);
+    early.finish();
+    expect(early.releaseForTesting, throwsStateError);
+    final unfinished = producerPreflight(launch)..add(bytes);
+    expect(unfinished.releaseForTesting, throwsStateError);
+    for (final field in [
+      'pid',
+      'nonce',
+      'request_sha256',
+      'captured_files',
+      'scope',
+    ]) {
+      final wire = producerPreflightWire(launch);
+      wire[field] = field == 'captured_files'
+          ? 4
+          : field == 'pid'
+          ? 12346
+          : 'wrong';
+      expect(
+        () =>
+            producerPreflight(launch).add(utf8.encode('${jsonEncode(wire)}\n')),
+        throwsFormatException,
+      );
+    }
+    for (final root in [
+      <int>[],
+      [...publicationTransport]..[1] = 999,
+      [...publicationTransport]..[2] = 0x41ff,
+      [...publicationTransport]..[3] = 0,
+      [...publicationTransport]..[7] = 999,
+      [...publicationTransport]..[8] = 999,
+    ]) {
+      expect(
+        () => ImportedLinkedDartWorkspacePreflightFrame.forTesting(
+          launch: launch,
+          childPid: 12345,
+          transport: root,
+          workspace: publicationWorkspace,
+        ),
+        throwsFormatException,
+      );
+    }
+    for (final child in [0, 1, -1, 0x80000000, pid]) {
+      expect(
+        () => ImportedLinkedDartWorkspacePreflightFrame.forTesting(
+          launch: launch,
+          childPid: child,
+          transport: publicationTransport,
+          workspace: publicationWorkspace,
+        ),
+        throwsFormatException,
+      );
+    }
+  });
+
+  test('publication receipt expectation refuses foreign parent or session group ownership', () {
+    for (final sessionChanged in [false, true]) {
+      expect(
+        () => ImportedLinkedDartNativePublicationFrame.forTesting(
+          launch: publicationLaunch(),
+          childPid: 12345,
+          transport: publicationTransport,
+          workspace: sessionChanged
+              ? publicationWorkspace
+              : ([...publicationWorkspace]..[8] = 999),
+          session: sessionChanged
+              ? ([...publicationSession]..[8] = 999)
+              : publicationSession,
+        ),
+        throwsFormatException,
+      );
+    }
+  });
+
+  test(
+    'bounded release writer preserves offsets across partial EINTR and EAGAIN',
+    () async {
+      final calls = <(int, int)>[];
+      final returns = <(int, int)>[(2, 999), (-1, 4), (-1, 35), (3, 0)];
+      var fences = 0, pauses = 0;
+      final writer = ImportedLinkedDartBoundedReleaseWrite.forTesting(
+        byteCount: 5,
+        write: (offset, remaining) {
+          calls.add((offset, remaining));
+          return returns.removeAt(0);
+        },
+        checkOwner: () => fences++,
+        pause: () async {
+          pauses++;
+        },
+      );
+      await writer.run();
+      expect(calls, [(0, 5), (2, 3), (2, 3), (2, 3)]);
+      expect(pauses, 1);
+      expect(fences, greaterThan(calls.length * 2));
+      expect(writer.succeeded, true);
+      expect(writer.authorizesExecution, false);
+      await expectLater(writer.run(), throwsStateError);
+      expect(writer.succeeded, false);
+    },
+  );
+
+  test(
+    'bounded release writer refuses invalid lengths and native results',
+    () async {
+      for (final length in [0, -1, 1025]) {
+        expect(
+          () => ImportedLinkedDartBoundedReleaseWrite.forTesting(
+            byteCount: length,
+            write: (_, _) => throw StateError('No write permitted'),
+            checkOwner: () {},
+            pause: () async {},
+          ),
+          throwsFormatException,
+        );
+      }
+      for (final response in [(0, 0), (6, 0), (-2, 35), (-1, 32)]) {
+        var calls = 0;
+        final writer = ImportedLinkedDartBoundedReleaseWrite.forTesting(
+          byteCount: 5,
+          write: (_, _) {
+            calls++;
+            return response;
+          },
+          checkOwner: () {},
+          pause: () async {
+            fail('No retry on invalid native result');
+          },
+        );
+        await expectLater(writer.run(), throwsStateError);
+        expect(calls, 1);
+        expect(writer.succeeded, false);
+        await expectLater(writer.run(), throwsStateError);
+        expect(calls, 1);
+      }
+    },
+  );
+
+  test('bounded release writer caps interrupted writes without treating them as pending', () async {
+    var calls = 0;
+    final writer = ImportedLinkedDartBoundedReleaseWrite.forTesting(
+      byteCount: 1024,
+      write: (_, remaining) {
+        calls++;
+        expect(remaining, 1024);
+        return (-1, 4);
+      },
+      checkOwner: () {},
+      pause: () async {
+        fail('EINTR never means pending');
+      },
+    );
+    await expectLater(writer.run(), throwsStateError);
+    expect(calls, 8);
+    expect(writer.succeeded, false);
+  });
+
+  test('bounded release writer Stop before during and after final write stays sticky', () async {
+    for (final phase in ['before', 'write', 'pause', 'final']) {
+      late ImportedLinkedDartBoundedReleaseWrite writer;
+      var calls = 0;
+      writer = ImportedLinkedDartBoundedReleaseWrite.forTesting(
+        byteCount: 5,
+        write: (_, _) {
+          calls++;
+          if (phase == 'write' || phase == 'final') writer.stop();
+          return phase == 'final' ? (5, 0) : (-1, 35);
+        },
+        checkOwner: () {},
+        pause: () async {
+          writer.stop();
+        },
+      );
+      if (phase == 'before') writer.stop();
+      await expectLater(writer.run(), throwsStateError);
+      expect(calls, phase == 'before' ? 0 : 1);
+      expect(writer.succeeded, false);
+    }
+  });
+
+  test('bounded release writer uses original owner deadline across awaited readiness', () async {
+    var expired = false, calls = 0;
+    final writer = ImportedLinkedDartBoundedReleaseWrite.forTesting(
+      byteCount: 5,
+      write: (_, _) {
+        calls++;
+        return (-1, 35);
+      },
+      checkOwner: () {
+        if (expired) throw StateError('Original deadline expired');
+      },
+      pause: () async {
+        expired = true;
+      },
+    );
+    await expectLater(writer.run(), throwsStateError);
+    expect(calls, 1);
+    expect(writer.succeeded, false);
+  });
+
+  test(
+    'bounded release writer swallowed reentry cannot acknowledge bytes',
+    () async {
+      late ImportedLinkedDartBoundedReleaseWrite writer;
+      Future<void>? nested;
+      var calls = 0;
+      writer = ImportedLinkedDartBoundedReleaseWrite.forTesting(
+        byteCount: 5,
+        write: (_, _) {
+          calls++;
+          nested = expectLater(writer.run(), throwsStateError);
+          return (5, 0);
+        },
+        checkOwner: () {},
+        pause: () async {},
+      );
+      await expectLater(writer.run(), throwsStateError);
+      expect(nested, isNotNull);
+      await nested;
+      expect(calls, 1);
+      expect(writer.succeeded, false);
+    },
+  );
+
+  test(
+    'bounded release writer callback failures cannot retry or retain success',
+    () async {
+      for (final phase in ['owner', 'write', 'pause']) {
+        var calls = 0, pauses = 0;
+        final writer = ImportedLinkedDartBoundedReleaseWrite.forTesting(
+          byteCount: 5,
+          write: (_, _) {
+            calls++;
+            if (phase == 'write') {
+              throw StateError('Native write callback failed');
+            }
+            return (-1, 35);
+          },
+          checkOwner: () {
+            if (phase == 'owner') {
+              throw StateError('Original owner unavailable');
+            }
+          },
+          pause: () async {
+            pauses++;
+            throw StateError('Readiness wait failed');
+          },
+        );
+        await expectLater(writer.run(), throwsStateError);
+        expect(calls, phase == 'owner' ? 0 : 1);
+        expect(pauses, phase == 'pause' ? 1 : 0);
+        expect(writer.succeeded, false);
+        await expectLater(writer.run(), throwsStateError);
+        expect(calls, phase == 'owner' ? 0 : 1);
+      }
+    },
+  );
+
+  test(
+    'bounded release writer checks original owner after final acknowledgement',
+    () async {
+      var calls = 0, fences = 0;
+      final writer = ImportedLinkedDartBoundedReleaseWrite.forTesting(
+        byteCount: 1024,
+        write: (offset, remaining) {
+          calls++;
+          expect(offset, 0);
+          expect(remaining, 1024);
+          return (1024, 0);
+        },
+        checkOwner: () {
+          fences++;
+          if (fences == 3) throw StateError('Owner expired at final fence');
+        },
+        pause: () async {
+          fail('Full write does not wait');
+        },
+      );
+      await expectLater(writer.run(), throwsStateError);
+      expect(calls, 1);
+      expect(fences, 3);
+      expect(writer.succeeded, false);
+    },
+  );
+
+  test('opaque producer receipt is bounded immutable and supplies no decoded authority', () {
+    final receipt = ImportedLinkedDartOpaqueReceipt.forTesting();
+    expect(() => receipt.bytes, throwsStateError);
+    receipt.add(ascii.encode('{"opaque":'));
+    receipt.add(ascii.encode('true}\n'));
+    receipt.finish();
+    expect(ascii.decode(receipt.bytes), '{"opaque":true}\n');
+    expect(() => receipt.bytes.add(0), throwsUnsupportedError);
+    expect(receipt.establishesOwnership, false);
+    expect(receipt.authorizesExecution, false);
+    expect(() => receipt.add([32]), throwsFormatException);
+    expect(() => receipt.bytes, throwsStateError);
+  });
+
+  test('opaque producer receipt rejects excess data duplicate lines controls and incomplete EOF', () {
+    for (final bytes in [
+      List.filled(1025, 65),
+      <int>[10],
+      <int>[123, 10, 125],
+      <int>[123, 0, 125, 10],
+      <int>[123, 255, 125, 10],
+      ascii.encode('{}\n{}\n'),
+    ]) {
+      expect(
+        () => ImportedLinkedDartOpaqueReceipt.forTesting().add(bytes),
+        throwsFormatException,
+      );
+    }
+    final missing = ImportedLinkedDartOpaqueReceipt.forTesting()
+      ..add(ascii.encode('{}'));
+    expect(missing.finish, throwsFormatException);
+    final exact = ImportedLinkedDartOpaqueReceipt.forTesting()
+      ..add([...List.filled(1023, 65), 10]);
+    exact.finish();
+    expect(exact.bytes.length, 1024);
+    expect(exact.finish, throwsFormatException);
+  });
+
+  Map<String, Object> publicationWire(
+    ImportedLinkedDartWorkspaceLaunch launch,
+  ) => {
+    'version': 1,
+    'scope': 'asg-linked-workspace-publication-probe',
+    'child_pid': 12345,
+    'nonce': launch.nonce,
+    'context_sha256': sha256
+        .convert(utf8.encode(launch.contextJson))
+        .toString(),
+    'transport': publicationTransport,
+    'workspace': publicationWorkspace,
+    'session': publicationSession,
+    'captured_files': 5,
+  };
+  ImportedLinkedDartNativePublicationFrame publicationFrame(
+    ImportedLinkedDartWorkspaceLaunch launch, {
+    int childPid = 12345,
+    List<int> transport = publicationTransport,
+    List<int> workspace = publicationWorkspace,
+    List<int> session = publicationSession,
+  }) => ImportedLinkedDartNativePublicationFrame.forTesting(
+    launch: launch,
+    childPid: childPid,
+    transport: transport,
+    workspace: workspace,
+    session: session,
+  );
+
+  test('publication frame snapshots observed facts and binds complete context across chunks', () {
+    final launch = publicationLaunch(),
+        bytes = utf8.encode(
+          '${jsonEncode(publicationWire(publicationLaunch()))}\n',
+        );
+    for (var split = 0; split <= bytes.length; split++) {
+      final transport = [...publicationTransport];
+      final frame = publicationFrame(launch, transport: transport);
+      transport[1] =
+          999; // Later caller mutation cannot redefine the expectation.
+      frame.add(bytes.sublist(0, split));
+      frame.add(bytes.sublist(split));
+      frame.finish();
+      expect(frame.complete, true);
+      expect(frame.authorizesExecution, false);
+      expect(frame.establishesOwnership, false);
+      expect(() => frame.add([]), throwsStateError);
+    }
+    final changed = publicationLaunch(budget: 29999),
+        frame = publicationFrame(changed);
+    expect(() => frame.add(bytes), throwsFormatException);
+    expect(frame.complete, false);
+  });
+
+  test('publication frame rejects relabelled, replayed and noncanonical receipts permanently', () {
+    final launch = publicationLaunch(),
+        wire = publicationWire(publicationLaunch());
+    final canonical = '${jsonEncode(wire)}\n';
+    final variants = [
+      for (final change in <Map<String, Object>>[
+        {'child_pid': 12346},
+        {'nonce': 'b' * 32},
+        {'context_sha256': 'b' * 64},
+        {'scope': 'asg-linked-workspace-parent-preflight'},
+        {'captured_files': 6},
+        {
+          'session': [1, 24, 0x8180, 1, 5, 100, 102, 501, 20],
+        },
+      ])
+        '${jsonEncode({...wire, ...change})}\n',
+      '$canonical$canonical',
+      jsonEncode(wire),
+      '${jsonEncode(wire)} \n',
+      '${jsonEncode(Map.fromEntries(wire.entries.toList().reversed))}\n',
+      canonical.replaceFirst('{', '{"version":1,'),
+    ];
+    for (final value in variants) {
+      final frame = publicationFrame(launch);
+      try {
+        frame.add(utf8.encode(value));
+        expect(frame.finish, throwsFormatException);
+      } on FormatException {
+        /* Mismatch may precede the terminal check. */
+      }
+      expect(frame.complete, false);
+      expect(() => frame.add(utf8.encode(canonical)), throwsStateError);
+    }
+  });
+
+  test('publication expectation refuses malformed or foreign physical observations', () {
+    final launch = publicationLaunch();
+    for (final stamp in <List<int>>[
+      [], [...publicationSession, -1],
+      [1, 23, 0x8184, 1, 5, 100, 102, 501, 20], // Public file.
+      [1, 23, 0x8180, 2, 5, 100, 102, 501, 20], // Still hard-linked.
+      [1, 23, 0x8180, 1, 4, 100, 102, 501, 20], // Wrong PID body length.
+      [1, 23, 0x8180, 1, 5, 100, 102, 502, 20], // Foreign owner.
+      [1, 21, 0x8180, 1, 5, 100, 102, 501, 20], // Parent inode alias.
+    ]) {
+      expect(
+        () => publicationFrame(launch, session: stamp),
+        throwsFormatException,
+      );
+    }
+    for (final pid in [0, 1, -1, 0x80000000]) {
+      expect(
+        () => publicationFrame(launch, childPid: pid),
+        throwsFormatException,
+      );
+    }
+    expect(
+      () => publicationFrame(
+        launch,
+        transport: [1, 99, 0x41c0, 2, 128, 100, 101, 501, 20],
+      ),
+      throwsFormatException,
+    );
+    expect(
+      () => publicationFrame(
+        launch,
+        workspace: [1, 99, 0x41c0, 2, 128, 100, 100, 501, 20],
+      ),
+      throwsFormatException,
+    );
+  });
+
+  test('sealed live handoff uses verified output transition and original creator lifetimes', () async {
+    final owned = ImportedLinkedDartWorkspaceDirectories(),
+        request = nativeDiagnostic();
+    final assets = {for (final name in sdkAssets) name: '# fixed 😀\n'};
+    const nonce = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    late ImportedLinkedDartOriginalHandoff saved;
+    final pending = owned.prepareWithSealedHandoffForTesting(
+      request: request,
+      nonce: nonce,
+      assets: assets,
+      budgetMilliseconds: 30000,
+      handoff: (borrow) async {
+        saved = borrow;
+        expect(owned.transportPopulated, true);
+        expect(owned.sealedReadbackVerifiedForTesting, true);
+        expect(owned.transport.listSync().length, 5);
+        expect(owned.workspace.listSync(), isEmpty);
+        for (final file in owned.transport.listSync()) {
+          expect(File(file.path).statSync().mode & 0x1ff, 0x100);
+        }
+        borrow.verify();
+        expect(borrow.verifyFixedMetadataArgumentsForTesting, throwsStateError);
+        expect(
+          borrow.verifyFixedWorkspaceArgumentsForTesting,
+          throwsStateError,
+        );
+        expect(
+          borrow.verifyFixedPublicationArgumentsForTesting,
+          throwsStateError,
+        );
+        borrow.installFixedActions();
+        borrow.verifyFixedMetadataArgumentsForTesting();
+        borrow.verifyFixedWorkspaceArgumentsForTesting();
+        borrow.verifyFixedPublicationArgumentsForTesting();
+        expect(
+          borrow.verifyFixedPublicationArgumentsForTesting,
+          throwsStateError,
+        );
+        expect(
+          borrow.verifyFixedWorkspaceArgumentsForTesting,
+          throwsStateError,
+        );
+        expect(borrow.verifyFixedMetadataArgumentsForTesting, throwsStateError);
+        expect(borrow.descriptorsInstalled, true);
+        expect(borrow.authorizesExecution, false);
+      },
+    );
+    assets
+        .clear(); // Provider mutation after entry cannot change bound payload.
+    await pending;
+    final container = owned.transport.parent;
+    addTearDown(() {
+      if (container.existsSync()) container.deleteSync(recursive: true);
+    });
+    expect(saved.verify, throwsStateError);
+    expect(saved.verifyFixedMetadataArgumentsForTesting, throwsStateError);
+    expect(saved.verifyFixedWorkspaceArgumentsForTesting, throwsStateError);
+    expect(saved.verifyFixedPublicationArgumentsForTesting, throwsStateError);
+    expect(saved.installFixedActions, throwsStateError);
+    await owned.retireTransport();
+    await owned.recoverEmpty();
+    expect(owned.cleanupConfirmed, true);
+  });
+
+  test(
+    'fixed native arguments refuse interpreter replacement before allocation',
+    () async {
+      final owned = ImportedLinkedDartWorkspaceDirectories(),
+          request = nativeDiagnostic();
+      await owned.prepareWithSealedHandoffForTesting(
+        request: request,
+        nonce: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        assets: {for (final name in sdkAssets) name: '# fixed\n'},
+        budgetMilliseconds: 30000,
+        handoff: (borrow) async {
+          borrow.installFixedActions();
+          File(request.python).writeAsStringSync('# changed interpreter\n');
+          expect(
+            borrow.verifyFixedPublicationArgumentsForTesting,
+            throwsA(isA<FileSystemException>()),
+          );
+          expect(
+            borrow.verifyFixedPublicationArgumentsForTesting,
+            throwsStateError,
+          );
+          expect(
+            borrow.verifyFixedWorkspaceArgumentsForTesting,
+            throwsA(isA<FileSystemException>()),
+          );
+          expect(
+            borrow.verifyFixedWorkspaceArgumentsForTesting,
+            throwsStateError,
+          );
+          expect(
+            borrow.verifyFixedMetadataArgumentsForTesting,
+            throwsA(isA<FileSystemException>()),
+          );
+          expect(
+            borrow.verifyFixedMetadataArgumentsForTesting,
+            throwsStateError,
+          );
+        },
+      );
+      final container = owned.transport.parent;
+      addTearDown(() {
+        if (container.existsSync()) container.deleteSync(recursive: true);
+      });
+      await owned.retireTransport();
+      await owned.recoverEmpty();
+      expect(owned.cleanupConfirmed, true);
+    },
+  );
+
+  test('sealed handoff Stop revokes borrows while recovery waits all known resource settlement', () async {
+    final owned = ImportedLinkedDartWorkspaceDirectories(),
+        request = nativeDiagnostic();
+    final assets = {for (final name in sdkAssets) name: '# fixed\n'};
+    final entered = Completer<void>(), release = Completer<void>();
+    late ImportedLinkedDartOriginalHandoff saved;
+    final failed = expectLater(
+      owned.prepareWithSealedHandoffForTesting(
+        request: request,
+        nonce: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        assets: assets,
+        budgetMilliseconds: 30000,
+        handoff: (borrow) async {
+          saved = borrow;
+          borrow.verify();
+          entered.complete();
+          await release.future;
+          expect(borrow.verify, throwsStateError);
+        },
+      ),
+      throwsStateError,
+    );
+    await entered.future;
+    owned.stop();
+    expect(saved.installFixedActions, throwsStateError);
+    var recovered = false;
+    final recovery = owned.recoverEmpty().then((_) {
+      recovered = true;
+    });
+    await Future<void>.delayed(Duration.zero);
+    expect(recovered, false);
+    release.complete();
+    await failed;
+    await recovery;
+    expect(owned.cleanupConfirmed, true);
+  });
+
+  test('sealed handoff refuses file or catalog tampering and preserves every output', () async {
+    for (final fault in ['body', 'foreign']) {
+      final owned = ImportedLinkedDartWorkspaceDirectories(),
+          request = nativeDiagnostic();
+      final assets = {for (final name in sdkAssets) name: '# fixed\n'};
+      late Directory container;
+      await expectLater(
+        owned.prepareWithSealedHandoffForTesting(
+          request: request,
+          nonce: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+          assets: assets,
+          budgetMilliseconds: 30000,
+          handoff: (borrow) async {
+            container = owned.transport.parent;
+            if (fault == 'body') {
+              final file = File('${owned.transport.path}/${sdkAssets.first}');
+              _NativeRoleFixture.changeMode(file.path, 0x180);
+              file.writeAsStringSync('# other\n');
+              _NativeRoleFixture.changeMode(file.path, 0x100);
+            } else {
+              File('${owned.transport.path}/foreign').writeAsStringSync('keep');
+            }
+            expect(borrow.verify, throwsStateError);
+            expect(borrow.installFixedActions, throwsStateError);
+          },
+        ),
+        throwsStateError,
+      );
+      addTearDown(() {
+        if (container.existsSync()) container.deleteSync(recursive: true);
+      });
+      final before = {
+        for (final file in owned.transport.listSync())
+          file.path: File(file.path).readAsBytesSync(),
+      };
+      await expectLater(owned.retireTransport(), throwsStateError);
+      for (final file in before.entries) {
+        expect(File(file.key).readAsBytesSync(), file.value);
+      }
+      expect(owned.cleanupConfirmed, false);
+    }
+  });
+
+  test('sealed borrowed plan cannot outlive population retirement even with original FD still held', () async {
+    final owned = ImportedLinkedDartWorkspaceDirectories(),
+        request = nativeDiagnostic();
+    final assets = {for (final name in sdkAssets) name: '# fixed\n'};
+    late ImportedLinkedDartOriginalHandoff saved;
+    await expectLater(
+      owned.prepareWithSealedHandoffForTesting(
+        request: request,
+        nonce: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        assets: assets,
+        budgetMilliseconds: 30000,
+        handoff: (borrow) async {
+          saved = borrow;
+          borrow.verify();
+          await owned.retireTransport();
+          expect(borrow.verify, throwsStateError);
+          expect(borrow.installFixedActions, throwsStateError);
+        },
+      ),
+      throwsStateError,
+    );
+    expect(saved.verify, throwsStateError);
+    await owned.recoverEmpty();
+    expect(owned.cleanupConfirmed, true);
+  });
+
+  test('sealed preparation never hands out a borrow after Stop or invalid asset admission', () async {
+    final request = nativeDiagnostic();
+    for (final fault in ['stop', 'assets']) {
+      late ImportedLinkedDartWorkspaceDirectories owned;
+      var callbacks = 0;
+      owned = ImportedLinkedDartWorkspaceDirectories(
+        beforePopulationWorkerForTesting: () {
+          if (fault == 'stop') owned.stop();
+        },
+      );
+      final assets = {for (final name in sdkAssets) name: '# fixed\n'};
+      if (fault == 'assets') assets.remove(sdkAssets.first);
+      await expectLater(
+        owned.prepareWithSealedHandoffForTesting(
+          request: request,
+          nonce: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+          assets: assets,
+          budgetMilliseconds: 30000,
+          handoff: (_) async {
+            callbacks++;
+          },
+        ),
+        fault == 'stop' ? throwsStateError : throwsFormatException,
+      );
+      expect(callbacks, 0);
+      await owned.recoverEmpty();
+      expect(owned.cleanupConfirmed, true);
+    }
+  });
+
+  test('native child return adapter accepts only original terminal PID and ignores stale errno', () {
+    for (final bad in [0, 1, pid, 0xffffffff]) {
+      expect(
+        () => ImportedLinkedDartNativeChildOperations.forTesting(
+          childPid: bad,
+          waitPid: (_, _, _) => 0,
+          killPid: (_, _) => 0,
+          readErrno: () => 0,
+        ),
+        throwsFormatException,
+      );
+    }
+    var waits = 0;
+    final ops = ImportedLinkedDartNativeChildOperations.forTesting(
+      childPid: 424242,
+      waitPid: (child, status, options) {
+        expect(child, 424242);
+        expect(options, 1);
+        waits++;
+        status.value = waits == 1 ? 0xffff : 7 << 8;
+        return waits == 1 ? 0 : child;
+      },
+      killPid: (_, _) => throw StateError('No kill'),
+      readErrno: () => throw StateError('No errno on success'),
+    );
+    expect(ops.pollExit(424242), isNull);
+    expect(ops.pollExit(424242), 7 << 8);
+    expect(ops.pollExit(424242), 7 << 8);
+    ops.signalChild(424242, 15);
+    expect(waits, 2);
+    expect(ops.authorizesExecution, false);
+  });
+
+  test(
+    'native child EINTR retries are bounded and never become pending ownership',
+    () {
+      for (final exhausted in [false, true]) {
+        var waits = 0, kills = 0;
+        final ops = ImportedLinkedDartNativeChildOperations.forTesting(
+          childPid: 424242,
+          waitPid: (child, status, options) {
+            expect(options, 1);
+            waits++;
+            if (exhausted || waits < 3) return -1;
+            status.value = 15;
+            return child;
+          },
+          killPid: (_, _) {
+            kills++;
+            return 0;
+          },
+          readErrno: () => 4,
+        );
+        if (exhausted) {
+          expect(() => ops.pollExit(424242), throwsStateError);
+          expect(waits, 8);
+          expect(() => ops.pollExit(424242), throwsStateError);
+          expect(() => ops.signalChild(424242, 15), throwsStateError);
+          expect(waits, 8);
+          expect(ops.ownershipUnknown, true);
+        } else {
+          expect(ops.pollExit(424242), 15);
+          expect(waits, 3);
+        }
+        expect(kills, 0);
+      }
+    },
+  );
+
+  test('native ECHILD wrong returned PID invalid status and lost return never permit signalling', () {
+    for (final fault in [
+      'ECHILD',
+      'other-pid',
+      'stopped',
+      'continued',
+      'throw',
+    ]) {
+      var waits = 0, kills = 0;
+      final ops = ImportedLinkedDartNativeChildOperations.forTesting(
+        childPid: 424242,
+        waitPid: (child, status, options) {
+          waits++;
+          if (fault == 'throw') throw StateError('Native wait result lost');
+          status.value = fault == 'stopped'
+              ? 0x7f
+              : fault == 'continued'
+              ? 0xffff
+              : 0;
+          return fault == 'ECHILD'
+              ? -1
+              : fault == 'other-pid'
+              ? 424243
+              : child;
+        },
+        killPid: (_, _) {
+          kills++;
+          return 0;
+        },
+        readErrno: () => 10,
+      );
+      expect(() => ops.signalChild(424242, 15), throwsStateError);
+      expect(waits, 1);
+      expect(kills, 0);
+      expect(ops.ownershipUnknown, true);
+      expect(() => ops.pollExit(424242), throwsStateError);
+      expect(waits, 1);
+    }
+  });
+
+  test('native positive child signals are one attempt and reject arbitrary targets or signals', () {
+    for (final fault in ['repeat', 'target', 'signal', 'kill-error']) {
+      var waits = 0, kills = 0;
+      final ops = ImportedLinkedDartNativeChildOperations.forTesting(
+        childPid: 424242,
+        waitPid: (_, _, _) {
+          waits++;
+          return 0;
+        },
+        killPid: (child, signal) {
+          expect(child, 424242);
+          expect(signal, 15);
+          kills++;
+          return fault == 'kill-error' ? -1 : 0;
+        },
+        readErrno: () => fault == 'kill-error' ? 4 : 0,
+      );
+      if (fault == 'repeat') {
+        ops.signalChild(424242, 15);
+        expect(() => ops.signalChild(424242, 15), throwsStateError);
+        expect(kills, 1);
+        expect(waits, 1);
+      } else if (fault == 'kill-error') {
+        expect(() => ops.signalChild(424242, 15), throwsStateError);
+        expect(() => ops.signalChild(424242, 9), throwsStateError);
+        expect(kills, 1);
+        expect(waits, 1);
+        expect(ops.ownershipUnknown, true);
+      } else {
+        expect(
+          () => ops.signalChild(
+            fault == 'target' ? 424243 : 424242,
+            fault == 'signal' ? 0 : 15,
+          ),
+          throwsStateError,
+        );
+        expect(kills, 0);
+        expect(waits, 0);
+      }
+    }
+  });
+
+  test('native ESRCH requires exact-child terminal wait proof and ECHILD remains unknown', () {
+    for (final lost in [false, true]) {
+      var waits = 0, kills = 0, error = 0;
+      final ops = ImportedLinkedDartNativeChildOperations.forTesting(
+        childPid: 424242,
+        waitPid: (child, status, options) {
+          waits++;
+          if (waits == 1) return 0;
+          if (lost) {
+            error = 10;
+            return -1;
+          }
+          status.value = 9;
+          return child;
+        },
+        killPid: (child, signal) {
+          expect(child, greaterThan(1));
+          kills++;
+          error = 3;
+          return -1;
+        },
+        readErrno: () => error,
+      );
+      if (lost) {
+        expect(() => ops.signalChild(424242, 15), throwsStateError);
+        expect(ops.ownershipUnknown, true);
+      } else {
+        ops.signalChild(424242, 15);
+        expect(ops.terminalStatus, 9);
+        ops.signalChild(424242, 9);
+      }
+      expect(kills, 1);
+      expect(waits, 2);
+    }
+  });
+
+  test('native child adapter shares existing bounded settlement without renewing on EINTR', () async {
+    final request = nativeDiagnostic(), issuer = Object();
+    var now = Duration.zero, waits = 0, lastSignal = 0;
+    final signals = <int>[];
+    final ops = ImportedLinkedDartNativeChildOperations.forTesting(
+      childPid: 424242,
+      waitPid: (child, status, options) {
+        waits++;
+        if (waits == 1) return -1;
+        if (lastSignal == 9) {
+          status.value = 9;
+          return child;
+        }
+        return 0;
+      },
+      killPid: (child, signal) {
+        expect(child, 424242);
+        signals.add(signal);
+        lastSignal = signal;
+        return 0;
+      },
+      readErrno: () => 4,
+    );
+    final attempt = ImportedLinkedDartSpawnAttempt(
+      request: request,
+      issuer: issuer,
+      checkOwner: () {},
+      pollExit: ops.pollExit,
+      signalChild: ops.signalChild,
+      clockForTesting: () => now,
+      delayForTesting: (d) async {
+        now += d;
+      },
+    );
+    attempt.begin(request: request, issuer: issuer);
+    attempt.observeResult(code: 0, childPid: 424242);
+    attempt.stop();
+    await attempt.settle();
+    expect(signals, [15, 9]);
+    expect(now, const Duration(milliseconds: 500));
+    expect(attempt.processSettled, true);
+    expect(ops.ownershipUnknown, false);
+    final before = waits;
+    await attempt.settle();
+    expect(waits, before);
+  });
+
+  test('native callback reentry cannot hide lost ownership behind a successful return', () {
+    var waits = 0, kills = 0;
+    late ImportedLinkedDartNativeChildOperations ops;
+    ops = ImportedLinkedDartNativeChildOperations.forTesting(
+      childPid: 424242,
+      waitPid: (_, _, _) {
+        waits++;
+        expect(() => ops.pollExit(424242), throwsStateError);
+        return 0;
+      },
+      killPid: (_, _) {
+        kills++;
+        return 0;
+      },
+      readErrno: () => 0,
+    );
+    expect(() => ops.pollExit(424242), throwsStateError);
+    expect(ops.ownershipUnknown, true);
+    expect(waits, 1);
+    expect(kills, 0);
+  });
+
+  test(
+    'native PID publication precedes Stop owner and output failure checks',
+    () async {
+      final request = nativeDiagnostic(), issuer = Object();
+      for (final fault in ['stop', 'owner', 'hook']) {
+        var spawned = 0, killed = 0, exited = false, ownerRevoked = false;
+        late ImportedLinkedDartSpawnPublication publication;
+        publication = ImportedLinkedDartSpawnPublication.forTesting(
+          request: request,
+          issuer: issuer,
+          checkOwner: () {
+            if (ownerRevoked) throw StateError('Owner revoked');
+          },
+          nativeSpawn: (slot) {
+            expect(slot.value, 0);
+            spawned++;
+            slot.value = 424242;
+            return 0;
+          },
+          waitPid: (child, status, options) {
+            expect(child, 424242);
+            expect(options, 1);
+            if (exited) {
+              status.value = 15;
+              return child;
+            }
+            return 0;
+          },
+          killPid: (child, signal) {
+            expect(child, 424242);
+            expect(signal, 15);
+            killed++;
+            exited = true;
+            return 0;
+          },
+          readErrno: () => 0,
+          afterPublicationForTesting: () {
+            expect(publication.publishedPidForTesting, 424242);
+            expect(publication.returnCodeForTesting, 0);
+            if (fault == 'stop') publication.stop();
+            if (fault == 'owner') ownerRevoked = true;
+            if (fault == 'hook') {
+              throw StateError('Postpublication output failure');
+            }
+          },
+        );
+        expect(
+          () => publication.start(request: request, issuer: issuer),
+          throwsStateError,
+        );
+        expect(publication.processSettled, false);
+        await publication.settle();
+        expect(publication.processSettled, true);
+        expect(publication.ownershipUnknown, false);
+        expect(publication.authorizesExecution, false);
+        expect(spawned, 1);
+        expect(killed, 1);
+      }
+    },
+  );
+
+  test(
+    'known native spawn error with zero PID creates no child and cannot retry',
+    () async {
+      final request = nativeDiagnostic(), issuer = Object();
+      var calls = 0;
+      final publication = ImportedLinkedDartSpawnPublication.forTesting(
+        request: request,
+        issuer: issuer,
+        checkOwner: () {},
+        nativeSpawn: (slot) {
+          expect(slot.value, 0);
+          calls++;
+          return 2;
+        },
+        waitPid: (_, _, _) => throw StateError('No wait'),
+        killPid: (_, _) => throw StateError('No kill'),
+        readErrno: () => 0,
+      );
+      expect(
+        () => publication.start(request: request, issuer: issuer),
+        throwsStateError,
+      );
+      expect(publication.publishedPidForTesting, 0);
+      expect(publication.returnCodeForTesting, 2);
+      await publication.settle();
+      expect(publication.processSettled, true);
+      expect(
+        () => publication.start(request: request, issuer: issuer),
+        throwsStateError,
+      );
+      expect(calls, 1);
+    },
+  );
+
+  test('malformed native PID publication remains unknown and never supplies signal authority', () async {
+    final request = nativeDiagnostic(), issuer = Object();
+    for (final reported in [0, 1, pid, -1, 424242]) {
+      var calls = 0;
+      final publication = ImportedLinkedDartSpawnPublication.forTesting(
+        request: request,
+        issuer: issuer,
+        checkOwner: () {},
+        nativeSpawn: (slot) {
+          slot.value = reported;
+          return reported == 424242 ? 2 : 0;
+        },
+        waitPid: (_, _, _) {
+          calls++;
+          return 0;
+        },
+        killPid: (_, _) {
+          calls++;
+          return 0;
+        },
+        readErrno: () => 0,
+      );
+      expect(
+        () => publication.start(request: request, issuer: issuer),
+        throwsStateError,
+      );
+      expect(publication.publishedPidForTesting, reported);
+      await expectLater(publication.settle(), throwsStateError);
+      expect(publication.ownershipUnknown, true);
+      expect(publication.processSettled, false);
+      expect(calls, 0);
+    }
+  });
+
+  test('throw after native PID slot write retains label but cannot adopt unknown result', () async {
+    final request = nativeDiagnostic(), issuer = Object();
+    for (final reported in [0, 424242]) {
+      var calls = 0;
+      final publication = ImportedLinkedDartSpawnPublication.forTesting(
+        request: request,
+        issuer: issuer,
+        checkOwner: () {},
+        nativeSpawn: (slot) {
+          slot.value = reported;
+          throw StateError('Native return lost');
+        },
+        waitPid: (_, _, _) {
+          calls++;
+          return 0;
+        },
+        killPid: (_, _) {
+          calls++;
+          return 0;
+        },
+        readErrno: () => 0,
+      );
+      expect(
+        () => publication.start(request: request, issuer: issuer),
+        throwsStateError,
+      );
+      expect(publication.publishedPidForTesting, reported);
+      expect(publication.returnCodeForTesting, isNull);
+      expect(publication.ownershipUnknown, true);
+      await expectLater(publication.settle(), throwsStateError);
+      expect(publication.ownershipUnknown, true);
+      expect(publication.processSettled, false);
+      expect(calls, 0);
+    }
+  });
+
+  test('retirement during native PID publication cannot turn a late label into ownership', () async {
+    final request = nativeDiagnostic(), issuer = Object();
+    var calls = 0;
+    late ImportedLinkedDartSpawnPublication publication;
+    Future<void>? retired, handled;
+    publication = ImportedLinkedDartSpawnPublication.forTesting(
+      request: request,
+      issuer: issuer,
+      checkOwner: () {},
+      nativeSpawn: (slot) {
+        slot.value = 424242;
+        retired = publication.settle();
+        handled = expectLater(retired!, throwsStateError);
+        expect(publication.processSettled, false);
+        return 0;
+      },
+      waitPid: (_, _, _) {
+        calls++;
+        return 0;
+      },
+      killPid: (_, _) {
+        calls++;
+        return 0;
+      },
+      readErrno: () => 0,
+    );
+    expect(
+      () => publication.start(request: request, issuer: issuer),
+      throwsStateError,
+    );
+    await handled;
+    expect(identical(retired, publication.settle()), true);
+    expect(publication.publishedPidForTesting, 424242);
+    expect(publication.returnCodeForTesting, 0);
+    expect(publication.ownershipUnknown, true);
+    expect(publication.processSettled, false);
+    expect(calls, 0);
+  });
+
+  test(
+    'Stop in final native admission clock cannot enter the spawn seam',
+    () async {
+      final request = nativeDiagnostic(), issuer = Object();
+      var ownerChecks = 0, spawns = 0, fired = false;
+      late ImportedLinkedDartSpawnPublication publication;
+      publication = ImportedLinkedDartSpawnPublication.forTesting(
+        request: request,
+        issuer: issuer,
+        checkOwner: () {
+          ownerChecks++;
+        },
+        clockForTesting: () {
+          if (ownerChecks >= 2 && !fired) {
+            fired = true;
+            publication.stop();
+          }
+          return Duration.zero;
+        },
+        nativeSpawn: (slot) {
+          spawns++;
+          slot.value = 424242;
+          return 0;
+        },
+        waitPid: (child, status, options) {
+          status.value = 0;
+          return child;
+        },
+        killPid: (_, _) => throw StateError('No child may require signalling'),
+        readErrno: () => 0,
+      );
+      expect(
+        () => publication.start(request: request, issuer: issuer),
+        throwsStateError,
+      );
+      expect(fired, true);
+      expect(spawns, 0);
+      await publication.settle();
+      expect(publication.processSettled, true);
+      expect(publication.ownershipUnknown, false);
+    },
+  );
+
+  test('inactive native publication never enters kernel seam and preserves no-child cleanup', () async {
+    final request = nativeDiagnostic(), issuer = Object();
+    for (final fault in ['stop', 'issuer', 'request', 'deadline']) {
+      var calls = 0, now = Duration.zero;
+      final publication = ImportedLinkedDartSpawnPublication.forTesting(
+        request: request,
+        issuer: issuer,
+        checkOwner: () {},
+        nativeSpawn: (_) {
+          calls++;
+          return 2;
+        },
+        waitPid: (_, _, _) {
+          calls++;
+          return 0;
+        },
+        killPid: (_, _) {
+          calls++;
+          return 0;
+        },
+        readErrno: () => 0,
+        clockForTesting: () => now,
+      );
+      if (fault == 'stop') publication.stop();
+      if (fault == 'deadline') now = const Duration(seconds: 30);
+      expect(
+        () => publication.start(
+          request: fault == 'request' ? nativeDiagnostic(runId: 'c') : request,
+          issuer: fault == 'issuer' ? Object() : issuer,
+        ),
+        throwsStateError,
+      );
+      await publication.settle();
+      expect(publication.processSettled, true);
+      expect(calls, 0);
+    }
+  });
+
+  test(
+    'native publication reentry cannot invoke native spawn a second time',
+    () async {
+      final request = nativeDiagnostic(), issuer = Object();
+      var spawns = 0, waits = 0;
+      late ImportedLinkedDartSpawnPublication publication;
+      publication = ImportedLinkedDartSpawnPublication.forTesting(
+        request: request,
+        issuer: issuer,
+        checkOwner: () {},
+        nativeSpawn: (slot) {
+          spawns++;
+          expect(
+            () => publication.start(request: request, issuer: issuer),
+            throwsStateError,
+          );
+          slot.value = 424242;
+          return 0;
+        },
+        waitPid: (child, status, options) {
+          waits++;
+          status.value = 0;
+          return child;
+        },
+        killPid: (_, _) => throw StateError('No kill'),
+        readErrno: () => 0,
+      );
+      publication.start(request: request, issuer: issuer);
+      await publication.settle();
+      expect(spawns, 1);
+      expect(waits, 1);
+      expect(publication.processSettled, true);
+    },
+  );
+
+  Future<ImportedLinkedDartWorkspaceDirectories> parents({
+    void Function()? beforePopulationWorker,
+    int? stopAfterBytes,
+  }) async {
+    final value = ImportedLinkedDartWorkspaceDirectories(
+      beforePopulationWorkerForTesting: beforePopulationWorker,
+      stopAfterPopulationBytesForTesting: stopAfterBytes,
+    );
+    await value.prepare(request: nativeDiagnostic());
+    final container = value.transport.parent;
+    addTearDown(() async {
+      if (await container.exists()) await container.delete(recursive: true);
+    });
+    return value;
+  }
+
+  test('sealed transport verification binds exact current payload and drains read-only descriptors', () async {
+    final owned = await parents(), request = nativeDiagnostic();
+    final assets = {
+      for (final name in sdkAssets)
+        name: name == sdkAssets.first
+            ? '${List.filled(66000, 'x').join()}😀'
+            : '# fixed 😀\n',
+    };
+    const nonce = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    await owned.populateTransport(
+      request: request,
+      nonce: nonce,
+      assets: assets,
+      budgetMilliseconds: 30000,
+    );
+    final before = {
+      for (final f in owned.transport.listSync())
+        f.path: File(f.path).readAsBytesSync(),
+    };
+    final flags = DynamicLibrary.process()
+        .lookupFunction<
+          Int32 Function(Int32, Int32, VarArgs<()>),
+          int Function(int, int)
+        >('fcntl');
+    int census() => [
+      for (var fd = 0; fd < 4096; fd++)
+        if (flags(fd, 1) >= 0) fd,
+    ].length;
+    final count = census();
+    await owned.verifyPopulatedTransportForTesting(
+      request: request,
+      nonce: nonce,
+      assets: assets,
+    );
+    expect(census(), count);
+    for (final file in before.entries) {
+      expect(File(file.key).readAsBytesSync(), file.value);
+      expect(File(file.key).statSync().mode & 0x1ff, 0x100);
+    }
+    await expectLater(
+      owned.verifyPopulatedTransportForTesting(
+        request: request,
+        nonce: nonce,
+        assets: assets,
+      ),
+      throwsStateError,
+    );
+    await owned.retireTransport();
+    await owned.recoverEmpty();
+    expect(owned.cleanupConfirmed, true);
+  });
+
+  test('sealed verification rejects stale request nonce or asset snapshot before consuming readback', () async {
+    final owned = await parents(), request = nativeDiagnostic();
+    final assets = {for (final name in sdkAssets) name: '# fixed\n'};
+    const nonce = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    await owned.populateTransport(
+      request: request,
+      nonce: nonce,
+      assets: assets,
+      budgetMilliseconds: 30000,
+    );
+    await expectLater(
+      owned.verifyPopulatedTransportForTesting(
+        request: nativeDiagnostic(runId: 'c'),
+        nonce: nonce,
+        assets: assets,
+      ),
+      throwsStateError,
+    );
+    await expectLater(
+      owned.verifyPopulatedTransportForTesting(
+        request: request,
+        nonce: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+        assets: assets,
+      ),
+      throwsStateError,
+    );
+    await expectLater(
+      owned.verifyPopulatedTransportForTesting(
+        request: request,
+        nonce: nonce,
+        assets: {...assets, sdkAssets.first: '# changed'},
+      ),
+      throwsFormatException,
+    );
+    await owned.verifyPopulatedTransportForTesting(
+      request: request,
+      nonce: nonce,
+      assets: assets,
+    );
+    await owned.retireTransport();
+    await owned.recoverEmpty();
+    expect(owned.cleanupConfirmed, true);
+  });
+
+  test('sealed verification refuses changed body or foreign entry without deleting any outputs', () async {
+    for (final fault in ['body', 'foreign']) {
+      final owned = await parents(), request = nativeDiagnostic();
+      final assets = {for (final name in sdkAssets) name: '# fixed\n'};
+      const nonce = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+      await owned.populateTransport(
+        request: request,
+        nonce: nonce,
+        assets: assets,
+        budgetMilliseconds: 30000,
+      );
+      if (fault == 'body') {
+        final file = File('${owned.transport.path}/${sdkAssets.last}');
+        _NativeRoleFixture.changeMode(file.path, 0x180);
+        file.writeAsStringSync('# other\n');
+        _NativeRoleFixture.changeMode(file.path, 0x100);
+      } else {
+        File('${owned.transport.path}/foreign').writeAsStringSync('keep');
+      }
+      final before = {
+        for (final f in owned.transport.listSync())
+          f.path: File(f.path).readAsBytesSync(),
+      };
+      await expectLater(
+        owned.verifyPopulatedTransportForTesting(
+          request: request,
+          nonce: nonce,
+          assets: assets,
+        ),
+        throwsStateError,
+      );
+      await expectLater(owned.retireTransport(), throwsStateError);
+      for (final file in before.entries) {
+        expect(File(file.key).readAsBytesSync(), file.value);
+      }
+      expect(owned.cleanupConfirmed, false);
+    }
+  });
+
+  test('Stop while sealed readback settles blocks acceptance and preserves known retirement', () async {
+    final owned = await parents(), request = nativeDiagnostic();
+    final assets = {
+      for (final name in sdkAssets) name: List.filled(70000, 'x').join(),
+    };
+    const nonce = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    await owned.populateTransport(
+      request: request,
+      nonce: nonce,
+      assets: assets,
+      budgetMilliseconds: 30000,
+    );
+    final failed = expectLater(
+      owned.verifyPopulatedTransportForTesting(
+        request: request,
+        nonce: nonce,
+        assets: assets,
+      ),
+      throwsStateError,
+    );
+    owned.stop();
+    await failed;
+    await owned.retireTransport();
+    await owned.recoverEmpty();
+    expect(owned.cleanupConfirmed, true);
+  });
+
+  test('sealed postjoin container retarget cannot reuse successful byte readback as admission', () async {
+    late ImportedLinkedDartWorkspaceDirectories owned;
+    late Directory moved, original;
+    owned = ImportedLinkedDartWorkspaceDirectories(
+      afterSealedVerificationForTesting: () {
+        original = owned.transport.parent;
+        moved = original.renameSync('${original.path}-moved');
+        Link(original.path).createSync(moved.path);
+      },
+    );
+    final request = nativeDiagnostic();
+    await owned.prepare(request: request);
+    final assets = {for (final name in sdkAssets) name: '# fixed\n'};
+    const nonce = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    await owned.populateTransport(
+      request: request,
+      nonce: nonce,
+      assets: assets,
+      budgetMilliseconds: 30000,
+    );
+    await expectLater(
+      owned.verifyPopulatedTransportForTesting(
+        request: request,
+        nonce: nonce,
+        assets: assets,
+      ),
+      throwsA(isA<FileSystemException>()),
+    );
+    addTearDown(() {
+      Link(original.path).deleteSync();
+      if (moved.existsSync()) moved.deleteSync(recursive: true);
+    });
+    expect(owned.sealedReadbackVerifiedForTesting, true);
+    await expectLater(owned.retireTransport(), throwsStateError);
+    expect(
+      Directory('${moved.path}/${owned.transport.path.split('/').last}')
+          .listSync()
+          .length,
+      5,
+    );
+    expect(owned.cleanupConfirmed, false);
+  });
+
+  test('Stop after successful sealed worker readback still refuses current acceptance', () async {
+    late ImportedLinkedDartWorkspaceDirectories owned;
+    owned = ImportedLinkedDartWorkspaceDirectories(
+      afterSealedVerificationForTesting: () => owned.stop(),
+    );
+    final request = nativeDiagnostic();
+    await owned.prepare(request: request);
+    final container = owned.transport.parent;
+    addTearDown(() {
+      if (container.existsSync()) container.deleteSync(recursive: true);
+    });
+    final assets = {for (final name in sdkAssets) name: '# fixed\n'};
+    const nonce = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    await owned.populateTransport(
+      request: request,
+      nonce: nonce,
+      assets: assets,
+      budgetMilliseconds: 30000,
+    );
+    await expectLater(
+      owned.verifyPopulatedTransportForTesting(
+        request: request,
+        nonce: nonce,
+        assets: assets,
+      ),
+      throwsStateError,
+    );
+    expect(owned.sealedReadbackVerifiedForTesting, true);
+    await owned.retireTransport();
+    await owned.recoverEmpty();
+    expect(owned.cleanupConfirmed, true);
+  });
+
+  test('native fixed writer exclusively seals exactly five snapshot files without dispatch', () async {
+    final owned = await parents();
+    final request = nativeDiagnostic();
+    final provider = {
+      for (final name in sdkAssets) name: '# fixed snapshot 😀\n',
+    };
+    final expected = Map<String, String>.of(provider);
+    final pending = owned.populateTransport(
+      request: request,
+      nonce: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      assets: provider,
+      budgetMilliseconds: 30000,
+    );
+    provider.clear();
+    final launch = await pending;
+    expect(launch.authorizesExecution, false);
+    expect(owned.transportPopulated, true);
+    expect(
+      (await owned.transport.list(followLinks: false).toList())
+          .map((entry) => entry.path.split('/').last)
+          .toSet(),
+      {...sdkAssets, 'request.json'},
+    );
+    for (final entry in expected.entries) {
+      final file = File('${owned.transport.path}/${entry.key}');
+      expect(await file.readAsString(), entry.value);
+      expect((await file.stat()).mode & 0x1ff, 0x100);
+    }
+    expect(
+      await File('${owned.transport.path}/request.json').readAsString(),
+      request.requestJson,
+    );
+    expect(await owned.workspace.list().isEmpty, true);
+    expect(() => owned.closeEmpty(), throwsStateError);
+    expect(owned.cleanupConfirmed, false);
+  });
+  for (final count in [0, 1]) {
+    test(
+      'positively witnessed partial output of $count bytes retires without adopting fresh metadata',
+      () async {
+        final owned = await parents(stopAfterBytes: count);
+        await expectLater(
+          owned.populateTransport(
+            request: nativeDiagnostic(),
+            nonce: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+            assets: {
+              for (final name in sdkAssets) name: '# fixed partial snapshot\n',
+            },
+            budgetMilliseconds: 30000,
+          ),
+          throwsStateError,
+        );
+        final entries = await owned.transport.list(followLinks: false).toList();
+        expect(entries.length, 1);
+        final file = File(entries.single.path);
+        expect(await file.length(), count);
+        expect(await file.readAsString(), count == 0 ? '' : '#');
+        expect(owned.transportPopulated, false);
+        await owned.recoverEmpty();
+        expect(owned.cleanupConfirmed, true);
+        expect(await owned.transport.exists(), false);
+        expect(await owned.workspace.exists(), false);
+      },
+    );
+  }
+  test('witnessed prefix crossing 64KiB and an astral UTF8 boundary retires exactly', () async {
+    final owned = await parents(stopAfterBytes: 65537);
+    final body = '# ${'😀' * 20000}\n';
+    await expectLater(
+      owned.populateTransport(
+        request: nativeDiagnostic(),
+        nonce: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        assets: {for (final name in sdkAssets) name: body},
+        budgetMilliseconds: 30000,
+      ),
+      throwsStateError,
+    );
+    final entry = (await owned.transport.list().toList()).single;
+    final actual = await File(entry.path).readAsBytes();
+    expect(actual.length, 65537);
+    expect(actual, utf8.encode(body).sublist(0, 65537));
+    await owned.recoverEmpty();
+    expect(owned.cleanupConfirmed, true);
+    expect(await owned.transport.exists(), false);
+  });
+  test('sealed first file and witnessed partial second file retire as one exact catalog', () async {
+    final owned = await parents(stopAfterBytes: 4);
+    await expectLater(
+      owned.populateTransport(
+        request: nativeDiagnostic(),
+        nonce: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        assets: {for (final name in sdkAssets) name: '#0\n'},
+        budgetMilliseconds: 30000,
+      ),
+      throwsStateError,
+    );
+    final lengths = [
+      for (final entry in await owned.transport.list().toList())
+        await File(entry.path).length(),
+    ]..sort();
+    expect(lengths, [1, 3]);
+    await owned.recoverEmpty();
+    expect(owned.cleanupConfirmed, true);
+    expect(await owned.transport.exists(), false);
+    expect(await owned.workspace.exists(), false);
+  });
+  test('changed witnessed partial metadata preserves its file and all parent outputs', () async {
+    final owned = await parents(stopAfterBytes: 1);
+    await expectLater(
+      owned.populateTransport(
+        request: nativeDiagnostic(),
+        nonce: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        assets: {
+          for (final name in sdkAssets) name: '# fixed partial snapshot\n',
+        },
+        budgetMilliseconds: 30000,
+      ),
+      throwsStateError,
+    );
+    final entry = (await owned.transport.list().toList()).single;
+    await File(entry.path)
+        .setLastModified(DateTime.fromMillisecondsSinceEpoch(1));
+    await expectLater(owned.recoverEmpty(), throwsStateError);
+    expect(await File(entry.path).readAsString(), '#');
+    expect(owned.cleanupConfirmed, false);
+    expect(await owned.transport.exists(), true);
+    expect(await owned.workspace.exists(), true);
+  });
+  test('foreign entry blocks all transport retirement before deleting any known file', () async {
+    final owned = await parents();
+    await owned.populateTransport(
+      request: nativeDiagnostic(),
+      nonce: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      assets: {for (final name in sdkAssets) name: '# fixed sealed bytes\n'},
+      budgetMilliseconds: 30000,
+    );
+    final foreign = File('${owned.transport.path}/foreign');
+    await foreign.writeAsString('preserve unknown');
+    await expectLater(owned.retireTransport(), throwsStateError);
+    expect(await foreign.readAsString(), 'preserve unknown');
+    for (final name in [...sdkAssets, 'request.json']) {
+      expect(await File('${owned.transport.path}/$name').exists(), true);
+    }
+    expect(owned.cleanupConfirmed, false);
+  });
+  test('last owned file metadata mutation blocks retirement before deleting the first file', () async {
+    final owned = await parents();
+    await owned.populateTransport(
+      request: nativeDiagnostic(),
+      nonce: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      assets: {for (final name in sdkAssets) name: '# fixed sealed bytes\n'},
+      budgetMilliseconds: 30000,
+    );
+    await File('${owned.transport.path}/request.json')
+        .setLastModified(DateTime.fromMillisecondsSinceEpoch(1));
+    await expectLater(owned.retireTransport(), throwsStateError);
+    for (final name in [...sdkAssets, 'request.json']) {
+      expect(await File('${owned.transport.path}/$name').exists(), true);
+    }
+    expect(owned.cleanupConfirmed, false);
+  });
+  test('Stop at fixed population worker admission recovers only the original empty parents', () async {
+    late ImportedLinkedDartWorkspaceDirectories owned;
+    owned = await parents(beforePopulationWorker: () => owned.stop());
+    final pending = owned.populateTransport(
+      request: nativeDiagnostic(),
+      nonce: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      assets: {for (final name in sdkAssets) name: '# fixed snapshot\n'},
+      budgetMilliseconds: 30000,
+    );
+    await expectLater(pending, throwsStateError);
+    expect(owned.cleanupConfirmed, false);
+    await owned.recoverEmpty();
+    expect(owned.cleanupConfirmed, true);
+    expect(await owned.transport.exists(), false);
+    expect(await owned.workspace.exists(), false);
+  });
+  test(
+    'repeated held transport descriptor fences leave no native descriptor leak',
+    () async {
+      final owned = await parents();
+      final flags = DynamicLibrary.process()
+          .lookupFunction<
+            Int32 Function(Int32, Int32, VarArgs<()>),
+            int Function(int, int)
+          >('fcntl');
+      int census() => [
+        for (var fd = 0; fd < 4096; fd++)
+          if (flags(fd, 1) >= 0) fd,
+      ].length;
+      final before = census();
+      for (var i = 0; i < 20; i++) {
+        owned.verifyEmpty();
+      }
+      expect(census(), before);
+      owned.closeEmpty();
+      expect(owned.cleanupConfirmed, true);
+    },
+  );
+  test('same-directory descriptor reuse after close is never closed again during recovery', () async {
+    final lib = DynamicLibrary.process();
+    final malloc = lib
+        .lookupFunction<
+          Pointer<Void> Function(IntPtr),
+          Pointer<Void> Function(int)
+        >('malloc');
+    final free = lib
+        .lookupFunction<
+          Void Function(Pointer<Void>),
+          void Function(Pointer<Void>)
+        >('free');
+    final open = lib
+        .lookupFunction<
+          Int32 Function(Pointer<Uint8>, Int32, VarArgs<()>),
+          int Function(Pointer<Uint8>, int)
+        >('open');
+    final close = lib.lookupFunction<Int32 Function(Int32), int Function(int)>(
+      'close',
+    );
+    final flags = lib
+        .lookupFunction<
+          Int32 Function(Int32, Int32, VarArgs<()>),
+          int Function(int, int)
+        >('fcntl');
+    int? replacement;
+    late ImportedLinkedDartWorkspaceDirectories owned;
+    owned = ImportedLinkedDartWorkspaceDirectories(
+      afterTransportCloseForTesting: (fd) {
+        if (replacement != null) return;
+        final bytes = utf8.encode(owned.transport.path);
+        final string = malloc(bytes.length + 1).cast<Uint8>();
+        try {
+          string.asTypedList(bytes.length + 1).setAll(0, [...bytes, 0]);
+          final opened = open(string, 0x00100000 | 0x00000100 | 0x01000000);
+          if (opened < 0) throw StateError('Owned test reopen failed.');
+          replacement = opened;
+          expect(
+            opened,
+            fd,
+          ); // Reused integer AND inode: identity alone is insufficient.
+        } finally {
+          free(string.cast());
+        }
+      },
+    );
+    addTearDown(() async {
+      if (replacement != null) close(replacement!);
+      final container = owned.transport.parent;
+      if (await container.exists()) await container.delete(recursive: true);
+    });
+    await expectLater(
+      owned.prepare(request: nativeDiagnostic()),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(replacement, isNotNull);
+    await expectLater(
+      owned.recoverEmpty(),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(flags(replacement!, 1), greaterThanOrEqualTo(0));
+    expect(owned.cleanupConfirmed, false);
+    expect(await owned.transport.exists(), true);
+    expect(await owned.workspace.exists(), true);
+  });
+  test('admitted parent descriptor reuse after close is never closed again during recovery', () async {
+    final lib = DynamicLibrary.process();
+    final malloc = lib
+        .lookupFunction<
+          Pointer<Void> Function(IntPtr),
+          Pointer<Void> Function(int)
+        >('malloc');
+    final free = lib
+        .lookupFunction<
+          Void Function(Pointer<Void>),
+          void Function(Pointer<Void>)
+        >('free');
+    final open = lib
+        .lookupFunction<
+          Int32 Function(Pointer<Uint8>, Int32, VarArgs<()>),
+          int Function(Pointer<Uint8>, int)
+        >('open');
+    final close = lib.lookupFunction<Int32 Function(Int32), int Function(int)>(
+      'close',
+    );
+    final flags = lib
+        .lookupFunction<
+          Int32 Function(Int32, Int32, VarArgs<()>),
+          int Function(int, int)
+        >('fcntl');
+    int? replacement;
+    late ImportedLinkedDartWorkspaceDirectories owned;
+    owned = ImportedLinkedDartWorkspaceDirectories(
+      afterParentCloseForTesting: (fd) {
+        if (replacement != null) return;
+        final bytes = utf8.encode(
+          Directory.systemTemp.resolveSymbolicLinksSync(),
+        );
+        final string = malloc(bytes.length + 1).cast<Uint8>();
+        try {
+          string.asTypedList(bytes.length + 1).setAll(0, [...bytes, 0]);
+          final opened = open(string, 0x00100000 | 0x00000100 | 0x01000000);
+          if (opened < 0) throw StateError('Owned test reopen failed.');
+          replacement = opened;
+          expect(
+            opened,
+            fd,
+          ); // Reused integer AND inode: identity alone is insufficient.
+        } finally {
+          free(string.cast());
+        }
+      },
+    );
+    addTearDown(() async {
+      if (replacement != null) close(replacement!);
+      final container = owned.transport.parent;
+      if (await container.exists()) await container.delete(recursive: true);
+    });
+    await expectLater(
+      owned.prepare(request: nativeDiagnostic()),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(replacement, isNotNull);
+    await expectLater(
+      owned.recoverEmpty(),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(flags(replacement!, 1), greaterThanOrEqualTo(0));
+    expect(owned.cleanupConfirmed, false);
+    expect(await owned.transport.exists(), true);
+    expect(await owned.workspace.exists(), true);
+  });
+  test('native separate parents retain exact creation witnesses and delete only empty outputs', () async {
+    final owned = await parents();
+    final container = owned.transport.parent;
+    expect(owned.workspace.parent.path, container.path);
+    expect(owned.transport.path, isNot(owned.workspace.path));
+    expect((await owned.transport.stat()).mode & 0x3f, 0);
+    expect((await owned.workspace.stat()).mode & 0x3f, 0);
+    owned.verifyEmpty();
+    final request = nativeDiagnostic();
+    final launch = owned.launch(
+      request: request,
+      nonce: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      assets: {for (final name in sdkAssets) name: '# fixed owned source\n'},
+      budgetMilliseconds: 30000,
+    );
+    final context = jsonDecode(launch.contextJson) as Map<String, dynamic>;
+    expect(context['root'], owned.transport.path);
+    expect(context['workspace_root'], owned.workspace.path);
+    expect(context['request_sha256'], request.digest);
+    expect(launch.authorizesExecution, false);
+    final provider = {
+      for (final name in sdkAssets) name: '# trusted native bytes\n',
+    };
+    final payload = owned.transportPayload(
+      request: request,
+      nonce: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+      assets: provider,
+      budgetMilliseconds: 30000,
+    );
+    provider.clear();
+    expect(payload.files.length, 5);
+    expect(payload.launch.requestDigest, request.digest);
+    expect(utf8.decode(payload.files.first.bytes), '# trusted native bytes\n');
+    expect(await owned.transport.list().isEmpty, true);
+
+    await expectLater(
+      owned.prepare(request: nativeDiagnostic()),
+      throwsStateError,
+    );
+    owned.closeEmpty();
+    expect(owned.cleanupConfirmed, true);
+    expect(await container.exists(), false);
+    expect(() => owned.closeEmpty(), throwsStateError);
+  });
+  test('foreign parent contents preserve both siblings and revoke cleanup confirmation', () async {
+    final owned = await parents();
+    final foreign = File('${owned.workspace.path}/foreign');
+    await foreign.writeAsString('preserve foreign data');
+    expect(() => owned.verifyEmpty(), throwsA(isA<FileSystemException>()));
+    expect(() => owned.closeEmpty(), throwsA(isA<FileSystemException>()));
+    expect(owned.cleanupConfirmed, false);
+    expect(await foreign.readAsString(), 'preserve foreign data');
+    expect(await owned.transport.exists(), true);
+    expect(await owned.workspace.exists(), true);
+  });
+  test('replaced parent identity or unexpected common-container entry is never adopted', () async {
+    final owned = await parents();
+    final moved = await owned.workspace.rename(
+      '${owned.workspace.path}-original',
+    );
+    await Directory(owned.workspace.path).create();
+    expect(() => owned.closeEmpty(), throwsA(isA<FileSystemException>()));
+    expect(owned.cleanupConfirmed, false);
+    expect(await moved.exists(), true);
+    expect(await owned.workspace.exists(), true);
+    expect(await owned.transport.exists(), true);
+  });
+  for (final phase in ['create', 'resolve']) {
+    test(
+      'Stop during native parent $phase settles before witnessed partial recovery',
+      () async {
+        final io = _PlatformIo();
+        final root = await Directory(
+          '${f.pair.original.base.path}/parent-stop-$phase',
+        ).create();
+        final entered = Completer<void>(), release = Completer<void>();
+        late Directory container;
+        final prefixes = <String>[];
+        final owned = ImportedLinkedDartWorkspaceDirectories(
+          afterDirectoryWitnessForTesting: (value) async {
+            if (!value.split('/').last.startsWith('transport-')) return;
+            container = io.createDirectory(value).parent;
+            prefixes.add('transport-');
+            if (phase == 'create') {
+              entered.complete();
+              await release.future;
+            }
+          },
+        );
+        await IOOverrides.runZoned(
+          () async {
+            final failed = expectLater(
+              owned.prepare(request: nativeDiagnostic()),
+              throwsStateError,
+            );
+            await entered.future;
+            owned.stop();
+            var recovered = false;
+            final recovery = owned.recoverEmpty().then((_) {
+              recovered = true;
+            });
+            await Future<void>.delayed(Duration.zero);
+            expect(recovered, false);
+            expect(await container.exists(), true);
+            release.complete();
+            await failed;
+            await recovery;
+            await owned.recoverEmpty();
+            expect(owned.cleanupConfirmed, true);
+            expect(await container.exists(), false);
+            expect(prefixes, ['transport-']);
+            expect(() => owned.workspace, throwsStateError);
+          },
+          getSystemTempDirectory: () => root,
+          createDirectory: (value) {
+            final directory = io.createDirectory(value);
+            if (phase != 'resolve' ||
+                !value.split('/').last.startsWith('transport-')) {
+              return directory;
+            }
+            return _InterceptedDirectory(
+              directory,
+              resolving: () async {
+                entered.complete();
+                await release.future;
+                return directory.resolveSymbolicLinks();
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+  test(
+    'Stop before preparation creates no directory and cannot launch',
+    () async {
+      final owned = ImportedLinkedDartWorkspaceDirectories()..stop();
+      await expectLater(
+        owned.prepare(request: nativeDiagnostic()),
+        throwsStateError,
+      );
+      await owned.recoverEmpty();
+      expect(owned.cleanupConfirmed, true);
+      expect(() => owned.transport, throwsStateError);
+    },
+  );
+  test('unknown native creation before first identity read remains preserved during recovery', () async {
+    final root = await Directory('${f.pair.original.base.path}/parent-unknown')
+        .create();
+    late Directory actual;
+    final owned = ImportedLinkedDartWorkspaceDirectories(
+      beforeDirectoryWitnessForTesting: (value) {
+        actual = Directory(value);
+        throw const FileSystemException('Injected first metadata failure');
+      },
+    );
+    await IOOverrides.runZoned(() async {
+      await expectLater(
+        owned.prepare(request: nativeDiagnostic()),
+        throwsA(isA<FileSystemException>()),
+      );
+      await expectLater(owned.recoverEmpty(), throwsStateError);
+      expect(owned.cleanupConfirmed, false);
+      expect(await actual.exists(), true);
+      expect(actual.listSync(), isEmpty);
+    }, getSystemTempDirectory: () => root);
+  });
+
+  test(
+    'held parent mkdirat cannot write into a retargeted replacement',
+    () async {
+      final root = await Directory(
+        '${f.pair.original.base.path}/mkdirat-parent',
+      ).create();
+      final moved = Directory('${root.path}-original');
+      String? name;
+      final owned = ImportedLinkedDartWorkspaceDirectories(
+        beforeDirectoryCreateForTesting: (parent, child) {
+          if (name != null) return;
+          name = child;
+          root.renameSync(moved.path);
+          root.createSync();
+          File('${root.path}/canary').writeAsStringSync('keep');
+        },
+      );
+      await IOOverrides.runZoned(() async {
+        await expectLater(
+          owned.prepare(request: nativeDiagnostic()),
+          throwsA(isA<FormatException>()),
+        );
+        expect(File('${root.path}/canary').readAsStringSync(), 'keep');
+        expect(root.listSync().length, 1);
+        expect(Directory('${moved.path}/$name').existsSync(), true);
+        await expectLater(
+          owned.recoverEmpty(),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(owned.cleanupConfirmed, false);
+        expect(Directory('${moved.path}/$name').existsSync(), true);
+        expect(root.listSync().length, 1);
+      }, getSystemTempDirectory: () => root);
+    },
+  );
+
+  test(
+    'held container mkdirat preserves a replacement container and its contents',
+    () async {
+      final root = await Directory(
+        '${f.pair.original.base.path}/mkdirat-container',
+      ).create();
+      Directory? moved, replacement;
+      String? childName;
+      final owned = ImportedLinkedDartWorkspaceDirectories(
+        beforeDirectoryCreateForTesting: (parent, name) {
+          if (!name.startsWith('transport-')) return;
+          replacement = Directory(parent);
+          moved = replacement!.renameSync('$parent-original');
+          replacement!.createSync();
+          File('$parent/canary').writeAsStringSync('keep');
+          childName = name;
+        },
+      );
+      await IOOverrides.runZoned(() async {
+        await expectLater(
+          owned.prepare(request: nativeDiagnostic()),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(File('${replacement!.path}/canary').readAsStringSync(), 'keep');
+        expect(replacement!.listSync().length, 1);
+        expect(Directory('${moved!.path}/$childName').existsSync(), true);
+        await expectLater(
+          owned.recoverEmpty(),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(owned.cleanupConfirmed, false);
+        expect(replacement!.listSync().length, 1);
+        expect(Directory('${moved!.path}/$childName').existsSync(), true);
+      }, getSystemTempDirectory: () => root);
+    },
+  );
+
+  test('Stop immediately before native mkdirat creates nothing', () async {
+    final root = await Directory('${f.pair.original.base.path}/mkdirat-stop')
+        .create();
+    late ImportedLinkedDartWorkspaceDirectories owned;
+    owned = ImportedLinkedDartWorkspaceDirectories(
+      beforeDirectoryCreateForTesting: (_, _) => owned.stop(),
+    );
+    await IOOverrides.runZoned(() async {
+      await expectLater(
+        owned.prepare(request: nativeDiagnostic()),
+        throwsStateError,
+      );
+      await owned.recoverEmpty();
+      expect(owned.cleanupConfirmed, true);
+      expect(root.listSync(), isEmpty);
+    }, getSystemTempDirectory: () => root);
+  });
+
+  test(
+    'exclusive native names retry collisions without changing existing entries',
+    () async {
+      final root = await Directory(
+        '${f.pair.original.base.path}/mkdirat-collision',
+      ).create();
+      final collision = await Directory(
+        '${root.path}/asg-linked-diagnostics-collision',
+      ).create();
+      final canary = File('${collision.path}/canary')
+        ..writeAsStringSync('keep');
+      final alias = Link('${root.path}/asg-linked-diagnostics-linked')
+        ..createSync(collision.path);
+      var attempt = 0;
+      final owned = ImportedLinkedDartWorkspaceDirectories(
+        directorySuffixForTesting: () => switch (attempt++) {
+          0 => 'collision',
+          1 => 'linked',
+          _ => 'freshname',
+        },
+      );
+      await IOOverrides.runZoned(() async {
+        await owned.prepare(request: nativeDiagnostic());
+        expect(attempt, 5);
+        expect(canary.readAsStringSync(), 'keep');
+        owned.closeEmpty();
+        expect(owned.cleanupConfirmed, true);
+        expect(root.listSync().map((e) => e.path).toSet(), {
+          collision.path,
+          alias.path,
+        });
+        expect(alias.targetSync(), collision.path);
+      }, getSystemTempDirectory: () => root);
+    },
+  );
+
+  test(
+    'exclusive native name exhaustion is bounded and never adopts collisions',
+    () async {
+      final root = await Directory(
+        '${f.pair.original.base.path}/mkdirat-exhaustion',
+      ).create();
+      final collision = await Directory(
+        '${root.path}/asg-linked-diagnostics-collision',
+      ).create();
+      var attempts = 0;
+      final owned = ImportedLinkedDartWorkspaceDirectories(
+        directorySuffixForTesting: () {
+          attempts++;
+          return 'collision';
+        },
+      );
+      await IOOverrides.runZoned(() async {
+        await expectLater(
+          owned.prepare(request: nativeDiagnostic()),
+          throwsA(isA<FileSystemException>()),
+        );
+        await owned.recoverEmpty();
+        expect(attempts, 32);
+        expect(owned.cleanupConfirmed, true);
+        expect(root.listSync().map((e) => e.path), [collision.path]);
+      }, getSystemTempDirectory: () => root);
+    },
+  );
   test(
     'default-owned scratch admits canonical and OS-aliased parent spellings',
     () async {

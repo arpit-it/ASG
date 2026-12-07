@@ -8,6 +8,7 @@ reads identity labels only; diagnostic packets refuse before SDK access or
 staging. Neither this helper nor a saved receipt establishes consent, SDK trust,
 project verification or analyzer execution authority.
 """
+import errno
 import hashlib
 import json
 import os
@@ -69,6 +70,7 @@ class AcquisitionBudget:
         self.read_bytes = 0
         self.write_bytes = 0
         self.source_bytes = 0
+        self.work_bytes = 0
 
     def metadata(self, count):
         if type(count) is not int or count < 0 or count > METADATA_BYTES - self.metadata_bytes:
@@ -85,10 +87,18 @@ class AcquisitionBudget:
             raise self.refusal('output_limit')
         self.write_bytes += count
 
-    def source(self, count):
-        if type(count) is not int or count < 0 or count > 16384 - self.source_bytes:
+    def source(self, count, *, captured_support=False):
+        if type(captured_support) is not bool:
+            raise self.refusal('output_limit')
+        limit = 65536 if captured_support else 16384
+        if type(count) is not int or count < 0 or count > limit - self.source_bytes:
             raise self.refusal('output_limit')
         self.source_bytes += count
+
+    def work(self, count):
+        if type(count) is not int or count < 0 or count > 16384 - self.work_bytes:
+            raise self.refusal('output_limit')
+        self.work_bytes += count
 
 
 def _record_bytes(value):
@@ -131,6 +141,15 @@ def acquisition_owner_class(comparison, reader):
             self._job_scratch = []
             self._bootstrap_grant = self._workspace_manager = None
             self._bootstrap_transport = None
+            self._sdk_close_attempted = set()
+            self._sdk_close_reentered = set()
+            self._sdk_parent_epochs = {}
+            self._sdk_parent_retirement = None
+            self._sdk_parent_retirement_registered = False
+            self._sdk_parent_retirement_attempted = False
+            self._sdk_cleanup_running = False
+            self._sdk_parent_borrowing = False
+            self._sdk_parent_pair_borrowing = False
 
         def check(self):
             if self.uncertain:
@@ -145,6 +164,222 @@ def acquisition_owner_class(comparison, reader):
             if used >= DESCRIPTORS:
                 raise reader.Refusal('descriptor_limit')
             self.peak = max(self.peak, used + 1)
+
+        def _retain_parent_retirement(self, parents, current, retire):
+            # Internal deferred cleanup, not original consent. Capture actual
+            # epoch objects here; caller-supplied numbers alone never suffice.
+            self.check()
+            if self._sdk_parent_retirement_registered:
+                self.uncertain = True
+                raise reader.Refusal('cleanup_uncertain')
+            self._sdk_parent_retirement_registered = True
+            if (type(parents) is not tuple or len(parents) != 2 or parents[0] == parents[1]
+                    or any(type(fd) is not int or fd not in self.fds
+                           or fd not in self._sdk_parent_epochs for fd in parents)
+                    or not callable(current) or not callable(retire)):
+                raise reader.Refusal('invalid_output')
+            self.sdk_budget.metadata(512)
+            self._sdk_parent_retirement = (tuple((fd, self._sdk_parent_epochs[fd]) for fd in parents), current, retire)
+            current()
+            self.check()
+
+        def _validate_sdk_request(self, raw, candidate, comparison_module, reader_module):
+            # An actual owner/module/readset consistency check, not original
+            # producer consent. The transport must still bind exact original raw.
+            self.check()
+            if (not self._copies_matching or candidate is not self.candidate
+                    or comparison_module is not comparison or reader_module is not reader):
+                raise reader.Refusal('invalid_output')
+            data, compared = sdk_review_request(raw, comparison, reader)
+            if compared != self.intent:
+                raise reader.Refusal('input_changed')
+            self.check()
+            return data
+
+        def _open_parent_directory(self, parent, check_original):
+            # Native acquisition primitive only, NOT original-producer consent,
+            # SDK trust or a workspace grant. The private transport must bind
+            # actual original objects before supplying this current-parent fence.
+            import fcntl
+            self.check()
+            if (not self._copies_matching or not callable(check_original)
+                    or type(parent) is not int or parent < 3 or parent in self.fds):
+                raise reader.Refusal('invalid_output')
+            if self._sdk_parent_borrowing:
+                self.uncertain = True
+                raise reader.Refusal('cleanup_uncertain')
+            self._sdk_parent_borrowing = True
+            fd = epoch = None
+            registered = False
+            def facts(info): return (reader.signature(info), info.st_uid, info.st_gid)
+            try:
+                self.sdk_budget.metadata(512) # Two fixed observations, before acquisition.
+                check_original()
+                self.check()
+                before = os.fstat(parent)
+                status = fcntl.fcntl(parent, fcntl.F_GETFL)
+                inherited = os.get_inheritable(parent)
+                if (not stat.S_ISDIR(before.st_mode) or before.st_mode & 0o077
+                        or before.st_uid != os.geteuid() or inherited
+                        or status & os.O_ACCMODE != os.O_RDONLY):
+                    raise reader.Refusal('input_changed')
+                self.reserve()
+                try:
+                    fd = os.open('.', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+                                 | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=parent)
+                except (KeyboardInterrupt, SystemExit):
+                    self.uncertain = True
+                    raise
+                except BaseException:
+                    self.uncertain = True
+                    raise reader.Refusal('cleanup_uncertain') from None
+                if type(fd) is not int or fd < 0 or fd == parent or fd in self.fds:
+                    self.uncertain = True
+                    raise reader.Refusal('cleanup_uncertain')
+                self.fds[fd] = None
+                registered = True
+                epoch = object()
+                self._sdk_parent_epochs[fd] = epoch
+                # This SDK lifetime preserves Stop at the first witness; the
+                # generic reader's acquired() converts every BaseException.
+                try:
+                    self.fds[fd] = reader.signature(os.fstat(fd))[:2]
+                except (KeyboardInterrupt, SystemExit):
+                    self.uncertain = True
+                    raise
+                except BaseException:
+                    self.uncertain = True
+                    raise reader.Refusal('cleanup_uncertain') from None
+                def current():
+                    self.check()
+                    if self._sdk_parent_epochs.get(fd) is not epoch:
+                        self.uncertain = True
+                        raise reader.Refusal('cleanup_uncertain')
+                    opened = os.fstat(fd)
+                    flags = fcntl.fcntl(fd, fcntl.F_GETFL)
+                    if (facts(opened) != facts(before) or os.get_inheritable(fd)
+                            or flags & os.O_ACCMODE != os.O_RDONLY or not flags & os.O_NONBLOCK
+                            or facts(os.fstat(parent)) != facts(before)
+                            or fcntl.fcntl(parent, fcntl.F_GETFL) != status
+                            or os.get_inheritable(parent) != inherited):
+                        raise reader.Refusal('input_changed')
+                    if self._sdk_parent_epochs.get(fd) is not epoch:
+                        self.uncertain = True
+                        raise reader.Refusal('cleanup_uncertain')
+                current()
+                check_original()
+                current()
+                return fd
+            except BaseException:
+                if registered:
+                    if epoch is None or self._sdk_parent_epochs.get(fd) is not epoch:
+                        self.uncertain = True # Preserve any NEW lifetime in this slot.
+                    elif fd in self.fds:
+                        try: self.close(fd)
+                        except BaseException: self.uncertain = True
+                raise
+            finally:
+                self._sdk_parent_borrowing = False
+
+        def _open_parent_directories(self, parents, check_original):
+            import fcntl
+            # All-or-refuse acquisition only; the original transport still owns
+            # authentication, current-parent fences and the shared deadline.
+            self.check()
+            if (type(parents) is not tuple or len(parents) != 2
+                    or any(type(fd) is not int or fd < 3 or fd in self.fds for fd in parents)
+                    or parents[0] == parents[1] or not callable(check_original)):
+                raise reader.Refusal('invalid_output')
+            if self._sdk_parent_pair_borrowing:
+                self.uncertain = True
+                raise reader.Refusal('cleanup_uncertain')
+            self._sdk_parent_pair_borrowing = True
+            borrowed, epochs = [], []
+            try:
+                # Reserve capacity for BOTH fresh handles and their final fixed
+                # observations before any native acquisition can have effects.
+                if BASELINE_FDS + len(self.fds) + len(self.scans) + 2 > DESCRIPTORS:
+                    raise reader.Refusal('descriptor_limit')
+                if self.sdk_budget.metadata_bytes + 1536 > METADATA_BYTES:
+                    raise reader.Refusal('output_limit')
+                self.sdk_budget.metadata(512)
+                for parent in parents:
+                    fd = self._open_parent_directory(parent, check_original)
+                    borrowed.append(fd)
+                    epoch = self._sdk_parent_epochs.get(fd)
+                    if epoch is None:
+                        self.uncertain = True
+                        raise reader.Refusal('cleanup_uncertain')
+                    epochs.append(epoch)
+                check_original()
+                self.check()
+                for parent, fd, epoch in zip(parents, borrowed, epochs):
+                    if self._sdk_parent_epochs.get(fd) is not epoch:
+                        self.uncertain = True
+                        raise reader.Refusal('cleanup_uncertain')
+                    original = os.fstat(parent)
+                    current = os.fstat(fd)
+                    flags = fcntl.fcntl(fd, fcntl.F_GETFL)
+                    if (fd not in self.fds or os.get_inheritable(fd)
+                            or flags & os.O_ACCMODE != os.O_RDONLY or not flags & os.O_NONBLOCK
+                            or (reader.signature(original), original.st_uid, original.st_gid)
+                            != (reader.signature(current), current.st_uid, current.st_gid)):
+                        raise reader.Refusal('input_changed')
+                self.check()
+                if any(self._sdk_parent_epochs.get(fd) is not epoch
+                       for fd, epoch in zip(borrowed, epochs)):
+                    self.uncertain = True
+                    raise reader.Refusal('cleanup_uncertain')
+                return tuple(borrowed)
+            except BaseException:
+                if len(borrowed) != len(epochs):
+                    self.uncertain = True
+                for fd, epoch in reversed(tuple(zip(borrowed, epochs))):
+                    if self._sdk_parent_epochs.get(fd) is not epoch:
+                        self.uncertain = True
+                        continue # Failed pair ownership never includes a replacement epoch.
+                    if fd in self.fds:
+                        try: self.close(fd)
+                        except BaseException: self.uncertain = True
+                raise
+            finally:
+                self._sdk_parent_pair_borrowing = False
+
+        def close(self, fd):
+            # A same-number/same-inode descriptor after a close return is a
+            # different lifetime. Never inherit the reader's retry loop here.
+            if fd not in self.fds or fd in self._sdk_close_attempted:
+                self._sdk_close_reentered.add(fd)
+                self.uncertain = True
+                raise reader.Refusal('cleanup_uncertain')
+            self._sdk_close_attempted.add(fd) # Before fallible identity/callbacks.
+            identity = self.fds[fd]
+            if identity is not None:
+                try:
+                    if reader.signature(os.fstat(fd))[:2] != identity:
+                        raise reader.Refusal('cleanup_uncertain')
+                except BaseException:
+                    self.uncertain = True
+                    raise reader.Refusal('cleanup_uncertain') from None
+            if fd in self._sdk_close_reentered:
+                self.uncertain = True
+                raise reader.Refusal('cleanup_uncertain')
+            try:
+                os.close(fd)
+            except BaseException:
+                self.uncertain = True
+            try:
+                os.fstat(fd)
+            except OSError as error:
+                if error.errno == errno.EBADF:
+                    del self.fds[fd]
+                    self._sdk_parent_epochs.pop(fd, None)
+                    self._sdk_close_attempted.discard(fd)
+                    return # Any lost return/reentry still poisons the owner.
+            except BaseException:
+                self.uncertain = True
+            self.uncertain = True
+            raise reader.Refusal('cleanup_uncertain')
 
         def account_copy_records(self):
             # Existing copy records already have their own natural bounds. Charge
@@ -185,6 +420,60 @@ def acquisition_owner_class(comparison, reader):
             self.account_copy_records()
             self._copy_fences = tuple(CopyReadset(self, group) for group in self.groups)
             self._copies_matching = True
+
+        def acquire_captured_support(self, raw_manifest, original_sdk):
+            """Read exact bounded peers through both existing held copy grants.
+
+            Supplied metadata is not a read grant: the complete peer path set
+            must equal both previously acquired copy catalogs. No output is
+            created and neither saved metadata nor these bytes admit execution.
+            """
+            manifest = support_manifest(raw_manifest, self.intent,
+                                        self.intent['after_byte_length'], reader)
+            if (not isinstance(original_sdk, SdkAcquisition)
+                    or original_sdk.owner is not self or not self._copies_matching):
+                raise reader.Refusal('invalid_output')
+            self.fence(original_sdk)
+            selected = self.intent['path'].encode('ascii')
+            expected = {row['path'].encode('ascii'): row for row in manifest['files']}
+            result = {}
+            for group in self.groups:
+                entries, _ = group['sets'][0]
+                peers = {path for path, info in entries.items()
+                         if stat.S_ISREG(info[2]) and path != selected}
+                if peers != set(expected):
+                    raise reader.Refusal('input_changed')
+                for path, row in expected.items():
+                    self.check()
+                    signature = entries[path]
+                    if signature[4] != row['byte_length']:
+                        raise reader.Refusal('input_changed')
+                    fd = self.group_entry(group, path)
+                    try:
+                        if reader.signature(os.fstat(fd)) != signature:
+                            raise reader.Refusal('input_changed')
+                        body = bytearray()
+                        while len(body) <= row['byte_length']:
+                            self.check()
+                            count = min(8192, row['byte_length'] + 1 - len(body))
+                            self.sdk_budget.read(count)
+                            block = os.read(fd, count)
+                            if not block: break
+                            body.extend(block)
+                        if (len(body) != row['byte_length']
+                                or hashlib.sha256(body).hexdigest() != row['sha256']
+                                or reader.signature(os.fstat(fd)) != signature):
+                            raise reader.Refusal('input_changed')
+                        try: body.decode('utf-8')
+                        except UnicodeError:
+                            raise reader.Refusal('input_changed') from None
+                        if group['side'] == 'original':
+                            self.sdk_budget.metadata(len(body) + _record_bytes(row))
+                            result[row['path']] = bytes(body)
+                    finally:
+                        self.close(fd)
+            self.fence(original_sdk)
+            return MappingProxyType(result)
 
         def verify_copies_before_sdk(self):
             self.check()
@@ -237,8 +526,21 @@ def acquisition_owner_class(comparison, reader):
                            verify_endpoints=self.verify_endpoints)
 
         def finish_cleanup(self):
+            if self._sdk_cleanup_running:
+                self.uncertain = True
+                raise reader.Refusal('cleanup_uncertain')
+            self._sdk_cleanup_running = True
+            try: self._finish_cleanup()
+            finally: self._sdk_cleanup_running = False
+
+        def _finish_cleanup(self):
             # Stop must not prevent cleanup, and one failure cannot abandon the
             # remaining acquisitions. Unknown closure keeps ownership uncertain.
+            manager = self._workspace_manager
+            process = getattr(manager, '_analyzer_process', None)
+            if process is not None:
+                try: process.drain()
+                except BaseException: self.uncertain = True
             self._closed = True
             for scan in tuple(self.scans):
                 try:
@@ -246,20 +548,49 @@ def acquisition_owner_class(comparison, reader):
                 except BaseException:
                     self.uncertain = True
             transport = self._bootstrap_transport
-            draining = list(self.fds)
+            retirement = self._sdk_parent_retirement
+            deferred = () if retirement is None else retirement[0]
+            draining = [fd for fd in self.fds if fd not in {item[0] for item in deferred}]
             # Retain transport continuity through EVERY other owned close, not
             # merely through the insertion order of today's acquisitions.
-            if transport is not None and transport.fd in self.fds:
+            if transport is not None and transport.fd in draining:
                 draining.remove(transport.fd)
                 draining.append(transport.fd)
             for fd in draining:
-                if transport is not None and transport.fd in self.fds and not self.uncertain:
+                if retirement is not None and not self.uncertain:
+                    try:
+                        if any(self._sdk_parent_epochs.get(fd) is not epoch for fd, epoch in deferred):
+                            raise reader.Refusal('cleanup_uncertain')
+                        retirement[1]()
+                    except BaseException: self.uncertain = True
+                elif transport is not None and transport.fd in self.fds and not self.uncertain:
                     try: transport.cleanup_check()
                     except BaseException: self.uncertain = True
                 try:
                     self.close(fd)
                 except BaseException:
                     self.uncertain = True
+            if retirement is not None:
+                if self._sdk_parent_retirement_attempted:
+                    self.uncertain = True
+                else:
+                    self._sdk_parent_retirement_attempted = True
+                    if any(self._sdk_parent_epochs.get(fd) is not epoch for fd, epoch in deferred):
+                        self.uncertain = True
+                        for fd, epoch in deferred:
+                            if self._sdk_parent_epochs.get(fd) is epoch:
+                                try: self.close(fd)
+                                except BaseException: self.uncertain = True
+                    else:
+                        if not self.uncertain:
+                            try: retirement[1]()
+                            except BaseException: self.uncertain = True
+                        try: retirement[2]()
+                        except BaseException: self.uncertain = True
+                    if any(fd in self.fds for fd, _ in deferred):
+                        self.uncertain = True
+                    if not self.uncertain:
+                        self._sdk_parent_retirement = None
             if self.uncertain or self.fds or self.scans:
                 raise reader.Refusal('cleanup_uncertain')
 
@@ -1066,6 +1397,220 @@ class _WorkspaceComposite:
         self.sdk.verify_root_metadata()
 
 
+class OwnedAnalyzerProcess:
+    """Retain one trusted caller's launch attempt before it can create a child.
+
+    No PID/handle comes from request JSON. The future fixed launcher must create
+    this guard immediately before its one spawn, then adopt that returned handle.
+    Until adoption, cleanup is uncertain rather than evidence of no child.
+    """
+    def __init__(self, workspace):
+        workspace.analyzer_argv()
+        pipes = workspace._analyzer_pipes
+        if (workspace._analyzer_process is not None or pipes is None
+                or pipes._closed or pipes.child is None or pipes.parent is None):
+            raise workspace.reader.Refusal('invalid_output')
+        self.workspace, self.owner = workspace, workspace.owner
+        self._process = None
+        self._settled = self._attempted = self._adopted = self._valid = False
+        workspace._analyzer_process = self
+
+    def adopt(self, process):
+        if self._adopted or self._attempted or self._settled:
+            raise self.workspace.reader.Refusal('invalid_output')
+        # Retain the handle BEFORE fallible inspection; a failed adoption must
+        # never abandon a possibly started owned child.
+        self._adopted = True
+        self._process = process
+        if (type(getattr(process, 'pid', None)) is not int or process.pid <= 0
+                or process.pid == os.getpid()
+                or any(not callable(getattr(process, name, None))
+                       for name in ('poll', 'terminate', 'kill', 'wait'))):
+            self.owner.uncertain = True
+            raise self.workspace.reader.Refusal('cleanup_uncertain')
+        self._valid = True
+
+    def drain(self):
+        if self._settled: return
+        process = self._process
+        if self._attempted or process is None or not self._valid:
+            self._attempted = True
+            self.owner.uncertain = True
+            raise self.workspace.reader.Refusal('cleanup_uncertain')
+        self._attempted = True
+        try:
+            if process.poll() is None:
+                try: process.terminate()
+                except BaseException: pass  # Still attempt bounded kill/wait.
+            try: code = process.wait(timeout=0.5)
+            except BaseException:
+                try: process.kill()
+                except BaseException: pass
+                code = process.wait(timeout=2)
+            if type(code) is not int or process.poll() is None:
+                raise ValueError('Analyzer exit unconfirmed.')
+            self._settled = True
+        except BaseException:
+            self.owner.uncertain = True
+            raise self.workspace.reader.Refusal('cleanup_uncertain') from None
+
+
+class OwnedAnalyzerPipes:
+    """Single-use raw pipes; all six descriptors join the existing owner ledger.
+
+    Raw child descriptors avoid a second buffered-stream closer racing the
+    owner's terminal FD drain. This object does not launch or own a process.
+    """
+    def __init__(self, workspace):
+        workspace.analyzer_argv()
+        if workspace._analyzer_pipes is not None:
+            raise workspace.reader.Refusal('invalid_output')
+        self.workspace, self.owner = workspace, workspace.owner
+        self._used = self._closed = False
+        self._pairs = []
+        self.child = self.parent = None
+        workspace._analyzer_pipes = self
+
+    def acquire(self):
+        owner = self.owner
+        owner.check()
+        if self._used or self._closed: raise self.workspace.reader.Refusal('invalid_output')
+        self._used = True
+        for _ in range(3):
+            owner.reserve()
+            used = BASELINE_FDS + len(owner.fds) + len(owner.scans)
+            if used + 2 > DESCRIPTORS: raise self.workspace.reader.Refusal('descriptor_limit')
+            owner.peak = max(owner.peak, used + 2)
+            try: pair = os.pipe()
+            except BaseException:
+                owner.uncertain = True
+                raise self.workspace.reader.Refusal('cleanup_uncertain') from None
+            # Register BOTH returns before the first fallible fstat/flag read.
+            self._pairs.append(pair)
+            for fd in pair: owner.fds[fd] = None
+            try:
+                for fd in pair:
+                    owner.acquired(fd)
+                    if not stat.S_ISFIFO(os.fstat(fd).st_mode) or os.get_inheritable(fd):
+                        raise self.workspace.reader.Refusal('cleanup_uncertain')
+            except BaseException:
+                owner.uncertain = True
+                raise self.workspace.reader.Refusal('cleanup_uncertain') from None
+        stdin, stdout, stderr = self._pairs
+        child = (stdin[0], stdout[1], stderr[1])
+        parent = (stdin[1], stdout[0], stderr[0])
+        for fd in parent: os.set_blocking(fd, False)
+        owner.check()
+        self.child, self.parent = child, parent
+        return self
+
+    def close(self):
+        if self._closed: raise self.workspace.reader.Refusal('invalid_output')
+        self._closed = True
+        for pair in self._pairs:
+            for fd in pair:
+                if fd in self.owner.fds:
+                    try: self.owner.close(fd)
+                    except BaseException: self.owner.uncertain = True
+        if self.owner.uncertain: raise self.workspace.reader.Refusal('cleanup_uncertain')
+
+
+class LinkedAnalyzerProtocol:
+    """Bounded sequential protocol state; no transport or execution capability."""
+    def __init__(self, reader, *, check):
+        self.reader, self.check = reader, check
+        self._step = 0
+        self._failed = False
+        self._pending = None
+        self._bytes = self._notifications = 0
+
+    def _refuse(self, reason):
+        self._failed = True
+        raise self.reader.Refusal(reason)
+
+    def _check(self):
+        if self._failed: raise self.reader.Refusal('protocol')
+        try: self.check()
+        except BaseException:
+            self._failed = True
+            raise
+
+    def begin(self, identifier):
+        self._check()
+        if (self._pending is not None or self._step >= 4
+                or identifier != str(self._step + 1)):
+            self._refuse('protocol')
+        self._pending = identifier
+
+    def frame(self, raw):
+        self._check()
+        if type(raw) is not bytes or not raw or len(raw) > 32768:
+            self._refuse('output_limit')
+        if len(raw) > 65536 - self._bytes:
+            self._refuse('output_limit')
+        self._bytes += len(raw)
+        try: value = json.loads(raw.decode('utf-8'), object_pairs_hook=self.reader.unique)
+        except (ValueError, UnicodeError):
+            self._refuse('protocol')
+        if not isinstance(value, dict): self._refuse('protocol')
+        if 'id' in value:
+            if (set(value) != {'id', 'result'} or self._pending is None
+                    or type(value['id']) is not str or value['id'] != self._pending
+                    or not isinstance(value['result'], dict)):
+                self._refuse('protocol')
+            result = value['result']
+            if self._pending == '1' and result != {'version':'1.40.1'}:
+                self._refuse('unsupported_sdk')
+            self._step += 1
+            self._pending = None
+            return result
+        if (not set(value) <= {'event', 'params'} or not isinstance(value.get('event'), str)
+                or re.fullmatch(r'[A-Za-z][A-Za-z0-9_.]{0,79}', value['event']) is None
+                or value['event'] == 'server.error'
+                or 'params' in value and not isinstance(value['params'], dict)):
+            self._refuse('protocol')
+        self._notifications += 1
+        if self._notifications > 128: self._refuse('output_limit')
+        return None
+
+    @property
+    def complete(self):
+        return not self._failed and self._step == 4 and self._pending is None
+
+
+def linked_analyzer_findings(errors, selected_path, text, reader):
+    """Validate only exact selected-file findings using Dart UTF-16 units."""
+    if not isinstance(errors, list) or len(errors) > 100:
+        raise reader.Refusal('output_limit')
+    try: units = len(text.encode('utf-16-le')) // 2
+    except UnicodeError: raise reader.Refusal('protocol') from None
+    result = []
+    for error in errors:
+        if not isinstance(error, dict) or not isinstance(error.get('location'), dict):
+            raise reader.Refusal('protocol')
+        location = error['location']
+        if location.get('file') != selected_path: raise reader.Refusal('protocol')
+        row = {key:error.get(key) for key in ('severity', 'type', 'code', 'message')}
+        row.update(offset=location.get('offset'), length=location.get('length'),
+                   line=location.get('startLine'), column=location.get('startColumn'))
+        if (any(not isinstance(row[key], str) for key in ('severity', 'type', 'code', 'message'))
+                or row['severity'] not in ('ERROR', 'WARNING', 'INFO')
+                or re.fullmatch(r'[A-Z_]{1,80}', row['type']) is None
+                or re.fullmatch(r'[a-z0-9_]{1,120}', row['code']) is None
+                or '\0' in row['message']
+                or any(type(row[key]) is not int for key in ('offset', 'length', 'line', 'column'))
+                or row['offset'] < 0 or row['length'] < 0 or row['offset'] + row['length'] > units
+                or not 1 <= row['line'] <= units + 1 or not 1 <= row['column'] <= units + 1):
+            raise reader.Refusal('protocol')
+        try: message_units = len(row['message'].encode('utf-16-le')) // 2
+        except UnicodeError: raise reader.Refusal('protocol') from None
+        if not 1 <= message_units <= 2048: raise reader.Refusal('protocol')
+        result.append(row)
+        if len(reader.canonical(result).encode('utf-8')) > 16384:
+            raise reader.Refusal('output_limit')
+    return result
+
+
 class NonexecutingJobWorkspace:
     """One-use provisional SDK/source/empty-work preparation, NOT execution.
 
@@ -1096,8 +1641,21 @@ class NonexecutingJobWorkspace:
         self.original, self.raw = original_sdk, raw_request
         self._comparison, self._intent = comparison, comparison.canonical(compared)
         self._source = data['replacement'].encode('utf-8')
+        self._support = data['version'] == 2
+        self._selected_path = compared['path'] if self._support else 'lib/main.dart'
+        self._sources = dict(owner.acquire_captured_support(data['support_manifest'], original_sdk)) if self._support else {}
+        self._sources[self._selected_path] = self._source
+        self._sources = MappingProxyType(self._sources)
+        directories = {b'source'}
+        for path in self._sources:
+            parts = ('source/' + path).encode('ascii').split(b'/')[:-1]
+            directories.update(b'/'.join(parts[:count]) for count in range(1, len(parts) + 1))
+        self._source_directories = tuple(sorted(directories, key=lambda path:(path.count(b'/'), path)))
         self._expected_sdk = data['sdk_identity']
         self._sdk_grant = self.clone = None
+        self._analyzer_inputs = False
+        self._analyzer_pipes = None
+        self._analyzer_process = None
         self._started = self._prepared = self._removed = self._terminal = False
         self._retired_signature = None
         self._retirements = []
@@ -1138,15 +1696,19 @@ class NonexecutingJobWorkspace:
             if parent != grant.fd: owner.close(parent)
         if not path: grant._parent_signature = self.reader.signature(os.fstat(grant.fd))
 
-    def _source_file(self):
+    def _source_file(self, relative, source):
+        self._stage_regular_file(b'source/' + relative.encode('ascii'), source, work=False)
+
+    def _stage_regular_file(self, path, source, *, work):
         owner, grant = self.owner, self.grant
-        path = b'source/lib/main.dart'
-        parent = grant._output_open(b'source/lib')
+        charge = (owner.sdk_budget.work if work else
+                  lambda count:owner.sdk_budget.source(count, captured_support=self._support))
+        parent = grant._output_open(path.rsplit(b'/', 1)[0])
         fd = None
         try:
             try:
                 owner.reserve()
-                fd = owner.acquired(os.open(b'main.dart', os.O_WRONLY | os.O_CREAT | os.O_EXCL |
+                fd = owner.acquired(os.open(path.rsplit(b'/', 1)[-1], os.O_WRONLY | os.O_CREAT | os.O_EXCL |
                     os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=parent))
                 info = self._remember(path, fd)
                 if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
@@ -1155,17 +1717,19 @@ class NonexecutingJobWorkspace:
                 owner.uncertain = True
                 raise self.reader.Refusal('cleanup_uncertain') from None
             offset = 0
-            while offset < len(self._source):
+            while offset < len(source):
                 owner.check()
-                body = self._source[offset:]
-                if len(body) > 16384 - owner.sdk_budget.source_bytes:
+                body = source[offset:]
+                remaining = (16384 - owner.sdk_budget.work_bytes if work else
+                             (65536 if self._support else 16384) - owner.sdk_budget.source_bytes)
+                if len(body) > remaining:
                     raise self.reader.Refusal('output_limit')
                 try: count = os.write(fd, body)
                 except BaseException:
-                    owner.sdk_budget.source(len(body))
+                    charge(len(body))
                     raise
                 if not 0 < count <= len(body): raise self.reader.Refusal('invalid_output')
-                owner.sdk_budget.source(count)
+                charge(count)
                 offset += count
             os.fsync(fd)
             os.fchmod(fd, 0o400)
@@ -1182,10 +1746,49 @@ class NonexecutingJobWorkspace:
             owner.close(parent)
         fd = grant._output_open(path, directory=False)
         try:
-            owner.sdk_budget.read(len(self._source) + 1)
-            actual = os.read(fd, len(self._source) + 1)
-            if actual != self._source: raise self.reader.Refusal('input_changed')
+            owner.sdk_budget.read(len(source) + 1)
+            actual = os.read(fd, len(source) + 1)
+            if actual != source: raise self.reader.Refusal('input_changed')
         finally: owner.close(fd)
+
+    def _prepare_analyzer_inputs(self):
+        # Fixed ASG files only, through the same exclusive descriptor/identity
+        # ledger as sources. Tested memory-only byte-store startup needs these
+        # empty directories, but receives no dynamic-output or process grant.
+        source = self.root + '/source'
+        work = self.root + '/work'
+        sdk = self.clone.root
+        reads = (sdk, source, work, '/System', '/usr', '/bin', '/sbin', '/Library',
+                 '/private/etc', '/private/var/db', '/private/preboot', '/dev')
+        subpaths = ' '.join('(subpath ' + json.dumps(path) + ')' for path in reads)
+        cache_directories = (b'work/cache', b'work/cache/.analysis-driver',
+                             b'work/cache/.plugin_manager', b'work/cache/.prompts')
+        for path in cache_directories: self._mkdir(path)
+        policy = '\n'.join((
+            '(version 1)', '(deny default)', '(allow process-exec sysctl-read)',
+            '(deny syscall-unix (syscall-number SYS_setsid SYS_setpgid SYS_posix_spawn))',
+            '(allow signal (target same-sandbox))',
+            '(allow mach-lookup (global-name "com.apple.cfprefsd.daemon") (global-name "com.apple.system.logger") (global-name "com.apple.logd") (global-name "com.apple.trustd"))',
+            '(allow file-read-metadata)', '(allow file-read-data (literal "/"))',
+            '(allow file-read* ' + subpaths + ')',
+            '(allow file-write* (literal "/dev/null"))',
+        )) + '\n'
+        from pathlib import Path
+        package = json.dumps(dict(configVersion=2, packages=[dict(name='isolated_fixture',
+            rootUri=Path(source).as_uri() + '/', packageUri='lib/', languageVersion='3.0')]),
+            separators=(',', ':'))
+        files = ((b'work/policy.sb', policy.encode()),
+                 (b'work/package_config.json', package.encode()))
+        if sum(len(body) for _, body in files) > 16384 - self.owner.sdk_budget.work_bytes:
+            raise self.reader.Refusal('output_limit')
+        for path, body in files:
+            self._stage_regular_file(path, body, work=True)
+        for path in (*reversed(cache_directories), b'work'):
+            fd = self.grant._output_open(path)
+            try:
+                os.fchmod(fd, 0o500)
+                self._remember(path, fd)
+            finally: self.owner.close(fd)
 
     def _sync_sdk(self):
         if self._sdk_grant is None: return
@@ -1207,12 +1810,14 @@ class NonexecutingJobWorkspace:
         if not self._prepared:
             self.grant._records[b'sdk-slot'] = self._sdk_grant._parent_signature
 
-    def prepare(self):
+    def prepare(self, *, analyzer_inputs=False):
         owner, grant = self.owner, self.grant
         owner.check()
+        if type(analyzer_inputs) is not bool:
+            raise self.reader.Refusal('invalid_output')
         if self._started or self._terminal: raise self.reader.Refusal('invalid_output')
         self._validate_join()
-        if len(self._source) > 16384 - owner.sdk_budget.source_bytes:
+        if sum(map(len, self._sources.values())) > (65536 if self._support else 16384) - owner.sdk_budget.source_bytes:
             raise self.reader.Refusal('output_limit')
         sdk_total = sum(info[4] for info in self.original._entries.values() if stat.S_ISREG(info[2]))
         if sdk_total > SDK_WRITE_BYTES - owner.sdk_budget.write_bytes:
@@ -1226,9 +1831,10 @@ class NonexecutingJobWorkspace:
         try:
             self._mkdir(b'')
             self.root = grant.path + '/asg-linked-workspace'
-            for path in (b'sdk-slot', b'source', b'source/lib', b'work'): self._mkdir(path)
-            self._source_file()
-            for path in (b'source/lib', b'source', b''):
+            for path in (b'sdk-slot', *self._source_directories, b'work'): self._mkdir(path)
+            for relative, source in self._sources.items():
+                self._source_file(relative, source)
+            for path in (*reversed(self._source_directories), b''):
                 fd = grant._output_open(path)
                 try:
                     if path: os.fchmod(fd, 0o500)
@@ -1241,18 +1847,50 @@ class NonexecutingJobWorkspace:
             finally: owner.close(slot)
             self.clone = stage_sdk(self._sdk_grant, self.original, self._expected_sdk)
             self._sync_sdk()
+            if analyzer_inputs:
+                self._prepare_analyzer_inputs()
+                self._analyzer_inputs = True
             for key, value in grant._records.items():
                 owner.sdk_budget.metadata(_record_bytes([key.decode('ascii'), value]))
             grant._records = MappingProxyType(dict(grant._records))
             self._sdk_record_count = len(self._sdk_grant._records)
             self._prepared = True
             self.sdk_path, self.source_path, self.work_path = (
-                self.clone.root, self.root + '/source/lib/main.dart', self.root + '/work')
+                self.clone.root, self.root + '/source/' + self._selected_path, self.root + '/work')
             self.fence()
             return self
         except BaseException:
             if owner.uncertain: raise self.reader.Refusal('cleanup_uncertain') from None
             raise
+
+    def analyzer_argv(self):
+        """Fixed memory-only argv from a live, fully fenced owned workspace.
+
+        These labels grant no process execution. The caller must separately own
+        the process/pipe lifecycle, inherited group and shared deadline before
+        launching anything; raw requests and historical metadata cannot opt in.
+        """
+        if not self._prepared or self._terminal or not self._analyzer_inputs:
+            raise self.reader.Refusal('invalid_output')
+        self.fence()
+        return ('/usr/bin/sandbox-exec', '-f', self.work_path + '/policy.sb',
+                self.sdk_path + '/bin/dartaotruntime',
+                self.sdk_path + '/bin/snapshots/analysis_server_aot.dart.snapshot',
+                '--protocol=analyzer', '--client-id=asg-isolated-file-diagnostics',
+                '--dart-sdk=' + self.sdk_path, '--cache=' + self.work_path + '/cache',
+                '--packages=' + self.work_path + '/package_config.json',
+                '--disable-file-byte-store')
+
+    def analyzer_protocol(self):
+        self.analyzer_argv()  # Live fixed-input admission plus global fence.
+        return LinkedAnalyzerProtocol(self.reader, check=self.owner.check)
+
+    def analyzer_findings(self, errors):
+        self.analyzer_argv()
+        rows = linked_analyzer_findings(errors, self.source_path,
+                                        self._source.decode('utf-8'), self.reader)
+        self.owner.sdk_budget.metadata(len(self.reader.canonical(rows).encode('utf-8')))
+        return rows
 
     def _check_live(self):
         self.owner.check()
@@ -1330,6 +1968,10 @@ class NonexecutingJobWorkspace:
         if self._terminal: raise self.reader.Refusal('invalid_output')
         reason = None
         try:
+            if self._analyzer_process is not None:
+                self._analyzer_process.drain()
+            if self._analyzer_pipes is not None and not self._analyzer_pipes._closed:
+                self._analyzer_pipes.close()
             self._sync_sdk()
             # One complete tree validates ALL catalogs/entries before deletion.
             # SDK-slot/source/work retire beneath held parents, then workspace
@@ -1366,6 +2008,7 @@ class NonexecutingJobWorkspace:
 
 
 PROFILE = 'explicit-linked-isolated-dart-diagnostics-v1'
+SUPPORT_PROFILE = 'explicit-linked-captured-dart-support-v2'
 REQUEST_LIMIT = 65536
 RECEIPT_LIMIT = 32768
 SDK_REVIEW_KEYS = ('version', 'scope', 'diagnostics_profile', 'comparison_request',
@@ -1502,6 +2145,26 @@ def _final_sdk_review(value, data, compared, digest, reader, candidate, deadline
     raise ValueError('SDK response could not be finalized within its bound.')
 
 
+def _require_sdk_transport_interface(transport):
+    # Fail fast on wrong-phase/incomplete internal objects BEFORE readonly
+    # acquisition. Callable shape is not provenance: bind/adopt must still
+    # authenticate the actual original owner, captured modules and input scope.
+    if transport is None:
+        return
+    finish = None
+    try:
+        finish = getattr(transport, 'finish', None)
+        if (not callable(finish) or not callable(getattr(transport, 'bind', None))
+                or not callable(getattr(transport, 'adopt', None))):
+            raise ValueError('Invalid fixed SDK transport interface.')
+    except BaseException as error:
+        if callable(finish):
+            finish(None)  # Known unused finalizer once; never invent a retire grant.
+        if not isinstance(error, Exception):
+            raise
+        raise ValueError('Invalid fixed SDK transport interface.') from error
+
+
 def review_sdk(raw, candidate, comparison, reader, *, deadline=None, _transport=None):
     """Observe a fresh matching pair and SDK, then clear all facts on any refusal.
 
@@ -1509,6 +2172,7 @@ def review_sdk(raw, candidate, comparison, reader, *, deadline=None, _transport=
     after global original-baseline fences AND confirmed whole-owner cleanup.
     Durable current journals and one-use read consent remain the caller's duty.
     """
+    _require_sdk_transport_interface(_transport)
     owner = None
     try:
         data, compared = sdk_review_request(raw, comparison, reader)
@@ -1523,6 +2187,7 @@ def review_sdk(raw, candidate, comparison, reader, *, deadline=None, _transport=
         if deadline is not None:
             owner.deadline = min(owner.deadline, deadline)
         owner.acquire_copies_readonly()
+        owner._validate_sdk_request(raw, candidate, comparison, reader)
         # Pin SDK directory identity for full root separation, but reject stale
         # transport BEFORE any SDK runtime/snapshot/library payload acquisition.
         sdk = SdkAcquisition(owner, data['sdk_root'])
@@ -1582,7 +2247,7 @@ DIAGNOSTICS_KEYS = ('version', 'scope', 'diagnostics_profile', 'sdk_review_reque
 
 
 def diagnostics_binding(data, reviewed, compared, digest):
-    return dict(version=1, scope='imported-linked-dart-diagnostics', diagnostics_profile=PROFILE,
+    return dict(version=1, scope='imported-linked-dart-diagnostics', diagnostics_profile=data['diagnostics_profile'],
         request_sha256=digest, run_id=data['run_id'],
         sdk_review_request_sha256=hashlib.sha256(data['sdk_review_request'].encode('utf-8')).hexdigest(),
         sdk_review_receipt_sha256=data['sdk_review_receipt_sha256'],
@@ -1605,15 +2270,45 @@ def diagnostics_refusal(data, reviewed, compared, digest, reader, reason='unavai
     return value
 
 
+def support_manifest(raw,comparison,selected_length,reader):
+    if not isinstance(raw,str) or len(raw.encode('utf-8'))>8192:raise ValueError('Invalid support scope.')
+    m=json.loads(raw,object_pairs_hook=reader.unique)
+    if (not isinstance(m,dict) or list(m)!=['version','selected_path','selected_byte_length','files']
+        or type(m['version']) is not int or m['version']!=1 or m['selected_path']!=comparison['path']
+        or type(m['selected_byte_length']) is not int or m['selected_byte_length']!=selected_length
+        or not isinstance(m['files'],list) or not 1<=len(m['files'])<=3):raise ValueError('Invalid support scope.')
+    paths=[m['selected_path']];total=selected_length
+    for row in m['files']:
+        if (not isinstance(row,dict) or list(row)!=['path','byte_length','sha256'] or not isinstance(row['path'],str)
+            or type(row['byte_length']) is not int or not 0<=row['byte_length']<=32768
+            or not isinstance(row['sha256'],str) or re.fullmatch(r'[a-f0-9]{64}',row['sha256'],re.ASCII) is None):raise ValueError('Invalid support entry.')
+        paths.append(row['path']);total+=row['byte_length']
+    for p in paths:
+        if not isinstance(p,str) or not 1<=len(p)<=512:raise ValueError('Invalid support path.')
+        parts=p.split('/')
+        if (not 2<=len(parts)<=16 or parts[0] not in ('lib','test') or not parts[-1].endswith('.dart')
+            or any(x in ('.','..') or re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}',x,re.ASCII) is None for x in parts)):raise ValueError('Invalid support path.')
+    folded=[p.lower() for p in paths]
+    if (len(set(folded))!=len(paths) or total>65536 or not 0<selected_length<=16384
+        or any(other.startswith(p+'/') for p in folded for other in folded)
+        or [r['path'] for r in m['files']]!=sorted(r['path'] for r in m['files'])
+        or json.dumps(m,separators=(',',':'),ensure_ascii=False)!=raw):raise ValueError('Invalid support manifest.')
+    return m
+
+
+
 def diagnostics_request(raw, comparison, reader):
     """Validate labels/exact selected bytes only; never stage or run an analyzer."""
     if not isinstance(raw, str) or len(raw.encode('utf-8')) > REQUEST_LIMIT:
         raise ValueError('Invalid linked diagnostics request.')
     data = json.loads(raw, object_pairs_hook=reader.unique)
-    if (not isinstance(data, dict) or set(data) != set(DIAGNOSTICS_KEYS)
-            or type(data['version']) is not int or data['version'] != 1
+    keys = list(DIAGNOSTICS_KEYS)
+    if isinstance(data, dict) and type(data.get('version')) is int and data['version'] == 2:
+        keys.insert(keys.index('source_verified'), 'support_manifest')
+    if (not isinstance(data, dict) or set(data) != set(keys)
+            or type(data['version']) is not int or data['version'] not in (1, 2)
             or data['scope'] != 'imported-linked-dart-diagnostics-request'
-            or data['diagnostics_profile'] != PROFILE
+            or data['diagnostics_profile'] != (PROFILE if data['version'] == 1 else SUPPORT_PROFILE)
             or any(not isinstance(data[key], str) for key in
                    ('sdk_review_request', 'sdk_review_receipt_sha256', 'sdk_identity', 'replacement', 'run_id'))
             or not reader.label(data['sdk_review_receipt_sha256'], 64)
@@ -1631,7 +2326,9 @@ def diagnostics_request(raw, comparison, reader):
     if (len(selected) > 16384 or len(selected) != compared['after_byte_length']
             or hashlib.sha256(selected).hexdigest() != compared['after_sha256']):
         raise ValueError('Selected text identity changed.')
-    if reader.canonical({key: data[key] for key in DIAGNOSTICS_KEYS}) != raw:
+    if data['version'] == 2:
+        support_manifest(data['support_manifest'], compared, len(selected), reader)
+    if reader.canonical({key: data[key] for key in keys}) != raw:
         raise ValueError('Noncanonical linked diagnostics request.')
     digest = hashlib.sha256(raw.encode('utf-8')).hexdigest()
     worst = diagnostics_refusal(data, reviewed, compared, digest, reader, 'cleanup_uncertain')
@@ -1639,6 +2336,271 @@ def diagnostics_request(raw, comparison, reader):
     if _canonical_capacity(worst) > RECEIPT_LIMIT:
         raise ValueError('Insufficient diagnostics refusal capacity.')
     return data, reviewed, compared, sdk
+
+
+def _captured_sdk_transport(producer, snapshot):
+    """Private adapter; original producer bind/adopt still supply all authority."""
+    diagnostic, comparison, reader, candidate, raw = snapshot
+    if diagnostic.__dict__ is not globals():
+        raise ValueError('snapshot_sdk_module')
+
+    class Transport:
+        def __init__(self):
+            self.owner = None
+            self.fd = None
+            self.parents = ()
+            self.epochs = ()
+            self.signatures = ()
+            self.bound = self.adopted = self.finished = self.busy = False
+
+        def refuse(self):
+            if self.owner is not None:
+                self.owner.uncertain = True
+            raise reader.Refusal('invalid_output')
+
+        def bind(self, owner, supplied_raw, supplied_candidate, supplied_comparison, supplied_reader):
+            if self.bound or self.finished:
+                self.refuse()
+            self.bound = True
+            self.owner = owner
+            if (supplied_raw != raw or supplied_candidate is not candidate
+                    or supplied_comparison is not comparison or supplied_reader is not reader):
+                self.refuse()
+            producer.bind_sdk_owner(owner, raw, candidate, comparison, reader)
+
+        def adopt(self, owner):
+            if not self.bound or self.adopted or self.finished or owner is not self.owner:
+                self.refuse()
+            self.adopted = True
+            self.parents = producer.adopt_sdk_owner(owner)
+            self.epochs = tuple(owner._sdk_parent_epochs[fd] for fd in self.parents)
+            self.signatures = tuple(reader.signature(os.fstat(fd)) for fd in self.parents)
+            self.fd = self.parents[0]
+            owner._retain_parent_retirement(self.parents, self.cleanup_check,
+                                           lambda: producer.finish_sdk_owner(owner))
+            return self
+
+        def cleanup_check(self):
+            # Metadata only, including after owner._closed. Never call owner.check
+            # here: Stop/refusal must still permit independent known cleanup.
+            if self.busy or not self.adopted:
+                self.refuse()
+            self.busy = True
+            try:
+                producer.verify_input_entries()
+                for fd, epoch, signature in zip(self.parents, self.epochs, self.signatures):
+                    if self.owner._sdk_parent_epochs.get(fd) is not epoch:
+                        self.refuse()
+                    if reader.signature(os.fstat(fd)) != signature or os.get_inheritable(fd):
+                        raise reader.Refusal('input_changed')
+                producer.verify_input_entries()
+                if any(self.owner._sdk_parent_epochs.get(fd) is not epoch
+                       for fd, epoch in zip(self.parents, self.epochs)):
+                    self.refuse() # Matching metadata cannot restore retired ownership.
+                if self.owner.uncertain:
+                    raise reader.Refusal('cleanup_uncertain')
+            finally:
+                self.busy = False
+
+        def check(self):
+            self.owner.check()
+            self.cleanup_check()
+            self.owner.check()
+
+        def verify_catalogs(self):
+            self.check()
+            producer.verify_inputs()
+            self.check()
+
+        def verify_entries(self): self.check()
+
+        def verify_root_metadata(self): self.check()
+
+        def finish(self, owner):
+            if self.finished or (self.bound and owner is not self.owner):
+                self.refuse()
+            self.finished = True
+            # Actual original finalization is registered at adoption and deferred
+            # until all other owned resources close. No early pair retirement.
+
+    return Transport()
+
+
+def _review_captured_sdk(producer, snapshot, deadline):
+    """Original-only readonly review; return bounded data after whole cleanup."""
+    _, comparison, reader, candidate, raw = snapshot
+    producer.verify_input_entries()
+    transport = _captured_sdk_transport(producer, snapshot)
+    value = review_sdk(raw, candidate, comparison, reader, deadline=deadline,
+                       _transport=transport)
+    producer.verify_input_entries()
+    payload = reader.canonical(value)
+    if not 0 < len(payload.encode('utf-8')) <= RECEIPT_LIMIT:
+        raise reader.Refusal('output_limit')
+    producer.verify_input_entries()
+    return payload
+
+
+def _captured_sdk_result_frame(producer, snapshot, payload, nonce, context_digest, request_digest):
+    """Frame a freshly reviewed result; this is not an untrusted-result parser."""
+    diagnostic, _, reader, _, raw = snapshot
+    if (diagnostic.__dict__ is not globals() or type(nonce) is not str
+            or re.fullmatch('[a-f0-9]{32}', nonce) is None or nonce == '0' * 32
+            or any(type(value) is not str or re.fullmatch('[a-f0-9]{64}', value) is None
+                   for value in (context_digest, request_digest))
+            or type(payload) is not str or not 0 < len(payload.encode('utf-8')) <= RECEIPT_LIMIT):
+        raise ValueError('snapshot_sdk_result_binding')
+    producer.verify_input_entries()
+    result = json.loads(payload, object_pairs_hook=reader.unique)
+    digest = hashlib.sha256(raw.encode('utf-8')).hexdigest()
+    if (type(result) is not dict or reader.canonical(result) != payload
+            or result.get('request_sha256') != digest):
+        raise ValueError('snapshot_sdk_result_request')
+    pid = os.getpid()
+    if type(pid) is not int or not 1 < pid <= 2147483647:
+        raise ValueError('snapshot_sdk_result_pid')
+    frame = reader.canonical(dict(version=1, scope='asg-linked-workspace-sdk-review-result',
+        child_pid=pid, nonce=nonce, context_sha256=context_digest,
+        request_sha256=request_digest, sdk_review_request_sha256=digest, result=result)) + '\n'
+    if len(frame.encode('utf-8')) > RECEIPT_LIMIT:
+        raise reader.Refusal('output_limit')
+    producer.verify_input_entries()
+    return frame
+
+
+def _preflight_captured_sdk_owner(producer, snapshot, deadline):
+    """Fixed ownership-only phase: no SDK root, payload, analyzer or result."""
+    _, comparison, reader, candidate, raw = snapshot
+    _, compared = sdk_review_request(raw, comparison, reader)
+    owner = acquisition_owner_class(comparison, reader)(compared, candidate)
+    owner.deadline = min(owner.deadline, deadline)
+    transport = _captured_sdk_transport(producer, snapshot)
+    try:
+        owner.acquire_copies_readonly()
+        transport.bind(owner, raw, candidate, comparison, reader)
+        owner._bootstrap_transport = transport.adopt(owner)
+    finally:
+        try: transport.finish(owner)
+        finally: owner.finish_cleanup()
+
+
+def _finish_captured_sdk_parents(state, owner, revoke):
+    """Drain only the retained actual acquisition epochs, once, despite Stop."""
+    if (state.get('sdk_finish_attempted') or owner is None
+            or state.get('sdk_cleanup_owner', state.get('sdk_owner')) is not owner):
+        state['sdk_invalidated'] = True
+        revoke()
+        raise ValueError('snapshot_sdk_finalization')
+    state['sdk_finish_attempted'] = True
+    parents = state.get('sdk_parents', ())
+    epochs = state.get('sdk_parent_epochs', ())
+    uncertain = len(parents) != len(epochs)
+    for fd, epoch in zip(parents, epochs):
+        if owner._sdk_parent_epochs.get(fd) is not epoch:
+            uncertain = True
+            continue # Never sample/close a retired or reused descriptor number.
+        try: owner.close(fd)
+        except BaseException: uncertain = True
+    if uncertain or owner.uncertain or state.get('sdk_invalidated'):
+        owner.uncertain = True
+        state['sdk_invalidated'] = True
+        revoke()
+        raise owner.sdk_reader.Refusal('cleanup_uncertain')
+    state.pop('sdk_parents', None)
+    state.pop('sdk_parent_epochs', None)
+    state.pop('sdk_owner', None)
+    state.pop('sdk_cleanup_owner', None)
+    state['sdk_finished'] = True
+
+
+def _adopt_captured_sdk_parents(state, owner, parents, fence, revoke):
+    """Private one-use adoption mechanics; original closure supplies authority."""
+    def invalidate():
+        state['sdk_invalidated'] = True
+        revoke()
+    if (state.get('sdk_invalidated') or state.get('sdk_owner') is not owner
+            or not state.get('sdk_attempted') or state.get('sdk_adopt_attempted')):
+        invalidate()
+        raise ValueError('snapshot_sdk_adoption')
+    state['sdk_adopt_attempted'] = True
+    state['sdk_cleanup_owner'] = owner
+    def current():
+        if state.get('sdk_invalidated') or state.get('sdk_owner') is not owner:
+            raise ValueError('snapshot_sdk_revoked')
+        fence()
+        if state.get('sdk_invalidated') or state.get('sdk_owner') is not owner:
+            raise ValueError('snapshot_sdk_revoked')
+    acquired = acquired_epochs = ()
+    try:
+        current()
+        acquired = owner._open_parent_directories(parents, current)
+        acquired_epochs = tuple(owner._sdk_parent_epochs[fd] for fd in acquired)
+        state['sdk_parents'] = acquired # Before the final original callback.
+        state['sdk_parent_epochs'] = acquired_epochs
+        current()
+        owner.check()
+        return acquired
+    except BaseException:
+        if len(acquired_epochs) != len(acquired):
+            owner.uncertain = True
+        for fd, epoch in reversed(tuple(zip(acquired, acquired_epochs))):
+            if owner._sdk_parent_epochs.get(fd) is not epoch:
+                owner.uncertain = True
+                continue # A known NEW lifetime is not the failed adoption's resource.
+            if fd in owner.fds:
+                try: owner.close(fd)
+                except BaseException: owner.uncertain = True
+        if acquired and not any(fd in owner.fds for fd in acquired):
+            state.pop('sdk_parents', None)
+        invalidate()
+        raise
+
+
+def _bind_captured_sdk_owner(snapshot, state, owner, raw, candidate, comparison, reader, fence, revoke):
+    """One-use mechanics for private original state; not a standalone grant."""
+    def invalidate():
+        state['sdk_invalidated'] = True
+        state.pop('sdk_owner', None)
+        revoke()
+    if state.get('sdk_attempted'):
+        invalidate()
+        raise ValueError('snapshot_sdk_repeated')
+    state['sdk_attempted'] = True # Before original fences or owner callbacks.
+    try:
+        _validate_captured_sdk_owner(snapshot, owner, raw, candidate, comparison, reader, fence)
+        if state.get('sdk_invalidated'):
+            raise ValueError('snapshot_sdk_revoked')
+        state['sdk_owner'] = owner
+        return owner
+    except BaseException:
+        invalidate()
+        raise
+
+
+def _validate_captured_sdk_owner(snapshot, owner, raw, candidate, comparison, reader, fence):
+    """Internal consistency prerequisite; only the original closure owns consent."""
+    fence()
+    if (type(snapshot) is not tuple or len(snapshot) != 5
+            or getattr(snapshot[0], '__dict__', None) is not globals()
+            or snapshot[1] is not comparison or snapshot[2] is not reader
+            or snapshot[3] is not candidate or type(raw) is not str
+            or raw != snapshot[4]):
+        raise ValueError('snapshot_sdk_binding')
+    owner._validate_sdk_request(raw, candidate, comparison, reader)
+    fence()
+    return owner
+
+
+def _precheck_captured_request(raw, digest, candidate, comparison, reader, fence):
+    """Pure snapshot parser prerequisite; supplied arguments confer no ownership."""
+    candidate.check_stop()
+    fence()
+    data, _, _, _ = diagnostics_request(raw, comparison, reader)
+    if data['version'] != 2 or hashlib.sha256(raw.encode('utf-8')).hexdigest() != digest:
+        raise ValueError('snapshot_diagnostic_scope')
+    candidate.check_stop()
+    fence()
+    return data['sdk_review_request'] # Exact canonical nested bytes, never SDK consent.
 
 
 def refuse_unadmitted_diagnostics(raw, comparison, reader):
@@ -1708,7 +2670,8 @@ def run_sdk_review_snapshot(raw, modules, *, deadline, _transport=None):
             modules['imported_linked_commit_copy_recheck'], deadline=deadline, _transport=_transport)
     finally:
         # Handles unused callbacks, early parser/candidate/constructor failures.
-        # finish is idempotent ONLY after confirmed retirement, never a retry grant.
+        # finish never retries an attempted original descriptor lifetime;
+        # uncertain retirement stays sticky in the producer/startup ledger.
         if _transport is not None: _transport.finish(None)
 
 
