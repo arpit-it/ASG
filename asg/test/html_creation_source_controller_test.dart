@@ -4,6 +4,8 @@
 import 'dart:async';
 
 import 'package:asg/controllers/html_source_review_controller.dart';
+import 'package:asg/controllers/html_reviewed_registration_controller.dart';
+import 'package:asg/services/html/html_reviewed_project_store.dart';
 import 'package:asg/controllers/project_wizard_controller.dart';
 import 'package:asg/models/html/html_creation_draft.dart';
 import 'package:asg/models/html/html_reference_report.dart';
@@ -16,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'html_source_draft_test.dart' show Records;
 import 'html_source_proposer_test.dart' show Provider;
 import 'html_source_review_test.dart' show response;
+import 'html_reviewed_registration_test.dart' show Checker;
 import 'html_planning_test.dart' as html;
 
 HtmlReferenceReport report() =>
@@ -202,6 +205,41 @@ void main() {
     );
   }
 
+  test('provider initialization failure keeps review recoverable without automatic retry', () async {
+    final records = Records();
+    var calls = 0;
+    var unavailable = true;
+    final provider = Provider();
+    final c = HtmlSourceReviewController.creation(
+      draft: idea(),
+      records: records,
+      proposer: HtmlSourceProposer(
+        createProvider: (_) {
+          calls++;
+          if (unavailable) throw StateError('Runtime unavailable fixture');
+          return provider;
+        },
+      ),
+      inspectReferences: (_) async => report(),
+    );
+    addTearDown(c.dispose);
+    await c.request('Create source');
+    expect(calls, 1);
+    expect(c.busy, isFalse);
+    expect(c.proposal, isNull);
+    expect(c.error, contains('local model settings'));
+    expect(records.values, isEmpty);
+    unavailable = false;
+    final pending = c.request('Explicit retry');
+    expect(calls, 2);
+    provider.stream.add(response());
+    await provider.stream.close();
+    await pending;
+    expect(c.error, isNull);
+    expect(c.proposal, isNotNull);
+    expect(records.values, isEmpty);
+  });
+
   test('settings change after success revokes export without losing retained bytes', () async {
     final records = Records();
     final provider = Provider();
@@ -284,6 +322,117 @@ void main() {
       expect(records.values, isEmpty);
     });
   }
+
+  for (final change in ['idea', 'settings', 'dispose']) {
+    test(
+      'creation $change change revokes pending registration without writes',
+      () async {
+        final records = Records();
+        final provider = Provider();
+        final source = HtmlSourceReviewController.creation(
+          draft: idea(),
+          records: records,
+          proposer: HtmlSourceProposer(createProvider: (_) => provider),
+          inspectReferences: (_) async => report(),
+        );
+        addTearDown(() {
+          if (!source.isDisposed) source.dispose();
+        });
+        final request = source.request('Create source');
+        provider.stream.add(response());
+        await provider.stream.close();
+        await request;
+        final proposal = source.proposal!;
+        final gate = Completer<void>();
+        final checker = Checker()..gate = gate;
+        final registration = HtmlReviewedRegistrationController(
+          proposal: proposal,
+          directory: '/tmp/creation-registration-fixture',
+          locallyEdited: false,
+          authorizeSource: () => source.authorizeProposal(proposal),
+          store: HtmlReviewedProjectStore(records),
+          checker: checker,
+        );
+        addTearDown(registration.dispose);
+        registration.editName('Local gallery');
+        registration.prepareReview();
+        expect(registration.review, isNotNull);
+        final pending = registration.confirm(registration.review!);
+        expect(checker.calls, 1);
+        expect(records.values, isEmpty);
+        if (change == 'idea') {
+          source.changeCreationIdea('A different gallery');
+        } else if (change == 'settings') {
+          await ModelSettingsStore(records)
+              .save(const LocalModelConfig(model: 'changed-fixture'));
+        } else {
+          source.dispose();
+        }
+        final before = Map<String, String>.of(records.values);
+        gate.complete();
+        await pending;
+        expect(registration.registeredProject, isNull);
+        expect(registration.error, isNotNull);
+        expect(records.values, before);
+        expect(source.lastCompletedSource, same(proposal));
+      },
+    );
+  }
+
+  test('edited creation source needs successful diagnostics before explicit registration', () async {
+    final records = Records();
+    final provider = Provider();
+    var failInspection = false;
+    final c = HtmlSourceReviewController.creation(
+      draft: idea(),
+      records: records,
+      proposer: HtmlSourceProposer(createProvider: (_) => provider),
+      inspectReferences: (_) async {
+        if (failInspection) throw StateError('Inspection unavailable fixture');
+        return report();
+      },
+    );
+    addTearDown(c.dispose);
+    final request = c.request('Initial source');
+    provider.stream.add(response());
+    await provider.stream.close();
+    await request;
+    final original = c.proposal!;
+    final editedFiles = Map<String, String>.of(original.files)
+      ..['styles.css'] = 'body { color: navy; }';
+    failInspection = true;
+    await c.revise(original, editedFiles);
+    expect(c.proposal, isNull);
+    expect(c.lastCompletedSource, same(original));
+    expect(() => c.authorizeProposal(original), throwsStateError);
+    expect(records.values, isEmpty);
+    failInspection = false;
+    await c.revise(original, editedFiles);
+    final edited = c.proposal!;
+    expect(c.locallyEdited, isTrue);
+    expect(edited.files, editedFiles);
+    expect(c.lastCompletedSource, same(edited));
+    expect(() => c.authorizeProposal(original), throwsStateError);
+    expect(records.values, isEmpty);
+    final registration = HtmlReviewedRegistrationController(
+      proposal: edited,
+      directory: '/tmp/edited-creation-registration-fixture',
+      locallyEdited: c.locallyEdited,
+      authorizeSource: () => c.authorizeProposal(edited),
+      store: HtmlReviewedProjectStore(records),
+      checker: Checker(),
+    );
+    addTearDown(registration.dispose);
+    registration.editName('Edited gallery');
+    registration.prepareReview();
+    expect(records.values, isEmpty);
+    await registration.confirm(registration.review!);
+    expect(registration.error, isNull);
+    final saved = HtmlReviewedProjectStore(records)
+        .resolve(registration.registeredProject!)!;
+    expect(saved.proposal.files, editedFiles);
+    expect(saved.locallyEdited, isTrue);
+  });
 
   test('registered source guard still refuses unregistered projects', () async {
     final records = Records();
