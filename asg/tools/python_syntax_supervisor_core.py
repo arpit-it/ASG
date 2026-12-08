@@ -30,6 +30,13 @@ class OwnershipLost(RuntimeError):
     """
 
 
+class OwnerState(Enum):
+    """Injected app-owner observation, never child signalling authority."""
+    CURRENT = "current"
+    LOST = "lost"
+    UNAVAILABLE = "unavailable"
+
+
 class ChildState(Enum):
     LIVE = "live"
     EXITED = "exited-unreaped"
@@ -77,6 +84,17 @@ class FixedWorkerPort:
     def __init__(self):
         self._owner = object()
         self._claimed = False
+
+    def owner_state(self):
+        """Mandatory nonblocking probe of the same app owner, without arguments.
+
+        A native port must independently establish this observation; the pure
+        core provides no detector or atomic owner/dispatch guarantee. The probe
+        must remain usable through result publication after child/pipe release. Unknown
+        state permanently revokes work but does not revoke owned child cleanup.
+        Abrupt supervisor death cannot execute this cooperative fence.
+        """
+        raise NotImplementedError
 
     def start(self):
         raise NotImplementedError
@@ -141,6 +159,7 @@ class OwnershipCore:
         self._reason = None
         self._cleanup_failed = False
         self._ownership_lost = False
+        self._owner_lost = self._checking_owner = self._publishing = False
         self._receipt = None
 
     @property
@@ -150,11 +169,23 @@ class OwnershipCore:
     @property
     def completed_payload(self):
         """Raw worker bytes after clean lifecycle, never a validated report."""
-        if (self._receipt is None or not self._receipt.started or self._reason is not None
-                or not self._input_eof_requested or self._offset != len(self._request)
-                or self._exit != 0 or self._stderr):
+        if self._publishing:
+            self._revoke("publication unavailable")
             return None
-        return self.observation
+        self._publishing = True
+        try:
+            try:
+                self._time()
+            except Exception:
+                self._revoke("publication unavailable")
+                return None
+            if (self._receipt is None or not self._receipt.started or self._reason is not None
+                    or not self._input_eof_requested or self._offset != len(self._request)
+                    or self._exit != 0 or self._stderr):
+                return None
+            return self.observation
+        finally:
+            self._publishing = False
 
     @property
     def cleanup(self):
@@ -167,6 +198,11 @@ class OwnershipCore:
     @property
     def ownership_lost(self):
         return self._ownership_lost
+
+    @property
+    def owner_lost(self):
+        """App-owner loss/uncertainty; distinct from lost child ownership."""
+        return self._owner_lost
 
     @property
     def reason(self):
@@ -218,7 +254,27 @@ class OwnershipCore:
         self._revoke("worker boundary refused")
         self._cleanup_failed = True
 
+    def _check_owner(self):
+        if self._owner_lost:
+            return
+        if self._checking_owner:
+            self._owner_lost = True
+            self._revoke("owner unavailable")
+            return
+        self._checking_owner = True
+        try:
+            try:
+                state = self._port.owner_state()
+            except Exception:
+                state = OwnerState.UNAVAILABLE
+            if type(state) is not OwnerState or state is not OwnerState.CURRENT:
+                self._owner_lost = True
+                self._revoke("owner lost" if state is OwnerState.LOST else "owner unavailable")
+        finally:
+            self._checking_owner = False
+
     def _time(self):
+        self._check_owner()
         value = self._clock()
         if (type(value) not in (int, float) or not math.isfinite(value)
                 or (self._last_time is not None and value < self._last_time)):

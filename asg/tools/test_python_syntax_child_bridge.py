@@ -22,6 +22,10 @@ class PipePort(core.FixedWorkerPort):
         self.written = bytearray()
         self.out, self.err = [], []
         self.pipes_released = True
+        self.app_owner = core.OwnerState.CURRENT
+
+    def owner_state(self):
+        return self.app_owner
 
     def start(self):
         self.starts += 1
@@ -96,6 +100,30 @@ class BridgeTests(unittest.TestCase):
         port.kernel.state = core.ChildState.EXITED
         child.signal_owned_group(child.observe_owned_child(), final=False)
         child.signal_owned_group(child.observe_owned_child(), final=True)
+
+    def test_lost_app_owner_preserves_owned_child_mark_recovery(self):
+        value, port, unused = self.make()
+        port.app_owner = core.OwnerState.LOST
+        port.kernel.mark_writes = False
+        port.exited()
+        self.ticks(value)
+        self.assertTrue(value.owner_lost)
+        self.assertFalse(value.ownership_lost)
+        self.assertTrue(value.cleanup_failed)
+        self.assertEqual(port.kernel.events.count("reap"), 1)
+        self.assertIsNone(value.cleanup)
+        before = list(port.kernel.events)
+        port.app_owner = core.OwnerState.CURRENT
+        port.kernel.mark_writes = True
+        self.assertTrue(port.child.retry_mark())
+        self.assertTrue(value.retry_cleanup())
+        self.ticks(value)
+        self.assertIsNotNone(value.cleanup)
+        self.assertIsNone(value.completed_payload)
+        self.assertTrue(value.owner_lost)
+        self.assertEqual(port.starts, 1)
+        self.assertTrue(all(e in ("readmark", "mark") for e in port.kernel.events[len(before):]))
+        self.assertEqual(port.kernel.events.count("reap"), 1)
 
     def test_end_to_end_core_and_guard_zero_nonzero_signal_exit(self):
         for code in (0, 7, -15):

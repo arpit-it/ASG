@@ -33,6 +33,8 @@ class Port(core.FixedWorkerPort):
         super().__init__()
         self.events = []
         self.ready = True
+        self.app_owner = None
+        self.owner_calls = 0
         self.write_limit = core.IO_CHUNK
         self.written = bytearray()
         self.out, self.err = [], []
@@ -51,6 +53,14 @@ class Port(core.FixedWorkerPort):
             self.hooks[name]()
         if name in self.failures:
             raise RuntimeError("PRIVATE")
+
+    def owner_state(self):
+        self.owner_calls += 1
+        if "owner" in self.hooks:
+            self.hooks["owner"]()
+        if "owner" in self.failures:
+            raise RuntimeError("PRIVATE")
+        return core.OwnerState.CURRENT if self.app_owner is None else self.app_owner
 
     def start(self):
         self.event("start")
@@ -130,6 +140,122 @@ class CoreTests(unittest.TestCase):
     def settle(self, instance, count=12):
         for unused in range(count):
             instance.advance()
+
+    def test_malformed_owner_probe_refuses_start_but_releases_inert_resources(self):
+        instance, port, unused = self.make()
+        port.app_owner = True
+        instance.advance()
+        self.assertNotIn("start", port.events)
+        self.assertNotIn("write", port.events)
+        self.assertIsNotNone(instance.cleanup)
+        self.assertFalse(instance.cleanup.started)
+        self.assertIsNone(instance.completed_payload)
+
+    def test_lost_unavailable_or_throwing_owner_never_starts_or_restores(self):
+        for state in (core.OwnerState.LOST, core.OwnerState.UNAVAILABLE, True, "current", object()):
+            with self.subTest(state=state):
+                instance, port, unused = self.make()
+                port.app_owner = state
+                instance.advance()
+                self.assertTrue(instance.owner_lost)
+                self.assertFalse(instance.ownership_lost)
+                self.assertNotIn("start", port.events)
+                calls = port.owner_calls
+                port.app_owner = core.OwnerState.CURRENT
+                self.settle(instance)
+                self.assertEqual(port.owner_calls, calls)
+                self.assertNotIn("start", port.events)
+                self.assertIsNone(instance.completed_payload)
+        instance, port, unused = self.make()
+        port.failures.add("owner")
+        instance.advance()
+        self.assertTrue(instance.owner_lost)
+        self.assertIsNotNone(instance.cleanup)
+        self.assertNotIn("start", port.events)
+
+    def test_missing_mandatory_owner_probe_fails_closed(self):
+        instance, port, unused = self.make()
+        port.owner_state = lambda: core.FixedWorkerPort.owner_state(port)
+        instance.advance()
+        self.assertTrue(instance.owner_lost)
+        self.assertNotIn("start", port.events)
+        self.assertIsNotNone(instance.cleanup)
+
+    def test_owner_loss_during_readiness_or_partial_input_stops_dispatch(self):
+        for phase in ("ready", "write"):
+            with self.subTest(phase=phase):
+                instance, port, unused = self.make("x=1\n" * 100)
+                port.write_limit = 1
+                port.hooks[phase] = lambda: setattr(port, "app_owner", core.OwnerState.LOST)
+                instance.advance()
+                accepted = len(port.written)
+                self.assertEqual(accepted, 0 if phase == "ready" else 1)
+                self.assertTrue(instance.owner_lost)
+                self.assertFalse(instance.ownership_lost)
+                port.app_owner = core.OwnerState.CURRENT
+                self.exited(port)
+                self.settle(instance)
+                self.assertEqual(len(port.written), accepted)
+                self.assertEqual(port.events.count("start"), 1)
+                self.assertEqual(port.events.count("reap"), 1)
+                self.assertLess(port.events.index("final"), port.events.index("reap"))
+                self.assertIsNotNone(instance.cleanup)
+                self.assertIsNone(instance.completed_payload)
+
+    def test_owner_loss_after_cleanup_suppresses_payload_but_preserves_receipt(self):
+        instance, port, unused = self.make()
+        instance.advance(); self.exited(port); self.settle(instance)
+        receipt = instance.cleanup
+        self.assertIsNotNone(instance.completed_payload)
+        port.app_owner = core.OwnerState.LOST
+        self.assertIsNone(instance.completed_payload)
+        self.assertTrue(instance.owner_lost)
+        self.assertIs(instance.cleanup, receipt)
+        self.assertFalse(instance.owns_resources)
+        port.app_owner = core.OwnerState.CURRENT
+        self.assertIsNone(instance.completed_payload)
+
+    def test_delayed_probe_crossing_deadline_cannot_start_or_publish(self):
+        for publication in (False, True):
+            with self.subTest(publication=publication):
+                instance, port, clock = self.make()
+                if publication:
+                    instance.advance(); self.exited(port); self.settle(instance)
+                port.hooks["owner"] = lambda: setattr(clock, "value", 21)
+                if publication:
+                    self.assertIsNone(instance.completed_payload)
+                    self.assertIsNotNone(instance.cleanup)
+                else:
+                    instance.advance()
+                    self.assertNotIn("start", port.events)
+                self.assertEqual(instance.reason, "deadline")
+
+    def test_reentrant_owner_probe_cannot_duplicate_dispatch_or_publish(self):
+        instance, port, unused = self.make()
+        port.hooks["owner"] = instance.advance
+        instance.advance()
+        self.assertEqual(port.events.count("start"), 1)
+        self.assertEqual(port.events.count("write"), 1)
+        self.exited(port); self.settle(instance)
+        port.hooks["owner"] = lambda: self.assertIsNone(instance.completed_payload)
+        self.assertIsNone(instance.completed_payload)
+        self.assertIsNotNone(instance.cleanup)
+
+    def test_clock_reentry_or_failure_during_publication_preserves_cleanup_fact(self):
+        for raises in (False, True):
+            with self.subTest(raises=raises):
+                instance, port, unused = self.make()
+                instance.advance(); self.exited(port); self.settle(instance)
+                receipt = instance.cleanup
+                def clock():
+                    if raises:
+                        raise RuntimeError("PRIVATE")
+                    self.assertIsNone(instance.completed_payload)
+                    return 0.0
+                instance._clock = clock
+                self.assertIsNone(instance.completed_payload)
+                self.assertIs(instance.cleanup, receipt)
+                self.assertFalse(instance.owns_resources)
 
     def test_normal_payload_cleanup_and_immutable_snapshots(self):
         instance, port, unused = self.make()
