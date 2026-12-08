@@ -8,7 +8,8 @@ import python_syntax_child_bridge as bridge
 import python_syntax_child_guard as guard
 import python_syntax_supervisor_core as core
 from test_python_syntax_child_guard import Context, Kernel, Lock
-from test_python_syntax_supervisor_core import Clock, frame, request
+from test_python_syntax_supervisor_core import (Clock, ConstructorProvider, CreationLane,
+                                                frame, request)
 
 
 class PipePort(core.FixedWorkerPort):
@@ -110,6 +111,46 @@ class DeferredPipePort(PipePort):
         return super().release()
 
 
+class ConstructorPipePort(PipePort):
+    """Memory-only constructor allocation, then the same guard handoff."""
+    def __init__(self):
+        super().__init__()
+        self.lane, self.provider = CreationLane(), ConstructorProvider()
+        self.provider.allocate = self.allocate_original
+        self.attempt = self.configure_constructor_attempt(self.provider, self.lane)
+
+    def allocate_original(self):
+        self.provider.allocations += 1
+        self.provider.original = self.kernel.handle
+        return self.kernel.handle
+
+    def start(self):
+        self.starts += 1
+        self.attempt.start()
+
+    def startup_ready(self):
+        if self.attempt.failed and self.child is None:
+            raise RuntimeError("Entered constructor outcome is uncertain")
+        return self.attempt.initialized and self.child is not None
+
+    def observe_owned_child(self):
+        return (self.attempt.observation() if self.child is None
+                else super().observe_owned_child())
+
+    def handoff_original(self):
+        if self.child is not None or self.attempt.original_handle is not self.kernel.handle:
+            raise AssertionError("Only the original retained allocation may hand off")
+        capability = guard.FixedLaunchAuthority(kernel=self.kernel, context=self.context,
+                                               reaper_lock=self.lock).issue()
+        self.child = bridge.ChildOperationBridge(capability, owner=self._owner)
+        self.child.bind()
+
+    def release(self):
+        if not self.attempt.settled:
+            raise AssertionError("Constructor callback has not drained")
+        return super().release()
+
+
 class BridgeTests(unittest.TestCase):
     def make(self):
         port, clock = PipePort(), Clock()
@@ -127,6 +168,39 @@ class BridgeTests(unittest.TestCase):
         port.kernel.state = core.ChildState.EXITED
         child.signal_owned_group(child.observe_owned_child(), final=False)
         child.signal_owned_group(child.observe_owned_child(), final=True)
+
+    def test_entered_constructor_failure_retains_original_through_guard_mark_recovery(self):
+        port, clock = ConstructorPipePort(), Clock()
+        value = core.OwnershipCore(port, clock=clock, deadline=20)
+        value.feed(request() + frame("eof")); value.advance()
+        port.provider.on_initialize = value.stop
+        port.provider.failure = True
+        port.lane.drain()
+        self.assertIs(port.attempt.original_handle, port.kernel.handle)
+        self.assertTrue(port.attempt.failed)
+        self.assertFalse(port.attempt.aborted)
+        value.advance()
+        self.assertFalse(value.cleanup_failed)
+        self.assertIsNone(value.cleanup)
+        self.assertEqual(port.kernel.events, [])
+        port.handoff_original(); port.exited(); port.kernel.mark_writes = False
+        self.ticks(value)
+        self.assertTrue(value.cleanup_failed)
+        self.assertEqual(port.kernel.events.count("reap"), 1)
+        before = list(port.kernel.events)
+        port.kernel.mark_writes = True
+        self.assertTrue(port.child.retry_mark())
+        self.assertTrue(value.retry_cleanup()); self.ticks(value)
+        self.assertIsNotNone(value.cleanup)
+        self.assertIsNone(value.completed_payload)
+        self.assertEqual(port.written, bytearray())
+        self.assertEqual(port.starts, 1)
+        self.assertEqual(port.provider.allocations, 1)
+        self.assertEqual(port.provider.initializations, 1)
+        self.assertEqual(port.kernel.events.count("take"), 1)
+        self.assertEqual(port.kernel.events.count("reap"), 1)
+        self.assertTrue(all(event in ("mark", "readmark")
+                            for event in port.kernel.events[len(before):]))
 
     def test_deferred_handoff_does_not_borrow_child_authority_before_creation_settles(self):
         port, clock = DeferredPipePort(), Clock()

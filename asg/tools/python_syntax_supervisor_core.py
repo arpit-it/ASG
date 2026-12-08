@@ -11,6 +11,7 @@ cannot be recovered by looking up an identifier or borrowing another worker.
 from dataclasses import dataclass
 from enum import Enum
 import math
+import threading
 
 from python_syntax_supervisor_protocol import ControlDecoder, ProtocolRefused
 
@@ -58,6 +59,181 @@ class StartupPending:
 
 
 @dataclass(frozen=True)
+class StartupAborted:
+    """Constructor entry was permanently prevented, NOT resource release."""
+    owner: object
+
+    @property
+    def grants_execution(self):
+        return False
+
+    @property
+    def confirms_cleanup(self):
+        return False
+
+
+class FixedConstructorProvider:
+    """Injected fixed backend only. allocate is INERT (future Popen.__new__).
+
+    initialize may block only on the already-owned creation lane, never Core's
+    caller. It receives the exact retained allocation (future __init__). No
+    executable, arguments, paths or saved identity API is admitted here.
+    """
+    def allocate(self):
+        raise NotImplementedError
+
+    def initialize(self, original):
+        raise NotImplementedError
+
+
+class OwnedCreationLane:
+    """Already-owned nonblocking submission; never starts threads/executors.
+
+    True acknowledges admission. False is POSITIVE proof no callback was queued.
+    Exceptions/nonbool mean unknown settlement even if work was enqueued. The
+    callback may run once later; duplicate/inline callbacks are refused safely.
+    """
+    def submit(self, work):
+        raise NotImplementedError
+
+
+class OwnedConstructorAttempt:
+    """Retains one allocation/attempt; never performs native cleanup itself.
+
+    No external callback runs under the short state lock. Constructor entry is
+    gated by submit acknowledgement and the owning Core's current permit. Any
+    entered failure remains uncertain; no exception/handle flag proves no child.
+    Unknown queue settlement remains owned until the actual callback drains.
+    The original handle is never automatically dropped, including after error.
+    """
+    def __init__(self, owner, provider, lane):
+        if (owner is None or not isinstance(provider, FixedConstructorProvider)
+                or not isinstance(lane, OwnedCreationLane)):
+            raise ValueError("Use fixed owned startup boundaries.")
+        self.owner, self._provider, self._lane = owner, provider, lane
+        self._lock = threading.Lock()
+        self._permit = None
+        self._started = self._acked = self._callback_seen = False
+        self._revoked = self._entered = self._failed = self._initialized = False
+        self._settled = True
+        self._original = None
+
+    def _bind_permit(self, permit):
+        with self._lock:
+            if self._permit is not None or self._started:
+                raise ValueError("Startup attempt already has an owner.")
+            self._permit = permit
+
+    @property
+    def original_handle(self):
+        with self._lock:
+            return self._original
+
+    @property
+    def initialized(self):
+        with self._lock:
+            return self._initialized
+
+    @property
+    def failed(self):
+        with self._lock:
+            return self._failed
+
+    @property
+    def settled(self):
+        with self._lock:
+            return self._settled
+
+    @property
+    def aborted(self):
+        with self._lock:
+            return self._revoked and not self._entered
+
+    def revoke(self):
+        with self._lock:
+            self._revoked = True
+
+    def _allowed(self):
+        with self._lock:
+            permit = self._permit
+            revoked = self._revoked
+        if revoked or permit is None:
+            return False
+        try:
+            allowed = permit() is True
+        except Exception:
+            allowed = False
+        if not allowed:
+            self.revoke()
+        return allowed
+
+    def start(self):
+        with self._lock:
+            if self._started or self._permit is None:
+                raise ValueError("Startup is one-use and requires its owning permit.")
+            self._started = True
+            if self._revoked:
+                return  # No submission or constructor entry occurred.
+            self._settled = False
+        try:
+            acknowledgement = self._lane.submit(self._run)
+        except Exception:
+            self.revoke()  # Might have queued; never synthesize settlement.
+            return
+        allowed = self._allowed() if acknowledgement is True else False
+        with self._lock:
+            if acknowledgement is False:
+                self._revoked = True
+                self._settled = True  # Lane explicitly confirms nothing queued.
+            elif acknowledgement is not True:
+                self._revoked = True  # Unknown settlement until callback drain.
+            elif allowed and not self._revoked and not self._callback_seen:
+                self._acked = True
+            else:
+                self._revoked = True
+
+    def _run(self):
+        with self._lock:
+            if self._callback_seen:
+                return
+            self._callback_seen = True
+            if not self._acked or self._revoked:
+                self._revoked = True  # Inline/pre-ack callbacks must not wait.
+                self._settled = True
+                return
+        try:
+            if not self._allowed():
+                return
+            original = self._provider.allocate()
+            with self._lock:
+                self._original = original  # Retain BEFORE initialize/callbacks.
+            if original is None:
+                raise ValueError("Fixed allocation unavailable.")
+            if not self._allowed():
+                return
+            with self._lock:
+                if self._revoked:
+                    return
+                self._entered = True
+            self._provider.initialize(original)
+            with self._lock:
+                self._initialized = True  # Even late success remains owned.
+        except Exception:
+            with self._lock:
+                self._failed = self._revoked = True
+        finally:
+            with self._lock:
+                if not self._entered:
+                    self._revoked = True
+                self._settled = True
+
+    def observation(self):
+        with self._lock:
+            aborted = self._revoked and not self._entered
+        return StartupAborted(self.owner) if aborted else StartupPending(self.owner)
+
+
+@dataclass(frozen=True)
 class OwnedProof:
     owner: object
     state: ChildState
@@ -98,6 +274,14 @@ class FixedWorkerPort:
     def __init__(self):
         self._owner = object()
         self._claimed = False
+        self._constructor_attempt = None
+
+    def configure_constructor_attempt(self, provider, lane):
+        """Inert allocation only; configure before Core claims the port."""
+        if self._claimed or self._constructor_attempt is not None:
+            raise ValueError("Configure one startup attempt before admission.")
+        self._constructor_attempt = OwnedConstructorAttempt(self._owner, provider, lane)
+        return self._constructor_attempt
 
     def owner_state(self):
         """Mandatory nonblocking probe of the same app owner, without arguments.
@@ -178,9 +362,34 @@ class OwnershipCore:
         self._advancing = False
         self._reason = None
         self._cleanup_failed = False
-        self._ownership_lost = self._child_observed = False
+        self._ownership_lost = self._child_observed = self._startup_aborted = False
         self._owner_lost = self._checking_owner = self._publishing = False
         self._receipt = None
+        self._constructor_attempt = port._constructor_attempt
+        if self._constructor_attempt is not None:
+            if (type(self._constructor_attempt) is not OwnedConstructorAttempt
+                    or self._constructor_attempt.owner is not self._owner):
+                raise ValueError("Startup attempt has a different owner.")
+            self._constructor_attempt._bind_permit(self._constructor_permitted)
+
+    def _constructor_permitted(self):
+        # Creation-lane probes must be thread-safe observations. Only the owner
+        # loop updates its time sample, reentrancy guard and revocation reason.
+        def revoked():
+            return (self._stopped or self._owner_lost or self._ownership_lost
+                    or self._receipt is not None)
+        if revoked():
+            return False
+        prior = self._last_time
+        try:
+            state = self._port.owner_state()
+            value = self._clock()
+        except Exception:
+            return False
+        return (type(state) is OwnerState and state is OwnerState.CURRENT
+                and type(value) in (int, float) and math.isfinite(value)
+                and (prior is None or value >= prior)
+                and value < self._deadline and not revoked())
 
     @property
     def observation(self):
@@ -259,6 +468,8 @@ class OwnershipCore:
 
     def _revoke(self, reason):
         self._stopped = True
+        if self._constructor_attempt is not None:
+            self._constructor_attempt.revoke()  # Eager, including inside submit.
         if self._reason is None:
             self._reason = reason
 
@@ -306,6 +517,15 @@ class OwnershipCore:
 
     def _proof(self):
         proof = self._port.observe_owned_child()
+        if type(proof) is StartupAborted:
+            attempt = self._constructor_attempt
+            if (proof.owner is not self._owner or not self._attempted or self._ready
+                    or self._child_observed or attempt is None or not attempt.aborted):
+                raise OwnershipLost("Startup abort is not confirmed.") from None
+            self._startup_aborted = True
+            return proof
+        if self._startup_aborted:
+            raise OwnershipLost("An aborted startup cannot resume.") from None
         if type(proof) is StartupPending:
             if (proof.owner is not self._owner or not self._attempted
                     or self._ready or self._child_observed):
@@ -386,6 +606,17 @@ class OwnershipCore:
                 # provider incorrectly reports readiness without owning a child.
                 before_input = self._proof()
                 self._time()
+                if type(before_input) is StartupAborted:
+                    self._revoke("startup aborted before constructor entry")
+                    self._read(True)
+                    self._read(False)
+                    self._check_cleanup_time(self._time())
+                    if self._constructor_attempt.settled:
+                        released = self._completion(self._port.release())
+                        self._time()
+                        if released:
+                            self._receipt = CleanupReceipt(False)
+                    return
                 if type(before_input) is StartupPending:
                     self._read(True)
                     self._read(False)

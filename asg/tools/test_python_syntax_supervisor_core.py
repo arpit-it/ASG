@@ -127,6 +127,76 @@ class Port(core.FixedWorkerPort):
         return self.released
 
 
+class CreationLane(core.OwnedCreationLane):
+    def __init__(self, mode="queued"):
+        self.mode, self.queue = mode, []
+        self.on_submit = None
+        self.submissions = 0
+
+    def submit(self, work):
+        self.submissions += 1
+        if self.on_submit: self.on_submit()
+        if self.mode == "inline":
+            work(); return True
+        if self.mode == "reject": return False
+        self.queue.append(work)
+        if self.mode == "raise": raise RuntimeError("PRIVATE submit")
+        if self.mode == "malformed": return object()
+        return True
+
+    def drain(self):
+        work, self.queue = self.queue, []
+        for callback in work: callback()
+
+
+class ConstructorProvider(core.FixedConstructorProvider):
+    def __init__(self):
+        self.allocations = self.initializations = 0
+        self.original = None
+        self.on_allocate = self.on_initialize = None
+        self.failure = False
+
+    def allocate(self):
+        self.allocations += 1
+        self.original = object()
+        if self.on_allocate: self.on_allocate()
+        return self.original
+
+    def initialize(self, original):
+        if original is not self.original: raise AssertionError("Borrowed allocation")
+        self.initializations += 1
+        if self.on_initialize: self.on_initialize()
+        if self.failure: raise RuntimeError("PRIVATE constructor after effect")
+
+
+class ConstructorPort(Port):
+    def __init__(self, mode="queued"):
+        super().__init__()
+        self.lane, self.provider = CreationLane(mode), ConstructorProvider()
+        self.attempt = self.configure_constructor_attempt(self.provider, self.lane)
+        self.adopted = False
+
+    def start(self):
+        self.event("start")
+        self.attempt.start()
+
+    def startup_ready(self):
+        self.event("ready")
+        if self.attempt.failed and not self.adopted:
+            raise RuntimeError("Startup uncertain")
+        return self.attempt.initialized and self.adopted
+
+    def observe_owned_child(self):
+        if self.adopted:
+            return super().observe_owned_child()
+        self.event("startup-observation")
+        return self.attempt.observation()
+
+    def release(self):
+        if not self.attempt.settled: raise AssertionError("Queue still owns attempt")
+        return super().release()
+
+
 class CoreTests(unittest.TestCase):
     def make(self, source="x = 1\n", eof=True):
         port, clock = Port(), Clock()
@@ -142,6 +212,190 @@ class CoreTests(unittest.TestCase):
     def settle(self, instance, count=12):
         for unused in range(count):
             instance.advance()
+
+    def constructor(self, mode="queued"):
+        port, clock = ConstructorPort(mode), Clock()
+        value = core.OwnershipCore(port, clock=clock, deadline=20)
+        value.feed(request() + frame("eof"))
+        return value, port, clock
+
+    def test_creation_permit_during_owner_probe_keeps_owner_loop_state(self):
+        value, port, clock = self.constructor()
+        value._last_time = 1.0
+        clock.value = 2.0
+        permits = []
+        def overlap():
+            port.hooks.pop("owner")
+            permits.append(value._constructor_permitted())
+            self.assertEqual(value._last_time, 1.0)
+        port.hooks["owner"] = overlap
+        value._check_owner()
+        self.assertEqual(permits, [True])
+        self.assertFalse(value.owner_lost)
+        self.assertIsNone(value.reason)
+
+    def test_creation_permit_refuses_uncertain_owner_clock_and_revocation(self):
+        for state in (core.OwnerState.LOST, core.OwnerState.UNAVAILABLE, True):
+            with self.subTest(owner=state):
+                value, port, clock = self.constructor()
+                port.app_owner = state
+                self.assertFalse(value._constructor_permitted())
+                self.assertIsNone(value.reason)
+        for sample in (True, float("nan"), float("inf"), -1.0, 20.0):
+            with self.subTest(clock=sample):
+                value, port, clock = self.constructor()
+                value._last_time = 0.0
+                clock.value = sample
+                self.assertFalse(value._constructor_permitted())
+                self.assertEqual(value._last_time, 0.0)
+                self.assertIsNone(value.reason)
+        for flag in ("_stopped", "_owner_lost", "_ownership_lost"):
+            with self.subTest(flag=flag):
+                value, port, clock = self.constructor()
+                setattr(value, flag, True)
+                self.assertFalse(value._constructor_permitted())
+        value, port, clock = self.constructor()
+        port.hooks["owner"] = value.stop
+        self.assertFalse(value._constructor_permitted())
+        self.assertTrue(port.attempt.aborted)
+
+    def test_constructor_attempt_is_inert_and_retains_handle_before_initialize(self):
+        value, port, unused = self.constructor()
+        self.assertEqual(port.provider.allocations, 0)
+        self.assertEqual(port.lane.submissions, 0)
+        value.advance()
+        self.assertIsNone(port.attempt.original_handle)
+        self.assertFalse(port.attempt.settled)
+        def during_initialize():
+            self.assertIs(port.attempt.original_handle, port.provider.original)
+            value.advance()  # Constructor lane interleaving, no real thread.
+            self.assertIsNone(value.cleanup)
+            self.assertNotIn("term", port.events)
+        port.provider.on_initialize = during_initialize
+        port.lane.drain()
+        self.assertTrue(port.attempt.initialized)
+        self.assertTrue(port.attempt.settled)
+        port.adopted = True; value.advance()
+        self.exited(port); self.settle(value)
+        self.assertIsNotNone(value.cleanup)
+        self.assertEqual(port.provider.initializations, 1)
+
+    def test_queued_stop_aborts_but_release_waits_for_actual_callback_drain(self):
+        value, port, unused = self.constructor()
+        value.advance(); value.stop(); value.advance()
+        self.assertTrue(port.attempt.aborted)
+        marker = port.attempt.observation()
+        self.assertIs(type(marker), core.StartupAborted)
+        self.assertFalse(marker.grants_execution or marker.confirms_cleanup)
+        with self.assertRaises(dataclasses.FrozenInstanceError): marker.owner = object()
+        self.assertFalse(port.attempt.settled)
+        self.assertNotIn("release", port.events)
+        port.lane.drain(); value.advance()
+        self.assertIsNotNone(value.cleanup)
+        self.assertFalse(value.cleanup.started)
+        self.assertEqual(port.provider.allocations, 0)
+        self.assertEqual(port.events.count("start"), 1)
+
+    def test_reentrant_submit_stop_and_late_duplicate_callbacks_are_inert(self):
+        value, port, unused = self.constructor()
+        port.lane.on_submit = value.stop
+        value.advance()
+        callback = port.lane.queue[0]
+        self.assertTrue(port.attempt.aborted)
+        self.assertFalse(port.attempt.settled)
+        callback(); callback()
+        value.advance()
+        self.assertIsNotNone(value.cleanup)
+        self.assertEqual(port.provider.allocations, 0)
+        self.assertEqual(port.provider.initializations, 0)
+        self.assertEqual(port.lane.submissions, 1)
+
+    def test_unknown_submit_settlement_is_not_synthetic_completion(self):
+        for mode in ("raise", "malformed"):
+            value, port, unused = self.constructor(mode)
+            value.advance(); self.settle(value, 2)
+            self.assertTrue(port.attempt.aborted)
+            self.assertFalse(port.attempt.settled)
+            self.assertIsNone(value.cleanup)
+            self.assertNotIn("release", port.events)
+            port.lane.drain(); value.advance()
+            self.assertIsNotNone(value.cleanup)
+            self.assertEqual(port.provider.allocations, 0)
+
+    def test_inline_before_ack_and_positive_noqueue_rejection_never_initialize(self):
+        for mode in ("inline", "reject"):
+            value, port, unused = self.constructor(mode)
+            value.advance()
+            self.assertTrue(port.attempt.aborted and port.attempt.settled)
+            self.assertIsNotNone(value.cleanup)
+            self.assertEqual(port.provider.allocations, 0)
+            self.assertEqual(port.provider.initializations, 0)
+
+    def test_constructor_entry_failure_retains_original_and_is_never_aborted(self):
+        value, port, unused = self.constructor()
+        value.advance(); port.provider.failure = True; port.lane.drain()
+        self.assertTrue(port.attempt.failed and port.attempt.settled)
+        self.assertFalse(port.attempt.aborted)
+        self.assertIs(port.attempt.original_handle, port.provider.original)
+        value.advance()
+        self.assertTrue(value.cleanup_failed)
+        self.assertIsNone(value.cleanup)
+        port.adopted = True; self.exited(port)
+        self.assertTrue(value.retry_cleanup()); self.settle(value)
+        self.assertIsNotNone(value.cleanup)
+        self.assertEqual(port.provider.initializations, 1)
+        self.assertEqual(port.events.count("reap"), 1)
+
+    def test_stop_during_initializer_retains_late_success_for_cleanup(self):
+        value, port, unused = self.constructor()
+        value.advance()
+        def stop_inside():
+            value.stop(); value.advance()
+            self.assertFalse(port.attempt.aborted)
+            self.assertFalse(port.attempt.settled)
+            self.assertIsNone(value.cleanup)
+        port.provider.on_initialize = stop_inside
+        port.lane.drain()
+        self.assertTrue(port.attempt.initialized)
+        port.adopted = True; self.exited(port); self.settle(value)
+        self.assertIsNotNone(value.cleanup)
+        self.assertIsNone(value.completed_payload)
+        self.assertNotIn("write", port.events)
+
+    def test_owner_and_deadline_permit_prevent_entry_even_after_submit_ack(self):
+        for phase in ("owner", "deadline", "allocate-stop"):
+            value, port, clock = self.constructor()
+            value.advance()
+            if phase == "owner": port.app_owner = core.OwnerState.LOST
+            elif phase == "deadline": clock.value = 20
+            else: port.provider.on_allocate = value.stop
+            port.lane.drain(); value.advance()
+            self.assertTrue(port.attempt.aborted)
+            self.assertEqual(port.provider.initializations, 0)
+            self.assertIsNotNone(value.cleanup)
+            self.assertIsNone(value.completed_payload)
+
+    def test_abort_release_pending_timeout_retry_and_no_child_restart(self):
+        value, port, clock = self.constructor("raise")
+        value.advance(); clock.value = core.CLEANUP_TIMEOUT; value.advance()
+        self.assertTrue(value.cleanup_failed)
+        self.assertFalse(port.attempt.settled)
+        port.lane.drain(); port.released = False
+        self.assertTrue(value.retry_cleanup()); value.advance()
+        self.assertIsNone(value.cleanup)
+        port.released = True; value.advance()
+        self.assertIsNotNone(value.cleanup)
+        self.assertEqual(port.events.count("start"), 1)
+        self.assertEqual(port.provider.allocations, 0)
+
+    def test_abort_latch_and_owner_cannot_be_replaced_by_child_proof(self):
+        value, port, unused = self.constructor("reject")
+        port.released = False; value.advance()
+        port.adopted = True
+        value.advance()
+        self.assertTrue(value.ownership_lost)
+        self.assertIsNone(value.cleanup)
+        self.assertFalse(value.retry_cleanup())
 
     def pending(self):
         instance, port, clock = self.make()

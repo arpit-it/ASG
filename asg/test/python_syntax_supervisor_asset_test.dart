@@ -68,10 +68,10 @@ void main() {
       expect(asset.bytes.values.map((bytes) => bytes.length), [
         7274,
         4570,
-        17783,
+        26797,
         14729,
         9209,
-        8519,
+        8543,
       ]);
       expect(asset.grantsExecution, false);
       expect(
