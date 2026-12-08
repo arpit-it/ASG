@@ -212,6 +212,7 @@ class PythonSyntaxReviewController extends BaseController {
       job.revoked = true;
       job.timer?.cancel();
       job.cleanupFailed = true;
+      job.cleanupHandoff = true;
       _report = null;
       _status = 'Python syntax cleanup failed. Retry owned cleanup.';
       update();
@@ -315,10 +316,12 @@ class PythonSyntaxReviewController extends BaseController {
     }
     job.timer?.cancel();
     _job = null;
-    _status = _status.replaceFirst(
-      'Waiting for owned cleanup.',
-      'Owned review and cleanup settled; request a fresh review.',
-    );
+    _status = job.cleanupHandoff
+        ? 'Owned Python syntax cleanup settled; request a fresh review.'
+        : _status.replaceFirst(
+            'Waiting for owned cleanup.',
+            'Owned review and cleanup settled; request a fresh review.',
+          );
     if (isDisposed) {
       unawaited(_disposeTransport());
     } else {
@@ -383,6 +386,6 @@ class _ReviewJob {
   final Stopwatch clock;
   Timer? timer;
   bool revoked = false, dispatched = false, requestSettled = false;
-  bool cleanupSettled = true, cleanupFailed = false;
+  bool cleanupSettled = true, cleanupFailed = false, cleanupHandoff = false;
   Future<void>? cleanup;
 }

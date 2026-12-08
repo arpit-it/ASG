@@ -8,7 +8,8 @@
     "asg/test/python_syntax_wire_codec_test.dart",
     "asg/test/python_syntax_reply_channels_test.dart",
     "asg/test/python_syntax_worker_asset_test.dart",
-    "asg/test/python_syntax_worker_input_test.dart"
+    "asg/test/python_syntax_worker_input_test.dart",
+    "asg/test/python_syntax_worker_transport_test.dart"
   ],
   "browser": [],
   "python": [

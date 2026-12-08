@@ -1,0 +1,824 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:asg/controllers/python_syntax_review_controller.dart';
+import 'package:asg/models/python/python_syntax_review.dart';
+import 'package:asg/services/python/python_syntax_transport.dart';
+import 'package:asg/services/python/python_syntax_worker_asset.dart';
+import 'package:asg/services/python/python_syntax_worker_input.dart';
+import 'package:asg/services/python/python_syntax_worker_session.dart';
+import 'package:asg/services/python/python_syntax_worker_transport.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+final request = PythonSyntaxRequest({'main.py': 'x=1\n'});
+String get reply =>
+    '${jsonEncode(PythonSyntaxReport(request: request, status: PythonSyntaxStatus.parsed, parserVersion: '3.12.8').toJson())}\n';
+
+class Input implements PythonSyntaxWorkerInput {
+  int writes = 0, closes = 0;
+  List<int>? bytes;
+  Completer<void>? writing, closing;
+  Object? writeError, closeError;
+  void Function()? onWrite, onClose;
+  @override
+  Future<void> write(List<int> value) {
+    writes++;
+    bytes = value;
+    onWrite?.call();
+    if (writeError != null) throw writeError!;
+    return writing?.future ?? Future.value();
+  }
+
+  @override
+  Future<void> close() {
+    closes++;
+    onClose?.call();
+    if (closeError != null) throw closeError!;
+    return closing?.future ?? Future.value();
+  }
+}
+
+class Session extends PythonSyntaxWorkerSession {
+  Session({Input? input}) : input = input ?? Input();
+  @override
+  final Input input;
+  final out = StreamController<List<int>>(),
+      err = StreamController<List<int>>();
+  final exit = Completer<int>();
+  Completer<void>? starting, stopping, releasing;
+  Object? startError, stopError, releaseError;
+  void Function()? onStart, onStop, onRelease;
+  int starts = 0, stops = 0, releases = 0;
+  bool autoEndOnStop = true;
+  PythonSyntaxWorkerAsset? asset;
+  @override
+  Stream<List<int>> get stdout => out.stream;
+  @override
+  Stream<List<int>> get stderr => err.stream;
+  @override
+  Future<int> get exitCode => exit.future;
+  @override
+  Future<void> start(PythonSyntaxWorkerAsset value) {
+    starts++;
+    asset = value;
+    onStart?.call();
+    if (startError != null) throw startError!;
+    return starting?.future ?? Future.value();
+  }
+
+  @override
+  Future<void> requestStop() {
+    stops++;
+    onStop?.call();
+    if (stopError != null) throw stopError!;
+    return (stopping?.future ?? Future<void>.value()).then((_) async {
+      if (autoEndOnStop) await end(code: 130);
+    });
+  }
+
+  @override
+  Future<void> release() {
+    releases++;
+    onRelease?.call();
+    if (releaseError != null) throw releaseError!;
+    return releasing?.future ?? Future.value();
+  }
+
+  Future<void> end({String? raw, int code = 0}) async {
+    if (raw != null && !out.isClosed) out.add(utf8.encode(raw));
+    final closing = <Future<void>>[];
+    if (!out.isClosed) closing.add(out.close());
+    if (!err.isClosed) closing.add(err.close());
+    if (!exit.isCompleted) exit.complete(code);
+    await Future.wait(closing);
+  }
+
+  void unblock() {
+    for (final gate in [
+      starting,
+      stopping,
+      releasing,
+      input.writing,
+      input.closing,
+    ]) {
+      if (gate != null && !gate.isCompleted) gate.complete();
+    }
+    stopError = releaseError = input.closeError = null;
+    onStart = onStop = onRelease = input.onWrite = input.onClose = null;
+    stopping = releasing = input.closing = null;
+  }
+}
+
+class Outcome<T> {
+  Outcome(Future<T> result) {
+    done = result
+        .then<void>(
+          (value) {
+            this.value = value;
+          },
+          onError: (Object e) {
+            error = e;
+          },
+        )
+        .whenComplete(() {
+          settled = true;
+        });
+  }
+  late final Future<void> done;
+  T? value;
+  Object? error;
+  bool settled = false;
+}
+
+Future<void> tick() => Future<void>.delayed(Duration.zero);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late PythonSyntaxWorkerAsset worker;
+  setUpAll(() async {
+    worker = await PythonSyntaxWorkerAsset.load(rootBundle.load);
+  });
+  PythonSyntaxWorkerTransport transport(
+    Session session, {
+    PythonSyntaxWorkerSession Function()? factory,
+    List<Session> additional = const [],
+  }) {
+    final adapter = PythonSyntaxWorkerTransport(
+      worker: worker,
+      createSession: factory ?? () => session,
+    );
+    addTearDown(() async {
+      for (final owned in [session, ...additional]) {
+        owned.unblock();
+        unawaited(owned.end(code: 130));
+      }
+      await adapter.dispose().timeout(const Duration(seconds: 1));
+    });
+    return adapter;
+  }
+
+  test(
+    'report waits for startup, write, EOFs, exit and independent release',
+    () async {
+      final session = Session()
+        ..starting = Completer<void>()
+        ..releasing = Completer<void>();
+      session.input.writing = Completer<void>();
+      session.input.closing = Completer<void>();
+      final adapter = transport(session);
+      final result = Outcome(adapter.review(request));
+      expect(session.starts, 1);
+      expect(session.input.writes, 0);
+      expect(session.asset!.bytes, worker.bytes);
+      session.starting!.complete();
+      await tick();
+      expect(session.input.writes, 1);
+      expect(() => session.input.bytes!.add(0), throwsUnsupportedError);
+      expect(
+        jsonDecode(utf8.decode(session.input.bytes!))['requestDigest'],
+        request.digest,
+      );
+      session.out.add(utf8.encode(reply));
+      await Future.wait([session.out.close(), session.err.close()]);
+      session.exit.complete(0);
+      await tick();
+      expect(result.settled, false);
+      expect(session.releases, 0);
+      session.input.writing!.complete();
+      await tick();
+      expect(session.input.closes, 1);
+      expect(result.settled, false);
+      session.input.closing!.complete();
+      await tick();
+      expect(session.releases, 1);
+      expect(result.settled, false);
+      session.releasing!.complete();
+      await result.done;
+      expect(result.error, isNull);
+      expect(jsonDecode(result.value!)['status'], 'parsed');
+      expect(session.stops, 0);
+    },
+  );
+
+  test(
+    'a reply waits for stderr EOF and independent exit after input closure',
+    () async {
+      final session = Session();
+      final adapter = transport(session);
+      final result = Outcome(adapter.review(request));
+      await tick();
+      expect(session.input.closes, 1);
+      session.out.add(utf8.encode(reply));
+      await session.out.close();
+      await tick();
+      expect(result.settled, false);
+      expect(session.releases, 0);
+      await session.err.close();
+      await tick();
+      expect(result.settled, false);
+      session.exit.complete(0);
+      await result.done;
+      expect(result.error, isNull);
+      expect(session.releases, 1);
+    },
+  );
+
+  test('asynchronous startup failure closes unused input and releases before refusal', () async {
+    final session = Session()..starting = Completer<void>();
+    final adapter = transport(session);
+    final result = Outcome(adapter.review(request));
+    session.starting!.completeError(StateError('PRIVATE asynchronous startup'));
+    await result.done;
+    expect(result.error, isFormatException);
+    expect(session.input.writes, 0);
+    expect(session.input.closes, 1);
+    expect(session.releases, 1);
+    expect(session.stops, 1);
+  });
+
+  test('valid channels cannot override a failed write', () async {
+    final session = Session();
+    session.input.writing = Completer<void>();
+    final adapter = transport(session);
+    final result = Outcome(adapter.review(request));
+    await tick();
+    await session.end(raw: reply);
+    expect(result.settled, false);
+    session.input.writing!.completeError(StateError('PRIVATE write'));
+    await result.done;
+    expect(result.error, isFormatException);
+    expect(result.error.toString(), isNot(contains('PRIVATE')));
+    expect(session.input.closes, 1);
+    expect(session.releases, 1);
+  });
+
+  for (final phase in ['factory', 'start', 'write', 'close']) {
+    test(
+      'Stop during $phase holds the same session until all work settles',
+      () async {
+        final session = Session();
+        if (phase == 'factory') session.releasing = Completer<void>();
+        if (phase == 'start') session.starting = Completer<void>();
+        if (phase == 'write') session.input.writing = Completer<void>();
+        if (phase == 'close') session.input.closing = Completer<void>();
+        late PythonSyntaxWorkerTransport adapter;
+        Outcome<void>? stopped;
+        var factories = 0;
+        adapter = transport(
+          session,
+          factory: () {
+            factories++;
+            if (phase == 'factory') stopped = Outcome(adapter.cancel());
+            return session;
+          },
+        );
+        final result = Outcome(adapter.review(request));
+        await tick();
+        stopped ??= Outcome(adapter.cancel());
+        await tick();
+        expect(factories, 1);
+        expect(session.stops, 1);
+        if (phase != 'factory') {
+          expect(stopped!.settled, false);
+          expect(result.settled, false);
+        } else {
+          expect(session.starts, 0);
+        }
+        final duplicate = Outcome(adapter.review(request));
+        await duplicate.done;
+        expect(duplicate.error, isStateError);
+        if (phase == 'start') session.starting!.complete();
+        if (phase == 'write') session.input.writing!.complete();
+        if (phase == 'close') session.input.closing!.complete();
+        if (phase == 'factory') session.releasing!.complete();
+        await result.done;
+        await stopped!.done;
+        expect(result.error, isFormatException);
+        expect(stopped!.error, isNull);
+        expect(session.releases, 1);
+        if (phase == 'factory' || phase == 'start') {
+          expect(session.input.writes, 0);
+        }
+      },
+    );
+  }
+
+  for (final mode in ['stderr', 'overflow', 'stream error', 'exit error']) {
+    test(
+      '$mode requests Stop without joining its own reader callback',
+      () async {
+        final session = Session();
+        session.input.writing = Completer<void>();
+        final adapter = transport(session);
+        final result = Outcome(adapter.review(request));
+        await tick();
+        switch (mode) {
+          case 'stderr':
+            session.err.add([1]);
+          case 'overflow':
+            session.out.add(List.filled(16385, 32));
+          case 'stream error':
+            session.out.addError(StateError('PRIVATE stream'));
+          case 'exit error':
+            session.exit.completeError(StateError('PRIVATE exit'));
+        }
+        await tick();
+        expect(session.stops, 1);
+        expect(result.settled, false);
+        session.input.writing!.complete();
+        await result.done;
+        expect(result.error, isFormatException);
+        expect(result.error.toString(), isNot(contains('PRIVATE')));
+        expect(session.releases, 1);
+      },
+    );
+  }
+
+  test('release failure after valid reply latches controller ownership until explicit retry', () async {
+    final session = Session()..releaseError = StateError('PRIVATE release');
+    final adapter = transport(session);
+    final controller = PythonSyntaxReviewController(
+      files: request.files,
+      transport: adapter,
+    );
+    addTearDown(() async {
+      session.unblock();
+      unawaited(session.end(code: 130));
+      controller.dispose();
+      await tick();
+      await controller.retryCleanup();
+      await controller.released.timeout(const Duration(seconds: 1));
+    });
+    final pending = controller.check();
+    await tick();
+    await session.end(raw: reply);
+    await pending;
+    expect(controller.busy, true);
+    expect(controller.cleanupRequired, true);
+    expect(controller.report, isNull);
+    await controller.check();
+    expect(session.starts, 1);
+    expect(session.releases, 1);
+    expect(session.stops, 0);
+    session.releaseError = null;
+    await controller.retryCleanup();
+    expect(controller.busy, false);
+    expect(session.releases, 2);
+    expect(session.stops, 0);
+    expect(controller.lastCompletedReport, isNull);
+  });
+
+  test('failed input closure surfaces typed uncertainty without awaiting blocked reply', () async {
+    final session = Session();
+    session.input.closeError = StateError('PRIVATE EOF');
+    final adapter = transport(session);
+    final controller = PythonSyntaxReviewController(
+      files: request.files,
+      transport: adapter,
+    );
+    addTearDown(() async {
+      session.unblock();
+      unawaited(session.end(code: 130));
+      controller.dispose();
+      await tick();
+      await controller.retryCleanup();
+      await controller.released.timeout(const Duration(seconds: 1));
+    });
+    await controller.check();
+    expect(controller.busy, true);
+    expect(controller.cleanupRequired, true);
+    expect(session.releases, 0);
+    session.input.closeError = null;
+    await controller.retryCleanup();
+    expect(controller.busy, false);
+    expect(session.input.closes, 2);
+    expect(session.releases, 1);
+    expect(controller.report, isNull);
+  });
+
+  test('failed Stop is observed and explicit retry coalesces while input remains pending', () async {
+    final session = Session()..stopError = StateError('PRIVATE Stop');
+    session.input.writing = Completer<void>();
+    final adapter = transport(session);
+    final result = Outcome(adapter.review(request));
+    await tick();
+    final first = Outcome(adapter.cancel());
+    await first.done;
+    await result.done;
+    expect(first.error, isA<PythonSyntaxCleanupFailure>());
+    expect(result.error, isA<PythonSyntaxCleanupFailure>());
+    expect(session.stops, 1);
+    session.stopError = null;
+    session.stopping = Completer<void>();
+    final retry = Outcome(adapter.cancel());
+    final shared = Outcome(adapter.cancel());
+    await tick();
+    expect(session.stops, 2);
+    expect(retry.settled, false);
+    session.stopping!.complete();
+    await tick();
+    expect(retry.settled, false);
+    expect(shared.settled, false);
+    expect(session.releases, 0);
+    session.input.writing!.complete();
+    await Future.wait([retry.done, shared.done]);
+    expect(retry.error, isNull);
+    expect(session.releases, 1);
+    expect(session.stops, 2);
+  });
+
+  test('asynchronous release failure is observed by review and concurrent disposal', () async {
+    final session = Session()..releasing = Completer<void>();
+    final adapter = transport(session);
+    final result = Outcome(adapter.review(request));
+    await tick();
+    await session.end(raw: reply);
+    await tick();
+    final disposed = Outcome(adapter.dispose());
+    session.releasing!.completeError(
+      StateError('PRIVATE asynchronous release'),
+    );
+    await Future.wait([result.done, disposed.done]);
+    expect(result.error, isA<PythonSyntaxCleanupFailure>());
+    expect(disposed.error, isA<PythonSyntaxCleanupFailure>());
+    expect(session.releases, 1);
+    expect(session.stops, 0);
+    session.releasing = null;
+    await adapter.dispose();
+    expect(session.releases, 2);
+    expect(adapter.supported, false);
+  });
+
+  test(
+    'asynchronous Stop failure keeps pending input owned until retry succeeds',
+    () async {
+      final session = Session()..stopping = Completer<void>();
+      session.input.writing = Completer<void>();
+      final adapter = transport(session);
+      final result = Outcome(adapter.review(request));
+      await tick();
+      final stopped = Outcome(adapter.cancel());
+      await tick();
+      session.stopping!.completeError(StateError('PRIVATE asynchronous Stop'));
+      await Future.wait([stopped.done, result.done]);
+      expect(stopped.error, isA<PythonSyntaxCleanupFailure>());
+      expect(result.error, isA<PythonSyntaxCleanupFailure>());
+      expect(session.releases, 0);
+      session.stopping = null;
+      final retry = Outcome(adapter.cancel());
+      session.input.writing!.complete();
+      await retry.done;
+      expect(retry.error, isNull);
+      expect(session.stops, 2);
+      expect(session.releases, 1);
+    },
+  );
+
+  test('asynchronous input EOF failure uses typed ownership handoff', () async {
+    final session = Session();
+    session.input.closing = Completer<void>();
+    final adapter = transport(session);
+    final controller = PythonSyntaxReviewController(
+      files: request.files,
+      transport: adapter,
+    );
+    addTearDown(() async {
+      session.unblock();
+      unawaited(session.end(code: 130));
+      controller.dispose();
+      await tick();
+      await controller.retryCleanup();
+      await controller.released.timeout(const Duration(seconds: 1));
+    });
+    final pending = controller.check();
+    await tick();
+    session.input.closing!.completeError(
+      StateError('PRIVATE asynchronous EOF'),
+    );
+    await pending;
+    expect(controller.busy, true);
+    expect(controller.cleanupRequired, true);
+    expect(session.releases, 0);
+    session.input.closing = null;
+    await controller.retryCleanup();
+    expect(controller.busy, false);
+    expect(controller.report, isNull);
+    expect(session.input.closes, 2);
+    expect(session.releases, 1);
+  });
+
+  test(
+    'malformed completed reply releases without signalling known terminal exit',
+    () async {
+      final session = Session();
+      final adapter = transport(session);
+      final result = Outcome(adapter.review(request));
+      await tick();
+      await session.end(raw: '{}\n');
+      await result.done;
+      expect(result.error, isFormatException);
+      expect(session.releases, 1);
+      expect(session.stops, 0);
+    },
+  );
+
+  test(
+    'pending normal release is shared with Stop and permanent disposal',
+    () async {
+      final session = Session()..releasing = Completer<void>();
+      final adapter = transport(session);
+      final result = Outcome(adapter.review(request));
+      await tick();
+      await session.end(raw: reply);
+      await tick();
+      final stopped = Outcome(adapter.cancel());
+      final disposed = Outcome(adapter.dispose());
+      expect(session.releases, 1);
+      expect(session.stops, 0);
+      session.releasing!.complete();
+      await Future.wait([result.done, stopped.done, disposed.done]);
+      expect(result.error, isFormatException);
+      expect(stopped.error, isNull);
+      expect(disposed.error, isNull);
+      expect(adapter.supported, false);
+      await expectLater(adapter.review(request), throwsStateError);
+    },
+  );
+
+  test(
+    'disposal during asynchronous start prevents later writes and is retryable',
+    () async {
+      final session = Session()
+        ..starting = Completer<void>()
+        ..releaseError = StateError('owned');
+      final adapter = transport(session);
+      final result = Outcome(adapter.review(request));
+      final disposed = Outcome(adapter.dispose());
+      await tick();
+      expect(session.stops, 1);
+      expect(session.input.writes, 0);
+      session.starting!.complete();
+      await disposed.done;
+      await result.done;
+      expect(disposed.error, isA<PythonSyntaxCleanupFailure>());
+      expect(session.releases, 1);
+      session.releaseError = null;
+      await adapter.dispose();
+      expect(session.releases, 2);
+      expect(session.input.writes, 0);
+    },
+  );
+
+  for (final phase in [
+    'factory',
+    'start',
+    'write',
+    'close',
+    'stop',
+    'release',
+  ]) {
+    test(
+      '$phase callback cannot duplicate ownership or start another session',
+      () async {
+        final session = Session();
+        late PythonSyntaxWorkerTransport adapter;
+        var allocations = 0;
+        final nested = <Outcome<dynamic>>[];
+        void reenter() {
+          nested.add(Outcome(adapter.review(request)));
+          nested.add(Outcome(adapter.cancel()));
+        }
+
+        adapter = transport(
+          session,
+          factory: () {
+            allocations++;
+            if (phase == 'factory') reenter();
+            return session;
+          },
+        );
+        if (phase == 'start') session.onStart = reenter;
+        if (phase == 'write') session.input.onWrite = reenter;
+        if (phase == 'close') session.input.onClose = reenter;
+        if (phase == 'stop') session.onStop = reenter;
+        if (phase == 'release') session.onRelease = reenter;
+        final result = Outcome(adapter.review(request));
+        await tick();
+        if (phase == 'stop') {
+          final stopping = Outcome(adapter.cancel());
+          nested.add(stopping);
+        }
+        if (phase == 'release') await session.end(raw: reply);
+        await result.done;
+        await Future.wait(nested.map((value) => value.done));
+        expect(allocations, 1);
+        expect(session.releases, 1);
+        expect(session.stops, lessThanOrEqualTo(1));
+        expect(result.error, isFormatException);
+      },
+    );
+  }
+
+  test('an inert session with borrowed input is refused without touching its owner', () async {
+    final first = Session();
+    final owner = transport(first);
+    final passed = Outcome(owner.review(request));
+    await tick();
+    await first.end(raw: reply);
+    await passed.done;
+    final borrowed = Session(input: first.input);
+    final adapter = transport(borrowed);
+    final refused = Outcome(adapter.review(request));
+    await refused.done;
+    expect(refused.error, isFormatException);
+    expect(borrowed.starts, 0);
+    expect(borrowed.stops, 0);
+    expect(borrowed.releases, 0);
+    expect(first.input.writes, 1);
+    expect(first.input.closes, 1);
+  });
+
+  test(
+    'factory reentrant disposal never starts the late allocated handle',
+    () async {
+      final session = Session();
+      late PythonSyntaxWorkerTransport adapter;
+      Outcome<void>? disposed;
+      adapter = transport(
+        session,
+        factory: () {
+          disposed = Outcome(adapter.dispose());
+          return session;
+        },
+      );
+      final result = Outcome(adapter.review(request));
+      await result.done;
+      await disposed!.done;
+      expect(result.error, isFormatException);
+      expect(disposed!.error, isNull);
+      expect(session.starts, 0);
+      expect(session.input.writes, 0);
+      expect(session.input.closes, 1);
+      expect(session.releases, 1);
+      expect(adapter.supported, false);
+    },
+  );
+
+  test('fresh sessions preserve completed evidence through a later cleanup handoff', () async {
+    final first = Session();
+    final second = Session()
+      ..releaseError = StateError('PRIVATE retained cleanup');
+    var allocations = 0;
+    final adapter = transport(
+      first,
+      additional: [second],
+      factory: () => allocations++ == 0 ? first : second,
+    );
+    final controller = PythonSyntaxReviewController(
+      files: request.files,
+      transport: adapter,
+    );
+    addTearDown(() async {
+      for (final session in [first, second]) {
+        session.unblock();
+        unawaited(session.end(code: 130));
+      }
+      controller.dispose();
+      await tick();
+      await controller.retryCleanup();
+      await controller.released.timeout(const Duration(seconds: 1));
+    });
+    var pending = controller.check();
+    await tick();
+    await first.end(raw: reply);
+    await pending;
+    final last = controller.lastCompletedReport;
+    expect(last!.status, PythonSyntaxStatus.parsed);
+    pending = controller.check();
+    await tick();
+    await second.end(raw: reply);
+    await pending;
+    expect(controller.busy, true);
+    expect(controller.report, isNull);
+    expect(controller.lastCompletedReport, same(last));
+    expect(allocations, 2);
+    second.releaseError = null;
+    await controller.retryCleanup();
+    expect(controller.busy, false);
+    expect(controller.lastCompletedReport, same(last));
+    expect(first.releases, 1);
+    expect(second.releases, 2);
+    expect(second.stops, 0);
+  });
+
+  test('typed Stop failure retry joins late startup, both EOFs, exit and release before reuse', () async {
+    final first = Session()
+      ..starting = Completer<void>()
+      ..releasing = Completer<void>()
+      ..stopError = StateError('PRIVATE Stop')
+      ..autoEndOnStop = false;
+    final second = Session();
+    var allocations = 0;
+    final adapter = transport(
+      first,
+      additional: [second],
+      factory: () => allocations++ == 0 ? first : second,
+    );
+    final controller = PythonSyntaxReviewController(
+      files: request.files,
+      transport: adapter,
+    );
+    addTearDown(() async {
+      for (final session in [first, second]) {
+        session.unblock();
+        unawaited(session.end(code: 130));
+      }
+      controller.dispose();
+      await tick();
+      await controller.retryCleanup();
+      await controller.released.timeout(const Duration(seconds: 1));
+    });
+    final pending = controller.check();
+    controller.stop();
+    await pending;
+    expect(controller.busy, true);
+    expect(controller.cleanupRequired, true);
+    first.stopError = null;
+    var retrySettled = false;
+    final retry = controller.retryCleanup().whenComplete(
+      () => retrySettled = true,
+    );
+    await tick();
+    expect(retrySettled, false);
+    expect(first.stops, 2);
+    first.starting!.complete();
+    await tick();
+    expect(first.input.writes, 0);
+    expect(first.input.closes, 1);
+    expect(retrySettled, false);
+    await first.out.close();
+    await tick();
+    expect(retrySettled, false);
+    await first.err.close();
+    await tick();
+    expect(retrySettled, false);
+    first.exit.complete(130);
+    await tick();
+    expect(first.releases, 1);
+    expect(retrySettled, false);
+    await controller.check();
+    expect(allocations, 1);
+    first.releasing!.complete();
+    await retry;
+    expect(controller.busy, false);
+    expect(controller.cleanupRequired, false);
+    expect(controller.report, isNull);
+    final fresh = controller.check();
+    await tick();
+    await second.end(raw: reply);
+    await fresh;
+    expect(allocations, 2);
+    expect(controller.report!.status, PythonSyntaxStatus.parsed);
+  });
+
+  test(
+    'a previously released session is never borrowed or cleaned again',
+    () async {
+      final session = Session();
+      final adapter = transport(session);
+      final first = Outcome(adapter.review(request));
+      await tick();
+      await session.end(raw: reply);
+      await first.done;
+      expect(first.error, isNull);
+      final second = Outcome(adapter.review(request));
+      await second.done;
+      expect(second.error, isFormatException);
+      expect(session.starts, 1);
+      expect(session.releases, 1);
+      expect(session.stops, 0);
+    },
+  );
+
+  test('startup and factory failures never expose private errors or skip owned release', () async {
+    for (final factoryFails in [false, true]) {
+      final session = Session()..startError = StateError('PRIVATE start');
+      final adapter = transport(
+        session,
+        factory: factoryFails
+            ? () => throw StateError('PRIVATE factory')
+            : null,
+      );
+      final result = Outcome(adapter.review(request));
+      await result.done;
+      expect(result.error, isFormatException);
+      expect(result.error.toString(), isNot(contains('PRIVATE')));
+      expect(session.input.writes, 0);
+      expect(session.releases, factoryFails ? 0 : 1);
+    }
+  });
+}

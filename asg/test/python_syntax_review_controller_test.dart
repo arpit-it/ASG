@@ -148,6 +148,7 @@ void main() {
     expect(c.busy, false);
     expect(c.cleanupRequired, false);
     expect(c.lastCompletedReport, same(retained));
+    expect(c.status, contains('settled'));
   });
 
   test(

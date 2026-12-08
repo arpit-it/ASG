@@ -3,8 +3,10 @@
 
 import '../../models/python/python_syntax_review.dart';
 
-/// Review work settled, but its worker resources remain owned and unreleased.
-/// The controller must hold admission until explicit cancel/cleanup retry works.
+/// A review attempt returned without confirming release of all owned work.
+/// Pending request, channel, exit and resource barriers remain the transport's
+/// responsibility. The controller holds admission until explicit cancel/cleanup
+/// retry joins those barriers and confirms successful owned release.
 /// Carries no private paths, worker handles or permission to execute source.
 class PythonSyntaxCleanupFailure implements Exception {
   const PythonSyntaxCleanupFailure();
@@ -15,8 +17,10 @@ class PythonSyntaxCleanupFailure implements Exception {
 
 /// One newly owned transport per controller, including after disposal.
 ///
-/// A review future settles only when its request work settles. If cancellation
-/// starts, both review and cancellation futures must settle before reuse.
+/// A successful review settles only after its request work and cleanup settle.
+/// PythonSyntaxCleanupFailure transfers uncertain ownership to explicit recovery;
+/// cancel must then join all retained work and confirm cleanup before returning.
+/// If cancellation starts, both review and cancellation must settle before reuse.
 /// Successful cancellation means owned cleanup settled, not that source ran.
 /// No native implementation or execution/path/command API is admitted here.
 abstract class PythonSyntaxTransport {
