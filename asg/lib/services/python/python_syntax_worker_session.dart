@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
-import 'python_syntax_worker_asset.dart';
+import 'python_syntax_supervisor_asset.dart';
 import 'python_syntax_worker_input.dart';
 
 /// An inert, exclusively owned session with a fresh, exclusively owned input.
@@ -28,7 +28,9 @@ abstract class PythonSyntaxWorkerSession {
   Stream<List<int>> get stdout;
   Stream<List<int>> get stderr;
   Future<int> get exitCode;
-  Future<void> start(PythonSyntaxWorkerAsset worker);
+
+  /// Complete verified source data only, not bootstrap or execution authority.
+  Future<void> start(PythonSyntaxSupervisorAsset supervisor);
   Future<void> requestStop();
 
   /// Confirms release of this session's owned resources; may be retried on error.

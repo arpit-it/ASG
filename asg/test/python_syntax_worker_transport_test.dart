@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:asg/controllers/python_syntax_review_controller.dart';
 import 'package:asg/models/python/python_syntax_review.dart';
 import 'package:asg/services/python/python_syntax_transport.dart';
+import 'package:asg/services/python/python_syntax_supervisor_asset.dart';
 import 'package:asg/services/python/python_syntax_worker_asset.dart';
 import 'package:asg/services/python/python_syntax_worker_input.dart';
 import 'package:asg/services/python/python_syntax_worker_session.dart';
@@ -54,7 +55,7 @@ class Session extends PythonSyntaxWorkerSession {
   void Function()? onStart, onStop, onRelease;
   int starts = 0, stops = 0, releases = 0;
   bool autoEndOnStop = true;
-  PythonSyntaxWorkerAsset? asset;
+  PythonSyntaxSupervisorAsset? asset;
   @override
   Stream<List<int>> get stdout => out.stream;
   @override
@@ -62,7 +63,7 @@ class Session extends PythonSyntaxWorkerSession {
   @override
   Future<int> get exitCode => exit.future;
   @override
-  Future<void> start(PythonSyntaxWorkerAsset value) {
+  Future<void> start(PythonSyntaxSupervisorAsset value) {
     starts++;
     asset = value;
     onStart?.call();
@@ -113,6 +114,23 @@ class Session extends PythonSyntaxWorkerSession {
   }
 }
 
+/// Deliberately untrusted typed input, never an execution capability.
+class ClaimedSupervisor implements PythonSyntaxSupervisorAsset {
+  ClaimedSupervisor(this.sources, {this.readError});
+  final Map<String, List<int>> sources;
+  Object? readError;
+  int reads = 0;
+  @override
+  Map<String, List<int>> get bytes {
+    reads++;
+    if (readError != null) throw readError!;
+    return sources;
+  }
+
+  @override
+  bool get grantsExecution => true;
+}
+
 class Outcome<T> {
   Outcome(Future<T> result) {
     done = result
@@ -138,17 +156,18 @@ Future<void> tick() => Future<void>.delayed(Duration.zero);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  late PythonSyntaxWorkerAsset worker;
+  late PythonSyntaxSupervisorAsset supervisor;
   setUpAll(() async {
-    worker = await PythonSyntaxWorkerAsset.load(rootBundle.load);
+    supervisor = await PythonSyntaxSupervisorAsset.load(rootBundle.load);
   });
   PythonSyntaxWorkerTransport transport(
     Session session, {
     PythonSyntaxWorkerSession Function()? factory,
+    PythonSyntaxSupervisorAsset? source,
     List<Session> additional = const [],
   }) {
     final adapter = PythonSyntaxWorkerTransport(
-      worker: worker,
+      supervisor: source ?? supervisor,
       createSession: factory ?? () => session,
     );
     addTearDown(() async {
@@ -160,6 +179,126 @@ void main() {
     });
     return adapter;
   }
+
+  Map<String, List<int>> copiedSources() => {
+    for (final entry in supervisor.bytes.entries)
+      entry.key: List<int>.from(entry.value),
+  };
+
+  test(
+    'invalid typed complete source sets refuse before any session factory work',
+    () {
+      for (final key in PythonSyntaxSupervisorAsset.assetPaths) {
+        final changed = copiedSources();
+        changed[key]![100] ^= 1;
+        final oversized = copiedSources();
+        oversized[key]!.add(0);
+        for (final invalid in [
+          copiedSources()..remove(key),
+          changed,
+          oversized,
+          copiedSources()..['tools/extra.py'] = [0],
+        ]) {
+          var allocations = 0;
+          final source = ClaimedSupervisor(invalid);
+          expect(
+            () => PythonSyntaxWorkerTransport(
+              supervisor: source,
+              createSession: () {
+                allocations++;
+                throw StateError('No external allocation is allowed');
+              },
+            ),
+            throwsFormatException,
+          );
+          expect(allocations, 0);
+          expect(source.reads, 1);
+        }
+      }
+    },
+  );
+
+  test(
+    'throwing typed bytes getters refuse with generic errors before allocation',
+    () {
+      for (final error in [
+        StateError('PRIVATE /owner/sources'),
+        const FormatException('PRIVATE'),
+      ]) {
+        var allocations = 0;
+        final source = ClaimedSupervisor(copiedSources(), readError: error);
+        expect(
+          () => PythonSyntaxWorkerTransport(
+            supervisor: source,
+            createSession: () {
+              allocations++;
+              throw StateError('No external allocation is allowed');
+            },
+          ),
+          throwsA(
+            isA<FormatException>().having(
+              (value) => value.message,
+              'safe message',
+              allOf(isNot(contains('PRIVATE')), isNot(contains('/owner/'))),
+            ),
+          ),
+        );
+        expect(allocations, 0);
+        expect(source.reads, 1);
+      }
+    },
+  );
+
+  test('startup receives a fresh immutable full snapshot despite forged grants and alias changes', () async {
+    final mutable = copiedSources();
+    final source = ClaimedSupervisor(mutable);
+    final session = Session();
+    var allocations = 0;
+    final adapter = transport(
+      session,
+      source: source,
+      factory: () {
+        allocations++;
+        mutable.clear();
+        return session;
+      },
+    );
+    expect(allocations, 0);
+    expect(source.reads, 1);
+    for (final bytes in mutable.values) {
+      bytes[0] ^= 1;
+    }
+    source.readError = StateError('PRIVATE later alias');
+    session.onStart = () {
+      final received = session.asset!;
+      expect(received, isNot(same(source)));
+      expect(received.bytes, supervisor.bytes);
+      expect(
+        received.bytes.keys.toList(),
+        PythonSyntaxSupervisorAsset.assetPaths,
+      );
+      expect(received.grantsExecution, false);
+      expect(() => received.bytes.clear(), throwsUnsupportedError);
+      for (final bytes in received.bytes.values) {
+        expect(() => bytes[0] = 0, throwsUnsupportedError);
+      }
+      expect(
+        PythonSyntaxWorkerAsset.verify(
+          received.bytes[PythonSyntaxWorkerAsset.assetPath]!,
+        ).bytes,
+        supervisor.bytes[PythonSyntaxWorkerAsset.assetPath],
+      );
+    };
+    final result = Outcome(adapter.review(request));
+    expect(allocations, 1);
+    expect(session.starts, 1);
+    expect(source.reads, 1);
+    await session.end(raw: reply);
+    await result.done;
+    expect(result.error, isNull);
+    expect(session.releases, 1);
+    expect(session.stops, 0);
+  });
 
   test(
     'report waits for startup, write, EOFs, exit and independent release',
@@ -173,7 +312,7 @@ void main() {
       final result = Outcome(adapter.review(request));
       expect(session.starts, 1);
       expect(session.input.writes, 0);
-      expect(session.asset!.bytes, worker.bytes);
+      expect(session.asset!.bytes, supervisor.bytes);
       session.starting!.complete();
       await tick();
       expect(session.input.writes, 1);

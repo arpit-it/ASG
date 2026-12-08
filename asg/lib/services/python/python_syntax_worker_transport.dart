@@ -7,7 +7,7 @@ import 'dart:convert';
 import '../../models/python/python_syntax_review.dart';
 import 'python_syntax_reply_channels.dart';
 import 'python_syntax_transport.dart';
-import 'python_syntax_worker_asset.dart';
+import 'python_syntax_supervisor_asset.dart';
 import 'python_syntax_worker_input.dart';
 import 'python_syntax_worker_session.dart';
 
@@ -20,16 +20,25 @@ import 'python_syntax_worker_session.dart';
 /// before another review. Every late operation remains observed.
 class PythonSyntaxWorkerTransport extends PythonSyntaxTransport {
   factory PythonSyntaxWorkerTransport({
-    required PythonSyntaxWorkerAsset worker,
+    required PythonSyntaxSupervisorAsset supervisor,
     required PythonSyntaxWorkerSession Function() createSession,
-  }) => PythonSyntaxWorkerTransport._(
-    PythonSyntaxWorkerAsset.verify(worker.bytes),
-    createSession,
-  );
+  }) {
+    final PythonSyntaxSupervisorAsset verified;
+    try {
+      // An interface implementation can lie about identity or throw from its
+      // bytes getter. Copy and verify all fixed sources before any allocation.
+      verified = PythonSyntaxSupervisorAsset.verify(supervisor.bytes);
+    } catch (_) {
+      throw const FormatException(
+        'Fixed Python syntax supervisor sources are unavailable.',
+      );
+    }
+    return PythonSyntaxWorkerTransport._(verified, createSession);
+  }
 
-  PythonSyntaxWorkerTransport._(this._worker, this._createSession);
+  PythonSyntaxWorkerTransport._(this._supervisor, this._createSession);
 
-  final PythonSyntaxWorkerAsset _worker;
+  final PythonSyntaxSupervisorAsset _supervisor;
   final PythonSyntaxWorkerSession Function() _createSession;
   _WorkerJob? _job;
   bool _disposed = false;
@@ -115,7 +124,7 @@ class PythonSyntaxWorkerTransport extends PythonSyntaxTransport {
       if (job.revoked || _disposed) {
         throw const FormatException('Python syntax worker review revoked.');
       }
-      await job.session!.start(_worker);
+      await job.session!.start(_supervisor);
       if (job.revoked || _disposed) {
         throw const FormatException('Python syntax worker review revoked.');
       }
