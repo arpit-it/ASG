@@ -40,7 +40,7 @@ class Port(core.FixedWorkerPort):
         self.out, self.err = [], []
         self.state = core.ChildState.LIVE
         self.code = 0
-        self.foreign = False
+        self.foreign = self.pending_startup = False
         self.closed = self.released = True
         self.reap_ready = True
         self.failures = set()
@@ -101,6 +101,8 @@ class Port(core.FixedWorkerPort):
         self.event("proof")
         if self.reaped:
             raise core.OwnershipLost("Cannot query after reap")
+        if self.pending_startup:
+            return core.StartupPending(object() if self.foreign else self._owner)
         return core.OwnedProof(object() if self.foreign else self._owner,
                                self.state, self.code if self.state is core.ChildState.EXITED else None)
 
@@ -140,6 +142,130 @@ class CoreTests(unittest.TestCase):
     def settle(self, instance, count=12):
         for unused in range(count):
             instance.advance()
+
+    def pending(self):
+        instance, port, clock = self.make()
+        port.pending_startup, port.ready = True, False
+        return instance, port, clock
+
+    def test_pending_startup_is_immutable_non_authority_and_does_not_dispatch(self):
+        instance, port, unused = self.pending()
+        for unused in range(3):
+            before = len(port.events)
+            instance.advance()
+            self.assertLessEqual(len(port.events) - before, 10)
+            self.assertFalse(instance.cleanup_failed or instance.ownership_lost)
+        marker = core.StartupPending(port._owner)
+        self.assertFalse(marker.grants_execution or marker.confirms_cleanup)
+        with self.assertRaises(dataclasses.FrozenInstanceError): marker.owner = object()
+        self.assertTrue(instance.owns_resources)
+        self.assertIsNone(instance.cleanup)
+        self.assertEqual(port.events.count("start"), 1)
+        self.assertFalse(any(event in port.events for event in ("write", "close", "term", "final", "reap", "release")))
+        self.assertIn("stdout", port.events)
+        self.assertIn("stderr", port.events)
+
+    def test_pending_apparent_result_and_eofs_cannot_publish_or_release(self):
+        instance, port, unused = self.pending()
+        port.out.extend([b'{"status":"parsed"}\n', b""])
+        port.err.append(b"")
+        self.settle(instance)
+        self.assertIsNone(instance.cleanup)
+        self.assertIsNone(instance.completed_payload)
+        self.assertIsNone(instance.observation.exit_code)
+        self.assertNotIn("release", port.events)
+        self.assertFalse(instance.cleanup_failed)
+
+    def test_pending_startup_resolves_to_same_owned_child_then_normal_result(self):
+        instance, port, unused = self.pending()
+        self.settle(instance, 2)
+        port.pending_startup, port.ready = False, True
+        instance.advance()
+        self.assertIn("write", port.events)
+        self.exited(port); self.settle(instance)
+        self.assertIsNotNone(instance.cleanup)
+        self.assertIsNotNone(instance.completed_payload)
+        self.assertEqual(port.events.count("start"), 1)
+        self.assertEqual(port.events.count("reap"), 1)
+
+    def test_stop_owner_loss_and_deadline_pending_still_allow_late_owned_cleanup(self):
+        for reason in ("stop", "owner", "deadline"):
+            instance, port, clock = self.pending()
+            instance.advance()
+            if reason == "stop": instance.stop()
+            elif reason == "owner": port.app_owner = core.OwnerState.LOST
+            else: clock.value = 20
+            instance.advance()
+            self.assertFalse(instance.ownership_lost or instance.cleanup_failed)
+            self.assertIsNone(instance.cleanup)
+            self.assertFalse(any(event in port.events for event in ("write", "close", "term", "final", "reap", "release")))
+            port.pending_startup = False  # Same attempt hands off; readiness stays false.
+            self.exited(port); self.settle(instance)
+            self.assertIsNotNone(instance.cleanup)
+            self.assertIsNone(instance.completed_payload)
+            self.assertNotIn("write", port.events)
+            self.assertEqual(port.events.count("start"), 1)
+            self.assertEqual(port.events.count("reap"), 1)
+
+    def test_pending_timeout_retains_attempt_and_explicit_retry_never_restarts(self):
+        instance, port, clock = self.pending()
+        instance.advance(); instance.stop(); instance.advance()
+        clock.value = core.CLEANUP_TIMEOUT
+        instance.advance()
+        self.assertTrue(instance.cleanup_failed)
+        self.assertFalse(instance.ownership_lost)
+        before = list(port.events)
+        instance.advance(); self.assertEqual(port.events, before)
+        self.assertTrue(instance.retry_cleanup())
+        instance.advance()
+        self.assertFalse(instance.cleanup_failed)
+        self.assertIsNone(instance.cleanup)
+        port.pending_startup = False; self.exited(port); self.settle(instance)
+        self.assertIsNotNone(instance.cleanup)
+        self.assertEqual(port.events.count("start"), 1)
+        self.assertNotIn("write", port.events)
+
+    def test_pending_foreign_or_after_readiness_is_permanent_loss_before_write(self):
+        for foreign in (False, True):
+            instance, port, unused = self.pending()
+            if foreign: port.foreign = True
+            else: port.ready = True
+            instance.advance()
+            self.assertTrue(instance.ownership_lost)
+            self.assertNotIn("write", port.events)
+            self.assertNotIn("term", port.events)
+            port.foreign = False; port.pending_startup = False
+            self.assertFalse(instance.retry_cleanup())
+            self.assertIsNone(instance.cleanup)
+
+    def test_pending_after_owned_proof_and_cleanup_retry_is_irreversible_loss(self):
+        instance, port, unused = self.make()
+        port.ready = False
+        instance.advance()  # A valid child exists even though not ready.
+        port.failures.add("stdout")
+        instance.advance()
+        self.assertTrue(instance.cleanup_failed)
+        port.failures.clear(); port.pending_startup = True
+        self.assertTrue(instance.retry_cleanup())
+        instance.advance()
+        self.assertTrue(instance.ownership_lost)
+        self.assertNotIn("write", port.events)
+        self.assertFalse(instance.retry_cleanup())
+
+    def test_already_exited_before_first_input_never_dispatches_source(self):
+        instance, port, unused = self.make()
+        self.exited(port); self.settle(instance)
+        self.assertNotIn("write", port.events)
+        self.assertIsNotNone(instance.cleanup)
+        self.assertIsNone(instance.completed_payload)
+        self.assertEqual(port.events.count("reap"), 1)
+
+    def test_reentrant_stop_from_pre_input_proof_prevents_dispatch(self):
+        instance, port, unused = self.make()
+        port.hooks["proof"] = instance.stop
+        instance.advance()
+        self.assertNotIn("write", port.events)
+        self.assertIn("term", port.events)
 
     def test_malformed_owner_probe_refuses_start_but_releases_inert_resources(self):
         instance, port, unused = self.make()

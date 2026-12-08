@@ -68,7 +68,7 @@ void main() {
       expect(asset.bytes.values.map((bytes) => bytes.length), [
         7274,
         4570,
-        15884,
+        17783,
         14729,
         9209,
         8519,

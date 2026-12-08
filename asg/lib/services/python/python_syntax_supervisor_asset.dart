@@ -40,9 +40,9 @@ class PythonSyntaxSupervisorAsset {
           'b783cf5f51b056839acabb1f483220154657447891cd4a5f4a5ebb7ef8eba3bd',
     ),
     'tools/python_syntax_supervisor_core.py': (
-      length: 15884,
+      length: 17783,
       digest:
-          '7b7b213a289b782e15869dee8bd5757bc2d5095b20b2228da89b3479fb541e84',
+          'c3e550cbaa777e5e589cc0ca49aa73df371d726badbdf0c4ce556f7335e1f08b',
     ),
     'tools/python_syntax_child_guard.py': (
       length: 14729,
@@ -57,7 +57,7 @@ class PythonSyntaxSupervisorAsset {
     loaderAssetPath: (
       length: 8519,
       digest:
-          'fd2cc1310486cc16559a4535763d502db1dc28f8bb1c7407ded330ee3a70788a',
+          '6e0c40b37bf1b79920267abafe1176cfe3be8adac2bbdd6682c419e9e2205493',
     ),
   };
   static const _invalid = FormatException(

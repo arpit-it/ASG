@@ -83,6 +83,33 @@ class PipePort(core.FixedWorkerPort):
         self.err.append(b"")
 
 
+class DeferredPipePort(PipePort):
+    """The same fixed child reservation hands off later; no launch is retried."""
+    def start(self):
+        self.starts += 1
+        self.capability = guard.FixedLaunchAuthority(kernel=self.kernel, context=self.context,
+                                                    reaper_lock=self.lock).issue()
+
+    def startup_ready(self):
+        return self.child is not None
+
+    def observe_owned_child(self):
+        if self.child is None:
+            return core.StartupPending(self._owner)
+        return super().observe_owned_child()
+
+    def handoff(self):
+        if self.child is not None:
+            raise AssertionError("Cannot replace an already owned child")
+        self.child = bridge.ChildOperationBridge(self.capability, owner=self._owner)
+        self.child.bind()
+
+    def release(self):
+        if self.starts and self.child is None:
+            raise AssertionError("Pending startup is not independently released")
+        return super().release()
+
+
 class BridgeTests(unittest.TestCase):
     def make(self):
         port, clock = PipePort(), Clock()
@@ -100,6 +127,53 @@ class BridgeTests(unittest.TestCase):
         port.kernel.state = core.ChildState.EXITED
         child.signal_owned_group(child.observe_owned_child(), final=False)
         child.signal_owned_group(child.observe_owned_child(), final=True)
+
+    def test_deferred_handoff_does_not_borrow_child_authority_before_creation_settles(self):
+        port, clock = DeferredPipePort(), Clock()
+        value = core.OwnershipCore(port, clock=clock, deadline=20)
+        value.feed(request() + frame("eof"))
+        self.ticks(value, 3)
+        self.assertFalse(value.cleanup_failed or value.ownership_lost)
+        self.assertEqual(port.kernel.events, [])
+        self.assertEqual(port.written, bytearray())
+        self.assertEqual(port.releases, 0)
+        self.assertIsNone(value.cleanup)
+        port.handoff()
+        value.advance()
+        self.assertTrue(port.written)
+        port.exited(); self.ticks(value)
+        self.assertIsNotNone(value.cleanup)
+        self.assertIsNotNone(value.completed_payload)
+        self.assertEqual(port.starts, 1)
+        self.assertEqual(port.kernel.events.count("take"), 1)
+        self.assertEqual(port.kernel.events.count("reap"), 1)
+
+    def test_owner_loss_before_handoff_retains_same_attempt_through_mark_recovery(self):
+        port, clock = DeferredPipePort(), Clock()
+        value = core.OwnershipCore(port, clock=clock, deadline=20)
+        value.feed(request() + frame("eof")); value.advance()
+        port.app_owner = core.OwnerState.LOST
+        self.ticks(value, 2)
+        self.assertTrue(value.owner_lost)
+        self.assertFalse(value.ownership_lost or value.cleanup_failed)
+        self.assertEqual(port.kernel.events, [])
+        self.assertEqual(port.releases, 0)
+        port.handoff(); port.exited(); port.kernel.mark_writes = False
+        self.ticks(value)
+        self.assertTrue(value.cleanup_failed)
+        self.assertEqual(port.child.confirmed_exit_code, 0)
+        before = list(port.kernel.events)
+        port.kernel.mark_writes = True
+        self.assertTrue(port.child.retry_mark())
+        self.assertTrue(value.retry_cleanup())
+        self.ticks(value)
+        self.assertIsNotNone(value.cleanup)
+        self.assertIsNone(value.completed_payload)
+        self.assertEqual(port.written, bytearray())
+        self.assertEqual(port.starts, 1)
+        self.assertEqual(port.kernel.events.count("take"), 1)
+        self.assertEqual(port.kernel.events.count("reap"), 1)
+        self.assertTrue(all(event in ("mark", "readmark") for event in port.kernel.events[len(before):]))
 
     def test_lost_app_owner_preserves_owned_child_mark_recovery(self):
         value, port, unused = self.make()

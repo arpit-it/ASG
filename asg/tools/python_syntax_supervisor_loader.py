@@ -25,7 +25,7 @@ _REQUIRED_PYTHON = (3, 12)
 _IDENTITIES = types.MappingProxyType({
     'tools/python_syntax_worker.py': ('python_syntax_worker', 7274, '233cd5d6f2b04627fcea89b86c7e91a8bffdf296ce561d7748f9767eb1bd6b02'),
     'tools/python_syntax_supervisor_protocol.py': ('python_syntax_supervisor_protocol', 4570, 'b783cf5f51b056839acabb1f483220154657447891cd4a5f4a5ebb7ef8eba3bd'),
-    'tools/python_syntax_supervisor_core.py': ('python_syntax_supervisor_core', 15884, '7b7b213a289b782e15869dee8bd5757bc2d5095b20b2228da89b3479fb541e84'),
+    'tools/python_syntax_supervisor_core.py': ('python_syntax_supervisor_core', 17783, 'c3e550cbaa777e5e589cc0ca49aa73df371d726badbdf0c4ce556f7335e1f08b'),
     'tools/python_syntax_child_guard.py': ('python_syntax_child_guard', 14729, 'bc942a90a8c70bd01f8e8498cd94ea66fe4b3d6687d7d64a999e1153848c6e96'),
     'tools/python_syntax_child_bridge.py': ('python_syntax_child_bridge', 9209, '84d934df4f9cd1ae51124a0aa392d49601cbe58a0333a0922ced9c12a0d31ecc'),
 })

@@ -44,6 +44,20 @@ class ChildState(Enum):
 
 
 @dataclass(frozen=True)
+class StartupPending:
+    """Same retained startup attempt; no child identity or authority exists yet."""
+    owner: object
+
+    @property
+    def grants_execution(self):
+        return False
+
+    @property
+    def confirms_cleanup(self):
+        return False
+
+
+@dataclass(frozen=True)
 class OwnedProof:
     owner: object
     state: ChildState
@@ -115,6 +129,12 @@ class FixedWorkerPort:
         raise NotImplementedError
 
     def observe_owned_child(self):
+        """Return fresh OwnedProof, or StartupPending before any owned handoff.
+
+        Pending must refer to this same attempted startup, never a new launch.
+        It grants no query/signalling/reaping/release permission. Readiness may
+        become true only when the exact owned child handoff is available.
+        """
         raise NotImplementedError
 
     def signal_owned_group(self, proof, *, final):
@@ -158,7 +178,7 @@ class OwnershipCore:
         self._advancing = False
         self._reason = None
         self._cleanup_failed = False
-        self._ownership_lost = False
+        self._ownership_lost = self._child_observed = False
         self._owner_lost = self._checking_owner = self._publishing = False
         self._receipt = None
 
@@ -286,6 +306,11 @@ class OwnershipCore:
 
     def _proof(self):
         proof = self._port.observe_owned_child()
+        if type(proof) is StartupPending:
+            if (proof.owner is not self._owner or not self._attempted
+                    or self._ready or self._child_observed):
+                raise OwnershipLost("Startup handoff regressed or is unavailable.") from None
+            return proof
         if (type(proof) is not OwnedProof or proof.owner is not self._owner
                 or proof.state not in (ChildState.LIVE, ChildState.EXITED)
                 or (proof.state is ChildState.LIVE and proof.exit_code is not None)
@@ -296,6 +321,7 @@ class OwnershipCore:
             raise OwnershipLost("Owned exit changed.") from None
         if proof.state is ChildState.EXITED:
             self._exit = proof.exit_code
+        self._child_observed = True  # Never erased by cleanup retries.
         return proof
 
     def _read(self, stdout):
@@ -355,6 +381,22 @@ class OwnershipCore:
             if not self._ready and not self._stopped:
                 self._ready = self._completion(self._port.startup_ready())
             self._time()
+            if not self._reaped:
+                # Handoff validation precedes input dispatch, including when a
+                # provider incorrectly reports readiness without owning a child.
+                before_input = self._proof()
+                self._time()
+                if type(before_input) is StartupPending:
+                    self._read(True)
+                    self._read(False)
+                    now = self._time()
+                    if self._stopped:
+                        self._check_cleanup_time(now)
+                    return  # Retain startup; no input/child/release authority.
+                if before_input.state is ChildState.EXITED:
+                    if not self._input_closed or not self._input_eof_requested or self._offset != len(self._request):
+                        self._revoke("worker exited before input EOF")
+                    self._stopped = True
             if self._ready and not self._stopped and self._offset < len(self._request):
                 data = self._request[self._offset:self._offset + IO_CHUNK]
                 count = self._port.write_input(data)
