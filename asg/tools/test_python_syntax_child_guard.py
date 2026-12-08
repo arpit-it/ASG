@@ -187,6 +187,29 @@ class GuardTests(unittest.TestCase):
                 self.assertEqual(value.confirmed_exit_code, code)
                 self.assertEqual(kernel.events.count("reap"), 2)
 
+    def test_binding_retention_distinguishes_busy_lock_from_adopted_failure(self):
+        value, kernel, _, lock, _, _ = self.make(bind=False)
+        self.assertFalse(value.has_owned_binding)
+        lock.blocked = True
+        with self.assertRaises(guard.GuardRefused):
+            value.bind()
+        self.assertFalse(value.has_owned_binding)
+        self.assertNotIn("take", kernel.events)
+        lock.blocked = False
+        kernel.failures["inspect"] = RuntimeError("temporarily unavailable")
+        with self.assertRaises(guard.GuardRefused):
+            value.bind()
+        self.assertTrue(value.has_owned_binding)
+        with self.assertRaises(guard.GuardRefused):
+            value.bind()
+        kernel.failures.clear()
+        self.assertTrue(value.retry_operation())
+        value.observe()
+        self.assertEqual(kernel.events.count("take"), 1)
+        self.final_ready(value, kernel)
+        value.reap(value.observe())
+        self.assertFalse(value.has_owned_binding)
+
     def test_mandatory_boundaries_and_capability_issuance(self):
         with self.assertRaises(guard.GuardRefused):
             guard.FixedLaunchAuthority(kernel=None, context=Context(), reaper_lock=Lock())

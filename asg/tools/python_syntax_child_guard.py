@@ -187,6 +187,15 @@ class ChildGuard:
         return self._exit if self._reaped else None
 
     @property
+    def has_owned_binding(self):
+        """Retained validated launch, not a fresh kernel ownership proof.
+
+        A failed observation after adoption must recover with the same binding;
+        it cannot repeat the one-use launch handoff. Permanent loss revokes it.
+        """
+        return self._binding is not None and not self._lost
+
+    @property
     def retains_handle(self):
         # On uncertain handoff, retain the kernel which must retain its handle.
         return self._bound_attempted and self._receipt is None
