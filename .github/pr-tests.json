@@ -5,7 +5,8 @@
     "asg/test/python_cli_template_test.dart",
     "asg/test/python_syntax_contract_test.dart",
     "asg/test/python_syntax_review_controller_test.dart",
-    "asg/test/python_syntax_wire_codec_test.dart"
+    "asg/test/python_syntax_wire_codec_test.dart",
+    "asg/test/python_syntax_reply_channels_test.dart"
   ],
   "browser": [],
   "python": [
