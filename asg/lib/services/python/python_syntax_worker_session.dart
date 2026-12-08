@@ -29,7 +29,9 @@ abstract class PythonSyntaxWorkerSession {
   Stream<List<int>> get stderr;
   Future<int> get exitCode;
 
-  /// Complete verified source data only, not bootstrap or execution authority.
+  /// Complete verified package: bytes includes the loader, moduleBytes supplies
+  /// its five definitions, and loaderBytes supplies the separately pinned loader.
+  /// Source data conveys no bootstrap, interpreter or execution authority.
   Future<void> start(PythonSyntaxSupervisorAsset supervisor);
   Future<void> requestStop();
 

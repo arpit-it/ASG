@@ -40,6 +40,18 @@ void main() {
       expect(asset.bytes, original);
       expect(asset.bytes.keys.toList(), PythonSyntaxSupervisorAsset.assetPaths);
       expect(asset.grantsExecution, false);
+      expect(asset.bytes, hasLength(6));
+      expect(
+        asset.moduleBytes.keys.toList(),
+        PythonSyntaxSupervisorAsset.modulePaths,
+      );
+      expect(asset.moduleBytes, hasLength(5));
+      expect(
+        asset.loaderBytes,
+        original[PythonSyntaxSupervisorAsset.loaderAssetPath],
+      );
+      expect(() => asset.moduleBytes.clear(), throwsUnsupportedError);
+      expect(() => asset.loaderBytes.add(0), throwsUnsupportedError);
       expect(() => asset.bytes.clear(), throwsUnsupportedError);
       for (final bytes in asset.bytes.values) {
         expect(() => bytes[0] = 0, throwsUnsupportedError);
@@ -59,6 +71,7 @@ void main() {
         15884,
         14729,
         9209,
+        8519,
       ]);
       expect(asset.grantsExecution, false);
       expect(
@@ -89,6 +102,59 @@ void main() {
       );
     },
   );
+
+  test('complete package separates fixed definitions from loader without mutable aliases', () {
+    final input = copy();
+    final asset = PythonSyntaxSupervisorAsset.verify(input);
+    final expectedModules = {
+      for (final key in PythonSyntaxSupervisorAsset.modulePaths)
+        key: original[key]!,
+    };
+    expect(asset.bytes, hasLength(6));
+    expect(asset.moduleBytes, expectedModules);
+    expect(
+      asset.moduleBytes.keys.toList(),
+      PythonSyntaxSupervisorAsset.modulePaths,
+    );
+    expect(asset.moduleBytes, hasLength(5));
+    expect(
+      asset.moduleBytes.containsKey(
+        PythonSyntaxSupervisorAsset.loaderAssetPath,
+      ),
+      false,
+    );
+    expect(
+      asset.loaderBytes,
+      original[PythonSyntaxSupervisorAsset.loaderAssetPath],
+    );
+    expect(
+      asset.loaderBytes,
+      asset.bytes[PythonSyntaxSupervisorAsset.loaderAssetPath],
+    );
+    for (final bytes in input.values) {
+      bytes[0] ^= 1;
+    }
+    input.clear();
+    expect(asset.moduleBytes, expectedModules);
+    expect(
+      asset.loaderBytes,
+      original[PythonSyntaxSupervisorAsset.loaderAssetPath],
+    );
+    expect(() => asset.moduleBytes.clear(), throwsUnsupportedError);
+    expect(() => asset.moduleBytes['evil'] = [0], throwsUnsupportedError);
+    for (final bytes in asset.moduleBytes.values) {
+      expect(() => bytes[0] = 0, throwsUnsupportedError);
+    }
+    expect(() => asset.loaderBytes[0] = 0, throwsUnsupportedError);
+    expect(
+      () => PythonSyntaxSupervisorAsset.modulePaths.add('evil'),
+      throwsUnsupportedError,
+    );
+    expect(
+      () => PythonSyntaxSupervisorAsset.verify(asset.moduleBytes),
+      throwsFormatException,
+    );
+  });
 
   test('verified map and every source are copied immutable snapshots', () {
     final input = copy();

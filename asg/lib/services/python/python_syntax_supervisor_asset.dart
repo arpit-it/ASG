@@ -10,15 +10,21 @@ import 'python_syntax_worker_asset.dart';
 /// Complete reviewed supervisor source bytes, not interpreter or host readiness.
 /// No source is extracted, imported, launched or selected by a caller path.
 class PythonSyntaxSupervisorAsset {
-  PythonSyntaxSupervisorAsset._(this.bytes);
+  PythonSyntaxSupervisorAsset._(this.bytes)
+    : moduleBytes = Map.unmodifiable({
+        for (final key in modulePaths) key: bytes[key] ?? (throw _invalid),
+      }),
+      loaderBytes = bytes[loaderAssetPath] ?? (throw _invalid);
 
-  static const assetPaths = [
+  static const modulePaths = [
     PythonSyntaxWorkerAsset.assetPath,
     'tools/python_syntax_supervisor_protocol.py',
     'tools/python_syntax_supervisor_core.py',
     'tools/python_syntax_child_guard.py',
     'tools/python_syntax_child_bridge.py',
   ];
+  static const loaderAssetPath = 'tools/python_syntax_supervisor_loader.py';
+  static const assetPaths = [...modulePaths, loaderAssetPath];
   static const protocolVersion = PythonSyntaxWorkerAsset.protocolVersion;
   static const requiredPythonVersion =
       PythonSyntaxWorkerAsset.requiredPythonVersion;
@@ -48,13 +54,24 @@ class PythonSyntaxSupervisorAsset {
       digest:
           '84d934df4f9cd1ae51124a0aa392d49601cbe58a0333a0922ced9c12a0d31ecc',
     ),
+    loaderAssetPath: (
+      length: 8519,
+      digest:
+          'fd2cc1310486cc16559a4535763d502db1dc28f8bb1c7407ded330ee3a70788a',
+    ),
   };
   static const _invalid = FormatException(
     'Fixed Python syntax supervisor sources are unavailable.',
   );
 
-  /// Fixed asset keys and individually copied immutable byte lists.
+  /// Complete fixed package, including the independently pinned loader.
   final Map<String, List<int>> bytes;
+
+  /// Five fixed definitions consumed by the loader, excluding the loader itself.
+  final Map<String, List<int>> moduleBytes;
+
+  /// Separately verified loader data; no bootstrap is performed here.
+  final List<int> loaderBytes;
   bool get grantsExecution => false;
 
   factory PythonSyntaxSupervisorAsset.verify(Map<String, List<int>> input) {

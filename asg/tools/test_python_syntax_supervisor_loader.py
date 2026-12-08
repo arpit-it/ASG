@@ -120,6 +120,15 @@ class SupervisorLoaderTests(unittest.TestCase):
         bad = dict(self.sources); del bad[first]; bad[123] = self.sources[first]
         self.assert_safe_refusal(bad)
 
+    def test_packaged_loader_is_not_accepted_as_a_sixth_definition(self):
+        package = dict(self.sources)
+        package['tools/python_syntax_supervisor_loader.py'] = (
+            Path(__file__).with_name('python_syntax_supervisor_loader.py').read_bytes())
+        self.assert_safe_refusal(package)
+        # The five-source module view remains the accepted definition boundary.
+        handle = self.load(self.sources)
+        self.assertEqual(len(handle.modules), 5)
+
     def test_nonbuiltin_mapping_is_not_called_or_coerced(self):
         class Hostile(dict):
             def __len__(self): raise AssertionError('PRIVATE mapping callback')

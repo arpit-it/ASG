@@ -119,12 +119,26 @@ class ClaimedSupervisor implements PythonSyntaxSupervisorAsset {
   ClaimedSupervisor(this.sources, {this.readError});
   final Map<String, List<int>> sources;
   Object? readError;
-  int reads = 0;
+  int reads = 0, moduleReads = 0, loaderReads = 0;
   @override
   Map<String, List<int>> get bytes {
     reads++;
     if (readError != null) throw readError!;
     return sources;
+  }
+
+  @override
+  Map<String, List<int>> get moduleBytes {
+    moduleReads++;
+    return {
+      'PRIVATE forged.py': [0],
+    };
+  }
+
+  @override
+  List<int> get loaderBytes {
+    loaderReads++;
+    throw StateError('PRIVATE forged loader');
   }
 
   @override
@@ -213,6 +227,8 @@ void main() {
           );
           expect(allocations, 0);
           expect(source.reads, 1);
+          expect(source.moduleReads, 0);
+          expect(source.loaderReads, 0);
         }
       }
     },
@@ -245,6 +261,8 @@ void main() {
         );
         expect(allocations, 0);
         expect(source.reads, 1);
+        expect(source.moduleReads, 0);
+        expect(source.loaderReads, 0);
       }
     },
   );
@@ -277,7 +295,20 @@ void main() {
         received.bytes.keys.toList(),
         PythonSyntaxSupervisorAsset.assetPaths,
       );
+      expect(received.bytes, hasLength(6));
+      expect(received.moduleBytes, supervisor.moduleBytes);
+      expect(
+        received.moduleBytes.keys.toList(),
+        PythonSyntaxSupervisorAsset.modulePaths,
+      );
+      expect(received.moduleBytes, hasLength(5));
+      expect(received.loaderBytes, supervisor.loaderBytes);
       expect(received.grantsExecution, false);
+      expect(() => received.moduleBytes.clear(), throwsUnsupportedError);
+      expect(() => received.loaderBytes[0] = 0, throwsUnsupportedError);
+      for (final bytes in received.moduleBytes.values) {
+        expect(() => bytes[0] = 0, throwsUnsupportedError);
+      }
       expect(() => received.bytes.clear(), throwsUnsupportedError);
       for (final bytes in received.bytes.values) {
         expect(() => bytes[0] = 0, throwsUnsupportedError);
@@ -293,6 +324,8 @@ void main() {
     expect(allocations, 1);
     expect(session.starts, 1);
     expect(source.reads, 1);
+    expect(source.moduleReads, 0);
+    expect(source.loaderReads, 0);
     await session.end(raw: reply);
     await result.done;
     expect(result.error, isNull);
