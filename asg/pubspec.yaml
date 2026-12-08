@@ -71,6 +71,10 @@ flutter:
     - docs/development/product_acceptance_manifest.json
     - assets/legal/ASG_NOTICES.txt
     - tools/python_syntax_worker.py
+    - tools/python_syntax_supervisor_protocol.py
+    - tools/python_syntax_supervisor_core.py
+    - tools/python_syntax_child_guard.py
+    - tools/python_syntax_child_bridge.py
     - tools/qwen_server.py
     - tools/qwen_backends.py
     - tools/git_head_metadata.py
