@@ -142,6 +142,9 @@ class ClaimedSupervisor implements PythonSyntaxSupervisorAsset {
   }
 
   @override
+  String get bootstrapSource => throw StateError('PRIVATE forged bootstrap');
+
+  @override
   bool get grantsExecution => true;
 }
 

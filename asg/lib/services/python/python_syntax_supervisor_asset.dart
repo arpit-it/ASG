@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -72,6 +73,54 @@ class PythonSyntaxSupervisorAsset {
 
   /// Separately verified loader data; no bootstrap is performed here.
   final List<int> loaderBytes;
+
+  /// Fixed source artifact only. Producing it performs no Python work or IO.
+  /// Interpreter and standard-library trust remain external prerequisites.
+  /// A future owner must close the returned module handle and independently
+  /// remove its retained loader registry entry by identity; neither is a native
+  /// cleanup receipt. The artifact does not invoke the worker or signal ready.
+  String get bootstrapSource {
+    final verified = PythonSyntaxSupervisorAsset.verify(bytes);
+    final loader = _identities[loaderAssetPath]!;
+    final modules = [
+      for (final path in modulePaths)
+        "    '$path': base64.b64decode('${base64Encode(verified.moduleBytes[path]!)}', validate=True),",
+    ].join('\n');
+    final source =
+        '''import sys
+if (sys.implementation.name != 'cpython' or sys.version_info[:2] != (3, 12)
+        or not sys.flags.isolated or not sys.flags.no_site
+        or not sys.flags.safe_path or not sys.flags.dont_write_bytecode):
+    raise RuntimeError('Fixed isolated interpreter required')
+import hashlib
+import types
+import base64
+_loader_bytes = base64.b64decode('${base64Encode(verified.loaderBytes)}', validate=True)
+if (len(_loader_bytes) != ${loader.length}
+        or hashlib.sha256(_loader_bytes).hexdigest() != '${loader.digest}'):
+    raise RuntimeError('Fixed loader unavailable')
+_loader_name = '_asg_syntax_bootstrap_loader'
+if _loader_name in sys.modules:
+    raise RuntimeError('Fixed loader already reserved')
+_loader = types.ModuleType(_loader_name)
+sys.modules[_loader_name] = _loader
+try:
+    exec(compile(_loader_bytes, '<fixed supervisor loader>', 'exec'), _loader.__dict__)
+    _sources = {
+$modules
+    }
+    _supervisor = _loader.load_supervisor_sources(_sources)
+except BaseException:
+    if sys.modules.get(_loader_name) is _loader:
+        del sys.modules[_loader_name]
+    raise RuntimeError('Fixed supervisor unavailable') from None
+''';
+    // Keep this fixed source artifact within a conservative single-argument
+    // byte budget. This does not establish any platform launch acceptance.
+    if (utf8.encode(source).length >= 128 * 1024) throw _invalid;
+    return source;
+  }
+
   bool get grantsExecution => false;
 
   factory PythonSyntaxSupervisorAsset.verify(Map<String, List<int>> input) {

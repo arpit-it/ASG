@@ -1,12 +1,16 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright 2026 Arpit Sinha
 """Ordinary own-code definitions only; no worker requests or native execution."""
+import base64
 import builtins
+import hashlib
 import contextlib
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
+import threading
 import types
 import unittest
 from unittest import mock
@@ -25,7 +29,8 @@ class SupervisorLoaderTests(unittest.TestCase):
         self.paths = list(sys.path)
         self.before = set(sys.modules)
         forbidden = 'Worker/native/file-write execution is forbidden'
-        targets = [(subprocess, 'Popen'), (subprocess, '_cleanup'), (subprocess, '_fork_exec')]
+        targets = [(subprocess, 'Popen'), (subprocess, '_cleanup'), (subprocess, '_fork_exec'),
+                   (threading, 'Thread'), (threading, '_start_new_thread')]
         # Do not import a native-binding module just to trap it. When another
         # selected fixture already imported ctypes, prevent subsequent CDLL use.
         ctypes = sys.modules.get('ctypes')
@@ -84,6 +89,107 @@ class SupervisorLoaderTests(unittest.TestCase):
                 self.load(sources)
             compile_source.assert_not_called()
             self.assertNotIn('PRIVATE', str(error.exception))
+
+    def bootstrap_source(self):
+        # Exact repository-owned body; Dart tests independently check actual
+        # substitution, with a manual byte-for-byte exported-artifact comparison.
+        root = Path(__file__).parent.parent
+        dart = (root / 'lib/services/python/python_syntax_supervisor_asset.dart').read_text()
+        match = re.search(r"final source\s*=\s*" + "'" * 3 + r"(.*?)" + "'" * 3 + ";", dart, re.S)
+        self.assertIsNotNone(match)
+        source = match[1]
+        raw = (root / 'tools/python_syntax_supervisor_loader.py').read_bytes()
+        encode = lambda data: base64.b64encode(data).decode('ascii')
+        source = source.replace('${base64Encode(verified.loaderBytes)}', encode(raw))
+        source = source.replace('${loader.length}', str(len(raw)))
+        source = source.replace('${loader.digest}', hashlib.sha256(raw).hexdigest())
+        rows = ["    '" + key + "': base64.b64decode('" + encode(data)
+                + "', validate=True)," for key, data in self.sources.items()]
+        source = source.replace('$modules', '\n'.join(rows))
+        self.assertNotIn('$', source)
+        self.assertLess(len(source.encode()), 128 * 1024)
+        return source
+
+    def run_bootstrap(self, source=None, flags=None):
+        # Memory flags are test inputs, never isolated-interpreter evidence.
+        if flags is None:
+            flags = types.SimpleNamespace(isolated=1, no_site=1, safe_path=1,
+                                          dont_write_bytecode=1)
+        namespace = {}
+        with mock.patch.object(sys, 'flags', flags), self.no_worker_calls():
+            exec(compile(self.bootstrap_source() if source is None else source,
+                         '<fixed-bootstrap-fixture>', 'exec'), namespace)
+        return namespace
+
+    def test_bootstrap_definitions_only_and_owned_registry_lifetime(self):
+        name = '_asg_syntax_bootstrap_loader'
+        self.assertNotIn(name, sys.modules)
+        value = self.run_bootstrap()
+        handle, module = value['_supervisor'], value['_loader']
+        try:
+            self.assertEqual(len(handle.modules), 5)
+            self.assertFalse(handle.grants_execution or handle.native_verified)
+            self.assertIs(sys.modules[name], module)
+            handle.close()
+            self.assertIs(sys.modules[name], module)  # Separate owner obligation.
+        finally:
+            handle.close()
+            if sys.modules.get(name) is module: del sys.modules[name]
+
+    def test_bootstrap_interpreter_guards_refuse(self):
+        for field in ('isolated', 'no_site', 'safe_path', 'dont_write_bytecode'):
+            flags = types.SimpleNamespace(isolated=1, no_site=1, safe_path=1,
+                                          dont_write_bytecode=1)
+            setattr(flags, field, 0)
+            with self.subTest(flag=field), self.assertRaisesRegex(
+                    RuntimeError, '^Fixed isolated interpreter required$'):
+                self.run_bootstrap(flags=flags)
+        for field, value in [('version_info', (3, 11)),
+                             ('implementation', types.SimpleNamespace(name='other'))]:
+            with mock.patch.object(sys, field, value), self.assertRaisesRegex(
+                    RuntimeError, '^Fixed isolated interpreter required$'):
+                self.run_bootstrap()
+        self.assertNotIn('_asg_syntax_bootstrap_loader', sys.modules)
+
+    def test_bootstrap_tamper_and_collision_preserve_registry(self):
+        name = '_asg_syntax_bootstrap_loader'
+        source = self.bootstrap_source().replace(
+            "_loader_bytes = base64.b64decode('",
+            "_loader_bytes = base64.b64decode('AAAA", 1)
+        with self.assertRaisesRegex(RuntimeError, '^Fixed loader unavailable$'):
+            self.run_bootstrap(source)
+        self.assertNotIn(name, sys.modules)
+        foreign = types.ModuleType(name)
+        with mock.patch.dict(sys.modules, {name: foreign}):
+            with self.assertRaisesRegex(RuntimeError, '^Fixed loader already reserved$'):
+                self.run_bootstrap()
+            self.assertIs(sys.modules[name], foreign)
+
+    def test_bootstrap_compile_failures_remove_only_owned_loader(self):
+        name = '_asg_syntax_bootstrap_loader'
+        original = compile
+        for target in ('<fixed supervisor loader>', '<asg-fixed:python_syntax_supervisor_core>'):
+            def fail(raw, filename, *args, **kwargs):
+                if filename == target: raise ValueError('PRIVATE compile')
+                return original(raw, filename, *args, **kwargs)
+            with mock.patch.object(builtins, 'compile', side_effect=fail):
+                with self.assertRaisesRegex(RuntimeError, '^Fixed supervisor unavailable$') as error:
+                    self.run_bootstrap()
+            self.assertIsNone(error.exception.__cause__)
+            self.assertNotIn(name, sys.modules)
+        foreign = types.ModuleType(name)
+        def replace(raw, filename, *args, **kwargs):
+            if filename == '<fixed supervisor loader>':
+                sys.modules[name] = foreign
+                raise ValueError('PRIVATE replacement')
+            return original(raw, filename, *args, **kwargs)
+        try:
+            with mock.patch.object(builtins, 'compile', side_effect=replace):
+                with self.assertRaisesRegex(RuntimeError, '^Fixed supervisor unavailable$'):
+                    self.run_bootstrap()
+            self.assertIs(sys.modules[name], foreign)
+        finally:
+            if sys.modules.get(name) is foreign: del sys.modules[name]
 
     def test_complete_pinned_modules_have_private_consistent_class_identity(self):
         handle = self.load()

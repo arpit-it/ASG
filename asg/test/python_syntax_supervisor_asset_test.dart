@@ -34,6 +34,57 @@ void main() {
   }
 
   test(
+    'bootstrap artifact verifies fixed sources before loader compilation',
+    () {
+      final asset = PythonSyntaxSupervisorAsset.verify(original);
+      final source = asset.bootstrapSource;
+      expect(source, asset.bootstrapSource);
+      for (final guard in [
+        "sys.implementation.name != 'cpython'",
+        'sys.version_info[:2] != (3, 12)',
+        'sys.flags.isolated',
+        'sys.flags.no_site',
+        'sys.flags.safe_path',
+        'sys.flags.dont_write_bytecode',
+        'hashlib.sha256(_loader_bytes)',
+        '_loader_name in sys.modules',
+        'exec(compile(',
+      ]) {
+        expect(source, contains(guard));
+      }
+
+      expect(
+        source.indexOf('sys.flags.no_site'),
+        lessThan(source.indexOf('import hashlib')),
+      );
+      expect(
+        source.indexOf('hashlib.sha256(_loader_bytes)'),
+        lessThan(source.indexOf('exec(compile(')),
+      );
+      expect(
+        source.indexOf('_loader_name in sys.modules'),
+        lessThan(source.indexOf('exec(compile(')),
+      );
+      expect(source, contains('sys.modules.get(_loader_name) is _loader'));
+      expect(source, contains('_loader.load_supervisor_sources(_sources)'));
+      expect(utf8.encode(source).length, lessThan(128 * 1024));
+      final embedded = RegExp(
+        r"base64.b64decode\('([A-Za-z0-9+/=]+)', validate=True\)",
+      ).allMatches(source).map((match) => base64Decode(match[1]!)).toList();
+      expect(embedded, [asset.loaderBytes, ...asset.moduleBytes.values]);
+      expect(source, isNot(contains('stdin')));
+      expect(source, isNot(contains('.main(')));
+      expect(asset.grantsExecution, false);
+      final damaged = copy();
+      damaged[PythonSyntaxSupervisorAsset.loaderAssetPath]![0] ^= 1;
+      expect(
+        () => PythonSyntaxSupervisorAsset.verify(damaged).bootstrapSource,
+        throwsFormatException,
+      );
+    },
+  );
+
+  test(
     'actual bundled supervisor includes every exact reviewed source',
     () async {
       final asset = await PythonSyntaxSupervisorAsset.load(rootBundle.load);
