@@ -70,6 +70,7 @@ flutter:
     - docs/development/acceptance/2026-11-10-live-27b-profile/observations.json
     - docs/development/product_acceptance_manifest.json
     - assets/legal/ASG_NOTICES.txt
+    - tools/python_syntax_worker.py
     - tools/qwen_server.py
     - tools/qwen_backends.py
     - tools/git_head_metadata.py
