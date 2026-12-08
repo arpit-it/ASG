@@ -2,6 +2,7 @@
   "version": 1,
   "flutter": [
     "asg/test/python_cli_template_test.dart",
+    "asg/test/python_syntax_contract_test.dart",
     "asg/test/architecture_test.dart"
   ],
   "browser": [],
