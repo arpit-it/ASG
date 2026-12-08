@@ -18,6 +18,7 @@
     "asg/tools/test_python_syntax_supervisor_core.py",
     "asg/tools/test_python_syntax_child_guard.py",
     "asg/tools/test_python_syntax_child_bridge.py",
-    "asg/tools/test_python_syntax_darwin_abi.py"
+    "asg/tools/test_python_syntax_darwin_abi.py",
+    "asg/tools/test_python_syntax_popen_lifecycle.py"
   ]
 }
