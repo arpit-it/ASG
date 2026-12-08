@@ -14,6 +14,7 @@
   "browser": [],
   "python": [
     "asg/tools/test_python_syntax_worker.py",
-    "asg/tools/test_python_syntax_supervisor_protocol.py"
+    "asg/tools/test_python_syntax_supervisor_protocol.py",
+    "asg/tools/test_python_syntax_supervisor_core.py"
   ]
 }

@@ -1,0 +1,370 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright 2026 Arpit Sinha
+"""Pure fixed-worker ownership core. There is deliberately no native port.
+
+Ports are cooperative injected test boundaries, not containment or native proof.
+A future native port must exclusively own reaping, atomically revalidate each
+proof at signal/reap, and implement nonblocking, idempotent pending operations.
+Exceptions never imply that an external effect did not happen. Lost waitability
+cannot be recovered by looking up an identifier or borrowing another worker.
+"""
+from dataclasses import dataclass
+from enum import Enum
+import math
+
+from python_syntax_supervisor_protocol import ControlDecoder, ProtocolRefused
+
+IO_CHUNK = 4096
+MAX_STDOUT = 16 * 1024
+MAX_STDERR = 2048
+STOP_GRACE = 2.0
+CLEANUP_TIMEOUT = 6.0
+
+
+class OwnershipLost(RuntimeError):
+    """Irreversible loss/foreign ownership; never recover by identifier lookup.
+
+    Ports MUST raise this (or ChildProcessError) when atomic signal/reap
+    revalidation cannot confirm the same owned unreaped child. Ordinary
+    operation errors retain uncertainty and may allow explicit same-owner retry.
+    """
+
+
+class ChildState(Enum):
+    LIVE = "live"
+    EXITED = "exited-unreaped"
+    LOST = "lost"
+
+
+@dataclass(frozen=True)
+class OwnedProof:
+    owner: object
+    state: ChildState
+    exit_code: int | None = None
+
+
+@dataclass(frozen=True)
+class WorkerObservation:
+    stdout: bytes
+    stderr: bytes
+    exit_code: int | None
+
+
+@dataclass(frozen=True)
+class CleanupReceipt:
+    """Confirmation from injected port only; never native acceptance."""
+    started: bool
+    native_verified: bool = False
+    grants_execution: bool = False
+
+
+class FixedWorkerPort:
+    """Inert, exclusively owned fixed worker, with no command/path/PID API.
+
+    Call super().__init__(). None reads mean would-block; empty bytes mean EOF.
+    Input writes return accepted bytes. False completion means would-block and
+    must be idempotent across ticks. start is invoked once, including on error;
+    startup_ready subsequently observes its completion. Channels must remain
+    readable during startup/Stop. release confirms pipes AND owned resources.
+    Proofs must belong to _owner and refer to the same unreaped direct child.
+    Signal/reap MUST atomically revalidate proof, not trust a cached observation.
+    Lost/foreign/changed ownership must raise OwnershipLost or ChildProcessError;
+    it cannot be reported as a retryable operation error. Even an inert port
+    requires independent release confirmation before a cleanup receipt exists.
+    Stop operations must not join this core or its readers. No native adapter is
+    admitted here, including interpreter selection or parent-loss recovery.
+    """
+    def __init__(self):
+        self._owner = object()
+        self._claimed = False
+
+    def start(self):
+        raise NotImplementedError
+
+    def startup_ready(self):
+        raise NotImplementedError
+
+    def write_input(self, data):
+        raise NotImplementedError
+
+    def close_input(self):
+        raise NotImplementedError
+
+    def read_stdout(self, limit):
+        raise NotImplementedError
+
+    def read_stderr(self, limit):
+        raise NotImplementedError
+
+    def observe_owned_child(self):
+        raise NotImplementedError
+
+    def signal_owned_group(self, proof, *, final):
+        raise NotImplementedError
+
+    def reap_owned_child(self, proof):
+        raise NotImplementedError
+
+    def release(self):
+        raise NotImplementedError
+
+
+class OwnershipCore:
+    """One fixed request, bounded ticks, explicit recovery of uncertain cleanup.
+
+    feed/finish/stop only revoke or accept data; advance performs bounded port
+    work. A returned payload is never syntax validation or execution authority.
+    Any cleanup fault latches ownership until retry_cleanup. Unknown/lost proof
+    remains blocked even on retry. No automatic restart, replacement or reuse.
+    """
+    def __init__(self, port, *, clock, deadline):
+        if not isinstance(port, FixedWorkerPort) or port._claimed:
+            raise ValueError("Use a fresh inert fixed-worker port.")
+        if not callable(clock) or type(deadline) not in (int, float) or not math.isfinite(deadline):
+            raise ValueError("Use a finite monotonic deadline.")
+        # Reserve before any injected callbacks. Keep the same owner for life.
+        port._claimed = True
+        self._port, self._owner = port, port._owner
+        self._clock, self._deadline = clock, deadline
+        self._decoder = ControlDecoder()
+        self._request = None
+        self._offset = 0
+        self._input_eof_requested = self._input_closed = False
+        self._attempted = self._ready = self._stopped = False
+        self._term = self._final = self._reaped = False
+        self._stdout_eof = self._stderr_eof = False
+        self._stdout, self._stderr = bytearray(), bytearray()
+        self._exit = None
+        self._last_time = None
+        self._stop_time = None
+        self._advancing = False
+        self._reason = None
+        self._cleanup_failed = False
+        self._ownership_lost = False
+        self._receipt = None
+
+    @property
+    def observation(self):
+        return WorkerObservation(bytes(self._stdout), bytes(self._stderr), self._exit)
+
+    @property
+    def completed_payload(self):
+        """Raw worker bytes after clean lifecycle, never a validated report."""
+        if (self._receipt is None or not self._receipt.started or self._reason is not None
+                or not self._input_eof_requested or self._offset != len(self._request)
+                or self._exit != 0 or self._stderr):
+            return None
+        return self.observation
+
+    @property
+    def cleanup(self):
+        return self._receipt
+
+    @property
+    def cleanup_failed(self):
+        return self._cleanup_failed
+
+    @property
+    def ownership_lost(self):
+        return self._ownership_lost
+
+    @property
+    def reason(self):
+        return self._reason
+
+    @property
+    def owns_resources(self):
+        return self._receipt is None
+
+    def feed(self, chunk):
+        try:
+            actions = self._decoder.feed(chunk)
+        except ProtocolRefused:
+            self._revoke("protocol refused")
+            raise
+        # Inspect revocation for the whole batch before adopting any request.
+        if self._decoder.revoked:
+            self.stop()
+            return
+        for action in actions:
+            if action.kind == "request":
+                self._request = action.request_bytes
+            elif action.kind == "eof":
+                self._input_eof_requested = True
+
+    def finish(self):
+        try:
+            self._decoder.finish()
+        finally:
+            self._revoke("control closed")
+
+    def stop(self):
+        self._revoke("stopped")
+
+    def _revoke(self, reason):
+        self._stopped = True
+        if self._reason is None:
+            self._reason = reason
+
+    def retry_cleanup(self):
+        if (self._advancing or self._ownership_lost or not self._cleanup_failed
+                or self._receipt is not None):
+            return False
+        self._cleanup_failed = False
+        self._stop_time = None
+        return True
+
+    def _fault(self):
+        self._revoke("worker boundary refused")
+        self._cleanup_failed = True
+
+    def _time(self):
+        value = self._clock()
+        if (type(value) not in (int, float) or not math.isfinite(value)
+                or (self._last_time is not None and value < self._last_time)):
+            raise ValueError("Invalid monotonic clock.")
+        self._last_time = value
+        if value >= self._deadline:
+            self._revoke("deadline")
+        return value
+
+    def _proof(self):
+        proof = self._port.observe_owned_child()
+        if (type(proof) is not OwnedProof or proof.owner is not self._owner
+                or proof.state not in (ChildState.LIVE, ChildState.EXITED)
+                or (proof.state is ChildState.LIVE and proof.exit_code is not None)
+                or (proof.state is ChildState.EXITED and (type(proof.exit_code) is not int
+                    or not -255 <= proof.exit_code <= 255))):
+            raise OwnershipLost("Owned unreaped proof unavailable.") from None
+        if self._exit is not None and (proof.state is not ChildState.EXITED or proof.exit_code != self._exit):
+            raise OwnershipLost("Owned exit changed.") from None
+        if proof.state is ChildState.EXITED:
+            self._exit = proof.exit_code
+        return proof
+
+    def _read(self, stdout):
+        if (self._stdout_eof if stdout else self._stderr_eof):
+            return
+        target = self._stdout if stdout else self._stderr
+        cap = MAX_STDOUT if stdout else MAX_STDERR
+        read = self._port.read_stdout if stdout else self._port.read_stderr
+        # One extra byte detects overflow without retaining it.
+        limit = min(IO_CHUNK, cap - len(target) + 1)
+        data = read(limit)
+        if data is None:
+            return
+        if type(data) is not bytes or len(data) > limit:
+            raise ValueError("Invalid pipe chunk.")
+        if not data:
+            if stdout:
+                self._stdout_eof = True
+            else:
+                self._stderr_eof = True
+        elif len(data) > cap - len(target):
+            self._revoke("output limit")
+            # Discard overflow without retaining it; keep observing bounded EOF.
+        else:
+            target.extend(data)
+
+    @staticmethod
+    def _completion(value):
+        if type(value) is not bool:
+            raise ValueError("Invalid completion acknowledgement.")
+        return value
+
+    def advance(self):
+        if (self._advancing or self._receipt is not None or self._cleanup_failed
+                or self._ownership_lost):
+            return
+        self._advancing = True
+        try:
+            self._time()
+            if self._decoder.revoked:
+                self.stop()
+            if not self._attempted:
+                if self._stopped:
+                    self._check_cleanup_time(self._time())
+                    released = self._completion(self._port.release())
+                    self._time()
+                    if released:
+                        self._receipt = CleanupReceipt(False)
+                    return
+                if self._request is None:
+                    return
+                self._attempted = True  # Reserve even when start reenters/throws.
+                self._port.start()
+            now = self._time()
+            if self._stopped:
+                self._check_cleanup_time(now)
+            if not self._ready and not self._stopped:
+                self._ready = self._completion(self._port.startup_ready())
+            self._time()
+            if self._ready and not self._stopped and self._offset < len(self._request):
+                data = self._request[self._offset:self._offset + IO_CHUNK]
+                count = self._port.write_input(data)
+                if type(count) is not int or not 0 <= count <= len(data):
+                    raise ValueError("Invalid partial write.")
+                self._offset += count
+            self._time()
+            if (not self._input_closed and (self._stopped or
+                    (self._input_eof_requested and self._offset == len(self._request)))):
+                self._input_closed = self._completion(self._port.close_input())
+            self._read(True)
+            self._read(False)
+            self._time()
+            if not self._reaped:
+                proof = self._proof()
+                if proof.state is ChildState.EXITED:
+                    # Always clean the owned group before the only reap.
+                    if not self._input_closed or not self._input_eof_requested or self._offset != len(self._request):
+                        self._revoke("worker exited before input EOF")
+                    self._stopped = True
+                if self._stopped:
+                    self._cleanup(proof)
+            if self._reaped and self._input_closed and self._stdout_eof and self._stderr_eof:
+                self._time()
+                released = self._completion(self._port.release())
+                self._time()  # A callback may cross the deadline or revoke.
+                if released:
+                    self._receipt = CleanupReceipt(True)
+        except (OwnershipLost, ChildProcessError):
+            self._ownership_lost = True
+            self._revoke("ownership lost")
+            self._fault()
+        except Exception:
+            # No exception text/source/identifier crosses the boundary.
+            self._fault()
+        finally:
+            self._advancing = False
+
+    def _check_cleanup_time(self, now):
+        if self._stop_time is None:
+            self._stop_time = now
+        if now - self._stop_time >= CLEANUP_TIMEOUT:
+            raise ValueError("Cleanup remains uncertain.")
+
+    def _cleanup(self, proof):
+        now = self._time()
+        self._check_cleanup_time(now)
+        if not self._term:
+            proof = self._proof()
+            self._time()
+            self._term = self._completion(self._port.signal_owned_group(proof, final=False))
+            return
+        if not self._final:
+            if proof.state is ChildState.LIVE and now - self._stop_time < STOP_GRACE:
+                return
+            proof = self._proof()
+            self._time()
+            self._final = self._completion(self._port.signal_owned_group(proof, final=True))
+            return
+        proof = self._proof()
+        if proof.state is not ChildState.EXITED:
+            return
+        self._time()
+        code = self._port.reap_owned_child(proof)
+        if code is None:
+            return
+        if type(code) is not int or code != self._exit:
+            raise OwnershipLost("Owned reap disagrees with exit.") from None
+        self._reaped = True
