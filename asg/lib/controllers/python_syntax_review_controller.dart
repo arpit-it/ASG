@@ -205,6 +205,16 @@ class PythonSyntaxReviewController extends BaseController {
         _lastRequest = request;
         _lastReport = value;
       }
+    } on PythonSyntaxCleanupFailure {
+      // A settled review can still own unreleased worker resources. Preserve
+      // any in-flight cancellation barrier and require explicit recovery rather
+      // than admitting a new request or silently retrying cancellation.
+      job.revoked = true;
+      job.timer?.cancel();
+      job.cleanupFailed = true;
+      _report = null;
+      _status = 'Python syntax cleanup failed. Retry owned cleanup.';
+      update();
     } catch (_) {
       if (_current(job)) _failure(request);
     } finally {

@@ -121,6 +121,81 @@ PythonSyntaxReviewController create(
 }
 
 void main() {
+  test('settled review cleanup failure holds admission until successful explicit retry', () async {
+    final t = Transport();
+    final c = create(t);
+    final first = c.check();
+    t.complete();
+    await first;
+    final retained = c.lastCompletedReport;
+    final next = c.check();
+    t.pending.last.completeError(const PythonSyntaxCleanupFailure());
+    await next;
+    expect(c.busy, true);
+    expect(c.cleanupRequired, true);
+    expect(c.canRetryCleanup, true);
+    expect(c.report, null);
+    expect(c.lastCompletedReport, same(retained));
+    await c.check();
+    expect(t.reviews, 2);
+    expect(t.cancels, 0);
+    t.cancelError = StateError('cleanup still owned');
+    await c.retryCleanup();
+    expect(c.busy, true);
+    expect(c.cleanupRequired, true);
+    t.cancelError = null;
+    await c.retryCleanup();
+    expect(c.busy, false);
+    expect(c.cleanupRequired, false);
+    expect(c.lastCompletedReport, same(retained));
+  });
+
+  test(
+    'late cleanup handoff after disposal holds release until explicit retry',
+    () async {
+      final t = Transport();
+      final c = create(t);
+      var released = false;
+      c.released.then((_) {
+        released = true;
+      });
+      final pending = c.check();
+      c.dispose();
+      await pump();
+      t.pending.last.completeError(const PythonSyntaxCleanupFailure());
+      await pending;
+      expect(c.cleanupRequired, true);
+      expect(c.busy, true);
+      expect(released, false);
+      expect(t.disposals, 0);
+      await c.retryCleanup();
+      await c.released;
+      expect(released, true);
+      expect(t.disposals, 1);
+    },
+  );
+
+  test('cleanup handoff retains an in-flight cancellation barrier', () async {
+    final t = Transport()..cancelGate = Completer<void>();
+    final c = create(t);
+    final pending = c.check();
+    c.stop();
+    t.pending.last.completeError(const PythonSyntaxCleanupFailure());
+    await pump();
+    expect(c.cleanupRequired, true);
+    expect(c.canRetryCleanup, false);
+    expect(t.cancels, 1);
+    await c.retryCleanup();
+    expect(t.cancels, 1);
+    t.cancelGate!.complete();
+    await pending;
+    expect(c.busy, true);
+    expect(c.canRetryCleanup, true);
+    await c.retryCleanup();
+    expect(c.busy, false);
+    expect(t.cancels, 2);
+  });
+
   test('source construction and edits make no request; explicit review retains immutable evidence', () async {
     final transport = Transport();
     final c = create(transport);
