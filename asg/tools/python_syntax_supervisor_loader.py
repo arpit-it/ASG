@@ -23,7 +23,7 @@ import warnings
 
 _REQUIRED_PYTHON = (3, 12)
 _IDENTITIES = types.MappingProxyType({
-    'tools/python_syntax_worker.py': ('python_syntax_worker', 7728, 'f3abea04b56a83480a2d733495086b92e328c9357be293d1de85e2d1436a7383'),
+    'tools/python_syntax_worker.py': ('python_syntax_worker', 7895, '0710c94fdf1c928b7f1891b0b0a4b03e2fa4c12e9a0c068559de61b6bfc73fcd'),
     'tools/python_syntax_supervisor_protocol.py': ('python_syntax_supervisor_protocol', 4570, 'b783cf5f51b056839acabb1f483220154657447891cd4a5f4a5ebb7ef8eba3bd'),
     'tools/python_syntax_supervisor_core.py': ('python_syntax_supervisor_core', 26797, 'dd088a61e446592eb08ed17ed6c6d88bd72a39d0a7315471b8b2d1fd94bb5373'),
     'tools/python_syntax_child_guard.py': ('python_syntax_child_guard', 14729, 'bc942a90a8c70bd01f8e8498cd94ea66fe4b3d6687d7d64a999e1153848c6e96'),

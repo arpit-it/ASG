@@ -258,8 +258,11 @@ class SupervisorLoaderTests(unittest.TestCase):
         key = next(iter(self.sources)); raw = self.sources[key]
         released = memoryview(raw); released.release()
         doubled = b''.join(bytes((value, value)) for value in raw)
+        # Construct the invalid wide view even when the reviewed source has odd length.
+        # The signed-byte case separately tests wrong format at exact source length.
+        aligned = raw + b'\x00' * (len(raw) % 2)
         for bad in (memoryview(raw).cast('B', shape=[1, len(raw)]), memoryview(raw).cast('b'),
-                    memoryview(raw).cast('H'), memoryview(doubled)[::2], released):
+                    memoryview(aligned).cast('H'), memoryview(doubled)[::2], released):
             self.assert_safe_refusal({**self.sources, key: bad})
 
     def test_compile_all_precedes_evaluation_and_late_compile_error_executes_nothing(self):

@@ -266,6 +266,26 @@ class SyntaxWorkerBoundaryTests(unittest.TestCase):
                         except OSError:
                             pass
 
+    def test_incomplete_or_invalid_output_count_cannot_claim_delivery(self):
+        class CountedBuffer:
+            def __init__(self, count):
+                self.count, self.writes, self.flushes = count, 0, 0
+
+            def write(self, data):
+                self.writes += 1
+                return len(data) + 1 if self.count == "oversize" else self.count
+
+            def flush(self):
+                self.flushes += 1
+
+        for count in (0, 1, None, True, -1, "oversize"):
+            with self.subTest(count=count):
+                output = CountedBuffer(count)
+                code, unused, diagnostic = self.run_main(
+                    raw=json.dumps(request()).encode(), output_buffer=output)
+                self.assertEqual((code, diagnostic), (3, "Python syntax worker failed.\n"))
+                self.assertEqual((output.writes, output.flushes), (1, 0))
+
     def test_unexpected_stream_failures_have_fixed_nonpassing_diagnostic(self):
         for error in (OSError("PRIVATE input fixture"), MemoryError("PRIVATE memory fixture")):
             with self.subTest(error=type(error)):

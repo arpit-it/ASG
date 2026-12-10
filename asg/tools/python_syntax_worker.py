@@ -189,7 +189,10 @@ def main():
         try:
             raw = sys.stdin.buffer.read(MAX_REQUEST_BYTES + 1)
             report = review_request(decode_request(raw))
-            sys.stdout.buffer.write(encode_report(report) + b"\n")
+            payload = encode_report(report) + b"\n"
+            written = sys.stdout.buffer.write(payload)
+            if type(written) is not int or written != len(payload):
+                raise OSError("Incomplete worker output.")
             sys.stdout.buffer.flush()
             return 0
         except (RequestRefused, ValueError):

@@ -10,9 +10,9 @@ class PythonSyntaxWorkerAsset {
   PythonSyntaxWorkerAsset._(this.bytes);
 
   static const assetPath = 'tools/python_syntax_worker.py';
-  static const byteLength = 7728;
+  static const byteLength = 7895;
   static const digest =
-      'f3abea04b56a83480a2d733495086b92e328c9357be293d1de85e2d1436a7383';
+      '0710c94fdf1c928b7f1891b0b0a4b03e2fa4c12e9a0c068559de61b6bfc73fcd';
   static const protocolVersion = 1;
   static const requiredPythonVersion = '3.12';
   static const isolationArguments = ['-I', '-S'];
