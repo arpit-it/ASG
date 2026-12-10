@@ -24,6 +24,9 @@ abstract class PythonSyntaxWorkerSession {
     _claimed[session] = true;
   }
 
+  /// Owned logical input. A future supervisor session can use
+  /// PythonSyntaxSupervisorInput, binding its Stop and physical release actions
+  /// separately. Physical input release alone never satisfies session release.
   PythonSyntaxWorkerInput get input;
   Stream<List<int>> get stdout;
   Stream<List<int>> get stderr;
