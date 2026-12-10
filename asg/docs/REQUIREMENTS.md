@@ -2,6 +2,12 @@
 
 Created 25 October 2026. This is the ordered feature queue for the 15 minute development schedule. The product specification below supplies the broader scope. Existing work takes precedence over starting a new item.
 
+## F56-CI04 — Exact identities for focused manual plans (#1131)
+
+- Status: In progress. STARTED planner-only local prerequisite; existing manual workflow runs full regressions and must not replace blocked focused PR checks. Independent of unmerged #1129 runner selectors; workflow wiring/dispatch remain outside this bounded task.
+- Acceptance: real workflow_dispatch with explicit focused mode, repository-owner actor and matching repository identities; exact reviewed head/base, matching run/checkout head, commit objects and ancestor base. Reject missing/invalid/mismatched/nonancestor/empty/unsafe or uncovered inputs before success outputs/test commands. Same bounded PR selection and fixed argv; full/unknown modes refuse without fallback.
+- Validation: deterministic temporary Git fixtures and injected test executor, compare equivalent manual/PR plans and run relevant scope/planner/shard guards. No workflow edit/dispatch, runner, install, app build or inference; later actual manual route and required-check recognition remain unverified.
+
 ## F56-CI02 — Focused pull-request validation (owner request, 3 December 2026)
 
 - Status: Done; #1020 closed after verified PR #1021 merge7ab8592a1b894afe30d65b06d398d8fd2243ea09, exact reviewed head483779158141f9b754c0ceb457187f66b9debde4 and successful GitHub CI47065693358.  Ordinary PR publishing runs implemented/relevant Flutter/Python regressions, with relevant formatting/analysis and policy guards. Do not rerun every test or generate app builds on every PR. Preserve both required check names, failure/cancellation propagation, exact history-only allowlist, read-only permissions, pinned actions, approved runner routing, $0 budget, visibility and protections. Full regression/manual mode and main build-only verification remain available.
