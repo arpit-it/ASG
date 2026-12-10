@@ -170,6 +170,56 @@ class BridgeTests(unittest.TestCase):
         child.signal_owned_group(child.observe_owned_child(), final=False)
         child.signal_owned_group(child.observe_owned_child(), final=True)
 
+    def test_initialized_constructor_release_ownership_loss_is_not_retryable(self):
+        class LostReleasePort(ConstructorPipePort):
+            release_exception = None
+
+            def release(self):
+                released = super().release()
+                if self.release_exception is not None:
+                    raise self.release_exception
+                return released
+
+        for recovering in (False, True):
+            for error_type in (core.OwnershipLost, ChildProcessError):
+                with self.subTest(recovering=recovering, error_type=error_type):
+                    port, clock = LostReleasePort(), Clock()
+                    loss = error_type("PRIVATE release ownership fixture")
+                    port.release_exception = RuntimeError("PRIVATE recoverable fixture") if recovering else loss
+                    value = core.OwnershipCore(port, clock=clock, deadline=20)
+                    value.feed(request() + frame("eof")); value.advance()
+                    port.lane.drain(); port.handoff_original(); value.advance()
+                    port.exited(); self.ticks(value)
+                    if recovering:
+                        self.assertTrue(value.cleanup_failed and value.owns_resources)
+                        self.assertFalse(value.ownership_lost)
+                        before_retry = list(port.kernel.events)
+                        port.release_exception = loss
+                        self.assertTrue(value.retry_cleanup())
+                        self.ticks(value)
+                        self.assertEqual(port.kernel.events, before_retry)
+                    self.assertTrue(value.ownership_lost and value.owns_resources)
+                    self.assertIs(port.attempt.original_handle, port.kernel.handle)
+                    self.assertIsNotNone(port.child.child_receipt)
+                    self.assertIsNone(value.cleanup)
+                    self.assertIsNone(value.completed_payload)
+                    self.assertEqual(value.reason, "worker boundary refused" if recovering
+                                     else "ownership lost")
+                    before = list(port.kernel.events)
+                    written = bytes(port.written)
+                    releases = port.releases
+                    port.release_exception = None
+                    self.assertFalse(value.retry_cleanup())
+                    self.ticks(value)
+                    self.assertEqual(port.releases, releases)
+                    self.assertEqual(port.kernel.events, before)
+                    self.assertEqual(bytes(port.written), written)
+                    self.assertIsNone(value.cleanup)
+                    self.assertIsNone(value.completed_payload)
+                    self.assertEqual(port.kernel.events.count("reap"), 1)
+                    self.assertEqual((port.starts, port.provider.allocations,
+                                      port.provider.initializations), (1, 1, 1))
+
     def test_initialized_constructor_release_callback_cannot_publish_or_reenter(self):
         class CallbackReleasePort(ConstructorPipePort):
             on_release = None
