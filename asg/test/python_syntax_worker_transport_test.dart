@@ -114,6 +114,78 @@ class Session extends PythonSyntaxWorkerSession {
   }
 }
 
+/// Physical writer fixture only: no pipe, interpreter or worker is started.
+class SupervisorMemoryWriter implements PythonSyntaxSupervisorWriter {
+  void Function()? onWrite;
+  final frames = <List<int>>[];
+  int closes = 0;
+  Completer<void>? writing, closing;
+  Object? writeError, closeError;
+  @override
+  Future<void> write(List<int> bytes) async {
+    frames.add(List<int>.of(bytes));
+    onWrite?.call();
+    if (writeError != null) throw writeError!;
+    await writing?.future;
+  }
+
+  @override
+  Future<void> close() async {
+    closes++;
+    if (closeError != null) throw closeError!;
+    await closing?.future;
+  }
+
+  void unblock() {
+    for (final gate in [writing, closing]) {
+      if (gate != null && !gate.isCompleted) gate.complete();
+    }
+    writeError = closeError = null;
+    onWrite = null;
+  }
+}
+
+/// Synthetic event producer, never evidence that source was syntax-checked.
+class SupervisorMemorySession extends PythonSyntaxWorkerSession {
+  SupervisorMemorySession(this.events, this.writer)
+    : input = PythonSyntaxSupervisorInput(writer);
+  final Session events;
+  final SupervisorMemoryWriter writer;
+  @override
+  final PythonSyntaxSupervisorInput input;
+  @override
+  Stream<List<int>> get stdout => events.stdout;
+  @override
+  Stream<List<int>> get stderr => events.stderr;
+  @override
+  Future<int> get exitCode => events.exitCode;
+  @override
+  Future<void> start(PythonSyntaxSupervisorAsset value) => events.start(value);
+  @override
+  Future<void> requestStop() async {
+    final control = _stopInput();
+    // Notify the independent owner now, even when the control writer blocks.
+    // Future.sync also captures synchronous owner errors without losing control.
+    final owner = Future<void>.sync(events.requestStop);
+    await Future.wait([control, owner], eagerError: true);
+  }
+
+  Future<void> _stopInput() async {
+    try {
+      await input.requestStop();
+    } on PythonSyntaxCleanupFailure {
+      // Positive physical EOF is separate from child exit/cleanup evidence.
+      await input.release();
+    }
+  }
+
+  @override
+  Future<void> release() async {
+    await input.release();
+    await events.release();
+  }
+}
+
 /// Deliberately untrusted typed input, never an execution capability.
 class ClaimedSupervisor implements PythonSyntaxSupervisorAsset {
   ClaimedSupervisor(this.sources, {this.readError});
@@ -335,6 +407,207 @@ void main() {
     expect(session.releases, 1);
     expect(session.stops, 0);
   });
+
+  test('logical supervisor session still waits for physical and independent release', () async {
+    final events = Session()..releasing = Completer<void>();
+    final writer = SupervisorMemoryWriter()..closing = Completer<void>();
+    final session = SupervisorMemorySession(events, writer);
+    final adapter = transport(events, factory: () => session);
+    addTearDown(writer.unblock);
+    final result = Outcome(adapter.review(request));
+    await tick();
+    expect(
+      writer.frames.map((bytes) => jsonDecode(utf8.decode(bytes))['kind']),
+      ['request', 'eof'],
+    );
+    expect(writer.closes, 0);
+    expect(result.settled, false);
+    await events.end(raw: reply);
+    await tick();
+    expect(writer.closes, 1);
+    expect(session.input.physicalInputReleased, false);
+    expect(events.releases, 0);
+    expect(result.settled, false);
+    writer.closing!.complete();
+    await tick();
+    expect(session.input.physicalInputReleased, true);
+    expect(events.releases, 1);
+    expect(result.settled, false);
+    events.releasing!.complete();
+    await result.done;
+    expect(result.error, isNull);
+    expect(jsonDecode(result.value!)['status'], 'parsed');
+    expect(events.stops, 0);
+  });
+
+  test(
+    'composed Stop waits for pending request and never sends logical EOF',
+    () async {
+      final events = Session();
+      final writer = SupervisorMemoryWriter()..writing = Completer<void>();
+      final session = SupervisorMemorySession(events, writer);
+      final adapter = transport(events, factory: () => session);
+      addTearDown(writer.unblock);
+      final result = Outcome(adapter.review(request));
+      await tick();
+      var cancelled = false;
+      final cancelling = adapter.cancel().whenComplete(() {
+        cancelled = true;
+      });
+      await tick();
+      expect(writer.frames.length, 1);
+      expect(events.stops, 1); // Owner notification must not join the writer.
+      expect(writer.closes, 0);
+      expect(cancelled, false);
+      writer.writing!.complete();
+      await cancelling.timeout(const Duration(seconds: 2));
+      await result.done.timeout(const Duration(seconds: 2));
+      expect(
+        writer.frames.map((bytes) => jsonDecode(utf8.decode(bytes))['kind']),
+        ['request', 'stop'],
+      );
+      expect(writer.closes, 1);
+      expect(events.stops, 1);
+      expect(events.releases, 1);
+      expect(result.error, isFormatException);
+    },
+  );
+
+  test('uncertain logical EOF needs positive physical fallback and explicit recovery', () async {
+    final events = Session();
+    final writer = SupervisorMemoryWriter();
+    writer.onWrite = () {
+      if (jsonDecode(utf8.decode(writer.frames.last))['kind'] == 'eof') {
+        writer.writeError = StateError('PRIVATE EOF effect');
+      }
+    };
+    final session = SupervisorMemorySession(events, writer);
+    final adapter = transport(events, factory: () => session);
+    addTearDown(writer.unblock);
+    final result = Outcome(adapter.review(request));
+    await result.done.timeout(const Duration(seconds: 2));
+    expect(result.error, isA<PythonSyntaxCleanupFailure>());
+    expect(writer.closes, 0);
+    expect(events.releases, 0);
+    expect(session.input.writeUncertain, true);
+    await adapter.cancel().timeout(const Duration(seconds: 2));
+    expect(
+      writer.frames.map((bytes) => jsonDecode(utf8.decode(bytes))['kind']),
+      ['request', 'eof'],
+    );
+    expect(writer.closes, 1);
+    expect(events.stops, 1);
+    expect(events.releases, 1);
+    expect(session.input.physicalInputReleased, true);
+    expect(result.error, isA<PythonSyntaxCleanupFailure>());
+  });
+
+  test(
+    'uncertain Stop frame is not replayed during physical fallback',
+    () async {
+      final events = Session();
+      final writer = SupervisorMemoryWriter();
+      final session = SupervisorMemorySession(events, writer);
+      final adapter = transport(events, factory: () => session);
+      addTearDown(writer.unblock);
+      final result = Outcome(adapter.review(request));
+      await tick();
+      expect(writer.frames.length, 2);
+      writer.writeError = StateError('PRIVATE Stop effect');
+      await adapter.cancel().timeout(const Duration(seconds: 2));
+      await result.done.timeout(const Duration(seconds: 2));
+      await adapter.cancel();
+      expect(
+        writer.frames.map((bytes) => jsonDecode(utf8.decode(bytes))['kind']),
+        ['request', 'eof', 'stop'],
+      );
+      expect(writer.closes, 1);
+      expect(events.releases, 1);
+      expect(result.error, isFormatException);
+    },
+  );
+
+  test(
+    'failed physical input release retains composed job until explicit retry',
+    () async {
+      final events = Session();
+      final writer = SupervisorMemoryWriter()
+        ..closeError = StateError('PRIVATE close');
+      final session = SupervisorMemorySession(events, writer);
+      final adapter = transport(events, factory: () => session);
+      addTearDown(writer.unblock);
+      final result = Outcome(adapter.review(request));
+      await tick();
+      await events.end(raw: reply);
+      await result.done.timeout(const Duration(seconds: 2));
+      expect(result.error, isA<PythonSyntaxCleanupFailure>());
+      expect(session.input.physicalInputReleased, false);
+      expect(events.releases, 0);
+      writer.closeError = null;
+      await adapter.cancel().timeout(const Duration(seconds: 2));
+      expect(writer.closes, 2);
+      expect(events.releases, 1);
+      expect(result.error, isA<PythonSyntaxCleanupFailure>());
+    },
+  );
+
+  test(
+    'positive physical close cannot hide failed independent session release',
+    () async {
+      final events = Session()
+        ..releaseError = StateError('PRIVATE session release');
+      final writer = SupervisorMemoryWriter();
+      final session = SupervisorMemorySession(events, writer);
+      final adapter = transport(events, factory: () => session);
+      addTearDown(writer.unblock);
+      final result = Outcome(adapter.review(request));
+      await tick();
+      await events.end(raw: reply);
+      await result.done.timeout(const Duration(seconds: 2));
+      expect(result.error, isA<PythonSyntaxCleanupFailure>());
+      expect(session.input.physicalInputReleased, true);
+      expect(writer.closes, 1);
+      expect(events.releases, 1);
+      events.releaseError = null;
+      await adapter.cancel().timeout(const Duration(seconds: 2));
+      expect(writer.closes, 1);
+      expect(events.releases, 2);
+      expect(result.error, isA<PythonSyntaxCleanupFailure>());
+    },
+  );
+
+  test(
+    'owner Stop failure hands off promptly while control IO remains owned',
+    () async {
+      final events = Session()..stopError = StateError('PRIVATE owner Stop');
+      final writer = SupervisorMemoryWriter()..writing = Completer<void>();
+      final session = SupervisorMemorySession(events, writer);
+      final adapter = transport(events, factory: () => session);
+      addTearDown(writer.unblock);
+      final result = Outcome(adapter.review(request));
+      await tick();
+      final cancelled = expectLater(
+        adapter.cancel(),
+        throwsA(isA<PythonSyntaxCleanupFailure>()),
+      );
+      await result.done.timeout(const Duration(seconds: 2));
+      await cancelled.timeout(const Duration(seconds: 2));
+      expect(result.error, isA<PythonSyntaxCleanupFailure>());
+      expect(events.stops, 1);
+      expect(writer.writing!.isCompleted, false);
+      expect(writer.closes, 0);
+      expect(events.releases, 0);
+      events.stopError = null;
+      writer.writing!.complete();
+      await adapter.cancel().timeout(const Duration(seconds: 2));
+      expect(
+        writer.frames.map((bytes) => jsonDecode(utf8.decode(bytes))['kind']),
+        ['request', 'stop'],
+      );
+      expect(writer.closes, 1);
+      expect(events.releases, 1);
+    },
+  );
 
   test(
     'report waits for startup, write, EOFs, exit and independent release',
