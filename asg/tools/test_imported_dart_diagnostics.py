@@ -336,7 +336,9 @@ class SdkReviewTests(ComparisonTests):
    value=self.run_diagnostics(d);forbidden.assert_not_called()
   self.assertEqual(value['status'],'unavailable');self.assertEqual(value['reason'],'cleanup')
   self.assertEqual(value['diagnostics'],[]);self.assertIsNone(value['protocol_version'])
-  self.assertEqual(list(self.parent.glob('diagnostics-owned-*')),[])
+  retained=list(self.parent.glob('diagnostics-owned-*'))
+  self.assertEqual(len(retained),1)
+  self.assertTrue((retained[0]/'work').is_dir())
  def test_cleanup_uncertainty_dominates_late_stop(self):
   sdk,c,d=self.diagnostic_fixture();original=diagnostics.clear_private_directory
   for uncertain,late in ((False,False),(False,True),(True,False),(True,True)):
@@ -396,6 +398,33 @@ class FixedAnalyzerLaunchTests(unittest.TestCase):
    for path in (source,work,sdk):self.assertIn(json.dumps(str(path)),body)
    package=json.loads((work/'package_config.json').read_text())
    self.assertEqual(package['packages'][0]['rootUri'],source.as_uri()+'/')
+ def test_process_cleanup_faults_join_readers_and_refuse(self):
+  for mode in ('terminate','kill','wait','stdin'):
+   with self.subTest(mode=mode),tempfile.TemporaryDirectory() as root:
+    source,work,sdk=self.fixture_paths(root);joined=[]
+    class Input(io.BytesIO):
+     def close(self):
+      if mode=='stdin':raise OSError('Injected close failure')
+      super().close()
+    def wait(timeout):
+     if mode!='stdin':raise subprocess.TimeoutExpired('fixed fixture',timeout)
+     return 0
+    def terminate():
+     if mode=='terminate':raise OSError('Injected terminate failure')
+    def kill():
+     if mode=='kill':raise OSError('Injected kill failure')
+    class Thread(self.ReaderThread):
+     def join(self,timeout):joined.append(timeout)
+    process=SimpleNamespace(stdin=Input(),stdout=io.BytesIO(),stderr=io.BytesIO(),
+     returncode=0,poll=lambda:0 if mode=='stdin' else None,wait=wait,terminate=terminate,kill=kill)
+    try:
+     with patch.object(diagnostics.subprocess,'Popen',return_value=process),patch.object(diagnostics.threading,'Thread',Thread),patch.object(diagnostics.queue.Queue,'get',side_effect=diagnostics.Refusal('protocol')):
+      with self.assertRaisesRegex(diagnostics.Refusal,'^cleanup$'):
+       diagnostics.analyze(source,work,sdk,'',SimpleNamespace(_stop_requested=False))
+     self.assertEqual(joined,[2,2])
+     self.assertTrue(process.stdout.closed and process.stderr.closed)
+     if mode!='stdin':self.assertTrue(process.stdin.closed)
+    finally:io.BytesIO.close(process.stdin)
  def test_nonobject_results_refuse_at_every_fixed_response_and_close_streams(self):
   with tempfile.TemporaryDirectory(prefix='asg-result-shapes-') as root:
    for identifier in ('1','2','3','4'):

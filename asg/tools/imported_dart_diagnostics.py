@@ -293,10 +293,15 @@ def analyze(source,work,sdk,text,candidate,*,target_relative="lib/main.dart"):
  except (OSError,ValueError,TypeError,UnicodeError,subprocess.TimeoutExpired):failure='protocol';findings=None
  finally:
   if process is not None:
-   if process.poll() is None:process.terminate()
-   try:process.wait(timeout=.5)
-   except subprocess.TimeoutExpired:process.kill();process.wait(timeout=2)
-   if not process.stdin.closed:process.stdin.close()
+   try:
+    if process.poll() is None:process.terminate()
+    try:process.wait(timeout=.5)
+    except subprocess.TimeoutExpired:process.kill();process.wait(timeout=2)
+   except (OSError,ValueError,subprocess.TimeoutExpired):failure='cleanup';findings=None
+   try:
+    if not process.stdin.closed:process.stdin.close()
+    if not process.stdin.closed:failure='cleanup';findings=None
+   except (OSError,ValueError):failure='cleanup';findings=None
   for t in threads:t.join(timeout=2)
   if (any(t.is_alive() for t in threads) or reader_cleanup_failed.is_set()
       or process is not None and not all(done.is_set() for done in reader_done.values())):failure='cleanup';findings=None
@@ -474,7 +479,9 @@ def diagnose(raw,candidate,reader,*,private_parent=None):
  except Refusal as e:failure=str(e)
  except (OSError,ValueError,TypeError,UnicodeError,KeyboardInterrupt):failure='stopped' if candidate._stop_requested else 'unavailable'
  finally:
-  if scratch is not None:
+  # A child or reader may still hold the workspace after uncertain teardown.
+  # Retain it rather than recursively deleting data under a potentially live process.
+  if scratch is not None and failure!='cleanup':
    try:
     candidate.require_directory_identity(scratch,scratch_fd)
     clear_private_directory(scratch_fd)
