@@ -609,6 +609,136 @@ void main() {
     },
   );
 
+  test('controller deadline retains logical session ownership and rejects late pass', () async {
+    final events = Session()
+      ..autoEndOnStop = false
+      ..releasing = Completer<void>();
+    final writer = SupervisorMemoryWriter()..writing = Completer<void>();
+    final session = SupervisorMemorySession(events, writer);
+    final adapter = transport(events, factory: () => session);
+    addTearDown(writer.unblock);
+    final controller = PythonSyntaxReviewController(
+      files: request.files,
+      transport: adapter,
+      deadline: const Duration(milliseconds: 50),
+    );
+    addTearDown(() async {
+      writer.unblock();
+      events.unblock();
+      unawaited(events.end(code: 130));
+      controller.dispose();
+      await tick();
+      await controller.retryCleanup();
+      await controller.released.timeout(const Duration(seconds: 2));
+    });
+    final pending = controller.check();
+    await tick();
+    expect(writer.frames.length, 1);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(events.stops, 1);
+    expect(controller.status, contains('deadline'));
+    expect(controller.busy, true);
+    expect(controller.report, isNull);
+    expect(writer.closes, 0);
+    await controller.check();
+    expect(events.starts, 1);
+    await events.end(raw: reply);
+    expect(controller.report, isNull);
+    writer.writing!.complete();
+    await tick();
+    expect(events.releases, 1);
+    expect(controller.busy, true);
+    events.releasing!.complete();
+    await pending.timeout(const Duration(seconds: 2));
+    await tick();
+    expect(controller.busy, false);
+    expect(controller.report, isNull);
+    expect(controller.lastCompletedReport, isNull);
+    expect(controller.status, contains('deadline'));
+    expect(
+      writer.frames.map((bytes) => jsonDecode(utf8.decode(bytes))['kind']),
+      ['request', 'stop'],
+    );
+    expect(writer.closes, 1);
+  });
+
+  test(
+    'logical-session cleanup handoff preserves earlier read-only evidence',
+    () async {
+      final firstEvents = Session();
+      final secondEvents = Session()
+        ..releaseError = StateError('PRIVATE second release');
+      final firstWriter = SupervisorMemoryWriter();
+      final secondWriter = SupervisorMemoryWriter();
+      final sessions = [
+        SupervisorMemorySession(firstEvents, firstWriter),
+        SupervisorMemorySession(secondEvents, secondWriter),
+      ];
+      var allocations = 0;
+      final adapter = transport(
+        firstEvents,
+        factory: () => sessions[allocations++],
+        additional: [secondEvents],
+      );
+      addTearDown(() {
+        firstWriter.unblock();
+        secondWriter.unblock();
+      });
+      final controller = PythonSyntaxReviewController(
+        files: request.files,
+        transport: adapter,
+      );
+      addTearDown(() async {
+        firstWriter.unblock();
+        secondWriter.unblock();
+        firstEvents.unblock();
+        secondEvents.unblock();
+        unawaited(firstEvents.end(code: 130));
+        unawaited(secondEvents.end(code: 130));
+        controller.dispose();
+        await tick();
+        await controller.retryCleanup();
+        await controller.released.timeout(const Duration(seconds: 2));
+      });
+      var checking = controller.check();
+      await tick();
+      await firstEvents.end(raw: reply);
+      await checking.timeout(const Duration(seconds: 2));
+      final last = controller.lastCompletedReport;
+      final lastRequest = controller.lastCompletedRequest;
+      expect(last!.status, PythonSyntaxStatus.parsed);
+      expect(last.grantsExecution, false);
+      checking = controller.check();
+      await tick();
+      await secondEvents.end(raw: reply);
+      await checking.timeout(const Duration(seconds: 2));
+      expect(controller.busy, true);
+      expect(controller.cleanupRequired, true);
+      expect(controller.report, isNull);
+      expect(controller.lastCompletedReport, same(last));
+      expect(controller.lastCompletedRequest, same(lastRequest));
+      await controller.check();
+      expect(allocations, 2);
+      expect(secondWriter.closes, 1);
+      secondEvents.releaseError = null;
+      await controller.retryCleanup().timeout(const Duration(seconds: 2));
+      expect(controller.busy, false);
+      expect(controller.report, isNull);
+      expect(controller.lastCompletedReport, same(last));
+      expect(controller.lastCompletedRequest, same(lastRequest));
+      expect(firstEvents.releases, 1);
+      expect(secondEvents.releases, 2);
+      expect(secondWriter.closes, 1);
+      expect(
+        secondWriter.frames.map(
+          (bytes) => jsonDecode(utf8.decode(bytes))['kind'],
+        ),
+        ['request', 'eof'],
+      );
+      expect(secondEvents.stops, 0);
+    },
+  );
+
   test(
     'report waits for startup, write, EOFs, exit and independent release',
     () async {
