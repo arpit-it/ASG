@@ -300,7 +300,9 @@ class PopenLifecycleTests(unittest.TestCase):
                 side_effect=lambda *args, **kwargs: _POPEN._execute_child(handle, *args, **kwargs)))
             decoded = stack.enter_context(mock.patch.object(handle, "_handle_exitstatus",
                                                               wraps=handle._handle_exitstatus))
-            with self.assertRaises(expected_error):
+            expectation = (self.assertRaises(expected_error) if expected_error is not None
+                           else contextlib.nullcontext())
+            with expectation:
                 _POPEN.__init__(handle, [executable], executable=executable,
                                 stdin=None, stdout=None, stderr=None, env={},
                                 text=False, close_fds=True, start_new_session=True)
@@ -308,15 +310,41 @@ class PopenLifecycleTests(unittest.TestCase):
             fork.assert_called_once()
             audit.assert_called_once_with("subprocess.Popen", executable, [executable], None, {})
             read_count = (0 if io_failure in ("write_close", "child_pipe_close")
-                          else 1 if io_failure == "read" else 2)
+                          else 1 if io_failure == "read" or not payload else 2)
             self.assertEqual(read.call_args_list, [mock.call(100, 50000)] * read_count)
         self.assertTrue(handle._child_created)
         self.assertEqual(handle.pid, 12345)
-        self.assertEqual(waits, [] if io_failure else [(12345, 0, lock_held)])
+        self.assertEqual(waits, [] if io_failure or not payload else [(12345, 0, lock_held)])
         self.assertEqual(lock.calls, [])
         self.assertEqual(closes, [101, 100])
         self.assertEqual(self.active, [])
         return handle, lock, list(decoded.call_args_list)
+
+    def test_constructor_success_still_requires_independent_child_authority(self):
+        for state in (ChildState.LOST, ChildState.LIVE):
+            with self.subTest(state=state):
+                handle, unused, decoded = self.exec_error_constructor(
+                    AssertionError("Empty error pipe must not wait"),
+                    payload=b"", expected_error=None)
+                self.assertTrue(handle._child_created)
+                self.assertIsNone(handle.returncode)
+                self.assertEqual(decoded, [])
+                memory_lock = MemoryLock()
+                kernel = Kernel(memory_lock)
+                kernel.handle, kernel.state = handle, state
+                capability = guard.FixedLaunchAuthority(
+                    kernel=kernel, context=Context(), reaper_lock=memory_lock).issue()
+                value = guard.ChildGuard(capability)
+                if state is ChildState.LOST:
+                    with self.assertRaises(guard.OwnershipLost):
+                        value.bind()
+                else:
+                    # Only explicit memory kernel evidence grants this fake proof.
+                    value.bind()
+                    self.assertIs(value.observe().state, ChildState.LIVE)
+                self.assertIsNone(value.receipt)
+                self.assertFalse(any(event in kernel.events for event in
+                                     ("term", "final", "reap")))
 
     def test_error_pipe_io_failure_retains_unobserved_created_handle(self):
         for failure in ("read", "partial_read", "close", "write_close", "child_pipe_close"):

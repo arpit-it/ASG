@@ -170,6 +170,52 @@ class BridgeTests(unittest.TestCase):
         child.signal_owned_group(child.observe_owned_child(), final=False)
         child.signal_owned_group(child.observe_owned_child(), final=True)
 
+    def test_initialized_constructor_cannot_dispatch_before_independent_binding(self):
+        for failure in ("lost", "foreign_identity", "nonexclusive"):
+            with self.subTest(failure=failure):
+                port, clock = ConstructorPipePort(), Clock()
+                value = core.OwnershipCore(port, clock=clock, deadline=20)
+                value.feed(request() + frame("eof")); value.advance()
+                port.lane.drain()
+                self.assertTrue(port.attempt.initialized and port.attempt.settled)
+                self.assertFalse(port.attempt.failed or port.attempt.aborted)
+                self.assertIs(port.attempt.original_handle, port.kernel.handle)
+                self.ticks(value, 3)
+                self.assertEqual(port.written, bytearray())
+                self.assertEqual(port.kernel.events, [])
+                if failure == "lost":
+                    port.kernel.state = core.ChildState.LOST
+                elif failure == "foreign_identity":
+                    port.kernel.foreign_identity = True
+                else:
+                    port.kernel.exclusive = False
+                with self.assertRaises(core.OwnershipLost):
+                    port.handoff_original()
+                self.ticks(value)
+                self.assertTrue(value.ownership_lost and value.owns_resources)
+                self.assertIsNone(value.cleanup)
+                self.assertIsNone(value.completed_payload)
+                self.assertEqual(port.written, bytearray())
+                self.assertEqual(port.releases, 0)
+                self.assertEqual((port.starts, port.provider.allocations,
+                                  port.provider.initializations), (1, 1, 1))
+                before = list(port.kernel.events)
+                self.assertFalse(any(event in before for event in
+                                     ("term", "final", "reap", "mark")))
+                port.kernel.state = core.ChildState.LIVE
+                port.kernel.foreign_identity = False
+                port.kernel.exclusive = True
+                self.assertFalse(port.child.retry_operation())
+                self.assertFalse(value.retry_cleanup())
+                self.ticks(value)
+                self.assertIs(port.attempt.original_handle, port.kernel.handle)
+                self.assertEqual(port.kernel.events, before)
+                self.assertEqual(port.written, bytearray())
+                self.assertEqual(port.releases, 0)
+                self.assertIsNone(port.child.child_receipt)
+                self.assertIsNone(value.cleanup)
+                self.assertIsNone(value.completed_payload)
+
     def test_consumed_constructor_status_cannot_recover_child_authority(self):
         for cancellation in ("stop", "owner_loss", "deadline"):
             for marker, state in ((17, core.ChildState.EXITED),
