@@ -153,7 +153,8 @@ class PythonSyntaxReport {
   String get summary => switch (status) {
     PythonSyntaxStatus.notRun => 'Python syntax review has not run.',
     PythonSyntaxStatus.parsed =>
-      'Python source parsed. Syntax only; code was not executed or approved.',
+      'Python AST parsing completed. Compiler context checks were not performed; '
+          'code was not executed or approved.',
     PythonSyntaxStatus.syntaxError =>
       'Python syntax errors reported. Code was not executed.',
     PythonSyntaxStatus.unsupported =>

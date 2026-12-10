@@ -2,6 +2,18 @@
 
 Created 25 October 2026. This is the ordered feature queue for the 15 minute development schedule. The product specification below supplies the broader scope. Existing work takes precedence over starting a new item.
 
+## F11-PY52 — Explicit AST-only report scope (#402)
+
+- Status: In progress; implemented AST-only summary clarification and fixed context fixtures;167relevantDarttests+18PythonworkerTestsPASS, analysis/formatclean. Started after the PY51 commit. Existing ast.parse-only requirement intentionally accepts some compiler-context-invalid module statements. Clarify the parsed report summary; no compiler or execution added.
+- Acceptance: parsed summary explicitly states compiler context checks were not performed and source was not executed/approved; fixed in-memory module return/break/nonlocal fixtures remain parsed with empty diagnostics and source-bound digest. Preserve status/schema, parser/worker asset bytes and native admission limits.
+- Validation: focused Dart report contract test and Python worker memory regressions; no generated-source compilation for execution, import, subprocess/model/install/build.
+
+## F11-PY51 — Python scaffold literal fidelity (#402)
+
+- Status: In progress; shared fixture plus Dart/Python tests implemented in owned #402 checkout,30focusedDarttests+1PythonASTtestPASS, analysis/formatclean and two temporarynegative mutations refused; committed localbc33cf8a, publication pending. Resume existing Python scaffold track/PR #1127. Local prerequisite rendered nine actual Dart template cases and parsed their Python AST/literals without execution; all preserve name/description, including quotes, escapes, Unicode separators, non-BMP text and maximum lengths. Existing tests decode Dart JSON literals but do not compare actual Python AST semantics, leaving this regression evidence ephemeral.
+- Acceptance: one shared fixed fixture ties actual Dart rendering to Python AST/literal validation; changed template bytes must fail the Dart comparison, and incorrect literals or injected module statements must fail Python parsing/shape checks. No generated-source import/execution or native runner admission; Python creation stays planned.
+- Validation: existing Dart template regressions plus new AST-only Python fixture test, fixture provenance/digests and actual selected plan. Scope existing template test, one fixture and one Python test; no production source change, install/build/model/process runner. Parent #402 remains open for native/runtime acceptance.
+
 ## F56-CI02 — Focused pull-request validation (owner request, 3 December 2026)
 
 - Status: Done; #1020 closed after verified PR #1021 merge7ab8592a1b894afe30d65b06d398d8fd2243ea09, exact reviewed head483779158141f9b754c0ceb457187f66b9debde4 and successful GitHub CI47065693358.  Ordinary PR publishing runs implemented/relevant Flutter/Python regressions, with relevant formatting/analysis and policy guards. Do not rerun every test or generate app builds on every PR. Preserve both required check names, failure/cancellation propagation, exact history-only allowlist, read-only permissions, pinned actions, approved runner routing, $0 budget, visibility and protections. Full regression/manual mode and main build-only verification remain available.

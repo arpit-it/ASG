@@ -45,6 +45,17 @@ class SyntaxWorkerTests(unittest.TestCase):
             self.assertEqual(data["files"], before)
             self.assertEqual(set(report), {"version", "requestDigest", "status", "parserVersion", "diagnostics"})
 
+    def test_ast_scope_does_not_claim_compiler_context_validation(self):
+        # These fixed inputs are parsed to AST only, never compiled for execution.
+        for source in ['return 1\n', 'break\n', 'nonlocal x\n']:
+            with self.subTest(source=source):
+                data = request({'main.py': source})
+                report = worker.review_request(data)
+                self.assertEqual(report['status'], 'parsed')
+                self.assertEqual(report['diagnostics'], [])
+                self.assertEqual(report['requestDigest'], data['requestDigest'])
+                self.assertEqual(data['files'], {'main.py': source})
+
     def test_source_byte_limits_and_order(self):
         files = {"test_main.py": "x" * 8192, "main.py": "#" + "🐍" * 4095 + "xxx"}
         self.assertEqual(sum(len(v.encode()) for v in files.values()), worker.MAX_TOTAL_BYTES)

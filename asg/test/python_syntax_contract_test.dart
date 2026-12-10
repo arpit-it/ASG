@@ -115,6 +115,11 @@ void main() {
       );
       if (status == PythonSyntaxStatus.parsed) {
         expect(decoded.summary, contains('not executed or approved'));
+        expect(decoded.summary, contains('AST parsing completed'));
+        expect(
+          decoded.summary,
+          contains('Compiler context checks were not performed'),
+        );
       }
     });
   }

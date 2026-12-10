@@ -2,6 +2,7 @@
 // Copyright 2026 Arpit Sinha
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:asg/models/output_stack.dart';
 import 'package:asg/models/python/python_cli_draft.dart';
@@ -9,6 +10,23 @@ import 'package:asg/services/python/python_cli_template.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('actual rendered source matches the shared Python AST fixture', () {
+    final fixture = jsonDecode(
+      File('test/fixtures/python_cli_scaffold.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    expect(fixture['version'], 1);
+    final cases = fixture['cases'] as List<dynamic>;
+    expect(cases, hasLength(9));
+    for (final value in cases) {
+      final entry = value as Map<String, dynamic>;
+      final draft = PythonCliDraft(
+        name: entry['name'] as String,
+        description: entry['description'] as String,
+      );
+      expect(PythonCliTemplate.render(draft), entry['files']);
+    }
+  });
+
   test('fixed independent source map is deterministic and immutable', () {
     final draft = PythonCliDraft(name: ' gallery ', description: ' Local art ');
     final first = PythonCliTemplate.render(draft);
