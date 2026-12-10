@@ -253,6 +253,91 @@ class NativePolicyTests(unittest.TestCase):
         self.assertFalse(base.exists())
 
 
+    def test_fixed_launch_closes_fixture_descriptors_with_viable_inheritance_controls(self):
+        import fcntl
+        source_text = r"""#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <unistd.h>
+int main(int argc,char **argv) {
+ if(argc!=2)return 2;
+ int fd=atoi(argv[1]);errno=0;int flags=fcntl(fd,F_GETFD);int fe=errno;
+ struct stat st;errno=0;int fs=fstat(fd,&st);int se=errno;
+ char body[64];errno=0;ssize_t count=read(fd,body,sizeof(body));int re=errno;
+ printf("{\"flags\":%d,\"flags_errno\":%d,\"fstat\":%d,\"fstat_errno\":%d,\"device\":%llu,\"inode\":%llu,\"read_count\":%zd,\"read_errno\":%d}\n",flags,fe,fs,se,fs==0?(unsigned long long)st.st_dev:0,fs==0?(unsigned long long)st.st_ino:0,count,re);
+ return 0;
+}
+"""
+        marker = b'ASG_OWNED_FD_CANARY'
+        with tempfile.TemporaryDirectory(prefix='asg-linked-fd-policy-') as temp:
+            base = Path(temp).resolve()
+            supplied = layout(str(base))
+            for name in supplied.__dataclass_fields__:
+                Path(getattr(supplied, name)).mkdir(mode=0o700, parents=True, exist_ok=True)
+            source = base / 'fd-canary.c'
+            source.write_text(source_text)
+            original = base / 'compiler-canary'
+            built = subprocess.run(['/usr/bin/xcrun', '--sdk', 'macosx', 'clang',
+                                    '-x', 'c', '-fno-modules', '-Wall', '-Wextra', '-Werror', '-Os',
+                                    str(source), '-o', str(original)],
+                                   capture_output=True, timeout=30, close_fds=True)
+            self.assertEqual(built.returncode, 0, built.stderr.decode(errors='replace')[:1024])
+            runtime = Path(supplied.private_sdk) / 'bin/dartaotruntime'
+            runtime.parent.mkdir(mode=0o700)
+            runtime.write_bytes(original.read_bytes())
+            runtime.chmod(0o700)
+            profile = base / 'policy.sb'
+            profile.write_text(policy.linked_analyzer_profile(supplied))
+            profile.chmod(0o600)
+            target = Path(supplied.original_copy) / 'owned-marker'
+            target.write_bytes(marker)
+            initial = os.open(target, os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                held = fcntl.fcntl(initial, fcntl.F_DUPFD_CLOEXEC, 64)
+            finally:
+                os.close(initial)
+            try:
+                self.assertTrue(64 <= held < 128)
+                os.set_inheritable(held, True)
+                identity = os.fstat(held)
+                for sandboxed in (False, True):
+                    for inherit in (True, False):
+                        with self.subTest(sandboxed=sandboxed, deliberate_inheritance=inherit):
+                            os.lseek(held, 0, os.SEEK_SET)
+                            argv = (['/usr/bin/sandbox-exec', '-f', str(profile)] if sandboxed else [])
+                            argv += [str(runtime), str(held)]
+                            options = dict(cwd=supplied.work, env={'PATH': '/usr/bin:/bin', 'LANG': 'en_US.UTF-8'},
+                                           stdin=subprocess.DEVNULL, capture_output=True, timeout=10,
+                                           close_fds=True, start_new_session=False)
+                            if inherit:
+                                options['pass_fds'] = (held,)
+                            # Configuration matches the production launch's descriptor
+                            # boundary; the deliberate control is the only pass_fds use.
+                            result = subprocess.run(argv, **options)
+                            self.assertEqual(result.returncode, 0, result.stderr.decode(errors='replace'))
+                            observed = json.loads(result.stdout)
+                            if inherit:
+                                self.assertGreaterEqual(observed['flags'], 0)
+                                self.assertEqual(observed['fstat'], 0)
+                                self.assertEqual(observed['read_count'], len(marker))
+                                self.assertEqual((observed['device'], observed['inode']),
+                                                 (identity.st_dev, identity.st_ino))
+                            else:
+                                self.assertEqual((observed['flags'], observed['flags_errno']), (-1, errno.EBADF))
+                                self.assertEqual((observed['fstat'], observed['fstat_errno']), (-1, errno.EBADF))
+                                self.assertEqual(observed['read_errno'], errno.EBADF)
+                after = os.fstat(held)
+                self.assertEqual((after.st_dev, after.st_ino), (identity.st_dev, identity.st_ino))
+                os.lseek(held, 0, os.SEEK_SET)
+                self.assertEqual(os.read(held, 64), marker)
+                self.assertEqual(target.read_bytes(), marker)
+            finally:
+                os.close(held)
+        self.assertFalse(base.exists())
+
+
     def test_fixed_runtime_allowlist_and_protected_aliases_with_viable_controls(self):
         # Fixed authored fixture only, built by the existing Mac test toolchain.
         # The strict fixture uses the unmodified production policy: no bootstrap
