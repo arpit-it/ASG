@@ -248,7 +248,8 @@ class PopenLifecycleTests(unittest.TestCase):
         # A real constructor exception alone would not justify "no child".
 
     def exec_error_constructor(self, response, *, lock_held=False,
-                               payload=b"OSError:2:", expected_error=FileNotFoundError):
+                               payload=b"OSError:2:", expected_error=FileNotFoundError,
+                               io_failure=None):
         handle = PopenMemoryHarness(wait=FakeWait())
         handle._child_created = False
         lock = MemoryLock()
@@ -270,6 +271,18 @@ class PopenLifecycleTests(unittest.TestCase):
         def fake_close(fd):
             self.assertIn(fd, (100, 101))
             closes.append(fd)
+            if ((io_failure == "close" and fd == 100)
+                    or (io_failure == "write_close" and fd == 101)):
+                raise OSError(errno.EIO, "fixture close failure")
+        def fake_close_child_pipes(*args):
+            if io_failure == "child_pipe_close":
+                raise OSError(errno.EIO, "fixture child-pipe close failure")
+            handle._closed_child_pipe_fds = True
+        read_effects = [payload, b""]
+        if io_failure == "read":
+            read_effects = [OSError(errno.EIO, "fixture read failure")]
+        elif io_failure == "partial_read":
+            read_effects = [payload, OSError(errno.EIO, "fixture partial read failure")]
         with contextlib.ExitStack() as stack:
             cleanup = stack.enter_context(mock.patch.object(subprocess, "_cleanup", return_value=None))
             stack.enter_context(mock.patch.object(subprocess.threading, "Lock", return_value=lock))
@@ -277,12 +290,12 @@ class PopenLifecycleTests(unittest.TestCase):
             fork = stack.enter_context(mock.patch.object(subprocess, "_fork_exec", side_effect=fake_fork))
             audit = stack.enter_context(mock.patch.object(subprocess.sys, "audit", return_value=None))
             stack.enter_context(mock.patch.object(os, "pipe", return_value=(100, 101)))
-            read = stack.enter_context(mock.patch.object(os, "read", side_effect=[payload, b'']))
+            read = stack.enter_context(mock.patch.object(os, "read", side_effect=read_effects))
             stack.enter_context(mock.patch.object(os, "close", side_effect=fake_close))
             stack.enter_context(mock.patch.object(os, "waitpid", side_effect=fake_wait))
             stack.enter_context(mock.patch.object(os, "dup", side_effect=AssertionError("No fd duplication")))
             stack.enter_context(mock.patch.object(handle, "_close_pipe_fds", create=True,
-                side_effect=lambda *args: setattr(handle, "_closed_child_pipe_fds", True)))
+                side_effect=fake_close_child_pipes))
             stack.enter_context(mock.patch.object(handle, "_execute_child",
                 side_effect=lambda *args, **kwargs: _POPEN._execute_child(handle, *args, **kwargs)))
             decoded = stack.enter_context(mock.patch.object(handle, "_handle_exitstatus",
@@ -294,14 +307,39 @@ class PopenLifecycleTests(unittest.TestCase):
             cleanup.assert_called_once_with()
             fork.assert_called_once()
             audit.assert_called_once_with("subprocess.Popen", executable, [executable], None, {})
-            self.assertEqual(read.call_args_list, [mock.call(100, 50000), mock.call(100, 50000)])
+            read_count = (0 if io_failure in ("write_close", "child_pipe_close")
+                          else 1 if io_failure == "read" else 2)
+            self.assertEqual(read.call_args_list, [mock.call(100, 50000)] * read_count)
         self.assertTrue(handle._child_created)
         self.assertEqual(handle.pid, 12345)
-        self.assertEqual(waits, [(12345, 0, lock_held)])
+        self.assertEqual(waits, [] if io_failure else [(12345, 0, lock_held)])
         self.assertEqual(lock.calls, [])
         self.assertEqual(closes, [101, 100])
         self.assertEqual(self.active, [])
         return handle, lock, list(decoded.call_args_list)
+
+    def test_error_pipe_io_failure_retains_unobserved_created_handle(self):
+        for failure in ("read", "partial_read", "close", "write_close", "child_pipe_close"):
+            with self.subTest(failure=failure):
+                handle, unused, decoded = self.exec_error_constructor(
+                    AssertionError("No private wait is allowed after IO failure"),
+                    io_failure=failure, expected_error=OSError)
+                self.assertTrue(handle._child_created)
+                self.assertIsNone(handle.returncode)
+                self.assertEqual(decoded, [])
+                # None is not proof of no child or of owned unreaped identity.
+                memory_lock = MemoryLock()
+                kernel = Kernel(memory_lock)
+                kernel.handle = handle
+                kernel.state = ChildState.LOST  # Independently supplied fake evidence.
+                capability = guard.FixedLaunchAuthority(
+                    kernel=kernel, context=Context(), reaper_lock=memory_lock).issue()
+                value = guard.ChildGuard(capability)
+                with self.assertRaises(guard.OwnershipLost):
+                    value.bind()
+                self.assertIsNone(value.receipt)
+                self.assertFalse(any(event in kernel.events for event in
+                                     ("term", "final", "reap")))
 
     def test_exec_error_diagnostic_failure_does_not_undo_private_wait(self):
         for payload, expected_error in (
