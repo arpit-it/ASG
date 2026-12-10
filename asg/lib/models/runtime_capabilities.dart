@@ -11,7 +11,9 @@ class RuntimeCapabilities {
 
   factory RuntimeCapabilities.fromJson(Object? value) {
     const invalid = FormatException('Invalid runtime capability report.');
-    if (value is! Map<String, dynamic> || value['schema_version'] != 1) {
+    if (value is! Map<String, dynamic> ||
+        value['schema_version'] is! int ||
+        value['schema_version'] != 1) {
       throw invalid;
     }
     final host = value['host'];
