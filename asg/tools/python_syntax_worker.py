@@ -175,16 +175,31 @@ def encode_report(report):
     return raw
 
 
+def _diagnostic(message):
+    # A closed/failed stderr must not turn a fixed refusal into a traceback.
+    try:
+        sys.stderr.write(message)
+        sys.stderr.flush()
+    except Exception:
+        pass
+
+
 def main():
     try:
-        raw = sys.stdin.buffer.read(MAX_REQUEST_BYTES + 1)
-        report = review_request(decode_request(raw))
-        sys.stdout.buffer.write(encode_report(report) + b"\n")
-        return 0
-    except (RequestRefused, ValueError):
-        sys.stderr.write("Python syntax request refused.\n")
-        return 2
+        try:
+            raw = sys.stdin.buffer.read(MAX_REQUEST_BYTES + 1)
+            report = review_request(decode_request(raw))
+            sys.stdout.buffer.write(encode_report(report) + b"\n")
+            sys.stdout.buffer.flush()
+            return 0
+        except (RequestRefused, ValueError):
+            _diagnostic("Python syntax request refused.\n")
+            return 2
+        except Exception:
+            _diagnostic("Python syntax worker failed.\n")
+            return 3
     except KeyboardInterrupt:
+        # Includes interruption while reporting a prior failure.
         return 130
 
 

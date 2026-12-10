@@ -90,7 +90,7 @@ void main() {
     expect(c.refused, 0);
   });
 
-  for (final code in [-1, 2, 130]) {
+  for (final code in [-1, 2, 3, 130]) {
     test(
       'exit $code immediately refuses but waits for both channels',
       () async {

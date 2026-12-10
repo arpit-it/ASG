@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright 2026 Arpit Sinha
 import ast
+import contextlib
+import io
 import hashlib
 import importlib.util
 import json
@@ -9,9 +11,10 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 import warnings
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 SPEC = importlib.util.spec_from_file_location("syntax_worker", Path(__file__).with_name("python_syntax_worker.py"))
 worker = importlib.util.module_from_spec(SPEC)
@@ -174,6 +177,68 @@ class SyntaxWorkerTests(unittest.TestCase):
             self.assertEqual(refused.returncode, 2)
             self.assertEqual(refused.stdout, b"")
             self.assertEqual(refused.stderr, b"Python syntax request refused.\n")
+
+
+class SyntaxWorkerBoundaryTests(unittest.TestCase):
+    """Injected streams only: no CLI, child, project import or source execution."""
+    def run_main(self, *, raw=b"{}", read_error=None, write_error=None, diagnostic_error=None,
+                 flush_error=None, diagnostic_flush_error=None):
+        source, output, diagnostic = io.BytesIO(raw), io.BytesIO(), io.StringIO()
+        if read_error is not None:
+            source = Mock(); source.read.side_effect = read_error
+        if write_error is not None:
+            output = Mock(); output.write.side_effect = write_error
+        if diagnostic_error is not None:
+            diagnostic = Mock(); diagnostic.write.side_effect = diagnostic_error
+        if flush_error is not None:
+            output = Mock(wraps=output); output.flush.side_effect = flush_error
+        if diagnostic_flush_error is not None:
+            diagnostic = Mock(wraps=diagnostic)
+            diagnostic.flush.side_effect = diagnostic_flush_error
+        with contextlib.ExitStack() as stack:
+            for name in ("Popen", "run"):
+                stack.enter_context(patch.object(subprocess, name,
+                    side_effect=AssertionError("No native launch")))
+            for name, value in (("stdin", SimpleNamespace(buffer=source)),
+                                ("stdout", SimpleNamespace(buffer=output)),
+                                ("stderr", diagnostic)):
+                stack.enter_context(patch.object(worker.sys, name, value))
+            code = worker.main()
+        return (code, output.getvalue() if write_error is None else b"",
+                diagnostic.getvalue() if diagnostic_error is None else "")
+
+    def test_unexpected_stream_failures_have_fixed_nonpassing_diagnostic(self):
+        for error in (OSError("PRIVATE input fixture"), MemoryError("PRIVATE memory fixture")):
+            with self.subTest(error=type(error)):
+                self.assertEqual(self.run_main(read_error=error),
+                                 (3, b"", "Python syntax worker failed.\n"))
+        self.assertEqual(self.run_main(raw=json.dumps(request()).encode(),
+                                       write_error=BrokenPipeError("PRIVATE output fixture")),
+                         (3, b"", "Python syntax worker failed.\n"))
+
+        code, unused, diagnostic = self.run_main(raw=json.dumps(request()).encode(),
+                                                 flush_error=OSError("PRIVATE flush fixture"))
+        self.assertEqual((code, diagnostic), (3, "Python syntax worker failed.\n"))
+
+    def test_failed_diagnostic_is_best_effort_and_never_claims_success(self):
+        self.assertEqual(self.run_main(diagnostic_error=OSError("PRIVATE diagnostic fixture")),
+                         (2, b"", ""))
+        self.assertEqual(self.run_main(read_error=OSError("PRIVATE input fixture"),
+                                       diagnostic_error=OSError("PRIVATE diagnostic fixture")),
+                         (3, b"", ""))
+
+        self.assertEqual(self.run_main(diagnostic_flush_error=OSError("PRIVATE flush fixture")),
+                         (2, b"", "Python syntax request refused.\n"))
+
+    def test_interrupt_during_input_or_diagnostic_preserves_cancellation(self):
+        self.assertEqual(self.run_main(read_error=KeyboardInterrupt()), (130, b"", ""))
+        self.assertEqual(self.run_main(diagnostic_error=KeyboardInterrupt()), (130, b"", ""))
+
+    def test_normal_and_refused_stream_behavior_remains_explicit(self):
+        self.assertEqual(self.run_main(), (2, b"", "Python syntax request refused.\n"))
+        code, output, diagnostic = self.run_main(raw=json.dumps(request()).encode())
+        self.assertEqual((code, diagnostic), (0, ""))
+        self.assertEqual(json.loads(output)["status"], "parsed")
 
 
 if __name__ == "__main__":

@@ -59,7 +59,7 @@ class PythonSyntaxSupervisorAsset {
     loaderAssetPath: (
       length: 8543,
       digest:
-          '867dd2b7be89de60619f3d3eb2760e6a3531fa87b3a02c876dafea3d4d89f24c',
+          '7dcb11d324b0e8cddbe748508409c66758dff602f900bfc81586e98dc6b44612',
     ),
   };
   static const _invalid = FormatException(

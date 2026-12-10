@@ -135,7 +135,7 @@ void main() {
       expect(asset.bytes, original);
       expect(asset.bytes.keys.toList(), PythonSyntaxSupervisorAsset.assetPaths);
       expect(asset.bytes.values.map((bytes) => bytes.length), [
-        7274,
+        7728,
         4570,
         26797,
         14729,

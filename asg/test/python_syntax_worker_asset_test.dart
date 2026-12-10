@@ -22,7 +22,7 @@ void main() {
     () async {
       final worker = await PythonSyntaxWorkerAsset.load(rootBundle.load);
       expect(worker.bytes, original);
-      expect(worker.bytes.length, 7274);
+      expect(worker.bytes.length, 7728);
       expect(worker.grantsExecution, false);
       expect(PythonSyntaxWorkerAsset.protocolVersion, 1);
       expect(PythonSyntaxWorkerAsset.requiredPythonVersion, '3.12');
