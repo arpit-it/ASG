@@ -2110,6 +2110,37 @@ class BootstrapSnapshotTests(unittest.TestCase):
             self.assertFalse((root / 'sdk-session').exists())
 
 
+    def test_sdk_launch_rejects_cross_mode_and_malformed_labels_before_open(self):
+        root, context = self.fixture_launch()
+        variants = [
+            {**context, 'scope': 'asg-linked-analysis-bootstrap-launch'},
+            {**context, 'scope': context['scope'] + '\n'},
+            {**context, 'mode': 'analysis'},
+        ]
+        for suffix in ('\n', '\r', '\r\n', '\u2028', '\u2029', ' ', '\x00'):
+            for key in ('nonce', 'request_sha256'):
+                variants.append({**context, key: context[key] + suffix})
+                midpoint = len(context[key]) // 2
+                variants.append({**context, key: context[key][:midpoint] + suffix + context[key][midpoint:]})
+        for variant in variants:
+            with self.subTest(scope=variant['scope'], nonce=variant['nonce'],
+                              digest=variant['request_sha256'], mode=variant.get('mode')):
+                opened = []
+                def observed(event, state):
+                    if event.startswith('open:'):
+                        opened.append(event)
+                # Pass matching argv labels: lexical refusal cannot rely only on
+                # disagreement between the context and separate launch arguments.
+                code, output, errors, state, dispatched, loaded = self.run_launch(
+                    root, variant, mutate=observed)
+                self.assertEqual((code, output), (2, ''))
+                self.assertFalse(opened)
+                self.assertFalse(dispatched)
+                self.assertFalse(loaded)
+                self.assertFalse(state['_fds'])
+                self.assertFalse((root / 'sdk-session').exists())
+
+
     def test_utf8_privacy_and_literal_root_guards_before_markers_or_modules(self):
         for name in ('request.json', *self.names):
             with self.subTest(utf8=name):
