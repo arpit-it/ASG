@@ -423,16 +423,17 @@ class SupervisorLoaderTests(unittest.TestCase):
                      'Installed CPython3.12 import implementation required')
 class InstalledImportCacheTests(unittest.TestCase):
     """Outer runtime trust prerequisite, not the closed own-module loader."""
-    def cached_code(self, *, stale, checked_hash=False):
+    def cached_code(self, *, stale, checked_hash=False, unchecked_hash=False,
+                    hash_policy='always'):
         name, path = '_asg_cache_probe_not_imported', '/fixed/asg_cache_probe.py'
         source, cached_source = b'source_marker=1\n', b'cached_marker=1\n'
         self.assertEqual(len(source), len(cached_source))
         cache_path = importlib.util.cache_from_source(path)
         cached = compile(cached_source, path, 'exec')  # Code object only, never executed.
-        if checked_hash:
+        if checked_hash or unchecked_hash:
             header_source = b'other_marker=1\n' if stale else source
             data = bytes(import_external._code_to_hash_pyc(
-                cached, importlib.util.source_hash(header_source), checked=True))
+                cached, importlib.util.source_hash(header_source), checked=not unchecked_hash))
         else:
             data = bytes(import_external._code_to_timestamp_pyc(
                 cached, mtime=1235 if stale else 1234, source_size=len(source)))
@@ -459,7 +460,7 @@ class InstalledImportCacheTests(unittest.TestCase):
                 side_effect=AssertionError('No native file stat')))
             stack.enter_context(mock.patch.object(sys, 'dont_write_bytecode', True))
             stack.enter_context(mock.patch.object(import_external._imp,
-                                                   'check_hash_based_pycs', 'always'))
+                                                   'check_hash_based_pycs', hash_policy))
             result = source_loader.get_code(name)
             stats.assert_called_once_with(path)
             writes.assert_not_called()
@@ -487,6 +488,18 @@ class InstalledImportCacheTests(unittest.TestCase):
 
     def test_mismatched_checked_hash_falls_back_to_source_without_writing(self):
         code, paths, cache_path, path = self.cached_code(stale=True, checked_hash=True)
+        self.assertEqual(code.co_names, ('source_marker',))
+        self.assertEqual(paths, [cache_path, path])
+
+    def test_default_unchecked_hash_cache_does_not_read_source_contents(self):
+        code, paths, cache_path, unused = self.cached_code(
+            stale=True, unchecked_hash=True, hash_policy='default')
+        self.assertEqual(code.co_names, ('cached_marker',))
+        self.assertEqual(paths, [cache_path])
+
+    def test_forced_check_of_unchecked_hash_cache_falls_back_to_source(self):
+        code, paths, cache_path, path = self.cached_code(
+            stale=True, unchecked_hash=True, hash_policy='always')
         self.assertEqual(code.co_names, ('source_marker',))
         self.assertEqual(paths, [cache_path, path])
 
