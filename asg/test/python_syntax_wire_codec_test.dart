@@ -48,6 +48,55 @@ void main() {
     },
   );
 
+  test('supervisor frames preserve typed request and logical controls', () {
+    final bytes = PythonSyntaxWireCodec.encodeSupervisorRequest(request);
+    // Shared actual-byte contract with Python ControlDecoder's fixture.
+    expect(
+      base64Encode(bytes),
+      'eyJ2ZXJzaW9uIjoxLCJraW5kIjoicmVxdWVzdCIsInJlcXVlc3QiOnsidmVyc2lvbiI6MSwicmVxdWVzdERpZ2VzdCI6IjEzZDVhNDFhY2RjNTMxMTUyYzMwN2IzNWNiY2EwYThjMjkxNmRlYjAyN2U0MzIwYWYwYjEyNzE4N2MyNDA2OTQiLCJmaWxlcyI6eyJtYWluLnB5IjoicHJpbnQoXCLwn5iAXCIpXG4ifX19Cg==',
+    );
+    final line = utf8.decode(bytes);
+    expect(line.endsWith('\n'), true);
+    expect(line.substring(0, line.length - 1), isNot(contains('\n')));
+    expect(jsonDecode(line), {
+      'version': 1,
+      'kind': 'request',
+      'request': {
+        'version': 1,
+        'requestDigest': request.digest,
+        'files': request.files,
+      },
+    });
+    expect(() => bytes.add(0), throwsUnsupportedError);
+    final eof = PythonSyntaxWireCodec.encodeSupervisorEof();
+    final stop = PythonSyntaxWireCodec.encodeSupervisorStop();
+    expect(utf8.decode(eof), '{"version":1,"kind":"eof"}\n');
+    expect(utf8.decode(stop), '{"version":1,"kind":"stop"}\n');
+    expect(() => eof[0] = 0, throwsUnsupportedError);
+    expect(() => stop.clear(), throwsUnsupportedError);
+    expect(
+      bytes.length,
+      lessThanOrEqualTo(PythonSyntaxWireCodec.maxRequestBytes),
+    );
+  });
+
+  test('maximal escaped source fits the full supervisor envelope and LF', () {
+    final source = String.fromCharCode(0) * PythonSyntaxRequest.maxFileBytes;
+    final bounded = PythonSyntaxRequest({
+      'main.py': source,
+      'test_main.py': source.substring(
+        0,
+        PythonSyntaxRequest.maxTotalBytes - source.length,
+      ),
+    });
+    expect(
+      PythonSyntaxWireCodec.encodeSupervisorRequest(bounded).length,
+      lessThanOrEqualTo(PythonSyntaxWireCodec.maxRequestBytes),
+    );
+    final raw = jsonDecode(utf8.decode(PythonSyntaxWireCodec.encode(bounded)));
+    expect(raw, isNot(contains('kind')));
+  });
+
   test('maximal escaped sources fit worker request bound', () {
     final source = String.fromCharCode(0) * PythonSyntaxRequest.maxFileBytes;
     final bounded = PythonSyntaxRequest({

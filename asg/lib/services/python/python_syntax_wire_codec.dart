@@ -10,14 +10,37 @@ import 'python_syntax_report_codec.dart';
 class PythonSyntaxWireCodec {
   static const maxRequestBytes = 160 * 1024;
 
+  /// Outer supervisor framing only. Logical EOF keeps its control input open
+  /// for Stop; a future adapter must separately own physical pipe settlement.
+  static List<int> encodeSupervisorRequest(PythonSyntaxRequest request) {
+    final envelope = {
+      'version': 1,
+      'kind': 'request',
+      'request': _requestData(request),
+    };
+    final bytes = utf8.encode('${jsonEncode(envelope)}\n');
+    if (bytes.length > maxRequestBytes) {
+      throw const FormatException(
+        'Python syntax supervisor frame exceeds its byte limit.',
+      );
+    }
+    return List<int>.unmodifiable(bytes);
+  }
+
+  static List<int> encodeSupervisorEof() =>
+      List<int>.unmodifiable(utf8.encode('{"version":1,"kind":"eof"}\n'));
+
+  static List<int> encodeSupervisorStop() =>
+      List<int>.unmodifiable(utf8.encode('{"version":1,"kind":"stop"}\n'));
+
+  static Map<String, Object> _requestData(PythonSyntaxRequest request) => {
+    'version': 1,
+    'requestDigest': request.digest,
+    'files': request.files,
+  };
+
   static List<int> encode(PythonSyntaxRequest request) {
-    final bytes = utf8.encode(
-      jsonEncode({
-        'version': 1,
-        'requestDigest': request.digest,
-        'files': request.files,
-      }),
-    );
+    final bytes = utf8.encode(jsonEncode(_requestData(request)));
     if (bytes.length > maxRequestBytes) {
       throw const FormatException(
         'Python syntax request exceeds its byte limit.',
@@ -29,9 +52,10 @@ class PythonSyntaxWireCodec {
 
 /// One reply's separate bounded channels. Never exposes partial passing data.
 ///
-/// A future host must close stdin after writing the request, own process cleanup,
-/// and call finish only after exit and BOTH output streams have settled. This
-/// object supplies no process or cancellation authority.
+/// A raw inner-worker host closes its input after the request. A supervisor
+/// adapter instead sends logical EOF and retains its physical control stream
+/// for Stop. The host owns cleanup and calls finish only after exit and BOTH
+/// output streams settle. This object supplies no process/cancellation authority.
 class PythonSyntaxReplyCollector {
   PythonSyntaxReplyCollector(this.request);
 

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright 2026 Arpit Sinha
+import base64
 import dataclasses
 import hashlib
 import json
@@ -22,6 +23,29 @@ def frame(kind, **values):
 
 
 class ProtocolTests(unittest.TestCase):
+    def test_actual_dart_wire_contract_keeps_logical_eof_distinct(self):
+        # Golden bytes are asserted by the Dart producer test too. Decoding is
+        # source-data validation only, never worker parsing or execution.
+        wire = base64.b64decode("eyJ2ZXJzaW9uIjoxLCJraW5kIjoicmVxdWVzdCIsInJlcXVlc3QiOnsidmVyc2lvbiI6MSwicmVxdWVzdERpZ2VzdCI6IjEzZDVhNDFhY2RjNTMxMTUyYzMwN2IzNWNiY2EwYThjMjkxNmRlYjAyN2U0MzIwYWYwYjEyNzE4N2MyNDA2OTQiLCJmaWxlcyI6eyJtYWluLnB5IjoicHJpbnQoXCLwn5iAXCIpXG4ifX19Cg==", validate=True)
+        eof, stop = b'{"version":1,"kind":"eof"}\n', b'{"version":1,"kind":"stop"}\n'
+        self.assertEqual(len(wire), 178)
+        with mock.patch.object(protocol.worker.ast, "parse") as parse, \
+                mock.patch.object(protocol.worker, "review_request") as review:
+            decoder = protocol.ControlDecoder()
+            actions = []
+            for byte in wire + eof:
+                actions.extend(decoder.feed(bytes([byte])))
+            self.assertEqual([a.kind for a in actions], ["request", "eof"])
+            self.assertEqual(json.loads(actions[0].request_bytes), request())
+            self.assertFalse(decoder.revoked)
+            self.assertEqual([a.kind for a in decoder.finish()], ["stop"])
+            self.assertTrue(decoder.revoked)
+            decoder = protocol.ControlDecoder()
+            actions = decoder.feed(wire + eof + stop)
+            self.assertEqual([a.kind for a in actions], ["request", "eof", "stop"])
+            self.assertTrue(decoder.revoked)
+        parse.assert_not_called(); review.assert_not_called()
+
     def test_fragmented_unicode_request_eof_then_stop(self):
         decoder = protocol.ControlDecoder()
         actions = []
