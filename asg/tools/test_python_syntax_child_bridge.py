@@ -2,6 +2,7 @@
 # Copyright 2026 Arpit Sinha
 """Pure guard/core composition with an injected pipe fake; no launched worker."""
 import dataclasses
+import sys
 import unittest
 
 import python_syntax_child_bridge as bridge
@@ -168,6 +169,66 @@ class BridgeTests(unittest.TestCase):
         port.kernel.state = core.ChildState.EXITED
         child.signal_owned_group(child.observe_owned_child(), final=False)
         child.signal_owned_group(child.observe_owned_child(), final=True)
+
+    def test_consumed_constructor_status_cannot_recover_child_authority(self):
+        for cancellation in ("stop", "owner_loss", "deadline"):
+            for marker, state in ((17, core.ChildState.EXITED),
+                                  (sys.maxsize, core.ChildState.EXITED),
+                                  (None, core.ChildState.LOST)):
+                with self.subTest(cancellation=cancellation, marker=marker, state=state):
+                    port, clock = ConstructorPipePort(), Clock()
+                    value = core.OwnershipCore(port, clock=clock, deadline=20)
+                    value.feed(request() + frame("eof")); value.advance()
+
+                    def fail_after_wait():
+                        port.kernel.handle.returncode = marker
+                        # LOST is explicit fake kernel evidence, not inferred from None.
+                        port.kernel.state = state
+                        if cancellation == "stop":
+                            value.stop()
+                        elif cancellation == "owner_loss":
+                            port.app_owner = core.OwnerState.LOST
+                        else:
+                            clock.value = 20.0
+
+                    port.provider.on_initialize = fail_after_wait
+                    port.provider.failure = True
+                    port.lane.drain()
+                    self.assertTrue(port.attempt.failed and port.attempt.settled)
+                    self.assertFalse(port.attempt.aborted)
+                    self.assertIs(port.attempt.original_handle, port.kernel.handle)
+                    self.assertIsInstance(port.attempt.observation(), core.StartupPending)
+                    value.advance()
+                    self.assertEqual(port.kernel.events, [])
+                    with self.assertRaises(core.OwnershipLost):
+                        port.handoff_original()
+                    self.ticks(value)
+                    self.assertTrue(value.ownership_lost and value.owns_resources)
+                    self.assertIsNone(value.cleanup)
+                    self.assertIsNone(value.completed_payload)
+                    self.assertEqual(port.written, bytearray())
+                    self.assertEqual(port.releases, 0)
+                    self.assertEqual((port.starts, port.provider.allocations,
+                                      port.provider.initializations), (1, 1, 1))
+                    original_bridge = port.child
+                    before = list(port.kernel.events)
+                    self.assertFalse(any(event in before for event in
+                                         ("term", "final", "reap", "mark")))
+                    port.kernel.handle.returncode = None
+                    port.kernel.state = core.ChildState.LIVE
+                    with self.assertRaises(AssertionError):
+                        port.handoff_original()
+                    self.assertIs(port.child, original_bridge)
+                    self.assertIs(port.attempt.original_handle, port.kernel.handle)
+                    self.assertFalse(port.child.retry_operation())
+                    self.assertFalse(value.retry_cleanup())
+                    self.ticks(value)
+                    self.assertEqual(port.kernel.events, before)
+                    self.assertEqual(port.written, bytearray())
+                    self.assertIsNone(value.completed_payload)
+                    self.assertIsNone(port.child.child_receipt)
+                    self.assertIsNone(value.cleanup)
+                    self.assertEqual(port.releases, 0)
 
     def test_entered_constructor_failure_retains_original_through_guard_mark_recovery(self):
         port, clock = ConstructorPipePort(), Clock()
