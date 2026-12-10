@@ -170,6 +170,94 @@ class BridgeTests(unittest.TestCase):
         child.signal_owned_group(child.observe_owned_child(), final=False)
         child.signal_owned_group(child.observe_owned_child(), final=True)
 
+    def test_initialized_constructor_release_callback_cannot_publish_or_reenter(self):
+        class CallbackReleasePort(ConstructorPipePort):
+            on_release = None
+
+            def release(self):
+                released = super().release()
+                callback, self.on_release = self.on_release, None
+                if callback is not None:
+                    callback()
+                return released
+
+        for action in ("advance", "stop", "deadline", "owner_loss"):
+            with self.subTest(action=action):
+                port, clock = CallbackReleasePort(), Clock()
+                value = core.OwnershipCore(port, clock=clock, deadline=20)
+                value.feed(request() + frame("eof")); value.advance()
+                port.lane.drain(); port.handoff_original(); value.advance()
+                calls = []
+
+                def during_release():
+                    calls.append(action)
+                    self.assertTrue(value.owns_resources)
+                    self.assertIsNone(value.cleanup)
+                    self.assertIsNone(value.completed_payload)
+                    before = list(port.kernel.events)
+                    value.advance()
+                    self.assertFalse(value.retry_cleanup())
+                    self.assertEqual(port.kernel.events, before)
+                    if action == "stop":
+                        value.stop()
+                    elif action == "deadline":
+                        clock.value = 20.0
+                    elif action == "owner_loss":
+                        port.app_owner = core.OwnerState.LOST
+
+                port.on_release = during_release
+                clock.value = 19.0
+                port.exited(); self.ticks(value)
+                self.assertEqual(calls, [action])
+                self.assertEqual(port.releases, 1)
+                self.assertIsNotNone(value.cleanup)
+                self.assertFalse(value.owns_resources)
+                self.assertEqual(value.completed_payload is not None, action == "advance")
+                self.assertEqual(port.kernel.events.count("take"), 1)
+                self.assertEqual(port.kernel.events.count("reap"), 1)
+                self.assertIs(port.attempt.original_handle, port.kernel.handle)
+                self.assertEqual((port.starts, port.provider.allocations,
+                                  port.provider.initializations), (1, 1, 1))
+
+    def test_initialized_constructor_uncertain_release_requires_explicit_retry(self):
+        class UncertainReleasePort(ConstructorPipePort):
+            release_uncertain = True
+
+            def release(self):
+                released = super().release()
+                if self.release_uncertain:
+                    raise RuntimeError("PRIVATE release fixture")
+                return released
+
+        port, clock = UncertainReleasePort(), Clock()
+        value = core.OwnershipCore(port, clock=clock, deadline=20)
+        value.feed(request() + frame("eof")); value.advance()
+        port.lane.drain(); port.handoff_original(); value.advance()
+        port.exited(); self.ticks(value)
+        self.assertTrue(value.cleanup_failed and value.owns_resources)
+        self.assertIs(port.attempt.original_handle, port.kernel.handle)
+        self.assertIsNotNone(port.child.child_receipt)
+        self.assertIsNone(value.cleanup)
+        self.assertIsNone(value.completed_payload)
+        self.assertEqual(value.reason, "worker boundary refused")
+        before = list(port.kernel.events)
+        written = bytes(port.written)
+        releases = port.releases
+        port.release_uncertain = False
+        self.ticks(value)
+        self.assertIsNone(value.cleanup)
+        self.assertEqual(port.releases, releases)
+        self.assertTrue(value.retry_cleanup())
+        self.ticks(value)
+        self.assertIsNotNone(value.cleanup)
+        self.assertFalse(value.owns_resources)
+        self.assertIsNone(value.completed_payload)
+        self.assertEqual(port.kernel.events, before)
+        self.assertEqual(bytes(port.written), written)
+        self.assertEqual(port.kernel.events.count("reap"), 1)
+        self.assertEqual((port.starts, port.provider.allocations,
+                          port.provider.initializations), (1, 1, 1))
+
     def test_initialized_constructor_report_waits_for_binding_and_resource_release(self):
         for cancellation in (None, "stop", "deadline", "owner_loss", "cleanup_timeout"):
             with self.subTest(cancellation=cancellation):
