@@ -27,6 +27,58 @@ class PythonSyntaxWireCodec {
     return List<int>.unmodifiable(bytes);
   }
 
+  /// Checked data bridge for the existing raw input producer. This does not
+  /// dispatch input or authorize an adapter to close a physical control pipe.
+  static List<int> encodeSupervisorWorkerRequest(List<int> raw) {
+    try {
+      final length = raw.length;
+      if (length == 0 || length > maxRequestBytes) {
+        throw const FormatException();
+      }
+      final snapshot = List<int>.generate(
+        length,
+        (index) => raw[index],
+        growable: false,
+      );
+      if (snapshot.any((byte) => byte < 0 || byte > 255)) {
+        throw const FormatException();
+      }
+      final value = jsonDecode(utf8.decode(snapshot, allowMalformed: false));
+      if (value is! Map<String, Object?> ||
+          value.length != 3 ||
+          value['version'] is! int ||
+          value['version'] != 1 ||
+          value['requestDigest'] is! String ||
+          value['files'] is! Map<String, Object?>) {
+        throw const FormatException();
+      }
+      final files = value['files'] as Map<String, Object?>;
+      if (files.values.any((source) => source is! String)) {
+        throw const FormatException();
+      }
+      final request = PythonSyntaxRequest({
+        for (final entry in files.entries) entry.key: entry.value as String,
+      });
+      if (value['requestDigest'] != request.digest) {
+        throw const FormatException();
+      }
+      // Round-tripping rejects duplicate keys, extra whitespace/key ordering,
+      // alternative escapes and any other ambiguity hidden by JSON decoding.
+      final canonical = encode(request);
+      if (canonical.length != snapshot.length) {
+        throw const FormatException();
+      }
+      for (var index = 0; index < canonical.length; index++) {
+        if (canonical[index] != snapshot[index]) {
+          throw const FormatException();
+        }
+      }
+      return encodeSupervisorRequest(request);
+    } catch (_) {
+      throw const FormatException('Python syntax raw input was refused.');
+    }
+  }
+
   static List<int> encodeSupervisorEof() =>
       List<int>.unmodifiable(utf8.encode('{"version":1,"kind":"eof"}\n'));
 

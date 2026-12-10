@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -93,8 +94,116 @@ void main() {
       PythonSyntaxWireCodec.encodeSupervisorRequest(bounded).length,
       lessThanOrEqualTo(PythonSyntaxWireCodec.maxRequestBytes),
     );
+    expect(
+      PythonSyntaxWireCodec.encodeSupervisorWorkerRequest(
+        PythonSyntaxWireCodec.encode(bounded),
+      ),
+      PythonSyntaxWireCodec.encodeSupervisorRequest(bounded),
+    );
     final raw = jsonDecode(utf8.decode(PythonSyntaxWireCodec.encode(bounded)));
     expect(raw, isNot(contains('kind')));
+  });
+
+  test(
+    'canonical raw input bridges to the identical typed supervisor frame',
+    () {
+      final raw = PythonSyntaxWireCodec.encode(request);
+      final frame = PythonSyntaxWireCodec.encodeSupervisorWorkerRequest(raw);
+      expect(frame, PythonSyntaxWireCodec.encodeSupervisorRequest(request));
+      expect(() => frame.clear(), throwsUnsupportedError);
+      expect(raw, PythonSyntaxWireCodec.encode(request));
+    },
+  );
+
+  test(
+    'raw bridge refuses ambiguity and stale identity with generic errors',
+    () {
+      final raw = utf8.decode(PythonSyntaxWireCodec.encode(request));
+      final stale = raw.replaceFirst(request.digest, '0' * 64);
+      final duplicate = raw.replaceFirst('{', '{"version":1,');
+      final extra = raw.replaceFirst('{', '{"extra":0,');
+      for (final bytes in <List<int>>[
+        [],
+        [256],
+        [-1],
+        [255],
+        utf8.encode('$raw\n'),
+        utf8.encode(' $raw'),
+        List<int>.filled(PythonSyntaxWireCodec.maxRequestBytes + 1, 0),
+        utf8.encode(raw.replaceFirst('"version":1', '"version":true')),
+        utf8.encode(stale),
+        utf8.encode(duplicate),
+        utf8.encode(extra),
+        PythonSyntaxWireCodec.encodeSupervisorRequest(request),
+        PythonSyntaxWireCodec.encodeSupervisorStop(),
+      ]) {
+        expect(
+          () => PythonSyntaxWireCodec.encodeSupervisorWorkerRequest(bytes),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.message,
+              'message',
+              'Python syntax raw input was refused.',
+            ),
+          ),
+        );
+      }
+    },
+  );
+
+  test(
+    'raw bridge rejects decoded schema and canonical encoding alternatives',
+    () {
+      final raw = utf8.decode(PythonSyntaxWireCodec.encode(request));
+      final alternatives = [
+        raw.replaceFirst('"main.py"', r'"\u006dain.py"'),
+        raw.replaceFirst('"version":1', '"version":1.0'),
+        raw.replaceFirst('"files":{', '"files":{"main.py":"PRIVATE",'),
+        jsonEncode({
+          'files': request.files,
+          'requestDigest': request.digest,
+          'version': 1,
+        }),
+        for (final files in [
+          null,
+          [],
+          {'main.py': 7},
+          {'other.py': 'PRIVATE'},
+        ])
+          jsonEncode({
+            'version': 1,
+            'requestDigest': request.digest,
+            'files': files,
+          }),
+        jsonEncode({'version': 1, 'requestDigest': 7, 'files': request.files}),
+      ];
+      for (final raw in alternatives) {
+        expect(
+          () => PythonSyntaxWireCodec.encodeSupervisorWorkerRequest(
+            utf8.encode(raw),
+          ),
+          throwsFormatException,
+        );
+      }
+    },
+  );
+
+  test('raw snapshot is bounded and does not borrow mutable bytes', () {
+    final raw = PythonSyntaxWireCodec.encode(request).toList();
+    final input = IndexedBytes(raw);
+    final frame = PythonSyntaxWireCodec.encodeSupervisorWorkerRequest(input);
+    expect(input.reads, raw.length);
+    raw.fillRange(0, raw.length, 0);
+    expect(frame, PythonSyntaxWireCodec.encodeSupervisorRequest(request));
+    final oversized = IndexedBytes(
+      [],
+      reportedLength: PythonSyntaxWireCodec.maxRequestBytes + 1,
+    );
+    expect(
+      () => PythonSyntaxWireCodec.encodeSupervisorWorkerRequest(oversized),
+      throwsFormatException,
+    );
+    expect(oversized.reads, 0);
   });
 
   test('maximal escaped sources fit worker request bound', () {
@@ -235,4 +344,28 @@ void main() {
     expect(() => done.finish(exitCode: 0), throwsFormatException);
     expect(() => done.addStderr([]), throwsFormatException);
   });
+}
+
+/// Bounded-index fixture: a bridge must not enumerate an unbounded iterator.
+class IndexedBytes extends ListBase<int> {
+  IndexedBytes(this.storage, {this.reportedLength});
+  final List<int> storage;
+  final int? reportedLength;
+  int reads = 0;
+  @override
+  int get length => reportedLength ?? storage.length;
+  @override
+  set length(int value) => throw UnsupportedError('immutable');
+  @override
+  int operator [](int index) {
+    reads++;
+    return storage[index];
+  }
+
+  @override
+  void operator []=(int index, int value) =>
+      throw UnsupportedError('immutable');
+  @override
+  Iterator<int> get iterator =>
+      throw StateError('unbounded iterator forbidden');
 }
