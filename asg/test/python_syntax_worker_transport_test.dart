@@ -1090,6 +1090,79 @@ void main() {
   });
 
   test(
+    'buffered failed reply holds ownership through late EOF and shared release',
+    () async {
+      final session = Session()
+        ..autoEndOnStop = false
+        ..releasing = Completer<void>();
+      final fresh = Session();
+      var factories = 0;
+      final adapter = transport(
+        session,
+        additional: [fresh],
+        factory: () {
+          factories++;
+          return factories == 1 ? session : fresh;
+        },
+      );
+      final result = Outcome(adapter.review(request));
+      await tick();
+      session.out.add(utf8.encode(reply.substring(0, 2)));
+      session.exit.complete(3);
+      await tick();
+      expect(result.settled, false);
+      expect(session.releases, 0);
+      session.out.add(utf8.encode(reply));
+      await session.out.close();
+      await tick();
+      expect(result.settled, false);
+      expect(session.releases, 0);
+      session.err.add(utf8.encode('Python syntax worker failed.\n'));
+      await session.err.close();
+      await tick();
+      expect(session.releases, 1);
+      expect(result.settled, false);
+      final stopped = Outcome(adapter.cancel());
+      await tick();
+      expect(stopped.settled, false);
+      expect(session.releases, 1);
+      expect(session.stops, 0);
+      await expectLater(adapter.review(request), throwsStateError);
+      expect(factories, 1);
+      session.releasing!.complete();
+      await Future.wait([result.done, stopped.done]);
+      expect(result.error, isFormatException);
+      expect(result.value, isNull);
+      expect(stopped.error, isNull);
+      expect(session.input.writes, 1);
+      expect(session.input.closes, 1);
+      expect(session.releases, 1);
+      expect(session.stops, 0);
+      expect(factories, 1);
+      final earlierFailure = result.error;
+      final recovered = Outcome(adapter.review(request));
+      await tick();
+      expect(factories, 2);
+      await fresh.end(raw: reply);
+      await recovered.done;
+      expect(recovered.error, isNull);
+      expect(jsonDecode(recovered.value!)['status'], 'parsed');
+      expect(jsonDecode(recovered.value!)['requestDigest'], request.digest);
+      expect(result.error, same(earlierFailure));
+      expect(result.value, isNull);
+      expect(session.releases, 1);
+      expect(session.stops, 0);
+      expect(session.input.writes, 1);
+      expect(session.input.closes, 1);
+      expect(fresh.starts, 1);
+      expect(fresh.input.writes, 1);
+      expect(fresh.input.closes, 1);
+      expect(fresh.releases, 1);
+      expect(fresh.stops, 0);
+    },
+  );
+
+  test(
     'malformed completed reply releases without signalling known terminal exit',
     () async {
       final session = Session();
