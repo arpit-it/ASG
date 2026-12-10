@@ -170,6 +170,61 @@ class BridgeTests(unittest.TestCase):
         child.signal_owned_group(child.observe_owned_child(), final=False)
         child.signal_owned_group(child.observe_owned_child(), final=True)
 
+    def test_initialized_constructor_report_waits_for_binding_and_resource_release(self):
+        for cancellation in (None, "stop", "deadline", "owner_loss", "cleanup_timeout"):
+            with self.subTest(cancellation=cancellation):
+                port, clock = ConstructorPipePort(), Clock()
+                port.pipes_released = False
+                value = core.OwnershipCore(port, clock=clock, deadline=20)
+                value.feed(request() + frame("eof")); value.advance()
+                port.lane.drain()
+                self.assertTrue(port.attempt.initialized and port.attempt.settled)
+                self.assertIs(port.attempt.original_handle, port.kernel.handle)
+                self.ticks(value, 3)
+                self.assertEqual(port.written, bytearray())
+                self.assertEqual(port.kernel.events, [])
+                self.assertIsNone(port.child)
+                port.handoff_original()
+                value.advance()
+                self.assertTrue(port.written)
+                self.assertIsNone(value.completed_payload)
+                clock.value = 19.0  # Keep cleanup grace separate from job deadline.
+                port.exited(); self.ticks(value)
+                self.assertIsNotNone(port.child.child_receipt)
+                self.assertTrue(value.owns_resources)
+                self.assertIsNone(value.cleanup)
+                self.assertIsNone(value.completed_payload)
+                self.assertEqual(port.kernel.events.count("take"), 1)
+                self.assertEqual(port.kernel.events.count("reap"), 1)
+                before = list(port.kernel.events)
+                written = bytes(port.written)
+                if cancellation == "stop":
+                    value.stop()
+                elif cancellation == "deadline":
+                    clock.value = 20.0
+                elif cancellation == "cleanup_timeout":
+                    clock.value = 26.0
+                elif cancellation == "owner_loss":
+                    port.app_owner = core.OwnerState.LOST
+                port.pipes_released = True
+                value.advance()
+                if cancellation == "cleanup_timeout":
+                    self.assertTrue(value.cleanup_failed and value.owns_resources)
+                    self.assertIsNone(value.cleanup)
+                    self.assertIsNone(value.completed_payload)
+                    self.assertEqual(port.kernel.events, before)
+                    value.advance()  # No automatic recovery after grace expires.
+                    self.assertIsNone(value.cleanup)
+                    self.assertTrue(value.retry_cleanup())
+                    value.advance()
+                self.assertIsNotNone(value.cleanup)
+                self.assertEqual(value.completed_payload is not None, cancellation is None)
+                self.assertFalse(value.owns_resources)
+                self.assertEqual(port.kernel.events, before)
+                self.assertEqual(bytes(port.written), written)
+                self.assertEqual((port.starts, port.provider.allocations,
+                                  port.provider.initializations), (1, 1, 1))
+
     def test_initialized_constructor_cannot_dispatch_before_independent_binding(self):
         for failure in ("lost", "foreign_identity", "nonexclusive"):
             with self.subTest(failure=failure):
