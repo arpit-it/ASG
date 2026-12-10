@@ -4,9 +4,11 @@
 
 No Popen instance is constructed. Unbound methods receive fake locks, explicit
 fake wait functions, local warning capture and an isolated _active list. The
-constructor fixture runs real __init__ with fake handles/execution only; it does
-not exercise fork/exec or prove native launch, containment or cleanup behavior.
+constructor fixtures run real __init__ and exec-error control flow with fake
+creation/descriptors/reads/waits/audit only; they do not exercise native fork/exec
+or prove launch, containment or cleanup behavior.
 """
+import contextlib
 import errno
 import os
 import subprocess
@@ -244,6 +246,112 @@ class PopenLifecycleTests(unittest.TestCase):
         self.assertEqual(handle.wait.calls, [])
         self.assertEqual(self.active, [])
         # A real constructor exception alone would not justify "no child".
+
+    def exec_error_constructor(self, response, *, lock_held=False):
+        handle = PopenMemoryHarness(wait=FakeWait())
+        handle._child_created = False
+        lock = MemoryLock()
+        lock.held = lock_held
+        executable = "/fixed/asg-error-pipe-never-executed"
+        waits, closes = [], []
+        def fake_fork(*args):
+            self.assertEqual(args[0], [executable])
+            self.assertEqual(args[1], (executable.encode(),))
+            self.assertEqual(args[5], [])  # Explicit empty environment, not inherited.
+            self.assertFalse(handle._child_created)
+            return 12345
+        def fake_wait(pid, flags):
+            waits.append((pid, flags, lock.held))
+            self.assertEqual((pid, flags), (12345, 0))
+            if isinstance(response, BaseException):
+                raise response
+            return response
+        def fake_close(fd):
+            self.assertIn(fd, (100, 101))
+            closes.append(fd)
+        with contextlib.ExitStack() as stack:
+            cleanup = stack.enter_context(mock.patch.object(subprocess, "_cleanup", return_value=None))
+            stack.enter_context(mock.patch.object(subprocess.threading, "Lock", return_value=lock))
+            stack.enter_context(mock.patch.object(subprocess, "_USE_POSIX_SPAWN", False))
+            fork = stack.enter_context(mock.patch.object(subprocess, "_fork_exec", side_effect=fake_fork))
+            audit = stack.enter_context(mock.patch.object(subprocess.sys, "audit", return_value=None))
+            stack.enter_context(mock.patch.object(os, "pipe", return_value=(100, 101)))
+            read = stack.enter_context(mock.patch.object(os, "read", side_effect=[b'OSError:2:', b'']))
+            stack.enter_context(mock.patch.object(os, "close", side_effect=fake_close))
+            stack.enter_context(mock.patch.object(os, "waitpid", side_effect=fake_wait))
+            stack.enter_context(mock.patch.object(os, "dup", side_effect=AssertionError("No fd duplication")))
+            stack.enter_context(mock.patch.object(handle, "_close_pipe_fds", create=True,
+                side_effect=lambda *args: setattr(handle, "_closed_child_pipe_fds", True)))
+            stack.enter_context(mock.patch.object(handle, "_execute_child",
+                side_effect=lambda *args, **kwargs: _POPEN._execute_child(handle, *args, **kwargs)))
+            decoded = stack.enter_context(mock.patch.object(handle, "_handle_exitstatus",
+                                                              wraps=handle._handle_exitstatus))
+            with self.assertRaises(FileNotFoundError):
+                _POPEN.__init__(handle, [executable], executable=executable,
+                                stdin=None, stdout=None, stderr=None, env={},
+                                text=False, close_fds=True, start_new_session=True)
+            cleanup.assert_called_once_with()
+            fork.assert_called_once()
+            audit.assert_called_once_with("subprocess.Popen", executable, [executable], None, {})
+            self.assertEqual(read.call_args_list, [mock.call(100, 50000), mock.call(100, 50000)])
+        self.assertTrue(handle._child_created)
+        self.assertEqual(handle.pid, 12345)
+        self.assertEqual(waits, [(12345, 0, lock_held)])
+        self.assertEqual(lock.calls, [])
+        self.assertEqual(closes, [101, 100])
+        self.assertEqual(self.active, [])
+        return handle, lock, list(decoded.call_args_list)
+
+    def test_real_exec_error_path_waits_and_decodes_before_constructor_failure(self):
+        handle, unused, decoded = self.exec_error_constructor((12345, 17 << 8))
+        self.assertEqual(handle.returncode, 17)
+        self.assertEqual(decoded, [mock.call(17 << 8)])
+        # Memory status demonstrates control flow, not a kernel/cleanup receipt.
+
+    def test_preheld_reaper_lock_does_not_fence_constructor_private_wait(self):
+        handle, lock, decoded = self.exec_error_constructor((12345, 17 << 8), lock_held=True)
+        try:
+            self.assertTrue(lock.held)
+            self.assertEqual(lock.calls, [])
+            self.assertEqual(handle.returncode, 17)
+            self.assertEqual(decoded, [mock.call(17 << 8)])
+        finally:
+            lock.release()  # Memory fixture lease only, never a kernel operation.
+
+    def test_exec_error_foreign_wait_result_synthesizes_unknown_returncode(self):
+        handle, unused, decoded = self.exec_error_constructor((99999, 17 << 8))
+        self.assertEqual(handle.returncode, sys.maxsize)
+        self.assertEqual(decoded, [])
+
+    def test_exec_error_echild_keeps_missing_status_while_constructor_still_raises(self):
+        handle, unused, decoded = self.exec_error_constructor(
+            ChildProcessError(errno.ECHILD, "fake child unavailable"))
+        self.assertIsNone(handle.returncode)
+        self.assertEqual(decoded, [])
+
+    def test_constructor_error_handles_never_supply_unreaped_guard_authority(self):
+        cases = [((12345, 17 << 8), ChildState.EXITED),
+                 ((99999, 17 << 8), ChildState.EXITED),
+                 (ChildProcessError(errno.ECHILD, "fake child unavailable"), ChildState.LOST)]
+        for response, state in cases:
+            with self.subTest(state=state, response=type(response).__name__):
+                original, lock, unused = self.exec_error_constructor(response)
+                kernel, context = Kernel(lock), Context()
+                kernel.handle = original
+                # ECHILD is explicit lost kernel evidence, not inferred from None.
+                kernel.state, kernel.code = state, 17
+                capability = guard.FixedLaunchAuthority(
+                    kernel=kernel, context=context, reaper_lock=lock).issue()
+                value = guard.ChildGuard(capability)
+                with self.assertRaises(guard.OwnershipLost):
+                    value.bind()
+                self.assertTrue(value.ownership_lost)
+                self.assertTrue(value.retains_handle)
+                self.assertIsNone(value.receipt)
+                self.assertNotIn("term", kernel.events)
+                self.assertNotIn("final", kernel.events)
+                self.assertNotIn("reap", kernel.events)
+                self.assertIs(kernel.handle, original)
 
     def make_guard(self, code):
         lock, context = MemoryLock(), Context()
