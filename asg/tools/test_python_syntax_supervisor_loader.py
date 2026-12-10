@@ -4,6 +4,9 @@
 import base64
 import builtins
 import hashlib
+import importlib.machinery
+import importlib.util
+import importlib._bootstrap_external as import_external
 import contextlib
 import os
 import re
@@ -414,6 +417,78 @@ class SupervisorLoaderTests(unittest.TestCase):
         finally:
             for name, foreign in replacement.items():
                 if sys.modules.get(name) is foreign: del sys.modules[name]
+
+
+@unittest.skipUnless(sys.implementation.name == 'cpython' and sys.version_info[:2] == (3, 12),
+                     'Installed CPython3.12 import implementation required')
+class InstalledImportCacheTests(unittest.TestCase):
+    """Outer runtime trust prerequisite, not the closed own-module loader."""
+    def cached_code(self, *, stale, checked_hash=False):
+        name, path = '_asg_cache_probe_not_imported', '/fixed/asg_cache_probe.py'
+        source, cached_source = b'source_marker=1\n', b'cached_marker=1\n'
+        self.assertEqual(len(source), len(cached_source))
+        cache_path = importlib.util.cache_from_source(path)
+        cached = compile(cached_source, path, 'exec')  # Code object only, never executed.
+        if checked_hash:
+            header_source = b'other_marker=1\n' if stale else source
+            data = bytes(import_external._code_to_hash_pyc(
+                cached, importlib.util.source_hash(header_source), checked=True))
+        else:
+            data = bytes(import_external._code_to_timestamp_pyc(
+                cached, mtime=1235 if stale else 1234, source_size=len(source)))
+        source_loader = importlib.machinery.SourceFileLoader(name, path)
+
+        def memory_data(candidate):
+            if candidate == cache_path:
+                return data
+            if candidate == path:
+                return source
+            raise AssertionError('Unexpected file read')
+
+        self.assertNotIn(name, sys.modules)
+        with contextlib.ExitStack() as stack:
+            stats = stack.enter_context(mock.patch.object(source_loader, 'path_stats',
+                return_value={'mtime': 1234, 'size': len(source)}))
+            reads = stack.enter_context(mock.patch.object(source_loader, 'get_data',
+                                                          side_effect=memory_data))
+            writes = stack.enter_context(mock.patch.object(source_loader, 'set_data',
+                side_effect=AssertionError('No bytecode writes')))
+            execute = stack.enter_context(mock.patch.object(source_loader, 'exec_module',
+                side_effect=AssertionError('Returned code must not execute')))
+            stack.enter_context(mock.patch.object(import_external, '_path_stat',
+                side_effect=AssertionError('No native file stat')))
+            stack.enter_context(mock.patch.object(sys, 'dont_write_bytecode', True))
+            stack.enter_context(mock.patch.object(import_external._imp,
+                                                   'check_hash_based_pycs', 'always'))
+            result = source_loader.get_code(name)
+            stats.assert_called_once_with(path)
+            writes.assert_not_called()
+            execute.assert_not_called()
+            paths = [call.args[0] for call in reads.call_args_list]
+        self.assertNotIn(name, sys.modules)
+        return result, paths, cache_path, path
+
+    def test_matching_timestamp_cache_is_read_despite_no_bytecode_write(self):
+        code, paths, cache_path, unused = self.cached_code(stale=False)
+        self.assertEqual(code.co_names, ('cached_marker',))
+        self.assertEqual(paths, [cache_path])
+
+    def test_stale_timestamp_cache_compiles_source_without_writing_or_execution(self):
+        code, paths, cache_path, path = self.cached_code(stale=True)
+        self.assertEqual(code.co_names, ('source_marker',))
+        self.assertEqual(paths, [cache_path, path])
+
+    def test_checked_source_hash_is_not_attestation_of_cached_code_body(self):
+        code, paths, cache_path, path = self.cached_code(stale=False, checked_hash=True)
+        # Header matches source bytes, but the deliberately distinct cached body
+        # is not reconstructed or authenticated against that source by this API.
+        self.assertEqual(code.co_names, ('cached_marker',))
+        self.assertEqual(paths, [cache_path, path])
+
+    def test_mismatched_checked_hash_falls_back_to_source_without_writing(self):
+        code, paths, cache_path, path = self.cached_code(stale=True, checked_hash=True)
+        self.assertEqual(code.co_names, ('source_marker',))
+        self.assertEqual(paths, [cache_path, path])
 
 
 if __name__ == '__main__':
