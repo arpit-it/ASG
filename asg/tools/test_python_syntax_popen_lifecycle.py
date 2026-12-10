@@ -247,7 +247,8 @@ class PopenLifecycleTests(unittest.TestCase):
         self.assertEqual(self.active, [])
         # A real constructor exception alone would not justify "no child".
 
-    def exec_error_constructor(self, response, *, lock_held=False):
+    def exec_error_constructor(self, response, *, lock_held=False,
+                               payload=b"OSError:2:", expected_error=FileNotFoundError):
         handle = PopenMemoryHarness(wait=FakeWait())
         handle._child_created = False
         lock = MemoryLock()
@@ -276,7 +277,7 @@ class PopenLifecycleTests(unittest.TestCase):
             fork = stack.enter_context(mock.patch.object(subprocess, "_fork_exec", side_effect=fake_fork))
             audit = stack.enter_context(mock.patch.object(subprocess.sys, "audit", return_value=None))
             stack.enter_context(mock.patch.object(os, "pipe", return_value=(100, 101)))
-            read = stack.enter_context(mock.patch.object(os, "read", side_effect=[b'OSError:2:', b'']))
+            read = stack.enter_context(mock.patch.object(os, "read", side_effect=[payload, b'']))
             stack.enter_context(mock.patch.object(os, "close", side_effect=fake_close))
             stack.enter_context(mock.patch.object(os, "waitpid", side_effect=fake_wait))
             stack.enter_context(mock.patch.object(os, "dup", side_effect=AssertionError("No fd duplication")))
@@ -286,7 +287,7 @@ class PopenLifecycleTests(unittest.TestCase):
                 side_effect=lambda *args, **kwargs: _POPEN._execute_child(handle, *args, **kwargs)))
             decoded = stack.enter_context(mock.patch.object(handle, "_handle_exitstatus",
                                                               wraps=handle._handle_exitstatus))
-            with self.assertRaises(FileNotFoundError):
+            with self.assertRaises(expected_error):
                 _POPEN.__init__(handle, [executable], executable=executable,
                                 stdin=None, stdout=None, stderr=None, env={},
                                 text=False, close_fds=True, start_new_session=True)
@@ -301,6 +302,31 @@ class PopenLifecycleTests(unittest.TestCase):
         self.assertEqual(closes, [101, 100])
         self.assertEqual(self.active, [])
         return handle, lock, list(decoded.call_args_list)
+
+    def test_exec_error_diagnostic_failure_does_not_undo_private_wait(self):
+        for payload, expected_error in (
+                (b"malformed", subprocess.SubprocessError),
+                (b"OSError:2:\xff", subprocess.SubprocessError),
+                (b"OSError:not-hex:", ValueError),
+                (b"UnknownError:0:fixture", subprocess.SubprocessError)):
+            with self.subTest(payload=payload):
+                handle, unused, decoded = self.exec_error_constructor(
+                    (12345, 17 << 8), payload=payload, expected_error=expected_error)
+                self.assertEqual(handle.returncode, 17)
+                self.assertEqual(decoded, [mock.call(17 << 8)])
+                # The diagnostic failure cannot restore unreaped ownership.
+                memory_lock = MemoryLock()
+                kernel = Kernel(memory_lock)
+                kernel.handle = handle
+                kernel.state, kernel.code = ChildState.EXITED, 17
+                capability = guard.FixedLaunchAuthority(
+                    kernel=kernel, context=Context(), reaper_lock=memory_lock).issue()
+                value = guard.ChildGuard(capability)
+                with self.assertRaises(guard.OwnershipLost):
+                    value.bind()
+                self.assertIsNone(value.receipt)
+                self.assertFalse(any(event in kernel.events for event in
+                                     ("term", "final", "reap")))
 
     def test_real_exec_error_path_waits_and_decodes_before_constructor_failure(self):
         handle, unused, decoded = self.exec_error_constructor((12345, 17 << 8))
