@@ -182,8 +182,10 @@ class SyntaxWorkerTests(unittest.TestCase):
 class SyntaxWorkerBoundaryTests(unittest.TestCase):
     """Injected streams only: no CLI, child, project import or source execution."""
     def run_main(self, *, raw=b"{}", read_error=None, write_error=None, diagnostic_error=None,
-                 flush_error=None, diagnostic_flush_error=None):
+                 flush_error=None, diagnostic_flush_error=None, output_buffer=None):
         source, output, diagnostic = io.BytesIO(raw), io.BytesIO(), io.StringIO()
+        if output_buffer is not None:
+            output = output_buffer
         if read_error is not None:
             source = Mock(); source.read.side_effect = read_error
         if write_error is not None:
@@ -196,16 +198,73 @@ class SyntaxWorkerBoundaryTests(unittest.TestCase):
             diagnostic = Mock(wraps=diagnostic)
             diagnostic.flush.side_effect = diagnostic_flush_error
         with contextlib.ExitStack() as stack:
+            launches = []
             for name in ("Popen", "run"):
-                stack.enter_context(patch.object(subprocess, name,
-                    side_effect=AssertionError("No native launch")))
+                launches.append(stack.enter_context(patch.object(subprocess, name,
+                    side_effect=AssertionError("No native launch"))))
             for name, value in (("stdin", SimpleNamespace(buffer=source)),
                                 ("stdout", SimpleNamespace(buffer=output)),
                                 ("stderr", diagnostic)):
                 stack.enter_context(patch.object(worker.sys, name, value))
             code = worker.main()
-        return (code, output.getvalue() if write_error is None else b"",
+            for launch in launches:
+                launch.assert_not_called()
+        return (code, output.getvalue() if write_error is None and output_buffer is None else b"",
                 diagnostic.getvalue() if diagnostic_error is None else "")
+
+    def test_buffered_failure_retains_bytes_and_close_can_repeat_uncertain_write(self):
+        class MemoryRaw(io.RawIOBase):
+            def __init__(self):
+                self.attempts, self.accepted, self.fail = [], bytearray(), True
+
+            def writable(self):
+                return True
+
+            def fileno(self):
+                raise AssertionError("No native descriptor")
+
+            def write(self, data):
+                data = bytes(data)
+                self.attempts.append(data)
+                if self.fail:
+                    # Explicit fake uncertainty, not a claim about kernel writes.
+                    self.accepted.extend(data[:2])
+                    raise OSError("PRIVATE buffered fixture")
+                self.accepted.extend(data)
+                return len(data)
+
+        for settlement in ("retry", "close"):
+            with self.subTest(settlement=settlement):
+                raw = MemoryRaw()
+                output = io.BufferedWriter(raw, buffer_size=1024)
+                try:
+                    code, unused, diagnostic = self.run_main(
+                        raw=json.dumps(request()).encode(), output_buffer=output)
+                    self.assertEqual((code, diagnostic), (3, "Python syntax worker failed.\n"))
+                    self.assertEqual(len(raw.attempts), 1)
+                    payload = raw.attempts[0]
+                    self.assertEqual(raw.accepted, payload[:2])
+                    self.assertFalse(output.closed or raw.closed)
+                    if settlement == "retry":
+                        raw.fail = False
+                        output.flush()
+                        self.assertEqual(raw.accepted, payload[:2] + payload)
+                        output.close()
+                    else:
+                        with self.assertRaises(OSError):
+                            output.close()
+                        self.assertEqual(raw.accepted, payload[:2] * 2)
+                    self.assertEqual(raw.attempts, [payload, payload])
+                    self.assertTrue(output.closed and raw.closed)
+                    with self.assertRaises(ValueError):
+                        output.flush()
+                    self.assertEqual(len(raw.attempts), 2)
+                finally:
+                    if not output.closed:
+                        try:
+                            output.close()
+                        except OSError:
+                            pass
 
     def test_unexpected_stream_failures_have_fixed_nonpassing_diagnostic(self):
         for error in (OSError("PRIVATE input fixture"), MemoryError("PRIVATE memory fixture")):

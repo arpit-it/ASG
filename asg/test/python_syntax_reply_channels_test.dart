@@ -108,6 +108,34 @@ void main() {
     );
   }
 
+  for (final exitFirst in [false, true]) {
+    test('buffered replay around failed exit drains both channels ($exitFirst)', () async {
+      final c = _Channels()..start();
+      final raw = utf8.encode(c.raw);
+      if (!exitFirst) {
+        c.out.add(raw.sublist(0, 2));
+        await _tick();
+        expect(c.settled, false);
+      }
+      c.exit.complete(3);
+      await _tick();
+      expect(c.refused, 1);
+      expect(c.settled, false);
+      if (exitFirst) c.out.add(raw.sublist(0, 2));
+      // A buffered retry may resend the full payload after an uncertain prefix.
+      c.out.add(raw);
+      c.err.add(utf8.encode('Python syntax worker failed.\n'));
+      await c.out.close();
+      await _tick();
+      expect(c.settled, false);
+      await c.err.close();
+      await c.done;
+      expect(c.failure, isFormatException);
+      expect(c.report, null);
+      expect(c.refused, 1);
+    });
+  }
+
   test('exit errors observed while output remains open', () async {
     final c = _Channels()..start();
     c.exit.completeError(StateError('private exit details'));
