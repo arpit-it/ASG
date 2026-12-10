@@ -29,7 +29,8 @@ class PythonSyntaxSupervisorAsset {
   static const protocolVersion = PythonSyntaxWorkerAsset.protocolVersion;
   static const requiredPythonVersion =
       PythonSyntaxWorkerAsset.requiredPythonVersion;
-  static const isolationArguments = PythonSyntaxWorkerAsset.isolationArguments;
+  // The supervisor bootstrap additionally requires no bytecode writes.
+  static const isolationArguments = ['-I', '-S', '-B'];
   static const _identities = <String, ({int length, String digest})>{
     PythonSyntaxWorkerAsset.assetPath: (
       length: PythonSyntaxWorkerAsset.byteLength,

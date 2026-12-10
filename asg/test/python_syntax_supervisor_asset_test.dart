@@ -34,6 +34,24 @@ void main() {
   }
 
   test(
+    'supervisor isolation metadata satisfies its no-bytecode bootstrap guard',
+    () {
+      expect(PythonSyntaxSupervisorAsset.isolationArguments, [
+        '-I',
+        '-S',
+        '-B',
+      ]);
+      expect(PythonSyntaxWorkerAsset.isolationArguments, ['-I', '-S']);
+      final asset = PythonSyntaxSupervisorAsset.verify(original);
+      expect(asset.bootstrapSource, contains('sys.flags.dont_write_bytecode'));
+      expect(
+        () => PythonSyntaxSupervisorAsset.isolationArguments.clear(),
+        throwsUnsupportedError,
+      );
+    },
+  );
+
+  test(
     'bootstrap artifact verifies fixed sources before loader compilation',
     () {
       final asset = PythonSyntaxSupervisorAsset.verify(original);
@@ -133,10 +151,11 @@ void main() {
         PythonSyntaxSupervisorAsset.requiredPythonVersion,
         PythonSyntaxWorkerAsset.requiredPythonVersion,
       );
-      expect(
-        PythonSyntaxSupervisorAsset.isolationArguments,
-        PythonSyntaxWorkerAsset.isolationArguments,
-      );
+      expect(PythonSyntaxSupervisorAsset.isolationArguments, [
+        '-I',
+        '-S',
+        '-B',
+      ]);
       expect(
         PythonSyntaxWorkerAsset.verify(
           asset.bytes[PythonSyntaxWorkerAsset.assetPath]!,
