@@ -2,6 +2,30 @@
 
 Created 25 October 2026. This is the ordered feature queue for the 15 minute development schedule. The product specification below supplies the broader scope. Existing work takes precedence over starting a new item.
 
+## F56-CI03 — Owner-only CI local-runner selection (#1129)
+
+- Status: Done via PR1130 mergec4593c485b2ddbdf4a79a9c4d0eecbe03b16f865, owner approval and fresh review6295407038, actualCI48580324654 plus post-merge build48745426960 SUCCESS. The owner-only scope job may be skipped on a non-owner manual dispatch while always-run required gates still evaluate a local-runner selector based only on the input.
+- Acceptance: every CI self-hosted selector requires the manual event, repository-owner actor and explicit local_runner opt-in; PRs/rejected actors stay hosted. Keep required gates always-run and fail closed for failed/skipped scope, existing names, read-only permissions, pins, full/manual versus focused PR behavior, $0 budget and repository settings unchanged.
+- Scope/validation: ci.yml and complete CI scope/selection guard tests, failing routing regression then corrected full policy suite and exact workflow review. No runner registration/dispatch, app build, install or settings change. Baseline F56-CI02 is already merged; this regression is independent of pending F11 native acceptance.
+
+## F22-RC2 — Preserve fixed runtime helper files (#396, PR1135)
+
+- In progress on current main60024b43 after verified PR1137 merge; reuse existing PR1135 and umbrella #396. Claimed isolated396-helper-preservation-current-main before edits.
+- Acceptance: reject nonregular helper entries before and after asset loading; stage authored assets before replacing a helper directory entry; preserve foreign symlink/hardlink target bytes and the last working helper on asset failure. Clean only owned staging files. Retain merged duplicate/size/empty-key metadata refusals and all five additive regression tests.
+- Validate actual combined discovery, checkpoint-boundary and CPU regressions, relevant format/analyze and selected PR policy guards. This is helper preservation, not a general filesystem sandbox, model readiness or unavailable-platform acceptance. #396 remains open; #400/F23/marketplace constraints remain.
+
+## F22-RC4 — Checkpoint metadata validation (#396, PR1137)
+
+- Done for this bounded slice via protected PR1137 merge60024b43dd095fda15658a84fdd042cd7fab8e4c; umbrella396 remainsopen. Scanner rejects duplicate config/index members and empty tensor names, bounds actualconfig/index reads1MiB/8MiB, preserves containment/bytes and validmetadata. This is structural support, not model readiness.
+- Priorreviewed source52c63c67 and published128ac9/basec459 passed21localtests and actualCI48749350674. Newmain916 changesCI/docs only; refresh same2runtime/testpathsbeforeprotectedmerge. Scope runtime_host_native.dart/runtime_discovery_process_test.dart; active396-checkpoint-current-main claim, cleanfrom916 beforepatch; no workflow/docs writes bysourcewriter.
+- Acceptance: literal/escaped/nestedduplicates, malformedmaps/emptykeys and exact/overbyteceilings refused with bytespreserved; uniquevalidpositive accepted. PrivateUnicode3/4bytefixtures passed exact1MiB/+1, bytesunchanged. Runfocused21/analysis/format and finalselectedGitHubchecks/review onnewhead/base916; retain full396model/platformacceptance separately/#400deferred/F23last/marketplacegate.
+
+## F56-CI04 — Exact-reviewed focused owner-manual CI (#1131)
+
+- Done through PR1132 protected merge916aec495bc0a0ed0c4cf8e5a6e537e86563eb78; signed remote main/tree9eaa7b826f8e0eae2a1396adc781e667bcbb5daf verified and issue1131closed. Explicit owner approval, fresh review6295703683, no unresolvedthreads, active mainruleset29267115 satisfied without bypass.
+- Both normalPR48748447248 and actualowner-manual-focused48748753813 passed requiredchecks on exactreviewed4d57d94e:69policytests/noFlutter/browser/build/fullsuite. Exacthead/base/repository/owner/checkout/ancestry validated; allsixlocalrunnerselectors requireowner/manual/opt-in; bothgates failclosed forbadselectedexecution. Defaultfullmanual andseparatemainbuilds retained.
+- Main916 post-mergebuild48751560190/job149868325435 SUCCESS; no duplicateregressiontests. Publicvisibilityowner-set, budget0/protections unchanged, no localrunner.
+
 ## F56-CI02 — Focused pull-request validation (owner request, 3 December 2026)
 
 - Status: Done; #1020 closed after verified PR #1021 merge7ab8592a1b894afe30d65b06d398d8fd2243ea09, exact reviewed head483779158141f9b754c0ceb457187f66b9debde4 and successful GitHub CI47065693358.  Ordinary PR publishing runs implemented/relevant Flutter/Python regressions, with relevant formatting/analysis and policy guards. Do not rerun every test or generate app builds on every PR. Preserve both required check names, failure/cancellation propagation, exact history-only allowlist, read-only permissions, pinned actions, approved runner routing, $0 budget, visibility and protections. Full regression/manual mode and main build-only verification remain available.
