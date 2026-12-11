@@ -21,6 +21,94 @@ class PortableDiscoveryHost extends NativeRuntimeHost {
 
 void main() {
   test(
+    'scanner accepts exact metadata byte limits and refuses one byte more',
+    () async {
+      final root = await Directory.systemTemp.createTemp(
+        'asg metadata byte limits ',
+      );
+      addTearDown(() => root.delete(recursive: true));
+      for (final name in [
+        'model.safetensors',
+        'tokenizer.json',
+        'tokenizer_config.json',
+      ]) {
+        await File('${root.path}/$name').writeAsString('x' * 600);
+      }
+      final config = File('${root.path}/config.json');
+      final index = File('${root.path}/model.safetensors.index.json');
+      final valid = jsonEncode({
+        'architectures': ['Qwen3_5ForConditionalGeneration'],
+      });
+      final manifest = jsonEncode({
+        'weight_map': {'a': 'model.safetensors'},
+      });
+      final host = PortableDiscoveryHost(
+        supportDirectory: () async => root,
+        loadAsset: (_) async => '',
+      );
+      for (final entry in [
+        (config, valid, 1024 * 1024),
+        (index, manifest, 8 * 1024 * 1024),
+      ]) {
+        for (final extra in [0, 1]) {
+          await config.writeAsString(valid);
+          await index.writeAsString(manifest);
+          final payload =
+              entry.$2 +
+              ' ' * (entry.$3 + extra - utf8.encode(entry.$2).length);
+          await entry.$1.writeAsString(payload);
+          expect((await host.scan(root.path)).single.supported, extra == 0);
+          expect(await entry.$1.length(), entry.$3 + extra);
+        }
+      }
+    },
+  );
+  test('scanner refuses ambiguous config and index metadata without changing bytes', () async {
+    final root = await Directory.systemTemp.createTemp(
+      'asg ambiguous checkpoint ',
+    );
+    addTearDown(() => root.delete(recursive: true));
+    for (final name in [
+      'model.safetensors',
+      'tokenizer.json',
+      'tokenizer_config.json',
+    ]) {
+      await File('${root.path}/$name').writeAsString('x' * 600);
+    }
+    final config = File('${root.path}/config.json');
+    final index = File('${root.path}/model.safetensors.index.json');
+    final valid = jsonEncode({
+      'architectures': ['Qwen3_5ForConditionalGeneration'],
+    });
+    final host = PortableDiscoveryHost(
+      supportDirectory: () async => root,
+      loadAsset: (_) async => '',
+    );
+    for (final raw in [
+      '{"architectures":["Other"],"architectures":["Qwen3_5ForConditionalGeneration"]}',
+      r'{"architectures":["Other"],"architec\u0074ures":["Qwen3_5ForConditionalGeneration"]}',
+      '{"architectures":["Qwen3_5ForConditionalGeneration"],"extra":{"x":1,"x":2}}',
+    ]) {
+      await config.writeAsString(raw);
+      expect((await host.scan(root.path)).single.supported, false);
+      expect(await config.readAsString(), raw);
+    }
+    await config.writeAsString(valid);
+    const badIndex =
+        '{"weight_map":{"a":"missing.safetensors"},"weight_map":{"a":"model.safetensors"}}';
+    await index.writeAsString('{"weight_map":{"":"model.safetensors"}}');
+    expect((await host.scan(root.path)).single.supported, false);
+    await index.writeAsString(badIndex);
+    expect((await host.scan(root.path)).single.supported, false);
+    expect(await index.readAsString(), badIndex);
+    await index.writeAsString(
+      jsonEncode({
+        'weight_map': {'a': 'model.safetensors'},
+      }),
+    );
+    expect((await host.scan(root.path)).single.supported, true);
+  });
+  test(
     'native helper report refuses literal escaped and nested duplicate members',
     () async {
       final good = jsonEncode(fixture.report());

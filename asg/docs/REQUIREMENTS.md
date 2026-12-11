@@ -2,6 +2,51 @@
 
 Created 25 October 2026. This is the ordered feature queue for the 15 minute development schedule. The product specification below supplies the broader scope. Existing work takes precedence over starting a new item.
 
+## Current owned prerequisite — F20 / #404 / PR1133
+
+Resume existing malformed-result and reader/close cleanup fix independently on merged main60024b43. The standalone diagnostics helper changes do not adopt unmerged PR1125 resource code: all six source/test base paths are unchanged from064b to60024, and production does not import the new native resource module. Shared test paths require serialized writers; a private three-way combination check is feasibility only.
+
+- Acceptance: result values must be objects at version/errors/acknowledgment boundaries; reader/stream-close faults and incomplete reader settlement cannot produce clean findings; cleanup uncertainty dominates late Stop. Fixed bootstrap and owned inert descriptor canaries preserve parent data and do not prove full SDK admission.
+- Current candidate: isolated404-result-cleanup-current-main claimed six source/test plus three canonical paths before edits; exact existing47d45e0a source applied. Focused Dart/Python fixtures, format/analyze and final exact-head hosted CI/review remain gates. Linked public analysis remains disabled; keep#404/#400 acceptance pending.
+- Publication preserves current canonical evidence as a base-checked delta, excluding old ledger replacements. Next inspect a concrete remaining local acceptance gap in REQUIREMENTS.md after this bounded result-cleanup handoff; respect marketplace dependencies and F23-last ordering.
+
+## Reviewed native foundation — F20 / #404 / PR1125
+
+Resume the existing native diagnostics ownership/bootstrap increment on current main60024b43. The source remains a foundation checkpoint: public diagnostics are disabled, and native SDK/analyzer/candidate execution acceptance remains pending. No new execution authority or unavailable-platform acceptance is implied.
+
+- Acceptance: retain original owner/resource identity through fixed support metadata, publication/readback and conservative cleanup; preserve borrowed/uncertain resources after Stop, reentry or acknowledgement loss. Keep the Darwin-only actual ABI fixture and portable Linux/win32 refusal before I/O.
+- Current candidate: isolated registered404-native-prerequisite-current-main; 12 source/test paths match reviewed4f988dbf. Actual current-main validation:290 focused Dart tests and294 Python fixtures passed; format10files0changes, relevant analysis clean1.5s, whitespace clean. Integration owner explicitly claimed the three canonical paths after source handoffs; published88b5d2edd9eb58bbe29c1ffb055611213e373d2e/treebdb30b02672e221504a2a2d010810fb380b5ce18 passed actual focusedCI48844133895 and fresh review6303913459. Protected merge/full native acceptance remain pending.
+- Next prerequisite started: inspect existing PR1133's resource-result/reader cleanup delta against this candidate. Shared native paths require a verified coherent merge or an explicit combined contract; do not admit an overlapping writer. Keep#404 open, #400 platform deferrals, marketplace gate and F23 ordering.
+
+Other existing reviewed increments were refreshed on the same merged main without changing execution authority. These remain open, not delivered capabilities:
+
+| Existing issue/PR | Exact published revision | Actual focused CI | Remaining acceptance |
+| --- | --- | --- | --- |
+| #396 / PR1135 helper preservation | a667e1bca549c7af558264a0e5425070c1513ff1 | 48799075508 SUCCESS | Explicit owner merge decision pending; source claim retained |
+| #396 / PR1136 transfer deadlines | b305b12cf5035345046240c8230b5d5292151e23 | 48806130867 SUCCESS | Protected merge and full parent acceptance |
+| #396 / PR1134 strict protocols | e323dca427a8ba8173c3c44846b65dd0c832310f | 48813670618 SUCCESS | Protected merge and full parent acceptance |
+| #402 / PR1127 Python scaffold | 94cdc9fc96ade0f52b8ce7091b8e075389e73cfe | 48821410524 SUCCESS | Draft; native owner admission and complete UI/runner acceptance pending |
+| #402 / PR1126 HTML idea review | 54e1adb2b743c4245222c56169fd24e37ddb24ab | 48828858225 SUCCESS | Draft; live Qwen acceptance pending |
+| #402 / PR1128 generic runner labels | a94ecd193200489c6f58b0f0d71bd89271e3a6ce | 48836389980 SUCCESS | Protected merge; labels grant no execution authority |
+
+## F56-CI03 — Owner-only CI local-runner selection (#1129)
+
+- Status: Done via PR1130 mergec4593c485b2ddbdf4a79a9c4d0eecbe03b16f865, owner approval and fresh review6295407038, actualCI48580324654 plus post-merge build48745426960 SUCCESS. The owner-only scope job may be skipped on a non-owner manual dispatch while always-run required gates still evaluate a local-runner selector based only on the input.
+- Acceptance: every CI self-hosted selector requires the manual event, repository-owner actor and explicit local_runner opt-in; PRs/rejected actors stay hosted. Keep required gates always-run and fail closed for failed/skipped scope, existing names, read-only permissions, pins, full/manual versus focused PR behavior, $0 budget and repository settings unchanged.
+- Scope/validation: ci.yml and complete CI scope/selection guard tests, failing routing regression then corrected full policy suite and exact workflow review. No runner registration/dispatch, app build, install or settings change. Baseline F56-CI02 is already merged; this regression is independent of pending F11 native acceptance.
+
+## F22-RC4 — Checkpoint metadata validation (#396, PR1137)
+
+- In progress; resume existing reviewed bounded fix, umbrella396 remainsopen. Scanner rejects duplicate config/index members and empty tensor names, bounds actualconfig/index reads1MiB/8MiB, preserves containment/bytes and validmetadata. This is structural support, not model readiness.
+- Priorreviewed source52c63c67 and published128ac9/basec459 passed21localtests and actualCI48749350674. Newmain916 changesCI/docs only; refresh same2runtime/testpathsbeforeprotectedmerge. Scope runtime_host_native.dart/runtime_discovery_process_test.dart; active396-checkpoint-current-main claim, cleanfrom916 beforepatch; no workflow/docs writes bysourcewriter.
+- Acceptance: literal/escaped/nestedduplicates, malformedmaps/emptykeys and exact/overbyteceilings refused with bytespreserved; uniquevalidpositive accepted. PrivateUnicode3/4bytefixtures passed exact1MiB/+1, bytesunchanged. Runfocused21/analysis/format and finalselectedGitHubchecks/review onnewhead/base916; retain full396model/platformacceptance separately/#400deferred/F23last/marketplacegate.
+
+## F56-CI04 — Exact-reviewed focused owner-manual CI (#1131)
+
+- Done through PR1132 protected merge916aec495bc0a0ed0c4cf8e5a6e537e86563eb78; signed remote main/tree9eaa7b826f8e0eae2a1396adc781e667bcbb5daf verified and issue1131closed. Explicit owner approval, fresh review6295703683, no unresolvedthreads, active mainruleset29267115 satisfied without bypass.
+- Both normalPR48748447248 and actualowner-manual-focused48748753813 passed requiredchecks on exactreviewed4d57d94e:69policytests/noFlutter/browser/build/fullsuite. Exacthead/base/repository/owner/checkout/ancestry validated; allsixlocalrunnerselectors requireowner/manual/opt-in; bothgates failclosed forbadselectedexecution. Defaultfullmanual andseparatemainbuilds retained.
+- Main916 post-mergebuild48751560190/job149868325435 SUCCESS; no duplicateregressiontests. Publicvisibilityowner-set, budget0/protections unchanged, no localrunner.
+
 ## F56-CI02 — Focused pull-request validation (owner request, 3 December 2026)
 
 - Status: Done; #1020 closed after verified PR #1021 merge7ab8592a1b894afe30d65b06d398d8fd2243ea09, exact reviewed head483779158141f9b754c0ceb457187f66b9debde4 and successful GitHub CI47065693358.  Ordinary PR publishing runs implemented/relevant Flutter/Python regressions, with relevant formatting/analysis and policy guards. Do not rerun every test or generate app builds on every PR. Preserve both required check names, failure/cancellation propagation, exact history-only allowlist, read-only permissions, pinned actions, approved runner routing, $0 budget, visibility and protections. Full regression/manual mode and main build-only verification remain available.

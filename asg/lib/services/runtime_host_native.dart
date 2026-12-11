@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
@@ -165,6 +166,24 @@ class NativeRuntimeHost
     }
   }
 
+  Future<Map<String, dynamic>> _checkpointMetadata(File file, int limit) async {
+    final buffer = BytesBuilder(copy: false);
+    await for (final chunk in file.openRead(0, limit + 1)) {
+      buffer.add(chunk);
+    }
+    if (buffer.length > limit) {
+      throw const FormatException('Checkpoint metadata too large.');
+    }
+    final bytes = buffer.takeBytes();
+    final raw = utf8.decode(bytes);
+    final value = jsonDecode(raw);
+    rejectDuplicateJsonMembers(raw);
+    if (value is! Map<String, dynamic>) {
+      throw const FormatException('Invalid checkpoint metadata.');
+    }
+    return value;
+  }
+
   @override
   Future<List<ModelCandidate>> scan(String path) => _job(() async {
     final root = Directory(path.trim());
@@ -202,11 +221,7 @@ class NativeRuntimeHost
         if (!(await config.resolveSymbolicLinks()).startsWith('$folder/')) {
           throw const _ExternalCheckpointMetadata();
         }
-        if (await config.length() > 1024 * 1024) {
-          throw const FormatException('Configuration file too large.');
-        }
-        final data =
-            jsonDecode(await config.readAsString()) as Map<String, dynamic>;
+        final data = await _checkpointMetadata(config, 1024 * 1024);
         final architecture = data['architectures'];
         final known =
             architecture is List &&
@@ -222,15 +237,13 @@ class NativeRuntimeHost
           )) {
             throw const _ExternalCheckpointMetadata();
           }
-          if (await indexFile.length() > 8 * 1024 * 1024) {
-            throw const FormatException('Weight index too large.');
+          final index = await _checkpointMetadata(indexFile, 8 * 1024 * 1024);
+          final weights = index['weight_map'];
+          if (weights is! Map<String, dynamic> ||
+              weights.keys.any((name) => name.isEmpty)) {
+            throw const FormatException('Invalid weight index mapping.');
           }
-          final index = jsonDecode(
-            await indexFile.readAsString(),
-          ) as Map<String, dynamic>;
-          files.addAll(
-            (index['weight_map'] as Map).values.cast<String>().toSet(),
-          );
+          files.addAll(weights.values.cast<String>().toSet());
         } else {
           files.add('model.safetensors');
         }
