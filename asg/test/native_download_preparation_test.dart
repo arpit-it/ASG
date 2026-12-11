@@ -26,6 +26,62 @@ class _Records implements RecordStorage {
 }
 
 void main() {
+  test(
+    'invalid timeout refuses before preparation and preserves last progress',
+    () async {
+      for (final timeout in [Duration.zero, const Duration(microseconds: -1)]) {
+        final downloader = NativeModelDownloader();
+        const saved = ModelDownloadProgress(
+          phase: DownloadPhase.complete,
+          bytes: 7,
+          total: 7,
+        );
+        downloader.progress = saved;
+        var prepared = 0;
+        final events = <ModelDownloadProgress>[];
+        final subscription = downloader.events.listen(events.add);
+        try {
+          await expectLater(
+            downloader.run(
+              '/absent',
+              '',
+              'owner/model',
+              'main',
+              '',
+              timeout: timeout,
+              prepare: () async {
+                prepared++;
+                return (script: '/absent', destination: '/absent');
+              },
+            ),
+            throwsArgumentError,
+          );
+          await Future<void>.delayed(Duration.zero);
+          expect(prepared, 0);
+          expect(events, isEmpty);
+          expect(identical(downloader.progress, saved), isTrue);
+          await expectLater(
+            downloader.run(
+              '/absent',
+              '',
+              'owner/model',
+              'main',
+              '',
+              timeout: const Duration(seconds: 1),
+              prepare: () async {
+                prepared++;
+                throw StateError('Owned preparation sentinel');
+              },
+            ),
+            throwsStateError,
+          );
+          expect(prepared, 1);
+        } finally {
+          await subscription.cancel();
+        }
+      }
+    },
+  );
   test('expired preparation cannot launch a helper', () async {
     final downloader = NativeModelDownloader();
     final release = Completer<({String script, String destination})>();
