@@ -2,7 +2,14 @@
 
 Created 25 October 2026. This is the ordered feature queue for the 15 minute development schedule. The product specification below supplies the broader scope. Existing work takes precedence over starting a new item.
 
-## Current owned prerequisite — F20 / #404 / PR1133
+## Current implementation — F20 / #404 / original native SDK review
+
+- Status: In progress on verified main70ff42f9 after all pending PRs merged. Existing fixed Python captured-SDK review and typed ordered-result parser are reused; the remaining gap is native purpose admission and original lifecycle result consumption.
+- Acceptance: dispatch only the existing fixed SDK-review program through the same sealed original invocation; return a bound typed result only after readiness/release/publication/result ordering, settled child, original session/readback and independent observer verification. Stop or uncertain cleanup preserves owned partials. No SDK/analyzer/candidate execution, arbitrary program input or public diagnostics enablement.
+- Local implementation: original session purpose, fixed dispatcher and bounded ordered SDK-result collection are wired; three actual native success/refusal/Stop fixtures passed on owned synthetic SDK bytes. Host/bootstrap250PASS, mandatory policy69PASS and relevant analysis/format/diff clean. Final exact-head selected CI/fresh review remain pending.
+- Validation: focused parser and actual owned matching-copy fakeSDK native success/refusal/Stop fixtures, relevant format/analyze, final exact-head selected CI and fresh review. Do not publish a partial or unused foundation. Full native analyzer, live Qwen and unavailable-platform acceptance stay pending under their existing umbrellas.
+
+## Historical completed source handoff — F20 / #404 / PR1133
 
 Resume existing malformed-result and reader/close cleanup fix independently on merged main60024b43. The standalone diagnostics helper changes do not adopt unmerged PR1125 resource code: all six source/test base paths are unchanged from064b to60024, and production does not import the new native resource module. Shared test paths require serialized writers; a private three-way combination check is feasibility only.
 

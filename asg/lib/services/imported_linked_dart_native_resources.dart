@@ -1753,6 +1753,7 @@ enum _NativeFixedProgram {
   workspacePublicationProbe,
   workspaceSnapshotPrecheck,
   workspaceOwnershipPrecheck,
+  workspaceSdkReview,
   catalogObserver,
 }
 
@@ -2114,7 +2115,8 @@ final class _NativeFixedInvocationSession {
   ) {
     if (producerPurpose != _NativeFixedProgram.workspacePublicationProbe &&
         producerPurpose != _NativeFixedProgram.workspaceSnapshotPrecheck &&
-        producerPurpose != _NativeFixedProgram.workspaceOwnershipPrecheck) {
+        producerPurpose != _NativeFixedProgram.workspaceOwnershipPrecheck &&
+        producerPurpose != _NativeFixedProgram.workspaceSdkReview) {
       throw StateError('Unsupported original producer purpose.');
     }
   }
@@ -2264,6 +2266,18 @@ final class _NativeFixedCall {
     setup,
     verify,
   );
+  factory _NativeFixedCall.workspaceSdkReview(
+    String python,
+    String context,
+    ImportedLinkedDartSpawnSetup setup,
+    void Function() verify,
+  ) => _NativeFixedCall._create(
+    _NativeFixedProgram.workspaceSdkReview,
+    python,
+    context,
+    setup,
+    verify,
+  );
   factory _NativeFixedCall.catalogObserver(
     String python,
     ImportedLinkedDartCatalogObserverLaunch launch,
@@ -2295,6 +2309,8 @@ final class _NativeFixedCall {
         importedLinkedDartWorkspaceSnapshotPrecheck,
       _NativeFixedProgram.workspaceOwnershipPrecheck =>
         importedLinkedDartWorkspaceOwnershipPrecheck,
+      _NativeFixedProgram.workspaceSdkReview =>
+        importedLinkedDartWorkspaceSdkReview,
       _NativeFixedProgram.catalogObserver => importedLinkedDartCatalogObserver,
     };
     final programLimit = switch (program) {
@@ -4439,6 +4455,8 @@ final class _NativeFixedProducerProbe {
   _NativeFixedCall? _call;
   ImportedLinkedDartSpawnPublication? _publication;
   ImportedLinkedDartOpaqueReceipt? _receipt;
+  ImportedLinkedDartOrderedSdkOutput? _sdkOutput;
+  bool _outputVerified = false;
   ImportedLinkedDartBoundedReleaseWrite? _releaseWriter;
   bool _started = false,
       _stopped = false,
@@ -4452,8 +4470,20 @@ final class _NativeFixedProducerProbe {
       (_publication?.processSettled == true && !_publication!.ownershipUnknown);
   void stop() {
     _stopped = true;
+    _sdkOutput?.stop();
     _releaseWriter?.stop();
     _publication?.stop();
+  }
+
+  ImportedLinkedDartSdkReviewObservation get sdkObservation {
+    _check();
+    if (!_outputVerified ||
+        !collected ||
+        !processSettled ||
+        _sdkOutput?.complete != true) {
+      throw StateError('Original SDK review has not been verified.');
+    }
+    return _sdkOutput!.observation;
   }
 
   void _check() {
@@ -4617,13 +4647,30 @@ final class _NativeFixedProducerProbe {
         transport,
         workspace,
       );
+      final sdkOutput = call._program == _NativeFixedProgram.workspaceSdkReview
+          ? ImportedLinkedDartOrderedSdkOutput._(
+              ImportedLinkedDartWorkspacePreflightFrame._expectation(
+                launch,
+                child,
+                transport,
+                workspace,
+              ),
+              request,
+              launch,
+              child,
+            )
+          : null;
+      _sdkOutput = sdkOutput; // Before pipe reads or release callbacks.
       buffer = _Stamp._allocate(1025).cast<Uint8>();
       if (buffer.address == 0) {
         throw StateError('Producer response buffer unavailable.');
       }
       while (!initial.complete) {
         final bytes = _read(2, buffer);
-        if (bytes != null) initial.add(bytes);
+        if (bytes != null) {
+          initial.add(bytes);
+          sdkOutput?.add(bytes);
+        }
         _stderr(buffer);
         if (!initial.complete) await _pause();
       }
@@ -4654,13 +4701,23 @@ final class _NativeFixedProducerProbe {
       await writer.run();
       _check();
       if (!writer.succeeded) throw StateError('Producer release incomplete.');
+      sdkOutput?.acknowledgeRelease();
       final receipt = ImportedLinkedDartOpaqueReceipt._();
       _receipt = receipt;
-      while (!receipt.complete) {
+      bool framesComplete() => sdkOutput?.framesComplete ?? receipt.complete;
+      void collect(List<int> bytes) {
+        if (sdkOutput == null) {
+          receipt.add(bytes);
+        } else {
+          sdkOutput.add(bytes);
+        }
+      }
+
+      while (!framesComplete()) {
         final bytes = _read(2, buffer);
-        if (bytes != null) receipt.add(bytes);
+        if (bytes != null) collect(bytes);
         _stderr(buffer);
-        if (!receipt.complete) {
+        if (!framesComplete()) {
           final terminal = publication._ops!.pollExit(child);
           _check();
           if (terminal != null) {
@@ -4669,18 +4726,24 @@ final class _NativeFixedProducerProbe {
             }
             // EAGAIN BEFORE waitpid is not an after-exit drain. The child can
             // flush its final packet between those two native observations.
-            while (!receipt.complete) {
+            while (!framesComplete()) {
               final finalBytes = _read(2, buffer);
               if (finalBytes == null) {
                 throw StateError('Producer exited without final receipt.');
               }
-              receipt.add(finalBytes); // <=1024 bytes bounds every short read.
+              collect(
+                finalBytes,
+              ); // Fixed bounded native reads and total-frame cap.
               _stderr(buffer);
             }
           } else {
             await _pause();
           }
         }
+      }
+      if (sdkOutput != null) {
+        sdkOutput.finish();
+        receipt.add(sdkOutput.publicationBytes);
       }
       receipt.finish();
       _check();
@@ -4714,5 +4777,6 @@ final class _NativeFixedProducerProbe {
     _check();
     await verifyOutput(this);
     _check();
+    _outputVerified = true;
   }
 }

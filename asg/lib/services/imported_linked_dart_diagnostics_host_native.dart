@@ -178,6 +178,7 @@ final class ImportedLinkedDartOriginalHandoff {
     this._runFixedWorkspaceLifecycle,
     this._runFixedSnapshotPrecheck,
     this._runFixedOwnershipPrecheck,
+    this._runFixedSdkReview,
     this._verifyPublishedOutput,
     this._retainPublishedDirectory,
   );
@@ -232,6 +233,13 @@ final class ImportedLinkedDartOriginalHandoff {
       _runFixedWorkspaceLifecycle,
       _runFixedSnapshotPrecheck,
       _runFixedOwnershipPrecheck;
+
+  final Future<ImportedLinkedDartSdkReviewObservation> Function()
+  _runFixedSdkReview;
+
+  /// Read-only SDK facts from this original settled invocation, never execution.
+  Future<ImportedLinkedDartSdkReviewObservation>
+  runFixedSdkReviewForTesting() => _runFixedSdkReview();
 
   /// Runs only reviewed fixed metadata programs on this original sealed scratch owner.
   /// No SDK/candidate execution, caller source or arbitrary executable is accepted.
@@ -1240,6 +1248,13 @@ final class ImportedLinkedDartWorkspaceDirectories {
         _workspaceCreationHandle!.original.publicationObservation,
         _observerStartup!,
         () => switch (continuity?.producerPurpose) {
+          _NativeFixedProgram.workspaceSdkReview =>
+            _NativeFixedCall.workspaceSdkReview(
+              _preparedPython!,
+              sealed.population.payload.launch.contextJson,
+              setup,
+              checkCall,
+            ),
           _NativeFixedProgram.workspaceOwnershipPrecheck =>
             _NativeFixedCall.workspaceOwnershipPrecheck(
               _preparedPython!,
@@ -1416,6 +1431,18 @@ final class ImportedLinkedDartWorkspaceDirectories {
       () => runFixedWorkspaceLifecycle(
         _NativeFixedProgram.workspaceOwnershipPrecheck,
       ),
+      () async {
+        await runFixedWorkspaceLifecycle(
+          _NativeFixedProgram.workspaceSdkReview,
+        );
+        _verifyOriginalOwner(request, epoch);
+        final output = _publishedOutput;
+        if (output == null) {
+          throw StateError('Original SDK output unavailable.');
+        }
+        output.verify();
+        return _producerProbe!.sdkObservation;
+      },
       () {
         final output = _publishedOutput;
         if (output == null) {
