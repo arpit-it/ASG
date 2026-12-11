@@ -2,15 +2,23 @@
 
 Created 25 October 2026. This is the ordered feature queue for the 15 minute development schedule. The product specification below supplies the broader scope. Existing work takes precedence over starting a new item.
 
-## Current owned prerequisite — F20 / #404 / PR1125
+## Current owned prerequisite — F20 / #404 / PR1133
+
+Resume existing malformed-result and reader/close cleanup fix independently on merged main60024b43. The standalone diagnostics helper changes do not adopt unmerged PR1125 resource code: all six source/test base paths are unchanged from064b to60024, and production does not import the new native resource module. Shared test paths require serialized writers; a private three-way combination check is feasibility only.
+
+- Acceptance: result values must be objects at version/errors/acknowledgment boundaries; reader/stream-close faults and incomplete reader settlement cannot produce clean findings; cleanup uncertainty dominates late Stop. Fixed bootstrap and owned inert descriptor canaries preserve parent data and do not prove full SDK admission.
+- Current candidate: isolated404-result-cleanup-current-main claimed six source/test plus three canonical paths before edits; exact existing47d45e0a source applied. Focused Dart/Python fixtures, format/analyze and final exact-head hosted CI/review remain gates. Linked public analysis remains disabled; keep#404/#400 acceptance pending.
+- Publication preserves current canonical evidence as a base-checked delta, excluding old ledger replacements. Next inspect a concrete remaining local acceptance gap in REQUIREMENTS.md after this bounded result-cleanup handoff; respect marketplace dependencies and F23-last ordering.
+
+## Reviewed native foundation — F20 / #404 / PR1125
 
 Resume the existing native diagnostics ownership/bootstrap increment on current main60024b43. The source remains a foundation checkpoint: public diagnostics are disabled, and native SDK/analyzer/candidate execution acceptance remains pending. No new execution authority or unavailable-platform acceptance is implied.
 
 - Acceptance: retain original owner/resource identity through fixed support metadata, publication/readback and conservative cleanup; preserve borrowed/uncertain resources after Stop, reentry or acknowledgement loss. Keep the Darwin-only actual ABI fixture and portable Linux/win32 refusal before I/O.
-- Current candidate: isolated registered404-native-prerequisite-current-main; 12 source/test paths match reviewed4f988dbf. Actual current-main validation:290 focused Dart tests and294 Python fixtures passed; format10files0changes, relevant analysis clean1.5s, whitespace clean. Integration owner explicitly claimed the three canonical paths after source handoffs; pending publication and final exact-head CI/review remain gates.
+- Current candidate: isolated registered404-native-prerequisite-current-main; 12 source/test paths match reviewed4f988dbf. Actual current-main validation:290 focused Dart tests and294 Python fixtures passed; format10files0changes, relevant analysis clean1.5s, whitespace clean. Integration owner explicitly claimed the three canonical paths after source handoffs; published88b5d2edd9eb58bbe29c1ffb055611213e373d2e/treebdb30b02672e221504a2a2d010810fb380b5ce18 passed actual focusedCI48844133895 and fresh review6303913459. Protected merge/full native acceptance remain pending.
 - Next prerequisite started: inspect existing PR1133's resource-result/reader cleanup delta against this candidate. Shared native paths require a verified coherent merge or an explicit combined contract; do not admit an overlapping writer. Keep#404 open, #400 platform deferrals, marketplace gate and F23 ordering.
 
-Other existing reviewed increments were refreshed on the same merged main without changing execution authority. These remain open, not delivered capabilities:
+Historical pre-merge snapshot: these increments were refreshed on main60024b43. Later protected clearing outcomes are recorded below; parent capability acceptance remains pending.
 
 | Existing issue/PR | Exact published revision | Actual focused CI | Remaining acceptance |
 | --- | --- | --- | --- |
@@ -40736,3 +40744,17 @@ Exact CS1 continuation: preserve2untracked newfiles and existing4code/testedits+
 CS1 coherent consumer implemented and locally verified: opt-in v2 manifest/model/store/controller/view, strictPythonparser, bounded no-linkpeerread and exclusiveprivatestaging, originalselectedrelativepath analyzer target; v1payload/default lib/main.dart path unchanged incllinkedconsumer. Exactcaptured metadata fromcurrentcopyhistory4inputreadset, UTF8replacementlength andphysicalpeerhash/length/identity checked, BOTH completecopies/SDK/stagedbytes rechecked. UI explicitcheckbox defaultoff +frozen fullscope and selected-onlywarning; supportsyntaxerrors maynotappear and neverprojectverification. Savedv2history retainsmetadata only, nopeerbodies/consentrestore. Newfixture runtime mismatch was test-only(fcompared current-python vsrecords python), corrected; safe currentadmission refused untilfixed. Python24PASS /tmp/asg404-support-python.log coversstrictscope/canonical/no-link/FIFO/hardlink/UTF8/hash/size/Stop/FDcleanup/mutations; linkedsharedconsumer123PASS /tmp/asg404-support-linked-python.log. FinalrelatedFlutter132PASS /tmp/asg404-support-full-related.log; analysisclean /tmp/asg404-support-final-analysis.log, format/diffclean. Permanent actualMac fullcopy/edit/DBreopen/comparison→nativeSDKdiagnostics5PASS /tmp/asg404-support-native-final.log (legacyclean/issues/incomplete +newroot/nested capturedsupportclean); Dart3.13.5 exactSDKidentity, source/dirty/untracked/index/refs preserved, cleanupconfirmed, modelRequests0; ownedassignmentreleased. Privateevidence /tmp/asg404-diagnostics-support-root-native-flow.json and ...support-nested... tie request/helper/SDK/sourceidentities. EarlierMA1module-onlyobservations remainseparate.
 
 Supplied IAB supportfixture verifieddefaultunchecked, exactselectedlib/src/main.dart andpeerlib/src/helper.dart bytes/hash/manifest inconfirmationscreenshot, selected-onlywarningvisible; cancel leavesanalysis0/writes0; confirmanalysis1/writes0; separatesavewrites1; reopenhistory retainsmanifest whilecheckboxunchecked, consentdisabled/reviews1/analyses1 unchanged. Fakebrowserhost/conditionalmemory records ONLY; genuineSDK/nativeDBevidence separate. Temporarytabclosed/preview53964stopped. No liveinference/model/browser/server/SDKworker/runner remainsactive. Finalselectedplanner47policy/fresh exactremote review/requiredCI/protectedmerge stillpending; #404OPEN. Next dependency-ready increment afterverifiedmerge: linkedconsumer opt-in capturedsupport admission, preserving its linkedroot/copy/context and historicalrecord bounds; beginprerequisite mapping whileCIruns, no premature dependentcode.
+
+
+## Verified bounded PR clearing outcomes
+
+The following bounded source increments merged through protected IAB controls after their exact reviewed heads passed required CI. Parent live/native/platform acceptance remains open.
+
+| PR | Reviewed head | Verified merge | Actual CI |
+| --- | --- | --- | --- |
+| #1136 | 1d660a5f8fa40265a867f1d42cf23c748b88be7e | 916e80b6b6992ef10b286711fb9a89b66920ac6e | 48871008896 SUCCESS |
+| #1134 | e54e4dd27be1a8c556acec8a796705c9d613885f | 12b181235afdd6c46bfb3b7e069e42790208581d | 48872054572 SUCCESS |
+| #1128 | b83746858a2e73e59bebb0f62d46b2941000752a | 0e75f1d2cbf1086fe82fb24800a8f6257ef76768 | 48872917619 SUCCESS |
+| #1127 | 2909e79ec2f6db22ac0a334e4aff1ec804b9cf26 | 8e09b51f99bbe46cbee596c8e27e7beaa30c54f7 | 48873648411 SUCCESS |
+| #1126 | 1d896d2fad19698e06ffc2768678abbdbe34e83d | abf30029164bb4f84761396dc856065dcc35e039 | 48874612912 SUCCESS |
+| #1125 | b013bb11f274db0a2e325a783630a39ef5c9d4f8 | ee8fc0436f9004de6fdead44e1bd340bdb9a933f | 48876528940 SUCCESS |

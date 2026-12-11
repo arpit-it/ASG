@@ -192,6 +192,24 @@ void main() {
       await h.dispose();
     },
   );
+  test('exited helper group is cleared before accepting its receipt', () async {
+    group = true;
+    final killed = <int>[];
+    kill = (pid) {
+      // The helper already exited; its group still owns descendant work.
+      expect(children.single.exitCode, completion(0));
+      killed.add(pid);
+      group = false;
+    };
+    final h = host();
+    final value = await h.reviewSdk(comparison: request, sdkRoot: sdkRoot);
+    expect(killed, [children.single.pid]);
+    expect(group, false);
+    expect(value.digest, sdk().digest);
+    expect(h.cleanupConfirmed, true);
+    expect(starts, 1);
+    await h.dispose();
+  });
   test('pending marker cannot yield an accepted matching observation', () async {
     await File(
       '${request.proposedDestination}/${request.proposedRun}/.asg-imported-copy-pending',

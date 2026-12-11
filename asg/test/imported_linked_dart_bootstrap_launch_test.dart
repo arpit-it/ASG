@@ -219,6 +219,23 @@ void main() {
       expect(() => create(budget: budget), throwsFormatException);
     }
   });
+  test('launch nonce labels reject terminal and embedded separators', () {
+    for (final suffix in [
+      '\n',
+      '\r',
+      '\r\n',
+      '\u2028',
+      '\u2029',
+      ' ',
+      '\u0000',
+    ]) {
+      expect(() => create(nonce: '${'a' * 32}$suffix'), throwsFormatException);
+      expect(
+        () => create(nonce: '${'a' * 16}$suffix${'a' * 16}'),
+        throwsFormatException,
+      );
+    }
+  });
   test('fixed whitelist UTF8 and natural per-file/request limits', () {
     expect(
       () => create(files: {...assets, 'unknown.py': '# source'}),

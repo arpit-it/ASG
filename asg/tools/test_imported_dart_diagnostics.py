@@ -336,7 +336,9 @@ class SdkReviewTests(ComparisonTests):
    value=self.run_diagnostics(d);forbidden.assert_not_called()
   self.assertEqual(value['status'],'unavailable');self.assertEqual(value['reason'],'cleanup')
   self.assertEqual(value['diagnostics'],[]);self.assertIsNone(value['protocol_version'])
-  self.assertEqual(list(self.parent.glob('diagnostics-owned-*')),[])
+  retained=list(self.parent.glob('diagnostics-owned-*'))
+  self.assertEqual(len(retained),1)
+  self.assertTrue((retained[0]/'work').is_dir())
  def test_cleanup_uncertainty_dominates_late_stop(self):
   sdk,c,d=self.diagnostic_fixture();original=diagnostics.clear_private_directory
   for uncertain,late in ((False,False),(False,True),(True,False),(True,True)):
@@ -359,6 +361,143 @@ class SdkReviewTests(ComparisonTests):
     with self.assertRaises((ValueError,TypeError)):self.run_diagnostics({**d,**change})
     launch.assert_not_called()
   with self.assertRaises(ValueError):diagnostics.diagnostics_request(' '*(diagnostics.PAYLOAD_LIMIT+1),reader)
+
+class FixedAnalyzerLaunchTests(unittest.TestCase):
+ class ReaderThread:
+  def __init__(self,*,target,args,daemon):self.target,self.args=target,args
+  def start(self):self.target(*self.args)
+  def join(self,timeout):pass
+  def is_alive(self):return False
+ def fixture_paths(self, root):
+  root=Path(root).resolve();source=root/'source';work=root/'work';sdk=root/'sdk'
+  for path in (source,work,sdk):path.mkdir(mode=0o700)
+  return source,work,sdk
+ def test_actual_launch_argv_descriptor_configuration_and_policy_without_child(self):
+  with tempfile.TemporaryDirectory(prefix='asg-fixed-launch-') as root:
+   source,work,sdk=self.fixture_paths(root)
+   with patch.object(diagnostics.subprocess,'Popen',side_effect=OSError('fixed refusal')) as launch:
+    with self.assertRaises(diagnostics.Refusal) as refused:
+     diagnostics.analyze(source,work,sdk,'void main() {}\n',SimpleNamespace(_stop_requested=False))
+   self.assertEqual(str(refused.exception),'protocol');launch.assert_called_once()
+   argv=launch.call_args.args[0];options=launch.call_args.kwargs
+   self.assertEqual(argv,['/usr/bin/sandbox-exec','-f',str(work/'policy.sb'),
+    str(sdk/'bin/dartaotruntime'),str(sdk/'bin/snapshots/analysis_server_aot.dart.snapshot'),
+    '--protocol=analyzer','--client-id=asg-isolated-file-diagnostics','--dart-sdk='+str(sdk),
+    '--cache='+str(work/'cache'),'--packages='+str(work/'package_config.json')])
+   self.assertEqual(set(options),{'cwd','env','stdin','stdout','stderr','start_new_session','preexec_fn','close_fds'})
+   self.assertEqual(options['cwd'],work)
+   self.assertEqual(options['env'],{'PATH':'/usr/bin:/bin','LANG':'en_US.UTF-8'})
+   for key in ('stdin','stdout','stderr'):self.assertEqual(options[key],subprocess.PIPE)
+   self.assertIs(options['close_fds'],True);self.assertIs(options['start_new_session'],False)
+   self.assertIs(options['preexec_fn'],diagnostics.analyzer_limits)
+   # Inspect the policy actually named by the intercepted argv. This legacy
+   # unlinked policy is not LinkedAnalyzerLayout confinement or child FD proof.
+   policy=Path(argv[2]);self.assertEqual(policy.stat().st_mode & 0o777,0o600)
+   body=policy.read_text();self.assertIn('(deny default)',body)
+   self.assertIn('(allow process-exec sysctl-read)',body)
+   for path in (source,work,sdk):self.assertIn(json.dumps(str(path)),body)
+   package=json.loads((work/'package_config.json').read_text())
+   self.assertEqual(package['packages'][0]['rootUri'],source.as_uri()+'/')
+ def test_process_cleanup_faults_join_readers_and_refuse(self):
+  for mode in ('terminate','kill','wait','stdin'):
+   with self.subTest(mode=mode),tempfile.TemporaryDirectory() as root:
+    source,work,sdk=self.fixture_paths(root);joined=[]
+    class Input(io.BytesIO):
+     def close(self):
+      if mode=='stdin':raise OSError('Injected close failure')
+      super().close()
+    def wait(timeout):
+     if mode!='stdin':raise subprocess.TimeoutExpired('fixed fixture',timeout)
+     return 0
+    def terminate():
+     if mode=='terminate':raise OSError('Injected terminate failure')
+    def kill():
+     if mode=='kill':raise OSError('Injected kill failure')
+    class Thread(self.ReaderThread):
+     def join(self,timeout):joined.append(timeout)
+    process=SimpleNamespace(stdin=Input(),stdout=io.BytesIO(),stderr=io.BytesIO(),
+     returncode=0,poll=lambda:0 if mode=='stdin' else None,wait=wait,terminate=terminate,kill=kill)
+    try:
+     with patch.object(diagnostics.subprocess,'Popen',return_value=process),patch.object(diagnostics.threading,'Thread',Thread),patch.object(diagnostics.queue.Queue,'get',side_effect=diagnostics.Refusal('protocol')):
+      with self.assertRaisesRegex(diagnostics.Refusal,'^cleanup$'):
+       diagnostics.analyze(source,work,sdk,'',SimpleNamespace(_stop_requested=False))
+     self.assertEqual(joined,[2,2])
+     self.assertTrue(process.stdout.closed and process.stderr.closed)
+     if mode!='stdin':self.assertTrue(process.stdin.closed)
+    finally:io.BytesIO.close(process.stdin)
+ def test_nonobject_results_refuse_at_every_fixed_response_and_close_streams(self):
+  with tempfile.TemporaryDirectory(prefix='asg-result-shapes-') as root:
+   for identifier in ('1','2','3','4'):
+    for index,malformed in enumerate((None,[],True,0,1.5,'text')):
+     with self.subTest(response=identifier,result=malformed):
+      case=Path(root)/(identifier+'-'+str(index));case.mkdir()
+      source,work,sdk=self.fixture_paths(case)
+      replies=[{'id':'1','result':{'version':'1.40.1'}},{'id':'2','result':{}},
+       {'id':'3','result':{'errors':[]}},{'id':'4','result':{}}]
+      replies[int(identifier)-1]['result']=malformed
+      process=SimpleNamespace(stdin=io.BytesIO(),stdout=io.BytesIO(b''.join((json.dumps(v)+'\n').encode() for v in replies)),
+       stderr=io.BytesIO(),returncode=0,poll=lambda:0,wait=lambda timeout:0)
+      with patch.object(diagnostics.subprocess,'Popen',return_value=process) as launch,patch.object(diagnostics.threading,'Thread',self.ReaderThread):
+       with self.assertRaises(diagnostics.Refusal) as refused:
+        diagnostics.analyze(source,work,sdk,'void main() {}',SimpleNamespace(_stop_requested=False))
+       self.assertEqual(str(refused.exception),'protocol');launch.assert_called_once()
+      self.assertTrue(all(stream.closed for stream in (process.stdin,process.stdout,process.stderr)))
+ def test_missing_optional_ack_results_preserve_existing_empty_object_behavior(self):
+  with tempfile.TemporaryDirectory(prefix='asg-optional-results-') as root:
+   source,work,sdk=self.fixture_paths(root)
+   replies=[{'id':'1','result':{'version':'1.40.1'}},{'id':'2'},
+    {'id':'3','result':{'errors':[]}},{'id':'4'}]
+   process=SimpleNamespace(stdin=io.BytesIO(),stdout=io.BytesIO(b''.join((json.dumps(v)+'\n').encode() for v in replies)),
+    stderr=io.BytesIO(),returncode=0,poll=lambda:0,wait=lambda timeout:0)
+   with patch.object(diagnostics.subprocess,'Popen',return_value=process),patch.object(diagnostics.threading,'Thread',self.ReaderThread):
+    self.assertEqual(diagnostics.analyze(source,work,sdk,'void main() {}',SimpleNamespace(_stop_requested=False)),[])
+   self.assertTrue(all(stream.closed for stream in (process.stdin,process.stdout,process.stderr)))
+ def test_reader_faults_never_pass_and_close_uncertainty_dominates_stop(self):
+  raw=b''.join((json.dumps(v)+'\n').encode() for v in [
+   {'id':'1','result':{'version':'1.40.1'}},{'id':'2','result':{}},
+   {'id':'3','result':{'errors':[]}},{'id':'4','result':{}}])
+  for channel in ('stdout','stderr'):
+   for mode in ('read','close'):
+    for late_stop in (False,True):
+     with self.subTest(channel=channel,mode=mode,late_stop=late_stop),tempfile.TemporaryDirectory(prefix='asg-reader-fault-') as root:
+      state=SimpleNamespace(_stop_requested=False);escaped=[]
+      class FaultStream(io.BytesIO):
+       def read1(self,size):
+        part=super().read1(size)
+        if not part and mode=='read':raise OSError('fixed reader fault')
+        return part
+       def close(self):
+        if mode=='close':raise OSError('fixed close fault')
+        super().close()
+      class Thread:
+       def __init__(self,*,target,args,daemon):self.target,self.args=target,args
+       def start(self):
+        try:self.target(*self.args)
+        except BaseException as error:escaped.append(type(error).__name__)
+       def join(self,timeout):
+        if late_stop:state._stop_requested=True
+       def is_alive(self):return False
+      source,work,sdk=self.fixture_paths(root)
+      process=SimpleNamespace(stdin=io.BytesIO(),stdout=FaultStream(raw) if channel=='stdout' else io.BytesIO(raw),
+       stderr=FaultStream() if channel=='stderr' else io.BytesIO(),returncode=0,poll=lambda:0,wait=lambda timeout:0)
+      try:
+       with patch.object(diagnostics.subprocess,'Popen',return_value=process),patch.object(diagnostics.threading,'Thread',Thread):
+        with self.assertRaises(diagnostics.Refusal) as refused:
+         diagnostics.analyze(source,work,sdk,'void main() {}',state)
+       expected='cleanup' if mode=='close' else 'stopped' if late_stop else 'protocol'
+       self.assertEqual(str(refused.exception),expected)
+       self.assertEqual(escaped,[])
+       self.assertTrue(process.stdin.closed)
+       if mode=='read':self.assertTrue(process.stdout.closed and process.stderr.closed)
+      finally:
+       for stream in (process.stdin,process.stdout,process.stderr):io.BytesIO.close(stream)
+ def test_stopped_analysis_never_calls_subprocess(self):
+  with tempfile.TemporaryDirectory(prefix='asg-stopped-launch-') as root:
+   source,work,sdk=self.fixture_paths(root)
+   with patch.object(diagnostics.subprocess,'Popen',side_effect=AssertionError('No child allowed')) as launch:
+    with self.assertRaises(diagnostics.Refusal) as refused:
+     diagnostics.analyze(source,work,sdk,'void main() {}\n',SimpleNamespace(_stop_requested=True))
+   self.assertEqual(str(refused.exception),'stopped');launch.assert_not_called()
 
 if __name__=='__main__':
  names=[n for n in SdkReviewTests.__dict__ if n.startswith('test_')];r=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(SdkReviewTests(n) for n in names));raise SystemExit(not r.wasSuccessful())

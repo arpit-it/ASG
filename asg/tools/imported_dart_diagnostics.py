@@ -195,10 +195,14 @@ def analyze(source,work,sdk,text,candidate,*,target_relative="lib/main.dart"):
  policy=work/'policy.sb';policy.write_text(analyzer_profile(sdk,source,work));policy.chmod(0o600)
  package=work/'package_config.json';package.write_text(json.dumps({'configVersion':2,'packages':[{'name':'isolated_fixture','rootUri':source.as_uri()+'/','packageUri':'lib/','languageVersion':'3.0'}]}))
  target=source/target_relative;events=queue.Queue(maxsize=256);overflow=threading.Event();invalid=threading.Event();lock=threading.Lock()
+ reader_failed=threading.Event();reader_cleanup_failed=threading.Event()
+ reader_done={key:threading.Event() for key in ('stdout','stderr')}
  sizes={'stdout':0,'stderr':0};process=None;threads=[];started=time.monotonic();responses={};notifications=0;findings=None;failure=None;shutdown=False
  def check():
+  if reader_cleanup_failed.is_set():raise Refusal('cleanup')
   if candidate._stop_requested:raise Refusal('stopped')
   if overflow.is_set():raise Refusal('output_limit')
+  if reader_failed.is_set():raise Refusal('protocol')
   if invalid.is_set():raise Refusal('protocol')
   if time.monotonic()-started>=15:raise Refusal('deadline')
  def read(stream,key):
@@ -220,7 +224,13 @@ def analyze(source,work,sdk,text,candidate,*,target_relative="lib/main.dart"):
        try:events.put_nowait(json.loads(line.decode('utf-8'),object_pairs_hook=unique))
        except (ValueError,UnicodeError,queue.Full):invalid.set();pending.clear();break
    if pending.strip():invalid.set()
-  finally:stream.close()
+  except Exception:reader_failed.set()
+  finally:
+   try:
+    stream.close()
+    if not stream.closed:reader_cleanup_failed.set()
+   except Exception:reader_cleanup_failed.set()
+  reader_done[key].set()
  def send(identifier,method,params=None):
   check();value={'id':identifier,'method':method}
   if params is not None:value['params']=params
@@ -243,7 +253,9 @@ def analyze(source,work,sdk,text,candidate,*,target_relative="lib/main.dart"):
    else:raise Refusal('protocol')
   value=responses[identifier]
   if 'error' in value:raise Refusal('protocol')
-  return value.get('result',{})
+  result=value.get('result',{})
+  if not isinstance(result,dict):raise Refusal('protocol')
+  return result
  try:
   check();argv=[str(sdk/'bin/dartaotruntime'),str(sdk/'bin/snapshots/analysis_server_aot.dart.snapshot'),
    '--protocol=analyzer','--client-id=asg-isolated-file-diagnostics','--dart-sdk='+str(sdk),'--cache='+str(work/'cache'),'--packages='+str(package)]
@@ -281,16 +293,22 @@ def analyze(source,work,sdk,text,candidate,*,target_relative="lib/main.dart"):
  except (OSError,ValueError,TypeError,UnicodeError,subprocess.TimeoutExpired):failure='protocol';findings=None
  finally:
   if process is not None:
-   if process.poll() is None:process.terminate()
-   try:process.wait(timeout=.5)
-   except subprocess.TimeoutExpired:process.kill();process.wait(timeout=2)
-   if not process.stdin.closed:process.stdin.close()
+   try:
+    if process.poll() is None:process.terminate()
+    try:process.wait(timeout=.5)
+    except subprocess.TimeoutExpired:process.kill();process.wait(timeout=2)
+   except (OSError,ValueError,subprocess.TimeoutExpired):failure='cleanup';findings=None
+   try:
+    if not process.stdin.closed:process.stdin.close()
+    if not process.stdin.closed:failure='cleanup';findings=None
+   except (OSError,ValueError):failure='cleanup';findings=None
   for t in threads:t.join(timeout=2)
-  if any(t.is_alive() for t in threads):failure='cleanup';findings=None
+  if (any(t.is_alive() for t in threads) or reader_cleanup_failed.is_set()
+      or process is not None and not all(done.is_set() for done in reader_done.values())):failure='cleanup';findings=None
   # Later signals cannot turn uncertain reader cleanup into an ordinary refusal.
   if failure!='cleanup':
    if overflow.is_set():failure='output_limit';findings=None
-   elif invalid.is_set() or sizes['stderr']:failure='protocol';findings=None
+   elif invalid.is_set() or sizes['stderr'] or reader_failed.is_set():failure='protocol';findings=None
    if candidate._stop_requested:failure='stopped';findings=None
  if failure:raise Refusal(failure)
  if not shutdown or findings is None:raise Refusal('protocol')
@@ -461,7 +479,9 @@ def diagnose(raw,candidate,reader,*,private_parent=None):
  except Refusal as e:failure=str(e)
  except (OSError,ValueError,TypeError,UnicodeError,KeyboardInterrupt):failure='stopped' if candidate._stop_requested else 'unavailable'
  finally:
-  if scratch is not None:
+  # A child or reader may still hold the workspace after uncertain teardown.
+  # Retain it rather than recursively deleting data under a potentially live process.
+  if scratch is not None and failure!='cleanup':
    try:
     candidate.require_directory_identity(scratch,scratch_fd)
     clear_private_directory(scratch_fd)
