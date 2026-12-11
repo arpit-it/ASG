@@ -1,12 +1,8 @@
 {
   "version": 1,
   "flutter": [
-    "asg/test/native_selected_repair_task_confirmation_test.dart",
-    "asg/test/agent_session_screen_test.dart",
-    "asg/test/candidate_repair_lineage_store_test.dart",
-    "asg/test/candidate_task_history_store_test.dart",
-    "asg/test/published_task_evidence_screen_test.dart",
-    "asg/test/source_review_controller_test.dart",
+    "asg/test/project_runner_descriptor_test.dart",
+    "asg/test/creation_runner_discovery_test.dart",
     "asg/test/architecture_test.dart"
   ],
   "browser": [],

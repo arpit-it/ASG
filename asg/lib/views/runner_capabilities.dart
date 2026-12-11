@@ -24,24 +24,36 @@ class RunnerCapabilities extends StatelessWidget {
         padding: const EdgeInsets.all(12),
         child: Text(
           description ??
-              'Adapter: ${descriptor.adapterId}. Fixed starter only. Availability '
-                  'describes an action, not a passed check or verified browser. No '
-                  'external compiler or package manager is used. A browser is needed '
-                  'to view the preview; browser installation and version are not '
-                  'verified here. Full HTML project synthesis and approved-task '
-                  'integration remain planned.',
+              (descriptor.outputStack == 'HTML'
+                  ? 'Adapter: ${descriptor.adapterId}. Fixed starter only. Availability '
+                        'describes an action, not a passed check or verified browser. No '
+                        'external compiler or package manager is used. A browser is needed '
+                        'to view the preview; browser installation and version are not '
+                        'verified here. Full HTML project synthesis and approved-task '
+                        'integration remain planned.'
+                  : 'Availability describes an action, not a passed check or a verified toolchain. '
+                        'Review the runner-specific requirements before using an available action. '
+                        'This panel does not grant approval to run code.'),
         ),
       ),
       for (final operation in RunnerOperation.values)
         ListTile(
           title: Text(switch (operation) {
-            RunnerOperation.checkSources => 'Source identity',
+            RunnerOperation.checkSources =>
+              descriptor.outputStack == 'HTML'
+                  ? 'Source identity'
+                  : 'Source checks',
             RunnerOperation.resolveDependencies => 'Resolve dependencies',
             RunnerOperation.compile => 'Compile',
             RunnerOperation.test => 'Project tests',
-            RunnerOperation.run => 'Preview host',
-            RunnerOperation.open => 'Browser launch',
-            RunnerOperation.stop => 'Preview cleanup',
+            RunnerOperation.run =>
+              descriptor.outputStack == 'HTML' ? 'Preview host' : 'Run',
+            RunnerOperation.open =>
+              descriptor.outputStack == 'HTML'
+                  ? 'Browser launch'
+                  : 'Open output',
+            RunnerOperation.stop =>
+              descriptor.outputStack == 'HTML' ? 'Preview cleanup' : 'Stop',
           }),
           subtitle: Text(
             '${switch (descriptor.capability(operation).availability) {
