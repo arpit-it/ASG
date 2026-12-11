@@ -103,6 +103,21 @@ class GateTests(unittest.TestCase):
             body = workflow.split('  ' + job, 1)[1].split('    name:', 1)[0]
             self.assertIn("github.event_name == 'workflow_dispatch'", body)
 
+    def test_every_ci_local_runner_route_requires_owner_manual_opt_in(self):
+        workflow = (Path(__file__).resolve().parents[1] / 'workflows/ci.yml').read_text()
+        routes = [line.split('runs-on:', 1)[1].strip() for line in workflow.splitlines()
+                  if line.lstrip().startswith('runs-on:')]
+        approved = (
+            "${{ github.event_name == 'workflow_dispatch' && "
+            "github.actor == github.repository_owner && inputs.local_runner && "
+            "fromJSON('[\"self-hosted\", \"macOS\", \"ARM64\", \"asg-single-use\"]') "
+            "|| 'ubuntu-latest' }}")
+        self.assertEqual(len(routes), 6)
+        self.assertEqual(routes.count('ubuntu-latest'), 1)
+        self.assertEqual(routes.count(approved), 5,
+                         'Every Mac selector, including always-run gates, needs its own owner/event guard')
+        self.assertTrue(all(route in ('ubuntu-latest', approved) for route in routes))
+
 
 class MainBuildContractTests(unittest.TestCase):
     """Closed dispatch authority and build-only contract, not CI attestation."""

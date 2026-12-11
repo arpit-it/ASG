@@ -17,7 +17,7 @@ jobs:
   scope:
     if: github.event_name != 'workflow_dispatch' || github.actor == github.repository_owner
     name: Classify and validate CI scope
-    runs-on: ${{ inputs.local_runner && fromJSON('["self-hosted", "macOS", "ARM64", "asg-single-use"]') || 'ubuntu-latest' }}
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && inputs.local_runner && fromJSON('["self-hosted", "macOS", "ARM64", "asg-single-use"]') || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       full: ${{ steps.scope.outputs.full }}
@@ -74,7 +74,7 @@ jobs:
     needs: scope
     if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
     name: Flutter regression shard ${{ matrix.shard }}
-    runs-on: ${{ inputs.local_runner && fromJSON('["self-hosted", "macOS", "ARM64", "asg-single-use"]') || 'ubuntu-latest' }}
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && inputs.local_runner && fromJSON('["self-hosted", "macOS", "ARM64", "asg-single-use"]') || 'ubuntu-latest' }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -103,7 +103,7 @@ jobs:
     needs: scope
     if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
     name: Flutter formatting and browser checks
-    runs-on: ${{ inputs.local_runner && fromJSON('["self-hosted", "macOS", "ARM64", "asg-single-use"]') || 'ubuntu-latest' }}
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && inputs.local_runner && fromJSON('["self-hosted", "macOS", "ARM64", "asg-single-use"]') || 'ubuntu-latest' }}
     timeout-minutes: 40
     defaults:
       run:
@@ -130,7 +130,7 @@ jobs:
     name: Flutter checks and web build
     if: ${{ always() }}
     needs: [scope, pr_checks, flutter_unit, flutter_checks]
-    runs-on: ${{ inputs.local_runner && fromJSON('["self-hosted", "macOS", "ARM64", "asg-single-use"]') || 'ubuntu-latest' }}
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && inputs.local_runner && fromJSON('["self-hosted", "macOS", "ARM64", "asg-single-use"]') || 'ubuntu-latest' }}
     timeout-minutes: 40
     steps:
       - name: Require every Flutter check
@@ -157,7 +157,7 @@ jobs:
     needs: [scope, pr_checks]
     if: ${{ always() }}
     name: Python runtime fixtures
-    runs-on: ${{ inputs.local_runner && fromJSON('["self-hosted", "macOS", "ARM64", "asg-single-use"]') || 'ubuntu-latest' }}
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && inputs.local_runner && fromJSON('["self-hosted", "macOS", "ARM64", "asg-single-use"]') || 'ubuntu-latest' }}
     timeout-minutes: 5
     defaults:
       run:
