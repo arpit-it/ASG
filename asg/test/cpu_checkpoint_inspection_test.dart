@@ -35,6 +35,16 @@ class InspectionHost extends NativeRuntimeHost {
 
 void main() {
   test(
+    'noninteger schema cannot become a structural checkpoint observation',
+    () {
+      final wire = jsonDecode(jsonEncode({...report(), 'schema_version': 1.0}));
+      expect(
+        () => CpuCheckpointInspection.fromJson(wire),
+        throwsFormatException,
+      );
+    },
+  );
+  test(
     'typed report keeps observations, never arbitrary scope or readiness',
     () {
       final value = CpuCheckpointInspection.fromJson(report());

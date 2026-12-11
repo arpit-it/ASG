@@ -18,7 +18,7 @@ Resume the existing native diagnostics ownership/bootstrap increment on current 
 - Current candidate: isolated registered404-native-prerequisite-current-main; 12 source/test paths match reviewed4f988dbf. Actual current-main validation:290 focused Dart tests and294 Python fixtures passed; format10files0changes, relevant analysis clean1.5s, whitespace clean. Integration owner explicitly claimed the three canonical paths after source handoffs; published88b5d2edd9eb58bbe29c1ffb055611213e373d2e/treebdb30b02672e221504a2a2d010810fb380b5ce18 passed actual focusedCI48844133895 and fresh review6303913459. Protected merge/full native acceptance remain pending.
 - Next prerequisite started: inspect existing PR1133's resource-result/reader cleanup delta against this candidate. Shared native paths require a verified coherent merge or an explicit combined contract; do not admit an overlapping writer. Keep#404 open, #400 platform deferrals, marketplace gate and F23 ordering.
 
-Other existing reviewed increments were refreshed on the same merged main without changing execution authority. These remain open, not delivered capabilities:
+Historical pre-merge snapshot: these increments were refreshed on main60024b43. Later protected clearing outcomes are recorded below; parent capability acceptance remains pending.
 
 | Existing issue/PR | Exact published revision | Actual focused CI | Remaining acceptance |
 | --- | --- | --- | --- |
@@ -35,9 +35,15 @@ Other existing reviewed increments were refreshed on the same merged main withou
 - Acceptance: every CI self-hosted selector requires the manual event, repository-owner actor and explicit local_runner opt-in; PRs/rejected actors stay hosted. Keep required gates always-run and fail closed for failed/skipped scope, existing names, read-only permissions, pins, full/manual versus focused PR behavior, $0 budget and repository settings unchanged.
 - Scope/validation: ci.yml and complete CI scope/selection guard tests, failing routing regression then corrected full policy suite and exact workflow review. No runner registration/dispatch, app build, install or settings change. Baseline F56-CI02 is already merged; this regression is independent of pending F11 native acceptance.
 
+## F22-RC2 — Preserve fixed runtime helper files (#396, PR1135)
+
+- In progress on current main60024b43 after verified PR1137 merge; reuse existing PR1135 and umbrella #396. Claimed isolated396-helper-preservation-current-main before edits.
+- Acceptance: reject nonregular helper entries before and after asset loading; stage authored assets before replacing a helper directory entry; preserve foreign symlink/hardlink target bytes and the last working helper on asset failure. Clean only owned staging files. Retain merged duplicate/size/empty-key metadata refusals and all five additive regression tests.
+- Validate actual combined discovery, checkpoint-boundary and CPU regressions, relevant format/analyze and selected PR policy guards. This is helper preservation, not a general filesystem sandbox, model readiness or unavailable-platform acceptance. #396 remains open; #400/F23/marketplace constraints remain.
+
 ## F22-RC4 — Checkpoint metadata validation (#396, PR1137)
 
-- In progress; resume existing reviewed bounded fix, umbrella396 remainsopen. Scanner rejects duplicate config/index members and empty tensor names, bounds actualconfig/index reads1MiB/8MiB, preserves containment/bytes and validmetadata. This is structural support, not model readiness.
+- Done for this bounded slice via protected PR1137 merge60024b43dd095fda15658a84fdd042cd7fab8e4c; umbrella396 remainsopen. Scanner rejects duplicate config/index members and empty tensor names, bounds actualconfig/index reads1MiB/8MiB, preserves containment/bytes and validmetadata. This is structural support, not model readiness.
 - Priorreviewed source52c63c67 and published128ac9/basec459 passed21localtests and actualCI48749350674. Newmain916 changesCI/docs only; refresh same2runtime/testpathsbeforeprotectedmerge. Scope runtime_host_native.dart/runtime_discovery_process_test.dart; active396-checkpoint-current-main claim, cleanfrom916 beforepatch; no workflow/docs writes bysourcewriter.
 - Acceptance: literal/escaped/nestedduplicates, malformedmaps/emptykeys and exact/overbyteceilings refused with bytespreserved; uniquevalidpositive accepted. PrivateUnicode3/4bytefixtures passed exact1MiB/+1, bytesunchanged. Runfocused21/analysis/format and finalselectedGitHubchecks/review onnewhead/base916; retain full396model/platformacceptance separately/#400deferred/F23last/marketplacegate.
 
@@ -40738,3 +40744,17 @@ Exact CS1 continuation: preserve2untracked newfiles and existing4code/testedits+
 CS1 coherent consumer implemented and locally verified: opt-in v2 manifest/model/store/controller/view, strictPythonparser, bounded no-linkpeerread and exclusiveprivatestaging, originalselectedrelativepath analyzer target; v1payload/default lib/main.dart path unchanged incllinkedconsumer. Exactcaptured metadata fromcurrentcopyhistory4inputreadset, UTF8replacementlength andphysicalpeerhash/length/identity checked, BOTH completecopies/SDK/stagedbytes rechecked. UI explicitcheckbox defaultoff +frozen fullscope and selected-onlywarning; supportsyntaxerrors maynotappear and neverprojectverification. Savedv2history retainsmetadata only, nopeerbodies/consentrestore. Newfixture runtime mismatch was test-only(fcompared current-python vsrecords python), corrected; safe currentadmission refused untilfixed. Python24PASS /tmp/asg404-support-python.log coversstrictscope/canonical/no-link/FIFO/hardlink/UTF8/hash/size/Stop/FDcleanup/mutations; linkedsharedconsumer123PASS /tmp/asg404-support-linked-python.log. FinalrelatedFlutter132PASS /tmp/asg404-support-full-related.log; analysisclean /tmp/asg404-support-final-analysis.log, format/diffclean. Permanent actualMac fullcopy/edit/DBreopen/comparison→nativeSDKdiagnostics5PASS /tmp/asg404-support-native-final.log (legacyclean/issues/incomplete +newroot/nested capturedsupportclean); Dart3.13.5 exactSDKidentity, source/dirty/untracked/index/refs preserved, cleanupconfirmed, modelRequests0; ownedassignmentreleased. Privateevidence /tmp/asg404-diagnostics-support-root-native-flow.json and ...support-nested... tie request/helper/SDK/sourceidentities. EarlierMA1module-onlyobservations remainseparate.
 
 Supplied IAB supportfixture verifieddefaultunchecked, exactselectedlib/src/main.dart andpeerlib/src/helper.dart bytes/hash/manifest inconfirmationscreenshot, selected-onlywarningvisible; cancel leavesanalysis0/writes0; confirmanalysis1/writes0; separatesavewrites1; reopenhistory retainsmanifest whilecheckboxunchecked, consentdisabled/reviews1/analyses1 unchanged. Fakebrowserhost/conditionalmemory records ONLY; genuineSDK/nativeDBevidence separate. Temporarytabclosed/preview53964stopped. No liveinference/model/browser/server/SDKworker/runner remainsactive. Finalselectedplanner47policy/fresh exactremote review/requiredCI/protectedmerge stillpending; #404OPEN. Next dependency-ready increment afterverifiedmerge: linkedconsumer opt-in capturedsupport admission, preserving its linkedroot/copy/context and historicalrecord bounds; beginprerequisite mapping whileCIruns, no premature dependentcode.
+
+
+## Verified bounded PR clearing outcomes
+
+The following bounded source increments merged through protected IAB controls after their exact reviewed heads passed required CI. Parent live/native/platform acceptance remains open.
+
+| PR | Reviewed head | Verified merge | Actual CI |
+| --- | --- | --- | --- |
+| #1136 | 1d660a5f8fa40265a867f1d42cf23c748b88be7e | 916e80b6b6992ef10b286711fb9a89b66920ac6e | 48871008896 SUCCESS |
+| #1134 | e54e4dd27be1a8c556acec8a796705c9d613885f | 12b181235afdd6c46bfb3b7e069e42790208581d | 48872054572 SUCCESS |
+| #1128 | b83746858a2e73e59bebb0f62d46b2941000752a | 0e75f1d2cbf1086fe82fb24800a8f6257ef76768 | 48872917619 SUCCESS |
+| #1127 | 2909e79ec2f6db22ac0a334e4aff1ec804b9cf26 | 8e09b51f99bbe46cbee596c8e27e7beaa30c54f7 | 48873648411 SUCCESS |
+| #1126 | 1d896d2fad19698e06ffc2768678abbdbe34e83d | abf30029164bb4f84761396dc856065dcc35e039 | 48874612912 SUCCESS |
+| #1125 | b013bb11f274db0a2e325a783630a39ef5c9d4f8 | ee8fc0436f9004de6fdead44e1bd340bdb9a933f | 48876528940 SUCCESS |

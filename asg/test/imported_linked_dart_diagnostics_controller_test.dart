@@ -293,6 +293,44 @@ void main() {
       await close(other);
     },
   );
+  test('disabled analysis preserves completed history and consumes the pending scope', () async {
+    final records = SavingRecords()..values.addAll(ready().values);
+    final host = Host(), c = controller(records, host);
+    await sdkReady(c);
+    await c.diagnose(c.diagnosticRequest!);
+    final completed = c.lastObserved!;
+    final selected = (await c.prepareObservationSave())!;
+    expect(await c.saveObservation(selected, consent: true), true);
+    final saved = c.savedObservation!.recordJson;
+    final fresh = (await c.prepareSdkReview('/installed/dart-sdk'))!;
+    await c.reviewSdk(fresh);
+    final pending = c.diagnosticRequest!;
+    final before = Map.of(records.values);
+    host.analysisSupported = false;
+    await c.diagnose(pending);
+    expect(host.analyses, 1);
+    expect(c.diagnosticRequest, isNull);
+    expect(c.resultCurrent, false);
+    expect(c.lastObserved, same(completed));
+    expect(c.savedObservation!.recordJson, saved);
+    expect(records.values, before);
+    expect(records.saves, 1);
+    host.analysisSupported = true;
+    await c.diagnose(pending);
+    expect(host.analyses, 1);
+    expect(records.values, before);
+    await close(c);
+    final disabled = Host()..analysisSupported = false;
+    final reopened = controller(records, disabled);
+    await reopened.load();
+    expect(reopened.savedObservation!.recordJson, saved);
+    expect(reopened.canDiagnose, false);
+    expect(disabled.reviews, 0);
+    expect(disabled.analyses, 0);
+    expect(records.values, before);
+    await close(reopened);
+  });
+
   test(
     'durable mutations before and during SDK read discard current facts',
     () async {

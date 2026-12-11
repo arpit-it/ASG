@@ -4,15 +4,36 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/models/imported_dart_diagnostics.dart';
+import 'package:crypto/crypto.dart';
+import 'package:asg/models/imported_linked_commit_context.dart';
+import 'package:asg/models/imported_linked_commit_source_intent.dart';
+import 'package:asg/models/imported_linked_commit_source_observation.dart';
+import 'package:asg/models/imported_linked_commit_source_history.dart';
+
+import 'imported_linked_commit_context_test.dart'
+    show linkedContext, planningInspection;
+import 'imported_linked_commit_source_wire_test.dart'
+    show sourceRequest, linkedSourceData, rehashManifest;
+
 import 'package:asg/models/imported_linked_dart_diagnostics.dart';
 import 'package:asg/models/imported_linked_commit_copy_record.dart';
+import 'package:asg/models/imported_linked_commit_copy_observation.dart';
+import 'package:asg/models/imported_linked_commit_copy_recheck_request.dart';
+import 'package:asg/models/imported_linked_commit_copy_recheck_observation.dart';
+
+import 'imported_linked_commit_copy_request_test.dart' show linkedCopyIntent;
+import 'imported_linked_commit_copy_observation_test.dart'
+    show linkedCopyReceiptData;
+import 'imported_linked_commit_copy_recheck_observation_test.dart'
+    show linkedRecheckReceiptData;
+
 import 'package:asg/models/imported_linked_commit_edit_record.dart';
 import 'package:asg/models/imported_linked_commit_edit_comparison_request.dart';
 import 'package:asg/models/imported_linked_commit_edit_comparison_observation.dart';
 import 'package:asg/models/imported_linked_commit_proposal_record.dart';
 
 import 'imported_linked_commit_edit_request_test.dart'
-    show editBasis, editRequest;
+    show editBasis, editRequest, Basis;
 import 'imported_linked_commit_edit_comparison_request_test.dart'
     show history, intent;
 import 'imported_linked_commit_edit_comparison_observation_test.dart'
@@ -24,19 +45,125 @@ import 'imported_linked_commit_proposal_test.dart'
 
 final _at = DateTime.utc(2026, 11, 22);
 
+ImportedLinkedCommitContext supportContext({
+  ImportedLinkedCommitSourceIntent? source,
+}) {
+  final original = source ?? sourceRequest();
+  final request = ImportedLinkedCommitSourceIntent(
+    headRequest: original.headRequest,
+    headObservation: original.headObservation,
+    commit: original.commit,
+    paths: ['lib/main.dart', 'lib/helper.dart'],
+    readId: 'c' * 32,
+  );
+  final data = linkedSourceData(request);
+  final texts = {
+    'lib/main.dart': 'void main() {}\n',
+    'lib/helper.dart': 'const answer = 42;\n',
+  };
+  final files = [
+    for (final path in request.selectedPaths)
+      (() {
+        final bytes = utf8.encode(texts[path]!);
+        return <String, Object>{
+          'path': path,
+          'mode': '100644',
+          'git_blob': sha1.convert([
+            ...utf8.encode('blob ${bytes.length}\u0000'),
+            ...bytes,
+          ]).toString(),
+          'byte_length': bytes.length,
+          'sha256': sha256.convert(bytes).toString(),
+          'content_base64': base64Encode(bytes),
+        };
+      })(),
+  ];
+  data['files'] = files;
+  data['manifest'] = [
+    {'path': 'README.md', 'mode': '100644', 'git_blob': 'a' * 40},
+    for (final f in files)
+      {'path': f['path'], 'mode': f['mode'], 'git_blob': f['git_blob']},
+  ];
+  rehashManifest(data);
+  data['object_count'] = 8;
+  data['object_acquisition']['loose_object_count'] = 8;
+  data['object_bytes'] = 400;
+  data['object_acquisition']['expanded_bytes'] = 400;
+  return linkedContext(
+    inspection: planningInspection(root: request.roots.root),
+    source: ImportedLinkedCommitSourceRecord.capture(
+      request,
+      ImportedLinkedCommitSourceObservation.fromJson(
+        jsonEncode(data),
+        request: request,
+      ),
+    ),
+  );
+}
+
+Basis supportBasis(
+  ImportedLinkedCommitProposalRecord saved, {
+  String destination = '/owned-output',
+  String python = '/trusted/python3',
+}) {
+  final original = linkedCopyIntent(saved: saved, destination: destination),
+      data = linkedCopyReceiptData(original);
+  data['object_count'] = 8;
+  (data['object_acquisition'] as Map)['loose_object_count'] = 8;
+  final receipt = ImportedLinkedCommitCopyObservation.fromJson(
+    jsonEncode(data),
+    request: original,
+  );
+  final copy = ImportedLinkedCommitCopyRecord.empty(saved.root)
+      .begin(original, _at)
+      .settle(original, receipt, _at);
+  final read = ImportedLinkedCommitCopyRecheckRequest.create(
+    history: copy,
+    python: python,
+    recheckId: 'b' * 32,
+  );
+  final observed = ImportedLinkedCommitCopyRecheckObservation.fromJson(
+    jsonEncode(linkedRecheckReceiptData(read)),
+    request: read,
+  );
+  return (saved: saved, history: copy, read: read, observed: observed);
+}
+
 final class Fixture {
-  Fixture({String? replacement, String python = '/trusted/current-python'}) {
-    final c = contextWithText('void main() {}\n'), p = linkedApprovedPlan(c);
-    final saved = replacement == null
+  Fixture({
+    String? replacement,
+    String python = '/trusted/current-python',
+    bool capturedSupport = false,
+    ImportedLinkedCommitSourceIntent? supportSource,
+    String copyDestination = '/owned-output',
+    String editDestination = '/proposal-output',
+  }) {
+    final c = capturedSupport
+            ? supportContext(source: supportSource)
+            : contextWithText('void main() {}\n'),
+        p = linkedApprovedPlan(c);
+    final saved = replacement == null && !capturedSupport
         ? null
         : ImportedLinkedCommitProposalRecord.create(
             context: c,
             plan: p,
-            proposal: preview(c, plan: p, replacement: replacement),
+            proposal: preview(
+              c,
+              plan: p,
+              replacement:
+                  replacement ??
+                  "import 'helper.dart';\nvoid main() { print(answer); }\n",
+            ),
             recordedAt: _at,
           );
-    final b = editBasis(saved: saved),
-        edit = editRequest(editBasis(saved: saved));
+    final b = capturedSupport
+            ? supportBasis(
+                saved!,
+                destination: copyDestination,
+                python: supportSource == null ? '/trusted/python3' : python,
+              )
+            : editBasis(saved: saved),
+        edit = editRequest(b, destination: editDestination);
     copies = b.history;
     edits = history(edit);
     compared = intent(
@@ -81,6 +208,7 @@ final class Fixture {
   ImportedLinkedDartDiagnosticsRequest diagnostics({
     ImportedLinkedDartSdkReviewRequest? reviewed,
     ImportedLinkedDartSdkReviewObservation? observation,
+    bool includeCapturedSupport = false,
   }) {
     final r = reviewed ?? review(), o = observation ?? reviewObservation(r);
     return ImportedLinkedDartDiagnosticsRequest.create(
@@ -92,6 +220,7 @@ final class Fixture {
       sdkReviewRequest: r,
       sdkReviewObservation: o,
       runId: 'b' * 32,
+      includeCapturedSupport: includeCapturedSupport,
     );
   }
 
@@ -178,6 +307,46 @@ Object? changed(Object? v) => v is bool
     ? 1
     : '$v-changed';
 void main() {
+  test('linked support v2 derives all captured peers while SDK review and legacy analysis stay v1', () {
+    final f = Fixture(capturedSupport: true),
+        legacy = f.diagnostics(),
+        r = f.diagnostics(includeCapturedSupport: true);
+    expect(jsonDecode(legacy.requestJson)['version'], 1);
+    expect(legacy.supportManifest, isNull);
+    expect(jsonDecode(r.sdkReviewRequest.requestJson)['version'], 1);
+    expect(r.sdkReviewRequest.matches(legacy.sdkReviewRequest), true);
+    expect(
+      r.diagnosticsProfile,
+      ImportedLinkedDartDiagnosticsRequest.supportProfile,
+    );
+    expect(r.supportManifest!.files.single.path, 'lib/helper.dart');
+    final selected = f.copies.attempts
+        .singleWhere((a) => a.request.attemptId == f.compared.copyAttemptId)
+        .request
+        .selectedFiles
+        .singleWhere((f) => f.source.path == 'lib/helper.dart');
+    expect(r.supportManifest!.files.single.digest, selected.source.digest);
+    expect(
+      r.supportManifest!.selectedByteLength,
+      utf8.encode(r.replacement).length,
+    );
+    expect(f.restoreDiagnostics(r.requestJson).matches(r), true);
+    final bad = jsonDecode(r.requestJson) as Map<String, dynamic>;
+    final manifest =
+        jsonDecode(bad['support_manifest'] as String) as Map<String, dynamic>;
+    bad['support_manifest'] = jsonEncode({...manifest, 'files': []});
+    expect(() => f.restoreDiagnostics(jsonEncode(bad)), throwsFormatException);
+    expect(r.authorizesExecution, false);
+    expect(r.verifiesProject, false);
+  });
+  test('linked support opt-in refuses an empty peer scope without widening legacy intent', () {
+    final f = Fixture();
+    expect(f.diagnostics().supportManifest, isNull);
+    expect(
+      () => f.diagnostics(includeCapturedSupport: true),
+      throwsFormatException,
+    );
+  });
   test(
     'canonical current typed review and diagnostic joins carry no authority',
     () {

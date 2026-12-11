@@ -12,6 +12,7 @@ import 'imported_linked_commit_edit_record.dart';
 import 'imported_linked_commit_edit_comparison_request.dart';
 import 'imported_linked_commit_edit_comparison_observation.dart';
 import 'structured_proposal_json.dart';
+import 'imported_dart_support_manifest.dart';
 
 const _profile = 'explicit-linked-isolated-dart-diagnostics-v1';
 const _requestLimit = 65536;
@@ -398,13 +399,18 @@ final class ImportedLinkedDartDiagnosticsRequest {
     this.replacement,
     this.runId,
     this.requestJson,
+    this.supportManifest,
   ) : digest = _hash(requestJson);
   static const profile = _profile,
+      supportProfile = 'explicit-linked-captured-dart-support-v2',
       byteLimit = _requestLimit,
       responseLimit = _responseLimit;
   final ImportedLinkedDartSdkReviewRequest sdkReviewRequest;
   final ImportedLinkedDartSdkReviewObservation sdkReviewObservation;
   final ImportedDartSdkIdentity sdk;
+  final ImportedDartSupportManifest? supportManifest;
+  String get diagnosticsProfile =>
+      supportManifest == null ? profile : supportProfile;
   final String replacement, runId, requestJson, digest;
   ImportedLinkedCommitEditComparisonRequest get comparison =>
       sdkReviewRequest.comparison;
@@ -421,7 +427,7 @@ final class ImportedLinkedDartDiagnosticsRequest {
   Map<String, Object> get responseBinding => Map.unmodifiable({
     'version': 1,
     'scope': 'imported-linked-dart-diagnostics',
-    'diagnostics_profile': profile,
+    'diagnostics_profile': diagnosticsProfile,
     'request_sha256': digest,
     'run_id': runId,
     'sdk_review_request_sha256': sdkReviewRequest.digest,
@@ -448,6 +454,7 @@ final class ImportedLinkedDartDiagnosticsRequest {
     required ImportedLinkedDartSdkReviewRequest sdkReviewRequest,
     required ImportedLinkedDartSdkReviewObservation sdkReviewObservation,
     required String runId,
+    bool includeCapturedSupport = false,
   }) {
     final review = ImportedLinkedDartSdkReviewRequest.restore(
       sdkReviewRequest.requestJson,
@@ -474,16 +481,41 @@ final class ImportedLinkedDartDiagnosticsRequest {
           bytes.length == compared.afterByteLength &&
           _hash(text) == compared.afterHash,
     );
+    ImportedDartSupportManifest? support;
+    if (includeCapturedSupport) {
+      final captured = copyHistory.attempts
+          .singleWhere((a) => a.request.attemptId == compared.copyAttemptId)
+          .request
+          .selectedFiles;
+      _require(
+        captured.where((f) => f.source.path == compared.selectedPath).length ==
+            1,
+      );
+      support = ImportedDartSupportManifest.create(
+        selectedPath: compared.selectedPath,
+        selectedByteLength: bytes.length,
+        files: [
+          for (final file in captured)
+            if (file.source.path != compared.selectedPath)
+              ImportedDartSupportFile(
+                path: file.source.path,
+                byteLength: file.source.byteLength,
+                digest: file.source.digest,
+              ),
+        ],
+      );
+    }
     final sdk = receipt.sdk!;
     final raw = jsonEncode({
-      'version': 1,
+      'version': support == null ? 1 : 2,
       'scope': 'imported-linked-dart-diagnostics-request',
-      'diagnostics_profile': profile,
+      'diagnostics_profile': support == null ? profile : supportProfile,
       'sdk_review_request': review.requestJson,
       'sdk_review_receipt_sha256': _hash(receipt.recordJson),
       'sdk_identity': sdk.recordJson,
       'replacement': text,
       'run_id': runId,
+      if (support != null) 'support_manifest': support.recordJson,
       ..._flags,
     });
     final result = ImportedLinkedDartDiagnosticsRequest._(
@@ -493,6 +525,7 @@ final class ImportedLinkedDartDiagnosticsRequest {
       text,
       runId,
       raw,
+      support,
     );
     _require(
       utf8.encode(raw).length <= byteLimit &&
@@ -521,6 +554,7 @@ final class ImportedLinkedDartDiagnosticsRequest {
       sdkReviewRequest: sdkReviewRequest,
       sdkReviewObservation: sdkReviewObservation,
       runId: d['run_id'] as String,
+      includeCapturedSupport: d['version'] == 2,
     );
     _require(result.requestJson == raw);
     return result;

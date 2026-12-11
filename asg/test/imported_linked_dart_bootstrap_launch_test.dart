@@ -6,6 +6,8 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/models/imported_linked_dart_bootstrap_launch.dart';
 
+import 'imported_linked_dart_diagnostics_test.dart' show Fixture;
+
 void main() {
   final assets = {
     for (final name in ImportedLinkedDartBootstrapLaunch.names)
@@ -28,6 +30,141 @@ void main() {
     assets: files ?? assets,
     budgetMilliseconds: budget,
   );
+  final diagnostic = Fixture(capturedSupport: true)
+      .diagnostics(includeCapturedSupport: true);
+  ImportedLinkedDartWorkspaceLaunch workspace({
+    String transport = '/private/tmp/owned-job/transport-abc123',
+    String parent = '/private/tmp/owned-job/workspace-parent-def456',
+    int device = 1,
+    int inode = 3,
+  }) => ImportedLinkedDartWorkspaceLaunch.create(
+    transportRoot: transport,
+    transportDevice: 1,
+    transportInode: 2,
+    workspaceRoot: parent,
+    workspaceDevice: device,
+    workspaceInode: inode,
+    nonce: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    request: diagnostic,
+    assets: assets,
+    budgetMilliseconds: 30000,
+  );
+  test('transport payload freezes exactly five current bound files with read-only bytes', () {
+    final source = Map<String, String>.of(assets);
+    final launch = ImportedLinkedDartWorkspaceLaunch.create(
+      transportRoot: '/private/tmp/owned-job/transport-abc123',
+      transportDevice: 1,
+      transportInode: 2,
+      workspaceRoot: '/private/tmp/owned-job/workspace-parent-def456',
+      workspaceDevice: 1,
+      workspaceInode: 3,
+      nonce: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      request: diagnostic,
+      assets: source,
+      budgetMilliseconds: 30000,
+    );
+    final payload = ImportedLinkedDartTransportPayload.capture(
+      launch: launch,
+      request: diagnostic,
+      assets: source,
+    );
+    expect(payload.files.map((file) => file.name), [
+      ...ImportedLinkedDartBootstrapLaunch.names,
+      'request.json',
+    ]);
+    final first = payload.files.first;
+    source[first.name] = 'changed provider';
+    expect(utf8.decode(first.bytes), assets[first.name]);
+    expect(first.digest, sha256.convert(first.bytes).toString());
+    expect(utf8.decode(payload.files.last.bytes), diagnostic.requestJson);
+    expect(payload.files.last.digest, diagnostic.digest);
+    expect(() => first.bytes[0] = 0, throwsUnsupportedError);
+    expect(
+      () => first.bytes.buffer.asUint8List()[0] = 0,
+      throwsUnsupportedError,
+    );
+    expect(() => payload.files.clear(), throwsUnsupportedError);
+    expect(payload.authorizesRead, false);
+    expect(payload.authorizesExecution, false);
+    expect(
+      payload.byteLength,
+      payload.files.fold<int>(0, (total, file) => total + file.bytes.length),
+    );
+    expect(
+      () => ImportedLinkedDartTransportPayload.capture(
+        launch: launch,
+        request: diagnostic,
+        assets: source,
+      ),
+      throwsFormatException,
+    );
+    expect(
+      () => ImportedLinkedDartTransportPayload.capture(
+        launch: launch,
+        request: Fixture(replacement: 'void main() { print(1); }')
+            .diagnostics(),
+        assets: assets,
+      ),
+      throwsFormatException,
+    );
+    expect(
+      () => ImportedLinkedDartTransportPayload.capture(
+        launch: launch,
+        request: diagnostic,
+        assets: {...assets, 'extra.py': 'not admitted'},
+      ),
+      throwsFormatException,
+    );
+  });
+  test('separate workspace continuity binds typed diagnostics without changing legacy wire', () {
+    final before = create().contextJson;
+    final value = workspace();
+    final data = jsonDecode(value.contextJson) as Map<String, dynamic>;
+    expect(data['version'], 2);
+    expect(data['scope'], 'imported-linked-dart-workspace-launch');
+    expect(data['root'], '/private/tmp/owned-job/transport-abc123');
+    expect(
+      data['workspace_root'],
+      '/private/tmp/owned-job/workspace-parent-def456',
+    );
+    expect(data['workspace_device'], 1);
+    expect(data['workspace_inode'], 3);
+    expect(data['request_sha256'], diagnostic.digest);
+    expect(
+      data['request_byte_length'],
+      utf8.encode(diagnostic.requestJson).length,
+    );
+    expect(value.requestDigest, diagnostic.digest);
+    expect(value.authorizesRead, false);
+    expect(value.authorizesExecution, false);
+    expect(create().contextJson, before);
+    expect((jsonDecode(before) as Map)['version'], 1);
+  });
+  test('workspace label refuses nested, foreign, aliased and protected parent scopes', () {
+    for (final root in [
+      '/private/tmp/owned-job/transport-abc123/workspace-parent',
+      '/private/tmp/other-job/workspace-parent',
+      '/private/tmp/owned-job/workspace-parent-def456/../workspace-parent',
+      '/private/tmp/owned-job/workspace-parent-def456\u0000',
+      'relative',
+    ]) {
+      expect(() => workspace(parent: root), throwsFormatException);
+    }
+    expect(() => workspace(inode: 2), throwsFormatException);
+    expect(() => workspace(device: -1), throwsFormatException);
+    expect(
+      () => workspace(transport: '/private/tmp/owned-job/other'),
+      throwsFormatException,
+    );
+    final root = diagnostic.root;
+    expect(
+      () => workspace(
+        transport: '$root/transport-abc123',
+        parent: '$root/workspace-parent-def456',
+      ),
+      throwsFormatException,
+    );
+  });
   test(
     'immutable exact ordered context binds original witness and trusted bytes',
     () {
