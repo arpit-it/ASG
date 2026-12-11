@@ -14,6 +14,7 @@ class CpuCheckpointInspection {
       'Invalid CPU checkpoint inspection report.',
     );
     if (value is! Map<String, dynamic> ||
+        value['schema_version'] is! int ||
         value['schema_version'] != 1 ||
         value['backend'] != 'torch' ||
         value['device'] != 'cpu' ||

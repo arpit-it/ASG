@@ -149,6 +149,7 @@ void main() {
     );
     for (final mutation in <void Function(Map<String, dynamic>)>[
       (v) => v['schema_version'] = 2,
+      (v) => v['schema_version'] = 1.0,
       (v) => v['backends'][0]['missing_dependencies'] = ['PRIVATE'],
       (v) => v['backends'][0]['device'] = 'cuda',
       (v) => v['backends'][0]['device_ready'] = 'PRIVATE',
