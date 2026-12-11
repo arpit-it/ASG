@@ -309,6 +309,43 @@ def run_plan(root, plan, *, run=subprocess.run):
     return 0
 
 
+def event_base(root, event, environment):
+    """Validate real event identity before selecting or executing any tests.
+
+    Manual planning is only a prerequisite: this does not dispatch CI, admit a
+    local runner, or attest that GitHub required checks accept a manual run.
+    """
+    kind = environment.get('GITHUB_EVENT_NAME')
+    if kind == 'pull_request':
+        return event['pull_request']['base']['sha']
+    require(kind == 'workflow_dispatch', 'Unsupported focused selection event.')
+    inputs = event['inputs']
+    require(inputs.get('validation') == 'focused',
+            'Manual selection requires explicit focused mode; full CI is separate.')
+    owner = environment.get('GITHUB_REPOSITORY_OWNER')
+    repository = environment.get('GITHUB_REPOSITORY')
+    require(isinstance(owner, str) and re.fullmatch(r'[A-Za-z0-9_.-]+', owner)
+            and environment.get('GITHUB_ACTOR') == owner,
+            'Focused manual selection requires the repository owner.')
+    require(isinstance(repository, str)
+            and re.fullmatch(re.escape(owner) + r'/[A-Za-z0-9_.-]+', repository)
+            and event['repository']['full_name'] == repository
+            and event['repository']['owner']['login'] == owner,
+            'Manual event repository identity does not match the run.')
+    head, base = inputs.get('reviewed_head'), inputs.get('reviewed_base')
+    require(all(isinstance(value, str) and re.fullmatch(r'[a-f0-9]{40}', value)
+                for value in (head, base)),
+            'Manual selection requires exact reviewed head and base commits.')
+    require(environment.get('GITHUB_SHA') == head
+            and git(root, ['rev-parse', '--verify', 'HEAD']).strip().decode('ascii') == head,
+            'Reviewed head does not match the run and checkout.')
+    for revision in (head, base):
+        require(git(root, ['cat-file', '-t', revision]).strip() == b'commit',
+                'Reviewed identities must be available commit objects.')
+    git(root, ['merge-base', '--is-ancestor', base, head])
+    return base
+
+
 def main(argv=None, *, repo_root=None, environ=None, run=subprocess.run):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     mode = parser.add_mutually_exclusive_group()
@@ -319,12 +356,10 @@ def main(argv=None, *, repo_root=None, environ=None, run=subprocess.run):
     environment = os.environ if environ is None else environ
     root = Path(repo_root or Path(__file__).resolve().parents[2]).resolve()
     try:
-        require(environment.get('GITHUB_EVENT_NAME') == 'pull_request',
-                'This selector is only for pull requests; manual full CI is separate.')
         event_path = Path(environment['GITHUB_EVENT_PATH'])
         require(event_path.stat().st_size <= 1024 * 1024, 'Event payload exceeds its bound.')
         event = json.loads(event_path.read_text(encoding='utf-8'))
-        base = event['pull_request']['base']['sha']
+        base = event_base(root, event, environment)
         plan = compute_plan(root, base)
         if args.github_output is not None:
             require(bool(args.github_output), 'An output file path is required.')

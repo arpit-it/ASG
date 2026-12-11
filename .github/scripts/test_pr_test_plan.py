@@ -353,6 +353,127 @@ class RefusalTests(Fixture):
             self.plan()
 
 
+class ManualIdentityTests(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.write('asg/tools/test_value.py', '# fixed fixture\n')
+        self.commit()
+        self.head = self.git('rev-parse', 'HEAD').decode().strip()
+        self.event = {
+            'repository': {'full_name': 'owner/repository', 'owner': {'login': 'owner'}},
+            'inputs': {'validation': 'focused', 'reviewed_head': self.head,
+                       'reviewed_base': self.base},
+        }
+        self.environment = {
+            'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_ACTOR': 'owner',
+            'GITHUB_REPOSITORY_OWNER': 'owner', 'GITHUB_REPOSITORY': 'owner/repository',
+            'GITHUB_SHA': self.head,
+        }
+
+    def invoke(self, event=None, environment=None, mode='--run'):
+        path = self.root / 'manual-event.json'
+        path.write_text(json.dumps(self.event if event is None else event))
+        env = dict(self.environment if environment is None else environment,
+                   GITHUB_EVENT_PATH=str(path))
+        output = self.root / 'manual-output'
+        runner = Mock(return_value=Mock(returncode=0))
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(io.StringIO()):
+            result = planner.main([mode, '--github-output', str(output)],
+                                  repo_root=self.root, environ=env, run=runner)
+        return result, stdout.getvalue(), output, runner
+
+    def assert_refused(self, event=None, environment=None):
+        result, stdout, output, runner = self.invoke(event, environment)
+        self.assertEqual(result, 2)
+        self.assertEqual(stdout, '')
+        self.assertFalse(output.exists())
+        runner.assert_not_called()
+
+    def test_valid_manual_identity_uses_identical_pr_plan_and_commands(self):
+        result, stdout, output, runner = self.invoke()
+        self.assertEqual(result, 0)
+        expected = self.plan()
+        self.assertEqual(json.loads(stdout), expected)
+        self.assertEqual(output.read_text(), 'flutter=false\nbrowser=false\npython=true\n')
+        self.assertEqual([call.args[0] for call in runner.call_args_list],
+                         [argv for argv, _ in planner.commands(self.root, expected)])
+
+    def test_manual_missing_or_mismatched_environment_refuses_before_execution(self):
+        for key in self.environment:
+            for value in (None, '', 'unrelated'):
+                with self.subTest(key=key, value=value):
+                    env = dict(self.environment)
+                    if value is None:
+                        del env[key]
+                    else:
+                        env[key] = value
+                    self.assert_refused(environment=env)
+
+    def test_manual_invalid_inputs_and_repository_refuse_without_outputs(self):
+        for key in ('validation', 'reviewed_head', 'reviewed_base'):
+            values = (None, '', 'full', True, [], {}, 'A' * 40, '0' * 39, '--help')
+            for value in values:
+                with self.subTest(key=key, value=value):
+                    event = json.loads(json.dumps(self.event))
+                    event['inputs'][key] = value
+                    self.assert_refused(event)
+            event = json.loads(json.dumps(self.event))
+            del event['inputs'][key]
+            self.assert_refused(event)
+        for repository in (None, {}, {'full_name': 'other/repository'},
+                           {'full_name': 'owner/repository', 'owner': {'login': 'other'}}):
+            event = dict(self.event, repository=repository)
+            self.assert_refused(event)
+
+    def test_manual_valid_sha_with_wrong_head_or_unavailable_base_refuses(self):
+        for key, value in (('reviewed_head', self.base), ('reviewed_base', '0' * 40)):
+            event = json.loads(json.dumps(self.event))
+            event['inputs'][key] = value
+            self.assert_refused(event)
+        self.git('checkout', '--detach', self.base)
+        self.assert_refused()
+
+    def test_manual_blob_and_nonancestor_base_refuse(self):
+        blob = self.git('rev-parse', 'HEAD:README.md').decode().strip()
+        event = json.loads(json.dumps(self.event))
+        event['inputs']['reviewed_base'] = blob
+        self.assert_refused(event)
+        self.git('checkout', '--orphan', 'unrelated')
+        self.git('commit', '--allow-empty', '-qm', 'unrelated fixture root')
+        unrelated = self.git('rev-parse', 'HEAD').decode().strip()
+        self.git('checkout', '--detach', self.head)
+        event['inputs']['reviewed_base'] = unrelated
+        self.assert_refused(event)
+
+    def test_manual_empty_diff_and_uncovered_source_refuse_before_outputs(self):
+        event = json.loads(json.dumps(self.event))
+        event['inputs']['reviewed_base'] = self.head
+        self.assert_refused(event)
+        self.event['inputs']['reviewed_base'] = self.head
+        self.write('asg/tools/uncovered.py', '# source without matching regression\n')
+        self.git('add', 'asg/tools/uncovered.py')
+        self.git('commit', '-qm', 'uncovered source fixture')
+        self.head = self.git('rev-parse', 'HEAD').decode().strip()
+        self.event['inputs']['reviewed_head'] = self.head
+        self.environment['GITHUB_SHA'] = self.head
+        self.assert_refused()
+
+    def test_manual_list_selects_without_executing_and_unsafe_manifest_refuses(self):
+        result, stdout, output, runner = self.invoke(mode='--list')
+        self.assertEqual(result, 0)
+        self.assertEqual(json.loads(stdout), self.plan())
+        runner.assert_not_called()
+        output.unlink()
+        self.configure(python=['--help'])
+        self.git('add', planner.MANIFEST)
+        self.git('commit', '-qm', 'unsafe manifest fixture')
+        self.head = self.git('rev-parse', 'HEAD').decode().strip()
+        self.event['inputs']['reviewed_head'] = self.head
+        self.environment['GITHUB_SHA'] = self.head
+        self.assert_refused()
+
+
 class RunnerTests(Fixture):
     def selected(self):
         self.write('asg/lib/value.dart')
