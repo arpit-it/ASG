@@ -9,9 +9,16 @@ import 'runner_capabilities.dart';
 import '../models/project_blueprint.dart';
 import '../models/output_stack.dart';
 import '../models/html/html_site_input.dart';
+import '../models/html/html_creation_draft.dart';
 
 class ProjectWizard extends StatefulWidget {
-  const ProjectWizard({super.key, this.onOpenHtmlStarter, this.runners});
+  const ProjectWizard({
+    super.key,
+    this.onOpenHtmlStarter,
+    this.onOpenHtmlCreation,
+    this.runners,
+  });
+  final Future<void> Function(HtmlCreationDraft draft)? onOpenHtmlCreation;
   final ProjectRunnerRegistry? runners;
   final Future<void> Function(HtmlSiteInput input)? onOpenHtmlStarter;
   @override
@@ -46,6 +53,19 @@ class _ProjectWizardState extends State<ProjectWizard> {
     if (openingHtml) return;
     final open = widget.onOpenHtmlStarter;
     final draft = controller.htmlStarterDraft();
+    if (open == null || draft == null) return;
+    setState(() => openingHtml = true);
+    try {
+      await open(draft);
+    } finally {
+      if (mounted) setState(() => openingHtml = false);
+    }
+  }
+
+  Future<void> openHtmlCreation() async {
+    if (openingHtml) return;
+    final open = widget.onOpenHtmlCreation;
+    final draft = controller.htmlCreationDraft();
     if (open == null || draft == null) return;
     setState(() => openingHtml = true);
     try {
@@ -144,6 +164,16 @@ class _ProjectWizardState extends State<ProjectWizard> {
       const Text('Additional languages and frameworks remain planned.'),
       if (controller.runnerDescriptor case final descriptor?)
         RunnerCapabilities(descriptor: descriptor),
+      if (controller.type == 'HTML' && widget.onOpenHtmlCreation != null) ...[
+        const SizedBox(height: 12),
+        const Text(
+          'Experimental: request HTML source from this idea for review. Opening makes no model request and creates no project. Full HTML creation remains planned; export and registration are separate confirmations.',
+        ),
+        OutlinedButton(
+          onPressed: openingHtml ? null : openHtmlCreation,
+          child: const Text('Review HTML from idea (experimental)'),
+        ),
+      ],
       if (controller.type == 'HTML' && widget.onOpenHtmlStarter != null) ...[
         const SizedBox(height: 12),
         const Text(

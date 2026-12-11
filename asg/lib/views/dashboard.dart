@@ -3,6 +3,10 @@
 
 import 'package:flutter/material.dart';
 
+import '../models/html/html_creation_draft.dart';
+import '../controllers/html_source_review_controller.dart';
+import 'html_source_review_screen.dart';
+
 import '../models/project.dart';
 import '../models/html/html_site_input.dart';
 import '../models/html/saved_html_starter.dart';
@@ -91,10 +95,27 @@ class _DashboardState extends State<Dashboard> {
     }
   }
 
+  Future<void> openHtmlCreation(HtmlCreationDraft draft) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => HtmlSourceReviewScreen(
+          controller: HtmlSourceReviewController.creation(
+            draft: draft,
+            records: widget.store.records,
+          ),
+        ),
+      ),
+    );
+    if (mounted) controller.reloadProjects();
+  }
+
   Future<void> create() async {
     final project = await showDialog<StudioProject>(
       context: context,
-      builder: (_) => ProjectWizard(onOpenHtmlStarter: openHtmlDraft),
+      builder: (_) => ProjectWizard(
+        onOpenHtmlStarter: openHtmlDraft,
+        onOpenHtmlCreation: openHtmlCreation,
+      ),
     );
     if (project == null) return;
     final saved = await controller.add(project);
