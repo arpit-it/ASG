@@ -148,6 +148,11 @@ void main() {
     );
     for (final line in [
       'PRIVATE',
+      '{"v":999,"v":1,"event":"progress","bytes":1,"total":2,"speed":1}',
+      r'{"v":999,"\u0076":1,"event":"progress","bytes":1,"total":2,"speed":1}',
+      '{"v":1,"event":"progress","bytes":-1,"bytes":1,"total":2,"speed":1}',
+      '{"v":1,"event":"progress","bytes":1,"total":2,"speed":1,"extra":{"x":1,"x":2}}',
+      '{"v":1.0,"event":"progress","bytes":1,"total":2,"speed":1}',
       '{"v":1,"event":"progress","bytes":-1,"total":1,"speed":0}',
       '{"v":1,"event":"progress","bytes":2,"total":1,"speed":0}',
       '{"v":1,"event":"progress","bytes":2,"total":3,"speed":"PRIVATE"}',

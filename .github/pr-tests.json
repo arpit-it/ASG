@@ -1,14 +1,27 @@
 {
   "version": 1,
   "flutter": [
-    "asg/test/native_selected_repair_task_confirmation_test.dart",
-    "asg/test/agent_session_screen_test.dart",
-    "asg/test/candidate_repair_lineage_store_test.dart",
-    "asg/test/candidate_task_history_store_test.dart",
-    "asg/test/published_task_evidence_screen_test.dart",
-    "asg/test/source_review_controller_test.dart",
-    "asg/test/architecture_test.dart"
+    "asg/test/architecture_test.dart",
+    "asg/test/python_cli_template_test.dart",
+    "asg/test/python_syntax_contract_test.dart",
+    "asg/test/python_syntax_review_controller_test.dart",
+    "asg/test/python_syntax_wire_codec_test.dart",
+    "asg/test/python_syntax_reply_channels_test.dart",
+    "asg/test/python_syntax_worker_asset_test.dart",
+    "asg/test/python_syntax_worker_input_test.dart",
+    "asg/test/python_syntax_worker_transport_test.dart",
+    "asg/test/python_syntax_supervisor_asset_test.dart"
   ],
   "browser": [],
-  "python": []
+  "python": [
+    "asg/tools/test_python_syntax_worker.py",
+    "asg/tools/test_python_syntax_supervisor_protocol.py",
+    "asg/tools/test_python_syntax_supervisor_core.py",
+    "asg/tools/test_python_syntax_child_guard.py",
+    "asg/tools/test_python_syntax_child_bridge.py",
+    "asg/tools/test_python_syntax_darwin_abi.py",
+    "asg/tools/test_python_syntax_popen_lifecycle.py",
+    "asg/tools/test_python_syntax_supervisor_loader.py",
+    "asg/tools/test_python_syntax_executor_submission.py"
+  ]
 }
