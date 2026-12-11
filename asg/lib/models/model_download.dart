@@ -3,6 +3,8 @@
 
 import 'dart:convert';
 
+import 'structured_proposal_json.dart';
+
 enum DownloadPhase {
   idle,
   starting,
@@ -49,7 +51,11 @@ class ModelDownloadProgress {
     if (line.length > 1024) return null;
     try {
       final data = jsonDecode(line);
-      if (data is! Map || data['v'] != 1 || data['event'] != 'progress') {
+      rejectDuplicateJsonMembers(line);
+      if (data is! Map ||
+          data['v'] is! int ||
+          data['v'] != 1 ||
+          data['event'] != 'progress') {
         return null;
       }
       final bytes = data['bytes'], total = data['total'], speed = data['speed'];
