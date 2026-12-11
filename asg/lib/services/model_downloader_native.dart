@@ -32,6 +32,9 @@ class NativeModelDownloader {
     Duration timeout = const Duration(hours: 6),
   }) async {
     if (_reserved) throw StateError('A model transfer is already active.');
+    if (timeout <= Duration.zero) {
+      throw ArgumentError('Model transfer timeout must be positive.');
+    }
     final elapsed = Stopwatch()..start();
     _reserved = true;
     _interruption = null;
