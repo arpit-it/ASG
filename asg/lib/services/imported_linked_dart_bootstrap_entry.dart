@@ -18,6 +18,7 @@ _root = None
 _quarantined = {}
 _capture_records = {}
 _producer_created = False
+_marker_output = None
 _uncertain = False
 _names = ('imported_linked_dart_diagnostics.py', 'imported_linked_commit_edit_comparison.py',
           'imported_linked_commit_copy_recheck.py', 'prepare_self_candidate.py')
@@ -49,37 +50,51 @@ def _open(name, flags, parent=None):
     # Only held root + one file are retained. Preserve startup headroom, not a
     # second SDK 128-descriptor ledger. Every FD is registered before fstat.
     if len(_fds) >= 2: raise ValueError('descriptor_limit')
-    global _uncertain
-    try: return _acquire(os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=parent))
+    global _uncertain, _marker_output
+    marker_create = name == 'sdk-session.pending' and flags & os.O_CREAT and flags & os.O_EXCL
+    if marker_create and _marker_output is not None: raise ValueError('marker_repeated')
+    try:
+        fd = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=parent)
+        if marker_create:
+            # Record exclusive native return BEFORE its first fallible fstat.
+            _marker_output = dict(fd=fd, identity=None, written=0, verified=0,
+                stamp=None, owner=None, synced=False, closed=False, unknown=False,
+                link_attempted=False, linked=False, unlink_attempted=False, unlinked=False,
+                published=False, published_stamp=None)
+        try: acquired = _acquire(fd)
+        except BaseException:
+            if marker_create: _marker_output['unknown'] = True
+            raise
+        if marker_create: _marker_output['identity'] = _fds[fd]
+        return acquired
     except OSError:
         if flags & os.O_CREAT: _uncertain = True
         raise
 def _close(fd):
     global _uncertain, _root
-    if _fds.get(fd) is not None:
-        try: before = os.fstat(fd)
-        except OSError:
-            _uncertain = True; _quarantined[fd] = _fds.pop(fd)
-            if fd == _root: _root = None
+    if fd not in _fds:
+        _uncertain = True
+        raise ValueError('cleanup_uncertain')
+    expected = _fds.pop(fd)
+    # Remove active ownership BEFORE the close attempt. Even the same inode can
+    # be reopened into this integer before our post-close check runs.
+    _quarantined[fd] = expected
+    if fd == _root: _root = None
+    try:
+        if expected is None or _sig(os.fstat(fd))[:2] != expected:
             raise ValueError('cleanup_uncertain')
-        if _sig(before)[:2] != _fds[fd]:
-            _uncertain = True; _quarantined[fd] = _fds.pop(fd)
-            if fd == _root: _root = None
-            raise ValueError('cleanup_uncertain')
-    for attempt in range(3):
         try: os.close(fd)
         except OSError: _uncertain = True
-        try: info = os.fstat(fd)
+        try: os.fstat(fd)
         except OSError as error:
             if error.errno == errno.EBADF:
-                del _fds[fd]
+                _quarantined.pop(fd, None)
                 if _uncertain: raise ValueError('cleanup_uncertain')
                 return
-            _uncertain = True
-            break
+        raise ValueError('cleanup_uncertain')
+    except BaseException:
         _uncertain = True
-        if _sig(info)[:2] != _fds[fd]: break
-    raise ValueError('cleanup_uncertain')
+        raise
 def _held(fd):
     raw = fcntl.fcntl(fd, getattr(fcntl, 'F_GETPATH', 50), b'\0' * 1024)
     if b'\0' not in raw: raise ValueError('literal')
@@ -141,37 +156,26 @@ def _make_transport():
         if fd is None:
             state['done'] = True
             return
-        # Never close an externally closed/reused original integer. Retargeting
-        # alone does not change ownership of the still-held original inode.
-        for attempt in range(3):
-            try: info = os.fstat(fd)
-            except OSError:
-                unknown(owner); _quarantined[fd] = original_id
-                _fds.pop(fd, None); state['fd'] = _root = None
-                state['done'] = True
-                raise ValueError('cleanup_uncertain')
-            if _sig(info)[:2] != original_id:
-                unknown(owner); _quarantined[fd] = original_id
-                _fds.pop(fd, None); state['fd'] = _root = None
-                state['done'] = True
+        # Quarantine BEFORE attempting close. A same-inode reopen into the
+        # same integer is still a different lifetime and can never be retried.
+        _quarantined[fd] = original_id
+        _fds.pop(fd, None); state['fd'] = _root = None
+        state['done'] = True
+        try:
+            if _sig(os.fstat(fd))[:2] != original_id:
                 raise ValueError('cleanup_uncertain')
             try: os.close(fd)
             except OSError: unknown(owner)
-            try: after = os.fstat(fd)
+            try: os.fstat(fd)
             except OSError as error:
                 if error.errno == errno.EBADF:
-                    _fds.pop(fd, None); state['fd'] = _root = None
-                    state['done'] = True
+                    _quarantined.pop(fd, None)
                     if state['unknown']: raise ValueError('cleanup_uncertain')
                     return
-                unknown(owner)
-                break
+            raise ValueError('cleanup_uncertain')
+        except BaseException:
             unknown(owner)
-            if _sig(after)[:2] != original_id:
-                _quarantined[fd] = original_id; _fds.pop(fd, None)
-                state['fd'] = _root = None; state['done'] = True
-                break
-        raise ValueError('cleanup_uncertain')
+            raise ValueError('cleanup_uncertain')
 
     class Transport:
         # Read-only fixed six-entry readset: NOT a creator/manager grant.
@@ -348,13 +352,12 @@ try:
             baseline += 1
             if baseline > 17: raise ValueError('descriptor_limit')
     finally:
-        for attempt in range(3):
-            try:
-                scan.close()
-                break
-            except BaseException:
-                _uncertain = True
+        # One attempt only: a lost close acknowledgement is sticky unknown,
+        # never permission to retry a possibly retired/reused resource.
+        try: scan.close()
+        except BaseException: _uncertain = True
         if _uncertain: raise ValueError('cleanup_uncertain')
+    _check()  # Stop during inventory retirement precedes session/file mutation.
     os.umask(0o077)
     os.setsid()
     _root = _open(root, os.O_RDONLY | os.O_DIRECTORY)
@@ -364,20 +367,64 @@ try:
                for name, row in zip(_names, rows)}
     _root_check()
     # Markers are anchored to the original held root, after ALL trusted capture.
-    fd = _open('sdk-session.pending', os.O_WRONLY | os.O_CREAT | os.O_EXCL, _root)
+    fd = _open('sdk-session.pending', os.O_RDWR | os.O_CREAT | os.O_EXCL, _root)
     try:
         marker = str(os.getpid()).encode('ascii')
+        if not 0 < len(marker) <= 32: raise ValueError('marker')
         info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1: raise ValueError('marker')
+        if (info.st_mode != stat.S_IFREG | 0o600 or info.st_nlink != 1 or info.st_size != 0
+                or info.st_uid != os.geteuid()
+                or _sig(info)[:2] != _marker_output['identity']): raise ValueError('marker')
+        _marker_output['owner'] = (info.st_uid, info.st_gid)
+        stamp = _sig(info)
+        _marker_output['stamp'] = stamp
+        def verify_prefix(expected, prefix):
+            _root_check()
+            held = os.fstat(fd)
+            named = os.stat('sdk-session.pending', dir_fd=_root, follow_symlinks=False)
+            if (_sig(held) != expected or _sig(named) != expected
+                    or (held.st_uid, held.st_gid) != _marker_output['owner']
+                    or (named.st_uid, named.st_gid) != _marker_output['owner']):
+                raise ValueError('marker_identity')
+            if os.pread(fd, len(prefix) + 1, 0) != prefix: raise ValueError('marker_prefix')
+            held = os.fstat(fd)
+            named = os.stat('sdk-session.pending', dir_fd=_root, follow_symlinks=False)
+            if (_sig(held) != expected or _sig(named) != expected
+                    or (held.st_uid, held.st_gid) != _marker_output['owner']
+                    or (named.st_uid, named.st_gid) != _marker_output['owner']):
+                raise ValueError('marker_identity')
+            _check()
         offset = 0
         while offset < len(marker):
-            _root_check()
+            verify_prefix(stamp, marker[:offset])
+            _marker_output['stamp'] = None  # In-flight/ambiguous write is not a new baseline.
             count = os.write(fd, marker[offset:])
-            if count <= 0: raise ValueError('marker')
+            if not 0 < count <= len(marker) - offset: raise ValueError('marker')
             offset += count
+            _marker_output['written'] = offset  # Retain acknowledged progress BEFORE checks/Stop.
+            info = os.fstat(fd)
+            if (_sig(info)[:2] != _marker_output['identity'] or info.st_mode != stamp[2]
+                    or info.st_nlink != 1 or info.st_size != offset
+                    or (info.st_uid, info.st_gid) != _marker_output['owner']): raise ValueError('marker_identity')
+            observed = _sig(info)  # Controlled output transition, never an input baseline.
+            verify_prefix(observed, marker[:offset])
+            stamp = observed
+            _marker_output['stamp'] = stamp
+            _marker_output['verified'] = offset
+        verify_prefix(stamp, marker)
         os.fsync(fd)
-        _marker_stamp = _sig(os.fstat(fd))
-    finally: _close(fd)
+        _marker_output['synced'] = True  # Native acknowledgement, not inferred durability.
+        verify_prefix(stamp, marker)
+        _marker_stamp = stamp
+    except BaseException:
+        _marker_output['unknown'] = True
+        raise
+    finally:
+        try: _close(fd)
+        except BaseException:
+            _marker_output['unknown'] = True
+            raise
+        else: _marker_output['closed'] = True
     def _marker_check(name, links, exact=False):
         global _uncertain
         try: info = os.stat(name, dir_fd=_root, follow_symlinks=False)
@@ -386,24 +433,32 @@ try:
             raise
         if (not stat.S_ISREG(info.st_mode) or info.st_nlink != links
                 or _sig(info)[:2] != _marker_stamp[:2] or info.st_size != len(marker)
-                or info.st_mode != _marker_stamp[2] or exact and _sig(info) != _marker_stamp):
+                or info.st_mode != _marker_stamp[2]
+                or (info.st_uid, info.st_gid) != _marker_output['owner']
+                or exact and _sig(info) != _marker_stamp):
             _uncertain = True
             raise ValueError('marker_identity')
     _root_check()
     _marker_check('sdk-session.pending', 1, exact=True)
+    _check()  # Last identity observation must not carry a prior Stop into link.
+    _marker_output['link_attempted'] = True
     try: os.link('sdk-session.pending', 'sdk-session', src_dir_fd=_root, dst_dir_fd=_root, follow_symlinks=False)
     except BaseException:
         _uncertain = True
         raise
+    _marker_output['linked'] = True  # Native return, BEFORE fallible identity checks.
     _marker_check('sdk-session.pending', 2)
     _marker_check('sdk-session', 2)
     _root_check()
     _marker_check('sdk-session.pending', 2)
     _marker_check('sdk-session', 2)
+    _check()  # Retain both known marker names after a pre-unlink Stop.
+    _marker_output['unlink_attempted'] = True
     try: os.unlink('sdk-session.pending', dir_fd=_root)
     except BaseException:
         _uncertain = True
         raise
+    _marker_output['unlinked'] = True  # Never infer this from a missing pathname.
     _marker_check('sdk-session', 1)
     try: os.stat('sdk-session.pending', dir_fd=_root, follow_symlinks=False)
     except FileNotFoundError: pass
@@ -433,6 +488,9 @@ try:
         if _sig(os.stat(name, dir_fd=_root, follow_symlinks=False)) != _capture_records[name][0]:
             raise ValueError('transport_changed')
     if _sig(os.fstat(_root)) != _transport_directory: raise ValueError('transport_changed')
+    _check()
+    _marker_output['published_stamp'] = _capture_records['sdk-session'][0]
+    _marker_output['published'] = True  # Six-entry/source-closure fact, not live consent.
     modules = {}
     for filename in _names:
         _root_check()
@@ -459,9 +517,785 @@ finally:
         try: _close(fd)
         except BaseException: _uncertain = True
 if _uncertain:
+    if _marker_output is not None: _marker_output['unknown'] = True
     _code = 2
     sys.stderr.write('Linked SDK bootstrap cleanup uncertain.\n')
 elif _failed:
     sys.stderr.write('Linked SDK bootstrap unavailable.\n')
+raise SystemExit(_code)
+''';
+
+/// Dedicated v2 inherited-parent preflight only. It imports no captured helpers,
+/// exposes private marker preparation/publication without execution grants.
+/// Keep the legacy v1 entry's raw-v2 refusal intact until private producer wiring.
+const importedLinkedDartWorkspaceBootstrapPreflight =
+    '_publication_probe=False\n_snapshot_precheck=False\n$_importedLinkedDartWorkspaceProgram';
+
+/// Fixed metadata-only publication probe. The native purpose remains unadmitted.
+const importedLinkedDartWorkspacePublicationProbe =
+    '_publication_probe=True\n_snapshot_precheck=False\n$_importedLinkedDartWorkspaceProgram';
+
+/// Fixed captured-helper parser precheck; native dispatch needs original-purpose admission;
+/// parsing supplied diagnostic labels never adopts an SDK or execution grant.
+const importedLinkedDartWorkspaceSnapshotPrecheck =
+    '_publication_probe=True\n_snapshot_precheck=True\n$_importedLinkedDartWorkspaceProgram';
+
+/// Fixed ownership-only preflight; native dispatch requires original-purpose admission.
+/// It reads matching copies and settles borrowed parents; never reads SDK payload.
+const importedLinkedDartWorkspaceOwnershipPrecheck =
+    '_ownership_precheck=True\n$importedLinkedDartWorkspaceSnapshotPrecheck';
+
+/// Fixed readonly SDK review; distinct from ownership-only preflight.
+/// Native result parsing and original-purpose admission remain required.
+const importedLinkedDartWorkspaceSdkReview =
+    '_sdk_review=True\n$importedLinkedDartWorkspaceSnapshotPrecheck';
+
+// Notes for the bounded fixed workspace program (outside its native argument).
+// Supplied-data envelope/selected-source gate only. Full comparison, SDK
+// geometry and physical ownership validation remain mandatory downstream.
+// No imported helper is evaluated to interpret these captured bytes.
+// Do not freeze a damaged active ledger as new ownership just because the
+// current descriptor metadata still matches the original physical parents.
+// Physical metadata cannot restore retired/replaced ownership. Fence the
+// original active ledger BEFORE any descriptor operation, including after
+// callbacks that might retire and reuse the same integer/inode.
+// Consume the origin claim before any fallible validation/allocation. Only
+// this closure can build the producer; labels or a copied constructor cannot.
+// APFS counts regular directory entries in st_nlink; other admitted
+// directory profiles keep it unchanged. Learn only this acknowledged,
+// exclusive one-name OUTPUT transition, never a caller/history label.
+// Additional bounded-program notes, retained outside the native argument.
+// Canonical supplied labels, NOT verified SDK identity.
+// Immutable scope facts, never a grant.
+// Consume before any fallible input/lifetime observation.
+// Opaque current-origin claim, NOT an SDK/cleanup grant.
+// Parsing shares the same deadline/current input lifetime.
+// Retain the attempt before the fallible native call.
+// Unknown native return is never adopted from a pathname.
+// Native return retained BEFORE first witness/Stop callback.
+// An ambiguous write cannot advance the output witness.
+// Native acknowledgement BEFORE fallible checks/Stop.
+// Acknowledged once; never inferred or retried.
+// Positive one-attempt native close + EBADF only.
+// Controlled OUTPUT transition; original INPUT tuple stays unchanged.
+// Freeze private proof separately from historical labels.
+// Historical creation fact, not live consent.
+// Consume before fallible observations.
+// Only the acknowledged planned catalog is admitted.
+// Positive read-source closure precedes any next mutation/freeze.
+// Acknowledgement BEFORE Stop/identity observations.
+// Physical six-entry/source-closure fact, not a grant.
+// Consume before fallible lifetime/serialization checks.
+// Observed metadata only; not creator/cleanup/SDK authority.
+// Reserve before module construction/compile callbacks.
+// Original inherited slot retained BEFORE first fallible fstat.
+// Descriptor flag only; no parent pipe-state mutation.
+// App-constant purpose prefix only; never a request/history selector.
+// Revoke BEFORE any descriptor retirement/callback.
+const _importedLinkedDartWorkspaceProgram = r'''import signal,time
+_started=time.monotonic();_deadline=_started+5
+_stopped=False;_uncertain=False;_fds={};_original={};_quarantined={}
+_snapshot_candidate=None;_snapshot_attempted=False;_snapshot_invalidated=False;_snapshot_prechecked=False
+def _stop(*args):
+ global _stopped
+ _stopped=True
+ if _snapshot_candidate is not None:_snapshot_candidate.request_stop(*args)
+signal.signal(signal.SIGTERM,_stop)
+import os,sys,json,stat,fcntl,errno,re,hashlib,types,select
+_captured={};_sources={};_release_used=False;_release_accepted=False
+_origin_epoch=object();_origin_created=False;_origin=None;_session_producer=None;_session_output=None;_session_publication=None
+def _check():
+ if _stopped or _uncertain or time.monotonic()>=_deadline:raise ValueError('inactive')
+def _unique(pairs):
+ result={}
+ for key,value in pairs:
+  if key in result:raise ValueError('duplicate')
+  result[key]=value
+ return result
+def _sig(i):
+ return (i.st_dev,i.st_ino,i.st_mode,i.st_nlink,i.st_size,i.st_mtime_ns,i.st_ctime_ns,i.st_uid,i.st_gid)
+def _path(fd):
+ raw=fcntl.fcntl(fd,getattr(fcntl,'F_GETPATH',50),b'\0'*1024)
+ if b'\0' not in raw:raise ValueError('path')
+ return raw.split(b'\0',1)[0].decode('utf-8')
+def _catalog(fd,expected):
+ global _uncertain
+ scan=os.scandir(fd)
+ try:
+  seen=set()
+  for item in scan:
+   _check()
+   if len(seen)>=len(expected) or item.name not in expected or item.name in seen:raise ValueError('catalog')
+   seen.add(item.name)
+  if seen!=expected:raise ValueError('catalog')
+ finally:
+  try:scan.close()
+  except BaseException:_uncertain=True;raise
+ _check()
+def _retire(fd):
+ global _uncertain
+ expected=_fds.pop(fd);_quarantined[fd]=expected
+ try:
+  if expected is None or _sig(os.fstat(fd))[:2]!=expected:raise ValueError('closure')
+  os.close(fd)
+  try:os.fstat(fd)
+  except OSError as e:
+   if e.errno==errno.EBADF:_quarantined.pop(fd,None);return
+  raise ValueError('closure')
+ except BaseException:_uncertain=True;raise
+def _parents():
+ _check()
+ for fd,name in ((90,'root'),(91,'workspace_root')):
+  if _sig(os.fstat(fd))!=_original[fd] or _path(fd)!=c[name] or os.get_inheritable(fd):raise ValueError('parent_changed')
+ for name,record in _captured.items():
+  if _sig(os.stat(name,dir_fd=90,follow_symlinks=False))!=record:raise ValueError('source_changed')
+def _capture(name,length,digest):
+ global _uncertain
+ _verify()
+ if len(_fds)!=2 or name not in ('request.json',*names):raise ValueError('capture')
+ fd=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC,dir_fd=90)
+ if type(fd) is not int or fd<3 or fd in _fds or fd in _quarantined:_uncertain=True;raise ValueError('descriptor')
+ _fds[fd]=None
+ try:
+  info=os.fstat(fd);_fds[fd]=(info.st_dev,info.st_ino);original=_sig(info)
+  if (info.st_mode!=stat.S_IFREG|0o400 or info.st_nlink!=1 or info.st_size!=length
+      or info.st_uid!=os.geteuid() or os.get_inheritable(fd)):raise ValueError('source')
+  def fence():
+   _parents()
+   if (_sig(os.fstat(fd))!=original or _sig(os.stat(name,dir_fd=90,follow_symlinks=False))!=original):raise ValueError('source_changed')
+  fence();data=bytearray();remaining=length
+  while remaining:
+   fence();limit=min(65536,remaining);part=os.read(fd,limit)
+   if not 0<len(part)<=limit:raise ValueError('source_read')
+   data.extend(part);remaining-=len(part)
+  fence()
+  if os.read(fd,1):raise ValueError('source_eof')
+  fence()
+  if hashlib.sha256(data).hexdigest()!=digest:raise ValueError('source_digest')
+  text=data.decode('utf-8')
+ finally:_retire(fd)
+ _check();_captured[name]=original;_sources[name]=text;_verify()
+def _verify():
+ _parents()
+ _catalog(91,set())
+ _catalog(90,set([r['name'] for r in c['assets']]+['request.json']))
+ _parents()
+def _release():
+ global _release_used,_release_accepted
+ if _release_used:raise ValueError('release_repeated')
+ _release_used=True
+ _verify()
+ want=(json.dumps(dict(version=1,scope='asg-linked-workspace-source-release',pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest()),separators=(',',':'))+'\n').encode('utf-8')
+ if not 0<len(want)<=1024:raise ValueError('release_limit')
+ got=bytearray()
+ while len(got)<len(want):
+  _verify()
+  ready=select.select([0],[],[],max(0,min(.02,_deadline-time.monotonic())))[0]
+  _verify()
+  if not ready:continue
+  left=min(128,len(want)-len(got));part=os.read(0,left)
+  _verify()
+  if not 0<len(part)<=left:raise ValueError('release_eof')
+  got.extend(part)
+  if got!=want[:len(got)]:raise ValueError('release_changed')
+ _verify()
+ if got!=want or select.select([0],[],[],0)[0]:raise ValueError('release_changed')
+ _verify();_release_accepted=True
+def _support_scope():
+ def decode(value,limit,keys=None):
+  _check()
+  if type(value) is not str or len(value.encode('utf-8'))>limit:raise ValueError('request_limit')
+  result=json.loads(value,object_pairs_hook=_unique)
+  if (type(result) is not dict or (keys is not None and tuple(result)!=keys)
+      or json.dumps(result,ensure_ascii=False,separators=(',',':'))!=value):raise ValueError('request_canonical')
+  _check();return result
+ def label(value,length,nonzero=False):
+  return type(value) is str and re.fullmatch('[a-f0-9]{%d}'%length,value) is not None and (not nonzero or value!='0'*length)
+ def selection(value):
+  if type(value) is not str or not 1<=len(value)<=512:return False
+  parts=value.split('/')
+  return (2<=len(parts)<=16 and parts[0] in ('lib','test') and parts[-1].endswith('.dart')
+      and all(p not in ('.','..') and re.fullmatch('[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}',p,re.ASCII) is not None for p in parts))
+ keys=('version','scope','diagnostics_profile','sdk_review_request','sdk_review_receipt_sha256','sdk_identity','replacement','run_id','support_manifest','source_verified','project_verified','mutation_authorized','execution_authorized')
+ data=decode(_sources['request.json'],65536,keys)
+ if (type(data['version']) is not int or data['version']!=2 or data['scope']!='imported-linked-dart-diagnostics-request'
+     or data['diagnostics_profile']!='explicit-linked-captured-dart-support-v2'
+     or not label(data['sdk_review_receipt_sha256'],64) or not label(data['run_id'],32,True)
+     or any(data[k] is not False for k in ('source_verified','project_verified','mutation_authorized','execution_authorized'))
+     or type(data['replacement']) is not str):raise ValueError('request_profile')
+ reviewed=decode(data['sdk_review_request'],65536,('version','scope','diagnostics_profile','comparison_request','comparison_receipt_sha256','sdk_root','review_id','source_verified','mutation_authorized','execution_authorized'))
+ if (type(reviewed['version']) is not int or reviewed['version']!=1 or reviewed['scope']!='imported-linked-dart-sdk-review-request'
+     or reviewed['diagnostics_profile']!='explicit-linked-isolated-dart-diagnostics-v1'
+     or not label(reviewed['comparison_receipt_sha256'],64) or not label(reviewed['review_id'],32,True)
+     or any(reviewed[k] is not False for k in ('source_verified','mutation_authorized','execution_authorized'))):raise ValueError('review_profile')
+ compared=decode(reviewed['comparison_request'],32768)
+ if (not selection(compared.get('path')) or type(compared.get('after_byte_length')) is not int
+     or not label(compared.get('after_sha256'),64)):raise ValueError('selected_scope')
+ selected=data['replacement'].encode('utf-8');length=len(selected)
+ if (not 0<length<=16384 or length!=compared['after_byte_length']
+     or hashlib.sha256(selected).hexdigest()!=compared['after_sha256']):raise ValueError('selected_identity')
+ decode(data['sdk_identity'],8192)
+ manifest=decode(data['support_manifest'],8192,('version','selected_path','selected_byte_length','files'))
+ if (type(manifest['version']) is not int or manifest['version']!=1 or manifest['selected_path']!=compared['path']
+     or type(manifest['selected_byte_length']) is not int or manifest['selected_byte_length']!=length
+     or type(manifest['files']) is not list or not 1<=len(manifest['files'])<=3):raise ValueError('support_scope')
+ paths=[manifest['selected_path']];total=length;rows=[]
+ for row in manifest['files']:
+  _check()
+  if (type(row) is not dict or tuple(row)!=('path','byte_length','sha256') or not selection(row['path'])
+      or type(row['byte_length']) is not int or not 0<=row['byte_length']<=32768
+      or not label(row['sha256'],64)):raise ValueError('support_entry')
+  paths.append(row['path']);total+=row['byte_length'];rows.append((row['path'],row['byte_length'],row['sha256']))
+ folded=[p.lower() for p in paths]
+ if (len(set(folded))!=len(paths) or total>65536
+     or any(other.startswith(p+'/') for p in folded for other in folded)
+     or paths[1:]!=sorted(paths[1:])):raise ValueError('support_alias')
+ _check()
+ return (paths[0],length,compared['after_sha256'],tuple(rows))
+def _make_origin():
+ global _origin_created
+ if _origin_created:raise ValueError('origin_repeated')
+ _origin_created=True
+ _check()
+ if (not _release_accepted or not _release_used or _origin_epoch is None or set(_fds)!={90,91} or _quarantined
+     or any(_fds[fd]!=_original[fd][:2] for fd in (90,91))
+     or not isinstance(_sources,types.MappingProxyType) or not isinstance(_captured,types.MappingProxyType)
+     or set(_sources)!={'request.json',*names} or set(_captured)!=set(_sources)):raise ValueError('origin_inputs')
+ _verify()
+ epoch=_origin_epoch;sources=_sources;records=_captured;parent_records=_original;parents=tuple(sorted(_original.items()));context=raw
+ deadline=_deadline;started=_started
+ active_fds=_fds;owned_fds=tuple(sorted(_fds.items()));quarantine=_quarantined
+ constructor_key=object();producer_key=object();instance=[None]
+ state=dict(constructed=False,used=False,revoked=False,checking=False,transferred=False)
+ def life(self,extra=None):
+  if self is not instance[0]:raise ValueError('origin_instance')
+  if state['revoked'] or epoch is not _origin_epoch:raise ValueError('origin_expired')
+  expected_fds=owned_fds if extra is None else tuple(sorted((*owned_fds,extra)))
+  if (_fds is not active_fds or tuple(sorted(_fds.items()))!=expected_fds
+      or _quarantined is not quarantine or _quarantined):raise ValueError('origin_ownership')
+  if (_sources is not sources or _captured is not records or _original is not parent_records or tuple(sorted(_original.items()))!=parents
+      or raw!=context or json.dumps(c,ensure_ascii=False,separators=(',',':'))!=context
+      or not _release_accepted or not _release_used or _deadline!=deadline or _started!=started):raise ValueError('origin_changed')
+  _check()
+ def inspect(self):
+  if self is not instance[0]:raise ValueError('origin_instance')
+  if state['checking']:state['revoked']=True;raise ValueError('origin_reentry')
+  state['checking']=True
+  try:life(self);_verify();life(self)
+  except BaseException:state['revoked']=True;raise
+  finally:state['checking']=False
+ class Origin:
+  __slots__=()
+  def __new__(cls,key):
+   if key is not constructor_key or state['constructed']:raise ValueError('origin_constructor')
+   state['constructed']=True
+   return object.__new__(cls)
+  @property
+  def authorizes_execution(self):return False
+  def verify(self):
+   if self is not instance[0] or state['transferred']:raise ValueError('origin_transferred')
+   inspect(self)
+  def claim(self):
+   if self is not instance[0]:raise ValueError('origin_instance')
+   if state['used'] or state['revoked']:raise ValueError('origin_claim_used')
+   state['used']=True
+   inspect(self)
+   return producer_key
+  def validate_claim(self,key):
+   if self is not instance[0] or key is not producer_key or not state['used'] or state['transferred']:raise ValueError('origin_claim')
+   inspect(self)
+  def prepare_session(self):
+   if self is not instance[0] or state['transferred']:raise ValueError('origin_instance')
+   key=self.claim()
+   self.validate_claim(key)
+   scope=_support_scope()
+   self.validate_claim(key)
+   state['transferred']=True
+   producer_constructor=object();producer_instance=[None]
+   producer_state=dict(constructed=False,revoked=False,busy=False,attempted=False,pending=None,publish_attempted=False,receipt_used=False,snapshot_attempted=False,snapshot=None)
+   def pending_fence(extra=None):
+    life(self,extra)
+    output=producer_state['pending']
+    if output is None or not output['closed'] or output['unknown']:raise ValueError('pending_unverified')
+    for fd,name in ((90,'root'),(91,'workspace_root')):
+     expected=output['root'] if fd==90 else _original[91]
+     if _sig(os.fstat(fd))!=expected or _path(fd)!=c[name] or os.get_inheritable(fd):raise ValueError('pending_parent')
+    for name,record in records.items():
+     if _sig(os.stat(name,dir_fd=90,follow_symlinks=False))!=record:raise ValueError('pending_input')
+    for name in output['names']:
+     if _sig(os.stat(name,dir_fd=90,follow_symlinks=False))!=output['stamp']:raise ValueError('pending_changed')
+    life(self,extra)
+   def pending_verify():
+    pending_fence()
+    _catalog(91,set());_catalog(90,set(records)|set(producer_state['pending']['names']))
+    pending_fence()
+   def producer_check(value,catalogs=True):
+    if value is not producer_instance[0]:raise ValueError('producer_instance')
+    if producer_state['revoked']:raise ValueError('producer_expired')
+    if producer_state['busy']:producer_state['revoked']=True;state['revoked']=True;raise ValueError('producer_reentry')
+    producer_state['busy']=True
+    try:
+     if not state['transferred'] or key is not producer_key:raise ValueError('producer_binding')
+     if producer_state['pending'] is None:
+      if catalogs:inspect(self)
+      else:life(self);_parents();life(self)
+     elif catalogs:pending_verify()
+     else:pending_fence()
+    except BaseException:producer_state['revoked']=True;state['revoked']=True;raise
+    finally:producer_state['busy']=False
+   class SessionProducer:
+    __slots__=()
+    def __new__(cls,token):
+     if token is not producer_constructor or producer_state['constructed']:raise ValueError('producer_constructor')
+     producer_state['constructed']=True
+     return object.__new__(cls)
+    @property
+    def authorizes_execution(self):return False
+    @property
+    def support_file_count(value):
+     producer_check(value);return len(scope[3])
+    def create_pending(value):
+     if producer_state.get('sdk_attempted') and not producer_state.get('sdk_finished'):raise ValueError('sdk_unsettled')
+     global _session_output,_uncertain
+     if value is not producer_instance[0] or producer_state['attempted']:raise ValueError('pending_repeated')
+     producer_check(value)
+     producer_state['attempted']=True;producer_state['busy']=True
+     output=dict(attempted=True,fd=None,identity=None,stamp=None,root=None,entry_links=None,closed=False,unknown=False,verified=False,written=0,verified_prefix=0,synced=False,names=('sdk-session.pending',))
+     _session_output=output
+     try:
+      life(self)
+      try:fd=os.open('sdk-session.pending',os.O_RDWR|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC,0o600,dir_fd=90)
+      except BaseException:_uncertain=True;raise
+      output['fd']=fd
+      if type(fd) is not int or fd<3 or fd in _fds or fd in _quarantined:_uncertain=True;raise ValueError('pending_descriptor')
+      _fds[fd]=None
+      try:
+       info=os.fstat(fd);identity=(info.st_dev,info.st_ino);_fds[fd]=identity;output['identity']=identity
+       _check()
+       if (info.st_mode!=stat.S_IFREG|0o600 or info.st_nlink!=1 or info.st_size!=0
+           or info.st_uid!=os.geteuid() or os.get_inheritable(fd)):raise ValueError('pending_file')
+       stamp=_sig(info)
+       if (_sig(os.stat('sdk-session.pending',dir_fd=90,follow_symlinks=False))!=stamp
+           or os.pread(fd,1,0)!=b'' or _sig(os.fstat(fd))!=stamp):raise ValueError('pending_identity')
+       _check();output['stamp']=stamp
+       root_stamp=_sig(os.fstat(90))
+       if any(root_stamp[i]!=_original[90][i] for i in (0,1,2,7,8)):raise ValueError('pending_root')
+       entry_links=root_stamp[3]-_original[90][3]
+       if entry_links not in (0,1):raise ValueError('pending_root_links')
+       output['entry_links']=entry_links
+       def parents_during_write():
+        life(self,(fd,identity))
+        for parent,name in ((90,'root'),(91,'workspace_root')):
+         expected=root_stamp if parent==90 else _original[91]
+         if _sig(os.fstat(parent))!=expected or _path(parent)!=c[name] or os.get_inheritable(parent):raise ValueError('pending_parent')
+        for name,record in records.items():
+         if _sig(os.stat(name,dir_fd=90,follow_symlinks=False))!=record:raise ValueError('pending_input')
+        life(self,(fd,identity))
+       def prefix_fence(expected,prefix):
+        parents_during_write()
+        if (os.get_inheritable(fd) or _sig(os.fstat(fd))!=expected
+            or _sig(os.stat('sdk-session.pending',dir_fd=90,follow_symlinks=False))!=expected):raise ValueError('pending_identity')
+        if os.pread(fd,len(prefix)+1,0)!=prefix:raise ValueError('pending_prefix')
+        if (_sig(os.fstat(fd))!=expected or _sig(os.stat('sdk-session.pending',dir_fd=90,follow_symlinks=False))!=expected):raise ValueError('pending_identity')
+        parents_during_write()
+       marker=str(os.getpid()).encode('ascii')
+       if not 0<len(marker)<=32:raise ValueError('pending_marker')
+       offset=0
+       while offset<len(marker):
+        prefix_fence(stamp,marker[:offset])
+        output['stamp']=None
+        count=os.write(fd,marker[offset:])
+        if type(count) is not int or not 0<count<=len(marker)-offset:raise ValueError('pending_write')
+        offset+=count;output['written']=offset
+        observed=_sig(os.fstat(fd))
+        if any(observed[i]!=stamp[i] for i in (0,1,2,3,7,8)) or observed[4]!=offset:raise ValueError('pending_write_identity')
+        prefix_fence(observed,marker[:offset])
+        stamp=observed;output['stamp']=stamp;output['verified_prefix']=offset
+       prefix_fence(stamp,marker)
+       os.fsync(fd);output['synced']=True
+       prefix_fence(stamp,marker)
+      finally:
+       _retire(fd);output['closed']=True
+      life(self)
+      observed=_sig(os.fstat(90))
+      if observed!=root_stamp:raise ValueError('pending_root')
+      output['root']=observed
+      producer_state['pending']=types.MappingProxyType(dict(output))
+      pending_verify();output['verified']=True
+     except BaseException:
+      output['unknown']=True;producer_state['revoked']=True;state['revoked']=True;raise
+     finally:producer_state['busy']=False
+    def publish_session(value):
+     global _session_publication,_uncertain
+     if value is not producer_instance[0] or producer_state['publish_attempted']:raise ValueError('publication_repeated')
+     producer_state['publish_attempted']=True
+     producer_check(value)
+     original=producer_state['pending']
+     if original is None or original['names']!=('sdk-session.pending',):raise ValueError('publication_inputs')
+     producer_state['busy']=True
+     result=dict(link_attempted=False,linked=False,unlink_attempted=False,unlinked=False,published=False,unknown=False,stamp=None)
+     _session_publication=result
+     def transition(output_names,links):
+      life(self)
+      previous=producer_state['pending']
+      stamp=_sig(os.stat(output_names[0],dir_fd=90,follow_symlinks=False))
+      if stamp[3]!=links or any(stamp[i]!=previous['stamp'][i] for i in (0,1,2,4,5,7,8)):raise ValueError('publication_identity')
+      root=_sig(os.fstat(90))
+      if any(root[i]!=_original[90][i] for i in (0,1,2,7,8)):raise ValueError('publication_root')
+      if root[3]!=_original[90][3]+previous['entry_links']*len(output_names):raise ValueError('publication_root_links')
+      producer_state['pending']=types.MappingProxyType(dict(previous,stamp=stamp,root=root,names=output_names))
+      pending_verify()
+     def readback():
+      output=producer_state['pending'];name=output['names'][-1]
+      pending_verify()
+      try:fd=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC,dir_fd=90)
+      except BaseException:_uncertain=True;raise
+      if type(fd) is not int or fd<3 or fd in _fds or fd in _quarantined:_uncertain=True;raise ValueError('publication_descriptor')
+      _fds[fd]=None
+      try:
+       info=os.fstat(fd);identity=(info.st_dev,info.st_ino);_fds[fd]=identity
+       if _sig(info)!=output['stamp'] or os.get_inheritable(fd):raise ValueError('publication_source')
+       def fence():
+        pending_fence((fd,identity))
+        if _sig(os.fstat(fd))!=output['stamp'] or os.get_inheritable(fd):raise ValueError('publication_source')
+        life(self,(fd,identity))
+       want=str(os.getpid()).encode('ascii')
+       if not 0<len(want)<=32:raise ValueError('publication_marker')
+       body=bytearray()
+       while len(body)<len(want):
+        fence();left=len(want)-len(body);part=os.read(fd,left)
+        if not 0<len(part)<=left:raise ValueError('publication_read')
+        body.extend(part)
+       fence()
+       if os.read(fd,1) or body!=want:raise ValueError('publication_prefix')
+       fence()
+      finally:_retire(fd)
+      pending_verify()
+     try:
+      pending_verify();result['link_attempted']=True
+      os.link('sdk-session.pending','sdk-session',src_dir_fd=90,dst_dir_fd=90,follow_symlinks=False)
+      result['linked']=True
+      transition(('sdk-session.pending','sdk-session'),2);readback()
+      pending_verify();result['unlink_attempted']=True
+      os.unlink('sdk-session.pending',dir_fd=90)
+      result['unlinked']=True
+      transition(('sdk-session',),1);readback();pending_verify()
+      result['stamp']=producer_state['pending']['stamp'];result['published']=True
+     except BaseException:
+      result['unknown']=True;producer_state['revoked']=True;state['revoked']=True;raise
+     finally:producer_state['busy']=False
+    def publication_receipt(value):
+     if producer_state.get('sdk_attempted') and not producer_state.get('sdk_finished'):raise ValueError('sdk_unsettled')
+     output=producer_state['pending']
+     if (value is not producer_instance[0] or output is None or output['names']!=('sdk-session',)
+         or producer_state['receipt_used']):raise ValueError('publication_receipt_unavailable')
+     producer_state['receipt_used']=True
+     producer_check(value)
+     reply=json.dumps(dict(version=1,scope='asg-linked-workspace-publication-probe',child_pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(context.encode('utf-8')).hexdigest(),transport=list(output['root']),workspace=list(parent_records[91]),session=list(output['stamp']),captured_files=len(records)),separators=(',',':'))+'\n'
+     if not 0<len(reply.encode('utf-8'))<=1024:raise ValueError('publication_receipt_limit')
+     producer_check(value)
+     return reply
+    def capture_snapshot(value):
+     if value is not producer_instance[0]:raise ValueError('producer_instance')
+     if producer_state['snapshot_attempted']:
+      value.retire()
+      raise ValueError('snapshot_capture_repeated')
+     producer_state['snapshot_attempted']=True
+     try:
+      producer_check(value)
+      captured=_precheck_snapshot_inputs()
+      producer_check(value)
+      producer_state['snapshot']=captured
+     except BaseException:
+      producer_state['snapshot']=None;producer_state['revoked']=True;state['revoked']=True;raise
+    def verify_snapshot(value):
+     producer_check(value)
+     if producer_state['snapshot'] is None:raise ValueError('snapshot_capture_missing')
+    def bind_sdk_owner(value,owner,raw,candidate,comparison,reader):
+     value.verify_snapshot();s=producer_state['snapshot']
+     return s[0]._bind_captured_sdk_owner(s,producer_state,owner,raw,candidate,comparison,reader,lambda:producer_check(value),value.retire)
+    def adopt_sdk_owner(value,owner):
+     value.verify_snapshot();s=producer_state['snapshot']
+     return s[0]._adopt_captured_sdk_parents(producer_state,owner,(90,91),lambda:producer_check(value),value.retire)
+    def finish_sdk_owner(value,owner):
+     if value is not producer_instance[0]:raise ValueError('producer_instance')
+     s=producer_state['snapshot']
+     return s[0]._finish_captured_sdk_parents(producer_state,owner,value.retire)
+    def preflight_sdk_owner(value):
+     global _snapshot_candidate
+     value.verify_snapshot();s=producer_state['snapshot'];_snapshot_candidate=s[3]
+     try:s[0]._preflight_captured_sdk_owner(value,s,_deadline)
+     finally:_snapshot_candidate=None
+    def review_sdk_snapshot(value):
+     global _snapshot_candidate
+     value.verify_snapshot();s=producer_state['snapshot'];_snapshot_candidate=s[3]
+     try:return s[0]._review_captured_sdk(value,s,_deadline)
+     finally:_snapshot_candidate=None
+    def sdk_review_result(value):
+     result=value.review_sdk_snapshot();s=producer_state['snapshot']
+     return s[0]._captured_sdk_result_frame(value,s,result,c['nonce'],hashlib.sha256(context.encode('utf-8')).hexdigest(),c['request_sha256'])
+    def verify_input_entries(value):producer_check(value,False)
+    def verify_inputs(value):producer_check(value)
+    def retire(value):
+     if value is not producer_instance[0]:raise ValueError('producer_instance')
+     producer_state['revoked']=True;state['revoked']=True
+     s=producer_state['snapshot'];owner=producer_state.get('sdk_cleanup_owner')
+     try:
+      if owner is not None and not producer_state.get('sdk_finish_attempted'):
+       s[0]._finish_captured_sdk_parents(producer_state,owner,lambda:None)
+     finally:
+      producer_state.pop('sdk_owner',None);producer_state['snapshot']=None
+   try:
+    value=SessionProducer(producer_constructor);producer_instance[0]=value
+    producer_check(value)
+    return value
+   except BaseException:producer_state['revoked']=True;state['revoked']=True;raise
+  def retire(self):
+   if self is not instance[0]:raise ValueError('origin_instance')
+   state['revoked']=True
+ instance[0]=Origin(constructor_key)
+ return instance[0]
+def _precheck_snapshot_inputs():
+ global _snapshot_candidate,_snapshot_attempted,_snapshot_invalidated,_snapshot_prechecked
+ if _snapshot_attempted:
+  _snapshot_invalidated=True;raise ValueError('snapshot_precheck_repeated')
+ _snapshot_attempted=True
+ files=('imported_linked_dart_diagnostics.py','imported_linked_commit_edit_comparison.py','imported_linked_commit_copy_recheck.py','prepare_self_candidate.py')
+ names=tuple(name[:-3] for name in files)
+ missing=object()
+ previous={name:sys.modules.get('asg_snapshot_'+name,missing) for name in names}
+ modules={}
+ def fence():
+  if _snapshot_invalidated:raise ValueError('snapshot_precheck_revoked')
+  _session_producer.verify_inputs();_check()
+ try:
+  fence()
+  for filename,name in zip(files,names):
+   fence()
+   module=types.ModuleType('asg_snapshot_'+name)
+   module.__file__='<asg-snapshot:'+name+'>'
+   sys.modules[module.__name__]=module
+   compiled=compile(_sources[filename],module.__file__,'exec',dont_inherit=True)
+   fence();exec(compiled,module.__dict__)
+   modules[name]=module
+   if name=='prepare_self_candidate':
+    _snapshot_candidate=module
+    if _stopped:module.request_stop(None,None)
+   fence()
+  nested=modules[names[0]]._precheck_captured_request(_sources['request.json'],c['request_sha256'],
+   modules[names[3]],modules[names[1]],modules[names[2]],fence)
+  _snapshot_prechecked=True
+  return tuple(modules[name] for name in names)+(nested,)
+ except BaseException:
+  _snapshot_invalidated=True;raise
+ finally:
+  _snapshot_candidate=None
+  for name in names:
+   key='asg_snapshot_'+name
+   if previous[name] is missing:sys.modules.pop(key,None)
+   else:sys.modules[key]=previous[name]
+
+code=2
+try:
+ if sys.platform!='darwin' or len(sys.argv)!=2:raise ValueError('arguments')
+ raw=sys.argv[1]
+ if len(raw.encode('utf-8'))>8192:raise ValueError('context')
+ c=json.loads(raw,object_pairs_hook=_unique)
+ keys=('version','scope','root','device','inode','nonce','request_sha256','request_byte_length','assets','budget_ms','workspace_root','workspace_device','workspace_inode')
+ if (type(c) is not dict or tuple(c)!=keys or json.dumps(c,ensure_ascii=False,separators=(',',':'))!=raw
+     or type(c['version']) is not int or c['version']!=2 or c['scope']!='imported-linked-dart-workspace-launch'):raise ValueError('context')
+ for name in ('device','inode','workspace_device','workspace_inode','request_byte_length','budget_ms'):
+  if type(c[name]) is not int:raise ValueError('context')
+ if (min(c['device'],c['workspace_device'])<0 or min(c['inode'],c['workspace_inode'])<=0
+     or not 0<=c['request_byte_length']<=65536 or not 0<c['budget_ms']<=30000):raise ValueError('context')
+ _deadline=min(_deadline,_started+c['budget_ms']/1000)
+ if (type(c['nonce']) is not str or re.fullmatch('[a-f0-9]{32}',c['nonce']) is None or c['nonce']=='0'*32
+     or type(c['request_sha256']) is not str or re.fullmatch('[a-f0-9]{64}',c['request_sha256']) is None):raise ValueError('context')
+ for name in ('root','workspace_root'):
+  value=c[name]
+  if (type(value) is not str or not value.startswith('/') or value=='/' or '\0' in value
+      or len(value.encode('utf-8'))>1023 or any(p in ('','.','..') for p in value.split('/')[1:])):raise ValueError('path')
+ if c['root']==c['workspace_root'] or os.path.dirname(c['root'])!=os.path.dirname(c['workspace_root']):raise ValueError('parents')
+ names=('imported_linked_dart_diagnostics.py','imported_linked_commit_edit_comparison.py','imported_linked_commit_copy_recheck.py','prepare_self_candidate.py')
+ if type(c['assets']) is not list or len(c['assets'])!=4:raise ValueError('assets')
+ for name,row in zip(names,c['assets']):
+  if (type(row) is not dict or tuple(row)!=('name','byte_length','sha256') or row['name']!=name
+      or type(row['byte_length']) is not int or not 0<row['byte_length']<=1048576
+      or type(row['sha256']) is not str or re.fullmatch('[a-f0-9]{64}',row['sha256']) is None):raise ValueError('assets')
+ if sum(r['byte_length'] for r in c['assets'])>4194304:raise ValueError('assets')
+ _check()
+ if os.getpid()<=1 or os.getpgrp()!=os.getpid():raise ValueError('group')
+ for fd,device,inode in ((90,c['device'],c['inode']),(91,c['workspace_device'],c['workspace_inode'])):
+  _fds[fd]=None
+  info=os.fstat(fd);identity=(info.st_dev,info.st_ino);_fds[fd]=identity
+  if (not stat.S_ISDIR(info.st_mode) or info.st_mode&0o077 or info.st_uid!=os.geteuid()
+      or identity!=(device,inode)):raise ValueError('parent')
+  _original[fd]=_sig(info)
+  os.set_inheritable(fd,False)
+ if _fds[90]==_fds[91]:raise ValueError('parents')
+ _original=types.MappingProxyType(_original)
+ _verify()
+ _capture('request.json',c['request_byte_length'],c['request_sha256'])
+ for row in c['assets']:_capture(row['name'],row['byte_length'],row['sha256'])
+ _sources=types.MappingProxyType(_sources);_captured=types.MappingProxyType(_captured)
+ _verify()
+ reply=json.dumps(dict(version=1,scope='asg-linked-workspace-parent-preflight',pid=os.getpid(),nonce=c['nonce'],request_sha256=c['request_sha256'],transport=list(_original[90]),workspace=list(_original[91]),captured_files=len(_sources)),separators=(',',':'))+'\n'
+ if len(reply.encode('utf-8'))>1024:raise ValueError('response')
+ _check();sys.stdout.write(reply);sys.stdout.flush();_verify()
+ _release();_check()
+ _origin=_make_origin();_origin.verify()
+ _session_producer=_origin.prepare_session();_session_producer.verify_inputs()
+ if _snapshot_precheck:_session_producer.capture_snapshot();_session_producer.verify_snapshot()
+ if globals().get('_ownership_precheck',False):_session_producer.preflight_sdk_owner()
+ sdk_result=None
+ if globals().get('_sdk_review',False):sdk_result=_session_producer.sdk_review_result()
+ if _publication_probe:
+  _session_producer.create_pending();_session_producer.publish_session()
+  receipt=_session_producer.publication_receipt()
+  _session_producer.verify_inputs();_check();sys.stdout.write(receipt);sys.stdout.flush()
+  _session_producer.verify_inputs()
+  if sdk_result is not None:
+   _check();sys.stdout.write(sdk_result);sys.stdout.flush();_session_producer.verify_inputs()
+ code=0
+except BaseException:
+ code=2
+finally:
+ _origin_epoch=None
+ if _session_producer is not None:
+  try:_session_producer.retire()
+  except BaseException:_uncertain=True
+ for fd in tuple(_fds):
+  try:_retire(fd)
+  except BaseException:pass
+if _uncertain or _stopped or time.monotonic()>=_deadline:code=2
+if code:sys.stderr.write('Linked workspace parent preflight unavailable.\n')
+raise SystemExit(code)
+''';
+
+/// Fixed read-only published-catalog observer. Native invocation remains denied.
+/// A parent must independently own/reap this child; its frame is no SDK grant.
+const importedLinkedDartCatalogObserver = r'''import signal,time
+_started=time.monotonic();_deadline=_started+5;_stopped=False;_uncertain=False
+_owned={};_closing=set()
+def _stop(*args):
+ global _stopped
+ _stopped=True
+signal.signal(signal.SIGTERM,_stop)
+import os,sys,json,stat,errno,re,hashlib,select,fcntl
+_names=('request.json','imported_linked_dart_diagnostics.py','imported_linked_commit_edit_comparison.py','imported_linked_commit_copy_recheck.py','prepare_self_candidate.py','sdk-session')
+def _check():
+ if _stopped or _uncertain or time.monotonic()>=_deadline:raise ValueError('inactive')
+def _unique(pairs):
+ result={}
+ for key,value in pairs:
+  if key in result:raise ValueError('duplicate')
+  result[key]=value
+ return result
+def _sig(i):
+ return (i.st_dev,i.st_ino,i.st_mode,i.st_nlink,i.st_size,i.st_mtime_ns,i.st_ctime_ns,i.st_uid,i.st_gid)
+def _parents():
+ _check()
+ for fd,witness in _owned.items():
+  if witness is None:raise ValueError('parent_changed')
+  current=_sig(os.fstat(fd))
+  if fd==0:
+   if current[:3]!=witness[:3] or current[7:]!=witness[7:] or fcntl.fcntl(0,fcntl.F_GETFL)&os.O_ACCMODE!=os.O_RDONLY:raise ValueError('input_changed')
+  elif current!=witness:raise ValueError('parent_changed')
+  if os.get_inheritable(fd):raise ValueError('parent_changed')
+def _catalog(fd,expected):
+ _parents();source=os.open('.',os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC|os.O_NONBLOCK,dir_fd=fd)
+ if type(source) is not int or source<3 or source in _owned:raise ValueError('scan_descriptor')
+ _owned[source]=None
+ try:
+  current=_sig(os.fstat(source));_owned[source]=current
+  if current!=_owned[fd] or os.get_inheritable(source):raise ValueError('scan_identity')
+  _parents();scan=os.scandir(source)
+  try:
+   seen=set()
+   for item in scan:
+    _parents()
+    if len(seen)>=len(expected) or type(item.name) is not str or item.name not in expected or item.name in seen:raise ValueError('catalog')
+    seen.add(item.name)
+   _parents()
+   if seen!=expected:raise ValueError('catalog')
+  finally:scan.close()
+ finally:_retire(source)
+ _parents()
+ return sorted(seen)
+def _release(raw,c):
+ _parents()
+ expected=(json.dumps(dict(version=1,scope='asg-linked-catalog-observer-release',observer_pid=os.getpid(),nonce=c['nonce'],observer_context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest()),separators=(',',':'))+'\n').encode('utf-8')
+ if len(expected)>1024:raise ValueError('release_bound')
+ data=bytearray()
+ while not data.endswith(b'\n'):
+  _parents()
+  ready=select.select([0],[],[],max(0,min(.02,_deadline-time.monotonic())))[0]
+  _parents()
+  if not ready:continue
+  part=os.read(0,min(128,1025-len(data)))
+  _parents()
+  if not part:raise ValueError('release_eof')
+  data.extend(part)
+  if len(data)>1024 or b'\n' in data[:-1]:raise ValueError('release_frame')
+ if bytes(data)!=expected:raise ValueError('release_identity')
+ _parents()
+def _retire(fd):
+ global _uncertain
+ if fd in _closing:
+  _uncertain=True;raise ValueError('close_replay')
+ _closing.add(fd)
+ try:
+  witness=_owned[fd]
+  if witness is None or _sig(os.fstat(fd))[:2]!=witness[:2]:raise ValueError('close_identity')
+  os.close(fd)
+  try:os.fstat(fd)
+  except OSError as error:
+   if error.errno==errno.EBADF:del _owned[fd];_closing.remove(fd);return
+  raise ValueError('close_unconfirmed')
+ except BaseException:_uncertain=True;raise
+_code=2;_packet=None
+try:
+ if len(sys.argv)!=2 or type(sys.argv[1]) is not str or not 0<len(sys.argv[1].encode('utf-8'))<=2048:raise ValueError('arguments')
+ raw=sys.argv[1];c=json.loads(raw,object_pairs_hook=_unique)
+ keys=('version','scope','nonce','context_sha256','budget_ms','transport','workspace')
+ if (type(c) is not dict or tuple(c)!=keys or json.dumps(c,separators=(',',':'))!=raw
+     or type(c['version']) is not int or c['version']!=1 or c['scope']!='asg-linked-catalog-observer'
+     or type(c['nonce']) is not str or re.fullmatch('[0-9a-f]{32}',c['nonce']) is None or c['nonce']=='0'*32
+     or type(c['context_sha256']) is not str or re.fullmatch('[0-9a-f]{64}',c['context_sha256']) is None
+     or type(c['budget_ms']) is not int or not 0<c['budget_ms']<=5000):raise ValueError('context')
+ _deadline=min(_deadline,_started+c['budget_ms']/1000)
+ for label in ('transport','workspace'):
+  row=c[label]
+  if (type(row) is not list or len(row)!=9 or any(type(v) is not int or v<0 for v in row)
+      or row[1]<=0 or row[2]!=(stat.S_IFDIR|0o700) or row[3]<=0 or row[7]!=os.geteuid()):raise ValueError('witness')
+ if c['transport'][:2]==c['workspace'][:2]:raise ValueError('parents')
+ _check()
+ for fd,label in ((90,'transport'),(91,'workspace')):
+  _owned[fd]=None
+  current=_sig(os.fstat(fd));_owned[fd]=current
+  if current!=tuple(c[label]):raise ValueError('parent_changed')
+  os.set_inheritable(fd,False)
+ _owned[0]=None
+ current=_sig(os.fstat(0));_owned[0]=current
+ if not stat.S_ISFIFO(current[2]) or current[7]!=os.geteuid():raise ValueError('input')
+ os.set_inheritable(0,False)
+ _parents();_release(raw,c) # Wait for the original parent's PID/group continuity check.
+ names=_catalog(90,set(_names));workspace=_catalog(91,set());_parents()
+ pid=os.getpid()
+ if type(pid) is not int or not 1<pid<=2147483647:raise ValueError('pid')
+ _packet=json.dumps(dict(version=1,scope='asg-linked-catalog-observation',observer_pid=pid,nonce=c['nonce'],context_sha256=c['context_sha256'],transport=c['transport'],workspace=c['workspace'],names=names,workspace_names=workspace),separators=(',',':'))+'\n'
+ if len(_packet.encode('utf-8'))>1024:raise ValueError('frame')
+ _parents();_code=0
+except BaseException:_code=2
+finally:
+ for fd in tuple(_owned):
+  try:_retire(fd)
+  except BaseException:_code=2
+try:
+ _check()
+ if _code or _owned or _uncertain or _packet is None:raise ValueError('unsettled')
+ sys.stdout.write(_packet);sys.stdout.flush();_check()
+except BaseException:_code=2
+if _code:sys.stderr.write('Linked catalog observation unavailable.\n')
 raise SystemExit(_code)
 ''';

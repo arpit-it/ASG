@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as path;
+
+import 'imported_linked_dart_diagnostics.dart';
 
 /// Continuity labels supplied by the trusted current native launch, not consent,
 /// transferable creator provenance or a capability restored from request JSON.
@@ -88,5 +91,171 @@ final class ImportedLinkedDartBootstrapLaunch {
     });
     require(utf8.encode(encoded).length <= 8192);
     return ImportedLinkedDartBootstrapLaunch._(encoded, nonce, digest);
+  }
+}
+
+/// Current native launch continuity for two separately created owned siblings.
+/// This packet cannot establish creator provenance, consent or execution rights.
+/// The fixed entry still refuses this mode until its physical handoff is admitted.
+final class ImportedLinkedDartWorkspaceLaunch {
+  ImportedLinkedDartWorkspaceLaunch._(
+    this.contextJson,
+    this.nonce,
+    this.requestDigest,
+  );
+
+  final String contextJson, nonce, requestDigest;
+  bool get authorizesRead => false;
+  bool get authorizesExecution => false;
+
+  factory ImportedLinkedDartWorkspaceLaunch.create({
+    required String transportRoot,
+    required int transportDevice,
+    required int transportInode,
+    required String workspaceRoot,
+    required int workspaceDevice,
+    required int workspaceInode,
+    required String nonce,
+    required ImportedLinkedDartDiagnosticsRequest request,
+    required Map<String, String> assets,
+    required int budgetMilliseconds,
+  }) {
+    void require(bool value) {
+      if (!value) {
+        throw const FormatException('Invalid fixed workspace launch context.');
+      }
+    }
+
+    final legacy = ImportedLinkedDartBootstrapLaunch.create(
+      root: transportRoot,
+      device: transportDevice,
+      inode: transportInode,
+      nonce: nonce,
+      request: request.requestJson,
+      assets: assets,
+      budgetMilliseconds: budgetMilliseconds,
+    );
+    final bytes = utf8.encode(workspaceRoot);
+    require(
+      utf8.decode(bytes) == workspaceRoot &&
+          bytes.length <= 1023 &&
+          !workspaceRoot.contains('\u0000') &&
+          path.posix.isAbsolute(workspaceRoot) &&
+          path.posix.normalize(workspaceRoot) == workspaceRoot &&
+          RegExp(r'^transport-[A-Za-z0-9]{6,64}$')
+              .hasMatch(path.posix.basename(transportRoot)) &&
+          path.posix.dirname(transportRoot) != '/' &&
+          path.posix.dirname(workspaceRoot) ==
+              path.posix.dirname(transportRoot) &&
+          RegExp(r'^workspace-parent-[A-Za-z0-9]{6,64}$')
+              .hasMatch(path.posix.basename(workspaceRoot)) &&
+          workspaceDevice >= 0 &&
+          workspaceInode > 0 &&
+          (workspaceDevice != transportDevice ||
+              workspaceInode != transportInode),
+    );
+    final compared = request.comparison;
+    for (final protected in [
+      transportRoot,
+      ...compared.protectedRoots,
+      compared.originalDestination,
+      compared.proposedDestination,
+      request.sdkReviewRequest.sdkRoot,
+      path.posix.dirname(request.python),
+    ]) {
+      final left = workspaceRoot.toLowerCase(), right = protected.toLowerCase();
+      require(
+        left != right &&
+            !path.posix.isWithin(left, right) &&
+            !path.posix.isWithin(right, left),
+      );
+    }
+    final data = jsonDecode(legacy.contextJson) as Map<String, dynamic>;
+    data['version'] = 2;
+    data['scope'] = 'imported-linked-dart-workspace-launch';
+    data['workspace_root'] = workspaceRoot;
+    data['workspace_device'] = workspaceDevice;
+    data['workspace_inode'] = workspaceInode;
+    final encoded = jsonEncode(data);
+    require(utf8.encode(encoded).length <= 8192);
+    return ImportedLinkedDartWorkspaceLaunch._(
+      encoded,
+      nonce,
+      legacy.requestDigest,
+    );
+  }
+}
+
+/// An immutable in-memory fixed file, never a path or execution grant.
+final class ImportedLinkedDartTransportFile {
+  ImportedLinkedDartTransportFile._(this.name, this.bytes, this.digest);
+  final String name, digest;
+  final Uint8List bytes;
+}
+
+/// Exact native-memory bytes to be consumed by the pending fixed writer.
+/// Capturing this object performs no I/O and confers no creator authority.
+final class ImportedLinkedDartTransportPayload {
+  ImportedLinkedDartTransportPayload._(
+    this.launch,
+    List<ImportedLinkedDartTransportFile> files,
+  ) : files = List.unmodifiable(files);
+  final ImportedLinkedDartWorkspaceLaunch launch;
+  final List<ImportedLinkedDartTransportFile> files;
+  int get byteLength =>
+      files.fold(0, (total, file) => total + file.bytes.length);
+  bool get authorizesRead => false;
+  bool get authorizesExecution => false;
+
+  factory ImportedLinkedDartTransportPayload.capture({
+    required ImportedLinkedDartWorkspaceLaunch launch,
+    required ImportedLinkedDartDiagnosticsRequest request,
+    required Map<String, String> assets,
+  }) {
+    void require(bool value) {
+      if (!value) throw const FormatException('Fixed transport bytes changed.');
+    }
+
+    final names = ImportedLinkedDartBootstrapLaunch.names;
+    require(assets.length == names.length && names.every(assets.containsKey));
+    final context = jsonDecode(launch.contextJson) as Map<String, dynamic>;
+    final manifest = context['assets'] as List<dynamic>;
+    require(request.digest == launch.requestDigest);
+    final result = <ImportedLinkedDartTransportFile>[];
+    var assetBytes = 0;
+    for (var index = 0; index < names.length; index++) {
+      final name = names[index], value = assets[name]!;
+      final bytes = Uint8List.fromList(utf8.encode(value)).asUnmodifiableView();
+      require(
+        utf8.decode(bytes) == value &&
+            bytes.isNotEmpty &&
+            bytes.length <= 1024 * 1024,
+      );
+      final digest = sha256.convert(bytes).toString();
+      final row = manifest[index] as Map<String, dynamic>;
+      require(
+        row['name'] == name &&
+            row['byte_length'] == bytes.length &&
+            row['sha256'] == digest,
+      );
+      assetBytes += bytes.length;
+      require(assetBytes <= 4 * 1024 * 1024);
+      result.add(ImportedLinkedDartTransportFile._(name, bytes, digest));
+    }
+    final requestBytes = Uint8List.fromList(utf8.encode(request.requestJson))
+        .asUnmodifiableView();
+    require(
+      requestBytes.length <= 65536 &&
+          requestBytes.length == context['request_byte_length'] &&
+          sha256.convert(requestBytes).toString() == launch.requestDigest,
+    );
+    result.add(
+      ImportedLinkedDartTransportFile._(
+        'request.json',
+        requestBytes,
+        launch.requestDigest,
+      ),
+    );
+    return ImportedLinkedDartTransportPayload._(launch, result);
   }
 }

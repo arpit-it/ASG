@@ -2,6 +2,25 @@
 
 Created 25 October 2026. This is the ordered feature queue for the 15 minute development schedule. The product specification below supplies the broader scope. Existing work takes precedence over starting a new item.
 
+## Current owned prerequisite — F20 / #404 / PR1125
+
+Resume the existing native diagnostics ownership/bootstrap increment on current main60024b43. The source remains a foundation checkpoint: public diagnostics are disabled, and native SDK/analyzer/candidate execution acceptance remains pending. No new execution authority or unavailable-platform acceptance is implied.
+
+- Acceptance: retain original owner/resource identity through fixed support metadata, publication/readback and conservative cleanup; preserve borrowed/uncertain resources after Stop, reentry or acknowledgement loss. Keep the Darwin-only actual ABI fixture and portable Linux/win32 refusal before I/O.
+- Current candidate: isolated registered404-native-prerequisite-current-main; 12 source/test paths match reviewed4f988dbf. Actual current-main validation:290 focused Dart tests and294 Python fixtures passed; format10files0changes, relevant analysis clean1.5s, whitespace clean. Integration owner explicitly claimed the three canonical paths after source handoffs; pending publication and final exact-head CI/review remain gates.
+- Next prerequisite started: inspect existing PR1133's resource-result/reader cleanup delta against this candidate. Shared native paths require a verified coherent merge or an explicit combined contract; do not admit an overlapping writer. Keep#404 open, #400 platform deferrals, marketplace gate and F23 ordering.
+
+Other existing reviewed increments were refreshed on the same merged main without changing execution authority. These remain open, not delivered capabilities:
+
+| Existing issue/PR | Exact published revision | Actual focused CI | Remaining acceptance |
+| --- | --- | --- | --- |
+| #396 / PR1135 helper preservation | a667e1bca549c7af558264a0e5425070c1513ff1 | 48799075508 SUCCESS | Explicit owner merge decision pending; source claim retained |
+| #396 / PR1136 transfer deadlines | b305b12cf5035345046240c8230b5d5292151e23 | 48806130867 SUCCESS | Protected merge and full parent acceptance |
+| #396 / PR1134 strict protocols | e323dca427a8ba8173c3c44846b65dd0c832310f | 48813670618 SUCCESS | Protected merge and full parent acceptance |
+| #402 / PR1127 Python scaffold | 94cdc9fc96ade0f52b8ce7091b8e075389e73cfe | 48821410524 SUCCESS | Draft; native owner admission and complete UI/runner acceptance pending |
+| #402 / PR1126 HTML idea review | 54e1adb2b743c4245222c56169fd24e37ddb24ab | 48828858225 SUCCESS | Draft; live Qwen acceptance pending |
+| #402 / PR1128 generic runner labels | a94ecd193200489c6f58b0f0d71bd89271e3a6ce | 48836389980 SUCCESS | Protected merge; labels grant no execution authority |
+
 ## F56-CI03 — Owner-only CI local-runner selection (#1129)
 
 - Status: Done via PR1130 mergec4593c485b2ddbdf4a79a9c4d0eecbe03b16f865, owner approval and fresh review6295407038, actualCI48580324654 plus post-merge build48745426960 SUCCESS. The owner-only scope job may be skipped on a non-owner manual dispatch while always-run required gates still evaluate a local-runner selector based only on the input.
