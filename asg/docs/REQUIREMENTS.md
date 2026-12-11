@@ -8,9 +8,15 @@ Created 25 October 2026. This is the ordered feature queue for the 15 minute dev
 - Acceptance: every CI self-hosted selector requires the manual event, repository-owner actor and explicit local_runner opt-in; PRs/rejected actors stay hosted. Keep required gates always-run and fail closed for failed/skipped scope, existing names, read-only permissions, pins, full/manual versus focused PR behavior, $0 budget and repository settings unchanged.
 - Scope/validation: ci.yml and complete CI scope/selection guard tests, failing routing regression then corrected full policy suite and exact workflow review. No runner registration/dispatch, app build, install or settings change. Baseline F56-CI02 is already merged; this regression is independent of pending F11 native acceptance.
 
+## F22-RC2 — Preserve fixed runtime helper files (#396, PR1135)
+
+- In progress on current main60024b43 after verified PR1137 merge; reuse existing PR1135 and umbrella #396. Claimed isolated396-helper-preservation-current-main before edits.
+- Acceptance: reject nonregular helper entries before and after asset loading; stage authored assets before replacing a helper directory entry; preserve foreign symlink/hardlink target bytes and the last working helper on asset failure. Clean only owned staging files. Retain merged duplicate/size/empty-key metadata refusals and all five additive regression tests.
+- Validate actual combined discovery, checkpoint-boundary and CPU regressions, relevant format/analyze and selected PR policy guards. This is helper preservation, not a general filesystem sandbox, model readiness or unavailable-platform acceptance. #396 remains open; #400/F23/marketplace constraints remain.
+
 ## F22-RC4 — Checkpoint metadata validation (#396, PR1137)
 
-- In progress; resume existing reviewed bounded fix, umbrella396 remainsopen. Scanner rejects duplicate config/index members and empty tensor names, bounds actualconfig/index reads1MiB/8MiB, preserves containment/bytes and validmetadata. This is structural support, not model readiness.
+- Done for this bounded slice via protected PR1137 merge60024b43dd095fda15658a84fdd042cd7fab8e4c; umbrella396 remainsopen. Scanner rejects duplicate config/index members and empty tensor names, bounds actualconfig/index reads1MiB/8MiB, preserves containment/bytes and validmetadata. This is structural support, not model readiness.
 - Priorreviewed source52c63c67 and published128ac9/basec459 passed21localtests and actualCI48749350674. Newmain916 changesCI/docs only; refresh same2runtime/testpathsbeforeprotectedmerge. Scope runtime_host_native.dart/runtime_discovery_process_test.dart; active396-checkpoint-current-main claim, cleanfrom916 beforepatch; no workflow/docs writes bysourcewriter.
 - Acceptance: literal/escaped/nestedduplicates, malformedmaps/emptykeys and exact/overbyteceilings refused with bytespreserved; uniquevalidpositive accepted. PrivateUnicode3/4bytefixtures passed exact1MiB/+1, bytesunchanged. Runfocused21/analysis/format and finalselectedGitHubchecks/review onnewhead/base916; retain full396model/platformacceptance separately/#400deferred/F23last/marketplacegate.
 

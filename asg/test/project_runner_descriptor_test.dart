@@ -6,12 +6,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 ProjectRunnerDescriptor descriptor(
-  Map<RunnerOperation, RunnerCapability> operations,
-) => ProjectRunnerDescriptor(
+  Map<RunnerOperation, RunnerCapability> operations, {
+  String outputStack = 'fixture',
+}) => ProjectRunnerDescriptor(
   id: 'fixture',
   version: '1.0.0',
   adapterId: 'fixture-v1',
-  outputStack: 'fixture',
+  outputStack: outputStack,
   operations: operations,
 );
 
@@ -48,7 +49,102 @@ void main() {
       ),
       findsNWidgets(RunnerOperation.values.length - 1),
     );
-    expect(find.text('Preview cleanup'), findsOneWidget);
+    expect(find.text('Stop'), findsOneWidget);
+  });
+
+  for (final stack in ['HTML', 'Python', 'unknown']) {
+    testWidgets('$stack capability wording matches the selected runner kind', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(320, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final runner = descriptor({}, outputStack: stack);
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: RunnerCapabilities(descriptor: runner),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Runner capabilities'));
+      await tester.pumpAndSettle();
+      final html = stack == 'HTML';
+      for (final label
+          in html
+              ? [
+                  'Source identity',
+                  'Preview host',
+                  'Browser launch',
+                  'Preview cleanup',
+                ]
+              : ['Source checks', 'Run', 'Open output', 'Stop']) {
+        expect(find.text(label), findsOneWidget);
+      }
+      if (html) {
+        expect(find.textContaining('Fixed starter only.'), findsOneWidget);
+      } else {
+        expect(find.text('Preview host'), findsNothing);
+        expect(find.text('Browser launch'), findsNothing);
+        expect(
+          find.textContaining('Full HTML project synthesis'),
+          findsNothing,
+        );
+        expect(find.textContaining('No external compiler'), findsNothing);
+        expect(
+          find.textContaining('not a passed check or a verified toolchain'),
+          findsOneWidget,
+        );
+      }
+      expect(
+        find.text(
+          'Not implemented: This runner has not implemented this operation.',
+        ),
+        findsNWidgets(RunnerOperation.values.length),
+      );
+      expect(
+        runner.operations.values.every((value) => !value.canDispatch),
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('caller description overrides generic runner guidance', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: RunnerCapabilities(
+              descriptor: descriptor({}, outputStack: 'Python'),
+              description: 'Fixture runner requirements supplied by its owner.',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Runner capabilities'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Fixture runner requirements supplied by its owner.'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('not a passed check or a verified toolchain'),
+      findsNothing,
+    );
+    expect(find.text('Run'), findsOneWidget);
+    expect(find.text('Preview host'), findsNothing);
   });
 
   test('omitted operations stay explicitly unavailable and never dispatch', () {
