@@ -21,6 +21,92 @@ class PortableDiscoveryHost extends NativeRuntimeHost {
 
 void main() {
   test(
+    'asset failure and alias introduced during load preserve targets',
+    () async {
+      for (final alias in [false, true]) {
+        final root = await Directory.systemTemp.createTemp('asg helper load ');
+        try {
+          final marker = await File('${root.path}/marker')
+              .writeAsString('KEEP');
+          final target = File('${root.path}/qwen_backends.py');
+          if (!alias) await target.writeAsString('LAST WORKING');
+          final host = PortableDiscoveryHost(
+            supportDirectory: () async => root,
+            loadAsset: (_) async {
+              if (!alias) throw StateError('PRIVATE fixture failure');
+              await Link(target.path).create(marker.path);
+              return '# fixed fixture';
+            },
+          );
+          await expectLater(
+            host.discover('${root.path}/absent-python'),
+            throwsA(anything),
+          );
+          expect(await marker.readAsString(), 'KEEP');
+          if (!alias) expect(await target.readAsString(), 'LAST WORKING');
+          expect(
+            (await root.list().toList()).where(
+              (e) => e.path.contains('helper-stage-'),
+            ),
+            isEmpty,
+          );
+          expect(host.working, false);
+        } finally {
+          await root.delete(recursive: true);
+        }
+      }
+    },
+  );
+  test('helper replacement preserves an old hardlinked target', () async {
+    final root = await Directory.systemTemp.createTemp('asg helper hardlink ');
+    addTearDown(() => root.delete(recursive: true));
+    final marker = await File('${root.path}/marker').writeAsString('KEEP');
+    final target = File('${root.path}/qwen_backends.py');
+    final linked = await Process.run('/bin/ln', [marker.path, target.path]);
+    expect(linked.exitCode, 0);
+    final host = PortableDiscoveryHost(
+      supportDirectory: () async => root,
+      loadAsset: (name) async => name == 'qwen_backends.py'
+          ? '# fixed backend'
+          : 'print(${jsonEncode(jsonEncode(fixture.report()))})\n',
+    );
+    expect((await host.discover('/usr/bin/python3')).host, 'macOS / ARM64');
+    expect(await marker.readAsString(), 'KEEP');
+    expect(await target.readAsString(), '# fixed backend');
+    expect(
+      (await root.list().toList()).where(
+        (e) => e.path.contains('helper-stage-'),
+      ),
+      isEmpty,
+    );
+  });
+  test(
+    'helper symlink target is preserved before interpreter launch',
+    () async {
+      final root = await Directory.systemTemp.createTemp('asg helper alias ');
+      addTearDown(() => root.delete(recursive: true));
+      final support = await Directory('${root.path}/support').create();
+      final marker = await File('${root.path}/outside-marker')
+          .writeAsString('KEEP');
+      await Link('${support.path}/qwen_backends.py').create(marker.path);
+      var loads = 0;
+      final host = PortableDiscoveryHost(
+        supportDirectory: () async => support,
+        loadAsset: (_) async {
+          loads++;
+          return '# fixed fixture';
+        },
+      );
+      await expectLater(
+        host.discover('${root.path}/absent-python'),
+        throwsA(anything),
+      );
+      expect(await marker.readAsString(), 'KEEP');
+      expect(loads, 0);
+      expect(host.working, false);
+    },
+  );
+  test(
     'native helper report refuses literal escaped and nested duplicate members',
     () async {
       final good = jsonEncode(fixture.report());

@@ -98,10 +98,31 @@ class NativeRuntimeHost
   Future<String> _script(String name) async {
     final root = await _support();
     final file = File('${root.path}/$name');
-    await file.writeAsString(
-      await (loadAsset?.call(name) ?? rootBundle.loadString('tools/$name')),
-      flush: true,
-    );
+    Future<void> checkTarget() async {
+      final type = await FileSystemEntity.type(file.path, followLinks: false);
+      if (type != FileSystemEntityType.notFound &&
+          type != FileSystemEntityType.file) {
+        throw const FileSystemException(
+          'Runtime helper target is not a regular file.',
+        );
+      }
+    }
+
+    await checkTarget();
+    final content =
+        await (loadAsset?.call(name) ?? rootBundle.loadString('tools/$name'));
+    await checkTarget();
+    final staging = await root.createTemp('helper-stage-');
+    final staged = File('${staging.path}/helper.py');
+    try {
+      await staged.writeAsString(content, flush: true);
+      // Replace the directory entry, never write through an existing linked inode.
+      await checkTarget();
+      await staged.rename(file.path);
+    } finally {
+      if (await staged.exists()) await staged.delete();
+      await staging.delete();
+    }
     return file.path;
   }
 
