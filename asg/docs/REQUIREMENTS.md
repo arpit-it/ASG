@@ -8,12 +8,17 @@ Created 25 October 2026. This is the ordered feature queue for the 15 minute dev
 - Acceptance: every CI self-hosted selector requires the manual event, repository-owner actor and explicit local_runner opt-in; PRs/rejected actors stay hosted. Keep required gates always-run and fail closed for failed/skipped scope, existing names, read-only permissions, pins, full/manual versus focused PR behavior, $0 budget and repository settings unchanged.
 - Scope/validation: ci.yml and complete CI scope/selection guard tests, failing routing regression then corrected full policy suite and exact workflow review. No runner registration/dispatch, app build, install or settings change. Baseline F56-CI02 is already merged; this regression is independent of pending F11 native acceptance.
 
+## F22-RC4 — Checkpoint metadata validation (#396, PR1137)
+
+- In progress; resume existing reviewed bounded fix, umbrella396 remainsopen. Scanner rejects duplicate config/index members and empty tensor names, bounds actualconfig/index reads1MiB/8MiB, preserves containment/bytes and validmetadata. This is structural support, not model readiness.
+- Priorreviewed source52c63c67 and published128ac9/basec459 passed21localtests and actualCI48749350674. Newmain916 changesCI/docs only; refresh same2runtime/testpathsbeforeprotectedmerge. Scope runtime_host_native.dart/runtime_discovery_process_test.dart; active396-checkpoint-current-main claim, cleanfrom916 beforepatch; no workflow/docs writes bysourcewriter.
+- Acceptance: literal/escaped/nestedduplicates, malformedmaps/emptykeys and exact/overbyteceilings refused with bytespreserved; uniquevalidpositive accepted. PrivateUnicode3/4bytefixtures passed exact1MiB/+1, bytesunchanged. Runfocused21/analysis/format and finalselectedGitHubchecks/review onnewhead/base916; retain full396model/platformacceptance separately/#400deferred/F23last/marketplacegate.
+
 ## F56-CI04 — Exact-reviewed focused owner-manual CI (#1131)
 
-- In progress in PR1132. Owner-approved scope expanded from planner prerequisite to coherent workflow consumer after hosted billing prevented jobs. Exact owner/repository/run/head/base/checkout/ancestor validation, explicit focused/full choice (full default), same selected planner, all six owner/manual/opt-in runner selectors and fail-closed named gates. PR builds/full-suite fallback remain absent.
-- Verified prerequisite PR1130/mainc4593c485b2ddbdf4a79a9c4d0eecbe03b16f865, issue1129closed, exactmain build48745426960SUCCESS. Reconcile without rewriting history; retain both routing and mode regressions and canonical entries.
-- Acceptance: focused/manual wrong identities or unsafe plans refuse before execution; PR/manual exact plans match; full jobs require explicit full mode; real focused-manual dispatch/required-check recognition and fresh final revision review precede protected merge. Native/platform acceptance stays separate.
-- Local merged-source policy69PASS (14scope/43planner/12shard), YAML/diff PASS. Publish fastforward existing PR1132 with verified tree, run actual selected GitHub checks. Prior public hosted a003a809 run48741642657 passed68policy checks, but new main/head invalidates prior integration evidence. No installs/model/fullsuite/appbuild.
+- Done through PR1132 protected merge916aec495bc0a0ed0c4cf8e5a6e537e86563eb78; signed remote main/tree9eaa7b826f8e0eae2a1396adc781e667bcbb5daf verified and issue1131closed. Explicit owner approval, fresh review6295703683, no unresolvedthreads, active mainruleset29267115 satisfied without bypass.
+- Both normalPR48748447248 and actualowner-manual-focused48748753813 passed requiredchecks on exactreviewed4d57d94e:69policytests/noFlutter/browser/build/fullsuite. Exacthead/base/repository/owner/checkout/ancestry validated; allsixlocalrunnerselectors requireowner/manual/opt-in; bothgates failclosed forbadselectedexecution. Defaultfullmanual andseparatemainbuilds retained.
+- Main916 post-mergebuild48751560190/job149868325435 SUCCESS; no duplicateregressiontests. Publicvisibilityowner-set, budget0/protections unchanged, no localrunner.
 
 ## F56-CI02 — Focused pull-request validation (owner request, 3 December 2026)
 
