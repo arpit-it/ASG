@@ -2254,6 +2254,19 @@ class SdkWirePureTests(unittest.TestCase):
                 'support_manifest': reader.canonical(manifest),
                 **{key: data[key] for key in list(data)[8:]}}
 
+    def test_support_wire_unsupported_owner_refuses_before_acquisition_on_other_platforms(self):
+        raw = reader.canonical(self.support_wire())
+        _, _, compared, _ = diagnostics.diagnostics_request(raw, comparison, reader)
+        for platform in ('linux', 'win32'):
+            with self.subTest(platform=platform), \
+                 patch.object(diagnostics.sys, 'platform', platform), \
+                 patch.object(os, 'open', side_effect=AssertionError('No unsupported owner acquisition')), \
+                 patch.object(subprocess, 'Popen', side_effect=AssertionError('No unsupported owner launch')):
+                with self.assertRaises(reader.Refusal) as refused:
+                    diagnostics.acquisition_owner_class(comparison, reader)(compared, self.fixture.c)
+                self.assertEqual(refused.exception.reason, 'unsupported_host')
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'Actual linked owner acquisition requires macOS')
     def test_support_wire_has_actual_matching_readonly_owner_before_original_launch(self):
         raw = reader.canonical(self.support_wire())
         data, _, compared, _ = diagnostics.diagnostics_request(raw, comparison, reader)
