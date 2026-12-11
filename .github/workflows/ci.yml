@@ -8,6 +8,17 @@ on:
         description: Use the approved single-use ASG Mac runner
         type: boolean
         default: false
+      validation:
+        description: Selected reviewed regressions or explicit full regression suite
+        type: choice
+        options: [full, focused]
+        default: full
+      reviewed_head:
+        description: Exact reviewed head SHA required for focused validation
+        type: string
+      reviewed_base:
+        description: Exact reviewed ancestor base SHA required for focused validation
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -26,7 +37,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 0
       - name: Verify approved local toolchain
         if: inputs.local_runner
         run: |
@@ -34,6 +45,15 @@ jobs:
           flutter --version --machine | python3 -c 'import json,sys; assert json.load(sys.stdin)["frameworkVersion"] == "3.47.6"'
           python3 -c 'import sys; assert sys.version_info[:2] == (3, 12)'
           test -x "$CHROME_EXECUTABLE"
+      - name: Validate manual validation mode
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          VALIDATION: ${{ inputs.validation }}
+        run: |
+          case "$VALIDATION" in full|focused) ;; *) exit 1 ;; esac
+      - id: plan
+        if: github.event_name == 'pull_request' || inputs.validation == 'focused'
+        run: python3 -B .github/scripts/pr_test_plan.py --github-output "$GITHUB_OUTPUT"
       - name: Verify conservative scope policy
         run: python3 -B .github/scripts/test_ci_scope.py
       - name: Verify focused PR test selection
@@ -41,25 +61,23 @@ jobs:
       - run: git diff --check HEAD^ HEAD
       - id: scope
         run: python3 -B .github/scripts/ci_scope.py
-      - id: plan
-        if: github.event_name == 'pull_request'
-        run: python3 -B .github/scripts/pr_test_plan.py --github-output "$GITHUB_OUTPUT"
-  # Ordinary PRs execute explicit relevant tests; manual dispatch retains full regressions.
+  # PRs and explicit focused manual runs execute the same reviewed selection.
   pr_checks:
     needs: scope
-    if: github.event_name == 'pull_request' && needs.scope.outputs.full == 'true'
+    if: (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && inputs.validation == 'focused')) && needs.scope.outputs.full == 'true'
     name: Focused implemented regressions
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && inputs.local_runner && fromJSON('["self-hosted", "macOS", "ARM64", "asg-single-use"]') || 'ubuntu-latest' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          fetch-depth: 2
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+          fetch-depth: 0
+      - if: ${{ !inputs.local_runner }}
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
-      - if: needs.scope.outputs.flutter == 'true'
+      - if: needs.scope.outputs.flutter == 'true' && !inputs.local_runner
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           channel: stable
@@ -72,7 +90,7 @@ jobs:
   # Fixed disjoint file partitions cover the manual full regression suite.
   flutter_unit:
     needs: scope
-    if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+    if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
     name: Flutter regression shard ${{ matrix.shard }}
     runs-on: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && inputs.local_runner && fromJSON('["self-hosted", "macOS", "ARM64", "asg-single-use"]') || 'ubuntu-latest' }}
     timeout-minutes: 40
@@ -101,7 +119,7 @@ jobs:
       - run: python3 -B ../.github/scripts/flutter_test_shard.py --total-shards=2 --shard-index=${{ matrix.shard }}
   flutter_checks:
     needs: scope
-    if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+    if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
     name: Flutter formatting and browser checks
     runs-on: ${{ github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && inputs.local_runner && fromJSON('["self-hosted", "macOS", "ARM64", "asg-single-use"]') || 'ubuntu-latest' }}
     timeout-minutes: 40
@@ -141,16 +159,16 @@ jobs:
           CHECK_RESULT: ${{ needs.flutter_checks.result }}
           PR_RESULT: ${{ needs.pr_checks.result }}
           EVENT_NAME: ${{ github.event_name }}
+          VALIDATION: ${{ inputs.validation }}
         run: |
           test "$SCOPE_RESULT" = success || exit 1
-          case "$FULL" in
-            true)
-              case "$EVENT_NAME" in
-                pull_request) test "$PR_RESULT" = success && test "$UNIT_RESULT" = skipped && test "$CHECK_RESULT" = skipped ;;
-                workflow_dispatch) test "$PR_RESULT" = skipped && test "$UNIT_RESULT" = success && test "$CHECK_RESULT" = success ;;
-                *) exit 1 ;;
-              esac ;;
-            false) test "$EVENT_NAME" = pull_request && test "$PR_RESULT" = skipped && test "$UNIT_RESULT" = skipped && test "$CHECK_RESULT" = skipped ;;
+          case "$EVENT_NAME:$VALIDATION:$FULL" in
+            pull_request:*:true|workflow_dispatch:focused:true)
+              test "$PR_RESULT" = success && test "$UNIT_RESULT" = skipped && test "$CHECK_RESULT" = skipped ;;
+            workflow_dispatch:full:true)
+              test "$PR_RESULT" = skipped && test "$UNIT_RESULT" = success && test "$CHECK_RESULT" = success ;;
+            pull_request:*:false)
+              test "$PR_RESULT" = skipped && test "$UNIT_RESULT" = skipped && test "$CHECK_RESULT" = skipped ;;
             *) exit 1 ;;
           esac
   runtime:
@@ -170,152 +188,153 @@ jobs:
           FULL: ${{ needs.scope.outputs.full }}
           PR_RESULT: ${{ needs.pr_checks.result }}
           EVENT_NAME: ${{ github.event_name }}
+          VALIDATION: ${{ inputs.validation }}
         run: |
           test "$SCOPE_RESULT" = success || exit 1
-          case "$EVENT_NAME:$FULL" in
-            pull_request:true) test "$PR_RESULT" = success ;;
-            pull_request:false|workflow_dispatch:true) test "$PR_RESULT" = skipped ;;
+          case "$EVENT_NAME:$VALIDATION:$FULL" in
+            pull_request:*:true|workflow_dispatch:focused:true) test "$PR_RESULT" = success ;;
+            pull_request:*:false|workflow_dispatch:full:true) test "$PR_RESULT" = skipped ;;
             *) exit 1 ;;
           esac
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true' && !inputs.local_runner
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true' && !inputs.local_runner
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify coordinated development ownership and recovery
         run: python3 -B tools/test_development_coordinator.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify command-free Git metadata observations
         run: python3 -B tools/test_git_head_metadata.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify bounded command-free index observations
         run: python3 -B tools/test_imported_index.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify explicit linked-worktree index declarations
         run: python3 -B tools/test_imported_linked_index.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify bounded scoped workspace inventory
         run: python3 -B tools/test_imported_workspace_inventory.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify explicit linked scoped workspace inventory
         run: python3 -B tools/test_imported_linked_workspace_inventory.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify bounded selected working-file comparisons
         run: python3 -B tools/test_imported_workfile_comparison.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify explicit linked selected working-file comparisons
         run: python3 -B tools/test_imported_linked_workfile_comparison.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify bounded pack-index and selected-object acquisition
         run: python3 -B tools/test_imported_pack_objects.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify bounded declared HEAD object joins
         run: python3 -B tools/test_imported_head_index.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify explicit three-root linked HEAD comparisons
         run: python3 -B tools/test_imported_linked_head_index.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Linked immutable-source reader fixtures
         working-directory: asg
         run: python3 -B tools/test_imported_linked_commit_source.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify descriptor-contained project metadata
         run: python3 -B tools/test_project_metadata.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify contained instruction document observations
         run: python3 -B tools/test_project_instruction_documents.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify contained selected source observations
         run: python3 -B tools/test_project_source_files.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify bounded immutable commit source observations
         run: python3 -B tools/test_imported_commit_source.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify bounded immutable baseline copies
         run: python3 -B tools/test_imported_commit_copy.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify bounded linked original-baseline copies
         run: python3 -B tools/test_imported_linked_commit_copy.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify read-only linked original-copy rechecks
         run: python3 -B tools/test_imported_linked_commit_copy_recheck.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify bounded linked isolated proposed copies
         run: python3 -B tools/test_imported_linked_commit_edit.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Linked proposed-copy read-only comparison fixtures
         working-directory: asg
         run: python3 -B tools/test_imported_linked_commit_edit_comparison.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Linked SDK acquisition and refusal fixtures
         working-directory: asg
         run: python3 -B tools/test_imported_linked_dart_diagnostics.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Linked analyzer confinement policy fixtures
         run: python3 -B tools/test_imported_linked_dart_confinement.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify read-only immutable copy rechecks
         run: python3 -B tools/test_imported_commit_copy_recheck.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify bounded isolated imported proposals
         run: python3 -B tools/test_imported_commit_edit.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify read-only proposed-copy comparison
         run: python3 -B tools/test_imported_commit_edit_comparison.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Isolated Dart diagnostics fixtures
         run: python3 -B tools/test_imported_dart_diagnostics.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         run: python3 -B tools/test_product_acceptance.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         run: python3 -B tools/test_acceptance_inventory.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify native fixture report contracts
         run: |
           python3 -B tools/test_native_restart_probe.py
           python3 -B tools/test_native_candidate_crash.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         run: python3 -B tools/test_download_model.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         run: python3 -B tools/test_live_mlx_profile.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         run: python3 -B tools/test_qwen_backends.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         run: python3 -B tools/test_qwen_streaming_server.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         run: python3 -B tools/test_generation_command.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify fixed inert container ownership and cleanup fixtures
         run: python3 -B -m unittest discover -s tools -p 'test_html_container*.py'
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify confined fixed-source browser startup refusals
         run: python3 -B tools/test_html_confined_startup_probe.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         run: python3 -B tools/test_candidate_confinement.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         run: python3 -B tools/test_owned_child_observation.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify source snapshot preparation and candidate comparisons
         run: python3 -B tools/test_prepare_self_candidate.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify synthetic runner boundary contracts
         run: python3 -B tools/test_f12_runner_boundary.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify supervisor design contracts
         run: python3 -B tools/test_f12_supervisor_design.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify runner adapter contracts
         run: python3 -B tools/test_f12_runner_adapters.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify stock test event fixture contracts
         run: python3 -B tools/test_f12_stock_test_events.py
-      - if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+      - if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         name: Verify complete Flutter file shard selection
         run: python3 -B ../.github/scripts/test_flutter_test_shard.py
       - name: Verify conservative CI scope selection
-        if: github.event_name == 'workflow_dispatch' && needs.scope.outputs.full == 'true'
+        if: github.event_name == 'workflow_dispatch' && inputs.validation == 'full' && needs.scope.outputs.full == 'true'
         run: python3 -B ../.github/scripts/test_ci_scope.py
