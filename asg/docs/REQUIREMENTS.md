@@ -2,11 +2,18 @@
 
 Created 25 October 2026. This is the ordered feature queue for the 15 minute development schedule. The product specification below supplies the broader scope. Existing work takes precedence over starting a new item.
 
-## F56-CI04 — Exact identities for focused manual plans (#1131)
+## F56-CI03 — Owner-only CI local-runner selection (#1129)
 
-- Status: In progress. STARTED planner-only local prerequisite; existing manual workflow runs full regressions and must not replace blocked focused PR checks. Independent of unmerged #1129 runner selectors; workflow wiring/dispatch remain outside this bounded task.
-- Acceptance: real workflow_dispatch with explicit focused mode, repository-owner actor and matching repository identities; exact reviewed head/base, matching run/checkout head, commit objects and ancestor base. Reject missing/invalid/mismatched/nonancestor/empty/unsafe or uncovered inputs before success outputs/test commands. Same bounded PR selection and fixed argv; full/unknown modes refuse without fallback.
-- Validation: deterministic temporary Git fixtures and injected test executor, compare equivalent manual/PR plans and run relevant scope/planner/shard guards. No workflow edit/dispatch, runner, install, app build or inference; later actual manual route and required-check recognition remain unverified.
+- Status: Done via PR1130 mergec4593c485b2ddbdf4a79a9c4d0eecbe03b16f865, owner approval and fresh review6295407038, actualCI48580324654 plus post-merge build48745426960 SUCCESS. The owner-only scope job may be skipped on a non-owner manual dispatch while always-run required gates still evaluate a local-runner selector based only on the input.
+- Acceptance: every CI self-hosted selector requires the manual event, repository-owner actor and explicit local_runner opt-in; PRs/rejected actors stay hosted. Keep required gates always-run and fail closed for failed/skipped scope, existing names, read-only permissions, pins, full/manual versus focused PR behavior, $0 budget and repository settings unchanged.
+- Scope/validation: ci.yml and complete CI scope/selection guard tests, failing routing regression then corrected full policy suite and exact workflow review. No runner registration/dispatch, app build, install or settings change. Baseline F56-CI02 is already merged; this regression is independent of pending F11 native acceptance.
+
+## F56-CI04 — Exact-reviewed focused owner-manual CI (#1131)
+
+- In progress in PR1132. Owner-approved scope expanded from planner prerequisite to coherent workflow consumer after hosted billing prevented jobs. Exact owner/repository/run/head/base/checkout/ancestor validation, explicit focused/full choice (full default), same selected planner, all six owner/manual/opt-in runner selectors and fail-closed named gates. PR builds/full-suite fallback remain absent.
+- Verified prerequisite PR1130/mainc4593c485b2ddbdf4a79a9c4d0eecbe03b16f865, issue1129closed, exactmain build48745426960SUCCESS. Reconcile without rewriting history; retain both routing and mode regressions and canonical entries.
+- Acceptance: focused/manual wrong identities or unsafe plans refuse before execution; PR/manual exact plans match; full jobs require explicit full mode; real focused-manual dispatch/required-check recognition and fresh final revision review precede protected merge. Native/platform acceptance stays separate.
+- Local merged-source policy69PASS (14scope/43planner/12shard), YAML/diff PASS. Publish fastforward existing PR1132 with verified tree, run actual selected GitHub checks. Prior public hosted a003a809 run48741642657 passed68policy checks, but new main/head invalidates prior integration evidence. No installs/model/fullsuite/appbuild.
 
 ## F56-CI02 — Focused pull-request validation (owner request, 3 December 2026)
 
