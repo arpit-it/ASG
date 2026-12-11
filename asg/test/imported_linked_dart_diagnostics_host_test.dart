@@ -3025,6 +3025,158 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
     settled = true;
   });
 
+  test('original native SDK review returns readonly facts after ordered output and observer settlement', () async {
+    final request = await matchingNativeSupportDiagnostic();
+    final owned = ImportedLinkedDartWorkspaceDirectories();
+    ImportedLinkedDartSdkReviewObservation? result;
+    late ImportedLinkedDartOriginalHandoff expired;
+    var completed = false;
+    addTearDown(() {
+      if (!completed) return; // Preserve uncertain native output for recovery.
+      final container = owned.transport.parent;
+      if (container.existsSync()) container.deleteSync(recursive: true);
+    });
+    await owned.prepareWithSealedHandoffForTesting(
+      request: request,
+      nonce: 'a' * 32,
+      assets: {
+        for (final name in sdkAssets)
+          name: File('tools/$name').readAsStringSync(),
+      },
+      budgetMilliseconds: 30000,
+      handoff: (borrow) async {
+        expired = borrow;
+        borrow.installFixedActions();
+        result = await borrow.runFixedSdkReviewForTesting();
+        expect(owned.producerProcessSettledForTesting, true);
+        expect(owned.outputObserverProcessSettledForTesting, true);
+        expect(owned.sessionReadbackVerifiedForTesting, true);
+        expect(borrow.authorizesExecution, false);
+        borrow.verifyPublishedOutputForTesting();
+        borrow.retainPublishedDirectoryForTesting();
+      },
+    );
+    expect(result!.status, ImportedLinkedDartSdkReviewStatus.reviewed);
+    expect(result!.sdk!.version, '3.10.0');
+    expect(expired.runFixedSdkReviewForTesting, throwsStateError);
+    owned.verifyRetainedPublishedDirectoryForTesting();
+    owned.retirePublishedFilesForTesting();
+    await owned.recoverEmpty();
+    expect(owned.cleanupConfirmed, true);
+    expect(owned.transport.parent.existsSync(), false);
+    completed = true;
+  });
+
+  test('original native SDK review returns a bound refusal for invalid synthetic SDK bytes', () async {
+    final request = await matchingNativeSupportDiagnostic();
+    File('${request.sdkReviewRequest.sdkRoot}/version')
+        .writeAsStringSync('not-a-version\n');
+    final owned = ImportedLinkedDartWorkspaceDirectories();
+    ImportedLinkedDartSdkReviewObservation? result;
+    late ImportedLinkedDartOriginalHandoff expired;
+    var completed = false;
+    addTearDown(() {
+      if (!completed) return; // Preserve uncertain native output for recovery.
+      final container = owned.transport.parent;
+      if (container.existsSync()) container.deleteSync(recursive: true);
+    });
+    await owned.prepareWithSealedHandoffForTesting(
+      request: request,
+      nonce: 'a' * 32,
+      assets: {
+        for (final name in sdkAssets)
+          name: File('tools/$name').readAsStringSync(),
+      },
+      budgetMilliseconds: 30000,
+      handoff: (borrow) async {
+        expired = borrow;
+        borrow.installFixedActions();
+        result = await borrow.runFixedSdkReviewForTesting();
+        expect(owned.producerProcessSettledForTesting, true);
+        expect(owned.outputObserverProcessSettledForTesting, true);
+        expect(owned.sessionReadbackVerifiedForTesting, true);
+        expect(borrow.authorizesExecution, false);
+        borrow.verifyPublishedOutputForTesting();
+        borrow.retainPublishedDirectoryForTesting();
+      },
+    );
+    expect(result!.status, ImportedLinkedDartSdkReviewStatus.refused);
+    expect(result!.sdk, isNull);
+    expect(expired.runFixedSdkReviewForTesting, throwsStateError);
+    owned.verifyRetainedPublishedDirectoryForTesting();
+    owned.retirePublishedFilesForTesting();
+    await owned.recoverEmpty();
+    expect(owned.cleanupConfirmed, true);
+    expect(owned.transport.parent.existsSync(), false);
+    completed = true;
+  });
+
+  test('original native SDK review Stop exposes no result and joins owned processes', () async {
+    for (final boundary in ['producer', 'observer']) {
+      final request = await matchingNativeSupportDiagnostic();
+      var stopped = false, confirmed = false;
+      final watch = Stopwatch()..start();
+      late ImportedLinkedDartWorkspaceDirectories owned;
+      owned = ImportedLinkedDartWorkspaceDirectories(
+        observerClockForTesting: () {
+          if (!stopped &&
+              (boundary == 'producer'
+                  ? owned.producerNativeEnteredForTesting
+                  : owned.outputObserverNativeEnteredForTesting)) {
+            stopped = true;
+            owned.stop();
+          }
+          return watch.elapsed; // Original real monotonic budget, never frozen.
+        },
+      );
+      addTearDown(() {
+        if (!confirmed) return;
+        final container = owned.transport.parent;
+        if (container.existsSync()) container.deleteSync(recursive: true);
+      });
+      await expectLater(
+        owned.prepareWithSealedHandoffForTesting(
+          request: request,
+          nonce: 'a' * 32,
+          assets: {
+            for (final name in sdkAssets)
+              name: File('tools/$name').readAsStringSync(),
+          },
+          budgetMilliseconds: 30000,
+          handoff: (borrow) async {
+            borrow.installFixedActions();
+            await borrow.runFixedSdkReviewForTesting();
+            fail('Stopped SDK invocation exposed a result.');
+          },
+        ),
+        throwsStateError,
+      );
+      expect(stopped, true);
+      expect(owned.producerNativeEnteredForTesting, true);
+      expect(owned.producerProcessSettledForTesting, true);
+      expect(
+        owned.outputObserverNativeEnteredForTesting,
+        boundary == 'observer',
+      );
+      if (boundary == 'observer') {
+        expect(owned.outputObserverProcessSettledForTesting, true);
+      }
+      expect(owned.transport.listSync().length, boundary == 'observer' ? 6 : 5);
+      expect(owned.workspace.listSync(), isEmpty);
+      if (boundary == 'observer') {
+        // Publication may complete before an output witness exists. Stop must
+        // preserve those files even though the witness was never captured.
+        expect(owned.publishedOutputObservedForTesting, false);
+        final marker = File('${owned.transport.path}/sdk-session');
+        final before = marker.readAsBytesSync();
+        await expectLater(owned.retireTransport(), throwsStateError);
+        expect(marker.readAsBytesSync(), before);
+        expect(owned.transport.listSync().length, 6);
+      }
+      confirmed = true;
+    }
+  });
+
   test('original native ownership precheck accepts actual matching typed copy histories', () async {
     final request = await matchingNativeSupportDiagnostic();
     const qualify = r'''
