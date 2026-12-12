@@ -184,6 +184,7 @@ final class ImportedLinkedDartOriginalHandoff {
     this._runStagingAnalyzerInputs,
     this._runStagingPublisherReview,
     this._runStagingAnalyzerHandshake,
+    this._runStagingSelectedFileDiagnostics,
     this._verifyPublishedOutput,
     this._retainPublishedDirectory,
   );
@@ -250,7 +251,8 @@ final class ImportedLinkedDartOriginalHandoff {
       _runStagingPrepare,
       _runStagingAnalyzerInputs,
       _runStagingPublisherReview,
-      _runStagingAnalyzerHandshake;
+      _runStagingAnalyzerHandshake,
+      _runStagingSelectedFileDiagnostics;
 
   /// Fixed analyzer input data only; no analyzer invocation or execution grant.
   Future<void> runFixedStagingAnalyzerInputsForTesting() =>
@@ -263,6 +265,11 @@ final class ImportedLinkedDartOriginalHandoff {
   /// Original fixed SDK startup/version/shutdown; never project execution.
   Future<void> runFixedStagingAnalyzerHandshakeForTesting() =>
       _runStagingAnalyzerHandshake();
+
+  /// Runs only the original selected-file consumer; its observation stays private
+  /// until host settlement and independent staging retirement complete.
+  Future<void> runFixedStagingSelectedFileDiagnosticsForTesting() =>
+      _runStagingSelectedFileDiagnostics();
 
   /// Original fixed nonexecuting SDK/source stage and retirement only.
   Future<void> runFixedStagingPrepareForTesting() => _runStagingPrepare();
@@ -634,6 +641,24 @@ final class ImportedLinkedDartWorkspaceDirectories {
       _workspace ?? (throw StateError('Parents unavailable.'));
   bool get cleanupConfirmed => _closed && !_unknown;
 
+  /// Immutable data only, after the original handoff and retirement complete.
+  @visibleForTesting
+  ImportedLinkedDartDiagnosticsObservation
+  get selectedFileDiagnosticsObservationForTesting {
+    final probe = _stagingPreflightProbe;
+    if (!_settled.isCompleted ||
+        _unknown ||
+        _stopped ||
+        !_stageOutputConfirmed ||
+        probe == null ||
+        !probe.succeeded ||
+        !probe.processSettled ||
+        probe.diagnosticsObservation == null) {
+      throw StateError('Original selected-file observation is not retired.');
+    }
+    return probe.diagnosticsObservation!;
+  }
+
   /// Physical worker seal/closure fact only; may remain true after Stop.
   /// This is never current launch consent or a fresh transport admission token.
   bool get transportPopulated =>
@@ -786,7 +811,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
     required Future<void> Function() prepared,
   }) => _prepare(request, (_) => prepared(), null, nonce);
 
-  /// Original sealed input-only v3 preflight seam; SDK/staging remain unavailable.
+  /// Original sealed staging seam; only its explicitly admitted fixed purposes run.
   @visibleForTesting
   Future<void> prepareWithSealedStagingHandoffForTesting({
     required ImportedLinkedDartDiagnosticsRequest request,
@@ -1170,6 +1195,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
       bool prepareAnalyzerInputs = false,
       bool reviewPublishers = false,
       bool handshakeAnalyzer = false,
+      bool diagnoseSelectedFile = false,
     }) {
       verify();
       if (prepareAnalyzerInputs && !prepareWorkspace ||
@@ -1178,6 +1204,11 @@ final class ImportedLinkedDartWorkspaceDirectories {
               (!prepareWorkspace ||
                   prepareAnalyzerInputs ||
                   reviewPublishers) ||
+          diagnoseSelectedFile &&
+              (!prepareWorkspace ||
+                  prepareAnalyzerInputs ||
+                  reviewPublishers ||
+                  handshakeAnalyzer) ||
           sealed == null ||
           _stageParentHandle == null ||
           sealed.population.payload.launch.contextJson !=
@@ -1204,6 +1235,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
         preparesAnalyzerInputs: prepareAnalyzerInputs,
         reviewsPublishers: reviewPublishers,
         handshakesAnalyzer: handshakeAnalyzer,
+        diagnosesSelectedFile: diagnoseSelectedFile,
       );
       final probe = _NativeStagingPreflightProbe(
         request,
@@ -1213,8 +1245,17 @@ final class ImportedLinkedDartWorkspaceDirectories {
         sealed.root.publicationObservation,
         _workspaceStamp!.publicationObservation,
         stage.original.publicationObservation,
-        handshakeAnalyzer ? handshakeBudget! : _observerStartup!,
-        () => handshakeAnalyzer
+        (handshakeAnalyzer || diagnoseSelectedFile)
+            ? handshakeBudget!
+            : _observerStartup!,
+        () => diagnoseSelectedFile
+            ? _NativeFixedCall.stagingSelectedFileDiagnostics(
+                _preparedPython!,
+                launch.contextJson,
+                setup,
+                checkCall,
+              )
+            : handshakeAnalyzer
             ? _NativeFixedCall.stagingAnalyzerHandshake(
                 _preparedPython!,
                 launch.contextJson,
@@ -1690,6 +1731,10 @@ final class ImportedLinkedDartWorkspaceDirectories {
       () => runStagingPreflight(prepareWorkspace: true, reviewPublishers: true),
       () =>
           runStagingPreflight(prepareWorkspace: true, handshakeAnalyzer: true),
+      () => runStagingPreflight(
+        prepareWorkspace: true,
+        diagnoseSelectedFile: true,
+      ),
       () {
         final output = _publishedOutput;
         if (output == null) {
@@ -1844,7 +1889,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
     fence();
   }
 
-  // Only this original nonexecuting purpose may change the retained stage
+  // Only this original admitted staging purpose may change the retained stage
   // parent's output metadata. Both input parents and all five files stay frozen.
   void _verifyStagingInputs(
     ImportedLinkedDartDiagnosticsRequest request,

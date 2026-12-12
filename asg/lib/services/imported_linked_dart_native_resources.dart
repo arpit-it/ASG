@@ -1771,6 +1771,7 @@ enum _NativeFixedProgram {
   stagingAnalyzerInputs,
   stagingPublisherReview,
   stagingAnalyzerHandshake,
+  stagingSelectedFileDiagnostics,
   catalogObserver,
 }
 
@@ -2363,6 +2364,18 @@ final class _NativeFixedCall {
     setup,
     verify,
   );
+  factory _NativeFixedCall.stagingSelectedFileDiagnostics(
+    String python,
+    String context,
+    ImportedLinkedDartSpawnSetup setup,
+    void Function() verify,
+  ) => _NativeFixedCall._create(
+    _NativeFixedProgram.stagingSelectedFileDiagnostics,
+    python,
+    context,
+    setup,
+    verify,
+  );
   factory _NativeFixedCall.catalogObserver(
     String python,
     ImportedLinkedDartCatalogObserverLaunch launch,
@@ -2406,6 +2419,8 @@ final class _NativeFixedCall {
         importedLinkedDartStagingPublisherReview,
       _NativeFixedProgram.stagingAnalyzerHandshake =>
         importedLinkedDartStagingAnalyzerHandshake,
+      _NativeFixedProgram.stagingSelectedFileDiagnostics =>
+        importedLinkedDartStagingSelectedFileDiagnostics,
       _NativeFixedProgram.catalogObserver => importedLinkedDartCatalogObserver,
     };
     final programLimit = switch (program) {
@@ -2485,7 +2500,8 @@ final class _NativeFixedCall {
         _program == _NativeFixedProgram.stagingPrepare ||
         _program == _NativeFixedProgram.stagingAnalyzerInputs ||
         _program == _NativeFixedProgram.stagingPublisherReview ||
-        _program == _NativeFixedProgram.stagingAnalyzerHandshake) {
+        _program == _NativeFixedProgram.stagingAnalyzerHandshake ||
+        _program == _NativeFixedProgram.stagingSelectedFileDiagnostics) {
       final admission = _stagingAdmission;
       if (admission == null) {
         throw StateError('Original staging purpose is not admitted.');
@@ -2633,6 +2649,120 @@ final class ImportedLinkedDartNativeSdkResultFrame {
     _failed = true;
     _observation = null;
     throw const FormatException('SDK result frame is invalid or incomplete.');
+  }
+}
+
+/// Supplied selected-file data only; original native settlement and retirement
+/// remain separate mandatory gates before the host exposes this observation.
+@visibleForTesting
+final class ImportedLinkedDartNativeDiagnosticsResultFrame {
+  ImportedLinkedDartNativeDiagnosticsResultFrame.forTesting({
+    required ImportedLinkedDartDiagnosticsRequest request,
+    required ImportedLinkedDartWorkspaceLaunch launch,
+    required int childPid,
+  }) : this._(request, launch, childPid);
+
+  ImportedLinkedDartNativeDiagnosticsResultFrame._(
+    this._request,
+    ImportedLinkedDartWorkspaceLaunch launch,
+    int childPid,
+  ) : _binding = Map.unmodifiable({
+        'version': 1,
+        'scope': 'asg-linked-staging-diagnostics-result',
+        'child_pid': childPid,
+        'nonce': launch.nonce,
+        'context_sha256': sha256
+            .convert(utf8.encode(launch.contextJson))
+            .toString(),
+        'request_sha256': launch.requestDigest,
+        'staged': true,
+        'retired': true,
+        'source_files': (_request.supportManifest?.files.length ?? -1) + 1,
+        'source_bytes': _request.supportManifest?.aggregateBytes ?? -1,
+        'publisher_checked': true,
+        'components': 2,
+        'shutdown_completed': true,
+      }) {
+    if (childPid <= 1 ||
+        childPid > 0x7fffffff ||
+        launch.requestDigest != _request.digest ||
+        _request.supportManifest == null) {
+      throw const FormatException('Invalid Selected-file result expectation.');
+    }
+  }
+
+  static const byteLimit = 34816; // 32KiB typed record plus bounded envelope.
+  final ImportedLinkedDartDiagnosticsRequest _request;
+  final Map<String, Object> _binding;
+  final List<int> _bytes = [];
+  bool _failed = false, _finished = false;
+  ImportedLinkedDartDiagnosticsObservation? _observation;
+  bool get complete => !_failed && _finished && _observation != null;
+  bool get authorizesExecution => false;
+  bool get establishesOwnership => false;
+
+  ImportedLinkedDartDiagnosticsObservation get observation {
+    if (!complete) throw StateError('Selected-file result is not complete.');
+    return _observation!;
+  }
+
+  void add(List<int> chunk) {
+    if (_failed || _finished) {
+      _failed = true;
+      _observation = null;
+      throw StateError('Selected-file result is no longer writable.');
+    }
+    if (chunk.length > byteLimit - _bytes.length ||
+        chunk.any((byte) => byte < 0 || byte > 255)) {
+      _reject();
+    }
+    for (final byte in chunk) {
+      if (_bytes.isNotEmpty && _bytes.last == 10) _reject();
+      _bytes.add(byte);
+    }
+  }
+
+  void finish() {
+    if (_failed || _finished) _reject();
+    _finished = true; // Before decoding; a failed attempt cannot be retried.
+    try {
+      if (_bytes.isEmpty || _bytes.last != 10) _reject();
+      final raw = utf8.decode(_bytes.sublist(0, _bytes.length - 1));
+      rejectDuplicateJsonMembers(raw);
+      final data = jsonDecode(raw);
+      if (data is! Map<String, dynamic> ||
+          jsonEncode(data) != raw ||
+          data.keys.join('|') != [..._binding.keys, 'result'].join('|')) {
+        _reject();
+      }
+      for (final entry in _binding.entries) {
+        if (data[entry.key] != entry.value ||
+            (entry.value is int && data[entry.key] is! int)) {
+          _reject();
+        }
+      }
+      final result = data['result'];
+      if (result is! Map<String, dynamic>) _reject();
+      final rows = result['diagnostics'];
+      if (rows is! List || utf8.encode(jsonEncode(rows)).length > 16384) {
+        _reject();
+      }
+      _observation = ImportedLinkedDartDiagnosticsObservation.fromJson(
+        jsonEncode(result),
+        request: _request,
+      );
+      if (!_observation!.completed) _reject();
+    } catch (_) {
+      _reject();
+    }
+  }
+
+  Never _reject() {
+    _failed = true;
+    _observation = null;
+    throw const FormatException(
+      'Selected-file result frame is invalid or incomplete.',
+    );
   }
 }
 
@@ -4921,6 +5051,7 @@ final class _NativeStagingCallAdmission {
     this.preparesAnalyzerInputs = false,
     this.reviewsPublishers = false,
     this.handshakesAnalyzer = false,
+    this.diagnosesSelectedFile = false,
   });
   final ImportedLinkedDartDiagnosticsRequest request;
   final Object issuer;
@@ -4932,7 +5063,8 @@ final class _NativeStagingCallAdmission {
   final bool preparesWorkspace,
       preparesAnalyzerInputs,
       reviewsPublishers,
-      handshakesAnalyzer;
+      handshakesAnalyzer,
+      diagnosesSelectedFile;
   _NativeFixedCall? _call;
   bool _failed = false;
   void bind(_NativeFixedCall call) {
@@ -4954,11 +5086,18 @@ final class _NativeStagingCallAdmission {
               (!preparesWorkspace ||
                   preparesAnalyzerInputs ||
                   reviewsPublishers) ||
+          diagnosesSelectedFile &&
+              (!preparesWorkspace ||
+                  preparesAnalyzerInputs ||
+                  reviewsPublishers ||
+                  handshakesAnalyzer) ||
           !identical(_call, call) ||
           call.entered ||
           call._disposed ||
           call._program !=
-              (handshakesAnalyzer
+              (diagnosesSelectedFile
+                  ? _NativeFixedProgram.stagingSelectedFileDiagnostics
+                  : handshakesAnalyzer
                   ? _NativeFixedProgram.stagingAnalyzerHandshake
                   : reviewsPublishers
                   ? _NativeFixedProgram.stagingPublisherReview
@@ -4992,6 +5131,11 @@ final class _NativeStagingCallAdmission {
       stage.verify();
       plan._verify(); // Final actual source metadata fence, no callbacks after it.
       if (_failed ||
+          diagnosesSelectedFile &&
+              (!preparesWorkspace ||
+                  preparesAnalyzerInputs ||
+                  reviewsPublishers ||
+                  handshakesAnalyzer) ||
           !identical(_call, call) ||
           call.entered ||
           call._disposed) {
@@ -5042,6 +5186,7 @@ final class _NativeStagingPreflightProbe {
   final _result = Completer<void>(), _done = Completer<void>();
   _NativeFixedCall? _call;
   ImportedLinkedDartSpawnPublication? _publication;
+  ImportedLinkedDartDiagnosticsObservation? diagnosticsObservation;
   bool _started = false, _stopped = false, succeeded = false;
   Future<void> get result => _result.future;
   Future<void> get settled => _done.future;
@@ -5160,7 +5305,9 @@ final class _NativeStagingPreflightProbe {
           throw StateError('Original staging output purpose differs.');
         }
         final release = utf8.encode(
-          '${jsonEncode({'version': 1, 'scope': 'asg-linked-staging-parent-release', 'pid': child, 'nonce': launch.nonce, 'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(), 'action': admission.handshakesAnalyzer
+          '${jsonEncode({'version': 1, 'scope': 'asg-linked-staging-parent-release', 'pid': child, 'nonce': launch.nonce, 'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(), 'action': admission.diagnosesSelectedFile
+              ? 'selected-file-diagnostics-and-retire'
+              : admission.handshakesAnalyzer
               ? 'analyzer-handshake-and-retire'
               : admission.reviewsPublishers
               ? 'review-publishers-and-retire'
@@ -5196,24 +5343,44 @@ final class _NativeStagingPreflightProbe {
         await writer.run();
         _check();
         if (!writer.succeeded) throw StateError('Staging release incomplete.');
-        final manifest = request.supportManifest!;
-        final result = ImportedLinkedDartNativeMetadataFrame._(
-          '${jsonEncode({'version': 1, 'scope': admission.handshakesAnalyzer
-              ? 'asg-linked-staging-handshake-result'
-              : admission.reviewsPublishers
-              ? 'asg-linked-staging-publisher-result'
-              : admission.preparesAnalyzerInputs
-              ? 'asg-linked-staging-analyzer-input-result'
-              : 'asg-linked-staging-parent-result', 'pid': child, 'nonce': launch.nonce, 'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(), 'request_sha256': request.digest, 'staged': true, 'retired': true, 'source_files': manifest.files.length + 1, 'source_bytes': manifest.aggregateBytes, if (admission.preparesAnalyzerInputs) 'analyzer_inputs': true, if (admission.preparesAnalyzerInputs) 'work_files': 2, if (admission.reviewsPublishers || admission.handshakesAnalyzer) 'publisher_checked': true, if (admission.reviewsPublishers || admission.handshakesAnalyzer) 'components': 2, if (admission.handshakesAnalyzer) 'protocol_version': '1.40.1', if (admission.handshakesAnalyzer) 'shutdown_completed': true})}\n',
-          2048,
-        );
-        while (!result.complete) {
-          final bytes = _read(2, buffer);
-          if (bytes != null) result.add(bytes);
-          _stderr(buffer);
-          if (!result.complete) await _pause();
+        if (admission.diagnosesSelectedFile) {
+          final result = ImportedLinkedDartNativeDiagnosticsResultFrame._(
+            request,
+            launch,
+            child,
+          );
+          while (!result.complete) {
+            final bytes = _read(2, buffer);
+            if (bytes != null) {
+              result.add(bytes);
+              if (result._bytes.isNotEmpty && result._bytes.last == 10) {
+                result.finish();
+              }
+            }
+            _stderr(buffer);
+            if (!result.complete) await _pause();
+          }
+          diagnosticsObservation = result.observation;
+        } else {
+          final manifest = request.supportManifest!;
+          final result = ImportedLinkedDartNativeMetadataFrame._(
+            '${jsonEncode({'version': 1, 'scope': admission.handshakesAnalyzer
+                ? 'asg-linked-staging-handshake-result'
+                : admission.reviewsPublishers
+                ? 'asg-linked-staging-publisher-result'
+                : admission.preparesAnalyzerInputs
+                ? 'asg-linked-staging-analyzer-input-result'
+                : 'asg-linked-staging-parent-result', 'pid': child, 'nonce': launch.nonce, 'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(), 'request_sha256': request.digest, 'staged': true, 'retired': true, 'source_files': manifest.files.length + 1, 'source_bytes': manifest.aggregateBytes, if (admission.preparesAnalyzerInputs) 'analyzer_inputs': true, if (admission.preparesAnalyzerInputs) 'work_files': 2, if (admission.reviewsPublishers || admission.handshakesAnalyzer) 'publisher_checked': true, if (admission.reviewsPublishers || admission.handshakesAnalyzer) 'components': 2, if (admission.handshakesAnalyzer) 'protocol_version': '1.40.1', if (admission.handshakesAnalyzer) 'shutdown_completed': true})}\n',
+            2048,
+          );
+          while (!result.complete) {
+            final bytes = _read(2, buffer);
+            if (bytes != null) result.add(bytes);
+            _stderr(buffer);
+            if (!result.complete) await _pause();
+          }
+          result.finish();
         }
-        result.finish();
         afterResult?.call();
         _check();
       } else if (admission.preparesWorkspace) {

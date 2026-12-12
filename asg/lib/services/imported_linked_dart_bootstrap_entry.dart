@@ -698,12 +698,13 @@ sys.exit(_code)
 const importedLinkedDartStagingBootstrapPreflight =
     '$_importedLinkedDartStagingCapture$_importedLinkedDartStagingPreflightFinish$_importedLinkedDartStagingDrain';
 
-// Fixed nonexecuting purpose; original native release is mandatory.
+// Fixed staging/SDK-tool purposes; original native release is mandatory.
 const _importedLinkedDartStagingPrepareFinish =
     r''' _input_mode=globals().get('_staging_analyzer_inputs',False)
  _publisher_mode=globals().get('_staging_publisher_review',False)
  _handshake_mode=globals().get('_staging_analyzer_handshake',False)
- if any(type(value) is not bool for value in (_input_mode,_publisher_mode,_handshake_mode)) or sum((_input_mode,_publisher_mode,_handshake_mode))>1:raise ValueError('fixed_purpose')
+ _diagnostics_mode=globals().get('_staging_selected_file_diagnostics',False)
+ if any(type(value) is not bool for value in (_input_mode,_publisher_mode,_handshake_mode,_diagnostics_mode)) or sum((_input_mode,_publisher_mode,_handshake_mode,_diagnostics_mode))>1:raise ValueError('fixed_purpose')
  _deadline=min(_started+c['budget_ms']/1000,_started+30);_check()
  _epochs=tuple(_fds[fd] for fd in (90,91,92));_released=False
  _stage_candidate=None
@@ -714,7 +715,7 @@ const _importedLinkedDartStagingPrepareFinish =
  _check();sys.stdout.write(reply);sys.stdout.flush();_verify()
  import select
  if not stat.S_ISFIFO(os.fstat(0).st_mode):raise ValueError('release_pipe')
- expected=json.dumps(dict(version=1,scope='asg-linked-staging-parent-release',pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),action='analyzer-handshake-and-retire' if _handshake_mode else 'review-publishers-and-retire' if _publisher_mode else 'stage-analyzer-inputs-and-retire' if _input_mode else 'stage-and-retire'),separators=(',',':')).encode('utf-8')+b'\n'
+ expected=json.dumps(dict(version=1,scope='asg-linked-staging-parent-release',pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),action='selected-file-diagnostics-and-retire' if _diagnostics_mode else 'analyzer-handshake-and-retire' if _handshake_mode else 'review-publishers-and-retire' if _publisher_mode else 'stage-analyzer-inputs-and-retire' if _input_mode else 'stage-and-retire'),separators=(',',':')).encode('utf-8')+b'\n'
  packet=bytearray()
  while len(packet)<len(expected):
   _verify();ready=select.select([0],[],[],min(.05,max(0,_deadline-time.monotonic())))[0];_check()
@@ -790,7 +791,7 @@ const _importedLinkedDartStagingPrepareFinish =
     fence();return grant
    def finish_staging_owner(self,owner):
     diagnostic._finish_captured_sdk_parents(state,owner,revoke)
-  facts=diagnostic._stage_captured_workspace(Producer(),snapshot,_deadline,analyzer_inputs=_input_mode,publisher_review=_publisher_mode,handshake=_handshake_mode)
+  facts=diagnostic._stage_captured_workspace(Producer(),snapshot,_deadline,analyzer_inputs=_input_mode,publisher_review=_publisher_mode,handshake=_handshake_mode,selected_file=_diagnostics_mode)
   fence();_catalog(92,set());fence()
   if not state.get('sdk_finished'):raise ValueError('staging_unfinished')
   fields=dict(version=1,scope='asg-linked-staging-handshake-result' if _handshake_mode else 'asg-linked-staging-publisher-result' if _publisher_mode else 'asg-linked-staging-analyzer-input-result' if _input_mode else 'asg-linked-staging-parent-result',pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),request_sha256=c['request_sha256'],staged=facts['staged'],retired=facts['retired'],source_files=facts['source_files'],source_bytes=facts['source_bytes'])
@@ -804,8 +805,16 @@ const _importedLinkedDartStagingPrepareFinish =
   if _handshake_mode:
    if facts.get('publisher_checked') is not True or type(facts.get('components')) is not int or facts['components']!=2 or facts.get('protocol_version')!='1.40.1' or facts.get('shutdown_completed') is not True:raise ValueError('fixed_handshake_result')
    fields.update(publisher_checked=True,components=2,protocol_version='1.40.1',shutdown_completed=True)
-  result=json.dumps(fields,separators=(',',':'))+'\n'
-  if len(result.encode('utf-8'))>2048:raise ValueError('staging_result')
+  if _diagnostics_mode:
+   if facts.get('publisher_checked') is not True or type(facts.get('components')) is not int or facts['components']!=2 or facts.get('protocol_version')!='1.40.1' or facts.get('shutdown_completed') is not True or facts.get('selected_file_only') is not True:raise ValueError('fixed_diagnostics_result')
+   data,reviewed,compared,_=diagnostic.diagnostics_request(snapshot[4],snapshot[1],snapshot[2])
+   rows=facts['findings']
+   record=diagnostic.diagnostics_binding(data,reviewed,compared,c['request_sha256'])
+   record.update(status='incomplete' if any(row['code'].startswith('uri_') for row in rows) else 'issues' if rows else 'clean',reason=None,protocol_version='1.40.1',diagnostics=rows,source_verified=False,project_verified=False,mutation_authorized=False,execution_authorized=False,recorded_at=snapshot[2].timestamp())
+   if len(snapshot[2].canonical(record).encode('utf-8'))>32768:raise ValueError('diagnostics_record_limit')
+   fields=dict(version=1,scope='asg-linked-staging-diagnostics-result',child_pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),request_sha256=c['request_sha256'],staged=facts['staged'],retired=facts['retired'],source_files=facts['source_files'],source_bytes=facts['source_bytes'],publisher_checked=True,components=2,shutdown_completed=True,result=record)
+  result=(snapshot[2].canonical(fields) if _diagnostics_mode else json.dumps(fields,separators=(',',':')))+'\n'
+  if len(result.encode('utf-8'))>(34816 if _diagnostics_mode else 2048):raise ValueError('staging_result')
   fence();sys.stdout.write(result);sys.stdout.flush();fence();_code=0
  finally:
   _stage_candidate=None
@@ -830,6 +839,10 @@ const importedLinkedDartStagingPublisherReview =
 // Original owner only: fixed sandboxed SDK version/shutdown, never project code.
 const importedLinkedDartStagingAnalyzerHandshake =
     '_staging_analyzer_handshake=True\n$importedLinkedDartStagingWorkspacePrepare';
+
+// Original selected-file analysis only; public dispatch remains unadmitted.
+const importedLinkedDartStagingSelectedFileDiagnostics =
+    '_staging_selected_file_diagnostics=True\n$importedLinkedDartStagingWorkspacePrepare';
 
 // Notes for the bounded fixed workspace program (outside its native argument).
 // Supplied-data envelope/selected-source gate only. Full comparison, SDK
