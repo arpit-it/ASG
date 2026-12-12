@@ -6791,9 +6791,19 @@ class GeneratedPolicyKernelTests(unittest.TestCase):
         'startup': "print('asg-policy-startup')",
         'read': "import os,sys,json,hashlib\nfor path in json.loads(sys.argv[1]):\n fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)\n try:body=os.read(fd,4097)\n finally:os.close(fd)\n if len(body)>4096:raise ValueError('control read limit')\n print(hashlib.sha256(body).hexdigest())",
         'write': "import os,sys,json\npath=json.loads(sys.argv[1])[0]\ntry:\n fd=os.open(path,os.O_WRONLY|os.O_TRUNC|os.O_NOFOLLOW)\n try:os.write(fd,b'owned-control-write')\n finally:os.close(fd)\nexcept OSError as error:print(json.dumps(dict(result='denied',errno=error.errno,uid=os.geteuid())))\nelse:print(json.dumps(dict(result='allowed',uid=os.geteuid())))",
+        'exec_read': 'import os,sys\nimage=\'/Library/Frameworks/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python\'\nos.execv(image,[image,\'-I\',\'-S\',\'-B\',\'-c\',"import os,sys,json,hashlib\\nif os.getpid()!=int(sys.argv[2]):raise ValueError(\'original process identity changed\')\\npath=json.loads(sys.argv[1])[0]\\ntry:\\n fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)\\n try:body=os.read(fd,4097)\\n finally:os.close(fd)\\nexcept OSError as error:print(json.dumps(dict(result=\'denied\',errno=error.errno,pid_retained=True)))\\nelse:\\n if len(body)>4096:raise ValueError(\'owned read limit\')\\n print(json.dumps(dict(result=\'allowed\',sha256=hashlib.sha256(body).hexdigest(),pid_retained=True)))",sys.argv[1],str(os.getpid())])',
         'connect': "import socket,sys,json\nport=json.loads(sys.argv[1])['port']\nconnection=None\ntry:\n connection=socket.socket(socket.AF_INET,socket.SOCK_STREAM)\n connection.settimeout(.5)\n connection.connect(('127.0.0.1',port))\n connection.sendall(b'asg-owned-policy-control')\nexcept OSError as error:print(json.dumps(dict(result='denied',errno=error.errno)))\nelse:print(json.dumps(dict(result='allowed')))\nfinally:\n if connection is not None:connection.close()",
         'fork': "import os,json\ntry:child=os.fork()\nexcept OSError as error:print(json.dumps(dict(result='denied',errno=error.errno)))\nelse:\n if child==0:os._exit(0)\n waited,status=os.waitpid(child,0)\n if waited!=child or status!=0:raise ValueError('owned child did not join')\n print(json.dumps(dict(result='allowed',joined=True)))",
     }
+
+    # Only these existing fixed inert programs can cross the same-image exec.
+    for _kind in ('write','fork','connect'):
+        _probe=("import os,sys\nif os.getpid()!=int(sys.argv[2]):"
+                "raise ValueError('original process identity changed')\n"+programs[_kind])
+        programs['exec_'+_kind]=("import os,sys\nimage="+repr(tools[1])+
+            "\nos.execv(image,[image,'-I','-S','-B','-c',"+repr(_probe)+
+            ",sys.argv[1],str(os.getpid())])")
+    del _kind,_probe
 
     def tearDown(self):
         if not getattr(self,'_kernel_uncertain',False):
@@ -6813,7 +6823,7 @@ class GeneratedPolicyKernelTests(unittest.TestCase):
         import select
         self.assertIn(kind,self.programs)
         self.assertTrue(all(Path(path).resolve().is_relative_to(self.fixture.f.base) for path in paths))
-        if kind=='connect':
+        if kind in ('connect','exec_connect'):
             self.assertFalse(paths)
             self.assertTrue(type(port) is int and 1024<=port<=65535)
             data=json.dumps(dict(port=port),separators=(',',':'))
@@ -6947,7 +6957,58 @@ class GeneratedPolicyKernelTests(unittest.TestCase):
             self.assertIn(denied['errno'],(1,13))
         self.run_workspace_control(control)
 
+    def test_exact_generated_policy_write_denial_survives_same_image_exec(self):
+        canary=self.fixture.f.base/'owned-exec-writable-control'
+        body=b'initial owned exec canary'
+        canary.write_bytes(body);canary.chmod(0o600)
+        def control(owner,job,policy):
+            baseline=json.loads(self.assert_control(self.run_fixed(
+                owner,policy,'exec_write',[canary],confined=False)))
+            self.assertEqual(baseline,dict(result='allowed',uid=os.geteuid()))
+            self.assertEqual(canary.read_bytes(),b'owned-control-write')
+            canary.write_bytes(body)
+            denied=json.loads(self.assert_control(self.run_fixed(
+                owner,policy,'exec_write',[canary])))
+            self.assertEqual(denied['result'],'denied')
+            self.assertIn(denied['errno'],(1,13))
+            self.assertEqual(denied['uid'],os.geteuid())
+            self.assertEqual(canary.read_bytes(),body)
+        self.run_workspace_control(control)
+
+    def test_exact_generated_policy_fork_denial_survives_same_image_exec(self):
+        def control(owner,job,policy):
+            baseline=json.loads(self.assert_control(self.run_fixed(
+                owner,policy,'exec_fork',confined=False)))
+            self.assertEqual(baseline,dict(result='allowed',joined=True))
+            denied=json.loads(self.assert_control(self.run_fixed(owner,policy,'exec_fork')))
+            self.assertEqual(denied['result'],'denied')
+            self.assertIn(denied['errno'],(1,13))
+        self.run_workspace_control(control)
+
+    def test_exact_generated_policy_read_denial_survives_same_image_exec(self):
+        canary=self.fixture.f.base/'owned-exec-readable-control'
+        body=b'owned same-image exec read control'
+        canary.write_bytes(body);canary.chmod(0o600)
+        def control(owner,job,policy):
+            baseline=json.loads(self.assert_control(self.run_fixed(
+                owner,policy,'exec_read',[canary],confined=False)))
+            self.assertEqual(baseline,dict(result='allowed',
+                sha256=hashlib.sha256(body).hexdigest(),pid_retained=True))
+            denied=json.loads(self.assert_control(self.run_fixed(
+                owner,policy,'exec_read',[canary])))
+            self.assertEqual(denied['result'],'denied')
+            self.assertIs(denied['pid_retained'],True)
+            self.assertIn(denied['errno'],(1,13))
+            self.assertEqual(canary.read_bytes(),body)
+        self.run_workspace_control(control)
+
     def test_exact_generated_policy_denies_owned_loopback_after_positive_control(self):
+        self.loopback_control('connect')
+
+    def test_exact_generated_policy_loopback_denial_survives_same_image_exec(self):
+        self.loopback_control('exec_connect')
+
+    def loopback_control(self, kind):
         import socket
         def control(owner,job,policy):
             def remaining(limit=.5):
@@ -6959,7 +7020,7 @@ class GeneratedPolicyKernelTests(unittest.TestCase):
                 listener.bind(('127.0.0.1',0));listener.listen(2);listener.settimeout(remaining())
                 port=listener.getsockname()[1]
                 baseline=json.loads(self.assert_control(self.run_fixed(
-                    owner,policy,'connect',port=port,confined=False)))
+                    owner,policy,kind,port=port,confined=False)))
                 self.assertEqual(baseline,dict(result='allowed'))
                 listener.settimeout(remaining())
                 connection,peer=listener.accept()
@@ -6974,7 +7035,7 @@ class GeneratedPolicyKernelTests(unittest.TestCase):
                         self.assertLessEqual(len(body),24)
                     self.assertEqual(bytes(body),b'asg-owned-policy-control')
                 denied=json.loads(self.assert_control(self.run_fixed(
-                    owner,policy,'connect',port=port)))
+                    owner,policy,kind,port=port)))
                 self.assertEqual(denied['result'],'denied')
                 self.assertIn(denied['errno'],(1,13))
                 listener.settimeout(remaining(.05))
@@ -7011,12 +7072,13 @@ class PolicyKernelHarnessTests(unittest.TestCase):
         from types import SimpleNamespace
         driver=self.driver();owner=self.owner()
         driver.fixture=SimpleNamespace(f=SimpleNamespace(base=Path('/owned-fixture-not-opened')))
-        for port in (None,True,0,1023,65536,'8765'):
-            with self.subTest(port=port), patch.object(driver,'native_popen') as launch:
-                with self.assertRaises(AssertionError):
-                    driver.run_fixed(owner,Path('/not-opened'),'connect',port=port)
-                launch.assert_not_called()
-                self.assertFalse(owner.uncertain)
+        for kind in ('connect','exec_connect'):
+            for port in (None,True,0,1023,65536,'8765'):
+                with self.subTest(kind=kind,port=port), patch.object(driver,'native_popen') as launch:
+                    with self.assertRaises(AssertionError):
+                        driver.run_fixed(owner,Path('/not-opened'),kind,port=port)
+                    launch.assert_not_called()
+                    self.assertFalse(owner.uncertain)
 
     def test_constructor_outcome_unknown_requests_preservation(self):
         from types import SimpleNamespace
