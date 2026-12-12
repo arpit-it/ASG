@@ -1770,6 +1770,7 @@ enum _NativeFixedProgram {
   stagingPrepare,
   stagingAnalyzerInputs,
   stagingPublisherReview,
+  stagingAnalyzerHandshake,
   catalogObserver,
 }
 
@@ -2350,6 +2351,18 @@ final class _NativeFixedCall {
     setup,
     verify,
   );
+  factory _NativeFixedCall.stagingAnalyzerHandshake(
+    String python,
+    String context,
+    ImportedLinkedDartSpawnSetup setup,
+    void Function() verify,
+  ) => _NativeFixedCall._create(
+    _NativeFixedProgram.stagingAnalyzerHandshake,
+    python,
+    context,
+    setup,
+    verify,
+  );
   factory _NativeFixedCall.catalogObserver(
     String python,
     ImportedLinkedDartCatalogObserverLaunch launch,
@@ -2391,6 +2404,8 @@ final class _NativeFixedCall {
         importedLinkedDartStagingAnalyzerInputs,
       _NativeFixedProgram.stagingPublisherReview =>
         importedLinkedDartStagingPublisherReview,
+      _NativeFixedProgram.stagingAnalyzerHandshake =>
+        importedLinkedDartStagingAnalyzerHandshake,
       _NativeFixedProgram.catalogObserver => importedLinkedDartCatalogObserver,
     };
     final programLimit = switch (program) {
@@ -2469,7 +2484,8 @@ final class _NativeFixedCall {
     if (_program == _NativeFixedProgram.stagingPreflight ||
         _program == _NativeFixedProgram.stagingPrepare ||
         _program == _NativeFixedProgram.stagingAnalyzerInputs ||
-        _program == _NativeFixedProgram.stagingPublisherReview) {
+        _program == _NativeFixedProgram.stagingPublisherReview ||
+        _program == _NativeFixedProgram.stagingAnalyzerHandshake) {
       final admission = _stagingAdmission;
       if (admission == null) {
         throw StateError('Original staging purpose is not admitted.');
@@ -3645,6 +3661,19 @@ final class _NativeObserverStartup {
       throw StateError('Invalid original observer startup limit.');
     }
     _origin = _last = clock();
+  }
+  // The fixed analyzer operation includes SDK cloning and two publisher
+  // checks. It consumes the original sealed operation budget, not a fresh
+  // observer-startup interval; all ordinary observers retain the five-second cap.
+  _NativeObserverStartup.analyzerHandshake(
+    this.limit,
+    _NativeObserverStartup original,
+  ) : clock = original.clock {
+    if (limit.inMilliseconds <= 0 || limit > const Duration(seconds: 30)) {
+      throw StateError('Invalid original analyzer handshake limit.');
+    }
+    _origin = original._origin;
+    _last = original._last;
   }
   final Duration limit;
   final Duration Function() clock;
@@ -4891,6 +4920,7 @@ final class _NativeStagingCallAdmission {
     this.preparesWorkspace = false,
     this.preparesAnalyzerInputs = false,
     this.reviewsPublishers = false,
+    this.handshakesAnalyzer = false,
   });
   final ImportedLinkedDartDiagnosticsRequest request;
   final Object issuer;
@@ -4899,7 +4929,10 @@ final class _NativeStagingCallAdmission {
   final ImportedLinkedDartSpawnDescriptorPlan plan;
   final _NativeWorkspaceParentHandle stage;
   final void Function() checkOwner;
-  final bool preparesWorkspace, preparesAnalyzerInputs, reviewsPublishers;
+  final bool preparesWorkspace,
+      preparesAnalyzerInputs,
+      reviewsPublishers,
+      handshakesAnalyzer;
   _NativeFixedCall? _call;
   bool _failed = false;
   void bind(_NativeFixedCall call) {
@@ -4917,11 +4950,17 @@ final class _NativeStagingCallAdmission {
       if (_failed ||
           preparesAnalyzerInputs && !preparesWorkspace ||
           reviewsPublishers && (!preparesWorkspace || preparesAnalyzerInputs) ||
+          handshakesAnalyzer &&
+              (!preparesWorkspace ||
+                  preparesAnalyzerInputs ||
+                  reviewsPublishers) ||
           !identical(_call, call) ||
           call.entered ||
           call._disposed ||
           call._program !=
-              (reviewsPublishers
+              (handshakesAnalyzer
+                  ? _NativeFixedProgram.stagingAnalyzerHandshake
+                  : reviewsPublishers
                   ? _NativeFixedProgram.stagingPublisherReview
                   : preparesAnalyzerInputs
                   ? _NativeFixedProgram.stagingAnalyzerInputs
@@ -5121,7 +5160,9 @@ final class _NativeStagingPreflightProbe {
           throw StateError('Original staging output purpose differs.');
         }
         final release = utf8.encode(
-          '${jsonEncode({'version': 1, 'scope': 'asg-linked-staging-parent-release', 'pid': child, 'nonce': launch.nonce, 'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(), 'action': admission.reviewsPublishers
+          '${jsonEncode({'version': 1, 'scope': 'asg-linked-staging-parent-release', 'pid': child, 'nonce': launch.nonce, 'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(), 'action': admission.handshakesAnalyzer
+              ? 'analyzer-handshake-and-retire'
+              : admission.reviewsPublishers
               ? 'review-publishers-and-retire'
               : admission.preparesAnalyzerInputs
               ? 'stage-analyzer-inputs-and-retire'
@@ -5157,11 +5198,13 @@ final class _NativeStagingPreflightProbe {
         if (!writer.succeeded) throw StateError('Staging release incomplete.');
         final manifest = request.supportManifest!;
         final result = ImportedLinkedDartNativeMetadataFrame._(
-          '${jsonEncode({'version': 1, 'scope': admission.reviewsPublishers
+          '${jsonEncode({'version': 1, 'scope': admission.handshakesAnalyzer
+              ? 'asg-linked-staging-handshake-result'
+              : admission.reviewsPublishers
               ? 'asg-linked-staging-publisher-result'
               : admission.preparesAnalyzerInputs
               ? 'asg-linked-staging-analyzer-input-result'
-              : 'asg-linked-staging-parent-result', 'pid': child, 'nonce': launch.nonce, 'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(), 'request_sha256': request.digest, 'staged': true, 'retired': true, 'source_files': manifest.files.length + 1, 'source_bytes': manifest.aggregateBytes, if (admission.preparesAnalyzerInputs) 'analyzer_inputs': true, if (admission.preparesAnalyzerInputs) 'work_files': 2, if (admission.reviewsPublishers) 'publisher_checked': true, if (admission.reviewsPublishers) 'components': 2})}\n',
+              : 'asg-linked-staging-parent-result', 'pid': child, 'nonce': launch.nonce, 'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(), 'request_sha256': request.digest, 'staged': true, 'retired': true, 'source_files': manifest.files.length + 1, 'source_bytes': manifest.aggregateBytes, if (admission.preparesAnalyzerInputs) 'analyzer_inputs': true, if (admission.preparesAnalyzerInputs) 'work_files': 2, if (admission.reviewsPublishers || admission.handshakesAnalyzer) 'publisher_checked': true, if (admission.reviewsPublishers || admission.handshakesAnalyzer) 'components': 2, if (admission.handshakesAnalyzer) 'protocol_version': '1.40.1', if (admission.handshakesAnalyzer) 'shutdown_completed': true})}\n',
           2048,
         );
         while (!result.complete) {
