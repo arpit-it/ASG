@@ -1662,6 +1662,28 @@ class NonexecutingJobWorkspace:
         self.root = self.sdk_path = self.source_path = self.work_path = None
         owner._workspace_manager = self
 
+    def prepare_and_retire(self):
+        """Complete one nonexecuting staging cycle; expose facts only after cleanup.
+
+        The caller must already retain this original workspace and its bootstrap
+        capability. Neither a request nor the returned facts convey authority.
+        Cleanup failure deliberately dominates preparation failure.
+        """
+        if self._started or self._terminal or self._analyzer_inputs:
+            raise self.reader.Refusal('invalid_output')
+        counts = None
+        try:
+            self.prepare()
+            self.fence()
+            counts = dict(source_files=len(self._sources),
+                          source_bytes=sum(len(body) for body in self._sources.values()))
+        finally:
+            self.cleanup()
+        if (not self._terminal or not self._removed or self.owner.uncertain
+                or self.owner.fds or self.owner.scans):
+            raise self.reader.Refusal('cleanup_uncertain')
+        return MappingProxyType(dict(staged=True, retired=True, **counts))
+
     def _validate_join(self):
         if (self._comparison.canonical(self.owner.intent) != self._intent
                 or self._expected_sdk != _sdk_identity_json(self.original._sample,
@@ -2424,6 +2446,143 @@ def _captured_sdk_transport(producer, snapshot):
             # until all other owned resources close. No early pair retirement.
 
     return Transport()
+
+
+def _captured_staging_transport(producer, snapshot):
+    """Original-only staging adapter; output transitions belong to one live job.
+
+    The producer must retain its original native epochs and one-use release.
+    This adapter never restores authority from a descriptor number or receipt.
+    Unlike readonly SDK review, only the bootstrap output parent's acknowledged
+    metadata may change. Original input parents and entries remain immutable.
+    """
+    diagnostic, comparison, reader, candidate, raw = snapshot
+    if diagnostic.__dict__ is not globals():
+        raise ValueError('snapshot_staging_module')
+
+    class Transport:
+        def __init__(self):
+            self.owner = self.fd = self.grant = None
+            self.parents = self.epochs = self.signatures = ()
+            self.bound = self.adopted = self.finished = self.busy = False
+
+        def refuse(self):
+            if self.owner is not None: self.owner.uncertain = True
+            raise reader.Refusal('cleanup_uncertain')
+
+        def bind(self, owner):
+            if self.bound or self.finished: self.refuse()
+            self.bound = True
+            self.owner = owner
+            producer.bind_staging_owner(owner, raw, candidate, comparison, reader)
+
+        def adopt(self):
+            if not self.bound or self.adopted or self.finished: self.refuse()
+            self.adopted = True
+            self.parents = producer.adopt_staging_owner(self.owner)
+            if type(self.parents) is not tuple or len(self.parents) != 2: self.refuse()
+            self.epochs = tuple(self.owner._sdk_parent_epochs[fd] for fd in self.parents)
+            self.signatures = tuple(reader.signature(os.fstat(fd)) for fd in self.parents)
+            self.fd = self.parents[0]
+            self.owner._retain_parent_retirement(self.parents, self.cleanup_check,
+                lambda: producer.finish_staging_owner(self.owner))
+            return self
+
+        def create_bootstrap(self, sdk):
+            self.check()
+            if self.grant is not None: self.refuse()
+            grant = producer.create_staging_bootstrap(self.owner, sdk)
+            # The original producer supplies provenance; these checks only bind
+            # its actual grant to this same owner and adopted physical parent.
+            if (not isinstance(grant, OwnedJobBootstrapGrant)
+                    or grant.owner is not self.owner
+                    or self.owner._bootstrap_grant is not grant
+                    or grant._token is not _SCRATCH_GRANT
+                    or reader.signature(os.fstat(grant.fd)) != self.signatures[1]):
+                self.refuse()
+            self.grant = grant
+            self.check()
+            return grant
+
+        def cleanup_check(self):
+            if self.busy or not self.adopted: self.refuse()
+            self.busy = True
+            try:
+                producer.verify_staging_entries()
+                expected = self.signatures[1]
+                if self.grant is not None:
+                    if self.owner._bootstrap_grant is not self.grant: self.refuse()
+                    manager = self.owner._workspace_manager
+                    if manager is not None and manager.grant is not self.grant: self.refuse()
+                    expected = (manager._retired_signature if manager is not None
+                                and manager._removed else self.grant._parent_signature)
+                for fd, epoch, signature in zip(self.parents, self.epochs,
+                                                (self.signatures[0], expected)):
+                    if self.owner._sdk_parent_epochs.get(fd) is not epoch: self.refuse()
+                    if reader.signature(os.fstat(fd)) != signature or os.get_inheritable(fd):
+                        raise reader.Refusal('input_changed')
+                producer.verify_staging_entries()
+                if any(self.owner._sdk_parent_epochs.get(fd) is not epoch
+                       for fd, epoch in zip(self.parents, self.epochs)): self.refuse()
+                if self.owner.uncertain: self.refuse()
+            finally:
+                self.busy = False
+
+        def check(self):
+            self.owner.check()
+            self.cleanup_check()
+            self.owner.check()
+
+        def verify_catalogs(self):
+            self.check()
+            producer.verify_staging_inputs()
+            self.check()
+
+        def verify_entries(self): self.check()
+        def verify_root_metadata(self): self.check()
+
+        def finish(self, owner):
+            if self.finished or (self.bound and owner is not self.owner): self.refuse()
+            self.finished = True
+
+    return Transport()
+
+
+def _stage_captured_workspace(producer, snapshot, deadline):
+    """Consume the original release, freshly acquire inputs, stage and retire.
+
+    Returns bounded data only after complete owner cleanup. No SDK, analyzer or
+    selected project source is executed. The caller still owes an independent
+    native empty-parent observation after this child's exact group settles.
+    """
+    _, comparison, reader, candidate, raw = snapshot
+    data, reviewed, compared, _ = diagnostics_request(raw, comparison, reader)
+    if data['version'] != 2:
+        raise reader.Refusal('invalid_output')
+    transport = _captured_staging_transport(producer, snapshot)
+    owner = job = None
+    try:
+        owner = acquisition_owner_class(comparison, reader)(compared, candidate)
+        owner.deadline = min(owner.deadline, deadline)
+        owner.acquire_copies_readonly()
+        owner._validate_sdk_request(data['sdk_review_request'], candidate, comparison, reader)
+        transport.bind(owner)
+        owner._bootstrap_transport = transport.adopt()
+        sdk = SdkAcquisition(owner, reviewed['sdk_root'])
+        sample = sdk.acquire_readonly()
+        owner.fence(sdk)
+        if data['sdk_identity'] != _sdk_identity_json(sample, sdk.root, reader):
+            raise reader.Refusal('input_changed')
+        grant = transport.create_bootstrap(sdk)
+        job = NonexecutingJobWorkspace(grant, sdk, raw, comparison, reader)
+        return job.prepare_and_retire()
+    finally:
+        try: transport.finish(owner)
+        finally:
+            # prepare_and_retire already drains the whole owner even on Stop or
+            # failure. Earlier construction failures still owe exactly one close.
+            if owner is not None and (job is None or not job._terminal):
+                owner.finish_cleanup()
 
 
 def _review_captured_sdk(producer, snapshot, deadline):

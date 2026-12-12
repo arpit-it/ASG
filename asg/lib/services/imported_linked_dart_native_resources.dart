@@ -773,8 +773,9 @@ final class ImportedLinkedDartSpawnDescriptorPlan {
     this._digest,
     this._issuer,
     this._checkOriginalLifetimes,
-    this._sources,
-  );
+    this._sources, [
+    this._staging = false,
+  ]);
 
   /// Tests supply their own still-owned fixtures. Production must instead use
   /// ORIGINAL creator witnesses and private lifetime latches, never recapture
@@ -788,11 +789,13 @@ final class ImportedLinkedDartSpawnDescriptorPlan {
     required int input,
     required int output,
     required int error,
+    int? staging,
   }) {
     if (!_Stamp.supported) throw StateError('Native role ABI unavailable.');
     final sources = [
       _NativeSpawnSource(workspace, 91, true, 0),
       _NativeSpawnSource(transport, 90, true, 0),
+      if (staging != null) _NativeSpawnSource(staging, 92, true, 0),
       _NativeSpawnSource(input, 0, false, 0),
       _NativeSpawnSource(output, 1, false, 1),
       _NativeSpawnSource(error, 2, false, 1),
@@ -802,6 +805,7 @@ final class ImportedLinkedDartSpawnDescriptorPlan {
       issuer,
       checkOriginalLifetimes,
       List.unmodifiable(sources),
+      staging != null,
     );
     checkOriginalLifetimes();
     final numbers = <int>{};
@@ -827,9 +831,17 @@ final class ImportedLinkedDartSpawnDescriptorPlan {
   final void Function() _checkOriginalLifetimes;
   final List<_NativeSpawnSource> _sources;
   bool get authorizesExecution => false;
-  Set<int> get childTargets => const {0, 1, 2, 90, 91};
+  final bool _staging;
+  Set<int> get childTargets =>
+      _staging ? const {0, 1, 2, 90, 91, 92} : const {0, 1, 2, 90, 91};
   void _verify() {
     _checkOriginalLifetimes();
+    final targets = _sources.map((source) => source.target).toSet();
+    if (_sources.length != childTargets.length ||
+        targets.length != _sources.length ||
+        !targets.containsAll(childTargets)) {
+      throw StateError('Native descriptor target scope changed.');
+    }
     final numbers = <int>{}, identities = <(int, int)>{};
     for (final source in _sources) {
       final expected = source.original;
@@ -1754,6 +1766,8 @@ enum _NativeFixedProgram {
   workspaceSnapshotPrecheck,
   workspaceOwnershipPrecheck,
   workspaceSdkReview,
+  stagingPreflight,
+  stagingPrepare,
   catalogObserver,
 }
 
@@ -2113,6 +2127,13 @@ final class _NativeFixedInvocationSession {
     this.checkProducer,
     this.producerPurpose,
   ) {
+    final context = jsonDecode(launch.contextJson);
+    if (context is! Map<String, dynamic> ||
+        context['version'] is! int ||
+        context['version'] != 2 ||
+        context['scope'] != 'imported-linked-dart-workspace-launch') {
+      throw StateError('Original producer context purpose is not admitted.');
+    }
     if (producerPurpose != _NativeFixedProgram.workspacePublicationProbe &&
         producerPurpose != _NativeFixedProgram.workspaceSnapshotPrecheck &&
         producerPurpose != _NativeFixedProgram.workspaceOwnershipPrecheck &&
@@ -2199,6 +2220,7 @@ final class _NativeFixedCall {
   _NativeFixedCall._(this._verify, this._setup, this._program, this._context);
   final String _context;
   _NativeFixedInvocationSession? _continuity;
+  _NativeStagingCallAdmission? _stagingAdmission;
   final _NativeFixedProgram _program;
   final void Function() _verify;
   final ImportedLinkedDartSpawnSetup _setup;
@@ -2278,6 +2300,30 @@ final class _NativeFixedCall {
     setup,
     verify,
   );
+  factory _NativeFixedCall.stagingPreflight(
+    String python,
+    String context,
+    ImportedLinkedDartSpawnSetup setup,
+    void Function() verify,
+  ) => _NativeFixedCall._create(
+    _NativeFixedProgram.stagingPreflight,
+    python,
+    context,
+    setup,
+    verify,
+  );
+  factory _NativeFixedCall.stagingPrepare(
+    String python,
+    String context,
+    ImportedLinkedDartSpawnSetup setup,
+    void Function() verify,
+  ) => _NativeFixedCall._create(
+    _NativeFixedProgram.stagingPrepare,
+    python,
+    context,
+    setup,
+    verify,
+  );
   factory _NativeFixedCall.catalogObserver(
     String python,
     ImportedLinkedDartCatalogObserverLaunch launch,
@@ -2311,10 +2357,15 @@ final class _NativeFixedCall {
         importedLinkedDartWorkspaceOwnershipPrecheck,
       _NativeFixedProgram.workspaceSdkReview =>
         importedLinkedDartWorkspaceSdkReview,
+      _NativeFixedProgram.stagingPreflight =>
+        importedLinkedDartStagingBootstrapPreflight,
+      _NativeFixedProgram.stagingPrepare =>
+        importedLinkedDartStagingWorkspacePrepare,
       _NativeFixedProgram.catalogObserver => importedLinkedDartCatalogObserver,
     };
     final programLimit = switch (program) {
       _NativeFixedProgram.metadata ||
+      _NativeFixedProgram.stagingPreflight ||
       _NativeFixedProgram.catalogObserver => 8192,
       _ => 32768,
     };
@@ -2385,6 +2436,15 @@ final class _NativeFixedCall {
 
   void _requireInvocationAdmission() {
     if (_program == _NativeFixedProgram.metadata) return;
+    if (_program == _NativeFixedProgram.stagingPreflight ||
+        _program == _NativeFixedProgram.stagingPrepare) {
+      final admission = _stagingAdmission;
+      if (admission == null) {
+        throw StateError('Original staging purpose is not admitted.');
+      }
+      admission.verify(this);
+      return;
+    }
     final continuity = _continuity;
     if (continuity == null) {
       throw StateError('Workspace program execution is not admitted.');
@@ -2535,10 +2595,13 @@ final class ImportedLinkedDartNativeMetadataFrame {
   ImportedLinkedDartNativeMetadataFrame.forTesting(String expected)
     : this._(expected);
 
-  ImportedLinkedDartNativeMetadataFrame._(String expected)
-    : _expected = List.unmodifiable(utf8.encode(expected)) {
-    if (_expected.isEmpty ||
-        _expected.length > 1024 ||
+  ImportedLinkedDartNativeMetadataFrame._(
+    String expected, [
+    this._byteLimit = 1024,
+  ]) : _expected = List.unmodifiable(utf8.encode(expected)) {
+    if (!const {1024, 2048}.contains(_byteLimit) ||
+        _expected.isEmpty ||
+        _expected.length > _byteLimit ||
         _expected.last != 10 ||
         _expected.take(_expected.length - 1).contains(10)) {
       throw const FormatException(
@@ -2548,6 +2611,7 @@ final class ImportedLinkedDartNativeMetadataFrame {
   }
 
   final List<int> _expected;
+  final int _byteLimit;
   int _received = 0;
   bool _failed = false, _finished = false;
   bool get complete => !_failed && _received == _expected.length;
@@ -2557,7 +2621,7 @@ final class ImportedLinkedDartNativeMetadataFrame {
       _failed = true;
       throw StateError('Fixed metadata frame is no longer writable.');
     }
-    if (chunk.length > 1024 - _received) {
+    if (chunk.length > _byteLimit - _received) {
       _reject();
     }
     for (final byte in chunk) {
@@ -4778,5 +4842,317 @@ final class _NativeFixedProducerProbe {
     await verifyOutput(this);
     _check();
     _outputVerified = true;
+  }
+}
+
+// Minted only from the current native stage creator and its sealed six-role plan.
+// No constructor/restore path is exposed through request or historical data.
+final class _NativeStagingCallAdmission {
+  _NativeStagingCallAdmission(
+    this.request,
+    this.issuer,
+    this.launch,
+    this.setup,
+    this.plan,
+    this.stage,
+    this.checkOwner, {
+    this.preparesWorkspace = false,
+  });
+  final ImportedLinkedDartDiagnosticsRequest request;
+  final Object issuer;
+  final ImportedLinkedDartWorkspaceLaunch launch;
+  final ImportedLinkedDartSpawnSetup setup;
+  final ImportedLinkedDartSpawnDescriptorPlan plan;
+  final _NativeWorkspaceParentHandle stage;
+  final void Function() checkOwner;
+  final bool preparesWorkspace;
+  _NativeFixedCall? _call;
+  bool _failed = false;
+  void bind(_NativeFixedCall call) {
+    if (_call != null || _failed) {
+      _failed = true;
+      throw StateError('Original staging invocation already consumed.');
+    }
+    _call = call; // Before any current-owner callback.
+    call._stagingAdmission = this;
+    verify(call);
+  }
+
+  void verify(_NativeFixedCall call) {
+    try {
+      if (_failed ||
+          !identical(_call, call) ||
+          call.entered ||
+          call._disposed ||
+          call._program !=
+              (preparesWorkspace
+                  ? _NativeFixedProgram.stagingPrepare
+                  : _NativeFixedProgram.stagingPreflight) ||
+          !identical(call._setup, setup) ||
+          call._context != launch.contextJson ||
+          request.digest != launch.requestDigest ||
+          request.supportManifest == null ||
+          plan._digest != request.digest ||
+          !identical(plan._issuer, issuer) ||
+          !plan._staging ||
+          !setup.descriptorsInstalled) {
+        throw StateError('Original staging invocation unavailable.');
+      }
+      checkOwner();
+      final context = jsonDecode(launch.contextJson) as Map<String, dynamic>;
+      final source = plan._sources.singleWhere((source) => source.target == 92);
+      if (context['version'] is! int ||
+          context['version'] != 3 ||
+          context['scope'] != 'imported-linked-dart-staging-launch' ||
+          context['staging_device'] != stage.original.device ||
+          context['staging_inode'] != stage.original.inode ||
+          source.fd != stage.fd ||
+          !source.original!.sameFile(stage.original)) {
+        throw StateError('Original staging creator differs.');
+      }
+      stage.verify();
+      plan._verify(); // Final actual source metadata fence, no callbacks after it.
+      if (_failed ||
+          !identical(_call, call) ||
+          call.entered ||
+          call._disposed) {
+        throw StateError('Original staging invocation changed.');
+      }
+    } catch (_) {
+      _failed = true;
+      rethrow;
+    }
+  }
+}
+
+// Fixed v3 purposes. Input-only by default; staging requires an original
+// one-way output-phase callback before its one-use release can be written.
+final class _NativeStagingPreflightProbe {
+  _NativeStagingPreflightProbe(
+    this.request,
+    this.issuer,
+    this.pipes,
+    this.launch,
+    this.transport,
+    this.workspace,
+    this.staging,
+    this.startup,
+    this.createCall,
+    this.admission,
+    this.checkOwner,
+    this.afterGroup,
+    this.afterFrame, {
+    this.beginOutput,
+    this.afterResult,
+  }) {
+    unawaited(
+      _result.future.then<void>((_) {}, onError: (Object _, StackTrace _) {}),
+    );
+  }
+  final ImportedLinkedDartDiagnosticsRequest request;
+  final Object issuer;
+  final ImportedLinkedDartOwnedPipes pipes;
+  final ImportedLinkedDartWorkspaceLaunch launch;
+  final List<int> transport, workspace, staging;
+  final _NativeObserverStartup startup;
+  final _NativeFixedCall Function() createCall;
+  final _NativeStagingCallAdmission admission;
+  final void Function() checkOwner;
+  final void Function()? afterGroup, afterFrame, beginOutput, afterResult;
+  ImportedLinkedDartBoundedReleaseWrite? _releaseWriter;
+  final _result = Completer<void>(), _done = Completer<void>();
+  _NativeFixedCall? _call;
+  ImportedLinkedDartSpawnPublication? _publication;
+  bool _started = false, _stopped = false, succeeded = false;
+  Future<void> get result => _result.future;
+  Future<void> get settled => _done.future;
+  bool get nativeEntered => _call?.entered == true;
+  bool get processSettled =>
+      !nativeEntered ||
+      (_publication?.processSettled == true && !_publication!.ownershipUnknown);
+  void stop() {
+    _stopped = true;
+    succeeded = false;
+    _releaseWriter?.stop();
+    _publication?.stop();
+  }
+
+  void _check() {
+    if (_stopped) throw StateError('Staging preflight stopped.');
+    startup.remaining();
+    checkOwner();
+    startup.remaining();
+    if (_stopped) throw StateError('Staging preflight stopped.');
+  }
+
+  Future<void> _pause() async {
+    _check();
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    _check();
+  }
+
+  List<int>? _read(int index, Pointer<Uint8> buffer) {
+    for (var attempt = 0; attempt < 8; attempt++) {
+      _check();
+      final endpoint = pipes._endpoints[index];
+      endpoint.verify(configured: true);
+      final count = _TransportNative.read(endpoint.fd, buffer, 2049);
+      final error = count < 0 ? _Stamp._errno().value : 0;
+      _check();
+      if (count > 0 && count <= 2049) {
+        return Uint8List.fromList(buffer.asTypedList(count));
+      }
+      if (count == -1 && error == 35) return null;
+      if (count == -1 && error == 4) continue;
+      throw StateError('Staging preflight pipe closed or failed.');
+    }
+    throw StateError('Staging preflight interruption bound exceeded.');
+  }
+
+  void _stderr(Pointer<Uint8> buffer) {
+    if (_read(4, buffer) != null) throw StateError('Staging preflight stderr.');
+  }
+
+  Future<void> run() {
+    if (_started) throw StateError('Staging preflight already attempted.');
+    _started = true;
+    unawaited(
+      _execute()
+          .then<void>(
+            (_) => _result.complete(),
+            onError: (Object e, StackTrace s) => _result.completeError(e, s),
+          )
+          .whenComplete(() => _done.complete()),
+    );
+    return result;
+  }
+
+  Future<void> _execute() async {
+    Pointer<Uint8>? buffer;
+    var collected = false;
+    try {
+      _check();
+      final call = createCall();
+      _call = call;
+      admission.bind(call);
+      call.verifyArguments();
+      call._requireInvocationAdmission();
+      final publication = ImportedLinkedDartSpawnPublication._(
+        request,
+        issuer,
+        _check,
+        call.invoke,
+        _SpawnNative.waitPid,
+        _SpawnNative.killPid,
+        () => _Stamp._errno().value,
+        null,
+        null,
+        null,
+      );
+      _publication = publication;
+      publication.start(request: request, issuer: issuer);
+      _check();
+      final child = publication._publishedPid!;
+      publication._attempt.observeGroup(
+        childPid: child,
+        observedGroup: _SpawnNative.getGroup(child),
+      );
+      afterGroup?.call();
+      _check();
+      final frame = ImportedLinkedDartNativeMetadataFrame._(
+        '${jsonEncode({'version': 1, 'scope': 'asg-linked-staging-parent-preflight', 'pid': child, 'nonce': launch.nonce, 'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(), 'request_sha256': request.digest, 'transport': transport, 'workspace': workspace, 'staging': staging, 'captured_files': 5})}\n',
+        2048,
+      );
+      buffer = _Stamp._allocate(2049).cast<Uint8>();
+      if (buffer.address == 0) {
+        throw StateError('Staging preflight buffer unavailable.');
+      }
+      while (!frame.complete) {
+        final bytes = _read(2, buffer);
+        if (bytes != null) frame.add(bytes);
+        _stderr(buffer);
+        if (!frame.complete) await _pause();
+      }
+      frame.finish();
+      afterFrame?.call();
+      _check();
+      if (beginOutput != null) {
+        if (!admission.preparesWorkspace || request.supportManifest == null) {
+          throw StateError('Original staging output purpose differs.');
+        }
+        final release = utf8.encode(
+          '${jsonEncode({'version': 1, 'scope': 'asg-linked-staging-parent-release', 'pid': child, 'nonce': launch.nonce, 'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(), 'action': 'stage-and-retire'})}\n',
+        );
+        if (release.isEmpty || release.length > 1024) {
+          throw const FormatException('Staging release exceeds bound.');
+        }
+        buffer.asTypedList(release.length).setAll(0, release);
+        _check();
+        // Conservatively irreversible BEFORE even a partial write: a child
+        // may receive the final byte while this owner is being stopped.
+        beginOutput!();
+        _check();
+        final writer = ImportedLinkedDartBoundedReleaseWrite._(
+          release.length,
+          (offset, remaining) {
+            final input = pipes._endpoints[1];
+            input.verify(configured: true);
+            final count = _TransportNative.write(
+              input.fd,
+              buffer! + offset,
+              remaining,
+            );
+            return (count, count < 0 ? _Stamp._errno().value : 0);
+          },
+          _check,
+          _pause,
+        );
+        _releaseWriter = writer;
+        await writer.run();
+        _check();
+        if (!writer.succeeded) throw StateError('Staging release incomplete.');
+        final manifest = request.supportManifest!;
+        final result = ImportedLinkedDartNativeMetadataFrame._(
+          '${jsonEncode({'version': 1, 'scope': 'asg-linked-staging-parent-result', 'pid': child, 'nonce': launch.nonce, 'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(), 'request_sha256': request.digest, 'staged': true, 'retired': true, 'source_files': manifest.files.length + 1, 'source_bytes': manifest.aggregateBytes})}\n',
+          2048,
+        );
+        while (!result.complete) {
+          final bytes = _read(2, buffer);
+          if (bytes != null) result.add(bytes);
+          _stderr(buffer);
+          if (!result.complete) await _pause();
+        }
+        result.finish();
+        afterResult?.call();
+        _check();
+      } else if (admission.preparesWorkspace) {
+        throw StateError('Original staging release callback missing.');
+      }
+      int? status;
+      while ((status = publication._ops!.pollExit(child)) == null) {
+        if (_read(2, buffer) != null) {
+          throw StateError('Trailing staging preflight output.');
+        }
+        _stderr(buffer);
+        await _pause();
+      }
+      _check();
+      if (status != 0 || _read(2, buffer) != null) {
+        throw StateError('Staging preflight exit unavailable.');
+      }
+      _stderr(buffer);
+      _check();
+      collected = true;
+    } finally {
+      try {
+        await _publication?.settle();
+      } finally {
+        succeeded = collected && processSettled && !_stopped;
+        if (buffer != null && buffer.address != 0) _Stamp._free(buffer.cast());
+        _call?.dispose();
+      }
+    }
+    _check();
+    if (!succeeded) throw StateError('Staging preflight did not settle.');
   }
 }

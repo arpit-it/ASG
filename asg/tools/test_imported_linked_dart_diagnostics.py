@@ -27,6 +27,18 @@ import test_imported_linked_commit_edit_comparison as owned_comparison_fixture
 def bootstrap_entry_source(name):
     import re
     text = (Path(__file__).parents[1] / 'lib/services/imported_linked_dart_bootstrap_entry.dart').read_text()
+    staging_tails = {
+        'importedLinkedDartStagingBootstrapPreflight': '_importedLinkedDartStagingPreflightFinish',
+        'importedLinkedDartStagingWorkspacePrepare': '_importedLinkedDartStagingPrepareFinish',
+    }
+    if name in staging_tails:
+        tail = staging_tails[name]
+        composition = re.search(r"\bconst\s+" + re.escape(name) +
+            r"\s*=\s*'\$_importedLinkedDartStagingCapture\$" + re.escape(tail) +
+            r"\$_importedLinkedDartStagingDrain';", text)
+        if composition is not None:
+            return ''.join(bootstrap_entry_source(part) for part in (
+                '_importedLinkedDartStagingCapture', tail, '_importedLinkedDartStagingDrain'))
     marker = re.search(r'\bconst\s+' + re.escape(name) + r'\s*=\s*r' + "'" * 3, text)
     if marker is None:
         if name == 'importedLinkedDartWorkspaceSdkReview':
@@ -58,7 +70,9 @@ class FixedWorkspaceProgramBoundsTests(unittest.TestCase):
                      'importedLinkedDartWorkspacePublicationProbe',
                      'importedLinkedDartWorkspaceSnapshotPrecheck',
                      'importedLinkedDartWorkspaceOwnershipPrecheck',
-                     'importedLinkedDartWorkspaceSdkReview'):
+                     'importedLinkedDartWorkspaceSdkReview',
+                     'importedLinkedDartStagingBootstrapPreflight',
+                     'importedLinkedDartStagingWorkspacePrepare'):
             with self.subTest(purpose=name):
                 source = bootstrap_entry_source(name)
                 self.assertLessEqual(len(source.encode('utf-8')), 32768,
@@ -3099,6 +3113,166 @@ class JobWorkspaceTests(unittest.TestCase):
         job = diagnostics.NonexecutingJobWorkspace(previous.grant, sdk,
             reader.canonical({key:data[key] for key in keys}), comparison, reader)
         return owner, job, parent, body
+
+    def test_nonexecuting_cycle_returns_facts_after_whole_cleanup(self):
+        owner, job, parent, _ = self.support_workspace(nested=True)
+        before = {str(p): p.read_bytes() for p in self.fixture.f.base.rglob('*') if p.is_file()}
+        facts = job.prepare_and_retire()
+        self.assertEqual(dict(facts), dict(staged=True, retired=True,
+            source_files=len(job._sources), source_bytes=sum(map(len, job._sources.values()))))
+        with self.assertRaises(TypeError): facts['staged'] = False
+        self.assertTrue(job._terminal and job._removed)
+        self.assertFalse(owner.fds or owner.scans)
+        self.assertEqual([p.name for p in parent.iterdir()], ['transport'])
+        self.assertEqual({str(p): p.read_bytes() for p in self.fixture.f.base.rglob('*') if p.is_file()}, before)
+        subprocess.Popen.assert_not_called()
+        with self.assertRaises(reader.Refusal): job.prepare_and_retire()
+
+    def test_nonexecuting_cycle_stop_drains_without_returning_facts(self):
+        owner, job, parent, _ = self.support_workspace(nested=True)
+        fence = job.fence
+        def stop():
+            owner.candidate._stop_requested = True
+            return fence()
+        with patch.object(job, 'fence', stop):
+            with self.assertRaises(reader.Refusal): job.prepare_and_retire()
+        self.assertTrue(job._terminal)
+        self.assertFalse(owner.fds or owner.scans)
+        self.assertEqual([p.name for p in parent.iterdir()], ['transport'])
+        subprocess.Popen.assert_not_called()
+
+    def test_nonexecuting_cycle_foreign_output_dominates_stop_and_preserves_tree(self):
+        owner, job, parent, _ = self.support_workspace(nested=True)
+        self.expected_uncertain.add(id(owner))
+        prepare = job.prepare
+        foreign = None
+        def insert_foreign():
+            nonlocal foreign
+            result = prepare()
+            foreign = Path(job.work_path) / 'foreign-output'
+            foreign.write_bytes(b'caller-owned; preserve')
+            owner.candidate._stop_requested = True
+            return result
+        self.addCleanup(setattr, owner.candidate, '_stop_requested', False)
+        with patch.object(job, 'prepare', insert_foreign):
+            with self.assertRaises(reader.Refusal) as failure: job.prepare_and_retire()
+        self.assertEqual(failure.exception.reason, 'cleanup_uncertain')
+        self.assertTrue(job._terminal and owner.uncertain)
+        self.assertFalse(job._removed)
+        self.assertEqual(foreign.read_bytes(), b'caller-owned; preserve')
+        self.assertTrue(Path(job.source_path).is_file())
+        self.assertEqual((parent / 'transport').read_bytes(), b'caller-owned transport')
+        self.assertFalse(owner.fds or owner.scans)
+        subprocess.Popen.assert_not_called()
+
+    def test_nonexecuting_cycle_changed_sdk_refuses_without_new_output(self):
+        owner, job, parent, _ = self.support_workspace(nested=True)
+        (self.sdk / 'version').write_bytes(b'3.10.1\n')
+        with patch.object(os, 'mkdir', side_effect=AssertionError('No changed-SDK staging')):
+            with self.assertRaises(reader.Refusal) as failure: job.prepare_and_retire()
+        self.assertEqual(failure.exception.reason, 'input_changed')
+        self.assertTrue(job._terminal)
+        self.assertFalse(owner.fds or owner.scans)
+        self.assertEqual([p.name for p in parent.iterdir()], ['transport'])
+        self.assertEqual((self.sdk / 'version').read_bytes(), b'3.10.1\n')
+        subprocess.Popen.assert_not_called()
+
+    def captured_staging_case(self):
+        # Helper-level fixture only: actual native provenance/release acceptance
+        # remains a separate Mac host test. These owned directories exercise the
+        # consumer's real acquisition, staging and retirement, without execution.
+        previous, job, _, _ = self.support_workspace(nested=True)
+        raw = job.raw
+        previous.finish_cleanup()
+        base = self.fixture.f.base
+        transport, stage = base / 'captured-input', base / 'captured-stage'
+        transport.mkdir(mode=0o700); stage.mkdir(mode=0o700)
+        (transport / 'input').write_bytes(b'original captured fixture')
+        originals = tuple(os.open(p, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                          for p in (transport, stage))
+        for fd in originals: self.addCleanup(os.close, fd)
+        original_stamps = tuple(reader.signature(os.fstat(fd)) for fd in originals)
+        source_stamp = reader.signature(os.stat(transport / 'input'))
+        candidate = self.fixture.c
+
+        class Producer:
+            owner = None
+            parents = epochs = ()
+            bound = adopted = finished = granted = False
+
+            def verify_staging_entries(producer):
+                if reader.signature(os.fstat(originals[0])) != original_stamps[0]:
+                    raise reader.Refusal('input_changed')
+                if reader.signature(os.stat(transport / 'input')) != source_stamp:
+                    raise reader.Refusal('input_changed')
+                current = reader.signature(os.fstat(originals[1]))
+                if current[:3] != original_stamps[1][:3]:
+                    raise reader.Refusal('input_changed')
+
+            def verify_staging_inputs(producer):
+                producer.verify_staging_entries()
+                if sorted(os.listdir(transport)) != ['input']:
+                    raise reader.Refusal('input_changed')
+
+            def bind_staging_owner(producer, owner, supplied, c, comparison_module, reader_module):
+                if (producer.bound or supplied != raw or c is not candidate
+                        or comparison_module is not comparison or reader_module is not reader):
+                    raise reader.Refusal('invalid_output')
+                producer.bound = True; producer.owner = owner
+                producer.verify_staging_inputs()
+
+            def adopt_staging_owner(producer, owner):
+                if producer.adopted or owner is not producer.owner:
+                    raise reader.Refusal('invalid_output')
+                producer.adopted = True
+                producer.parents = owner._open_parent_directories(originals, producer.verify_staging_entries)
+                producer.epochs = tuple(owner._sdk_parent_epochs[fd] for fd in producer.parents)
+                return producer.parents
+
+            def create_staging_bootstrap(producer, owner, sdk):
+                if producer.granted or owner is not producer.owner or sdk.owner is not owner:
+                    raise reader.Refusal('invalid_output')
+                producer.granted = True
+                return diagnostics.OwnedJobBootstrapGrant(owner, held_fd=producer.parents[1],
+                    path=str(stage), expected_identity=original_stamps[1][:2])
+
+            def finish_staging_owner(producer, owner):
+                if producer.finished or owner is not producer.owner:
+                    raise reader.Refusal('cleanup_uncertain')
+                producer.finished = True
+                for fd, epoch in zip(producer.parents, producer.epochs):
+                    if owner._sdk_parent_epochs.get(fd) is not epoch:
+                        owner.uncertain = True
+                    else: owner.close(fd)
+
+        producer = Producer()
+        snapshot = (diagnostics, comparison, reader, candidate, raw)
+        return producer, snapshot, transport, stage
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'Original parent adoption uses the Mac native descriptor path')
+    def test_captured_staging_consumer_fresh_acquisition_then_whole_retirement(self):
+        producer, snapshot, transport, stage = self.captured_staging_case()
+        before = {str(p): p.read_bytes() for p in self.fixture.f.base.rglob('*') if p.is_file()}
+        facts = diagnostics._stage_captured_workspace(producer, snapshot, time.monotonic() + 5)
+        self.assertTrue(facts['staged'] and facts['retired'])
+        self.assertTrue(producer.bound and producer.adopted and producer.granted and producer.finished)
+        self.assertFalse(producer.owner.fds or producer.owner.scans)
+        self.assertEqual(list(stage.iterdir()), [])
+        self.assertEqual({str(p): p.read_bytes() for p in self.fixture.f.base.rglob('*') if p.is_file()}, before)
+        subprocess.Popen.assert_not_called()
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'Original parent adoption uses the Mac native descriptor path')
+    def test_captured_staging_consumer_changed_sdk_never_mints_bootstrap(self):
+        producer, snapshot, _, stage = self.captured_staging_case()
+        (self.sdk / 'version').write_bytes(b'3.10.1\n')
+        with self.assertRaises(reader.Refusal) as failure:
+            diagnostics._stage_captured_workspace(producer, snapshot, time.monotonic() + 5)
+        self.assertEqual(failure.exception.reason, 'input_changed')
+        self.assertTrue(producer.finished)
+        self.assertFalse(producer.granted)
+        self.assertFalse(producer.owner.fds or producer.owner.scans)
+        self.assertEqual(list(stage.iterdir()), [])
+        subprocess.Popen.assert_not_called()
 
     def test_memory_only_analyzer_argv_requires_live_fixed_input_admission(self):
         owner, job, parent, _ = self.support_workspace(nested=True)
@@ -6292,6 +6466,225 @@ class FixedCatalogObserverTests(unittest.TestCase):
         code,out,err,scans,closed,seen=self.run_observer(stage='release_wait')
         self.assertEqual(code,2);self.assertEqual(out,'');self.assertEqual(scans,[])
         self.assertEqual(closed,[90,91,0])
+
+
+class StagingBootstrapPreflightTests(unittest.TestCase):
+    """Static admission only: descriptor access is trapped, no worker grant."""
+    def context(self):
+        names = ('imported_linked_dart_diagnostics.py',
+                 'imported_linked_commit_edit_comparison.py',
+                 'imported_linked_commit_copy_recheck.py', 'prepare_self_candidate.py')
+        root = '/private/tmp/asg-owned'
+        return dict(version=3, scope='imported-linked-dart-staging-launch',
+            root=root + '/transport-abc123', device=1, inode=2, nonce='a' * 32,
+            request_sha256='b' * 64, request_byte_length=1,
+            assets=[dict(name=name, byte_length=1, sha256='c' * 64) for name in names],
+            budget_ms=30000, workspace_root=root + '/workspace-parent-def456',
+            workspace_device=1, workspace_inode=3,
+            staging_root=root + '/workspace-parent-def456/stage-parent-' + 'a' * 32,
+            staging_device=1, staging_inode=4)
+
+    def run_entry(self, raw, *, platform='darwin', legacy=False):
+        import contextlib
+        import io
+        import signal
+        import fcntl
+        import select
+        source = bootstrap_entry_source('importedLinkedDartWorkspaceBootstrapPreflight'
+                                       if legacy else 'importedLinkedDartStagingBootstrapPreflight')
+        calls, output, errors = [], io.StringIO(), io.StringIO()
+        def forbidden(name):
+            def call(*args, **kwargs):
+                calls.append(name)
+                raise AssertionError('No native admission in supplied-data test')
+            return call
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(sys, 'platform', platform))
+            stack.enter_context(patch.object(sys, 'argv', ['<fixed-app-preflight>', raw]))
+            stack.enter_context(patch.object(sys, 'stdout', output))
+            stack.enter_context(patch.object(sys, 'stderr', errors))
+            stack.enter_context(patch.object(signal, 'signal'))
+            for name in ('fstat', 'stat', 'open', 'scandir', 'getpid', 'getpgrp', 'umask'):
+                stack.enter_context(patch.object(os, name, side_effect=forbidden(name)))
+            with self.assertRaises(SystemExit) as exited:
+                exec(compile(source, '<fixed-app-preflight>', 'exec'), {'__name__':'__fixture__'})
+        self.assertEqual(exited.exception.code, 2)
+        self.assertEqual(output.getvalue(), '')
+        self.assertTrue(errors.getvalue())
+        return calls
+
+    def test_valid_staging_context_reaches_only_guarded_process_check(self):
+        source = bootstrap_entry_source('importedLinkedDartStagingBootstrapPreflight')
+        self.assertLessEqual(len(source.encode('utf-8')), 8192)
+        self.assertEqual(self.run_entry(reader.canonical(self.context())), ['getpid'])
+
+    def test_staging_context_rejects_malformed_labels_before_any_native_observation(self):
+        data = self.context()
+        variants = [dict(version=True), dict(version=3.0), dict(version=2),
+            dict(scope='imported-linked-dart-workspace-launch'), dict(staging_inode=True),
+            dict(staging_inode=0), dict(staging_inode=2), dict(staging_inode=3),
+            dict(staging_device=2), dict(nonce='0' * 32), dict(budget_ms=True),
+            dict(budget_ms=30001), dict(request_byte_length=65537),
+            dict(staging_root=data['workspace_root'] + '/stage-parent-' + 'd' * 32),
+            dict(staging_root='/private/tmp/foreign/stage-parent-' + 'a' * 32),
+            dict(root='/private/tmp/asg-owned/other-abc123'),
+            dict(workspace_root='/private/tmp/asg-owned/other-def456'),
+            dict(staging_root=data['staging_root'] + '/..'),
+            dict(assets=data['assets'][::-1]),
+            dict(assets=[{**data['assets'][0], 'byte_length':True}, *data['assets'][1:]])]
+        raw = reader.canonical(data)
+        for changed in variants:
+            with self.subTest(changed=changed):
+                self.assertEqual(self.run_entry(reader.canonical({**data, **changed})), [])
+        for malformed in (raw + '\n', raw.replace('"version":3', '"version":3,"version":3', 1),
+                          reader.canonical({**data, 'extra':False}), '[]', 'null'):
+            with self.subTest(raw=malformed):
+                self.assertEqual(self.run_entry(malformed), [])
+
+    def test_staging_and_legacy_contexts_cannot_cross_purposes_or_platforms(self):
+        data = self.context()
+        legacy = {key:value for key,value in data.items() if not key.startswith('staging_')}
+        legacy.update(version=2, scope='imported-linked-dart-workspace-launch')
+        raw, previous = reader.canonical(data), reader.canonical(legacy)
+        self.assertEqual(self.run_entry(raw, legacy=True), [])
+        self.assertEqual(self.run_entry(previous), [])
+        self.assertEqual(self.run_entry(previous, legacy=True), ['getpid'])
+        for platform in ('linux', 'win32'):
+            with self.subTest(platform=platform):
+                self.assertEqual(self.run_entry(raw, platform=platform), [])
+
+
+@unittest.skipUnless(sys.platform == 'darwin', 'Actual owned three-parent Mac preflight')
+class NativeStagingBootstrapPreflightTests(unittest.TestCase):
+    """Fixed app program with owned fixture FDs, not production grant evidence."""
+    def run_owned(self, *, foreign=False, alias=False, invalid_utf8=False, wrong_hash=False,
+                  prepare=False, request_body=None, real_helpers=False, release_mode="valid"):
+        import select
+        import signal
+        import time
+        import tempfile
+        source = bootstrap_entry_source('importedLinkedDartStagingWorkspacePrepare' if prepare
+                                        else 'importedLinkedDartStagingBootstrapPreflight')
+        with tempfile.TemporaryDirectory(prefix='asg404-native-stage-preflight-') as temporary:
+            base = Path(temporary).resolve()
+            transport, workspace = base/'transport-abc123', base/'workspace-parent-def456'
+            transport.mkdir(mode=0o700); workspace.mkdir(mode=0o700)
+            stage = workspace/('stage-parent-' + 'a'*32); stage.mkdir(mode=0o700)
+            data = StagingBootstrapPreflightTests().context()
+            data.update(root=str(transport), workspace_root=str(workspace), staging_root=str(stage))
+            request = request_body if request_body is not None else b'{"fixture":"captured data only"}'
+            (transport/'request.json').write_bytes(request); (transport/'request.json').chmod(0o400)
+            data.update(request_sha256=hashlib.sha256(request).hexdigest(), request_byte_length=len(request))
+            for row in data['assets']:
+                body = ((Path(__file__).parent / row['name']).read_bytes() if real_helpers
+                        else b'raise RuntimeError("captured data must never execute")\n')
+                if invalid_utf8 and row is data['assets'][0]: body = b'\xff'
+                (transport/row['name']).write_bytes(body); (transport/row['name']).chmod(0o400)
+                row.update(byte_length=len(body), sha256=hashlib.sha256(body).hexdigest())
+            if wrong_hash: data['assets'][0]['sha256'] = '0' * 64
+            if foreign: (stage/'foreign').write_bytes(b'preserve owned canary')
+            before = {str(p):p.read_bytes() for p in base.rglob('*') if p.is_file()}
+            descriptors=set(); child=None; waited=False
+            def own(fd): descriptors.add(fd); return fd
+            def close(fd):
+                if fd in descriptors: os.close(fd); descriptors.remove(fd)
+            try:
+                roots=[own(os.open(path,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)) for path in (transport,workspace,stage)]
+                self.assertTrue(all(fd not in (0,1,2,90,91,92) for fd in roots))
+                full=lambda info:reader.signature(info)+(info.st_uid,info.st_gid)
+                stamps=[full(os.fstat(fd)) for fd in roots]
+                for prefix,fd in zip(('', 'workspace_', 'staging_'),roots):
+                    info=os.fstat(fd); data[prefix+'device']=info.st_dev; data[prefix+'inode']=info.st_ino
+                raw=reader.canonical(data)
+                stdout=tuple(own(fd) for fd in os.pipe()); stderr=tuple(own(fd) for fd in os.pipe())
+                stdin=tuple(own(fd) for fd in os.pipe()) if prepare else None
+                null=stdin[0] if stdin is not None else own(os.open('/dev/null',os.O_RDONLY))
+                released=False
+                pairs=[(null,0),(stdout[1],1),(stderr[1],2),(roots[0],90),(roots[1],91),(roots[1] if alias else roots[2],92)]
+                self.assertTrue(all(fd not in (0,1,2,90,91,92) for fd,_ in pairs))
+                actions=[(os.POSIX_SPAWN_DUP2,fd,target) for fd,target in pairs]
+                actions += [(os.POSIX_SPAWN_CLOSE,fd) for fd in sorted({fd for fd,_ in pairs})]
+                child=os.posix_spawn(sys.executable,[sys.executable,'-I','-S','-B','-c',source,raw],
+                    {'PATH':'/usr/bin:/bin','PYTHONDONTWRITEBYTECODE':'1'},file_actions=actions,setpgroup=0)
+                close(stdout[1]);close(stderr[1]);close(null)
+                output={stdout[0]:bytearray(),stderr[0]:bytearray()}; reading=set(output); status=None
+                deadline=time.monotonic()+7
+                while reading or not waited:
+                    self.assertLess(time.monotonic(),deadline,'Owned fixed preflight exceeded deadline')
+                    for fd in select.select(list(reading),[],[],0.02)[0]:
+                        block=os.read(fd,4097)
+                        if block:
+                            output[fd].extend(block);self.assertLessEqual(len(output[fd]),4096)
+                            if prepare and fd==stdout[0] and b'\n' in output[fd] and not released:
+                                initial=json.loads(output[fd].split(b'\n',1)[0])
+                                self.assertEqual(initial['pid'],child)
+                                packet=dict(version=1,scope='asg-linked-staging-parent-release',pid=child,
+                                    nonce=data['nonce'],context_sha256=hashlib.sha256(raw.encode()).hexdigest(),
+                                    action='stage-and-retire')
+                                if release_mode=='wrong_nonce':packet['nonce']='b'*32
+                                if release_mode!='eof':
+                                    encoded=(reader.canonical(packet)+'\n').encode()
+                                    self.assertEqual(os.write(stdin[1],encoded),len(encoded))
+                                close(stdin[1]);released=True
+                        else:reading.remove(fd);close(fd)
+                    if not waited:
+                        found,status=os.waitpid(child,os.WNOHANG)
+                        if found: waited=True
+                after=[full(os.fstat(fd)) for fd in roots]
+                self.assertEqual(after[:2],stamps[:2])
+                if prepare:
+                    self.assertEqual(tuple(after[2][i] for i in (0,1,2,7,8)),
+                                     tuple(stamps[2][i] for i in (0,1,2,7,8)))
+                    self.assertEqual(list(stage.iterdir()),[] if not foreign else [stage/'foreign'])
+                else:self.assertEqual(after,stamps)
+                self.assertEqual({str(p):p.read_bytes() for p in base.rglob('*') if p.is_file()},before)
+                return os.waitstatus_to_exitcode(status),bytes(output[stdout[0]]),bytes(output[stderr[0]]),data,child,stamps
+            finally:
+                if child is not None and not waited:
+                    try:os.kill(child,signal.SIGKILL)
+                    except ProcessLookupError:pass
+                    os.waitpid(child,0)
+                for fd in tuple(descriptors):close(fd)
+
+    def test_actual_native_three_parent_capture_is_data_only_and_preserves_parent_handles(self):
+        code,output,errors,data,child,stamps=self.run_owned()
+        self.assertEqual((code,errors),(0,b''))
+        frame=json.loads(output,object_pairs_hook=reader.unique)
+        self.assertEqual(frame,dict(version=1,scope='asg-linked-staging-parent-preflight',pid=child,
+            nonce=data['nonce'],context_sha256=hashlib.sha256(reader.canonical(data).encode()).hexdigest(),
+            request_sha256=data['request_sha256'],transport=list(stamps[0]),workspace=list(stamps[1]),
+            staging=list(stamps[2]),captured_files=5))
+
+    def test_actual_native_alias_and_foreign_stage_refuse_without_mutation(self):
+        for change in (dict(alias=True),dict(foreign=True),dict(invalid_utf8=True),dict(wrong_hash=True)):
+            with self.subTest(change=change):
+                code,output,errors,_,_,_=self.run_owned(**change)
+                self.assertEqual((code,output),(2,b''));self.assertTrue(errors)
+    def test_actual_fixed_staging_release_refusal_never_executes_captured_helpers(self):
+        for release in ('wrong_nonce','eof'):
+            with self.subTest(release=release):
+                code,output,errors,_,_,_=self.run_owned(prepare=True,release_mode=release)
+                self.assertEqual(code,2);self.assertTrue(errors)
+                self.assertEqual(len(output.splitlines()),1)
+                self.assertEqual(json.loads(output)['scope'],'asg-linked-staging-parent-preflight')
+
+    def test_actual_fixed_staging_child_prepares_and_retires_owned_support_layout(self):
+        fixture=JobWorkspaceTests();fixture.setUp()
+        try:
+            owner,job,_,_=fixture.support_workspace(nested=True)
+            raw=job.raw;owner.finish_cleanup()
+            before={str(p):p.read_bytes() for p in fixture.fixture.f.base.rglob('*') if p.is_file()}
+            code,output,errors,data,child,_=self.run_owned(prepare=True,request_body=raw.encode(),real_helpers=True)
+            self.assertEqual((code,errors),(0,b''))
+            frames=output.splitlines();self.assertEqual(len(frames),2)
+            result=json.loads(frames[1])
+            self.assertEqual(result,dict(version=1,scope='asg-linked-staging-parent-result',pid=child,
+                nonce=data['nonce'],context_sha256=hashlib.sha256(reader.canonical(data).encode()).hexdigest(),
+                request_sha256=data['request_sha256'],staged=True,retired=True,
+                source_files=2,source_bytes=sum(map(len,job._sources.values()))))
+            self.assertEqual({str(p):p.read_bytes() for p in fixture.fixture.f.base.rglob('*') if p.is_file()},before)
+        finally:fixture.doCleanups()
+
 
 
 if __name__ == '__main__':
