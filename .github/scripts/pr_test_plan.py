@@ -188,6 +188,16 @@ def make_plan(root, changes, tracked):
                 'python': [], 'format': [], 'flutter_checks': False,
                 'requires_flutter': False, 'requires_browser': False}
     chosen = manifest(root, changes, tracked)
+    # A same-stem or concurrently changed test does not establish coverage of
+    # shared fixtures. Dart imports can be conditional, exported or generated;
+    # do not guess a dependency graph from a permissive text scan. A changed
+    # explicit manifest is the existing reviewable authority for this case.
+    shared_helpers = [path for _, path in changes
+                      if path.startswith('asg/test/') and path.endswith('.dart')
+                      and test_kind(path) is None]
+    require(not shared_helpers or chosen['flutter'] or chosen['browser'],
+            'Changed shared Dart test helpers need a changed explicit test manifest '
+            'listing relevant direct and transitive consumer tests.')
     dart = set(chosen['flutter'])
     browser_explicit = set(chosen['browser'])
     python = set(chosen['python'])
