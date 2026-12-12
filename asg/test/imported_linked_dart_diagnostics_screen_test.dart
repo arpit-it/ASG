@@ -9,8 +9,10 @@ import 'package:asg/services/saved_linked_dart_observation_store.dart';
 
 import 'package:flutter/material.dart';
 import 'package:asg/models/imported_linked_dart_diagnostics.dart';
+import 'package:asg/models/saved_linked_dart_observation.dart';
 
-import 'imported_linked_dart_diagnostics_test.dart' show reviewData, Fixture;
+import 'imported_linked_dart_diagnostics_test.dart'
+    show reviewData, diagnosticsData, Fixture;
 import 'imported_linked_dart_diagnostics_store_test.dart'
     show recordsForDiagnosticFixture;
 
@@ -24,14 +26,82 @@ import 'imported_commit_copy_screen_test.dart' show reveal;
 
 void main() {
   testWidgets(
+    'saved captured scope stays visible without current inputs or authority',
+    (t) async {
+      final fixture = Fixture(capturedSupport: true);
+      final request = fixture.diagnostics(includeCapturedSupport: true);
+      final saved = SavedLinkedDartObservation.capture(
+        ImportedLinkedDartDiagnosticsObservation.fromJson(
+          jsonEncode(diagnosticsData(request)),
+          request: request,
+        ),
+      );
+      final records = SavingRecords()
+        ..values.addAll(recordsForDiagnosticFixture(fixture).values);
+      records.values[SavedLinkedDartObservationStore.key(saved.root)] =
+          saved.recordJson;
+      records.values[InspectedFolderStore.key] = '[]';
+      final host = f.Host()
+        ..supported = false
+        ..analysisSupported = false;
+      final c = f.controller(records, host, fixture: fixture);
+      await t.pumpWidget(
+        MaterialApp(home: ImportedLinkedDartDiagnosticsScreen(controller: c)),
+      );
+      await t.pumpAndSettle();
+      expect(c.savedObservation!.recordJson, saved.recordJson);
+      await reveal(
+        t,
+        find.textContaining(
+          'Historical provenance does not restore review consent',
+        ),
+      );
+      expect(
+        find.textContaining(
+          'Historical provenance does not restore review consent',
+        ),
+        findsOneWidget,
+      );
+      await reveal(
+        t,
+        find.text(
+          'Context selected file: ${request.supportManifest!.selectedPath}',
+        ),
+      );
+      expect(
+        find.text(
+          'Context selected file: ${request.supportManifest!.selectedPath}',
+        ),
+        findsOneWidget,
+      );
+      await reveal(t, find.textContaining(request.supportManifest!.digest));
+      expect(
+        find.textContaining(request.supportManifest!.digest),
+        findsOneWidget,
+      );
+      await reveal(
+        t,
+        find.textContaining(request.supportManifest!.files.single.digest),
+      );
+      expect(
+        find.textContaining(request.supportManifest!.files.single.digest),
+        findsOneWidget,
+      );
+      expect((host.reviews, host.analyses), (0, 0));
+      expect(c.canDiagnose, false);
+      expect(c.sdkReviewCurrent, false);
+      expect(c.includeCapturedSupport, false);
+      await t.pumpWidget(const SizedBox());
+      await t.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
     'captured peers require explicit scope and frozen confirmation before dispatch',
     (t) async {
       final fixture = Fixture(capturedSupport: true), host = f.Host();
-      final c = f.controller(
-        recordsForDiagnosticFixture(fixture),
-        host,
-        fixture: fixture,
-      );
+      final records = recordsForDiagnosticFixture(fixture);
+      final c = f.controller(records, host, fixture: fixture);
       await t.pumpWidget(
         MaterialApp(home: ImportedLinkedDartDiagnosticsScreen(controller: c)),
       );
@@ -68,6 +138,37 @@ void main() {
       await t.tap(find.text('Allow one isolated analysis'));
       await t.pumpAndSettle();
       expect(host.analyses, 1);
+      final beforeSave = Map.of(records.values);
+      await reveal(t, find.text('Review observation save'));
+      await t.tap(find.text('Review observation save'));
+      await t.pumpAndSettle();
+      final dialog = find.byType(AlertDialog);
+      expect(
+        find.descendant(
+          of: dialog,
+          matching: find.textContaining(manifest.digest),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: dialog,
+          matching: find.textContaining(manifest.files.single.digest),
+        ),
+        findsOneWidget,
+      );
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(records.values, beforeSave);
+      expect(records.writes, everyElement(isEmpty));
+      expect(host.analyses, 1);
+      await reveal(t, find.textContaining(manifest.digest));
+      expect(find.textContaining(manifest.digest), findsOneWidget);
+      expect(
+        c.result!.request.supportManifest!.recordJson,
+        manifest.recordJson,
+      );
+
       await t.pumpWidget(const SizedBox());
       await t.pumpAndSettle();
     },
