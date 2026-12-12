@@ -1614,8 +1614,8 @@ def linked_analyzer_findings(errors, selected_path, text, reader):
 class NonexecutingJobWorkspace:
     """One-use SDK/source preparation with an explicit fixed SDK-tool consumer.
 
-    Preparation alone grants no execution authority. Only analyzer_handshake
-    consumes this original owner for the fixed confined version/shutdown exchange.
+    Preparation alone grants no execution authority. Only the explicit fixed
+    analyzer consumers use this original owner for their confined SDK exchanges.
     Construct/retain this object BEFORE calling prepare, so every failed partial
     remains available to cleanup. Success requires final original-input fences
     after every output's removal/absence proof and before exactly one owner close.
@@ -1674,9 +1674,18 @@ class NonexecutingJobWorkspace:
         This never runs project source or yields a reusable execution grant.
         Publisher checks, analyzer pipes and exact process stay on this owner.
         """
+        return self._run_fixed_analyzer(selected_file=False)
+
+    def selected_file_diagnostics(self):
+        """Return only validated selected-file findings on this original clone."""
+        return self._run_fixed_analyzer(selected_file=True)
+
+    def _run_fixed_analyzer(self, *, selected_file):
         import select
         import subprocess
         import resource
+        if type(selected_file) is not bool:
+            raise self.reader.Refusal('invalid_output')
         self.owner.check()
         if (not self._prepared or self._terminal or not self._analyzer_inputs
                 or self._handshake_attempted or self._publisher_attempted
@@ -1708,9 +1717,11 @@ class NonexecutingJobWorkspace:
                 close_fds=True, preexec_fn=limits))
             for fd in pipes.child: owner.close(fd)
             protocol = self.analyzer_protocol()
-            def request(identifier, method):
+            def request(identifier, method, params=None):
                 protocol.begin(identifier)
-                packet = json.dumps(dict(id=identifier, method=method),
+                value = dict(id=identifier, method=method)
+                if params is not None: value['params'] = params
+                packet = json.dumps(value,
                                     separators=(',', ':')).encode() + b'\n'
                 offset = 0
                 while offset < len(packet):
@@ -1730,6 +1741,7 @@ class NonexecutingJobWorkspace:
             eof = set()
             total = 0
             version = shutdown = False
+            phase, findings = 0, None
             process = guard._process
             while len(eof) < 2 or process.poll() is None:
                 owner.check()
@@ -1751,32 +1763,48 @@ class NonexecutingJobWorkspace:
                         if not 0 < len(line) <= 32768:
                             raise self.reader.Refusal('output_limit')
                         raw = bytes(line)
-                        # Actual server.shutdown has an exact id-only ack.
-                        # Normalize ONLY this pending fixed shutdown phase;
-                        # legacy/full-analysis protocol validation is unchanged.
-                        if version and not shutdown:
+                        # Empty roots/shutdown replies may have exact id-only
+                        # acknowledgements. Normalize only the pending fixed
+                        # phase; the shared strict frame parser stays unchanged.
+                        empty_ack = ('2' if phase == 1 else '4') if selected_file else '2'
+                        if (not shutdown and version
+                                and (not selected_file or phase in (1, 3))):
                             value = json.loads(raw.decode('utf-8'),
                                                object_pairs_hook=self.reader.unique)
-                            if value == {'id':'2'}:
-                                raw = b'{"id":"2","result":{}}'
+                            if value == {'id':empty_ack}:
+                                raw = json.dumps(dict(id=empty_ack, result={}),
+                                    separators=(',', ':')).encode('utf-8')
                         result = protocol.frame(raw)
                         if result is not None:
-                            if not version:
-                                version = True
-                                request('2', 'server.shutdown')
-                            elif not shutdown and result == {}:
-                                shutdown = True
+                            if phase == 0:
+                                version, phase = True, 1
+                                if selected_file:
+                                    request('2', 'analysis.setAnalysisRoots',
+                                            dict(included=[self.root + '/source'], excluded=[]))
+                                else: request('2', 'server.shutdown')
+                            elif selected_file and phase == 1 and result == {}:
+                                phase = 2
+                                request('3', 'analysis.getErrors', dict(file=self.source_path))
+                            elif selected_file and phase == 2 and set(result) == {'errors'}:
+                                findings = self.analyzer_findings(result['errors'])
+                                phase = 3
+                                request('4', 'server.shutdown')
+                            elif result == {} and (not selected_file or phase == 3):
+                                shutdown, phase = True, 4
                             else: raise self.reader.Refusal('protocol')
                     if len(buffers[fd]) > 32768:
                         raise self.reader.Refusal('output_limit')
             guard.drain()
             owner.check()
             if (not version or not shutdown or buffers[stdout]
-                    or process.poll() != 0):
+                    or process.poll() != 0
+                    or selected_file and (not protocol.complete or findings is None)):
                 raise self.reader.Refusal('protocol')
             self.fence()
-            return MappingProxyType(dict(publishers, protocol_version='1.40.1',
-                                         shutdown_completed=True))
+            facts = dict(publishers, protocol_version='1.40.1', shutdown_completed=True)
+            if selected_file:
+                facts.update(selected_file_only=True, findings=findings)
+            return MappingProxyType(facts)
         except (OSError, ValueError, TypeError, UnicodeError):
             raise self.reader.Refusal('protocol') from None
         finally:
@@ -1922,7 +1950,12 @@ class NonexecutingJobWorkspace:
         """Release startup facts only after this whole original owner retires."""
         return self._prepare_and_retire(analyzer_inputs=False, handshake=True)
 
-    def _prepare_and_retire(self, *, analyzer_inputs, publisher_review=False, handshake=False):
+    def selected_file_diagnostics_and_retire(self):
+        """Expose selected-file findings only after whole original cleanup."""
+        return self._prepare_and_retire(analyzer_inputs=False, selected_file=True)
+
+    def _prepare_and_retire(self, *, analyzer_inputs, publisher_review=False,
+                            handshake=False, selected_file=False):
         """Complete one fixed staging/tool cycle; expose facts only after cleanup.
 
         The caller must already retain this original workspace and its bootstrap
@@ -1930,12 +1963,13 @@ class NonexecutingJobWorkspace:
         Cleanup failure deliberately dominates preparation failure.
         """
         if (self._started or self._terminal or self._analyzer_inputs
-                or type(publisher_review) is not bool or type(handshake) is not bool
-                or sum((publisher_review, analyzer_inputs, handshake)) > 1):
+                or any(type(value) is not bool for value in (
+                    analyzer_inputs, publisher_review, handshake, selected_file))
+                or sum((publisher_review, analyzer_inputs, handshake, selected_file)) > 1):
             raise self.reader.Refusal('invalid_output')
         counts = None
         try:
-            if analyzer_inputs or handshake: self.prepare(analyzer_inputs=True)
+            if analyzer_inputs or handshake or selected_file: self.prepare(analyzer_inputs=True)
             else: self.prepare()
             self.fence()
             counts = dict(source_files=len(self._sources),
@@ -1944,6 +1978,8 @@ class NonexecutingJobWorkspace:
                 counts.update(self.review_publishers())
             if handshake:
                 counts.update(self.analyzer_handshake())
+            if selected_file:
+                counts.update(self.selected_file_diagnostics())
             if analyzer_inputs:
                 counts.update(analyzer_inputs=True, work_files=2,
                               work_bytes=self.owner.sdk_budget.work_bytes)
@@ -2818,17 +2854,17 @@ def _captured_staging_transport(producer, snapshot):
     return Transport()
 
 
-def _stage_captured_workspace(producer, snapshot, deadline, *, analyzer_inputs=False, publisher_review=False, handshake=False):
+def _stage_captured_workspace(producer, snapshot, deadline, *, analyzer_inputs=False, publisher_review=False, handshake=False, selected_file=False):
     """Consume the original release, freshly acquire inputs, stage and retire.
 
     Returns bounded data only after complete owner cleanup. Only the explicit
-    fixed handshake purpose runs the confined SDK analyzer; project source is
+    fixed analyzer purposes run the confined SDK tool; project source is
     never executed. The caller still owes an independent native empty-parent
     observation after this child's exact group settles.
     """
     if (type(analyzer_inputs) is not bool or type(publisher_review) is not bool
-            or type(handshake) is not bool
-            or sum((analyzer_inputs, publisher_review, handshake)) > 1):
+            or type(handshake) is not bool or type(selected_file) is not bool
+            or sum((analyzer_inputs, publisher_review, handshake, selected_file)) > 1):
         raise ValueError('invalid_fixed_input_purpose')
     _, comparison, reader, candidate, raw = snapshot
     data, reviewed, compared, _ = diagnostics_request(raw, comparison, reader)
@@ -2850,6 +2886,7 @@ def _stage_captured_workspace(producer, snapshot, deadline, *, analyzer_inputs=F
             raise reader.Refusal('input_changed')
         grant = transport.create_bootstrap(sdk)
         job = NonexecutingJobWorkspace(grant, sdk, raw, comparison, reader)
+        if selected_file: return job.selected_file_diagnostics_and_retire()
         if handshake: return job.handshake_and_retire()
         if publisher_review: return job.review_publishers_and_retire()
         if analyzer_inputs: return job.prepare_analyzer_inputs_and_retire()

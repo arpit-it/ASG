@@ -3093,6 +3093,132 @@ class JobWorkspaceTests(unittest.TestCase):
         subprocess.Popen.assert_not_called()
         with self.assertRaises(reader.Refusal): job.handshake_and_retire()
 
+    def test_selected_file_diagnostics_fixed_phases_paths_and_bounded_findings(self):
+        read = os.read
+        for mode, expected in [('clean', None), ('finding', None),
+                ('roots-typed-empty', None), ('roots-duplicate', 'protocol'),
+                ('roots-extra', 'protocol'), ('wrong-root-id', 'protocol'),
+                ('wrong-file', 'protocol'), ('missing-errors', 'protocol'),
+                ('aggregate-overflow', 'output_limit'), ('missing-shutdown', 'protocol')]:
+            with self.subTest(mode=mode):
+                owner, sdk, grant, job, parent, _ = self.preparation()
+                job.prepare(analyzer_inputs=True)
+                finding = LinkedAnalyzerProtocolTests().finding()
+                finding['location'].update(file=job.source_path, offset=0, length=1,
+                                           startLine=1, startColumn=1)
+                rows = [] if mode == 'clean' else [finding]
+                roots = {'id':'2'}
+                if mode == 'roots-typed-empty': roots['result'] = {}
+                if mode == 'roots-extra': roots['extra'] = True
+                if mode == 'wrong-root-id': roots['id'] = '4'
+                if mode == 'wrong-file': finding['location']['file'] = job.root + '/foreign.dart'
+                if mode == 'aggregate-overflow':
+                    finding['message'] = 'x' * 2048
+                    rows = [finding] * 9
+                messages = [dict(id='1', result=dict(version='1.40.1')), roots,
+                            dict(id='3', result={} if mode == 'missing-errors' else dict(errors=rows)),
+                            dict(id='4')]
+                payload = b''.join(json.dumps(x).encode() + b'\n' for x in messages)
+                if mode == 'roots-duplicate':
+                    payload = payload.replace(b'{"id": "2"}', b'{"id":"2","id":"2"}')
+                if mode == 'missing-shutdown': payload = payload[:payload.rfind(b'{"id": "4"}')]
+                remaining, requests, streams = bytearray(payload), [], {}
+                class Process:
+                    pid = os.getpid() + 1
+                    input = None
+                    def poll(self): return 0
+                    def wait(self, timeout):
+                        if self.input is not None:
+                            requests.extend(json.loads(x) for x in read(self.input, 4096).splitlines())
+                            os.close(self.input); self.input = None
+                        return 0
+                    def terminate(self): pass
+                    def kill(self): pass
+                process = Process()
+                def launch(argv, **kwargs):
+                    self.assertEqual(argv, list(job.analyzer_argv()))
+                    self.assertEqual(kwargs['env'], {'PATH':'/usr/bin:/bin','LANG':'en_US.UTF-8'})
+                    streams['stdout'], streams['stderr'] = job._analyzer_pipes.parent[1:]
+                    process.input = os.dup(kwargs['stdin'])
+                    return process
+                def receive(fd, count):
+                    if fd == streams.get('stdout'):
+                        block = bytes(remaining[:count]); del remaining[:count]; return block
+                    if fd == streams.get('stderr'): return b''
+                    return read(fd, count)
+                with patch.object(job, 'review_publishers', return_value=dict(
+                        publisher_checked=True, components=2)) as publishers, \
+                        patch.object(subprocess, 'Popen', launch), patch.object(os, 'read', receive):
+                    if expected is None:
+                        facts = job.selected_file_diagnostics()
+                        self.assertTrue(facts['selected_file_only'] and facts['shutdown_completed'])
+                        self.assertEqual(len(facts['findings']), len(rows))
+                    else:
+                        with self.assertRaises(reader.Refusal) as failure: job.selected_file_diagnostics()
+                        self.assertEqual(failure.exception.reason, expected)
+                self.assertEqual(publishers.call_count, 1)
+                self.assertIsNone(process.input)
+                if expected is None:
+                    self.assertEqual(requests, [dict(id='1', method='server.getVersion'),
+                        dict(id='2', method='analysis.setAnalysisRoots',
+                             params=dict(included=[job.root + '/source'], excluded=[])),
+                        dict(id='3', method='analysis.getErrors', params=dict(file=job.source_path)),
+                        dict(id='4', method='server.shutdown')])
+                    with self.assertRaises(reader.Refusal): job.selected_file_diagnostics()
+                    with self.assertRaises(reader.Refusal): job.analyzer_handshake()
+                job.cleanup()
+                self.assertFalse(owner.fds or owner.scans)
+
+    def test_selected_file_diagnostics_cycle_releases_only_after_whole_retirement(self):
+        owner, sdk, grant, job, parent, _ = self.preparation()
+        def supplied():
+            self.assertTrue(job._analyzer_inputs)
+            self.assertFalse(job._terminal)
+            return dict(publisher_checked=True, components=2, protocol_version='1.40.1',
+                        shutdown_completed=True, selected_file_only=True, findings=[])
+        with patch.object(job, 'selected_file_diagnostics', supplied):
+            facts = job.selected_file_diagnostics_and_retire()
+        self.assertEqual(facts['findings'], [])
+        self.assertTrue(facts['staged'] and facts['retired'])
+        self.assertTrue(job._terminal and job._removed)
+        self.assertFalse(owner.fds or owner.scans)
+        self.assertEqual([p.name for p in parent.iterdir()], ['transport'])
+        subprocess.Popen.assert_not_called()
+
+    def test_selected_file_diagnostics_rejects_legacy_empty_work_before_launch(self):
+        owner, sdk, grant, job, parent, _ = self.preparation()
+        job.prepare()
+        try:
+            with self.assertRaises(reader.Refusal) as failure: job.selected_file_diagnostics()
+            self.assertEqual(failure.exception.reason, 'invalid_output')
+            subprocess.Popen.assert_not_called()
+        finally: job.cleanup()
+        self.assertFalse(owner.fds or owner.scans)
+
+    def test_selected_file_diagnostics_stop_prevents_publisher_and_sdk_launch(self):
+        owner, sdk, grant, job, parent, _ = self.preparation()
+        job.prepare(analyzer_inputs=True)
+        owner.candidate._stop_requested = True
+        try:
+            with self.assertRaises(reader.Refusal) as failure: job.selected_file_diagnostics()
+            self.assertEqual(failure.exception.reason, 'stopped')
+            subprocess.Popen.assert_not_called()
+        finally:
+            with self.assertRaises(reader.Refusal): job.cleanup()
+        self.assertFalse(owner.fds or owner.scans)
+
+    def test_selected_file_diagnostics_original_deadline_prevents_all_launches(self):
+        owner, sdk, grant, job, parent, _ = self.preparation()
+        job.prepare(analyzer_inputs=True)
+        owner.deadline = time.monotonic() - 1
+        try:
+            with self.assertRaises(reader.Refusal) as failure: job.selected_file_diagnostics()
+            self.assertEqual(failure.exception.reason, 'deadline')
+            subprocess.Popen.assert_not_called()
+        finally:
+            with self.assertRaises(reader.Refusal): job.cleanup()
+        self.assertFalse(owner.fds or owner.scans)
+
     def test_analyzer_handshake_unknown_constructor_preserves_original_outputs(self):
         owner, sdk, grant, job, parent, _ = self.preparation()
         job.prepare(analyzer_inputs=True)
