@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 import '../models/imported_linked_dart_diagnostics.dart';
+import '../models/imported_dart_support_manifest.dart';
 import '../models/imported_linked_commit_edit_comparison_request.dart';
 import '../models/imported_linked_commit_edit_comparison_observation.dart';
 import 'imported_linked_commit_edit_comparison_store.dart';
@@ -108,12 +109,38 @@ class ImportedLinkedDartDiagnosticsStore {
     );
   }
 
+  /// Frozen supplied identities only; this grants no filesystem access or consent.
+  ImportedDartSupportManifest capturedSupportManifest(
+    ImportedLinkedDartDiagnosticsSelection selected,
+  ) {
+    requireInputs(selected.inputs);
+    final c = selected.request;
+    final captured = c.copyHistory.attempts
+        .singleWhere((attempt) => attempt.request.attemptId == c.copyAttemptId)
+        .request
+        .selectedFiles;
+    return ImportedDartSupportManifest.create(
+      selectedPath: c.selectedPath,
+      selectedByteLength: c.afterByteLength,
+      files: [
+        for (final file in captured)
+          if (file.source.path != c.selectedPath)
+            ImportedDartSupportFile(
+              path: file.source.path,
+              byteLength: file.source.byteLength,
+              digest: file.source.digest,
+            ),
+      ],
+    );
+  }
+
   ImportedLinkedDartDiagnosticsRequest diagnosticsRequest(
     ImportedLinkedDartDiagnosticsSelection selected, {
     required ImportedLinkedDartSdkReviewRequest sdkReviewRequest,
     required ImportedLinkedDartSdkReviewObservation sdkReviewObservation,
     required String runId,
     required Object lease,
+    bool includeCapturedSupport = false,
   }) {
     requireLease(lease);
     requireInputs(selected.inputs);
@@ -127,6 +154,7 @@ class ImportedLinkedDartDiagnosticsStore {
       sdkReviewRequest: sdkReviewRequest,
       sdkReviewObservation: sdkReviewObservation,
       runId: runId,
+      includeCapturedSupport: includeCapturedSupport,
     );
   }
 }

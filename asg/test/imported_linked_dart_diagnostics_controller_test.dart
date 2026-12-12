@@ -16,7 +16,8 @@ import 'package:asg/services/imported_linked_commit_edit_comparison_store.dart';
 
 import 'imported_linked_dart_diagnostics_test.dart'
     show Fixture, reviewData, diagnosticsData;
-import 'imported_linked_dart_diagnostics_store_test.dart' show storeFor;
+import 'imported_linked_dart_diagnostics_store_test.dart'
+    show storeFor, recordsForDiagnosticFixture;
 import 'imported_linked_commit_edit_comparison_store_test.dart'
     show Records, ready;
 
@@ -112,8 +113,12 @@ ImportedLinkedDartDiagnosticsObservation analyzed(
   );
 }
 
-ImportedLinkedDartDiagnosticsController controller(Records records, Host host) {
-  final f = Fixture();
+ImportedLinkedDartDiagnosticsController controller(
+  Records records,
+  Host host, {
+  Fixture? fixture,
+}) {
+  final f = fixture ?? Fixture();
   var review = 0, run = 100;
   return ImportedLinkedDartDiagnosticsController(
     compared: f.compared,
@@ -145,6 +150,83 @@ Future<void> close(ImportedLinkedDartDiagnosticsController c) async {
 }
 
 void main() {
+  test(
+    'busy or stale captured scope cannot change or revive consent',
+    () async {
+      final fixture = Fixture(capturedSupport: true), host = Host();
+      final records = recordsForDiagnosticFixture(fixture);
+      final c = controller(records, host, fixture: fixture);
+      await c.load();
+      c.setIncludeCapturedSupport(true);
+      final review = await c.prepareSdkReview('/installed/dart-sdk');
+      final gate = Completer<ImportedLinkedDartSdkReviewObservation>();
+      host.review = (_) => gate.future;
+      final running = c.reviewSdk(review!);
+      await until(() => host.reviews == 1);
+      c.setIncludeCapturedSupport(false);
+      expect(c.includeCapturedSupport, true);
+      gate.complete(reviewed(review));
+      await running;
+      final captured = c.diagnosticRequest!;
+      expect(captured.supportManifest, isNotNull);
+      records.values[InspectedFolderStore.key] = '[]';
+      c.setIncludeCapturedSupport(false);
+      expect(c.includeCapturedSupport, true);
+      expect(c.canDiagnose, false);
+      await c.diagnose(captured);
+      expect(host.analyses, 0);
+      await close(c);
+    },
+  );
+
+  test('captured scope changes revoke exact consent and preserve completed history', () async {
+    final f = Fixture(capturedSupport: true), host = Host();
+    final c = controller(recordsForDiagnosticFixture(f), host, fixture: f);
+    await sdkReady(c);
+    expect(c.canIncludeCapturedSupport, true);
+    final plain = c.diagnosticRequest!;
+    await c.diagnose(plain);
+    final historical = c.lastObserved;
+    c.setIncludeCapturedSupport(true);
+    expect(c.includeCapturedSupport, true);
+    expect(c.diagnosticRequest, isNull);
+    expect(c.sdkReviewCurrent, false);
+    expect(c.resultCurrent, false);
+    expect(identical(c.lastObserved, historical), true);
+    final review = await c.prepareSdkReview('/installed/dart-sdk');
+    await c.reviewSdk(review!);
+    final captured = c.diagnosticRequest!;
+    expect(captured.supportManifest!.files.single.path, 'lib/helper.dart');
+    expect(
+      captured.supportManifest!.recordJson,
+      c.capturedSupportManifest!.recordJson,
+    );
+    c.setIncludeCapturedSupport(false);
+    expect(c.diagnosticRequest, isNull);
+    expect(identical(c.lastObserved, historical), true);
+    await c.diagnose(captured);
+    expect(host.analyses, 1);
+    await close(c);
+  });
+
+  test(
+    'unavailable captured peers cannot widen default linked consent',
+    () async {
+      final c = controller(ready(), Host());
+      await sdkReady(c);
+      final request = c.diagnosticRequest;
+      expect(request, isNotNull);
+      expect(c.includeCapturedSupport, false);
+      expect(c.canIncludeCapturedSupport, false);
+      c.setIncludeCapturedSupport(true);
+      expect(c.includeCapturedSupport, false);
+      expect(identical(c.diagnosticRequest, request), true);
+      expect(request!.supportManifest, isNull);
+      c.dispose();
+      await c.cleanupFuture;
+    },
+  );
+
   for (final afterCommit in [false, true]) {
     test(
       'dispose during linked save releases idle cleanup lease afterCommit=$afterCommit',

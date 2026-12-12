@@ -3295,6 +3295,78 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
   }, skip: !Platform.environment.containsKey('ASG_PUBLISHER_SDK'));
 
   test(
+    'production captured dispatch existing SDK resolves frozen helper',
+    () async {
+      final request = await currentNativeStagingRequest(
+        actualSdkRoot: Platform.environment['ASG_PUBLISHER_SDK']!,
+      );
+      final host = NativeImportedLinkedDartDiagnosticsHost(
+        loadAssets: () async => {
+          for (final name in sdkAssets)
+            name: File('tools/$name').readAsStringSync(),
+        },
+      );
+      expect(request.supportManifest!.files.single.path, 'lib/helper.dart');
+      final result = await host.diagnose(request);
+      expect(result.status, ImportedLinkedDartDiagnosticsStatus.clean);
+      expect(result.diagnostics, isEmpty);
+      expect(host.cleanupConfirmed, true);
+      await host.dispose();
+    },
+    skip: !Platform.environment.containsKey('ASG_PUBLISHER_SDK'),
+  );
+
+  for (final (mode, text, support, status) in [
+    (
+      'selected-error',
+      'void main() { missing(); }',
+      'const answer = 42;',
+      ImportedLinkedDartDiagnosticsStatus.issues,
+    ),
+    (
+      'support-error',
+      'void main() {}',
+      'void broken() { missing(); }',
+      ImportedLinkedDartDiagnosticsStatus.clean,
+    ),
+    (
+      'utf16-error',
+      "void main() { print('😀'); missing(); }",
+      'const answer = 42;',
+      ImportedLinkedDartDiagnosticsStatus.issues,
+    ),
+  ]) {
+    test('production captured dispatch existing SDK $mode control', () async {
+      final request = await currentNativeStagingRequest(
+        actualSdkRoot: Platform.environment['ASG_PUBLISHER_SDK']!,
+        selectedText: text,
+        supportText: support,
+      );
+      final host = NativeImportedLinkedDartDiagnosticsHost(
+        loadAssets: () async => {
+          for (final name in sdkAssets)
+            name: File('tools/$name').readAsStringSync(),
+        },
+      );
+      final result = await host.diagnose(request);
+      expect(result.status, status);
+      if (mode == 'support-error') {
+        expect(result.diagnostics, isEmpty);
+      } else {
+        final row = result.diagnostics.singleWhere(
+          (row) => row.code == 'undefined_function',
+        );
+        expect(row.offset, text.indexOf('missing'));
+        expect(row.column, row.offset + 1);
+      }
+      expect(result.verifiesProject, false);
+      expect(result.authorizesExecution, false);
+      expect(host.cleanupConfirmed, true);
+      await host.dispose();
+    }, skip: !Platform.environment.containsKey('ASG_PUBLISHER_SDK'));
+  }
+
+  test(
     'production source-only dispatch existing SDK empty completes with cleanup',
     () async {
       final request = await currentNativeStagingRequest(
@@ -3364,9 +3436,10 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
     );
   }
 
-  test('production captured-peer diagnostics refuse before assets or original acquisition', () async {
+  test('unsupported captured diagnostics refuse before assets or original acquisition', () async {
     var loads = 0, owners = 0;
     final host = NativeImportedLinkedDartDiagnosticsHost(
+      platformSupported: false,
       loadAssets: () async {
         loads++;
         return {};
@@ -3376,7 +3449,7 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
         return ImportedLinkedDartWorkspaceDirectories();
       },
     );
-    expect(host.analysisSupported, true);
+    expect(host.analysisSupported, false);
     await expectLater(
       host.diagnose(
         Fixture(capturedSupport: true)
@@ -3814,6 +3887,34 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
       'production diagnostics Stop at $boundary retains uncertain original cleanup',
       () async {
         final request = await currentNativeStagingRequest(sourceOnly: true);
+        late ImportedLinkedDartWorkspaceDirectories owner;
+        owner = ImportedLinkedDartWorkspaceDirectories(
+          afterStagingOutputForTesting: boundary == 'output'
+              ? () => owner.stop()
+              : null,
+          afterStagingResultForTesting: boundary == 'result'
+              ? () => owner.stop()
+              : null,
+        );
+        final host = NativeImportedLinkedDartDiagnosticsHost(
+          loadAssets: () async => suppliedSelectedFileAssets(),
+          createDiagnosticsWorkspace: () => owner,
+        );
+        await expectLater(host.diagnose(request), throwsStateError);
+        expect(host.cleanupConfirmed, false);
+        expect(owner.stagingPreflightSettledForTesting, true);
+        expect(owner.stagingOutputRetiredForTesting, false);
+        await expectLater(host.recover(), throwsStateError);
+        await expectLater(host.dispose(), throwsStateError);
+      },
+    );
+  }
+
+  for (final boundary in ['output', 'result']) {
+    test(
+      'production captured diagnostics Stop at $boundary retains uncertain original cleanup',
+      () async {
+        final request = await currentNativeStagingRequest();
         late ImportedLinkedDartWorkspaceDirectories owner;
         owner = ImportedLinkedDartWorkspaceDirectories(
           afterStagingOutputForTesting: boundary == 'output'
