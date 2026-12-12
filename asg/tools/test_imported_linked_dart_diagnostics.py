@@ -2865,6 +2865,186 @@ class JobWorkspaceTests(unittest.TestCase):
                if construct else None)
         return owner, sdk, grant, job, parent, data
 
+    def test_publisher_review_fixed_two_calls_are_one_use_and_leave_no_pipes(self):
+        owner, job, parent, _ = self.support_workspace(nested=True)
+        job.prepare()
+        calls = []
+        class Process:
+            pid = os.getpid() + 1
+            def poll(self): return 0
+            def wait(self, timeout): return 0
+            def terminate(self): raise AssertionError('Already settled')
+            def kill(self): raise AssertionError('Already settled')
+        def launch(argv, **kwargs):
+            calls.append((argv, kwargs))
+            return Process()
+        with patch.object(subprocess, 'Popen', launch):
+            self.assertEqual(dict(job.review_publishers()),
+                             dict(publisher_checked=True, components=2))
+            with self.assertRaises(reader.Refusal): job.review_publishers()
+        self.assertEqual(len(calls), 2)
+        for (argv, kwargs), identifier in zip(calls, ['dartaotruntime', 'analysis_server_aot.dart']):
+            self.assertEqual(argv[:4], ['/usr/bin/codesign', '--verify', '--strict', '-R'])
+            self.assertIn('identifier "' + identifier + '"', argv[4])
+            self.assertEqual(kwargs['env'], {'PATH': '/usr/bin:/bin', 'LANG': 'C'})
+            self.assertTrue(kwargs['close_fds'])
+        job.cleanup()
+        self.assertFalse(owner.fds or owner.scans)
+
+    def test_publisher_unknown_constructor_preserves_uncertain_outputs(self):
+        owner, job, parent, _ = self.support_workspace(nested=True)
+        job.prepare()
+        self.expected_uncertain.add(id(owner))
+        with patch.object(subprocess, 'Popen', side_effect=OSError('unknown launch')):
+            with self.assertRaises(reader.Refusal) as failure: job.review_publishers()
+        self.assertEqual(failure.exception.reason, 'cleanup_uncertain')
+        with self.assertRaises(reader.Refusal): job.cleanup()
+        self.assertFalse(owner.fds or owner.scans)
+        self.assertEqual((parent / 'transport').read_bytes(), b'caller-owned transport')
+
+    def test_publisher_failure_overflow_and_late_stop_do_not_start_second_check(self):
+        for mode, expected in [('nonzero', 'unavailable'), ('overflow', 'output_limit'),
+                               ('late-stop', 'stopped')]:
+            with self.subTest(mode=mode):
+                owner, sdk, grant, job, parent, _ = self.preparation()
+                job.prepare()
+                calls = []
+                class Process:
+                    pid = os.getpid() + 1
+                    def poll(self): return 0
+                    def wait(self, timeout):
+                        if mode == 'late-stop': owner.candidate._stop_requested = True
+                        return 3 if mode == 'nonzero' else 0
+                    def terminate(self): pass
+                    def kill(self): pass
+                def launch(argv, **kwargs):
+                    calls.append(argv)
+                    if mode == 'overflow': os.write(kwargs['stdout'], b'x' * 4097)
+                    return Process()
+                with patch.object(subprocess, 'Popen', launch):
+                    with self.assertRaises(reader.Refusal) as failure: job.review_publishers()
+                self.assertEqual(failure.exception.reason, expected)
+                self.assertEqual(len(calls), 1)
+                try: job.cleanup()
+                except reader.Refusal as error: self.assertEqual(error.reason, 'stopped')
+                self.assertFalse(owner.fds or owner.scans)
+
+    def test_publisher_unknown_process_settlement_preserves_outputs(self):
+        owner, sdk, grant, job, parent, _ = self.preparation()
+        job.prepare()
+        self.expected_uncertain.add(id(owner))
+        calls = []
+        class Process:
+            pid = os.getpid() + 1
+            def poll(self):
+                owner.candidate._stop_requested = True
+                return None
+            def wait(self, timeout): raise OSError('unknown settlement')
+            def terminate(self): calls.append('terminate')
+            def kill(self): calls.append('kill')
+        with patch.object(subprocess, 'Popen', return_value=Process()):
+            with self.assertRaises(reader.Refusal) as failure: job.review_publishers()
+        self.assertEqual(failure.exception.reason, 'cleanup_uncertain')
+        self.assertEqual(calls, ['terminate', 'kill'])
+        with self.assertRaises(reader.Refusal): job.cleanup()
+        self.assertFalse(owner.fds or owner.scans)
+        self.assertEqual((parent / 'transport').read_bytes(), b'caller-owned transport')
+
+    def test_publisher_deadline_during_child_stops_without_second_launch(self):
+        owner, sdk, grant, job, parent, _ = self.preparation()
+        job.prepare()
+        calls = []
+        class Process:
+            pid = os.getpid() + 1
+            def poll(self):
+                owner.deadline = time.monotonic() - 1
+                return None
+            def wait(self, timeout): return -15
+            def terminate(self): calls.append('terminate')
+            def kill(self): calls.append('kill')
+        with patch.object(subprocess, 'Popen', return_value=Process()) as launch:
+            with self.assertRaises(reader.Refusal) as failure: job.review_publishers()
+        self.assertEqual(failure.exception.reason, 'deadline')
+        self.assertEqual(launch.call_count, 1)
+        self.assertEqual(calls, ['terminate'])
+        with self.assertRaises(reader.Refusal): job.cleanup()
+        self.assertFalse(owner.fds or owner.scans)
+
+    def test_publisher_first_pipe_adoption_failure_retains_and_closes_both_ends(self):
+        owner, sdk, grant, job, parent, _ = self.preparation()
+        job.prepare()
+        before = set(owner.fds)
+        created = []
+        pipe = os.pipe
+        def capture():
+            pair = pipe()
+            created.extend(pair)
+            return pair
+        self.expected_uncertain.add(id(owner))
+        acquired = owner.acquired
+        def adopt(fd):
+            if fd in created: raise OSError('first pipe adoption unknown')
+            return acquired(fd)
+        # Fail before original acquisition touches the first pipe end, after
+        # earlier legitimate source fences have completed.
+        with patch.object(os, 'pipe', capture), patch.object(owner, 'acquired', adopt):
+            with self.assertRaises(reader.Refusal) as failure: job.review_publishers()
+        self.assertEqual(failure.exception.reason, 'cleanup_uncertain')
+        self.assertEqual(len(created), 2)
+        for fd in created:
+            with self.assertRaises(OSError): os.fstat(fd)
+        self.assertEqual(set(owner.fds), before)
+        subprocess.Popen.assert_not_called()
+        with self.assertRaises(reader.Refusal): job.cleanup()
+        self.assertFalse(owner.fds or owner.scans)
+
+    def test_publisher_reserves_popen_temporary_error_pipe_before_any_pipe(self):
+        owner, sdk, grant, job, parent, _ = self.preparation()
+        job.prepare()
+        # Bypass earlier filesystem fences only to isolate spawn reservation.
+        used = diagnostics.BASELINE_FDS + len(owner.fds) + len(owner.scans)
+        with patch.object(job, 'fence'), patch.object(diagnostics, 'DESCRIPTORS', used + 4), \
+                patch.object(os, 'pipe', side_effect=AssertionError('No capacity')):
+            with self.assertRaises(reader.Refusal) as failure: job.review_publishers()
+        self.assertEqual(failure.exception.reason, 'descriptor_limit')
+        subprocess.Popen.assert_not_called()
+        job.cleanup()
+        self.assertFalse(owner.fds or owner.scans)
+
+    def test_publisher_review_requires_prepared_original_workspace_without_launch(self):
+        owner, sdk, grant, job, parent, _ = self.preparation()
+        with self.assertRaises(reader.Refusal) as failure:
+            job.review_publishers()
+        self.assertEqual(failure.exception.reason, 'invalid_output')
+        subprocess.Popen.assert_not_called()
+        job.cleanup()
+        self.assertFalse(owner.fds or owner.scans)
+
+    def test_publisher_review_stop_before_launch_retains_original_cleanup(self):
+        owner, job, parent, _ = self.support_workspace(nested=True)
+        job.prepare()
+        owner.candidate._stop_requested = True
+        with self.assertRaises(reader.Refusal) as failure:
+            job.review_publishers()
+        self.assertEqual(failure.exception.reason, 'stopped')
+        subprocess.Popen.assert_not_called()
+        with self.assertRaises(reader.Refusal):
+            job.cleanup()
+        self.assertFalse(owner.fds or owner.scans)
+        self.assertEqual((parent / 'transport').read_bytes(), b'caller-owned transport')
+
+    def test_publisher_review_original_deadline_refuses_before_launch(self):
+        owner, job, parent, _ = self.support_workspace(nested=True)
+        job.prepare()
+        owner.deadline = time.monotonic() - 1
+        with self.assertRaises(reader.Refusal) as failure:
+            job.review_publishers()
+        self.assertEqual(failure.exception.reason, 'deadline')
+        subprocess.Popen.assert_not_called()
+        with self.assertRaises(reader.Refusal):
+            job.cleanup()
+        self.assertFalse(owner.fds or owner.scans)
+
     def test_whole_layout_exact_bytes_preservation_and_one_terminal_close(self):
         owner, sdk, grant, job, parent, data = self.preparation()
         before = {str(p): p.read_bytes() for p in self.fixture.f.base.rglob('*') if p.is_file()}
