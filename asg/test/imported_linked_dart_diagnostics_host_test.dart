@@ -14,7 +14,7 @@ import 'package:asg/services/imported_linked_commit_edit_comparison_store.dart';
 import 'package:asg/services/inspected_folder_store.dart';
 import 'package:asg/models/runtime_setup.dart';
 
-import 'imported_linked_commit_edit_comparison_store_test.dart' show Records;
+import 'saved_linked_dart_observation_store_test.dart' show SavingRecords;
 
 import 'package:crypto/crypto.dart';
 import 'package:asg/models/imported_linked_dart_bootstrap_launch.dart';
@@ -3316,7 +3316,7 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
               : 'void main() {}',
         );
         final compared = seed.comparison;
-        final records = Records()
+        final records = SavingRecords()
           ..values.addAll({
             ImportedLinkedCommitCopyStore.key(compared.root):
                 compared.copyHistory.recordJson,
@@ -3374,6 +3374,17 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
         expect(loads, 2);
         expect(host.cleanupConfirmed, true);
         final retained = c.lastObserved;
+        final beforeSave = Map.of(records.values);
+        final withdrawnSave = await c.prepareObservationSave();
+        expect(withdrawnSave, isNotNull);
+        expect(await c.saveObservation(withdrawnSave!, consent: false), false);
+        expect(records.values, beforeSave);
+        final acceptedSave = await c.prepareObservationSave();
+        expect(acceptedSave, isNotNull);
+        expect(await c.saveObservation(acceptedSave!, consent: true), true);
+        final savedRecord = c.savedObservation!.recordJson;
+        expect(records.saves, 1);
+        expect(loads, 2);
         await c.diagnose(request);
         expect(loads, 2);
         expect(identical(c.lastObserved, retained), true);
@@ -3394,6 +3405,32 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
         c.dispose();
         await c.cleanupFuture;
         expect(host.cleanupConfirmed, true);
+        var reopenedLoads = 0;
+        final reopenedHost = NativeImportedLinkedDartDiagnosticsHost(
+          loadAssets: () async {
+            reopenedLoads++;
+            return {
+              for (final name in sdkAssets)
+                name: File('tools/$name').readAsStringSync(),
+            };
+          },
+        );
+        final reopened = ImportedLinkedDartDiagnosticsController(
+          compared: compared,
+          observation: seed.sdkReviewRequest.comparisonObservation,
+          store: ImportedLinkedDartDiagnosticsStore(records),
+          host: reopenedHost,
+        );
+        addTearDown(() async {
+          reopened.dispose();
+          await reopened.cleanupFuture;
+        });
+        await reopened.load();
+        expect(reopened.savedObservation!.recordJson, savedRecord);
+        expect(reopened.sdkReviewCurrent, false);
+        expect(reopened.canDiagnose, false);
+        expect(reopenedLoads, 0);
+        expect(records.saves, 1);
       },
       skip: !Platform.environment.containsKey('ASG_PUBLISHER_SDK'),
     );
