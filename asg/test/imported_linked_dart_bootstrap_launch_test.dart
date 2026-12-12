@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/models/imported_linked_dart_bootstrap_launch.dart';
+import 'package:asg/models/imported_linked_dart_diagnostics.dart';
 
 import 'imported_linked_dart_diagnostics_test.dart' show Fixture;
 
@@ -49,6 +50,56 @@ void main() {
     assets: assets,
     budgetMilliseconds: 30000,
   );
+  ImportedLinkedDartWorkspaceLaunch staging({
+    int device = 1,
+    int inode = 4,
+    ImportedLinkedDartDiagnosticsRequest? request,
+  }) => ImportedLinkedDartWorkspaceLaunch.createStaging(
+    transportRoot: '/private/tmp/owned-job/transport-abc123',
+    transportDevice: 1,
+    transportInode: 2,
+    workspaceRoot: '/private/tmp/owned-job/workspace-parent-def456',
+    workspaceDevice: 1,
+    workspaceInode: 3,
+    stagingDevice: device,
+    stagingInode: inode,
+    nonce: 'a' * 32,
+    request: request ?? diagnostic,
+    assets: assets,
+    budgetMilliseconds: 30000,
+  );
+  test('distinct staging labels bind a fixed extra parent without upgrading legacy context', () {
+    final original =
+        jsonDecode(workspace().contextJson) as Map<String, dynamic>;
+    expect(original['version'], 2);
+    expect(original.containsKey('staging_root'), false);
+    final launch = staging();
+    final data = jsonDecode(launch.contextJson) as Map<String, dynamic>;
+    expect(data['version'], 3);
+    expect(data['scope'], 'imported-linked-dart-staging-launch');
+    expect(
+      data['staging_root'],
+      '/private/tmp/owned-job/workspace-parent-def456/stage-parent-${'a' * 32}',
+    );
+    expect(data['staging_device'], 1);
+    expect(data['staging_inode'], 4);
+    expect(launch.requestDigest, diagnostic.digest);
+    expect(launch.authorizesRead, false);
+    expect(launch.authorizesExecution, false);
+  });
+  test('staging labels reject absent support foreign devices and parent identity aliases', () {
+    for (final (device, inode) in [(2, 4), (1, 0), (1, 2), (1, 3)]) {
+      expect(
+        () => staging(device: device, inode: inode),
+        throwsFormatException,
+      );
+    }
+    expect(
+      () => staging(request: Fixture().diagnostics()),
+      throwsFormatException,
+    );
+  });
+
   test('transport payload freezes exactly five current bound files with read-only bytes', () {
     final source = Map<String, String>.of(assets);
     final launch = ImportedLinkedDartWorkspaceLaunch.create(

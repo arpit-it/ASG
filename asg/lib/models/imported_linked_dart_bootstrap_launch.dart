@@ -108,6 +108,65 @@ final class ImportedLinkedDartWorkspaceLaunch {
   bool get authorizesRead => false;
   bool get authorizesExecution => false;
 
+  /// Supplied labels for a distinct native staging purpose, never ownership.
+  /// The host must create/retain this exact extra parent before sealing inputs.
+  /// Legacy v2 workers reject this context; no existing dispatch is upgraded.
+  factory ImportedLinkedDartWorkspaceLaunch.createStaging({
+    required String transportRoot,
+    required int transportDevice,
+    required int transportInode,
+    required String workspaceRoot,
+    required int workspaceDevice,
+    required int workspaceInode,
+    required int stagingDevice,
+    required int stagingInode,
+    required String nonce,
+    required ImportedLinkedDartDiagnosticsRequest request,
+    required Map<String, String> assets,
+    required int budgetMilliseconds,
+  }) {
+    if (request.supportManifest == null ||
+        request.diagnosticsProfile !=
+            ImportedLinkedDartDiagnosticsRequest.supportProfile ||
+        stagingDevice != workspaceDevice ||
+        stagingInode <= 0 ||
+        stagingInode == workspaceInode ||
+        (stagingDevice == transportDevice && stagingInode == transportInode)) {
+      throw const FormatException('Invalid fixed staging parent labels.');
+    }
+    final legacy = ImportedLinkedDartWorkspaceLaunch.create(
+      transportRoot: transportRoot,
+      transportDevice: transportDevice,
+      transportInode: transportInode,
+      workspaceRoot: workspaceRoot,
+      workspaceDevice: workspaceDevice,
+      workspaceInode: workspaceInode,
+      nonce: nonce,
+      request: request,
+      assets: assets,
+      budgetMilliseconds: budgetMilliseconds,
+    );
+    final stageRoot = '$workspaceRoot/stage-parent-$nonce';
+    if (utf8.encode(stageRoot).length > 1023) {
+      throw const FormatException('Staging parent label exceeds its bound.');
+    }
+    final data = jsonDecode(legacy.contextJson) as Map<String, dynamic>;
+    data['version'] = 3;
+    data['scope'] = 'imported-linked-dart-staging-launch';
+    data['staging_root'] = stageRoot;
+    data['staging_device'] = stagingDevice;
+    data['staging_inode'] = stagingInode;
+    final encoded = jsonEncode(data);
+    if (utf8.encode(encoded).length > 8192) {
+      throw const FormatException('Staging context exceeds its bound.');
+    }
+    return ImportedLinkedDartWorkspaceLaunch._(
+      encoded,
+      nonce,
+      legacy.requestDigest,
+    );
+  }
+
   factory ImportedLinkedDartWorkspaceLaunch.create({
     required String transportRoot,
     required int transportDevice,

@@ -550,6 +550,260 @@ const importedLinkedDartWorkspaceOwnershipPrecheck =
 const importedLinkedDartWorkspaceSdkReview =
     '_sdk_review=True\n$importedLinkedDartWorkspaceSnapshotPrecheck';
 
+/// Fixed v3 input-only preflight requiring original native-stage admission.
+/// Captures only sealed app/request data, never imports or executes captured source.
+const _importedLinkedDartStagingCapture =
+    r'''import os,sys,stat,json,hashlib,time,signal,errno,types,re
+_started=time.monotonic();_deadline=_started+5
+_stopped=False;_uncertain=False;_fds={};_original={};_captured={};_sources={};_code=2
+def _stop(*args):
+ global _stopped
+ _stopped=True
+signal.signal(signal.SIGTERM,_stop);signal.signal(signal.SIGINT,_stop)
+def _check():
+ if _stopped or _uncertain or time.monotonic()>=_deadline:raise ValueError('inactive')
+def _unique(pairs):
+ value={}
+ for key,item in pairs:
+  if key in value:raise ValueError('duplicate')
+  value[key]=item
+ return value
+def _sig(i):return (i.st_dev,i.st_ino,i.st_mode,i.st_nlink,i.st_size,i.st_mtime_ns,i.st_ctime_ns,i.st_uid,i.st_gid)
+def _path(fd):
+ raw=fcntl.fcntl(fd,getattr(fcntl,'F_GETPATH',50),b'\0'*1024)
+ if b'\0' not in raw:raise ValueError('path')
+ return raw.split(b'\0',1)[0].decode('utf-8')
+def _retire(fd):
+ global _uncertain
+ expected=_fds.pop(fd)
+ try:
+  if expected is None or _sig(os.fstat(fd))[:2]!=expected:raise ValueError('closure')
+  os.close(fd)
+  try:os.fstat(fd)
+  except OSError as error:
+   if error.errno==errno.EBADF:return
+  raise ValueError('closure')
+ except BaseException:_uncertain=True;raise
+def _catalog(fd,want):
+ global _uncertain
+ _check();scan=os.scandir(fd)
+ try:
+  seen=set()
+  for entry in scan:
+   _check()
+   if len(seen)>=len(want) or entry.name not in want or entry.name in seen:raise ValueError('catalog')
+   seen.add(entry.name)
+  if seen!=want:raise ValueError('catalog')
+ finally:
+  try:scan.close()
+  except BaseException:_uncertain=True;raise
+ _check()
+def _parents():
+ _check()
+ for fd,name in ((90,'root'),(91,'workspace_root'),(92,'staging_root')):
+  if _sig(os.fstat(fd))!=_original[fd] or _path(fd)!=c[name] or os.get_inheritable(fd):raise ValueError('parent_changed')
+ if _sig(os.stat(_stage_name,dir_fd=91,follow_symlinks=False))!=_original[92]:raise ValueError('stage_entry')
+ for name,stamp in _captured.items():
+  if _sig(os.stat(name,dir_fd=90,follow_symlinks=False))!=stamp:raise ValueError('source_changed')
+ _check()
+def _verify():
+ _parents();_catalog(90,set(_names)|{'request.json'});_catalog(91,{_stage_name});_catalog(92,set());_parents()
+def _capture(name,length,digest):
+ global _uncertain
+ _verify();before=os.stat(name,dir_fd=90,follow_symlinks=False)
+ if (not stat.S_ISREG(before.st_mode) or before.st_nlink!=1 or before.st_mode&0o077
+     or before.st_uid!=os.geteuid() or before.st_size!=length):raise ValueError('source')
+ fd=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC,dir_fd=90)
+ if type(fd) is not int or fd<3 or fd in _fds:_uncertain=True;raise ValueError('descriptor')
+ _fds[fd]=None
+ try:
+  info=os.fstat(fd);_fds[fd]=(info.st_dev,info.st_ino)
+  if _sig(info)!=_sig(before) or os.get_inheritable(fd):raise ValueError('source_changed')
+  body=bytearray()
+  while len(body)<=length:
+   _parents();block=os.read(fd,min(16384,length+1-len(body)))
+   if not block:break
+   body.extend(block)
+  if (len(body)!=length or hashlib.sha256(body).hexdigest()!=digest
+      or _sig(os.fstat(fd))!=_sig(before)
+      or _sig(os.stat(name,dir_fd=90,follow_symlinks=False))!=_sig(before)):raise ValueError('source_changed')
+  text=body.decode('utf-8')
+ finally:_retire(fd)
+ _captured[name]=_sig(before);_sources[name]=text;_verify()
+try:
+ if sys.platform!='darwin' or len(sys.argv)!=2:raise ValueError('arguments')
+ import fcntl
+ raw=sys.argv[1]
+ if type(raw) is not str or len(raw.encode('utf-8'))>8192:raise ValueError('context')
+ c=json.loads(raw,object_pairs_hook=_unique)
+ keys=('version','scope','root','device','inode','nonce','request_sha256','request_byte_length','assets','budget_ms','workspace_root','workspace_device','workspace_inode','staging_root','staging_device','staging_inode')
+ if (type(c) is not dict or tuple(c)!=keys or json.dumps(c,ensure_ascii=False,separators=(',',':'))!=raw
+     or type(c['version']) is not int or c['version']!=3 or c['scope']!='imported-linked-dart-staging-launch'):raise ValueError('context')
+ for name in ('device','inode','workspace_device','workspace_inode','staging_device','staging_inode','request_byte_length','budget_ms'):
+  if type(c[name]) is not int:raise ValueError('context')
+ if (min(c['device'],c['workspace_device'],c['staging_device'])<0 or min(c['inode'],c['workspace_inode'],c['staging_inode'])<=0
+     or c['staging_device']!=c['workspace_device'] or not 0<=c['request_byte_length']<=65536
+     or not 0<c['budget_ms']<=30000):raise ValueError('context')
+ if (type(c['nonce']) is not str or len(c['nonce'])!=32 or any(ch not in '0123456789abcdef' for ch in c['nonce']) or c['nonce']=='0'*32
+     or type(c['request_sha256']) is not str or len(c['request_sha256'])!=64 or any(ch not in '0123456789abcdef' for ch in c['request_sha256'])):raise ValueError('context')
+ for name in ('root','workspace_root','staging_root'):
+  value=c[name]
+  if (type(value) is not str or not value.startswith('/') or value=='/' or '\0' in value
+      or len(value.encode('utf-8'))>1023 or any(part in ('','.','..') for part in value.split('/')[1:])):raise ValueError('path')
+ if (re.fullmatch(r'transport-[A-Za-z0-9]{6,64}',os.path.basename(c['root'])) is None
+     or re.fullmatch(r'workspace-parent-[A-Za-z0-9]{6,64}',os.path.basename(c['workspace_root'])) is None):raise ValueError('path')
+ _stage_name='stage-parent-'+c['nonce']
+ if (c['root']==c['workspace_root'] or os.path.dirname(c['root'])!=os.path.dirname(c['workspace_root'])
+     or c['staging_root']!=c['workspace_root']+'/'+_stage_name):raise ValueError('parents')
+ identities=[(c['device'],c['inode']),(c['workspace_device'],c['workspace_inode']),(c['staging_device'],c['staging_inode'])]
+ if len(set(identities))!=3:raise ValueError('parents')
+ _names=('imported_linked_dart_diagnostics.py','imported_linked_commit_edit_comparison.py','imported_linked_commit_copy_recheck.py','prepare_self_candidate.py')
+ if type(c['assets']) is not list or len(c['assets'])!=4:raise ValueError('assets')
+ for name,row in zip(_names,c['assets']):
+  if (type(row) is not dict or tuple(row)!=('name','byte_length','sha256') or row['name']!=name
+      or type(row['byte_length']) is not int or not 0<row['byte_length']<=1048576
+      or type(row['sha256']) is not str or len(row['sha256'])!=64 or any(ch not in '0123456789abcdef' for ch in row['sha256'])):raise ValueError('assets')
+ if sum(row['byte_length'] for row in c['assets'])>4194304:raise ValueError('assets')
+ _deadline=min(_deadline,_started+c['budget_ms']/1000);_check()
+ if os.getpid()<=1 or os.getpgrp()!=os.getpid():raise ValueError('group')
+ os.umask(0o077)
+ for fd,identity in zip((90,91,92),identities):
+  _fds[fd]=None
+  info=os.fstat(fd);_fds[fd]=(info.st_dev,info.st_ino)
+  if (not stat.S_ISDIR(info.st_mode) or info.st_mode&0o077 or info.st_uid!=os.geteuid()
+      or _fds[fd]!=identity):raise ValueError('parent')
+  _original[fd]=_sig(info);os.set_inheritable(fd,False)
+ _original=types.MappingProxyType(_original);_verify()
+ _capture('request.json',c['request_byte_length'],c['request_sha256'])
+ for row in c['assets']:_capture(row['name'],row['byte_length'],row['sha256'])
+ _captured=types.MappingProxyType(_captured);_sources=types.MappingProxyType(_sources);_verify()
+ reply=json.dumps(dict(version=1,scope='asg-linked-staging-parent-preflight',pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),request_sha256=c['request_sha256'],transport=list(_original[90]),workspace=list(_original[91]),staging=list(_original[92]),captured_files=5),separators=(',',':'))+'\n'
+ if len(reply.encode('utf-8'))>2048:raise ValueError('response')
+''';
+
+const _importedLinkedDartStagingPreflightFinish =
+    r''' _check();sys.stdout.write(reply);sys.stdout.flush();_verify();_code=0
+''';
+
+const _importedLinkedDartStagingDrain = r'''except BaseException:_code=2
+finally:
+ for fd in reversed(tuple(_fds)):
+  try:_retire(fd)
+  except BaseException:_code=2
+ if _uncertain or _stopped:_code=2
+if _code:sys.stderr.write('Linked staging preflight unavailable.\n')
+sys.exit(_code)
+''';
+
+const importedLinkedDartStagingBootstrapPreflight =
+    '$_importedLinkedDartStagingCapture$_importedLinkedDartStagingPreflightFinish$_importedLinkedDartStagingDrain';
+
+// Fixed nonexecuting purpose; original native release is mandatory.
+const _importedLinkedDartStagingPrepareFinish =
+    r''' _deadline=min(_started+c['budget_ms']/1000,_started+30);_check()
+ _epochs=tuple(_fds[fd] for fd in (90,91,92));_released=False
+ _stage_candidate=None
+ def _stage_stop(*args):
+  _stop(*args)
+  if _stage_candidate is not None:_stage_candidate.request_stop(None,None)
+ signal.signal(signal.SIGTERM,_stage_stop);signal.signal(signal.SIGINT,_stage_stop)
+ _check();sys.stdout.write(reply);sys.stdout.flush();_verify()
+ import select
+ if not stat.S_ISFIFO(os.fstat(0).st_mode):raise ValueError('release_pipe')
+ expected=json.dumps(dict(version=1,scope='asg-linked-staging-parent-release',pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),action='stage-and-retire'),separators=(',',':')).encode('utf-8')+b'\n'
+ packet=bytearray()
+ while len(packet)<len(expected):
+  _verify();ready=select.select([0],[],[],min(.05,max(0,_deadline-time.monotonic())))[0];_check()
+  if not ready:continue
+  try:block=os.read(0,1025-len(packet))
+  except BlockingIOError:continue
+  if not block:raise ValueError('release_eof')
+  packet.extend(block)
+  if len(packet)>1024 or packet!=expected[:len(packet)]:raise ValueError('release_binding')
+ _verify();_released=True
+ files=_names;names=tuple(name[:-3] for name in files);missing=object()
+ previous={name:sys.modules.get('asg_staging_'+name,missing) for name in names};modules={}
+ try:
+  for filename,name in zip(files,names):
+   _verify();module=types.ModuleType('asg_staging_'+name);module.__file__='<asg-staging:'+name+'>'
+   sys.modules[module.__name__]=module
+   compiled=compile(_sources[filename],module.__file__,'exec',dont_inherit=True)
+   _verify();exec(compiled,module.__dict__);modules[name]=module
+   if name=='prepare_self_candidate':
+    _stage_candidate=module
+    if _stopped:module.request_stop(None,None)
+   _verify()
+  diagnostic,comparison,reader,candidate=(modules[name] for name in names)
+  snapshot=(diagnostic,comparison,reader,candidate,_sources['request.json'])
+  data,reviewed,compared,sdk_labels=diagnostic.diagnostics_request(snapshot[4],comparison,reader)
+  if data['version']!=2:raise ValueError('staging_profile')
+  state=dict(sdk_attempted=False,sdk_invalidated=False,sdk_adopt_attempted=False,grant_attempted=False)
+  def revoke():state['sdk_invalidated']=True
+  def entries():
+   if not _released or state['sdk_invalidated']:raise ValueError('staging_revoked')
+   for fd,epoch in zip((90,91,92),_epochs):
+    if _fds.get(fd) is not epoch:revoke();raise ValueError('staging_epoch')
+   for fd,name in ((90,'root'),(91,'workspace_root'),(92,'staging_root')):
+    stamp=_sig(os.fstat(fd))
+    if (_path(fd)!=c[name] or os.get_inheritable(fd)
+        or (fd!=92 and stamp!=_original[fd])
+        or (fd==92 and tuple(stamp[i] for i in (0,1,2,7,8))!=tuple(_original[fd][i] for i in (0,1,2,7,8)))):
+     revoke();raise ValueError('staging_parent')
+   stamp=_sig(os.stat(_stage_name,dir_fd=91,follow_symlinks=False))
+   if tuple(stamp[i] for i in (0,1,2,7,8))!=tuple(_original[92][i] for i in (0,1,2,7,8)):
+    revoke();raise ValueError('staging_entry')
+   for name,stamp in _captured.items():
+    if _sig(os.stat(name,dir_fd=90,follow_symlinks=False))!=stamp:raise ValueError('staging_source')
+   for fd,epoch in zip((90,91,92),_epochs):
+    if _fds.get(fd) is not epoch:revoke();raise ValueError('staging_epoch')
+  def fence():_check();entries();_check()
+  class Producer:
+   def verify_staging_entries(self):entries()
+   def verify_staging_inputs(self):
+    fence();_catalog(90,set(files)|{'request.json'});_catalog(91,{_stage_name});fence()
+   def bind_staging_owner(self,owner,supplied,supplied_candidate,supplied_comparison,supplied_reader):
+    if state['sdk_attempted']:revoke();raise ValueError('staging_repeated')
+    state['sdk_attempted']=True
+    fence()
+    if (supplied!=snapshot[4] or supplied_candidate is not candidate or supplied_comparison is not comparison
+        or supplied_reader is not reader or owner.candidate is not candidate
+        or comparison.canonical(owner.intent)!=comparison.canonical(compared)):
+     revoke();raise ValueError('staging_binding')
+    owner._validate_sdk_request(data['sdk_review_request'],candidate,comparison,reader)
+    owner.deadline=min(owner.deadline,_deadline);owner.check();fence();state['sdk_owner']=owner
+   def adopt_staging_owner(self,owner):
+    return diagnostic._adopt_captured_sdk_parents(state,owner,(90,92),fence,revoke)
+   def create_staging_bootstrap(self,owner,sdk):
+    if state['grant_attempted']:revoke();raise ValueError('staging_grant_repeated')
+    state['grant_attempted']=True;fence()
+    if (state.get('sdk_owner') is not owner or sdk.owner is not owner or sdk._sample is None
+        or data['sdk_identity']!=diagnostic._sdk_identity_json(sdk._sample,sdk.root,reader)):
+     revoke();raise ValueError('staging_grant_binding')
+    parents=state['sdk_parents'];epochs=state['sdk_parent_epochs']
+    if any(owner._sdk_parent_epochs.get(fd) is not epoch for fd,epoch in zip(parents,epochs)):
+     revoke();raise ValueError('staging_grant_epoch')
+    grant=diagnostic.OwnedJobBootstrapGrant(owner,held_fd=parents[1],path=c['staging_root'],expected_identity=_original[92][:2])
+    fence();return grant
+   def finish_staging_owner(self,owner):
+    diagnostic._finish_captured_sdk_parents(state,owner,revoke)
+  facts=diagnostic._stage_captured_workspace(Producer(),snapshot,_deadline)
+  fence();_catalog(92,set());fence()
+  if not state.get('sdk_finished'):raise ValueError('staging_unfinished')
+  result=json.dumps(dict(version=1,scope='asg-linked-staging-parent-result',pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),request_sha256=c['request_sha256'],staged=facts['staged'],retired=facts['retired'],source_files=facts['source_files'],source_bytes=facts['source_bytes']),separators=(',',':'))+'\n'
+  if len(result.encode('utf-8'))>2048:raise ValueError('staging_result')
+  fence();sys.stdout.write(result);sys.stdout.flush();fence();_code=0
+ finally:
+  _stage_candidate=None
+  for name in names:
+   key='asg_staging_'+name
+   if name in modules and sys.modules.get(key) is not modules[name]:_uncertain=True
+   if previous[name] is missing:sys.modules.pop(key,None)
+   else:sys.modules[key]=previous[name]
+''';
+
+const importedLinkedDartStagingWorkspacePrepare =
+    '$_importedLinkedDartStagingCapture$_importedLinkedDartStagingPrepareFinish$_importedLinkedDartStagingDrain';
+
 // Notes for the bounded fixed workspace program (outside its native argument).
 // Supplied-data envelope/selected-source gate only. Full comparison, SDK
 // geometry and physical ownership validation remain mandatory downstream.

@@ -179,6 +179,8 @@ final class ImportedLinkedDartOriginalHandoff {
     this._runFixedSnapshotPrecheck,
     this._runFixedOwnershipPrecheck,
     this._runFixedSdkReview,
+    this._runStagingPreflight,
+    this._runStagingPrepare,
     this._verifyPublishedOutput,
     this._retainPublishedDirectory,
   );
@@ -240,6 +242,14 @@ final class ImportedLinkedDartOriginalHandoff {
   /// Read-only SDK facts from this original settled invocation, never execution.
   Future<ImportedLinkedDartSdkReviewObservation>
   runFixedSdkReviewForTesting() => _runFixedSdkReview();
+
+  final Future<void> Function() _runStagingPreflight, _runStagingPrepare;
+
+  /// Original fixed nonexecuting SDK/source stage and retirement only.
+  Future<void> runFixedStagingPrepareForTesting() => _runStagingPrepare();
+
+  /// Original three-parent input capture only; no SDK payload or staging grant.
+  Future<void> runFixedStagingPreflightForTesting() => _runStagingPreflight();
 
   /// Runs only reviewed fixed metadata programs on this original sealed scratch owner.
   /// No SDK/candidate execution, caller source or arbitrary executable is accepted.
@@ -326,6 +336,8 @@ final class ImportedLinkedDartWorkspaceDirectories {
     void Function()? afterMetadataPublicationForTesting,
     void Function()? afterMetadataGroupForTesting,
     void Function()? afterMetadataFrameForTesting,
+    void Function()? afterStagingOutputForTesting,
+    void Function()? afterStagingResultForTesting,
     Duration Function()? metadataClockForTesting,
     Duration Function()? observerClockForTesting,
     void Function()? afterCatalogWitnessForTesting,
@@ -350,6 +362,8 @@ final class ImportedLinkedDartWorkspaceDirectories {
        _afterMetadataPublication = afterMetadataPublicationForTesting,
        _afterMetadataGroup = afterMetadataGroupForTesting,
        _afterMetadataFrame = afterMetadataFrameForTesting,
+       _afterStagingOutput = afterStagingOutputForTesting,
+       _afterStagingResult = afterStagingResultForTesting,
        _metadataClock = metadataClockForTesting,
        _afterTransportClose = afterTransportCloseForTesting,
        _beforePopulationWorker = beforePopulationWorkerForTesting,
@@ -370,6 +384,10 @@ final class ImportedLinkedDartWorkspaceDirectories {
   ImportedLinkedDartOwnedPipes? _ownedPipes;
   ImportedLinkedDartSpawnSetup? _spawnSetup;
   _NativeFixedMetadataProbe? _metadataProbe;
+  _NativeStagingPreflightProbe? _stagingPreflightProbe;
+  final void Function()? _afterStagingOutput, _afterStagingResult;
+  bool _stageOutputEntered = false, _stageOutputConfirmed = false;
+  _Stamp? _stageFinalStamp;
   _NativeFixedObserverProbe? _observerProbe;
   _NativeFixedProducerProbe? _producerProbe;
   ImportedLinkedDartObserverResources? _outputObserverResources;
@@ -549,6 +567,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
     _ownedPipes?.stop();
     _spawnSetup?.stop();
     _metadataProbe?.stop();
+    _stagingPreflightProbe?.stop();
     _observerProbe?.stop();
     _producerProbe?.stop();
     _outputObserverResources?.stop();
@@ -560,6 +579,31 @@ final class ImportedLinkedDartWorkspaceDirectories {
   }
 
   Directory? _container, _transport, _workspace;
+  Directory? _stageParent;
+  _Stamp? _stageParentStamp;
+  _NativeWorkspaceParentHandle? _stageParentHandle;
+  String? _stageNonce;
+  bool _stageRetirementAttempted = false, _stageRetired = false;
+
+  @visibleForTesting
+  bool get stagingOutputEnteredForTesting => _stageOutputEntered;
+  @visibleForTesting
+  bool get stagingOutputRetiredForTesting => _stageOutputConfirmed;
+
+  @visibleForTesting
+  bool get stagingPreflightEnteredForTesting =>
+      _stagingPreflightProbe?.nativeEntered == true;
+  @visibleForTesting
+  bool get stagingPreflightSettledForTesting =>
+      _stagingPreflightProbe?.processSettled == true;
+  @visibleForTesting
+  bool get stagingPreflightSucceededForTesting =>
+      _stagingPreflightProbe?.succeeded == true;
+
+  @visibleForTesting
+  Directory get stagingParentForTesting =>
+      _stageParent ??
+      (throw StateError('Original staging parent unavailable.'));
   _Stamp? _containerStamp, _transportStamp, _workspaceStamp;
   int? _transportDescriptor;
   _Stamp? _transportDescriptorIdentity;
@@ -715,15 +759,45 @@ final class ImportedLinkedDartWorkspaceDirectories {
     _NativeSealedHandoffInput(nonce, assets, budgetMilliseconds),
   );
 
+  /// Native empty-parent preparation only; this seam never admits a worker.
+  @visibleForTesting
+  Future<void> prepareStagingParentForTesting({
+    required ImportedLinkedDartDiagnosticsRequest request,
+    required String nonce,
+    required Future<void> Function() prepared,
+  }) => _prepare(request, (_) => prepared(), null, nonce);
+
+  /// Original sealed input-only v3 preflight seam; SDK/staging remain unavailable.
+  @visibleForTesting
+  Future<void> prepareWithSealedStagingHandoffForTesting({
+    required ImportedLinkedDartDiagnosticsRequest request,
+    required String nonce,
+    required Map<String, String> assets,
+    required int budgetMilliseconds,
+    required Future<void> Function(ImportedLinkedDartOriginalHandoff) handoff,
+  }) => _prepare(
+    request,
+    handoff,
+    _NativeSealedHandoffInput(nonce, assets, budgetMilliseconds),
+    nonce,
+  );
+
   Future<void> _prepare(
     ImportedLinkedDartDiagnosticsRequest request,
     Future<void> Function(ImportedLinkedDartOriginalHandoff)? handoff, [
     _NativeSealedHandoffInput? sealed,
+    String? stagingNonce,
   ]) async {
     if (_started || _closed || !_Stamp.supported) {
       throw StateError('Parents unavailable.');
     }
     _checkActive();
+    if (stagingNonce != null &&
+        (request.supportManifest == null ||
+            !RegExp(r'^[a-f0-9]{32}$').hasMatch(stagingNonce) ||
+            stagingNonce == '0' * 32)) {
+      throw const FormatException('Invalid original staging preparation.');
+    }
     _preparedDigest = request.digest;
     _started = _settling = true;
     try {
@@ -788,6 +862,10 @@ final class ImportedLinkedDartWorkspaceDirectories {
       _checkActive();
       _ready = true;
       verifyEmpty();
+      if (stagingNonce != null) {
+        await _createStageParent(stagingNonce);
+        verifyEmpty();
+      }
       _NativeSealedHandoffWitness? witness;
       if (sealed != null) {
         await populateTransport(
@@ -817,6 +895,13 @@ final class ImportedLinkedDartWorkspaceDirectories {
         if (_populationSettled != null) await _populationSettled!.future;
         if (_sealedCheckSettled != null) await _sealedCheckSettled!.future;
         await _metadataProbe?.settled;
+        await _stagingPreflightProbe?.settled;
+        if (_stagingPreflightProbe != null &&
+            !_stagingPreflightProbe!.processSettled) {
+          throw StateError(
+            'Staging preflight settlement unknown; preserve resources.',
+          );
+        }
         await _producerProbe?.settled;
         if (_producerProbe != null && !_producerProbe!.processSettled) {
           throw StateError('Producer settlement unknown; preserve resources.');
@@ -858,6 +943,9 @@ final class ImportedLinkedDartWorkspaceDirectories {
     _admission!.verify();
     _transportCreationHandle!.verify();
     _workspaceCreationHandle!.verify();
+    if (_stageParentHandle != null && !_stageRetired) {
+      _stageParentHandle!.verify();
+    }
   }
 
   void _verifyOriginalHandoff(
@@ -898,7 +986,17 @@ final class ImportedLinkedDartWorkspaceDirectories {
     );
     final epoch = Object();
     _handoffEpoch = epoch;
-    void baseCheck() => _verifyOriginalHandoff(request, epoch, sealed);
+    void baseCheck() {
+      if (_stageOutputEntered) {
+        if (sealed == null) {
+          throw StateError('Original staging inputs missing.');
+        }
+        _verifyStagingInputs(request, epoch, sealed);
+      } else {
+        _verifyOriginalHandoff(request, epoch, sealed);
+      }
+    }
+
     final pipes = ImportedLinkedDartOwnedPipes(
       request: request,
       issuer: _admissionOwner,
@@ -919,12 +1017,15 @@ final class ImportedLinkedDartWorkspaceDirectories {
     for (final (handle, target) in [
       (_workspaceCreationHandle!, 91),
       (_transportCreationHandle!, 90),
+      if (_stageParentHandle != null) (_stageParentHandle!, 92),
     ]) {
       handle.verify();
       sources.add(
         _NativeSpawnSource(handle.fd, target, true, 0)
           ..original = target == 90 && sealed != null
               ? sealed.root
+              : target == 91 && _stageParent != null
+              ? _workspaceStamp! // Acknowledged native child creation, not resampled input.
               : handle.original,
       );
     }
@@ -942,6 +1043,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
       _admissionOwner,
       lifetimeCheck,
       List.unmodifiable(sources),
+      _stageParentHandle != null,
     );
     plan._verify();
     final setup = ImportedLinkedDartSpawnSetup(
@@ -1028,6 +1130,75 @@ final class ImportedLinkedDartWorkspaceDirectories {
         _metadataClock,
       );
       _metadataProbe = probe; // Retain BEFORE any callback or native call.
+      return probe.run();
+    }
+
+    Future<void> runStagingPreflight({bool prepareWorkspace = false}) {
+      verify();
+      if (sealed == null ||
+          _stageParentHandle == null ||
+          sealed.population.payload.launch.contextJson !=
+              _population!.payload.launch.contextJson ||
+          !setup.descriptorsInstalled ||
+          !plan._staging ||
+          _stagingPreflightProbe != null ||
+          _metadataProbe != null ||
+          _producerProbe != null) {
+        throw StateError('Original sealed staging preflight unavailable.');
+      }
+      consumed = true; // Before allocation/current-owner callbacks.
+      final launch = sealed.population.payload.launch;
+      final stage = _stageParentHandle!;
+      final admission = _NativeStagingCallAdmission(
+        request,
+        _admissionOwner,
+        launch,
+        setup,
+        plan,
+        stage,
+        checkCall,
+        preparesWorkspace: prepareWorkspace,
+      );
+      final probe = _NativeStagingPreflightProbe(
+        request,
+        _admissionOwner,
+        pipes,
+        launch,
+        sealed.root.publicationObservation,
+        _workspaceStamp!.publicationObservation,
+        stage.original.publicationObservation,
+        _observerStartup!,
+        () => prepareWorkspace
+            ? _NativeFixedCall.stagingPrepare(
+                _preparedPython!,
+                launch.contextJson,
+                setup,
+                checkCall,
+              )
+            : _NativeFixedCall.stagingPreflight(
+                _preparedPython!,
+                launch.contextJson,
+                setup,
+                checkCall,
+              ),
+        admission,
+        lifetimeCheck,
+        _afterMetadataGroup,
+        _afterMetadataFrame,
+        beginOutput: prepareWorkspace
+            ? () {
+                lifetimeCheck();
+                if (_stageOutputEntered) {
+                  throw StateError('Staging output already consumed.');
+                }
+                _stageOutputEntered = true;
+                _afterStagingOutput?.call();
+                lifetimeCheck();
+              }
+            : null,
+        afterResult: prepareWorkspace ? _afterStagingResult : null,
+      );
+      _stagingPreflightProbe = probe; // Before any native publication.
       return probe.run();
     }
 
@@ -1443,6 +1614,8 @@ final class ImportedLinkedDartWorkspaceDirectories {
         output.verify();
         return _producerProbe!.sdkObservation;
       },
+      runStagingPreflight,
+      () => runStagingPreflight(prepareWorkspace: true),
       () {
         final output = _publishedOutput;
         if (output == null) {
@@ -1493,6 +1666,16 @@ final class ImportedLinkedDartWorkspaceDirectories {
         output.verify();
         if (_anchorTransferRequested && !_retainPublishedAnchor) {
           throw StateError('Published directory transfer invalidated.');
+        }
+      } else if (_stagingPreflightProbe != null) {
+        await _stagingPreflightProbe!.result;
+        lifetimeCheck();
+        if (!_stagingPreflightProbe!.succeeded ||
+            !_stagingPreflightProbe!.processSettled) {
+          throw StateError('Original staging preflight failed.');
+        }
+        if (_stageOutputEntered) {
+          _confirmStagingRetirement(request, epoch, sealed!);
         }
       } else if (_observerProbe != null) {
         await _observerProbe!.result;
@@ -1587,6 +1770,123 @@ final class ImportedLinkedDartWorkspaceDirectories {
     fence();
   }
 
+  // Only this original nonexecuting purpose may change the retained stage
+  // parent's output metadata. Both input parents and all five files stay frozen.
+  void _verifyStagingInputs(
+    ImportedLinkedDartDiagnosticsRequest request,
+    Object epoch,
+    _NativeSealedHandoffWitness witness,
+  ) {
+    _verifyOriginalOwner(request, epoch);
+    _verifySealedWitnessActive(request, witness);
+    final stage = _stageParent!, handle = _stageParentHandle!;
+    void fence() {
+      _verifyOriginalOwner(request, epoch);
+      _checkContainerNames({transport.path, workspace.path});
+      final held = _Stamp.tryDescriptor(handle.fd);
+      final entry = _Stamp.atDescriptor(
+        _workspaceCreationHandle!.fd,
+        path.basename(stage.path),
+      );
+      bool sameStage(_Stamp value) =>
+          handle.original.sameIdentity(value) &&
+          handle.original.sameOwner(value) &&
+          handle.original.mode == value.mode;
+      if (held == null ||
+          !handle.original.sameIdentity(held) ||
+          !handle.original.sameOwner(held) ||
+          handle.original.mode != held.mode ||
+          !sameStage(entry) ||
+          !sameStage(_Stamp.read(stage.path)) ||
+          stage.resolveSymbolicLinksSync() != stage.path ||
+          !_containerStamp!.sameFile(_Stamp.read(_container!.path)) ||
+          !_workspaceStamp!.sameFile(
+            _Stamp.tryDescriptor(_workspaceCreationHandle!.fd)!,
+          ) ||
+          !_workspaceStamp!.sameFile(_Stamp.read(workspace.path)) ||
+          !witness.root.sameFile(
+            _Stamp.tryDescriptor(_transportCreationHandle!.fd)!,
+          ) ||
+          !witness.root.sameFile(_Stamp.read(transport.path))) {
+        throw StateError('Original staging input or output identity changed.');
+      }
+    }
+
+    fence();
+    final workspaceEntries = workspace.listSync(followLinks: false);
+    final inputNames = transport
+        .listSync(followLinks: false)
+        .map((entry) => path.basename(entry.path))
+        .toSet();
+    if (workspaceEntries.length != 1 ||
+        workspaceEntries.single.path != stage.path ||
+        inputNames.length != 5 ||
+        witness.files.length != 5 ||
+        !inputNames.containsAll(witness.files.keys)) {
+      throw StateError('Original staging parent catalog changed.');
+    }
+    for (final file in witness.files.entries) {
+      fence();
+      if (!file.value.sameFile(
+        _Stamp.atDescriptor(_transportCreationHandle!.fd, file.key),
+      )) {
+        throw StateError('Original staging source changed.');
+      }
+    }
+    fence();
+    // No fault-injection callback follows these final immutable file stamps.
+    for (final file in witness.files.entries) {
+      if (!file.value.sameFile(
+        _Stamp.atDescriptor(_transportCreationHandle!.fd, file.key),
+      )) {
+        throw StateError('Original final staging source changed.');
+      }
+    }
+    _checkActive();
+    if (!identical(_handoffEpoch, epoch)) {
+      throw StateError('Original staging epoch expired.');
+    }
+  }
+
+  void _confirmStagingRetirement(
+    ImportedLinkedDartDiagnosticsRequest request,
+    Object epoch,
+    _NativeSealedHandoffWitness witness,
+  ) {
+    final probe = _stagingPreflightProbe;
+    if (!_stageOutputEntered ||
+        _stageOutputConfirmed ||
+        probe == null ||
+        !probe.succeeded ||
+        !probe.processSettled ||
+        !probe._done.isCompleted) {
+      throw StateError('Original settled staging proof unavailable.');
+    }
+    _verifyStagingInputs(request, epoch, witness);
+    final before = _Stamp.tryDescriptor(_stageParentHandle!.fd)!;
+    if (_stageParent!.listSync(followLinks: false).isNotEmpty) {
+      throw StateError('Original staging output not empty.');
+    }
+    _verifyStagingInputs(request, epoch, witness);
+    final after = _Stamp.tryDescriptor(_stageParentHandle!.fd)!;
+    if (!before.sameFile(after) ||
+        !after.sameFile(_Stamp.read(_stageParent!.path)) ||
+        _stageParent!.listSync(followLinks: false).isNotEmpty) {
+      throw StateError('Original staging absence observation changed.');
+    }
+    _verifyStagingInputs(request, epoch, witness);
+    if (!after.sameFile(_Stamp.tryDescriptor(_stageParentHandle!.fd)!)) {
+      throw StateError('Original final staging stamp changed.');
+    }
+    _checkActive();
+    if (!identical(_handoffEpoch, epoch)) {
+      throw StateError('Original staging confirmation epoch expired.');
+    }
+    _stageFinalStamp =
+        after; // Specific settled transition, never creator replacement.
+    _stageOutputConfirmed = true;
+  }
+
   void _verifySealedHandoff(
     ImportedLinkedDartDiagnosticsRequest request,
     _NativeSealedHandoffWitness witness, {
@@ -1599,7 +1899,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
           transport.resolveSymbolicLinksSync() != transport.path ||
           workspace.resolveSymbolicLinksSync() != workspace.path ||
           !_workspaceStamp!.sameFile(_Stamp.read(workspace.path)) ||
-          workspace.listSync(followLinks: false).isNotEmpty ||
+          !_workspaceCatalogPrepared() ||
           !witness.root.sameFile(
             _Stamp.tryDescriptor(_transportCreationHandle!.fd)!,
           ) ||
@@ -1744,6 +2044,119 @@ final class ImportedLinkedDartWorkspaceDirectories {
     }
   }
 
+  bool _workspaceCatalogPrepared() {
+    final stage = _stageParent;
+    final entries = workspace.listSync(followLinks: false);
+    if (stage == null || _stageRetired) {
+      return entries.isEmpty &&
+          (stage == null ||
+              FileSystemEntity.typeSync(stage.path, followLinks: false) ==
+                  FileSystemEntityType.notFound);
+    }
+    if (_stageOutputEntered && !_stageOutputConfirmed) return false;
+    final stamp = _stageFinalStamp ?? _stageParentStamp;
+    return stamp != null &&
+        entries.length == 1 &&
+        entries.single.path == stage.path &&
+        stage.resolveSymbolicLinksSync() == stage.path &&
+        stamp.sameFile(_Stamp.read(stage.path)) &&
+        stage.listSync(followLinks: false).isEmpty;
+  }
+
+  Future<void> _createStageParent(String nonce) async {
+    verifyEmpty();
+    if (_stageParent != null || _stageNonce != null) {
+      throw StateError('Original stage parent already attempted.');
+    }
+    _stageNonce = nonce; // A failed attempt cannot be retried under a new name.
+    final parent = _workspaceCreationHandle!;
+    parent.verify();
+    final before = _workspaceStamp!;
+    final name = 'stage-parent-$nonce';
+    _beforeDirectoryCreate?.call(workspace.path, name);
+    _checkActive();
+    verifyEmpty();
+    _creationInFlight = true;
+    final result = _TransportNative.createDirectoryAt(parent.fd, name);
+    if (result != 0) {
+      throw const FileSystemException(
+        'Original stage parent creation refused.',
+      );
+    }
+    final created = Directory(path.join(workspace.path, name));
+    _stageParent =
+        created; // Exclusive return retained before any metadata/callback.
+    _beforeDirectoryWitness?.call(created.path);
+    final stamp = _Stamp.atDescriptor(parent.fd, name);
+    _stageParentStamp = stamp;
+    final fd = _TransportNative.openDirectoryAt(parent.fd, name);
+    if (fd < 0) {
+      throw const FileSystemException('Original stage parent open refused.');
+    }
+    final handle = _NativeWorkspaceParentHandle(fd, stamp);
+    _stageParentHandle = handle;
+    _creationHandles.add(handle); // Before first descriptor metadata.
+    handle.verify();
+    parent.verify();
+    final after = _Stamp.read(workspace.path);
+    if (!before.sameIdentity(after) ||
+        !before.sameOwner(after) ||
+        before.mode != after.mode ||
+        after.links != before.links + 1 ||
+        !_workspaceCatalogPrepared()) {
+      throw const FileSystemException(
+        'Original stage creation transition changed.',
+      );
+    }
+    _workspaceStamp = after; // Only the witnessed native exclusive child explains this output transition.
+    _creationInFlight = false;
+    await _afterDirectoryWitness?.call(created.path);
+    _checkActive();
+    verifyEmpty();
+  }
+
+  void _retireStageParent() {
+    final stage = _stageParent;
+    if (stage == null || _stageRetired) return;
+    if (_stageRetirementAttempted ||
+        _stageParentStamp == null ||
+        _creationHandles.any((handle) => !handle.closed)) {
+      throw StateError('Original stage retirement unavailable.');
+    }
+    _checkContainerNames({transport.path, workspace.path});
+    final before = _workspaceStamp!;
+    if (!_containerStamp!.sameFile(_Stamp.read(_container!.path)) ||
+        !before.sameFile(_Stamp.read(workspace.path)) ||
+        !(_retiredTransportStamp ?? _transportStamp)!.sameFile(
+          _Stamp.read(transport.path),
+        ) ||
+        transport.listSync(followLinks: false).isNotEmpty ||
+        !_workspaceCatalogPrepared()) {
+      throw const FileSystemException(
+        'Original stage retirement witnesses changed.',
+      );
+    }
+    _stageRetirementAttempted =
+        true; // Unknown rmdir effects never retry by name.
+    stage.deleteSync(); // Nonrecursive; never removes a foreign descendant.
+    if (FileSystemEntity.typeSync(stage.path, followLinks: false) !=
+        FileSystemEntityType.notFound) {
+      throw const FileSystemException('Original stage removal unconfirmed.');
+    }
+    final after = _Stamp.read(workspace.path);
+    if (!before.sameIdentity(after) ||
+        !before.sameOwner(after) ||
+        before.mode != after.mode ||
+        after.links != before.links - 1 ||
+        workspace.listSync(followLinks: false).isNotEmpty) {
+      throw const FileSystemException(
+        'Original stage retirement transition changed.',
+      );
+    }
+    _workspaceStamp = after;
+    _stageRetired = true;
+  }
+
   void verifyEmpty() {
     _checkActive();
     if (_populationAttempted && _population?.retired != true) {
@@ -1762,7 +2175,9 @@ final class ImportedLinkedDartWorkspaceDirectories {
     ]) {
       if (!stamp.sameFile(_Stamp.read(directory.path)) ||
           directory.resolveSymbolicLinksSync() != directory.path ||
-          directory.listSync(followLinks: false).isNotEmpty) {
+          (identical(directory, _workspace)
+              ? !_workspaceCatalogPrepared()
+              : directory.listSync(followLinks: false).isNotEmpty)) {
         throw const FileSystemException(
           'Native parent identity or contents changed.',
         );
@@ -1785,6 +2200,25 @@ final class ImportedLinkedDartWorkspaceDirectories {
     }
     _admission!.verify();
     verifyEmpty();
+    if (_stageParent != null) {
+      if (_stageRetired || _stageNonce != nonce) {
+        throw StateError('Original stage context no longer available.');
+      }
+      return ImportedLinkedDartWorkspaceLaunch.createStaging(
+        transportRoot: transport.path,
+        transportDevice: _transportStamp!.device,
+        transportInode: _transportStamp!.inode,
+        workspaceRoot: workspace.path,
+        workspaceDevice: _workspaceStamp!.device,
+        workspaceInode: _workspaceStamp!.inode,
+        stagingDevice: _stageParentStamp!.device,
+        stagingInode: _stageParentStamp!.inode,
+        nonce: nonce,
+        request: request,
+        assets: assets,
+        budgetMilliseconds: budgetMilliseconds,
+      );
+    }
     return ImportedLinkedDartWorkspaceLaunch.create(
       transportRoot: transport.path,
       transportDevice: _transportStamp!.device,
@@ -1948,7 +2382,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
             transport.resolveSymbolicLinksSync() != transport.path ||
             workspace.resolveSymbolicLinksSync() != workspace.path ||
             !_workspaceStamp!.sameFile(_Stamp.read(workspace.path)) ||
-            workspace.listSync(followLinks: false).isNotEmpty) {
+            !_workspaceCatalogPrepared()) {
           throw StateError('Sealed container changed.');
         }
       }
@@ -1986,10 +2420,32 @@ final class ImportedLinkedDartWorkspaceDirectories {
     }
   }
 
-  Future<void> retireTransport() =>
-      _populationRetirement ??= _retireTransport();
+  Future<void> retireTransport() {
+    if (_stageOutputEntered && !_stageOutputConfirmed) {
+      // A successful child packet or empty pathname never substitutes for the
+      // original settled parent-side proof. Preserve all sealed inputs too.
+      return Future.error(
+        StateError('Original staging retirement unconfirmed.'),
+      );
+    }
+    if (_stagingPreflightProbe != null &&
+        !_stagingPreflightProbe!._done.isCompleted) {
+      // Denial precedes any retirement attempt/cache: a running reader still owns inputs.
+      return Future.error(
+        StateError('Staging preflight still owns sealed inputs.'),
+      );
+    }
+    return _populationRetirement ??= _retireTransport();
+  }
 
   Future<void> _retireTransport() async {
+    if (_stagingPreflightProbe != null &&
+        !_stagingPreflightProbe!.processSettled) {
+      _unknown = true;
+      throw StateError(
+        'Staging preflight settlement unknown; preserve inputs.',
+      );
+    }
     if (_sessionReadback != null && !_sessionReadback!.cleanupConfirmed) {
       _unknown = true;
       throw StateError(
@@ -2210,6 +2666,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
     if (original == null) {
       throw StateError('Native creation witness unavailable.');
     }
+    _retireStageParent();
     final parents = _remainingParents();
     final names = parents.map((value) => value.$1.path).toSet();
     _checkContainerNames(names);
@@ -3825,7 +4282,7 @@ abstract final class _TransportNative {
 
   static T _directoryName<T>(String name, T Function(Pointer<Uint8>) action) {
     if (!RegExp(
-      r'^(asg-linked-diagnostics-|transport-|workspace-parent-)[A-Za-z0-9]{6,64}$',
+      r'^(?:(asg-linked-diagnostics-|transport-|workspace-parent-)[A-Za-z0-9]{6,64}|stage-parent-[a-f0-9]{32})$',
     ).hasMatch(name)) {
       throw const FormatException('Invalid native directory name.');
     }
