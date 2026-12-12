@@ -6771,6 +6771,256 @@ class NativeStagingBootstrapPreflightTests(unittest.TestCase):
         finally:fixture.doCleanups()
 
 
+@unittest.skipUnless(sys.platform == 'darwin' and sys.version_info[:2] == (3,12)
+                     and Path('/usr/bin/sandbox-exec').is_file()
+                     and Path('/Library/Frameworks/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python').is_file(),
+                     'Exact generated policy kernel control requires existing Mac tools/Python3.12')
+class GeneratedPolicyKernelTests(unittest.TestCase):
+    """Fixed inert canaries only; neither SDK nor project code is executed."""
+    native_popen = subprocess.Popen
+    setUp = JobWorkspaceTests.setUp
+    make_sdk = JobWorkspaceTests.make_sdk
+    owner = JobWorkspaceTests.owner
+    acquire = JobWorkspaceTests.acquire
+    preparation = JobWorkspaceTests.preparation
+    support_preparation = JobWorkspaceTests.support_preparation
+    support_workspace = JobWorkspaceTests.support_workspace
+    tools = ('/usr/bin/sandbox-exec',
+             '/Library/Frameworks/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python')
+    programs = {
+        'startup': "print('asg-policy-startup')",
+        'read': "import os,sys,json,hashlib\nfor path in json.loads(sys.argv[1]):\n fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)\n try:body=os.read(fd,4097)\n finally:os.close(fd)\n if len(body)>4096:raise ValueError('control read limit')\n print(hashlib.sha256(body).hexdigest())",
+        'write': "import os,sys,json\npath=json.loads(sys.argv[1])[0]\ntry:\n fd=os.open(path,os.O_WRONLY|os.O_TRUNC|os.O_NOFOLLOW)\n try:os.write(fd,b'owned-control-write')\n finally:os.close(fd)\nexcept OSError as error:print(json.dumps(dict(result='denied',errno=error.errno,uid=os.geteuid())))\nelse:print(json.dumps(dict(result='allowed',uid=os.geteuid())))",
+        'fork': "import os,json\ntry:child=os.fork()\nexcept OSError as error:print(json.dumps(dict(result='denied',errno=error.errno)))\nelse:\n if child==0:os._exit(0)\n waited,status=os.waitpid(child,0)\n if waited!=child or status!=0:raise ValueError('owned child did not join')\n print(json.dumps(dict(result='allowed',joined=True)))",
+    }
+
+    def tearDown(self):
+        if not getattr(self,'_kernel_uncertain',False):
+            JobWorkspaceTests.tearDown(self)
+
+    def preserve_unknown(self, owner):
+        # This fixture owns one TemporaryDirectory. Unknown process/pipe
+        # settlement must not let its normal unittest finalizer remove inputs.
+        self._kernel_uncertain = owner.uncertain = True
+        self.expected_uncertain.add(id(owner))
+        temporary = self.fixture.f.temp
+        temporary._finalizer.detach()
+        self.fixture.f._cleanups = [item for item in self.fixture.f._cleanups
+            if getattr(item[0],'__self__',None) is not temporary]
+
+    def run_fixed(self, owner, policy, kind, paths=(), *, confined=True):
+        import select
+        self.assertIn(kind,self.programs)
+        self.assertTrue(all(Path(path).resolve().is_relative_to(self.fixture.f.base) for path in paths))
+        data=json.dumps(list(map(str,paths)),separators=(',',':'))
+        self.assertLessEqual(len(data.encode()),2048)
+        deadline=min(owner.deadline,time.monotonic()+3)
+        if time.monotonic()>=deadline:raise reader.Refusal('deadline')
+        argv=([self.tools[0],'-f',str(policy)] if confined else [])+[
+            self.tools[1],'-I','-S','-B','-c',self.programs[kind],data]
+        process=None;streams=[];buffers={};uncertain=False;entered=False;completed=False
+        try:
+            owner.check()
+            # The fixture's no-child trap remains active everywhere except
+            # this closed set of fixed inert programs and owned path data.
+            with patch.object(subprocess,'Popen',self.native_popen):
+                entered=True
+                process=subprocess.Popen(argv,stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                    env={'PATH':'/usr/bin:/bin','PYTHONDONTWRITEBYTECODE':'1'},
+                    start_new_session=True)
+                streams=[process.stdout,process.stderr]
+            for stream in streams:
+                os.set_blocking(stream.fileno(),False)
+                buffers[stream.fileno()]=bytearray()
+            reading={stream.fileno() for stream in streams}
+            while reading or process.poll() is None:
+                owner.check()
+                if time.monotonic()>=deadline:
+                    uncertain=bool(reading)
+                    raise AssertionError('Fixed inert control deadline exceeded')
+                for fd in select.select(list(reading),[],[],max(0,min(.02,deadline-time.monotonic())))[0]:
+                    total=sum(map(len,buffers.values()))
+                    block=os.read(fd,min(1024,4097-total))
+                    if not block:reading.remove(fd)
+                    else:
+                        buffers[fd].extend(block)
+                        if sum(map(len,buffers.values()))>4096:
+                            uncertain=True
+                            raise AssertionError('Fixed inert control output limit exceeded')
+            status=process.wait(timeout=max(.01,deadline-time.monotonic()))
+            owner.check()
+            completed=True
+            return status,bytes(buffers[streams[0].fileno()]),bytes(buffers[streams[1].fileno()])
+        finally:
+            if entered and not completed:uncertain=True
+            if process is not None:
+                try:running=process.poll() is None
+                except BaseException:running=False;uncertain=True
+                if running:
+                    try:process.kill() # Only this unreaped original Popen child.
+                    except BaseException:uncertain=True
+                try:process.wait(timeout=1)
+                except BaseException:uncertain=True
+            for stream in streams:
+                try:stream.close()
+                except BaseException:uncertain=True
+            if uncertain:
+                self.preserve_unknown(owner)
+                raise AssertionError('Uncertain inert control preserved fixture: '+str(self.fixture.f.base))
+
+    def run_workspace_control(self, action):
+        owner,job,parent,_=self.support_workspace(nested=True)
+        before={str(p):p.read_bytes() for p in self.fixture.f.base.rglob('*') if p.is_file()}
+        stamps=tuple(reader.signature(os.stat(path)) for path in self.tools)
+        job.prepare(analyzer_inputs=True)
+        policy=Path(job.work_path)/'policy.sb';policy_bytes=policy.read_bytes()
+        try:
+            action(owner,job,policy)
+            self.assertEqual(policy.read_bytes(),policy_bytes)
+            self.assertEqual(tuple(reader.signature(os.stat(path)) for path in self.tools),stamps)
+            job.fence()
+        finally:
+            job.cleanup()
+        self.assertFalse(owner.fds or owner.scans)
+        self.assertEqual([p.name for p in parent.iterdir()],['transport'])
+        self.assertEqual({str(p):p.read_bytes() for p in self.fixture.f.base.rglob('*') if p.is_file()},before)
+
+    def assert_control(self, result):
+        code,output,error=result
+        self.assertEqual(code,0,error.decode('utf-8','replace'))
+        self.assertEqual(error,b'')
+        return output
+
+    def test_exact_generated_policy_starts_fixed_inert_python(self):
+        self.run_workspace_control(lambda owner,job,policy:self.assertEqual(
+            self.assert_control(self.run_fixed(owner,policy,'startup')),b'asg-policy-startup\n'))
+
+    def test_exact_generated_policy_reads_owned_source_and_sdk_data(self):
+        def control(owner,job,policy):
+            paths=[Path(job.source_path),Path(job.clone.root)/'version']
+            expected=''.join(hashlib.sha256(path.read_bytes()).hexdigest()+'\n' for path in paths).encode()
+            self.assertEqual(self.assert_control(self.run_fixed(owner,policy,'read',paths)),expected)
+        self.run_workspace_control(control)
+
+    def test_exact_generated_policy_denies_readable_owned_external_canary(self):
+        canary=self.fixture.f.base/'owned-readable-control'
+        canary.write_bytes(b'owned external read control');canary.chmod(0o600)
+        def control(owner,job,policy):
+            expected=hashlib.sha256(canary.read_bytes()).hexdigest().encode()+b'\n'
+            self.assertEqual(self.assert_control(self.run_fixed(owner,policy,'read',[canary],confined=False)),expected)
+            code,output,error=self.run_fixed(owner,policy,'read',[canary])
+            self.assertEqual(code,1)
+            self.assertEqual(output,b'')
+            self.assertIn(b'PermissionError',error)
+            self.assertEqual(canary.read_bytes(),b'owned external read control')
+        self.run_workspace_control(control)
+
+    def test_exact_generated_policy_denies_writable_owned_external_canary(self):
+        canary=self.fixture.f.base/'owned-writable-control'
+        canary.write_bytes(b'initial owned canary');canary.chmod(0o600)
+        def control(owner,job,policy):
+            baseline=json.loads(self.assert_control(self.run_fixed(owner,policy,'write',[canary],confined=False)))
+            self.assertEqual(baseline,dict(result='allowed',uid=os.geteuid()))
+            self.assertEqual(canary.read_bytes(),b'owned-control-write')
+            canary.write_bytes(b'initial owned canary')
+            denied=json.loads(self.assert_control(self.run_fixed(owner,policy,'write',[canary])))
+            self.assertEqual(denied['result'],'denied')
+            self.assertEqual(denied['uid'],os.geteuid())
+            self.assertIn(denied['errno'],(1,13))
+            self.assertEqual(canary.read_bytes(),b'initial owned canary')
+        self.run_workspace_control(control)
+
+    def test_exact_generated_policy_denies_fork_after_joined_inert_baseline(self):
+        def control(owner,job,policy):
+            baseline=json.loads(self.assert_control(self.run_fixed(owner,policy,'fork',confined=False)))
+            self.assertEqual(baseline,dict(result='allowed',joined=True))
+            denied=json.loads(self.assert_control(self.run_fixed(owner,policy,'fork')))
+            self.assertEqual(denied['result'],'denied')
+            self.assertIn(denied['errno'],(1,13))
+        self.run_workspace_control(control)
+
+
+class PolicyKernelHarnessTests(unittest.TestCase):
+    """Portable injected failures; these never launch a process or verify policy."""
+    def driver(self):
+        return GeneratedPolicyKernelTests()
+
+    def owner(self, *, expired=False, stopped=False):
+        from types import SimpleNamespace
+        def check():
+            if stopped:raise reader.Refusal('stopped')
+        return SimpleNamespace(deadline=-1 if expired else time.monotonic()+3,
+                               check=check,uncertain=False)
+
+    def test_expired_and_stopped_original_owner_never_launches(self):
+        for reason in ('deadline','stopped'):
+            driver=self.driver();owner=self.owner(expired=reason=='deadline',stopped=reason=='stopped')
+            with self.subTest(reason=reason), patch.object(driver,'native_popen') as launch:
+                with self.assertRaises(reader.Refusal) as error:
+                    driver.run_fixed(owner,Path('/not-opened'),'startup')
+                self.assertEqual(error.exception.reason,reason)
+                launch.assert_not_called()
+                self.assertFalse(owner.uncertain)
+
+    def test_constructor_outcome_unknown_requests_preservation(self):
+        from types import SimpleNamespace
+        driver=self.driver();owner=self.owner()
+        driver.fixture=SimpleNamespace(f=SimpleNamespace(base=Path('/owned-fixture-not-opened')))
+        def preserve(value):value.uncertain=True
+        with patch.object(driver,'native_popen',side_effect=OSError('injected constructor outcome')) as launch, \
+             patch.object(driver,'preserve_unknown',side_effect=preserve) as preserved:
+            with self.assertRaisesRegex(AssertionError,'preserved fixture'):
+                driver.run_fixed(owner,Path('/not-opened'),'startup')
+            launch.assert_called_once();preserved.assert_called_once_with(owner)
+            self.assertTrue(owner.uncertain)
+
+    def test_overflow_is_bounded_reaps_original_and_preserves(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        driver=self.driver();owner=self.owner()
+        driver.fixture=SimpleNamespace(f=SimpleNamespace(base=Path('/owned-fixture-not-opened')))
+        streams=[]
+        for count in (2049,2048):
+            read,write=os.pipe()
+            try:self.assertEqual(os.write(write,b'x'*count),count)
+            finally:os.close(write)
+            streams.append(os.fdopen(read,'rb',buffering=0))
+        process=SimpleNamespace(stdout=streams[0],stderr=streams[1],poll=Mock(return_value=0),
+                                wait=Mock(return_value=0),kill=Mock())
+        def preserve(value):value.uncertain=True
+        try:
+            with patch.object(driver,'native_popen',return_value=process) as launch, \
+                 patch.object(driver,'preserve_unknown',side_effect=preserve) as preserved:
+                with self.assertRaisesRegex(AssertionError,'preserved fixture'):
+                    driver.run_fixed(owner,Path('/not-opened'),'startup')
+                launch.assert_called_once();preserved.assert_called_once_with(owner)
+                process.kill.assert_not_called();process.wait.assert_called_once()
+                self.assertTrue(all(stream.closed for stream in streams))
+                self.assertTrue(owner.uncertain)
+        finally:
+            for stream in streams:
+                if not stream.closed:stream.close() # Original mock-only pipe lifetimes.
+
+    def test_unknown_fixture_detaches_only_its_owned_temporary_cleanup(self):
+        from types import SimpleNamespace
+        import tempfile
+        temporary=tempfile.TemporaryDirectory(prefix='asg-policy-preserve-unit-')
+        self.addCleanup(temporary.cleanup) # No process exists in this injected control.
+        marker=Path(temporary.name)/'preserve';marker.write_bytes(b'owned marker')
+        driver=self.driver();owner=self.owner();driver.expected_uncertain=set()
+        other=lambda:None
+        fixture=SimpleNamespace(temp=temporary,base=Path(temporary.name),
+                                _cleanups=[(temporary.cleanup,(),{}),(other,(),{})])
+        driver.fixture=SimpleNamespace(f=fixture)
+        driver.preserve_unknown(owner)
+        self.assertTrue(owner.uncertain and driver._kernel_uncertain)
+        self.assertIn(id(owner),driver.expected_uncertain)
+        self.assertFalse(temporary._finalizer.alive)
+        self.assertEqual(fixture._cleanups,[(other,(),{})])
+        self.assertEqual(marker.read_bytes(),b'owned marker')
+
+
 
 if __name__ == '__main__':
     unittest.main()
