@@ -1400,7 +1400,7 @@ class _WorkspaceComposite:
 class OwnedAnalyzerProcess:
     """Retain one trusted caller's launch attempt before it can create a child.
 
-    No PID/handle comes from request JSON. The future fixed launcher must create
+    No PID/handle comes from request JSON. The fixed launcher must create
     this guard immediately before its one spawn, then adopt that returned handle.
     Until adoption, cleanup is uncertain rather than evidence of no child.
     """
@@ -1612,8 +1612,10 @@ def linked_analyzer_findings(errors, selected_path, text, reader):
 
 
 class NonexecutingJobWorkspace:
-    """One-use provisional SDK/source/empty-work preparation, NOT execution.
+    """One-use SDK/source preparation with an explicit fixed SDK-tool consumer.
 
+    Preparation alone grants no execution authority. Only analyzer_handshake
+    consumes this original owner for the fixed confined version/shutdown exchange.
     Construct/retain this object BEFORE calling prepare, so every failed partial
     remains available to cleanup. Success requires final original-input fences
     after every output's removal/absence proof and before exactly one owner close.
@@ -1656,6 +1658,7 @@ class NonexecutingJobWorkspace:
         self._analyzer_inputs = False
         self._analyzer_pipes = None
         self._analyzer_process = None
+        self._handshake_attempted = False
         self._publisher_attempted = False
         self._publisher_process = None
         self._publisher_output_bytes = 0
@@ -1664,6 +1667,128 @@ class NonexecutingJobWorkspace:
         self._retirements = []
         self.root = self.sdk_path = self.source_path = self.work_path = None
         owner._workspace_manager = self
+
+    def analyzer_handshake(self):
+        """One fixed version/shutdown exchange on this original verified clone.
+
+        This never runs project source or yields a reusable execution grant.
+        Publisher checks, analyzer pipes and exact process stay on this owner.
+        """
+        import select
+        import subprocess
+        import resource
+        self.owner.check()
+        if (not self._prepared or self._terminal or not self._analyzer_inputs
+                or self._handshake_attempted or self._publisher_attempted
+                or self._analyzer_pipes is not None
+                or self._analyzer_process is not None):
+            raise self.reader.Refusal('invalid_output')
+        self._handshake_attempted = True
+        owner = self.owner
+        pipes = guard = None
+        try:
+            self.fence()
+            publishers = self.review_publishers()
+            pipes = OwnedAnalyzerPipes(self).acquire()
+            argv = self.analyzer_argv()
+            used = BASELINE_FDS + len(owner.fds) + len(owner.scans)
+            if used + 2 > DESCRIPTORS: # Popen's temporary exec-error pipe.
+                raise self.reader.Refusal('descriptor_limit')
+            owner.peak = max(owner.peak, used + 2)
+            guard = OwnedAnalyzerProcess(self) # Before constructor entry.
+            def limits():
+                os.umask(0o077)
+                resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+                resource.setrlimit(resource.RLIMIT_CPU, (20, 20))
+                resource.setrlimit(resource.RLIMIT_FSIZE, (33554432, 33554432))
+                resource.setrlimit(resource.RLIMIT_NOFILE, (128, 128))
+            guard.adopt(subprocess.Popen(list(argv), stdin=pipes.child[0],
+                stdout=pipes.child[1], stderr=pipes.child[2],
+                cwd=self.work_path, env={'PATH':'/usr/bin:/bin','LANG':'en_US.UTF-8'},
+                close_fds=True, preexec_fn=limits))
+            for fd in pipes.child: owner.close(fd)
+            protocol = self.analyzer_protocol()
+            def request(identifier, method):
+                protocol.begin(identifier)
+                packet = json.dumps(dict(id=identifier, method=method),
+                                    separators=(',', ':')).encode() + b'\n'
+                offset = 0
+                while offset < len(packet):
+                    owner.check()
+                    try:
+                        written = os.write(pipes.parent[0], packet[offset:])
+                    except BlockingIOError:
+                        select.select([], [pipes.parent[0]], [],
+                            max(0, min(.02, owner.deadline - time.monotonic())))
+                        continue
+                    if not 0 < written <= len(packet) - offset:
+                        raise self.reader.Refusal('protocol')
+                    offset += written
+            request('1', 'server.getVersion')
+            stdout, stderr = pipes.parent[1:]
+            buffers = {stdout:bytearray(), stderr:bytearray()}
+            eof = set()
+            total = 0
+            version = shutdown = False
+            process = guard._process
+            while len(eof) < 2 or process.poll() is None:
+                owner.check()
+                reading = [fd for fd in buffers if fd not in eof]
+                ready = select.select(reading, [], [],
+                    max(0, min(.02, owner.deadline - time.monotonic())))[0]
+                for fd in ready:
+                    block = os.read(fd, min(4096, 65537 - total))
+                    if not block:
+                        eof.add(fd)
+                        continue
+                    total += len(block)
+                    if total > 65536: raise self.reader.Refusal('output_limit')
+                    if fd == stderr: raise self.reader.Refusal('unavailable')
+                    buffers[fd].extend(block)
+                    while b'\n' in buffers[fd]:
+                        line, _, remaining = buffers[fd].partition(b'\n')
+                        buffers[fd] = bytearray(remaining)
+                        if not 0 < len(line) <= 32768:
+                            raise self.reader.Refusal('output_limit')
+                        raw = bytes(line)
+                        # Actual server.shutdown has an exact id-only ack.
+                        # Normalize ONLY this pending fixed shutdown phase;
+                        # legacy/full-analysis protocol validation is unchanged.
+                        if version and not shutdown:
+                            value = json.loads(raw.decode('utf-8'),
+                                               object_pairs_hook=self.reader.unique)
+                            if value == {'id':'2'}:
+                                raw = b'{"id":"2","result":{}}'
+                        result = protocol.frame(raw)
+                        if result is not None:
+                            if not version:
+                                version = True
+                                request('2', 'server.shutdown')
+                            elif not shutdown and result == {}:
+                                shutdown = True
+                            else: raise self.reader.Refusal('protocol')
+                    if len(buffers[fd]) > 32768:
+                        raise self.reader.Refusal('output_limit')
+            guard.drain()
+            owner.check()
+            if (not version or not shutdown or buffers[stdout]
+                    or process.poll() != 0):
+                raise self.reader.Refusal('protocol')
+            self.fence()
+            return MappingProxyType(dict(publishers, protocol_version='1.40.1',
+                                         shutdown_completed=True))
+        except (OSError, ValueError, TypeError, UnicodeError):
+            raise self.reader.Refusal('protocol') from None
+        finally:
+            try:
+                if guard is not None:
+                    guard.drain()
+            finally:
+                if pipes is not None and not pipes._closed:
+                    pipes.close()
+            if owner.uncertain:
+                raise self.reader.Refusal('cleanup_uncertain')
+            owner.check() # Late Stop/deadline during known pipe closure wins.
 
     def review_publishers(self):
         """Fresh private-snapshot observations, never SDK execution authority.
@@ -1793,26 +1918,32 @@ class NonexecutingJobWorkspace:
         """Fixed OS observations only, released after whole original cleanup."""
         return self._prepare_and_retire(analyzer_inputs=False, publisher_review=True)
 
-    def _prepare_and_retire(self, *, analyzer_inputs, publisher_review=False):
-        """Complete one nonexecuting staging cycle; expose facts only after cleanup.
+    def handshake_and_retire(self):
+        """Release startup facts only after this whole original owner retires."""
+        return self._prepare_and_retire(analyzer_inputs=False, handshake=True)
+
+    def _prepare_and_retire(self, *, analyzer_inputs, publisher_review=False, handshake=False):
+        """Complete one fixed staging/tool cycle; expose facts only after cleanup.
 
         The caller must already retain this original workspace and its bootstrap
         capability. Neither a request nor the returned facts convey authority.
         Cleanup failure deliberately dominates preparation failure.
         """
         if (self._started or self._terminal or self._analyzer_inputs
-                or type(publisher_review) is not bool
-                or publisher_review and analyzer_inputs):
+                or type(publisher_review) is not bool or type(handshake) is not bool
+                or sum((publisher_review, analyzer_inputs, handshake)) > 1):
             raise self.reader.Refusal('invalid_output')
         counts = None
         try:
-            if analyzer_inputs: self.prepare(analyzer_inputs=True)
+            if analyzer_inputs or handshake: self.prepare(analyzer_inputs=True)
             else: self.prepare()
             self.fence()
             counts = dict(source_files=len(self._sources),
                           source_bytes=sum(len(body) for body in self._sources.values()))
             if publisher_review:
                 counts.update(self.review_publishers())
+            if handshake:
+                counts.update(self.analyzer_handshake())
             if analyzer_inputs:
                 counts.update(analyzer_inputs=True, work_files=2,
                               work_bytes=self.owner.sdk_budget.work_bytes)
@@ -2687,15 +2818,17 @@ def _captured_staging_transport(producer, snapshot):
     return Transport()
 
 
-def _stage_captured_workspace(producer, snapshot, deadline, *, analyzer_inputs=False, publisher_review=False):
+def _stage_captured_workspace(producer, snapshot, deadline, *, analyzer_inputs=False, publisher_review=False, handshake=False):
     """Consume the original release, freshly acquire inputs, stage and retire.
 
-    Returns bounded data only after complete owner cleanup. No SDK, analyzer or
-    selected project source is executed. The caller still owes an independent
-    native empty-parent observation after this child's exact group settles.
+    Returns bounded data only after complete owner cleanup. Only the explicit
+    fixed handshake purpose runs the confined SDK analyzer; project source is
+    never executed. The caller still owes an independent native empty-parent
+    observation after this child's exact group settles.
     """
     if (type(analyzer_inputs) is not bool or type(publisher_review) is not bool
-            or analyzer_inputs and publisher_review):
+            or type(handshake) is not bool
+            or sum((analyzer_inputs, publisher_review, handshake)) > 1):
         raise ValueError('invalid_fixed_input_purpose')
     _, comparison, reader, candidate, raw = snapshot
     data, reviewed, compared, _ = diagnostics_request(raw, comparison, reader)
@@ -2717,6 +2850,7 @@ def _stage_captured_workspace(producer, snapshot, deadline, *, analyzer_inputs=F
             raise reader.Refusal('input_changed')
         grant = transport.create_bootstrap(sdk)
         job = NonexecutingJobWorkspace(grant, sdk, raw, comparison, reader)
+        if handshake: return job.handshake_and_retire()
         if publisher_review: return job.review_publishers_and_retire()
         if analyzer_inputs: return job.prepare_analyzer_inputs_and_retire()
         return job.prepare_and_retire()

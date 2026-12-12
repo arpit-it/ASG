@@ -3027,8 +3027,38 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
 
   Future<ImportedLinkedDartDiagnosticsRequest> currentNativeStagingRequest({
     Map<String, List<int>>? signedComponents,
+    String? actualSdkRoot,
   }) async {
-    final seed = await matchingNativeSupportDiagnostic();
+    var seed = await matchingNativeSupportDiagnostic();
+    if (actualSdkRoot != null) {
+      final compared = seed.comparison;
+      final observed = seed.sdkReviewRequest.comparisonObservation;
+      final sdkRequest = ImportedLinkedDartSdkReviewRequest.create(
+        copyHistory: compared.copyHistory,
+        editHistory: compared.editHistory,
+        compared: compared,
+        observation: observed,
+        python: seed.python,
+        sdkRoot: actualSdkRoot,
+        reviewId: seed.sdkReviewRequest.reviewId,
+      );
+      // Placeholder historical labels only. The original native review below
+      // MUST freshly acquire this SDK before the staging request is returned.
+      seed = ImportedLinkedDartDiagnosticsRequest.create(
+        copyHistory: compared.copyHistory,
+        editHistory: compared.editHistory,
+        compared: compared,
+        observation: observed,
+        python: seed.python,
+        sdkReviewRequest: sdkRequest,
+        sdkReviewObservation: ImportedLinkedDartSdkReviewObservation.fromJson(
+          jsonEncode(reviewData(sdkRequest)),
+          request: sdkRequest,
+        ),
+        runId: 'd' * 32,
+        includeCapturedSupport: true,
+      );
+    }
     if (signedComponents != null) {
       // Only owned fixture files change; library/version data stays synthetic.
       for (final entry in signedComponents.entries) {
@@ -3050,6 +3080,10 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
         borrow.installFixedActions();
         await expectLater(
           borrow.runFixedStagingAnalyzerInputsForTesting,
+          throwsStateError,
+        );
+        await expectLater(
+          borrow.runFixedStagingAnalyzerHandshakeForTesting,
           throwsStateError,
         );
         reviewed = await borrow.runFixedSdkReviewForTesting();
@@ -3169,11 +3203,89 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
     }
   }, skip: !Platform.environment.containsKey('ASG_PUBLISHER_SDK'));
 
-  for (final mode in ['staging', 'analyzer inputs', 'publisher review']) {
+  test('original native analyzer handshake existing SDK reaches fixed version and clean shutdown', () async {
+    final root = Platform.environment['ASG_PUBLISHER_SDK']!;
+    final request = await currentNativeStagingRequest(actualSdkRoot: root);
+    final owned = ImportedLinkedDartWorkspaceDirectories();
+    await owned.prepareWithSealedStagingHandoffForTesting(
+      request: request,
+      nonce: 'a' * 32,
+      assets: {
+        for (final name in sdkAssets)
+          name: File('tools/$name').readAsStringSync(),
+      },
+      budgetMilliseconds: 30000,
+      handoff: (borrow) async {
+        borrow.installFixedActions();
+        await borrow.runFixedStagingAnalyzerHandshakeForTesting();
+        expect(
+          borrow.authorizesExecution,
+          false,
+        ); // No general execution grant.
+      },
+    );
+    expect(owned.stagingPreflightSucceededForTesting, true);
+    expect(owned.stagingPreflightSettledForTesting, true);
+    expect(owned.stagingOutputRetiredForTesting, true);
+    expect(owned.stagingParentForTesting.listSync(), isEmpty);
+    await owned.retireTransport();
+    await owned.recoverEmpty();
+    expect(owned.cleanupConfirmed, true);
+  }, skip: !Platform.environment.containsKey('ASG_PUBLISHER_SDK'));
+
+  Map<String, String> suppliedHandshakeAssets() {
+    final assets = suppliedPublisherAssets();
+    assets[sdkAssets.first] =
+        '${assets[sdkAssets.first]}\n'
+        'def _supplied_analyzer_handshake(self):\n'
+        '    if not self._analyzer_inputs:raise ValueError("fixed inputs required")\n'
+        '    self.fence()\n'
+        '    return dict(publisher_checked=True,components=2,protocol_version="1.40.1",shutdown_completed=True)\n'
+        'NonexecutingJobWorkspace.analyzer_handshake=_supplied_analyzer_handshake\n';
+    return assets;
+  }
+
+  test('original native analyzer handshake cannot restart the sealed operation deadline', () async {
+    final request = await currentNativeStagingRequest();
+    var elapsed = Duration.zero;
+    final owned = ImportedLinkedDartWorkspaceDirectories(
+      observerClockForTesting: () => elapsed,
+    );
+    await expectLater(
+      owned.prepareWithSealedStagingHandoffForTesting(
+        request: request,
+        nonce: 'a' * 32,
+        assets: suppliedHandshakeAssets(),
+        budgetMilliseconds: 30000,
+        handoff: (borrow) async {
+          borrow.installFixedActions();
+          elapsed = const Duration(milliseconds: 30001);
+          await borrow.runFixedStagingAnalyzerHandshakeForTesting();
+        },
+      ),
+      throwsStateError,
+    );
+    expect(owned.stagingPreflightEnteredForTesting, false);
+    expect(owned.stagingPreflightSucceededForTesting, false);
+    expect(owned.stagingParentForTesting.listSync(), isEmpty);
+    await owned.retireTransport();
+    await owned.recoverEmpty();
+    expect(owned.cleanupConfirmed, true);
+  });
+
+  for (final mode in [
+    'staging',
+    'analyzer inputs',
+    'publisher review',
+    'analyzer handshake',
+  ]) {
     final analyzerInputs = mode == 'analyzer inputs';
     final publisherReview = mode == 'publisher review';
+    final analyzerHandshake = mode == 'analyzer handshake';
     Future<void> runStaging(ImportedLinkedDartOriginalHandoff borrow) =>
-        publisherReview
+        analyzerHandshake
+        ? borrow.runFixedStagingAnalyzerHandshakeForTesting()
+        : publisherReview
         ? borrow.runFixedStagingPublisherReviewForTesting()
         : analyzerInputs
         ? borrow.runFixedStagingAnalyzerInputsForTesting()
@@ -3187,7 +3299,9 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
         await owned.prepareWithSealedStagingHandoffForTesting(
           request: request,
           nonce: 'a' * 32,
-          assets: publisherReview
+          assets: analyzerHandshake
+              ? suppliedHandshakeAssets()
+              : publisherReview
               ? suppliedPublisherAssets()
               : {
                   for (final name in sdkAssets)
@@ -3226,7 +3340,9 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
         await owned.prepareWithSealedStagingHandoffForTesting(
           request: request,
           nonce: 'a' * 32,
-          assets: publisherReview
+          assets: analyzerHandshake
+              ? suppliedHandshakeAssets()
+              : publisherReview
               ? suppliedPublisherAssets()
               : {
                   for (final name in sdkAssets)
@@ -3285,7 +3401,9 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
             owned.prepareWithSealedStagingHandoffForTesting(
               request: request,
               nonce: 'a' * 32,
-              assets: publisherReview
+              assets: analyzerHandshake
+                  ? suppliedHandshakeAssets()
+                  : publisherReview
                   ? suppliedPublisherAssets()
                   : {
                       for (final name in sdkAssets)
@@ -3337,7 +3455,9 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
           owned.prepareWithSealedStagingHandoffForTesting(
             request: request,
             nonce: 'a' * 32,
-            assets: publisherReview
+            assets: analyzerHandshake
+                ? suppliedHandshakeAssets()
+                : publisherReview
                 ? suppliedPublisherAssets()
                 : {
                     for (final name in sdkAssets)
@@ -3389,7 +3509,9 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
             owned.prepareWithSealedStagingHandoffForTesting(
               request: request,
               nonce: 'a' * 32,
-              assets: publisherReview
+              assets: analyzerHandshake
+                  ? suppliedHandshakeAssets()
+                  : publisherReview
                   ? suppliedPublisherAssets()
                   : {
                       for (final name in sdkAssets)

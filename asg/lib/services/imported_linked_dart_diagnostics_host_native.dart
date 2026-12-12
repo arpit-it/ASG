@@ -183,6 +183,7 @@ final class ImportedLinkedDartOriginalHandoff {
     this._runStagingPrepare,
     this._runStagingAnalyzerInputs,
     this._runStagingPublisherReview,
+    this._runStagingAnalyzerHandshake,
     this._verifyPublishedOutput,
     this._retainPublishedDirectory,
   );
@@ -248,7 +249,8 @@ final class ImportedLinkedDartOriginalHandoff {
   final Future<void> Function() _runStagingPreflight,
       _runStagingPrepare,
       _runStagingAnalyzerInputs,
-      _runStagingPublisherReview;
+      _runStagingPublisherReview,
+      _runStagingAnalyzerHandshake;
 
   /// Fixed analyzer input data only; no analyzer invocation or execution grant.
   Future<void> runFixedStagingAnalyzerInputsForTesting() =>
@@ -257,6 +259,10 @@ final class ImportedLinkedDartOriginalHandoff {
   /// Original fixed OS publisher observations; no SDK execution authority.
   Future<void> runFixedStagingPublisherReviewForTesting() =>
       _runStagingPublisherReview();
+
+  /// Original fixed SDK startup/version/shutdown; never project execution.
+  Future<void> runFixedStagingAnalyzerHandshakeForTesting() =>
+      _runStagingAnalyzerHandshake();
 
   /// Original fixed nonexecuting SDK/source stage and retirement only.
   Future<void> runFixedStagingPrepareForTesting() => _runStagingPrepare();
@@ -997,6 +1003,19 @@ final class ImportedLinkedDartWorkspaceDirectories {
       Duration(milliseconds: startupLimit),
       startupClock,
     );
+    // Retain before the first pipe/setup action, sharing the same original
+    // clock. Selecting the handshake later cannot restart this operation budget.
+    final handshakeBudget = sealed == null
+        ? null
+        : _NativeObserverStartup.analyzerHandshake(
+            Duration(
+              milliseconds:
+                  (jsonDecode(sealed.population.payload.launch.contextJson)
+                          as Map<String, dynamic>)['budget_ms']
+                      as int,
+            ),
+            _observerStartup!,
+          );
     final epoch = Object();
     _handoffEpoch = epoch;
     void baseCheck() {
@@ -1150,10 +1169,15 @@ final class ImportedLinkedDartWorkspaceDirectories {
       bool prepareWorkspace = false,
       bool prepareAnalyzerInputs = false,
       bool reviewPublishers = false,
+      bool handshakeAnalyzer = false,
     }) {
       verify();
       if (prepareAnalyzerInputs && !prepareWorkspace ||
           reviewPublishers && (!prepareWorkspace || prepareAnalyzerInputs) ||
+          handshakeAnalyzer &&
+              (!prepareWorkspace ||
+                  prepareAnalyzerInputs ||
+                  reviewPublishers) ||
           sealed == null ||
           _stageParentHandle == null ||
           sealed.population.payload.launch.contextJson !=
@@ -1179,6 +1203,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
         preparesWorkspace: prepareWorkspace,
         preparesAnalyzerInputs: prepareAnalyzerInputs,
         reviewsPublishers: reviewPublishers,
+        handshakesAnalyzer: handshakeAnalyzer,
       );
       final probe = _NativeStagingPreflightProbe(
         request,
@@ -1188,8 +1213,15 @@ final class ImportedLinkedDartWorkspaceDirectories {
         sealed.root.publicationObservation,
         _workspaceStamp!.publicationObservation,
         stage.original.publicationObservation,
-        _observerStartup!,
-        () => reviewPublishers
+        handshakeAnalyzer ? handshakeBudget! : _observerStartup!,
+        () => handshakeAnalyzer
+            ? _NativeFixedCall.stagingAnalyzerHandshake(
+                _preparedPython!,
+                launch.contextJson,
+                setup,
+                checkCall,
+              )
+            : reviewPublishers
             ? _NativeFixedCall.stagingPublisherReview(
                 _preparedPython!,
                 launch.contextJson,
@@ -1656,6 +1688,8 @@ final class ImportedLinkedDartWorkspaceDirectories {
         prepareAnalyzerInputs: true,
       ),
       () => runStagingPreflight(prepareWorkspace: true, reviewPublishers: true),
+      () =>
+          runStagingPreflight(prepareWorkspace: true, handshakeAnalyzer: true),
       () {
         final output = _publishedOutput;
         if (output == null) {
