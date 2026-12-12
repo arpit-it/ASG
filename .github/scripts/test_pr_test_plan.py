@@ -56,6 +56,66 @@ class Fixture(unittest.TestCase):
 
 
 class SelectionTests(Fixture):
+    def test_changed_helper_selects_direct_and_transitive_consumers(self):
+        self.write('asg/test/shared.dart', 'const value = 1;\n')
+        self.write('asg/test/middle.dart', "import 'shared.dart';\n")
+        self.write('asg/test/direct_test.dart', "import 'shared.dart';\n")
+        self.write('asg/test/transitive_test.dart', "import 'middle.dart';\n")
+        self.write('asg/test/unrelated_test.dart')
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        self.write('asg/test/shared.dart', 'const value = 2;\n')
+        self.write('asg/test/unrelated_test.dart', '// unrelated change\n')
+        self.commit()
+        with self.assertRaisesRegex(planner.Refused, 'direct and transitive'):
+            self.plan()
+        self.configure(flutter=['asg/test/direct_test.dart',
+                                'asg/test/transitive_test.dart'])
+        self.commit()
+        self.assertEqual(self.plan()['flutter_vm'], [
+            'test/direct_test.dart', 'test/transitive_test.dart',
+            'test/unrelated_test.dart',
+        ])
+
+    def test_ambiguous_helper_source_is_not_parsed_or_executed(self):
+        self.write('asg/test/shared.dart')
+        self.write('asg/test/value_test.dart')
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        # Conditional imports, cycles and escaping URIs are deliberately not
+        # interpreted by the selector. Explicit reviewed coverage is required.
+        self.write('asg/test/shared.dart',
+                   "import '../outside.dart' if (dart.library.io) 'shared.dart';\n"
+                   "export 'shared.dart';\n")
+        self.write('asg/test/value_test.dart', '// changed test\n')
+        self.configure()  # An empty changed manifest is insufficient.
+        self.commit()
+        with self.assertRaisesRegex(planner.Refused, 'changed explicit test manifest'):
+            self.plan()
+
+    def test_unchanged_manifest_cannot_authorize_changed_helper(self):
+        self.write('asg/test/shared.dart')
+        self.write('asg/test/value_test.dart')
+        self.configure(flutter=['asg/test/value_test.dart'])
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        self.write('asg/test/shared.dart', '// changed helper\n')
+        self.write('asg/test/value_test.dart', '// changed test\n')
+        self.commit()
+        with self.assertRaisesRegex(planner.Refused, 'changed explicit test manifest'):
+            self.plan()
+
+    def test_deleted_helper_requires_explicit_consumer_plan(self):
+        self.write('asg/test/shared.dart')
+        self.write('asg/test/value_test.dart')
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        (self.root / 'asg/test/shared.dart').unlink()
+        self.write('asg/test/value_test.dart', '// changed test\n')
+        self.commit()
+        with self.assertRaisesRegex(planner.Refused, 'changed explicit test manifest'):
+            self.plan()
+
     def test_exact_modified_history_allowlist_needs_no_app_tests(self):
         for path in planner.HISTORY:
             self.write(path, 'before')

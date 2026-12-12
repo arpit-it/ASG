@@ -40827,3 +40827,8 @@ The following bounded source increments merged through protected IAB controls af
 | #1127 | 2909e79ec2f6db22ac0a334e4aff1ec804b9cf26 | 8e09b51f99bbe46cbee596c8e27e7beaa30c54f7 | 48873648411 SUCCESS |
 | #1126 | 1d896d2fad19698e06ffc2768678abbdbe34e83d | abf30029164bb4f84761396dc856065dcc35e039 | 48874612912 SUCCESS |
 | #1125 | b013bb11f274db0a2e325a783630a39ef5c9d4f8 | ee8fc0436f9004de6fdead44e1bd340bdb9a933f | 48876528940 SUCCESS |
+
+
+### F56-CI05 — shared Dart test-helper impact selection (#1020)
+
+- [ ] In progress: a changed shared test helper paired with another changed test must select bounded validated direct/transitive consumers or refuse ambiguous plans with explicit manifest guidance. Preserve fixed argument vectors, path validation/caps, focused PR execution, required protections and separate main builds; never execute source or substitute the full suite. Acceptance: fail-first direct/transitive/unrelated-test regression fixtures and adverse cycle/path/cap checks; selector/scope/shard tests, fresh final review and exact-head GitHub CI before merge. Claimed `1020-shared-helper-selection` from verified PR #1146 merge `60aa8d8856267583376a505b2d08c53e29304cf3`.
