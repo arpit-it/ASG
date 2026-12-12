@@ -700,7 +700,9 @@ const importedLinkedDartStagingBootstrapPreflight =
 
 // Fixed nonexecuting purpose; original native release is mandatory.
 const _importedLinkedDartStagingPrepareFinish =
-    r''' _deadline=min(_started+c['budget_ms']/1000,_started+30);_check()
+    r''' _input_mode=globals().get('_staging_analyzer_inputs',False)
+ if type(_input_mode) is not bool:raise ValueError('fixed_purpose')
+ _deadline=min(_started+c['budget_ms']/1000,_started+30);_check()
  _epochs=tuple(_fds[fd] for fd in (90,91,92));_released=False
  _stage_candidate=None
  def _stage_stop(*args):
@@ -710,7 +712,7 @@ const _importedLinkedDartStagingPrepareFinish =
  _check();sys.stdout.write(reply);sys.stdout.flush();_verify()
  import select
  if not stat.S_ISFIFO(os.fstat(0).st_mode):raise ValueError('release_pipe')
- expected=json.dumps(dict(version=1,scope='asg-linked-staging-parent-release',pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),action='stage-and-retire'),separators=(',',':')).encode('utf-8')+b'\n'
+ expected=json.dumps(dict(version=1,scope='asg-linked-staging-parent-release',pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),action='stage-analyzer-inputs-and-retire' if _input_mode else 'stage-and-retire'),separators=(',',':')).encode('utf-8')+b'\n'
  packet=bytearray()
  while len(packet)<len(expected):
   _verify();ready=select.select([0],[],[],min(.05,max(0,_deadline-time.monotonic())))[0];_check()
@@ -786,10 +788,15 @@ const _importedLinkedDartStagingPrepareFinish =
     fence();return grant
    def finish_staging_owner(self,owner):
     diagnostic._finish_captured_sdk_parents(state,owner,revoke)
-  facts=diagnostic._stage_captured_workspace(Producer(),snapshot,_deadline)
+  facts=diagnostic._stage_captured_workspace(Producer(),snapshot,_deadline,analyzer_inputs=_input_mode)
   fence();_catalog(92,set());fence()
   if not state.get('sdk_finished'):raise ValueError('staging_unfinished')
-  result=json.dumps(dict(version=1,scope='asg-linked-staging-parent-result',pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),request_sha256=c['request_sha256'],staged=facts['staged'],retired=facts['retired'],source_files=facts['source_files'],source_bytes=facts['source_bytes']),separators=(',',':'))+'\n'
+  fields=dict(version=1,scope='asg-linked-staging-analyzer-input-result' if _input_mode else 'asg-linked-staging-parent-result',pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),request_sha256=c['request_sha256'],staged=facts['staged'],retired=facts['retired'],source_files=facts['source_files'],source_bytes=facts['source_bytes'])
+  if _input_mode:
+   if (facts.get('analyzer_inputs') is not True or facts.get('work_files')!=2
+       or type(facts.get('work_bytes')) is not int or not 0<facts['work_bytes']<=16384):raise ValueError('fixed_input_result')
+   fields.update(analyzer_inputs=True,work_files=2)
+  result=json.dumps(fields,separators=(',',':'))+'\n'
   if len(result.encode('utf-8'))>2048:raise ValueError('staging_result')
   fence();sys.stdout.write(result);sys.stdout.flush();fence();_code=0
  finally:
@@ -803,6 +810,10 @@ const _importedLinkedDartStagingPrepareFinish =
 
 const importedLinkedDartStagingWorkspacePrepare =
     '$_importedLinkedDartStagingCapture$_importedLinkedDartStagingPrepareFinish$_importedLinkedDartStagingDrain';
+
+// App-selected data preparation only; no request/history flag selects this purpose.
+const importedLinkedDartStagingAnalyzerInputs =
+    '_staging_analyzer_inputs=True\n$importedLinkedDartStagingWorkspacePrepare';
 
 // Notes for the bounded fixed workspace program (outside its native argument).
 // Supplied-data envelope/selected-source gate only. Full comparison, SDK

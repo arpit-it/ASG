@@ -1663,6 +1663,13 @@ class NonexecutingJobWorkspace:
         owner._workspace_manager = self
 
     def prepare_and_retire(self):
+        return self._prepare_and_retire(analyzer_inputs=False)
+
+    def prepare_analyzer_inputs_and_retire(self):
+        """Fixed input data only; this never launches or admits an analyzer."""
+        return self._prepare_and_retire(analyzer_inputs=True)
+
+    def _prepare_and_retire(self, *, analyzer_inputs):
         """Complete one nonexecuting staging cycle; expose facts only after cleanup.
 
         The caller must already retain this original workspace and its bootstrap
@@ -1673,10 +1680,14 @@ class NonexecutingJobWorkspace:
             raise self.reader.Refusal('invalid_output')
         counts = None
         try:
-            self.prepare()
+            if analyzer_inputs: self.prepare(analyzer_inputs=True)
+            else: self.prepare()
             self.fence()
             counts = dict(source_files=len(self._sources),
                           source_bytes=sum(len(body) for body in self._sources.values()))
+            if analyzer_inputs:
+                counts.update(analyzer_inputs=True, work_files=2,
+                              work_bytes=self.owner.sdk_budget.work_bytes)
         finally:
             self.cleanup()
         if (not self._terminal or not self._removed or self.owner.uncertain
@@ -2548,13 +2559,15 @@ def _captured_staging_transport(producer, snapshot):
     return Transport()
 
 
-def _stage_captured_workspace(producer, snapshot, deadline):
+def _stage_captured_workspace(producer, snapshot, deadline, *, analyzer_inputs=False):
     """Consume the original release, freshly acquire inputs, stage and retire.
 
     Returns bounded data only after complete owner cleanup. No SDK, analyzer or
     selected project source is executed. The caller still owes an independent
     native empty-parent observation after this child's exact group settles.
     """
+    if type(analyzer_inputs) is not bool:
+        raise ValueError('invalid_fixed_input_purpose')
     _, comparison, reader, candidate, raw = snapshot
     data, reviewed, compared, _ = diagnostics_request(raw, comparison, reader)
     if data['version'] != 2:
@@ -2575,6 +2588,7 @@ def _stage_captured_workspace(producer, snapshot, deadline):
             raise reader.Refusal('input_changed')
         grant = transport.create_bootstrap(sdk)
         job = NonexecutingJobWorkspace(grant, sdk, raw, comparison, reader)
+        if analyzer_inputs: return job.prepare_analyzer_inputs_and_retire()
         return job.prepare_and_retire()
     finally:
         try: transport.finish(owner)

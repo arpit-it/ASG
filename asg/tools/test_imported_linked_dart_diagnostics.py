@@ -27,6 +27,11 @@ import test_imported_linked_commit_edit_comparison as owned_comparison_fixture
 def bootstrap_entry_source(name):
     import re
     text = (Path(__file__).parents[1] / 'lib/services/imported_linked_dart_bootstrap_entry.dart').read_text()
+    if name == 'importedLinkedDartStagingAnalyzerInputs':
+        variant = re.search(r"\bconst\s+" + re.escape(name) +
+            r"\s*=\s*'_staging_analyzer_inputs=True\\n\$importedLinkedDartStagingWorkspacePrepare';", text)
+        if variant is None: raise AssertionError('Fixed analyzer-input purpose not found')
+        return '_staging_analyzer_inputs=True\n' + bootstrap_entry_source('importedLinkedDartStagingWorkspacePrepare')
     staging_tails = {
         'importedLinkedDartStagingBootstrapPreflight': '_importedLinkedDartStagingPreflightFinish',
         'importedLinkedDartStagingWorkspacePrepare': '_importedLinkedDartStagingPrepareFinish',
@@ -72,7 +77,8 @@ class FixedWorkspaceProgramBoundsTests(unittest.TestCase):
                      'importedLinkedDartWorkspaceOwnershipPrecheck',
                      'importedLinkedDartWorkspaceSdkReview',
                      'importedLinkedDartStagingBootstrapPreflight',
-                     'importedLinkedDartStagingWorkspacePrepare'):
+                     'importedLinkedDartStagingWorkspacePrepare',
+                     'importedLinkedDartStagingAnalyzerInputs'):
             with self.subTest(purpose=name):
                 source = bootstrap_entry_source(name)
                 self.assertLessEqual(len(source.encode('utf-8')), 32768,
@@ -3272,6 +3278,57 @@ class JobWorkspaceTests(unittest.TestCase):
         self.assertFalse(producer.granted)
         self.assertFalse(producer.owner.fds or producer.owner.scans)
         self.assertEqual(list(stage.iterdir()), [])
+        subprocess.Popen.assert_not_called()
+
+    def test_fixed_analyzer_input_cycle_retires_exact_data_without_execution(self):
+        owner, job, parent, _ = self.support_workspace(nested=True)
+        before = {str(p):p.read_bytes() for p in self.fixture.f.base.rglob('*') if p.is_file()}
+        prepare = job.prepare
+        captured = {}
+        def capture(**kwargs):
+            self.assertEqual(kwargs, {'analyzer_inputs':True})
+            value = prepare(**kwargs)
+            work = Path(job.work_path)
+            self.assertEqual(sorted(p.name for p in work.iterdir()),
+                             ['cache','package_config.json','policy.sb'])
+            self.assertEqual(sorted(p.name for p in (work/'cache').iterdir()),
+                             ['.analysis-driver','.plugin_manager','.prompts'])
+            for name in ('package_config.json','policy.sb'):
+                captured[name] = (work/name).read_bytes()
+            self.assertIsNone(job._analyzer_process)
+            return value
+        with patch.object(job, 'prepare', capture):
+            facts = job.prepare_analyzer_inputs_and_retire()
+        self.assertTrue(facts['staged'] and facts['retired'] and facts['analyzer_inputs'])
+        self.assertEqual(facts['work_files'],2)
+        self.assertEqual(facts['work_bytes'],sum(map(len,captured.values())))
+        self.assertLessEqual(facts['work_bytes'],16384)
+        config = json.loads(captured['package_config.json'])
+        self.assertEqual(config, dict(configVersion=2,packages=[dict(name='isolated_fixture',
+            rootUri=Path(job.root+'/source').as_uri()+'/',packageUri='lib/',languageVersion='3.0')]))
+        policy = captured['policy.sb'].decode()
+        self.assertIn('(deny default)',policy)
+        self.assertIn('(deny syscall-unix (syscall-number SYS_setsid SYS_setpgid SYS_posix_spawn))',policy)
+        self.assertIn('(allow file-write* (literal "/dev/null"))',policy)
+        self.assertEqual([p.name for p in parent.iterdir()],['transport'])
+        self.assertFalse(owner.fds or owner.scans)
+        self.assertEqual({str(p):p.read_bytes() for p in self.fixture.f.base.rglob('*') if p.is_file()},before)
+        subprocess.Popen.assert_not_called()
+        with self.assertRaises(reader.Refusal): job.prepare_analyzer_inputs_and_retire()
+        with self.assertRaises(reader.Refusal): job.analyzer_argv()
+
+    def test_fixed_analyzer_input_cycle_stop_drains_without_success(self):
+        owner, job, parent, _ = self.support_workspace(nested=True)
+        fence = job.fence
+        def stop():
+            owner.candidate._stop_requested = True
+            return fence()
+        self.addCleanup(setattr,owner.candidate,'_stop_requested',False)
+        with patch.object(job,'fence',stop):
+            with self.assertRaises(reader.Refusal): job.prepare_analyzer_inputs_and_retire()
+        self.assertTrue(job._terminal)
+        self.assertFalse(owner.fds or owner.scans)
+        self.assertEqual([p.name for p in parent.iterdir()],['transport'])
         subprocess.Popen.assert_not_called()
 
     def test_memory_only_analyzer_argv_requires_live_fixed_input_admission(self):
@@ -6558,12 +6615,15 @@ class StagingBootstrapPreflightTests(unittest.TestCase):
 class NativeStagingBootstrapPreflightTests(unittest.TestCase):
     """Fixed app program with owned fixture FDs, not production grant evidence."""
     def run_owned(self, *, foreign=False, alias=False, invalid_utf8=False, wrong_hash=False,
-                  prepare=False, request_body=None, real_helpers=False, release_mode="valid"):
+                  prepare=False, request_body=None, real_helpers=False, release_mode="valid",
+                  analyzer_inputs=False):
         import select
         import signal
         import time
         import tempfile
-        source = bootstrap_entry_source('importedLinkedDartStagingWorkspacePrepare' if prepare
+        if analyzer_inputs: prepare=True
+        source = bootstrap_entry_source('importedLinkedDartStagingAnalyzerInputs' if analyzer_inputs
+                                        else 'importedLinkedDartStagingWorkspacePrepare' if prepare
                                         else 'importedLinkedDartStagingBootstrapPreflight')
         with tempfile.TemporaryDirectory(prefix='asg404-native-stage-preflight-') as temporary:
             base = Path(temporary).resolve()
@@ -6620,8 +6680,9 @@ class NativeStagingBootstrapPreflightTests(unittest.TestCase):
                                 self.assertEqual(initial['pid'],child)
                                 packet=dict(version=1,scope='asg-linked-staging-parent-release',pid=child,
                                     nonce=data['nonce'],context_sha256=hashlib.sha256(raw.encode()).hexdigest(),
-                                    action='stage-and-retire')
+                                    action='stage-analyzer-inputs-and-retire' if analyzer_inputs else 'stage-and-retire')
                                 if release_mode=='wrong_nonce':packet['nonce']='b'*32
+                                if release_mode=='wrong_action':packet['action']='stage-and-retire' if analyzer_inputs else 'stage-analyzer-inputs-and-retire'
                                 if release_mode!='eof':
                                     encoded=(reader.canonical(packet)+'\n').encode()
                                     self.assertEqual(os.write(stdin[1],encoded),len(encoded))
@@ -6682,6 +6743,30 @@ class NativeStagingBootstrapPreflightTests(unittest.TestCase):
                 nonce=data['nonce'],context_sha256=hashlib.sha256(reader.canonical(data).encode()).hexdigest(),
                 request_sha256=data['request_sha256'],staged=True,retired=True,
                 source_files=2,source_bytes=sum(map(len,job._sources.values()))))
+            self.assertEqual({str(p):p.read_bytes() for p in fixture.fixture.f.base.rglob('*') if p.is_file()},before)
+        finally:fixture.doCleanups()
+
+    def test_actual_fixed_analyzer_input_purpose_refuses_empty_work_release(self):
+        code,output,errors,_,_,_=self.run_owned(analyzer_inputs=True,release_mode='wrong_action')
+        self.assertEqual(code,2);self.assertTrue(errors)
+        self.assertEqual(len(output.splitlines()),1)
+        self.assertEqual(json.loads(output)['scope'],'asg-linked-staging-parent-preflight')
+
+    def test_actual_fixed_analyzer_input_child_prepares_and_retires_without_execution(self):
+        fixture=JobWorkspaceTests();fixture.setUp()
+        try:
+            owner,job,_,_=fixture.support_workspace(nested=True)
+            raw=job.raw;owner.finish_cleanup()
+            before={str(p):p.read_bytes() for p in fixture.fixture.f.base.rglob('*') if p.is_file()}
+            code,output,errors,data,child,_=self.run_owned(analyzer_inputs=True,request_body=raw.encode(),real_helpers=True)
+            self.assertEqual((code,errors),(0,b''))
+            frames=output.splitlines();self.assertEqual(len(frames),2)
+            self.assertEqual(json.loads(frames[1]),dict(version=1,
+                scope='asg-linked-staging-analyzer-input-result',pid=child,nonce=data['nonce'],
+                context_sha256=hashlib.sha256(reader.canonical(data).encode()).hexdigest(),
+                request_sha256=data['request_sha256'],staged=True,retired=True,
+                source_files=2,source_bytes=sum(map(len,job._sources.values())),
+                analyzer_inputs=True,work_files=2))
             self.assertEqual({str(p):p.read_bytes() for p in fixture.fixture.f.base.rglob('*') if p.is_file()},before)
         finally:fixture.doCleanups()
 

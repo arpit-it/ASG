@@ -1768,6 +1768,7 @@ enum _NativeFixedProgram {
   workspaceSdkReview,
   stagingPreflight,
   stagingPrepare,
+  stagingAnalyzerInputs,
   catalogObserver,
 }
 
@@ -2324,6 +2325,18 @@ final class _NativeFixedCall {
     setup,
     verify,
   );
+  factory _NativeFixedCall.stagingAnalyzerInputs(
+    String python,
+    String context,
+    ImportedLinkedDartSpawnSetup setup,
+    void Function() verify,
+  ) => _NativeFixedCall._create(
+    _NativeFixedProgram.stagingAnalyzerInputs,
+    python,
+    context,
+    setup,
+    verify,
+  );
   factory _NativeFixedCall.catalogObserver(
     String python,
     ImportedLinkedDartCatalogObserverLaunch launch,
@@ -2361,6 +2374,8 @@ final class _NativeFixedCall {
         importedLinkedDartStagingBootstrapPreflight,
       _NativeFixedProgram.stagingPrepare =>
         importedLinkedDartStagingWorkspacePrepare,
+      _NativeFixedProgram.stagingAnalyzerInputs =>
+        importedLinkedDartStagingAnalyzerInputs,
       _NativeFixedProgram.catalogObserver => importedLinkedDartCatalogObserver,
     };
     final programLimit = switch (program) {
@@ -2437,7 +2452,8 @@ final class _NativeFixedCall {
   void _requireInvocationAdmission() {
     if (_program == _NativeFixedProgram.metadata) return;
     if (_program == _NativeFixedProgram.stagingPreflight ||
-        _program == _NativeFixedProgram.stagingPrepare) {
+        _program == _NativeFixedProgram.stagingPrepare ||
+        _program == _NativeFixedProgram.stagingAnalyzerInputs) {
       final admission = _stagingAdmission;
       if (admission == null) {
         throw StateError('Original staging purpose is not admitted.');
@@ -4857,6 +4873,7 @@ final class _NativeStagingCallAdmission {
     this.stage,
     this.checkOwner, {
     this.preparesWorkspace = false,
+    this.preparesAnalyzerInputs = false,
   });
   final ImportedLinkedDartDiagnosticsRequest request;
   final Object issuer;
@@ -4865,7 +4882,7 @@ final class _NativeStagingCallAdmission {
   final ImportedLinkedDartSpawnDescriptorPlan plan;
   final _NativeWorkspaceParentHandle stage;
   final void Function() checkOwner;
-  final bool preparesWorkspace;
+  final bool preparesWorkspace, preparesAnalyzerInputs;
   _NativeFixedCall? _call;
   bool _failed = false;
   void bind(_NativeFixedCall call) {
@@ -4881,11 +4898,14 @@ final class _NativeStagingCallAdmission {
   void verify(_NativeFixedCall call) {
     try {
       if (_failed ||
+          preparesAnalyzerInputs && !preparesWorkspace ||
           !identical(_call, call) ||
           call.entered ||
           call._disposed ||
           call._program !=
-              (preparesWorkspace
+              (preparesAnalyzerInputs
+                  ? _NativeFixedProgram.stagingAnalyzerInputs
+                  : preparesWorkspace
                   ? _NativeFixedProgram.stagingPrepare
                   : _NativeFixedProgram.stagingPreflight) ||
           !identical(call._setup, setup) ||
@@ -5081,7 +5101,7 @@ final class _NativeStagingPreflightProbe {
           throw StateError('Original staging output purpose differs.');
         }
         final release = utf8.encode(
-          '${jsonEncode({'version': 1, 'scope': 'asg-linked-staging-parent-release', 'pid': child, 'nonce': launch.nonce, 'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(), 'action': 'stage-and-retire'})}\n',
+          '${jsonEncode({'version': 1, 'scope': 'asg-linked-staging-parent-release', 'pid': child, 'nonce': launch.nonce, 'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(), 'action': admission.preparesAnalyzerInputs ? 'stage-analyzer-inputs-and-retire' : 'stage-and-retire'})}\n',
         );
         if (release.isEmpty || release.length > 1024) {
           throw const FormatException('Staging release exceeds bound.');
@@ -5113,7 +5133,7 @@ final class _NativeStagingPreflightProbe {
         if (!writer.succeeded) throw StateError('Staging release incomplete.');
         final manifest = request.supportManifest!;
         final result = ImportedLinkedDartNativeMetadataFrame._(
-          '${jsonEncode({'version': 1, 'scope': 'asg-linked-staging-parent-result', 'pid': child, 'nonce': launch.nonce, 'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(), 'request_sha256': request.digest, 'staged': true, 'retired': true, 'source_files': manifest.files.length + 1, 'source_bytes': manifest.aggregateBytes})}\n',
+          '${jsonEncode({'version': 1, 'scope': admission.preparesAnalyzerInputs ? 'asg-linked-staging-analyzer-input-result' : 'asg-linked-staging-parent-result', 'pid': child, 'nonce': launch.nonce, 'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(), 'request_sha256': request.digest, 'staged': true, 'retired': true, 'source_files': manifest.files.length + 1, 'source_bytes': manifest.aggregateBytes, if (admission.preparesAnalyzerInputs) 'analyzer_inputs': true, if (admission.preparesAnalyzerInputs) 'work_files': 2})}\n',
           2048,
         );
         while (!result.complete) {
