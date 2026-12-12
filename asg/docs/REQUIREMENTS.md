@@ -2,11 +2,11 @@
 
 Created 25 October 2026. This is the ordered feature queue for the 15 minute development schedule. The product specification below supplies the broader scope. Existing work takes precedence over starting a new item.
 
-## Current implementation — F20-GP3 / #404 / policy inheritance across fixed exec
+## Current implementation — F20-GP3 / #404 / fixed exec inheritance matrix
 
 - [ ] Verify a concrete remaining kernel boundary: the generated policy deliberately permits process-exec, but the inert controls do not exercise policy inheritance across an allowed same-process image replacement.
-- Acceptance: only the original owned child replaces itself with the same fixed existing official Python image and fixed read probe; assert original PID retained. Unconfined positive reads one owned external canary; confined replacement must still deny that read with EPERM/EACCES. An exec refusal is not inherited-denial acceptance. Preserve exact source/policy/tool identities, bounded argv/output/deadline and original Popen join; no descendants, SDK/analyzer/project code or policy widening.
-- Implemented: fixed same-image exec retains original PID, unconfined positive reads the owned canary and confined replacement reports permission denial; focused12PASS1.150s. Relevant diagnostics324PASS24.154s and mandatory policy69PASS37.659s; final review/publication remain pending.
+- Acceptance: only the original owned child replaces itself with the same fixed existing official Python image and fixed read probe; assert original PID retained. Batch unconfined positive/read, write, immediate joined fork and owned ephemeral loopback controls; confined replacements must still deny each matching operation with EPERM/EACCES. An exec refusal is not inherited-denial acceptance. Preserve exact source/policy/tool identities, bounded argv/output/deadline and original Popen join; the unconfined fork positive creates only one immediate-exit child and joins it, while confined fork must be denied. No foreign process control, SDK/analyzer/project code or policy widening.
+- Implemented as one coherent PR1144 matrix: finite fixed same-image exec variants retain original PID and establish read/write/immediately joined fork/owned-loopback positives, followed by permission denials under unchanged policy. Focused15PASS1.545s; revised relevant diagnostics327PASS; prior unchanged mandatory policy69PASS37.659s retained. Previous20459984 source review/CI cannot authorize the expanded final head; final exact-tree publication, fresh review and required CI remain pending.
 - Started in registered `404-generated-policy-exec-inheritance` from verified PR1143 merge76f77879. Reuse umbrella404; bounded Mac inheritance controls only, not publisher trust/full analyzer/general confinement acceptance. Unavailable platforms remain400.
 
 ## Merged bounded regression — F20-GP2 / #404 / generated-policy loopback denial
