@@ -100,6 +100,51 @@ void main() {
     );
   });
 
+  ImportedLinkedDartWorkspaceLaunch sourceOnly({
+    int device = 1,
+    int inode = 4,
+    ImportedLinkedDartDiagnosticsRequest? request,
+  }) => ImportedLinkedDartWorkspaceLaunch.createSourceOnlyStaging(
+    transportRoot: '/private/tmp/owned-job/transport-abc123',
+    transportDevice: 1,
+    transportInode: 2,
+    workspaceRoot: '/private/tmp/owned-job/workspace-parent-def456',
+    workspaceDevice: 1,
+    workspaceInode: 3,
+    stagingDevice: device,
+    stagingInode: inode,
+    nonce: 'a' * 32,
+    request: request ?? Fixture().diagnostics(),
+    assets: assets,
+    budgetMilliseconds: 30000,
+  );
+  test(
+    'source-only staging preserves empty consent under a distinct purpose',
+    () {
+      for (final text in ['', 'void main() {}']) {
+        final request = Fixture(replacement: text).diagnostics();
+        final launch = sourceOnly(request: request);
+        final data = jsonDecode(launch.contextJson) as Map<String, dynamic>;
+        expect(data['version'], 4);
+        expect(
+          data['scope'],
+          'imported-linked-dart-source-only-staging-launch',
+        );
+        expect(launch.requestDigest, request.digest);
+        expect(request.supportManifest, isNull);
+        expect(launch.authorizesExecution, false);
+        expect(launch.authorizesRead, false);
+      }
+      expect(() => sourceOnly(request: diagnostic), throwsFormatException);
+      for (final (device, inode) in [(2, 4), (1, 0), (1, 2), (1, 3)]) {
+        expect(
+          () => sourceOnly(device: device, inode: inode),
+          throwsFormatException,
+        );
+      }
+    },
+  );
+
   test('transport payload freezes exactly five current bound files with read-only bytes', () {
     final source = Map<String, String>.of(assets);
     final launch = ImportedLinkedDartWorkspaceLaunch.create(

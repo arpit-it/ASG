@@ -811,6 +811,24 @@ final class ImportedLinkedDartWorkspaceDirectories {
     required Future<void> Function() prepared,
   }) => _prepare(request, (_) => prepared(), null, nonce);
 
+  /// Distinct original source-only scope; never inferred from a saved request.
+  @visibleForTesting
+  Future<void> prepareWithSealedSourceOnlyHandoffForTesting({
+    required ImportedLinkedDartDiagnosticsRequest request,
+    required String nonce,
+    required Map<String, String> assets,
+    required int budgetMilliseconds,
+    required Future<void> Function(ImportedLinkedDartOriginalHandoff) handoff,
+  }) => _prepare(
+    request,
+    handoff,
+    _NativeSealedHandoffInput(nonce, assets, budgetMilliseconds),
+    nonce,
+    true,
+  );
+
+  bool _sourceOnlyStaging = false;
+
   /// Original sealed staging seam; only its explicitly admitted fixed purposes run.
   @visibleForTesting
   Future<void> prepareWithSealedStagingHandoffForTesting({
@@ -831,17 +849,22 @@ final class ImportedLinkedDartWorkspaceDirectories {
     Future<void> Function(ImportedLinkedDartOriginalHandoff)? handoff, [
     _NativeSealedHandoffInput? sealed,
     String? stagingNonce,
+    bool sourceOnly = false,
   ]) async {
     if (_started || _closed || !_Stamp.supported) {
       throw StateError('Parents unavailable.');
     }
     _checkActive();
+    if (sourceOnly && stagingNonce == null) throw const FormatException();
     if (stagingNonce != null &&
-        (request.supportManifest == null ||
+        ((sourceOnly
+                ? request.supportManifest != null
+                : request.supportManifest == null) ||
             !RegExp(r'^[a-f0-9]{32}$').hasMatch(stagingNonce) ||
             stagingNonce == '0' * 32)) {
       throw const FormatException('Invalid original staging preparation.');
     }
+    _sourceOnlyStaging = sourceOnly;
     _preparedDigest = request.digest;
     _started = _settling = true;
     try {
@@ -1198,7 +1221,12 @@ final class ImportedLinkedDartWorkspaceDirectories {
       bool diagnoseSelectedFile = false,
     }) {
       verify();
-      if (prepareAnalyzerInputs && !prepareWorkspace ||
+      if (_sourceOnlyStaging &&
+              (prepareAnalyzerInputs ||
+                  reviewPublishers ||
+                  handshakeAnalyzer ||
+                  prepareWorkspace && !diagnoseSelectedFile) ||
+          prepareAnalyzerInputs && !prepareWorkspace ||
           reviewPublishers && (!prepareWorkspace || prepareAnalyzerInputs) ||
           handshakeAnalyzer &&
               (!prepareWorkspace ||
@@ -1236,6 +1264,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
         reviewsPublishers: reviewPublishers,
         handshakesAnalyzer: handshakeAnalyzer,
         diagnosesSelectedFile: diagnoseSelectedFile,
+        sourceOnly: _sourceOnlyStaging,
       );
       final probe = _NativeStagingPreflightProbe(
         request,
@@ -1248,7 +1277,21 @@ final class ImportedLinkedDartWorkspaceDirectories {
         (handshakeAnalyzer || diagnoseSelectedFile)
             ? handshakeBudget!
             : _observerStartup!,
-        () => diagnoseSelectedFile
+        () => _sourceOnlyStaging
+            ? (diagnoseSelectedFile
+                  ? _NativeFixedCall.sourceOnlyDiagnostics(
+                      _preparedPython!,
+                      launch.contextJson,
+                      setup,
+                      checkCall,
+                    )
+                  : _NativeFixedCall.sourceOnlyStagingPreflight(
+                      _preparedPython!,
+                      launch.contextJson,
+                      setup,
+                      checkCall,
+                    ))
+            : diagnoseSelectedFile
             ? _NativeFixedCall.stagingSelectedFileDiagnostics(
                 _preparedPython!,
                 launch.contextJson,
@@ -2323,6 +2366,22 @@ final class ImportedLinkedDartWorkspaceDirectories {
       if (_stageRetired || _stageNonce != nonce) {
         throw StateError('Original stage context no longer available.');
       }
+      if (_sourceOnlyStaging) {
+        return ImportedLinkedDartWorkspaceLaunch.createSourceOnlyStaging(
+          transportRoot: transport.path,
+          transportDevice: _transportStamp!.device,
+          transportInode: _transportStamp!.inode,
+          workspaceRoot: workspace.path,
+          workspaceDevice: _workspaceStamp!.device,
+          workspaceInode: _workspaceStamp!.inode,
+          stagingDevice: _stageParentStamp!.device,
+          stagingInode: _stageParentStamp!.inode,
+          nonce: nonce,
+          request: request,
+          assets: assets,
+          budgetMilliseconds: budgetMilliseconds,
+        );
+      }
       return ImportedLinkedDartWorkspaceLaunch.createStaging(
         transportRoot: transport.path,
         transportDevice: _transportStamp!.device,
@@ -2943,12 +3002,36 @@ class _ReviewJob {
   }
 }
 
-/// Fixed metadata-only SDK review in an owned process group. It never starts SDK
-/// binaries or an analyzer and is not an OS execution sandbox.
+// Retains the original diagnostics owner through settlement and explicit recovery.
+final class _DiagnosticsJob {
+  _DiagnosticsJob() {
+    unawaited(
+      result.future.then<void>((_) {}, onError: (Object _, StackTrace _) {}),
+    );
+  }
+  final result = Completer<ImportedLinkedDartDiagnosticsObservation>();
+  final done = Completer<void>();
+  ImportedLinkedDartWorkspaceDirectories? owner;
+  Timer? timer;
+  bool stopped = false, ownerAttempted = false;
+  void interrupt() {
+    stopped = true;
+    owner?.stop();
+  }
+
+  void check() {
+    if (stopped) throw StateError(_stopped);
+  }
+}
+
+/// Metadata SDK review and original confined selected-only diagnostics.
+/// Project code is never executed; this is not a general execution sandbox.
 class NativeImportedLinkedDartDiagnosticsHost
     implements ImportedLinkedDartDiagnosticsHost {
   NativeImportedLinkedDartDiagnosticsHost({
     Future<Map<String, String>> Function()? loadAssets,
+    ImportedLinkedDartWorkspaceDirectories Function()?
+    createDiagnosticsWorkspace,
     this._createTemp,
     ImportedLinkedDartDiagnosticsProcessStarter? startProcess,
     bool? platformSupported,
@@ -2963,6 +3046,9 @@ class NativeImportedLinkedDartDiagnosticsHost
              for (final name in _assets)
                name: await rootBundle.loadString('tools/$name'),
            }),
+       _createDiagnosticsWorkspace =
+           createDiagnosticsWorkspace ??
+           ImportedLinkedDartWorkspaceDirectories.new,
        _startProcess = startProcess ?? _start,
        _supported = (platformSupported ?? Platform.isMacOS) && _Stamp.supported,
        _createTimer = createTimer ?? Timer.new,
@@ -2976,6 +3062,9 @@ class NativeImportedLinkedDartDiagnosticsHost
   final Timer Function(Duration, void Function()) _createTimer;
   final Duration deadline, cleanupGrace;
   final bool Function(int) _groupExists;
+  final ImportedLinkedDartWorkspaceDirectories Function()
+  _createDiagnosticsWorkspace;
+  _DiagnosticsJob? _diagnosticJob;
   _ReviewJob? _job;
   Future<void>? _recovery;
   bool _disposed = false;
@@ -2983,15 +3072,121 @@ class NativeImportedLinkedDartDiagnosticsHost
   ImportedLinkedDartSdkReviewObservation? get lastObservation =>
       _lastObservation;
   @override
-  bool get cleanupConfirmed => _job == null && _recovery == null;
+  bool get cleanupConfirmed =>
+      _job == null && _diagnosticJob == null && _recovery == null;
   @override
   bool get supported => _supported;
   @override
-  bool get analysisSupported => false;
+  bool get analysisSupported => _supported;
   @override
   Future<ImportedLinkedDartDiagnosticsObservation> diagnose(
     ImportedLinkedDartDiagnosticsRequest request,
-  ) => Future.error(StateError('Linked isolated diagnostics are unavailable.'));
+  ) {
+    if (!_supported ||
+        _disposed ||
+        _job != null ||
+        _diagnosticJob != null ||
+        _recovery != null ||
+        request.supportManifest != null ||
+        deadline <= Duration.zero ||
+        cleanupGrace <= Duration.zero) {
+      return Future.error(
+        StateError('Linked isolated diagnostics are unavailable.'),
+      );
+    }
+    final job = _DiagnosticsJob();
+    _diagnosticJob = job;
+    try {
+      job.timer = _createTimer(
+        deadline < const Duration(seconds: 30)
+            ? deadline
+            : const Duration(seconds: 30),
+        job.interrupt,
+      );
+    } catch (_) {
+      _diagnosticJob = null;
+      job.done.complete();
+      job.result.completeError(StateError(_failed));
+      return job.result.future;
+    }
+    unawaited(_executeDiagnostics(job, request));
+    return job.result.future;
+  }
+
+  Future<void> _executeDiagnostics(
+    _DiagnosticsJob job,
+    ImportedLinkedDartDiagnosticsRequest request,
+  ) async {
+    ImportedLinkedDartDiagnosticsObservation? observation;
+    var failed = false, cleaned = false;
+    try {
+      job.check();
+      final assets = Map<String, String>.unmodifiable(await _loadAssets());
+      job.check();
+      if (assets.length != _assets.length ||
+          _assets.any(
+            (name) =>
+                !assets.containsKey(name) ||
+                utf8.encode(assets[name]!).length > 1048576,
+          )) {
+        throw const FormatException();
+      }
+      job.ownerAttempted = true;
+      final owner = _createDiagnosticsWorkspace();
+      job.owner = owner;
+      job.check();
+      final random = Random.secure();
+      final nonce = List.generate(
+        16,
+        (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+      ).join();
+      await owner._prepare(
+        request,
+        (borrow) async {
+          job.check();
+          borrow.installFixedActions();
+          await borrow.runFixedStagingSelectedFileDiagnosticsForTesting();
+          job.check();
+        },
+        _NativeSealedHandoffInput(
+          nonce,
+          assets,
+          deadline.inMilliseconds.clamp(1, 30000),
+        ),
+        nonce,
+        true,
+      );
+      job.check();
+      await owner.retireTransport();
+      await owner.recoverEmpty();
+      job.check();
+      if (!owner.cleanupConfirmed) throw StateError(_cleanupFailed);
+      observation = owner.selectedFileDiagnosticsObservationForTesting;
+    } catch (_) {
+      failed = true;
+    } finally {
+      job.timer?.cancel();
+      final owner = job.owner;
+      if (owner != null) {
+        try {
+          await owner.retireTransport();
+          await owner.recoverEmpty();
+          cleaned = owner.cleanupConfirmed;
+        } catch (_) {
+          cleaned = false;
+        }
+      } else {
+        cleaned = !job.ownerAttempted;
+      }
+      if (cleaned && identical(_diagnosticJob, job)) _diagnosticJob = null;
+      job.done.complete();
+    }
+    if (failed || !cleaned || job.stopped || _disposed || observation == null) {
+      job.result.completeError(StateError(cleaned ? _failed : _cleanupFailed));
+    } else {
+      job.result.complete(observation);
+    }
+  }
 
   bool _inside(String root, String value) =>
       path.equals(root.toLowerCase(), value.toLowerCase()) ||
@@ -3134,6 +3329,7 @@ class NativeImportedLinkedDartDiagnosticsHost
     if (!_supported ||
         _disposed ||
         _job != null ||
+        _diagnosticJob != null ||
         _recovery != null ||
         deadline <= Duration.zero ||
         cleanupGrace <= Duration.zero) {
@@ -3607,6 +3803,15 @@ class NativeImportedLinkedDartDiagnosticsHost
 
   @override
   Future<void> cancel() async {
+    final diagnostic = _diagnosticJob;
+    if (diagnostic != null) {
+      diagnostic.interrupt();
+      await diagnostic.done.future;
+      if (identical(_diagnosticJob, diagnostic)) {
+        throw StateError(_cleanupFailed);
+      }
+      return;
+    }
     final job = _job;
     if (job == null) return;
     job.interrupt();
@@ -3629,6 +3834,17 @@ class NativeImportedLinkedDartDiagnosticsHost
   }
 
   Future<void> _recoverOwned() async {
+    final diagnostic = _diagnosticJob;
+    if (diagnostic != null) {
+      await diagnostic.done.future;
+      if (!identical(_diagnosticJob, diagnostic)) return;
+      final owner = diagnostic.owner;
+      if (owner == null) throw StateError(_cleanupFailed);
+      await owner.recoverEmpty();
+      if (!owner.cleanupConfirmed) throw StateError(_cleanupFailed);
+      if (identical(_diagnosticJob, diagnostic)) _diagnosticJob = null;
+      return;
+    }
     final job = _job;
     if (job == null) return;
     // Settlement is distinct from cleanup confirmation. Never race a late frame.

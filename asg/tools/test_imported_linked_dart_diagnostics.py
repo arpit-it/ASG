@@ -32,6 +32,15 @@ def bootstrap_entry_source(name):
             r"\s*=\s*'_staging_analyzer_inputs=True\\n\$importedLinkedDartStagingWorkspacePrepare';", text)
         if variant is None: raise AssertionError('Fixed analyzer-input purpose not found')
         return '_staging_analyzer_inputs=True\n' + bootstrap_entry_source('importedLinkedDartStagingWorkspacePrepare')
+    if name == 'importedLinkedDartSourceOnlyStagingPreflight':
+        variant = re.search(r"\bconst\s+" + re.escape(name) +
+            r"\s*=\s*'_staging_source_only_diagnostics=True\\n\$importedLinkedDartStagingBootstrapPreflight';", text)
+        if variant is None: raise AssertionError('Fixed source-only preflight not found')
+        return '_staging_source_only_diagnostics=True\n' + bootstrap_entry_source('importedLinkedDartStagingBootstrapPreflight')
+    if name == 'importedLinkedDartSourceOnlyDiagnostics':
+        expected = "'_staging_source_only_diagnostics=True\\n_staging_selected_file_diagnostics=True\\n$importedLinkedDartStagingWorkspacePrepare';"
+        if expected not in text: raise AssertionError('Fixed source-only diagnostics not found')
+        return '_staging_source_only_diagnostics=True\n_staging_selected_file_diagnostics=True\n' + bootstrap_entry_source('importedLinkedDartStagingWorkspacePrepare')
     staging_tails = {
         'importedLinkedDartStagingBootstrapPreflight': '_importedLinkedDartStagingPreflightFinish',
         'importedLinkedDartStagingWorkspacePrepare': '_importedLinkedDartStagingPrepareFinish',
@@ -3628,6 +3637,43 @@ class JobWorkspaceTests(unittest.TestCase):
         self.assertEqual((self.sdk / 'version').read_bytes(), b'3.10.1\n')
         subprocess.Popen.assert_not_called()
 
+    def test_source_only_router_admits_only_v1_before_transport_acquisition(self):
+        owner, sdk, grant, job, _, _ = self.preparation(text='')
+        snapshot = (diagnostics, comparison, reader, self.fixture.c, job.raw)
+        producer = unittest.mock.Mock()
+        try:
+            with patch.object(diagnostics, '_captured_staging_transport',
+                              side_effect=RuntimeError('original transport boundary')) as acquire:
+                with self.assertRaisesRegex(RuntimeError, 'original transport boundary'):
+                    diagnostics._stage_source_only_workspace(producer, snapshot, time.monotonic() + 5)
+                acquire.assert_called_once_with(producer, snapshot)
+            with patch.object(diagnostics, '_captured_staging_transport') as acquire:
+                with self.assertRaises(reader.Refusal) as failure:
+                    diagnostics._stage_captured_workspace(producer, snapshot, time.monotonic() + 5,
+                                                         selected_file=True)
+                self.assertEqual(failure.exception.reason, 'invalid_output')
+                acquire.assert_not_called()
+            producer.assert_not_called()
+            self.assertEqual(producer.mock_calls, [])
+        finally:
+            job.cleanup()
+        subprocess.Popen.assert_not_called()
+
+    def test_source_only_router_rejects_captured_peer_scope_before_transport(self):
+        owner, job, _, _ = self.support_workspace(nested=True)
+        snapshot = (diagnostics, comparison, reader, self.fixture.c, job.raw)
+        producer = unittest.mock.Mock()
+        try:
+            with patch.object(diagnostics, '_captured_staging_transport') as acquire:
+                with self.assertRaises(reader.Refusal) as failure:
+                    diagnostics._stage_source_only_workspace(producer, snapshot, time.monotonic() + 5)
+                self.assertEqual(failure.exception.reason, 'invalid_output')
+                acquire.assert_not_called()
+            self.assertEqual(producer.mock_calls, [])
+        finally:
+            job.cleanup()
+        subprocess.Popen.assert_not_called()
+
     def captured_staging_case(self):
         # Helper-level fixture only: actual native provenance/release acceptance
         # remains a separate Mac host test. These owned directories exercise the
@@ -6986,13 +7032,14 @@ class StagingBootstrapPreflightTests(unittest.TestCase):
             staging_root=root + '/workspace-parent-def456/stage-parent-' + 'a' * 32,
             staging_device=1, staging_inode=4)
 
-    def run_entry(self, raw, *, platform='darwin', legacy=False):
+    def run_entry(self, raw, *, platform='darwin', legacy=False, source_only=False):
         import contextlib
         import io
         import signal
         import fcntl
         import select
-        source = bootstrap_entry_source('importedLinkedDartWorkspaceBootstrapPreflight'
+        source = bootstrap_entry_source('importedLinkedDartSourceOnlyStagingPreflight' if source_only else
+                                       'importedLinkedDartWorkspaceBootstrapPreflight'
                                        if legacy else 'importedLinkedDartStagingBootstrapPreflight')
         calls, output, errors = [], io.StringIO(), io.StringIO()
         def forbidden(name):
@@ -7014,6 +7061,17 @@ class StagingBootstrapPreflightTests(unittest.TestCase):
         self.assertEqual(output.getvalue(), '')
         self.assertTrue(errors.getvalue())
         return calls
+
+    def test_source_only_context_requires_its_exact_fixed_preflight(self):
+        source = self.context()
+        source.update(version=4, scope='imported-linked-dart-source-only-staging-launch')
+        self.assertEqual(self.run_entry(reader.canonical(source), source_only=True), ['getpid'])
+        self.assertEqual(self.run_entry(reader.canonical(source)), [])
+        self.assertEqual(self.run_entry(reader.canonical(self.context()), source_only=True), [])
+        for change in (dict(version=3), dict(scope='imported-linked-dart-staging-launch'),
+                       dict(staging_inode=3), dict(staging_device=2)):
+            changed = dict(source); changed.update(change)
+            self.assertEqual(self.run_entry(reader.canonical(changed), source_only=True), [])
 
     def test_valid_staging_context_reaches_only_guarded_process_check(self):
         source = bootstrap_entry_source('importedLinkedDartStagingBootstrapPreflight')
@@ -7061,13 +7119,14 @@ class NativeStagingBootstrapPreflightTests(unittest.TestCase):
     """Fixed app program with owned fixture FDs, not production grant evidence."""
     def run_owned(self, *, foreign=False, alias=False, invalid_utf8=False, wrong_hash=False,
                   prepare=False, request_body=None, real_helpers=False, release_mode="valid",
-                  analyzer_inputs=False):
+                  analyzer_inputs=False, source_only=False):
         import select
         import signal
         import time
         import tempfile
-        if analyzer_inputs: prepare=True
-        source = bootstrap_entry_source('importedLinkedDartStagingAnalyzerInputs' if analyzer_inputs
+        if analyzer_inputs or source_only: prepare=True
+        source = bootstrap_entry_source('importedLinkedDartSourceOnlyDiagnostics' if source_only else
+                                        'importedLinkedDartStagingAnalyzerInputs' if analyzer_inputs
                                         else 'importedLinkedDartStagingWorkspacePrepare' if prepare
                                         else 'importedLinkedDartStagingBootstrapPreflight')
         with tempfile.TemporaryDirectory(prefix='asg404-native-stage-preflight-') as temporary:
@@ -7076,6 +7135,7 @@ class NativeStagingBootstrapPreflightTests(unittest.TestCase):
             transport.mkdir(mode=0o700); workspace.mkdir(mode=0o700)
             stage = workspace/('stage-parent-' + 'a'*32); stage.mkdir(mode=0o700)
             data = StagingBootstrapPreflightTests().context()
+            if source_only: data.update(version=4, scope='imported-linked-dart-source-only-staging-launch')
             data.update(root=str(transport), workspace_root=str(workspace), staging_root=str(stage))
             request = request_body if request_body is not None else b'{"fixture":"captured data only"}'
             (transport/'request.json').write_bytes(request); (transport/'request.json').chmod(0o400)
@@ -7125,7 +7185,7 @@ class NativeStagingBootstrapPreflightTests(unittest.TestCase):
                                 self.assertEqual(initial['pid'],child)
                                 packet=dict(version=1,scope='asg-linked-staging-parent-release',pid=child,
                                     nonce=data['nonce'],context_sha256=hashlib.sha256(raw.encode()).hexdigest(),
-                                    action='stage-analyzer-inputs-and-retire' if analyzer_inputs else 'stage-and-retire')
+                                    action='source-only-diagnostics-and-retire' if source_only else 'stage-analyzer-inputs-and-retire' if analyzer_inputs else 'stage-and-retire')
                                 if release_mode=='wrong_nonce':packet['nonce']='b'*32
                                 if release_mode=='wrong_action':packet['action']='stage-and-retire' if analyzer_inputs else 'stage-analyzer-inputs-and-retire'
                                 if release_mode!='eof':
@@ -7151,6 +7211,15 @@ class NativeStagingBootstrapPreflightTests(unittest.TestCase):
                     except ProcessLookupError:pass
                     os.waitpid(child,0)
                 for fd in tuple(descriptors):close(fd)
+
+    def test_source_only_release_refuses_wrong_action_nonce_and_eof_before_helpers(self):
+        for release in ('wrong_action', 'wrong_nonce', 'eof'):
+            with self.subTest(release=release):
+                code, output, errors, _, _, _ = self.run_owned(source_only=True, release_mode=release)
+                self.assertEqual(code, 2)
+                self.assertTrue(errors)
+                self.assertEqual(len(output.splitlines()), 1)
+                self.assertEqual(json.loads(output)['scope'], 'asg-linked-staging-parent-preflight')
 
     def test_actual_native_three_parent_capture_is_data_only_and_preserves_parent_handles(self):
         code,output,errors,data,child,stamps=self.run_owned()

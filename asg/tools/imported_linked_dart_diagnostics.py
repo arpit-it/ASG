@@ -2862,13 +2862,27 @@ def _stage_captured_workspace(producer, snapshot, deadline, *, analyzer_inputs=F
     never executed. The caller still owes an independent native empty-parent
     observation after this child's exact group settles.
     """
+    return _stage_original_workspace(producer, snapshot, deadline, request_version=2,
+        analyzer_inputs=analyzer_inputs, publisher_review=publisher_review,
+        handshake=handshake, selected_file=selected_file)
+
+
+def _stage_source_only_workspace(producer, snapshot, deadline):
+    """Current v1 selected-only consent, never captured-peer scope admission."""
+    return _stage_original_workspace(producer, snapshot, deadline,
+                                     request_version=1, selected_file=True)
+
+
+def _stage_original_workspace(producer, snapshot, deadline, *, request_version,
+                              analyzer_inputs=False, publisher_review=False,
+                              handshake=False, selected_file=False):
     if (type(analyzer_inputs) is not bool or type(publisher_review) is not bool
             or type(handshake) is not bool or type(selected_file) is not bool
             or sum((analyzer_inputs, publisher_review, handshake, selected_file)) > 1):
         raise ValueError('invalid_fixed_input_purpose')
     _, comparison, reader, candidate, raw = snapshot
     data, reviewed, compared, _ = diagnostics_request(raw, comparison, reader)
-    if data['version'] != 2:
+    if data['version'] != request_version:
         raise reader.Refusal('invalid_output')
     transport = _captured_staging_transport(producer, snapshot)
     owner = job = None
