@@ -183,6 +183,20 @@ class _ImportedLinkedDartDiagnosticsScreenState
               'Exact selected replacement (empty text remains an empty file):',
             ),
             SelectableText(request.replacement),
+            if (request.supportManifest case final support?) ...[
+              const Text('Explicit captured Dart context (data only):'),
+              SelectableText(
+                'Context SHA-256: ${support.digest}; ${support.aggregateBytes} total bytes',
+              ),
+              for (final file in support.files)
+                SelectableText(
+                  '${file.path} — ${file.byteLength} bytes — SHA-256 ${file.digest}',
+                ),
+              const Text(
+                'Only these frozen peers are included: at most 3 files, 32 KiB each and 64 KiB including the selected replacement. Findings describe the selected file; support files and the project are not verified.',
+              ),
+            ],
+
             const Text(
               'Allow one fixed isolated-file analysis of these exact saved bytes using the reviewed SDK. Both copies and SDK identity must be rechecked. Project configuration, hooks, dependency downloads and model requests are excluded. Missing imports mean incomplete evidence; a clean file does not verify the project. At most 16 KiB selected bytes and 100 findings; overflow refuses without partial results.',
             ),
@@ -301,6 +315,18 @@ class _ImportedLinkedDartDiagnosticsScreenState
             spacing: 8,
             runSpacing: 8,
             children: [
+              if (c.capturedSupportManifest != null)
+                CheckboxListTile(
+                  value: c.includeCapturedSupport,
+                  onChanged: c.canIncludeCapturedSupport
+                      ? (value) => c.setIncludeCapturedSupport(value ?? false)
+                      : null,
+                  title: const Text('Include captured Dart support files'),
+                  subtitle: const Text(
+                    'Changing scope requires a new review. Default analysis includes only the selected replacement.',
+                  ),
+                  controlAffinity: ListTileControlAffinity.leading,
+                ),
               OutlinedButton(
                 onPressed: c.canPrepareSdkReview ? _reviewSdk : null,
                 child: const Text('Review SDK read scope'),

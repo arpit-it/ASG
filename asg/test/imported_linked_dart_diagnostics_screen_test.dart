@@ -10,7 +10,9 @@ import 'package:asg/services/saved_linked_dart_observation_store.dart';
 import 'package:flutter/material.dart';
 import 'package:asg/models/imported_linked_dart_diagnostics.dart';
 
-import 'imported_linked_dart_diagnostics_test.dart' show reviewData;
+import 'imported_linked_dart_diagnostics_test.dart' show reviewData, Fixture;
+import 'imported_linked_dart_diagnostics_store_test.dart'
+    show recordsForDiagnosticFixture;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/views/imported_linked_dart_diagnostics_screen.dart';
@@ -21,6 +23,56 @@ import 'imported_linked_commit_edit_comparison_store_test.dart' show ready;
 import 'imported_commit_copy_screen_test.dart' show reveal;
 
 void main() {
+  testWidgets(
+    'captured peers require explicit scope and frozen confirmation before dispatch',
+    (t) async {
+      final fixture = Fixture(capturedSupport: true), host = f.Host();
+      final c = f.controller(
+        recordsForDiagnosticFixture(fixture),
+        host,
+        fixture: fixture,
+      );
+      await t.pumpWidget(
+        MaterialApp(home: ImportedLinkedDartDiagnosticsScreen(controller: c)),
+      );
+      await t.pumpAndSettle();
+      await reveal(t, find.text('Include captured Dart support files'));
+      await t.tap(find.text('Include captured Dart support files'));
+      await t.pumpAndSettle();
+      expect(c.includeCapturedSupport, true);
+      expect((host.reviews, host.analyses), (0, 0));
+      await reveal(t, find.byType(TextField));
+      await t.enterText(find.byType(TextField), '/installed/dart-sdk');
+      await reveal(t, find.text('Review SDK read scope'));
+      await t.tap(find.text('Review SDK read scope'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Allow one SDK review read'));
+      await t.pumpAndSettle();
+      final manifest = c.diagnosticRequest!.supportManifest!;
+      await reveal(t, find.text('Review isolated analysis scope'));
+      await t.tap(find.text('Review isolated analysis scope'));
+      await t.pumpAndSettle();
+      expect(
+        find.text('Explicit captured Dart context (data only):'),
+        findsOneWidget,
+      );
+      expect(find.textContaining(manifest.digest), findsOneWidget);
+      expect(find.textContaining(manifest.files.single.digest), findsOneWidget);
+      expect(host.analyses, 0);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(host.analyses, 0);
+      await reveal(t, find.text('Review isolated analysis scope'));
+      await t.tap(find.text('Review isolated analysis scope'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Allow one isolated analysis'));
+      await t.pumpAndSettle();
+      expect(host.analyses, 1);
+      await t.pumpWidget(const SizedBox());
+      await t.pumpAndSettle();
+    },
+  );
+
   testWidgets(
     'saved linked history remains readable without current inputs or restored consent',
     (t) async {

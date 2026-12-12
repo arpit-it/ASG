@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:math';
 
 import '../models/imported_linked_dart_diagnostics.dart';
+import '../models/imported_dart_support_manifest.dart';
 import '../models/imported_linked_commit_edit_comparison_request.dart';
 import '../models/imported_linked_commit_edit_comparison_observation.dart';
 import '../services/imported_linked_dart_diagnostics_host.dart';
@@ -213,6 +214,31 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
       !cleanupUncertain &&
       !store.readBusy &&
       !stale;
+  bool _includeCapturedSupport = false;
+  bool get includeCapturedSupport => _includeCapturedSupport;
+  ImportedDartSupportManifest? get capturedSupportManifest {
+    if (_selected == null || stale) return null;
+    try {
+      return store.capturedSupportManifest(_selected!);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool get canIncludeCapturedSupport =>
+      _idle && capturedSupportManifest != null;
+  void setIncludeCapturedSupport(bool value) {
+    if (!_idle ||
+        value == _includeCapturedSupport ||
+        value && !canIncludeCapturedSupport) {
+      return;
+    }
+    _includeCapturedSupport = value;
+    _clearCurrent();
+    _error = null;
+    update();
+  }
+
   bool get canPrepareSdkReview => _idle && host.supported;
   bool get canReviewSdk => canPrepareSdkReview && _preparedSdkRequest != null;
   bool get sdkReviewCurrent =>
@@ -318,6 +344,7 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
     _clearCurrent();
     _loadSavedObservation();
     _selected = null;
+    _includeCapturedSupport = false;
     await _work((generation) async {
       final selected = await store.select(
         compared,
@@ -413,6 +440,7 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
             sdkReviewObservation: value,
             runId: id,
             lease: _lease!,
+            includeCapturedSupport: _includeCapturedSupport,
           );
           _alive(generation);
           store.requireInputs(selected.inputs);

@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/services/imported_linked_dart_diagnostics_store.dart';
 import 'package:asg/services/imported_linked_commit_edit_comparison_store.dart';
 import 'package:asg/services/imported_linked_commit_edit_store.dart';
+import 'package:asg/services/imported_linked_commit_copy_store.dart';
+import 'package:asg/models/runtime_setup.dart';
 import 'package:asg/services/inspected_folder_store.dart';
 import 'package:asg/models/imported_linked_commit_edit_comparison_request.dart';
 import 'package:asg/models/imported_linked_commit_edit_comparison_observation.dart';
@@ -29,7 +31,62 @@ ImportedLinkedDartDiagnosticsStore storeFor(
   selectionRunner:
       runner ?? (job) async => runLinkedComparisonSelectionJob(job),
 );
+Records recordsForDiagnosticFixture(Fixture fixture) {
+  final c = fixture.compared;
+  return Records()
+    ..values.addAll({
+      ImportedLinkedCommitCopyStore.key(c.root): c.copyHistory.recordJson,
+      ImportedLinkedCommitEditStore.key(c.root): c.editHistory.recordJson,
+      InspectedFolderStore.key: jsonEncode([c.root]),
+      ImportedLinkedCommitEditComparisonStore.runtimeKey: jsonEncode(
+        RuntimeSetup(python: c.python).toJson(),
+      ),
+    });
+}
+
 void main() {
+  test('eligible captured manifest freezes peer identities without widening the default', () async {
+    final f = Fixture(capturedSupport: true),
+        records = recordsForDiagnosticFixture(Fixture(capturedSupport: true));
+    final store = storeFor(records), lease = store.acquire();
+    final before = Map.of(records.values);
+    final selected = await store.select(
+      f.compared,
+      f.observed,
+      lease: lease,
+      alive: () {},
+    );
+    final frozen = store.capturedSupportManifest(selected);
+    expect(frozen.files.single.path, 'lib/helper.dart');
+    final review = store.sdkReviewRequest(
+      selected,
+      sdkRoot: '/installed/dart-sdk',
+      reviewId: 'a' * 32,
+      lease: lease,
+    );
+    final plain = store.diagnosticsRequest(
+      selected,
+      sdkReviewRequest: review,
+      sdkReviewObservation: reviewObservation(review),
+      runId: 'b' * 32,
+      lease: lease,
+    );
+    final captured = store.diagnosticsRequest(
+      selected,
+      sdkReviewRequest: review,
+      sdkReviewObservation: reviewObservation(review),
+      runId: 'c' * 32,
+      lease: lease,
+      includeCapturedSupport: true,
+    );
+    expect(plain.supportManifest, isNull);
+    expect(captured.supportManifest!.recordJson, frozen.recordJson);
+    expect(captured.digest, isNot(plain.digest));
+    expect(records.values, before);
+    expect(records.writes, everyElement(isEmpty));
+    store.release(lease);
+  });
+
   test('current four-input selection holds shared lease and constructs exact SDK/diagnostic scopes with zero writes', () async {
     final f = Fixture(),
         records = ready(),
@@ -60,6 +117,19 @@ void main() {
       lease: lease,
     );
     expect(diagnostic.matches(f.diagnostics(reviewed: review)), true);
+    expect(diagnostic.supportManifest, isNull);
+    expect(
+      () => store.diagnosticsRequest(
+        selected,
+        sdkReviewRequest: review,
+        sdkReviewObservation: reviewObservation(review),
+        runId: 'c' * 32,
+        lease: lease,
+        includeCapturedSupport: true,
+      ),
+      throwsFormatException,
+    );
+
     expect(
       () => ImportedLinkedCommitEditStore(records).acquire(),
       throwsStateError,

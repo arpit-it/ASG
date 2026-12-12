@@ -3087,7 +3087,6 @@ class NativeImportedLinkedDartDiagnosticsHost
         _job != null ||
         _diagnosticJob != null ||
         _recovery != null ||
-        request.supportManifest != null ||
         deadline <= Duration.zero ||
         cleanupGrace <= Duration.zero) {
       return Future.error(
@@ -3154,7 +3153,7 @@ class NativeImportedLinkedDartDiagnosticsHost
           deadline.inMilliseconds.clamp(1, 30000),
         ),
         nonce,
-        true,
+        request.supportManifest == null,
       );
       job.check();
       await owner.retireTransport();
