@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:asg/controllers/imported_advisory_controller.dart';
+import 'package:asg/models/local_model_config.dart';
+import 'package:asg/services/imported_advisory_store.dart';
+import 'package:asg/services/inspected_folder_store.dart';
+import 'package:asg/services/model_settings_store.dart';
+import 'package:asg/services/local_model.dart';
+import 'package:asg/services/studio_database.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sembast/sembast_io.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'imported_advisory_test.dart'
+    show capturedSource, SuppliedAdvisoryTransportClient;
+import 'imported_plan_test.dart' show finding;
+import 'initial_request_live_readiness.dart';
+import 'live_model_config.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  Future<void> exercise({required bool live}) async {
+    // The operator assigns the exclusive runtime before opting into this test.
+    if (live) {
+      await checkSourceRequestLiveReadiness(
+        timeout: const Duration(seconds: 3),
+      );
+    }
+    final directory = await Directory.systemTemp.createTemp(
+      'asg-advisory-live-',
+    );
+    var preserve = false;
+    addTearDown(() async {
+      if (!preserve && await directory.exists()) {
+        await directory.delete(recursive: true);
+      }
+    });
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final path = '${directory.path}/records.db';
+    var database = await databaseFactoryIo.openDatabase(path);
+    ImportedAdvisoryController? active;
+    final supplied = SuppliedAdvisoryTransportClient(
+      liveModelId,
+      'Supplied response for the owned acceptance fixture.',
+    );
+    try {
+      var records = await StudioDatabase.migrate(database, prefs);
+      await InspectedFolderStore(records).save('/project');
+      await ModelSettingsStore(
+        records,
+      ).save(const LocalModelConfig(model: liveModelId, chatOutputTokens: 512));
+      final context = capturedSource();
+      var factories = 0;
+      active = ImportedAdvisoryController(
+        inspection: finding(),
+        context: context,
+        store: ImportedAdvisoryStore(records),
+        createProvider: (config) {
+          factories++;
+          expect(config.model, liveModelId);
+          expect(config.endpoint, Uri.parse('http://127.0.0.1:8765/v1/'));
+          expect(config.chatOutputTokens, 512);
+          return live
+              ? LiveResponseModelProvider(
+                  config,
+                  maxTokens: 512,
+                  totalTimeout: const Duration(minutes: 2),
+                )
+              : LocalModelProvider(config, client: supplied, maxTokens: 512);
+        },
+        requestLimit: const Duration(minutes: 2),
+      )..load();
+      await active.ask(
+        'Explain this owned fixture.',
+        confirm: (_) async => false,
+      );
+      expect(factories, 0);
+      expect(supplied.requests, isEmpty);
+      expect(active.saved, isNull);
+      await active.ask(
+        'Explain the captured Dart source in two sentences. Do not claim you ran it.',
+        confirm: (_) async {
+          if (live) {
+            await checkSourceRequestLiveReadiness(
+              timeout: const Duration(seconds: 3),
+            );
+          }
+          return true;
+        },
+      );
+      expect(active.error, isNull);
+      expect(active.cleanupUncertain, isFalse);
+      expect(factories, 1);
+      final saved = active.saved!;
+      expect(saved.model, liveModelId);
+      expect(saved.responseModel, liveModelId);
+      expect(saved.contextDigest, context.digest);
+      expect(saved.answer.trim(), isNotEmpty);
+      if (!live) {
+        expect(supplied.requests, hasLength(1));
+        final request = supplied.requests.single;
+        expect(
+          request.url,
+          Uri.parse('http://127.0.0.1:8765/v1/chat/completions'),
+        );
+        expect(request.followRedirects, isFalse);
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body['model'], liveModelId);
+        expect(body['max_tokens'], 512);
+      }
+      final encoded = saved.encode();
+      active.dispose();
+      active = null;
+      await database.close();
+      database = await databaseFactoryIo.openDatabase(path);
+      records = await StudioDatabase.migrate(database, prefs);
+      active = ImportedAdvisoryController(
+        inspection: finding(),
+        context: context,
+        store: ImportedAdvisoryStore(records),
+        createProvider: (_) => throw StateError('Reopening must not dispatch.'),
+      )..load();
+      expect(active.saved!.encode(), encoded);
+      expect(factories, 1);
+    } finally {
+      preserve = active?.cleanupUncertain ?? false;
+      try {
+        active?.dispose();
+        supplied.close();
+        await database.close();
+      } catch (_) {
+        preserve = true;
+        rethrow;
+      }
+    }
+  }
+
+  test(
+    'owned advisory acceptance fixture with supplied transport',
+    () => exercise(live: false),
+  );
+  test(
+    'owned captured-source advisory binds one live response to reopened storage',
+    () => exercise(live: true),
+    skip: !const bool.fromEnvironment('ASG_REAL_INFERENCE'),
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+}
