@@ -7138,6 +7138,76 @@ class PolicyKernelHarnessTests(unittest.TestCase):
         self.assertEqual(marker.read_bytes(),b'owned marker')
 
 
+@unittest.skipUnless(sys.platform == 'darwin' and os.environ.get('ASG_PUBLISHER_SDK'),
+                     'Explicit existing Mac SDK required; no publisher acceptance from skip.')
+class ActualSdkPublisherControls(unittest.TestCase):
+    """Publisher observations only; never SDK execution or an admission grant."""
+
+    def test_both_aot_components_require_exact_publisher_and_untampered_bytes(self):
+        import tempfile
+        root = Path(os.environ['ASG_PUBLISHER_SDK'])
+        self.assertTrue(root.is_absolute())
+        for relative, identifier in (
+                ('bin/dartaotruntime', 'dartaotruntime'),
+                ('bin/snapshots/analysis_server_aot.dart.snapshot',
+                 'analysis_server_aot.dart')):
+            with self.subTest(component=relative):
+                source = root / relative
+                current = Path(source.anchor)
+                for part in source.parts[1:]:
+                    current = current / part
+                    self.assertFalse(current.is_symlink())
+                before = source.stat()
+                self.assertTrue(stat.S_ISREG(before.st_mode))
+                self.assertEqual(before.st_nlink, 1)
+                self.assertLessEqual(before.st_size, 64 * 1024 * 1024)
+                def read_original():
+                    fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                    try:
+                        self.assertEqual(reader.signature(os.fstat(fd)),
+                                         reader.signature(before))
+                        chunks, remaining = [], before.st_size
+                        while remaining:
+                            block = os.read(fd, min(65536, remaining))
+                            self.assertTrue(block)
+                            chunks.append(block)
+                            remaining -= len(block)
+                        self.assertEqual(reader.signature(os.fstat(fd)),
+                                         reader.signature(before))
+                        return b''.join(chunks)
+                    finally:
+                        os.close(fd)
+
+                original = read_original()
+                requirement = ('=anchor apple generic and certificate leaf[subject.OU] '
+                               '= "S8QB4VV633" and identifier "' + identifier + '"')
+                with tempfile.TemporaryDirectory(prefix='asg-publisher-control-') as tmp:
+                    copied = Path(tmp) / source.name
+                    copied.write_bytes(original)
+
+                    def verify(expected, rule=requirement):
+                        # A fresh fixed verifier every time: no cached static-code
+                        # object, inherited-FD fallback or signature text parsing.
+                        result = subprocess.run(
+                            ['/usr/bin/codesign', '--verify', '--strict', '-R',
+                             rule, str(copied)], capture_output=True, timeout=15,
+                            check=False, env={'PATH': '/usr/bin:/bin', 'LANG': 'C'})
+                        self.assertEqual(result.returncode == 0, expected)
+
+                    verify(True)
+                    verify(False, requirement.replace('S8QB4VV633', 'INVALIDTEAM'))
+                    verify(False, requirement.replace(identifier, 'invalid.identifier'))
+                    with copied.open('r+b') as stream:
+                        stream.seek(4096)
+                        byte = stream.read(1)
+                        self.assertEqual(len(byte), 1)
+                        stream.seek(4096)
+                        stream.write(bytes([byte[0] ^ 1]))
+                    verify(False)
+                self.assertFalse(Path(tmp).exists())
+                self.assertEqual(reader.signature(source.stat()), reader.signature(before))
+                self.assertEqual(read_original(), original)
+
 
 if __name__ == '__main__':
     unittest.main()
