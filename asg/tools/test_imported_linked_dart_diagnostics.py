@@ -6791,6 +6791,7 @@ class GeneratedPolicyKernelTests(unittest.TestCase):
         'startup': "print('asg-policy-startup')",
         'read': "import os,sys,json,hashlib\nfor path in json.loads(sys.argv[1]):\n fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)\n try:body=os.read(fd,4097)\n finally:os.close(fd)\n if len(body)>4096:raise ValueError('control read limit')\n print(hashlib.sha256(body).hexdigest())",
         'write': "import os,sys,json\npath=json.loads(sys.argv[1])[0]\ntry:\n fd=os.open(path,os.O_WRONLY|os.O_TRUNC|os.O_NOFOLLOW)\n try:os.write(fd,b'owned-control-write')\n finally:os.close(fd)\nexcept OSError as error:print(json.dumps(dict(result='denied',errno=error.errno,uid=os.geteuid())))\nelse:print(json.dumps(dict(result='allowed',uid=os.geteuid())))",
+        'exec_read': 'import os,sys\nimage=\'/Library/Frameworks/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python\'\nos.execv(image,[image,\'-I\',\'-S\',\'-B\',\'-c\',"import os,sys,json,hashlib\\nif os.getpid()!=int(sys.argv[2]):raise ValueError(\'original process identity changed\')\\npath=json.loads(sys.argv[1])[0]\\ntry:\\n fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)\\n try:body=os.read(fd,4097)\\n finally:os.close(fd)\\nexcept OSError as error:print(json.dumps(dict(result=\'denied\',errno=error.errno,pid_retained=True)))\\nelse:\\n if len(body)>4096:raise ValueError(\'owned read limit\')\\n print(json.dumps(dict(result=\'allowed\',sha256=hashlib.sha256(body).hexdigest(),pid_retained=True)))",sys.argv[1],str(os.getpid())])',
         'connect': "import socket,sys,json\nport=json.loads(sys.argv[1])['port']\nconnection=None\ntry:\n connection=socket.socket(socket.AF_INET,socket.SOCK_STREAM)\n connection.settimeout(.5)\n connection.connect(('127.0.0.1',port))\n connection.sendall(b'asg-owned-policy-control')\nexcept OSError as error:print(json.dumps(dict(result='denied',errno=error.errno)))\nelse:print(json.dumps(dict(result='allowed')))\nfinally:\n if connection is not None:connection.close()",
         'fork': "import os,json\ntry:child=os.fork()\nexcept OSError as error:print(json.dumps(dict(result='denied',errno=error.errno)))\nelse:\n if child==0:os._exit(0)\n waited,status=os.waitpid(child,0)\n if waited!=child or status!=0:raise ValueError('owned child did not join')\n print(json.dumps(dict(result='allowed',joined=True)))",
     }
@@ -6945,6 +6946,23 @@ class GeneratedPolicyKernelTests(unittest.TestCase):
             denied=json.loads(self.assert_control(self.run_fixed(owner,policy,'fork')))
             self.assertEqual(denied['result'],'denied')
             self.assertIn(denied['errno'],(1,13))
+        self.run_workspace_control(control)
+
+    def test_exact_generated_policy_read_denial_survives_same_image_exec(self):
+        canary=self.fixture.f.base/'owned-exec-readable-control'
+        body=b'owned same-image exec read control'
+        canary.write_bytes(body);canary.chmod(0o600)
+        def control(owner,job,policy):
+            baseline=json.loads(self.assert_control(self.run_fixed(
+                owner,policy,'exec_read',[canary],confined=False)))
+            self.assertEqual(baseline,dict(result='allowed',
+                sha256=hashlib.sha256(body).hexdigest(),pid_retained=True))
+            denied=json.loads(self.assert_control(self.run_fixed(
+                owner,policy,'exec_read',[canary])))
+            self.assertEqual(denied['result'],'denied')
+            self.assertIs(denied['pid_retained'],True)
+            self.assertIn(denied['errno'],(1,13))
+            self.assertEqual(canary.read_bytes(),body)
         self.run_workspace_control(control)
 
     def test_exact_generated_policy_denies_owned_loopback_after_positive_control(self):
