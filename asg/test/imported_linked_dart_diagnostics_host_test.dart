@@ -3434,6 +3434,98 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
       },
       skip: !Platform.environment.containsKey('ASG_PUBLISHER_SDK'),
     );
+    test(
+      'production controller refuses changed physical input captured=$captured',
+      () async {
+        final seed = await currentNativeStagingRequest(
+          actualSdkRoot: Platform.environment['ASG_PUBLISHER_SDK']!,
+          sourceOnly: !captured,
+          selectedText: captured
+              ? "import 'helper.dart'; void main() { print(answer); }"
+              : 'void main() {}',
+        );
+        final compared = seed.comparison;
+        final records = SavingRecords()
+          ..values.addAll({
+            ImportedLinkedCommitCopyStore.key(compared.root):
+                compared.copyHistory.recordJson,
+            ImportedLinkedCommitEditStore.key(compared.root):
+                compared.editHistory.recordJson,
+            InspectedFolderStore.key: jsonEncode([compared.root]),
+            ImportedLinkedCommitEditComparisonStore.runtimeKey: jsonEncode(
+              RuntimeSetup(python: seed.python).toJson(),
+            ),
+          });
+        var loads = 0;
+        late ImportedLinkedDartWorkspaceDirectories owner;
+        final host = NativeImportedLinkedDartDiagnosticsHost(
+          createDiagnosticsWorkspace: () =>
+              owner = ImportedLinkedDartWorkspaceDirectories(),
+          loadAssets: () async {
+            loads++;
+            return {
+              for (final name in sdkAssets)
+                name: File('tools/$name').readAsStringSync(),
+            };
+          },
+        );
+        final c = ImportedLinkedDartDiagnosticsController(
+          compared: compared,
+          observation: seed.sdkReviewRequest.comparisonObservation,
+          store: ImportedLinkedDartDiagnosticsStore(records),
+          host: host,
+        );
+        addTearDown(() async {
+          c.dispose();
+          await c.cleanupFuture;
+        });
+        await c.load();
+        expect(loads, 0);
+        expect(c.includeCapturedSupport, false);
+        if (captured) c.setIncludeCapturedSupport(true);
+        expect(loads, 0);
+        final review = await c.prepareSdkReview(seed.sdkReviewRequest.sdkRoot);
+        expect(review, isNotNull);
+        expect(loads, 0);
+        await c.reviewSdk(review!);
+        expect(c.sdkReviewCurrent, true);
+        expect(loads, 1);
+        final request = c.diagnosticRequest!;
+        final changed = File(
+          '${compared.proposedCopy}/lib/${captured ? 'helper.dart' : 'main.dart'}',
+        );
+        final original = changed.readAsBytesSync();
+        final before = Map.of(records.values);
+        try {
+          changed.writeAsStringSync('const changedAfterConsent = 99;\n');
+          await c.diagnose(request);
+          expect(c.lastObserved, isNull);
+          expect(c.result?.completed ?? false, false);
+          expect(c.savedObservation, isNull);
+          expect(records.values, before);
+          expect(host.cleanupConfirmed, false);
+          expect(c.cleanupUncertain, true);
+          expect(c.canDiagnose, false);
+          final dispatches = loads;
+          await c.diagnose(request);
+          expect(loads, dispatches);
+        } finally {
+          changed.writeAsBytesSync(original);
+          await c.recover();
+        }
+        expect(owner.stagingPreflightEnteredForTesting, true);
+        expect(owner.stagingPreflightSettledForTesting, true);
+        expect(owner.stagingPreflightSucceededForTesting, false);
+        expect(owner.stagingOutputEnteredForTesting, true);
+        expect(owner.stagingOutputRetiredForTesting, false);
+        await expectLater(owner.recoverEmpty(), throwsStateError);
+        expect(host.cleanupConfirmed, false);
+        expect(c.cleanupUncertain, true);
+        expect(c.sdkReviewCurrent, false);
+        expect(c.canDiagnose, false);
+      },
+      skip: !Platform.environment.containsKey('ASG_PUBLISHER_SDK'),
+    );
   }
 
   test(
