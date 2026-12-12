@@ -2819,9 +2819,10 @@ def _captured_staging_transport(producer, snapshot):
 def _stage_captured_workspace(producer, snapshot, deadline, *, analyzer_inputs=False, publisher_review=False, handshake=False):
     """Consume the original release, freshly acquire inputs, stage and retire.
 
-    Returns bounded data only after complete owner cleanup. No SDK, analyzer or
-    selected project source is executed. The caller still owes an independent
-    native empty-parent observation after this child's exact group settles.
+    Returns bounded data only after complete owner cleanup. Only the explicit
+    fixed handshake purpose runs the confined SDK analyzer; project source is
+    never executed. The caller still owes an independent native empty-parent
+    observation after this child's exact group settles.
     """
     if (type(analyzer_inputs) is not bool or type(publisher_review) is not bool
             or type(handshake) is not bool
