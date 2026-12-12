@@ -6,6 +6,16 @@ import 'dart:io';
 import 'dart:ffi';
 import 'dart:typed_data';
 
+import 'package:asg/controllers/imported_linked_dart_diagnostics_controller.dart';
+import 'package:asg/services/imported_linked_dart_diagnostics_store.dart';
+import 'package:asg/services/imported_linked_commit_copy_store.dart';
+import 'package:asg/services/imported_linked_commit_edit_store.dart';
+import 'package:asg/services/imported_linked_commit_edit_comparison_store.dart';
+import 'package:asg/services/inspected_folder_store.dart';
+import 'package:asg/models/runtime_setup.dart';
+
+import 'imported_linked_commit_edit_comparison_store_test.dart' show Records;
+
 import 'package:crypto/crypto.dart';
 import 'package:asg/models/imported_linked_dart_bootstrap_launch.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -3293,6 +3303,101 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
     expect(observation.authorizesExecution, false);
     expect(owned.cleanupConfirmed, true);
   }, skip: !Platform.environment.containsKey('ASG_PUBLISHER_SDK'));
+
+  for (final captured in [false, true]) {
+    test(
+      'production controller current journals and distinct consent captured=$captured',
+      () async {
+        final seed = await currentNativeStagingRequest(
+          actualSdkRoot: Platform.environment['ASG_PUBLISHER_SDK']!,
+          sourceOnly: !captured,
+          selectedText: captured
+              ? "import 'helper.dart'; void main() { print(answer); }"
+              : 'void main() {}',
+        );
+        final compared = seed.comparison;
+        final records = Records()
+          ..values.addAll({
+            ImportedLinkedCommitCopyStore.key(compared.root):
+                compared.copyHistory.recordJson,
+            ImportedLinkedCommitEditStore.key(compared.root):
+                compared.editHistory.recordJson,
+            InspectedFolderStore.key: jsonEncode([compared.root]),
+            ImportedLinkedCommitEditComparisonStore.runtimeKey: jsonEncode(
+              RuntimeSetup(python: seed.python).toJson(),
+            ),
+          });
+        var loads = 0;
+        final host = NativeImportedLinkedDartDiagnosticsHost(
+          loadAssets: () async {
+            loads++;
+            return {
+              for (final name in sdkAssets)
+                name: File('tools/$name').readAsStringSync(),
+            };
+          },
+        );
+        final c = ImportedLinkedDartDiagnosticsController(
+          compared: compared,
+          observation: seed.sdkReviewRequest.comparisonObservation,
+          store: ImportedLinkedDartDiagnosticsStore(records),
+          host: host,
+        );
+        addTearDown(() async {
+          c.dispose();
+          await c.cleanupFuture;
+        });
+        await c.load();
+        expect(loads, 0);
+        expect(c.includeCapturedSupport, false);
+        if (captured) c.setIncludeCapturedSupport(true);
+        expect(loads, 0);
+        final review = await c.prepareSdkReview(seed.sdkReviewRequest.sdkRoot);
+        expect(review, isNotNull);
+        expect(loads, 0);
+        await c.reviewSdk(review!);
+        expect(c.sdkReviewCurrent, true);
+        expect(loads, 1);
+        final request = c.diagnosticRequest!;
+        if (captured) {
+          expect(
+            request.supportManifest!.recordJson,
+            seed.supportManifest!.recordJson,
+          );
+          expect(request.supportManifest!.files.single.path, 'lib/helper.dart');
+        } else {
+          expect(request.supportManifest, isNull);
+        }
+        await c.diagnose(request);
+        expect(c.result!.status, ImportedLinkedDartDiagnosticsStatus.clean);
+        expect(c.resultCurrent, true);
+        expect(loads, 2);
+        expect(host.cleanupConfirmed, true);
+        final retained = c.lastObserved;
+        await c.diagnose(request);
+        expect(loads, 2);
+        expect(identical(c.lastObserved, retained), true);
+        final nextReview = await c.prepareSdkReview(
+          seed.sdkReviewRequest.sdkRoot,
+        );
+        expect(nextReview, isNotNull);
+        await c.reviewSdk(nextReview!);
+        expect(c.sdkReviewCurrent, true);
+        expect(loads, 3);
+        final staleRequest = c.diagnosticRequest!;
+        records.values[InspectedFolderStore.key] = jsonEncode(<String>[]);
+        await c.diagnose(staleRequest);
+        expect(loads, 3);
+        expect(c.resultCurrent, false);
+        expect(identical(c.lastObserved, retained), true);
+        expect(c.error, isNotNull);
+        c.dispose();
+        await c.cleanupFuture;
+        expect(host.cleanupConfirmed, true);
+      },
+      skip: !Platform.environment.containsKey('ASG_PUBLISHER_SDK'),
+    );
+  }
 
   test(
     'production captured dispatch existing SDK resolves frozen helper',
