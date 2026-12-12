@@ -638,7 +638,10 @@ try:
  c=json.loads(raw,object_pairs_hook=_unique)
  keys=('version','scope','root','device','inode','nonce','request_sha256','request_byte_length','assets','budget_ms','workspace_root','workspace_device','workspace_inode','staging_root','staging_device','staging_inode')
  if (type(c) is not dict or tuple(c)!=keys or json.dumps(c,ensure_ascii=False,separators=(',',':'))!=raw
-     or type(c['version']) is not int or c['version']!=3 or c['scope']!='imported-linked-dart-staging-launch'):raise ValueError('context')
+     or type(c['version']) is not int):raise ValueError('context')
+ _source_only_mode=globals().get('_staging_source_only_diagnostics',False)
+ if type(_source_only_mode) is not bool:raise ValueError('fixed_purpose')
+ if (c['version'],c['scope'])!=((4,'imported-linked-dart-source-only-staging-launch') if _source_only_mode else (3,'imported-linked-dart-staging-launch')):raise ValueError('context')
  for name in ('device','inode','workspace_device','workspace_inode','staging_device','staging_inode','request_byte_length','budget_ms'):
   if type(c[name]) is not int:raise ValueError('context')
  if (min(c['device'],c['workspace_device'],c['staging_device'])<0 or min(c['inode'],c['workspace_inode'],c['staging_inode'])<=0
@@ -698,12 +701,17 @@ sys.exit(_code)
 const importedLinkedDartStagingBootstrapPreflight =
     '$_importedLinkedDartStagingCapture$_importedLinkedDartStagingPreflightFinish$_importedLinkedDartStagingDrain';
 
+// A separately selected current-consent scope; labels never grant execution.
+const importedLinkedDartSourceOnlyStagingPreflight =
+    '_staging_source_only_diagnostics=True\n$importedLinkedDartStagingBootstrapPreflight';
+
 // Fixed staging/SDK-tool purposes; original native release is mandatory.
 const _importedLinkedDartStagingPrepareFinish =
     r''' _input_mode=globals().get('_staging_analyzer_inputs',False)
  _publisher_mode=globals().get('_staging_publisher_review',False)
  _handshake_mode=globals().get('_staging_analyzer_handshake',False)
  _diagnostics_mode=globals().get('_staging_selected_file_diagnostics',False)
+ if _source_only_mode and (not _diagnostics_mode or _input_mode or _publisher_mode or _handshake_mode):raise ValueError('fixed_source_only_purpose')
  if any(type(value) is not bool for value in (_input_mode,_publisher_mode,_handshake_mode,_diagnostics_mode)) or sum((_input_mode,_publisher_mode,_handshake_mode,_diagnostics_mode))>1:raise ValueError('fixed_purpose')
  _deadline=min(_started+c['budget_ms']/1000,_started+30);_check()
  _epochs=tuple(_fds[fd] for fd in (90,91,92));_released=False
@@ -715,7 +723,7 @@ const _importedLinkedDartStagingPrepareFinish =
  _check();sys.stdout.write(reply);sys.stdout.flush();_verify()
  import select
  if not stat.S_ISFIFO(os.fstat(0).st_mode):raise ValueError('release_pipe')
- expected=json.dumps(dict(version=1,scope='asg-linked-staging-parent-release',pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),action='selected-file-diagnostics-and-retire' if _diagnostics_mode else 'analyzer-handshake-and-retire' if _handshake_mode else 'review-publishers-and-retire' if _publisher_mode else 'stage-analyzer-inputs-and-retire' if _input_mode else 'stage-and-retire'),separators=(',',':')).encode('utf-8')+b'\n'
+ expected=json.dumps(dict(version=1,scope='asg-linked-staging-parent-release',pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),action='source-only-diagnostics-and-retire' if _source_only_mode else 'selected-file-diagnostics-and-retire' if _diagnostics_mode else 'analyzer-handshake-and-retire' if _handshake_mode else 'review-publishers-and-retire' if _publisher_mode else 'stage-analyzer-inputs-and-retire' if _input_mode else 'stage-and-retire'),separators=(',',':')).encode('utf-8')+b'\n'
  packet=bytearray()
  while len(packet)<len(expected):
   _verify();ready=select.select([0],[],[],min(.05,max(0,_deadline-time.monotonic())))[0];_check()
@@ -741,7 +749,7 @@ const _importedLinkedDartStagingPrepareFinish =
   diagnostic,comparison,reader,candidate=(modules[name] for name in names)
   snapshot=(diagnostic,comparison,reader,candidate,_sources['request.json'])
   data,reviewed,compared,sdk_labels=diagnostic.diagnostics_request(snapshot[4],comparison,reader)
-  if data['version']!=2:raise ValueError('staging_profile')
+  if data['version']!=(1 if _source_only_mode else 2):raise ValueError('staging_profile')
   state=dict(sdk_attempted=False,sdk_invalidated=False,sdk_adopt_attempted=False,grant_attempted=False)
   def revoke():state['sdk_invalidated']=True
   def entries():
@@ -791,7 +799,7 @@ const _importedLinkedDartStagingPrepareFinish =
     fence();return grant
    def finish_staging_owner(self,owner):
     diagnostic._finish_captured_sdk_parents(state,owner,revoke)
-  facts=diagnostic._stage_captured_workspace(Producer(),snapshot,_deadline,analyzer_inputs=_input_mode,publisher_review=_publisher_mode,handshake=_handshake_mode,selected_file=_diagnostics_mode)
+  facts=(diagnostic._stage_source_only_workspace(Producer(),snapshot,_deadline) if _source_only_mode else diagnostic._stage_captured_workspace(Producer(),snapshot,_deadline,analyzer_inputs=_input_mode,publisher_review=_publisher_mode,handshake=_handshake_mode,selected_file=_diagnostics_mode))
   fence();_catalog(92,set());fence()
   if not state.get('sdk_finished'):raise ValueError('staging_unfinished')
   fields=dict(version=1,scope='asg-linked-staging-handshake-result' if _handshake_mode else 'asg-linked-staging-publisher-result' if _publisher_mode else 'asg-linked-staging-analyzer-input-result' if _input_mode else 'asg-linked-staging-parent-result',pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),request_sha256=c['request_sha256'],staged=facts['staged'],retired=facts['retired'],source_files=facts['source_files'],source_bytes=facts['source_bytes'])
@@ -812,7 +820,7 @@ const _importedLinkedDartStagingPrepareFinish =
    record=diagnostic.diagnostics_binding(data,reviewed,compared,c['request_sha256'])
    record.update(status='incomplete' if any(row['code'].startswith('uri_') for row in rows) else 'issues' if rows else 'clean',reason=None,protocol_version='1.40.1',diagnostics=rows,source_verified=False,project_verified=False,mutation_authorized=False,execution_authorized=False,recorded_at=snapshot[2].timestamp())
    if len(snapshot[2].canonical(record).encode('utf-8'))>32768:raise ValueError('diagnostics_record_limit')
-   fields=dict(version=1,scope='asg-linked-staging-diagnostics-result',child_pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),request_sha256=c['request_sha256'],staged=facts['staged'],retired=facts['retired'],source_files=facts['source_files'],source_bytes=facts['source_bytes'],publisher_checked=True,components=2,shutdown_completed=True,result=record)
+   fields=dict(version=1,scope='asg-linked-source-only-diagnostics-result' if _source_only_mode else 'asg-linked-staging-diagnostics-result',child_pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),request_sha256=c['request_sha256'],staged=facts['staged'],retired=facts['retired'],source_files=facts['source_files'],source_bytes=facts['source_bytes'],publisher_checked=True,components=2,shutdown_completed=True,result=record)
   result=(snapshot[2].canonical(fields) if _diagnostics_mode else json.dumps(fields,separators=(',',':')))+'\n'
   if len(result.encode('utf-8'))>(34816 if _diagnostics_mode else 2048):raise ValueError('staging_result')
   fence();sys.stdout.write(result);sys.stdout.flush();fence();_code=0
@@ -843,6 +851,10 @@ const importedLinkedDartStagingAnalyzerHandshake =
 // Original selected-file analysis only; public dispatch remains unadmitted.
 const importedLinkedDartStagingSelectedFileDiagnostics =
     '_staging_selected_file_diagnostics=True\n$importedLinkedDartStagingWorkspacePrepare';
+
+// Current source-only consent; original native purpose/release remain mandatory.
+const importedLinkedDartSourceOnlyDiagnostics =
+    '_staging_source_only_diagnostics=True\n_staging_selected_file_diagnostics=True\n$importedLinkedDartStagingWorkspacePrepare';
 
 // Notes for the bounded fixed workspace program (outside its native argument).
 // Supplied-data envelope/selected-source gate only. Full comparison, SDK

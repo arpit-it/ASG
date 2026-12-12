@@ -1772,6 +1772,8 @@ enum _NativeFixedProgram {
   stagingPublisherReview,
   stagingAnalyzerHandshake,
   stagingSelectedFileDiagnostics,
+  sourceOnlyStagingPreflight,
+  sourceOnlyDiagnostics,
   catalogObserver,
 }
 
@@ -2376,6 +2378,30 @@ final class _NativeFixedCall {
     setup,
     verify,
   );
+  factory _NativeFixedCall.sourceOnlyDiagnostics(
+    String python,
+    String context,
+    ImportedLinkedDartSpawnSetup setup,
+    void Function() verify,
+  ) => _NativeFixedCall._create(
+    _NativeFixedProgram.sourceOnlyDiagnostics,
+    python,
+    context,
+    setup,
+    verify,
+  );
+  factory _NativeFixedCall.sourceOnlyStagingPreflight(
+    String python,
+    String context,
+    ImportedLinkedDartSpawnSetup setup,
+    void Function() verify,
+  ) => _NativeFixedCall._create(
+    _NativeFixedProgram.sourceOnlyStagingPreflight,
+    python,
+    context,
+    setup,
+    verify,
+  );
   factory _NativeFixedCall.catalogObserver(
     String python,
     ImportedLinkedDartCatalogObserverLaunch launch,
@@ -2421,11 +2447,16 @@ final class _NativeFixedCall {
         importedLinkedDartStagingAnalyzerHandshake,
       _NativeFixedProgram.stagingSelectedFileDiagnostics =>
         importedLinkedDartStagingSelectedFileDiagnostics,
+      _NativeFixedProgram.sourceOnlyStagingPreflight =>
+        importedLinkedDartSourceOnlyStagingPreflight,
+      _NativeFixedProgram.sourceOnlyDiagnostics =>
+        importedLinkedDartSourceOnlyDiagnostics,
       _NativeFixedProgram.catalogObserver => importedLinkedDartCatalogObserver,
     };
     final programLimit = switch (program) {
       _NativeFixedProgram.metadata ||
       _NativeFixedProgram.stagingPreflight ||
+      _NativeFixedProgram.sourceOnlyStagingPreflight ||
       _NativeFixedProgram.catalogObserver => 8192,
       _ => 32768,
     };
@@ -2501,7 +2532,9 @@ final class _NativeFixedCall {
         _program == _NativeFixedProgram.stagingAnalyzerInputs ||
         _program == _NativeFixedProgram.stagingPublisherReview ||
         _program == _NativeFixedProgram.stagingAnalyzerHandshake ||
-        _program == _NativeFixedProgram.stagingSelectedFileDiagnostics) {
+        _program == _NativeFixedProgram.stagingSelectedFileDiagnostics ||
+        _program == _NativeFixedProgram.sourceOnlyStagingPreflight ||
+        _program == _NativeFixedProgram.sourceOnlyDiagnostics) {
       final admission = _stagingAdmission;
       if (admission == null) {
         throw StateError('Original staging purpose is not admitted.');
@@ -2662,32 +2695,55 @@ final class ImportedLinkedDartNativeDiagnosticsResultFrame {
     required int childPid,
   }) : this._(request, launch, childPid);
 
+  ImportedLinkedDartNativeDiagnosticsResultFrame.sourceOnlyForTesting({
+    required ImportedLinkedDartDiagnosticsRequest request,
+    required ImportedLinkedDartWorkspaceLaunch launch,
+    required int childPid,
+  }) : this._(request, launch, childPid, sourceOnly: true);
+
   ImportedLinkedDartNativeDiagnosticsResultFrame._(
     this._request,
     ImportedLinkedDartWorkspaceLaunch launch,
-    int childPid,
-  ) : _binding = Map.unmodifiable({
-        'version': 1,
-        'scope': 'asg-linked-staging-diagnostics-result',
-        'child_pid': childPid,
-        'nonce': launch.nonce,
-        'context_sha256': sha256
-            .convert(utf8.encode(launch.contextJson))
-            .toString(),
-        'request_sha256': launch.requestDigest,
-        'staged': true,
-        'retired': true,
-        'source_files': (_request.supportManifest?.files.length ?? -1) + 1,
-        'source_bytes': _request.supportManifest?.aggregateBytes ?? -1,
-        'publisher_checked': true,
-        'components': 2,
-        'shutdown_completed': true,
-      }) {
+    int childPid, {
+    bool sourceOnly = false,
+  }) : _binding = Map.unmodifiable({
+         'version': 1,
+         'scope': sourceOnly
+             ? 'asg-linked-source-only-diagnostics-result'
+             : 'asg-linked-staging-diagnostics-result',
+         'child_pid': childPid,
+         'nonce': launch.nonce,
+         'context_sha256': sha256
+             .convert(utf8.encode(launch.contextJson))
+             .toString(),
+         'request_sha256': launch.requestDigest,
+         'staged': true,
+         'retired': true,
+         'source_files': sourceOnly
+             ? 1
+             : (_request.supportManifest?.files.length ?? -1) + 1,
+         'source_bytes': sourceOnly
+             ? utf8.encode(_request.replacement).length
+             : _request.supportManifest?.aggregateBytes ?? -1,
+         'publisher_checked': true,
+         'components': 2,
+         'shutdown_completed': true,
+       }) {
     if (childPid <= 1 ||
         childPid > 0x7fffffff ||
         launch.requestDigest != _request.digest ||
-        _request.supportManifest == null) {
+        (sourceOnly
+            ? _request.supportManifest != null
+            : _request.supportManifest == null)) {
       throw const FormatException('Invalid Selected-file result expectation.');
+    }
+    if (sourceOnly) {
+      final context = jsonDecode(launch.contextJson) as Map<String, dynamic>;
+      if (context['version'] != 4 ||
+          context['scope'] !=
+              'imported-linked-dart-source-only-staging-launch') {
+        throw const FormatException('Invalid source-only result purpose.');
+      }
     }
   }
 
@@ -5052,6 +5108,7 @@ final class _NativeStagingCallAdmission {
     this.reviewsPublishers = false,
     this.handshakesAnalyzer = false,
     this.diagnosesSelectedFile = false,
+    this.sourceOnly = false,
   });
   final ImportedLinkedDartDiagnosticsRequest request;
   final Object issuer;
@@ -5064,7 +5121,8 @@ final class _NativeStagingCallAdmission {
       preparesAnalyzerInputs,
       reviewsPublishers,
       handshakesAnalyzer,
-      diagnosesSelectedFile;
+      diagnosesSelectedFile,
+      sourceOnly;
   _NativeFixedCall? _call;
   bool _failed = false;
   void bind(_NativeFixedCall call) {
@@ -5080,6 +5138,11 @@ final class _NativeStagingCallAdmission {
   void verify(_NativeFixedCall call) {
     try {
       if (_failed ||
+          sourceOnly &&
+              (preparesAnalyzerInputs ||
+                  reviewsPublishers ||
+                  handshakesAnalyzer ||
+                  preparesWorkspace && !diagnosesSelectedFile) ||
           preparesAnalyzerInputs && !preparesWorkspace ||
           reviewsPublishers && (!preparesWorkspace || preparesAnalyzerInputs) ||
           handshakesAnalyzer &&
@@ -5096,7 +5159,9 @@ final class _NativeStagingCallAdmission {
           call._disposed ||
           call._program !=
               (diagnosesSelectedFile
-                  ? _NativeFixedProgram.stagingSelectedFileDiagnostics
+                  ? (sourceOnly
+                        ? _NativeFixedProgram.sourceOnlyDiagnostics
+                        : _NativeFixedProgram.stagingSelectedFileDiagnostics)
                   : handshakesAnalyzer
                   ? _NativeFixedProgram.stagingAnalyzerHandshake
                   : reviewsPublishers
@@ -5105,11 +5170,15 @@ final class _NativeStagingCallAdmission {
                   ? _NativeFixedProgram.stagingAnalyzerInputs
                   : preparesWorkspace
                   ? _NativeFixedProgram.stagingPrepare
-                  : _NativeFixedProgram.stagingPreflight) ||
+                  : (sourceOnly
+                        ? _NativeFixedProgram.sourceOnlyStagingPreflight
+                        : _NativeFixedProgram.stagingPreflight)) ||
           !identical(call._setup, setup) ||
           call._context != launch.contextJson ||
           request.digest != launch.requestDigest ||
-          request.supportManifest == null ||
+          (sourceOnly
+              ? request.supportManifest != null
+              : request.supportManifest == null) ||
           plan._digest != request.digest ||
           !identical(plan._issuer, issuer) ||
           !plan._staging ||
@@ -5120,8 +5189,11 @@ final class _NativeStagingCallAdmission {
       final context = jsonDecode(launch.contextJson) as Map<String, dynamic>;
       final source = plan._sources.singleWhere((source) => source.target == 92);
       if (context['version'] is! int ||
-          context['version'] != 3 ||
-          context['scope'] != 'imported-linked-dart-staging-launch' ||
+          context['version'] != (sourceOnly ? 4 : 3) ||
+          context['scope'] !=
+              (sourceOnly
+                  ? 'imported-linked-dart-source-only-staging-launch'
+                  : 'imported-linked-dart-staging-launch') ||
           context['staging_device'] != stage.original.device ||
           context['staging_inode'] != stage.original.inode ||
           source.fd != stage.fd ||
@@ -5301,11 +5373,16 @@ final class _NativeStagingPreflightProbe {
       afterFrame?.call();
       _check();
       if (beginOutput != null) {
-        if (!admission.preparesWorkspace || request.supportManifest == null) {
+        if (!admission.preparesWorkspace ||
+            (admission.sourceOnly
+                ? request.supportManifest != null
+                : request.supportManifest == null)) {
           throw StateError('Original staging output purpose differs.');
         }
         final release = utf8.encode(
-          '${jsonEncode({'version': 1, 'scope': 'asg-linked-staging-parent-release', 'pid': child, 'nonce': launch.nonce, 'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(), 'action': admission.diagnosesSelectedFile
+          '${jsonEncode({'version': 1, 'scope': 'asg-linked-staging-parent-release', 'pid': child, 'nonce': launch.nonce, 'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(), 'action': admission.sourceOnly
+              ? 'source-only-diagnostics-and-retire'
+              : admission.diagnosesSelectedFile
               ? 'selected-file-diagnostics-and-retire'
               : admission.handshakesAnalyzer
               ? 'analyzer-handshake-and-retire'
@@ -5348,6 +5425,7 @@ final class _NativeStagingPreflightProbe {
             request,
             launch,
             child,
+            sourceOnly: admission.sourceOnly,
           );
           while (!result.complete) {
             final bytes = _read(2, buffer);
