@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -138,6 +139,134 @@ void main() {
         rethrow;
       }
     }
+  }
+
+  for (final mode in ['error', 'stop', 'dispose']) {
+    test(
+      'native source advisory retains saved answer after readiness $mode',
+      () async {
+        final directory = await Directory.systemTemp.createTemp(
+          'asg-advisory-ready-',
+        );
+        var preserve = false;
+        addTearDown(() async {
+          if (!preserve && await directory.exists()) {
+            await directory.delete(recursive: true);
+          }
+        });
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final path = '${directory.path}/records.db';
+        var database = await databaseFactoryIo.openDatabase(path);
+        final supplied = SuppliedAdvisoryTransportClient(
+          liveModelId,
+          'Saved owned answer.',
+        );
+        ImportedAdvisoryController? active;
+        Completer<bool>? gate;
+        Future<void>? pending;
+        try {
+          var records = await StudioDatabase.migrate(database, prefs);
+          await InspectedFolderStore(records).save('/project');
+          await ModelSettingsStore(records).save(
+            const LocalModelConfig(model: liveModelId, chatOutputTokens: 512),
+          );
+          final context = capturedSource();
+          var factories = 0;
+          active = ImportedAdvisoryController(
+            inspection: finding(),
+            context: context,
+            store: ImportedAdvisoryStore(records),
+            createProvider: (config) {
+              factories++;
+              return LocalModelProvider(
+                config,
+                client: supplied,
+                maxTokens: 512,
+              );
+            },
+          )..load();
+          await active.ask('Seed owned answer.', confirm: (_) async => true);
+          expect(active.error, isNull);
+          final encoded = active.saved!.encode();
+          Future<Map<String, String>> snapshot() async => {
+            for (final row in await StoreRef<String, String>(
+              'records',
+            ).find(database))
+              row.key: row.value,
+          };
+          final before = await snapshot();
+          gate = Completer<bool>();
+          final entered = Completer<void>();
+          pending = active.ask(
+            'Held readiness question.',
+            confirm: (_) {
+              entered.complete();
+              return gate!.future;
+            },
+          );
+          await entered.future;
+          expect(active.confirming, isTrue);
+          expect(factories, 1);
+          expect(supplied.requests, hasLength(1));
+          expect(await snapshot(), before);
+          if (mode == 'error') {
+            gate.completeError(StateError('PRIVATE_READINESS_CANARY'));
+          } else {
+            if (mode == 'stop') {
+              active.stop();
+            } else {
+              active.dispose();
+            }
+            gate.complete(true);
+          }
+          await pending;
+          pending = null;
+          expect(active.busy, isFalse);
+          if (mode == 'error') expect(active.error, isNotNull);
+          if (mode == 'stop') expect(active.error, contains('Stopped'));
+          expect(active.saved!.encode(), encoded);
+          expect(
+            active.error ?? '',
+            isNot(contains('PRIVATE_READINESS_CANARY')),
+          );
+          expect(factories, 1);
+          expect(supplied.requests, hasLength(1));
+          expect(await snapshot(), before);
+          if (!active.isDisposed) active.dispose();
+          active = null;
+          await database.close();
+          database = await databaseFactoryIo.openDatabase(path);
+          records = await StudioDatabase.migrate(database, prefs);
+          active = ImportedAdvisoryController(
+            inspection: finding(),
+            context: context,
+            store: ImportedAdvisoryStore(records),
+            createProvider: (_) =>
+                throw StateError('Cold reopen must not dispatch.'),
+          )..load();
+          expect(active.saved!.encode(), encoded);
+          expect(await snapshot(), before);
+          expect(factories, 1);
+          expect(supplied.requests, hasLength(1));
+        } finally {
+          try {
+            if (gate != null && !gate.isCompleted) gate.complete(false);
+            await pending;
+          } finally {
+            preserve = active?.cleanupUncertain ?? false;
+            try {
+              if (active != null && !active.isDisposed) active.dispose();
+              supplied.close();
+              await database.close();
+            } catch (_) {
+              preserve = true;
+              rethrow;
+            }
+          }
+        }
+      },
+    );
   }
 
   test(
