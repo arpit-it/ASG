@@ -6791,6 +6791,7 @@ class GeneratedPolicyKernelTests(unittest.TestCase):
         'startup': "print('asg-policy-startup')",
         'read': "import os,sys,json,hashlib\nfor path in json.loads(sys.argv[1]):\n fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)\n try:body=os.read(fd,4097)\n finally:os.close(fd)\n if len(body)>4096:raise ValueError('control read limit')\n print(hashlib.sha256(body).hexdigest())",
         'write': "import os,sys,json\npath=json.loads(sys.argv[1])[0]\ntry:\n fd=os.open(path,os.O_WRONLY|os.O_TRUNC|os.O_NOFOLLOW)\n try:os.write(fd,b'owned-control-write')\n finally:os.close(fd)\nexcept OSError as error:print(json.dumps(dict(result='denied',errno=error.errno,uid=os.geteuid())))\nelse:print(json.dumps(dict(result='allowed',uid=os.geteuid())))",
+        'connect': "import socket,sys,json\nport=json.loads(sys.argv[1])['port']\nconnection=None\ntry:\n connection=socket.socket(socket.AF_INET,socket.SOCK_STREAM)\n connection.settimeout(.5)\n connection.connect(('127.0.0.1',port))\n connection.sendall(b'asg-owned-policy-control')\nexcept OSError as error:print(json.dumps(dict(result='denied',errno=error.errno)))\nelse:print(json.dumps(dict(result='allowed')))\nfinally:\n if connection is not None:connection.close()",
         'fork': "import os,json\ntry:child=os.fork()\nexcept OSError as error:print(json.dumps(dict(result='denied',errno=error.errno)))\nelse:\n if child==0:os._exit(0)\n waited,status=os.waitpid(child,0)\n if waited!=child or status!=0:raise ValueError('owned child did not join')\n print(json.dumps(dict(result='allowed',joined=True)))",
     }
 
@@ -6808,11 +6809,17 @@ class GeneratedPolicyKernelTests(unittest.TestCase):
         self.fixture.f._cleanups = [item for item in self.fixture.f._cleanups
             if getattr(item[0],'__self__',None) is not temporary]
 
-    def run_fixed(self, owner, policy, kind, paths=(), *, confined=True):
+    def run_fixed(self, owner, policy, kind, paths=(), *, confined=True, port=None):
         import select
         self.assertIn(kind,self.programs)
         self.assertTrue(all(Path(path).resolve().is_relative_to(self.fixture.f.base) for path in paths))
-        data=json.dumps(list(map(str,paths)),separators=(',',':'))
+        if kind=='connect':
+            self.assertFalse(paths)
+            self.assertTrue(type(port) is int and 1024<=port<=65535)
+            data=json.dumps(dict(port=port),separators=(',',':'))
+        else:
+            self.assertIsNone(port)
+            data=json.dumps(list(map(str,paths)),separators=(',',':'))
         self.assertLessEqual(len(data.encode()),2048)
         deadline=min(owner.deadline,time.monotonic()+3)
         if time.monotonic()>=deadline:raise reader.Refusal('deadline')
@@ -6940,6 +6947,43 @@ class GeneratedPolicyKernelTests(unittest.TestCase):
             self.assertIn(denied['errno'],(1,13))
         self.run_workspace_control(control)
 
+    def test_exact_generated_policy_denies_owned_loopback_after_positive_control(self):
+        import socket
+        def control(owner,job,policy):
+            def remaining(limit=.5):
+                owner.check()
+                budget=min(limit,owner.deadline-time.monotonic())
+                if budget<=0:raise reader.Refusal('deadline')
+                return budget
+            with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as listener:
+                listener.bind(('127.0.0.1',0));listener.listen(2);listener.settimeout(remaining())
+                port=listener.getsockname()[1]
+                baseline=json.loads(self.assert_control(self.run_fixed(
+                    owner,policy,'connect',port=port,confined=False)))
+                self.assertEqual(baseline,dict(result='allowed'))
+                listener.settimeout(remaining())
+                connection,peer=listener.accept()
+                with connection:
+                    self.assertEqual(peer[0],'127.0.0.1')
+                    body=bytearray()
+                    while True:
+                        connection.settimeout(remaining())
+                        chunk=connection.recv(32-len(body))
+                        if not chunk:break
+                        body.extend(chunk)
+                        self.assertLessEqual(len(body),24)
+                    self.assertEqual(bytes(body),b'asg-owned-policy-control')
+                denied=json.loads(self.assert_control(self.run_fixed(
+                    owner,policy,'connect',port=port)))
+                self.assertEqual(denied['result'],'denied')
+                self.assertIn(denied['errno'],(1,13))
+                listener.settimeout(remaining(.05))
+                with self.assertRaises(socket.timeout):
+                    connection,_=listener.accept()
+                    connection.close()
+                owner.check()
+        self.run_workspace_control(control)
+
 
 class PolicyKernelHarnessTests(unittest.TestCase):
     """Portable injected failures; these never launch a process or verify policy."""
@@ -6960,6 +7004,17 @@ class PolicyKernelHarnessTests(unittest.TestCase):
                 with self.assertRaises(reader.Refusal) as error:
                     driver.run_fixed(owner,Path('/not-opened'),'startup')
                 self.assertEqual(error.exception.reason,reason)
+                launch.assert_not_called()
+                self.assertFalse(owner.uncertain)
+
+    def test_fixed_loopback_control_refuses_invalid_port_before_launch(self):
+        from types import SimpleNamespace
+        driver=self.driver();owner=self.owner()
+        driver.fixture=SimpleNamespace(f=SimpleNamespace(base=Path('/owned-fixture-not-opened')))
+        for port in (None,True,0,1023,65536,'8765'):
+            with self.subTest(port=port), patch.object(driver,'native_popen') as launch:
+                with self.assertRaises(AssertionError):
+                    driver.run_fixed(owner,Path('/not-opened'),'connect',port=port)
                 launch.assert_not_called()
                 self.assertFalse(owner.uncertain)
 
