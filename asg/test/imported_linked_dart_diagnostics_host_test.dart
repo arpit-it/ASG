@@ -3040,6 +3040,10 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
       budgetMilliseconds: 30000,
       handoff: (borrow) async {
         borrow.installFixedActions();
+        await expectLater(
+          borrow.runFixedStagingAnalyzerInputsForTesting,
+          throwsStateError,
+        );
         reviewed = await borrow.runFixedSdkReviewForTesting();
         borrow.retainPublishedDirectoryForTesting();
       },
@@ -3062,97 +3066,152 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
     );
   }
 
-  test('original native staging prepares and retires only its original support workspace', () async {
-    final request = await currentNativeStagingRequest();
-    final owned = ImportedLinkedDartWorkspaceDirectories();
-    late ImportedLinkedDartOriginalHandoff expired;
-    await owned.prepareWithSealedStagingHandoffForTesting(
-      request: request,
-      nonce: 'a' * 32,
-      assets: {
-        for (final name in sdkAssets)
-          name: File('tools/$name').readAsStringSync(),
-      },
-      budgetMilliseconds: 30000,
-      handoff: (borrow) async {
-        expired = borrow;
-        borrow.installFixedActions();
-        await borrow.runFixedStagingPrepareForTesting();
-        expect(owned.stagingPreflightEnteredForTesting, true);
-        expect(owned.stagingPreflightSettledForTesting, true);
-        expect(owned.stagingPreflightSucceededForTesting, true);
-        expect(owned.stagingParentForTesting.listSync(), isEmpty);
-        expect(borrow.authorizesExecution, false);
-        await expectLater(owned.retireTransport, throwsStateError);
-        expect(owned.transport.listSync().length, 5);
-        await expectLater(
-          borrow.runFixedStagingPrepareForTesting,
-          throwsStateError,
-        );
-      },
-    );
-    await expectLater(
-      expired.runFixedStagingPrepareForTesting,
-      throwsStateError,
-    );
-    expect(owned.transport.listSync().length, 5);
-    await owned.retireTransport();
-    await owned.recoverEmpty();
-    expect(owned.cleanupConfirmed, true);
-    expect(owned.transport.parent.existsSync(), false);
-  });
-
-  test('original native staging joins a forgotten await before confirming retirement', () async {
-    final request = await currentNativeStagingRequest();
-    final owned = ImportedLinkedDartWorkspaceDirectories();
-    Future<void>? running;
-    await owned.prepareWithSealedStagingHandoffForTesting(
-      request: request,
-      nonce: 'a' * 32,
-      assets: {
-        for (final name in sdkAssets)
-          name: File('tools/$name').readAsStringSync(),
-      },
-      budgetMilliseconds: 30000,
-      handoff: (borrow) async {
-        borrow.installFixedActions();
-        running = borrow.runFixedStagingPrepareForTesting();
-      },
-    );
-    await running;
-    expect(owned.stagingOutputEnteredForTesting, true);
-    expect(owned.stagingOutputRetiredForTesting, true);
-    expect(owned.stagingPreflightSettledForTesting, true);
-    await owned.retireTransport();
-    await owned.recoverEmpty();
-    expect(owned.cleanupConfirmed, true);
-  });
-
-  for (final boundary in ['output', 'result', 'settled']) {
+  for (final analyzerInputs in [false, true]) {
+    Future<void> runStaging(ImportedLinkedDartOriginalHandoff borrow) =>
+        analyzerInputs
+        ? borrow.runFixedStagingAnalyzerInputsForTesting()
+        : borrow.runFixedStagingPrepareForTesting();
     test(
-      'original native staging Stop at $boundary preserves inputs and refuses retirement',
+      'original native ${analyzerInputs ? 'analyzer inputs' : 'staging'} prepares and retires only its original support workspace',
+      () async {
+        final request = await currentNativeStagingRequest();
+        final owned = ImportedLinkedDartWorkspaceDirectories();
+        late ImportedLinkedDartOriginalHandoff expired;
+        await owned.prepareWithSealedStagingHandoffForTesting(
+          request: request,
+          nonce: 'a' * 32,
+          assets: {
+            for (final name in sdkAssets)
+              name: File('tools/$name').readAsStringSync(),
+          },
+          budgetMilliseconds: 30000,
+          handoff: (borrow) async {
+            expired = borrow;
+            borrow.installFixedActions();
+            await runStaging(borrow);
+            expect(owned.stagingPreflightEnteredForTesting, true);
+            expect(owned.stagingPreflightSettledForTesting, true);
+            expect(owned.stagingPreflightSucceededForTesting, true);
+            expect(owned.stagingParentForTesting.listSync(), isEmpty);
+            expect(borrow.authorizesExecution, false);
+            await expectLater(owned.retireTransport, throwsStateError);
+            expect(owned.transport.listSync().length, 5);
+            await expectLater(() => runStaging(borrow), throwsStateError);
+          },
+        );
+        await expectLater(() => runStaging(expired), throwsStateError);
+        expect(owned.transport.listSync().length, 5);
+        await owned.retireTransport();
+        await owned.recoverEmpty();
+        expect(owned.cleanupConfirmed, true);
+        expect(owned.transport.parent.existsSync(), false);
+      },
+    );
+
+    test(
+      'original native ${analyzerInputs ? 'analyzer inputs' : 'staging'} joins a forgotten await before confirming retirement',
+      () async {
+        final request = await currentNativeStagingRequest();
+        final owned = ImportedLinkedDartWorkspaceDirectories();
+        Future<void>? running;
+        await owned.prepareWithSealedStagingHandoffForTesting(
+          request: request,
+          nonce: 'a' * 32,
+          assets: {
+            for (final name in sdkAssets)
+              name: File('tools/$name').readAsStringSync(),
+          },
+          budgetMilliseconds: 30000,
+          handoff: (borrow) async {
+            borrow.installFixedActions();
+            running = runStaging(borrow);
+          },
+        );
+        await running;
+        expect(owned.stagingOutputEnteredForTesting, true);
+        expect(owned.stagingOutputRetiredForTesting, true);
+        expect(owned.stagingPreflightSettledForTesting, true);
+        await owned.retireTransport();
+        await owned.recoverEmpty();
+        expect(owned.cleanupConfirmed, true);
+      },
+    );
+
+    for (final boundary in ['output', 'result', 'settled']) {
+      test(
+        'original native ${analyzerInputs ? 'analyzer inputs' : 'staging'} Stop at $boundary preserves inputs and refuses retirement',
+        () async {
+          final request = await currentNativeStagingRequest();
+          late ImportedLinkedDartWorkspaceDirectories owned;
+          var stopped = false, confirmed = false;
+          void stop() {
+            stopped = true;
+            owned.stop();
+          }
+
+          owned = ImportedLinkedDartWorkspaceDirectories(
+            afterStagingOutputForTesting: boundary == 'output' ? stop : null,
+            afterStagingResultForTesting: boundary == 'result' ? stop : null,
+            beforeContainerEnumerationForTesting: boundary == 'settled'
+                ? () {
+                    if (owned.stagingOutputEnteredForTesting &&
+                        !owned.stagingOutputRetiredForTesting &&
+                        owned.stagingPreflightSucceededForTesting &&
+                        owned.stagingPreflightSettledForTesting) {
+                      stop();
+                    }
+                  }
+                : null,
+          );
+          addTearDown(() {
+            if (confirmed && owned.transport.parent.existsSync()) {
+              owned.transport.parent.deleteSync(
+                recursive: true,
+              ); // Disposable owned fixture only.
+            }
+          });
+          await expectLater(
+            owned.prepareWithSealedStagingHandoffForTesting(
+              request: request,
+              nonce: 'a' * 32,
+              assets: {
+                for (final name in sdkAssets)
+                  name: File('tools/$name').readAsStringSync(),
+              },
+              budgetMilliseconds: 30000,
+              handoff: (borrow) async {
+                borrow.installFixedActions();
+                await runStaging(borrow);
+                fail('Stopped staging returned success.');
+              },
+            ),
+            throwsStateError,
+          );
+          expect(stopped, true);
+          expect(owned.stagingOutputEnteredForTesting, true);
+          expect(owned.stagingOutputRetiredForTesting, false);
+          expect(owned.stagingPreflightSettledForTesting, true);
+          expect(owned.stagingPreflightSucceededForTesting, false);
+          expect(owned.transport.listSync().length, 5);
+          expect(owned.stagingParentForTesting.listSync(), isEmpty);
+          await expectLater(owned.retireTransport, throwsA(anything));
+          expect(owned.transport.listSync().length, 5);
+          confirmed = true;
+        },
+      );
+    }
+
+    test(
+      'original native ${analyzerInputs ? 'analyzer inputs' : 'staging'} independently refuses a foreign entry after child result',
       () async {
         final request = await currentNativeStagingRequest();
         late ImportedLinkedDartWorkspaceDirectories owned;
-        var stopped = false, confirmed = false;
-        void stop() {
-          stopped = true;
-          owned.stop();
-        }
-
+        var confirmed = false;
         owned = ImportedLinkedDartWorkspaceDirectories(
-          afterStagingOutputForTesting: boundary == 'output' ? stop : null,
-          afterStagingResultForTesting: boundary == 'result' ? stop : null,
-          beforeContainerEnumerationForTesting: boundary == 'settled'
-              ? () {
-                  if (owned.stagingOutputEnteredForTesting &&
-                      !owned.stagingOutputRetiredForTesting &&
-                      owned.stagingPreflightSucceededForTesting &&
-                      owned.stagingPreflightSettledForTesting) {
-                    stop();
-                  }
-                }
-              : null,
+          afterStagingResultForTesting: () {
+            File('${owned.stagingParentForTesting.path}/foreign')
+                .writeAsStringSync('preserve');
+          },
         );
         addTearDown(() {
           if (confirmed && owned.transport.parent.existsSync()) {
@@ -3172,119 +3231,74 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
             budgetMilliseconds: 30000,
             handoff: (borrow) async {
               borrow.installFixedActions();
-              await borrow.runFixedStagingPrepareForTesting();
-              fail('Stopped staging returned success.');
+              await runStaging(borrow);
             },
           ),
           throwsStateError,
         );
-        expect(stopped, true);
         expect(owned.stagingOutputEnteredForTesting, true);
         expect(owned.stagingOutputRetiredForTesting, false);
         expect(owned.stagingPreflightSettledForTesting, true);
-        expect(owned.stagingPreflightSucceededForTesting, false);
-        expect(owned.transport.listSync().length, 5);
-        expect(owned.stagingParentForTesting.listSync(), isEmpty);
-        await expectLater(owned.retireTransport, throwsA(anything));
-        expect(owned.transport.listSync().length, 5);
-        confirmed = true;
-      },
-    );
-  }
-
-  test('original native staging independently refuses a foreign entry after child result', () async {
-    final request = await currentNativeStagingRequest();
-    late ImportedLinkedDartWorkspaceDirectories owned;
-    var confirmed = false;
-    owned = ImportedLinkedDartWorkspaceDirectories(
-      afterStagingResultForTesting: () {
-        File('${owned.stagingParentForTesting.path}/foreign')
-            .writeAsStringSync('preserve');
-      },
-    );
-    addTearDown(() {
-      if (confirmed && owned.transport.parent.existsSync()) {
-        owned.transport.parent.deleteSync(
-          recursive: true,
-        ); // Disposable owned fixture only.
-      }
-    });
-    await expectLater(
-      owned.prepareWithSealedStagingHandoffForTesting(
-        request: request,
-        nonce: 'a' * 32,
-        assets: {
-          for (final name in sdkAssets)
-            name: File('tools/$name').readAsStringSync(),
-        },
-        budgetMilliseconds: 30000,
-        handoff: (borrow) async {
-          borrow.installFixedActions();
-          await borrow.runFixedStagingPrepareForTesting();
-        },
-      ),
-      throwsStateError,
-    );
-    expect(owned.stagingOutputEnteredForTesting, true);
-    expect(owned.stagingOutputRetiredForTesting, false);
-    expect(owned.stagingPreflightSettledForTesting, true);
-    expect(
-      File('${owned.stagingParentForTesting.path}/foreign').readAsStringSync(),
-      'preserve',
-    );
-    expect(owned.transport.listSync().length, 5);
-    confirmed = true;
-  });
-
-  for (final change in ['SDK', 'support']) {
-    test(
-      'original native staging refuses changed $change before output creation',
-      () async {
-        final request = await currentNativeStagingRequest();
-        if (change == 'SDK') {
-          File('${request.sdkReviewRequest.sdkRoot}/version')
-              .writeAsStringSync('3.10.1\n');
-        } else {
-          File('${request.comparison.proposedCopy}/lib/helper.dart')
-              .writeAsStringSync('const answer = 99;\n');
-        }
-        final owned = ImportedLinkedDartWorkspaceDirectories();
-        var confirmed = false;
-        addTearDown(() {
-          if (confirmed && owned.transport.parent.existsSync()) {
-            owned.transport.parent.deleteSync(
-              recursive: true,
-            ); // Disposable owned fixture only.
-          }
-        });
-        await expectLater(
-          owned.prepareWithSealedStagingHandoffForTesting(
-            request: request,
-            nonce: 'a' * 32,
-            assets: {
-              for (final name in sdkAssets)
-                name: File('tools/$name').readAsStringSync(),
-            },
-            budgetMilliseconds: 30000,
-            handoff: (borrow) async {
-              borrow.installFixedActions();
-              await borrow.runFixedStagingPrepareForTesting();
-              fail('Changed original $change returned success.');
-            },
-          ),
-          throwsStateError,
+        expect(
+          File('${owned.stagingParentForTesting.path}/foreign')
+              .readAsStringSync(),
+          'preserve',
         );
-        expect(owned.stagingPreflightEnteredForTesting, true);
-        expect(owned.stagingPreflightSettledForTesting, true);
-        expect(owned.stagingPreflightSucceededForTesting, false);
-        expect(owned.stagingOutputRetiredForTesting, false);
-        expect(owned.stagingParentForTesting.listSync(), isEmpty);
-        expect(owned.transport.listSync().length, 5);
-        await expectLater(owned.retireTransport, throwsStateError);
         expect(owned.transport.listSync().length, 5);
         confirmed = true;
       },
     );
+
+    for (final change in ['SDK', 'support']) {
+      test(
+        'original native ${analyzerInputs ? 'analyzer inputs' : 'staging'} refuses changed $change before output creation',
+        () async {
+          final request = await currentNativeStagingRequest();
+          if (change == 'SDK') {
+            File('${request.sdkReviewRequest.sdkRoot}/version')
+                .writeAsStringSync('3.10.1\n');
+          } else {
+            File('${request.comparison.proposedCopy}/lib/helper.dart')
+                .writeAsStringSync('const answer = 99;\n');
+          }
+          final owned = ImportedLinkedDartWorkspaceDirectories();
+          var confirmed = false;
+          addTearDown(() {
+            if (confirmed && owned.transport.parent.existsSync()) {
+              owned.transport.parent.deleteSync(
+                recursive: true,
+              ); // Disposable owned fixture only.
+            }
+          });
+          await expectLater(
+            owned.prepareWithSealedStagingHandoffForTesting(
+              request: request,
+              nonce: 'a' * 32,
+              assets: {
+                for (final name in sdkAssets)
+                  name: File('tools/$name').readAsStringSync(),
+              },
+              budgetMilliseconds: 30000,
+              handoff: (borrow) async {
+                borrow.installFixedActions();
+                await runStaging(borrow);
+                fail('Changed original $change returned success.');
+              },
+            ),
+            throwsStateError,
+          );
+          expect(owned.stagingPreflightEnteredForTesting, true);
+          expect(owned.stagingPreflightSettledForTesting, true);
+          expect(owned.stagingPreflightSucceededForTesting, false);
+          expect(owned.stagingOutputRetiredForTesting, false);
+          expect(owned.stagingParentForTesting.listSync(), isEmpty);
+          expect(owned.transport.listSync().length, 5);
+          await expectLater(owned.retireTransport, throwsStateError);
+          expect(owned.transport.listSync().length, 5);
+          confirmed = true;
+        },
+      );
+    }
   }
 
   test('original native v3 preflight captures sealed data with the same stage-parent owner', () async {
