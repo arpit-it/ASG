@@ -1400,7 +1400,7 @@ class _WorkspaceComposite:
 class OwnedAnalyzerProcess:
     """Retain one trusted caller's launch attempt before it can create a child.
 
-    No PID/handle comes from request JSON. The future fixed launcher must create
+    No PID/handle comes from request JSON. The fixed launcher must create
     this guard immediately before its one spawn, then adopt that returned handle.
     Until adoption, cleanup is uncertain rather than evidence of no child.
     """
@@ -1612,8 +1612,10 @@ def linked_analyzer_findings(errors, selected_path, text, reader):
 
 
 class NonexecutingJobWorkspace:
-    """One-use provisional SDK/source/empty-work preparation, NOT execution.
+    """One-use SDK/source preparation with an explicit fixed SDK-tool consumer.
 
+    Preparation alone grants no execution authority. Only analyzer_handshake
+    consumes this original owner for the fixed confined version/shutdown exchange.
     Construct/retain this object BEFORE calling prepare, so every failed partial
     remains available to cleanup. Success requires final original-input fences
     after every output's removal/absence proof and before exactly one owner close.
