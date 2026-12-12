@@ -1656,11 +1656,131 @@ class NonexecutingJobWorkspace:
         self._analyzer_inputs = False
         self._analyzer_pipes = None
         self._analyzer_process = None
+        self._publisher_attempted = False
+        self._publisher_process = None
+        self._publisher_output_bytes = 0
         self._started = self._prepared = self._removed = self._terminal = False
         self._retired_signature = None
         self._retirements = []
         self.root = self.sdk_path = self.source_path = self.work_path = None
         owner._workspace_manager = self
+
+    def review_publishers(self):
+        """Fresh private-snapshot observations, never SDK execution authority.
+
+        Only a live original workspace can call this once. The native fixed
+        purpose must consume these facts after its own result/retirement fences.
+        """
+        self.owner.check()
+        if (not self._prepared or self._terminal
+                or self._publisher_attempted):
+            raise self.reader.Refusal('invalid_output')
+        self._publisher_attempted = True
+        self._publisher_output_bytes = 0
+        self.fence()
+        for relative, identifier in (
+                ('bin/dartaotruntime', 'dartaotruntime'),
+                ('bin/snapshots/analysis_server_aot.dart.snapshot',
+                 'analysis_server_aot.dart')):
+            self.fence()
+            self._review_publisher_component(relative, identifier)
+            self.fence()
+        return MappingProxyType(dict(publisher_checked=True, components=2))
+
+    def _review_publisher_component(self, relative, identifier):
+        import select
+        import subprocess
+        owner = self.owner
+        owner.check()
+        # Pipe pair plus Popen's /dev/null and exec-error pipe pair. No competing
+        # launch or SDK reads can consume this original synchronous reservation.
+        used = BASELINE_FDS + len(owner.fds) + len(owner.scans)
+        if used + 5 > DESCRIPTORS:
+            raise self.reader.Refusal('descriptor_limit')
+        owner.peak = max(owner.peak, used + 5)
+        read_fd = write_fd = process = None
+        attempted = valid = settled = False
+        pipe_attempted = pipes_ready = False
+        try:
+            pipe_attempted = True
+            pair = os.pipe()
+            read_fd, write_fd = pair
+            # Retain BOTH created descriptors before either fallible identity
+            # acquisition. A failed first adoption must not abandon its peer.
+            owner.fds[read_fd] = None
+            owner.fds[write_fd] = None
+            owner.acquired(read_fd)
+            owner.acquired(write_fd)
+            pipes_ready = True
+            os.set_blocking(read_fd, False)
+            requirement = ('=anchor apple generic and certificate leaf[subject.OU] '
+                           '= "S8QB4VV633" and identifier "' + identifier + '"')
+            self.fence()
+            attempted = True # Retain possible launch before constructor entry.
+            process = subprocess.Popen(
+                ['/usr/bin/codesign', '--verify', '--strict', '-R', requirement,
+                 self.sdk_path + '/' + relative], stdin=subprocess.DEVNULL,
+                stdout=write_fd, stderr=write_fd, close_fds=True,
+                env={'PATH': '/usr/bin:/bin', 'LANG': 'C'})
+            self._publisher_process = process # Before any fallible inspection.
+            valid = (type(process.pid) is int and process.pid > 0
+                     and process.pid != os.getpid()
+                     and all(callable(getattr(process, name, None))
+                             for name in ('poll', 'terminate', 'kill', 'wait')))
+            if not valid:
+                owner.uncertain = True
+                raise self.reader.Refusal('cleanup_uncertain')
+            owner.close(write_fd)
+            write_fd = None
+            eof = False
+            while not eof or process.poll() is None:
+                owner.check()
+                if not eof:
+                    ready, _, _ = select.select([read_fd], [], [],
+                        max(0, min(.02, owner.deadline - time.monotonic())))
+                    if ready:
+                        block = os.read(read_fd,
+                            min(1024, 4097 - self._publisher_output_bytes))
+                        if not block:
+                            eof = True
+                        else:
+                            self._publisher_output_bytes += len(block)
+                            if self._publisher_output_bytes > 4096:
+                                raise self.reader.Refusal('output_limit')
+                else:
+                    time.sleep(max(0, min(.01, owner.deadline - time.monotonic())))
+            code = process.wait(timeout=.5)
+            settled = True
+            owner.check()
+            if code != 0:
+                raise self.reader.Refusal('unavailable')
+        finally:
+            if pipe_attempted and not pipes_ready:
+                owner.uncertain = True
+            if attempted and process is None:
+                owner.uncertain = True
+            if process is not None and valid and not settled:
+                try:
+                    if process.poll() is None:
+                        process.terminate()
+                    try:
+                        process.wait(timeout=.5)
+                    except BaseException:
+                        process.kill()
+                        process.wait(timeout=.5)
+                    settled = True
+                except BaseException:
+                    owner.uncertain = True
+            for fd in (read_fd, write_fd):
+                if fd is not None and fd in owner.fds:
+                    try:
+                        owner.close(fd)
+                    except BaseException:
+                        owner.uncertain = True
+            if attempted and (not valid or not settled):
+                owner.uncertain = True
+            if owner.uncertain:
+                raise self.reader.Refusal('cleanup_uncertain')
 
     def prepare_and_retire(self):
         return self._prepare_and_retire(analyzer_inputs=False)
@@ -1669,14 +1789,20 @@ class NonexecutingJobWorkspace:
         """Fixed input data only; this never launches or admits an analyzer."""
         return self._prepare_and_retire(analyzer_inputs=True)
 
-    def _prepare_and_retire(self, *, analyzer_inputs):
+    def review_publishers_and_retire(self):
+        """Fixed OS observations only, released after whole original cleanup."""
+        return self._prepare_and_retire(analyzer_inputs=False, publisher_review=True)
+
+    def _prepare_and_retire(self, *, analyzer_inputs, publisher_review=False):
         """Complete one nonexecuting staging cycle; expose facts only after cleanup.
 
         The caller must already retain this original workspace and its bootstrap
         capability. Neither a request nor the returned facts convey authority.
         Cleanup failure deliberately dominates preparation failure.
         """
-        if self._started or self._terminal or self._analyzer_inputs:
+        if (self._started or self._terminal or self._analyzer_inputs
+                or type(publisher_review) is not bool
+                or publisher_review and analyzer_inputs):
             raise self.reader.Refusal('invalid_output')
         counts = None
         try:
@@ -1685,6 +1811,8 @@ class NonexecutingJobWorkspace:
             self.fence()
             counts = dict(source_files=len(self._sources),
                           source_bytes=sum(len(body) for body in self._sources.values()))
+            if publisher_review:
+                counts.update(self.review_publishers())
             if analyzer_inputs:
                 counts.update(analyzer_inputs=True, work_files=2,
                               work_bytes=self.owner.sdk_budget.work_bytes)
@@ -2559,14 +2687,15 @@ def _captured_staging_transport(producer, snapshot):
     return Transport()
 
 
-def _stage_captured_workspace(producer, snapshot, deadline, *, analyzer_inputs=False):
+def _stage_captured_workspace(producer, snapshot, deadline, *, analyzer_inputs=False, publisher_review=False):
     """Consume the original release, freshly acquire inputs, stage and retire.
 
     Returns bounded data only after complete owner cleanup. No SDK, analyzer or
     selected project source is executed. The caller still owes an independent
     native empty-parent observation after this child's exact group settles.
     """
-    if type(analyzer_inputs) is not bool:
+    if (type(analyzer_inputs) is not bool or type(publisher_review) is not bool
+            or analyzer_inputs and publisher_review):
         raise ValueError('invalid_fixed_input_purpose')
     _, comparison, reader, candidate, raw = snapshot
     data, reviewed, compared, _ = diagnostics_request(raw, comparison, reader)
@@ -2588,6 +2717,7 @@ def _stage_captured_workspace(producer, snapshot, deadline, *, analyzer_inputs=F
             raise reader.Refusal('input_changed')
         grant = transport.create_bootstrap(sdk)
         job = NonexecutingJobWorkspace(grant, sdk, raw, comparison, reader)
+        if publisher_review: return job.review_publishers_and_retire()
         if analyzer_inputs: return job.prepare_analyzer_inputs_and_retire()
         return job.prepare_and_retire()
     finally:

@@ -182,6 +182,7 @@ final class ImportedLinkedDartOriginalHandoff {
     this._runStagingPreflight,
     this._runStagingPrepare,
     this._runStagingAnalyzerInputs,
+    this._runStagingPublisherReview,
     this._verifyPublishedOutput,
     this._retainPublishedDirectory,
   );
@@ -246,11 +247,16 @@ final class ImportedLinkedDartOriginalHandoff {
 
   final Future<void> Function() _runStagingPreflight,
       _runStagingPrepare,
-      _runStagingAnalyzerInputs;
+      _runStagingAnalyzerInputs,
+      _runStagingPublisherReview;
 
   /// Fixed analyzer input data only; no analyzer invocation or execution grant.
   Future<void> runFixedStagingAnalyzerInputsForTesting() =>
       _runStagingAnalyzerInputs();
+
+  /// Original fixed OS publisher observations; no SDK execution authority.
+  Future<void> runFixedStagingPublisherReviewForTesting() =>
+      _runStagingPublisherReview();
 
   /// Original fixed nonexecuting SDK/source stage and retirement only.
   Future<void> runFixedStagingPrepareForTesting() => _runStagingPrepare();
@@ -1143,9 +1149,11 @@ final class ImportedLinkedDartWorkspaceDirectories {
     Future<void> runStagingPreflight({
       bool prepareWorkspace = false,
       bool prepareAnalyzerInputs = false,
+      bool reviewPublishers = false,
     }) {
       verify();
       if (prepareAnalyzerInputs && !prepareWorkspace ||
+          reviewPublishers && (!prepareWorkspace || prepareAnalyzerInputs) ||
           sealed == null ||
           _stageParentHandle == null ||
           sealed.population.payload.launch.contextJson !=
@@ -1170,6 +1178,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
         checkCall,
         preparesWorkspace: prepareWorkspace,
         preparesAnalyzerInputs: prepareAnalyzerInputs,
+        reviewsPublishers: reviewPublishers,
       );
       final probe = _NativeStagingPreflightProbe(
         request,
@@ -1180,7 +1189,14 @@ final class ImportedLinkedDartWorkspaceDirectories {
         _workspaceStamp!.publicationObservation,
         stage.original.publicationObservation,
         _observerStartup!,
-        () => prepareAnalyzerInputs
+        () => reviewPublishers
+            ? _NativeFixedCall.stagingPublisherReview(
+                _preparedPython!,
+                launch.contextJson,
+                setup,
+                checkCall,
+              )
+            : prepareAnalyzerInputs
             ? _NativeFixedCall.stagingAnalyzerInputs(
                 _preparedPython!,
                 launch.contextJson,
@@ -1639,6 +1655,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
         prepareWorkspace: true,
         prepareAnalyzerInputs: true,
       ),
+      () => runStagingPreflight(prepareWorkspace: true, reviewPublishers: true),
       () {
         final output = _publishedOutput;
         if (output == null) {

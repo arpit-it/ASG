@@ -3025,9 +3025,17 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
     settled = true;
   });
 
-  Future<ImportedLinkedDartDiagnosticsRequest>
-  currentNativeStagingRequest() async {
+  Future<ImportedLinkedDartDiagnosticsRequest> currentNativeStagingRequest({
+    Map<String, List<int>>? signedComponents,
+  }) async {
     final seed = await matchingNativeSupportDiagnostic();
+    if (signedComponents != null) {
+      // Only owned fixture files change; library/version data stays synthetic.
+      for (final entry in signedComponents.entries) {
+        await File('${seed.sdkReviewRequest.sdkRoot}/${entry.key}')
+            .writeAsBytes(entry.value);
+      }
+    }
     final reviewOwner = ImportedLinkedDartWorkspaceDirectories();
     late ImportedLinkedDartSdkReviewObservation reviewed;
     await reviewOwner.prepareWithSealedHandoffForTesting(
@@ -3066,13 +3074,112 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
     );
   }
 
-  for (final analyzerInputs in [false, true]) {
+  Map<String, String> suppliedPublisherAssets() {
+    final assets = {
+      for (final name in sdkAssets)
+        name: File('tools/$name').readAsStringSync(),
+    };
+    // Supplied OS outcome exercises the native purpose/result lifecycle only.
+    // Actual signed-component checks remain separately explicit opt-in.
+    assets[sdkAssets.first] =
+        '${assets[sdkAssets.first]}\n'
+        'def _supplied_publisher_component(self,relative,identifier):\n'
+        '    expected={"bin/dartaotruntime":"dartaotruntime","bin/snapshots/analysis_server_aot.dart.snapshot":"analysis_server_aot.dart"}\n'
+        '    if expected.get(relative)!=identifier:raise ValueError("fixed publisher component")\n'
+        'NonexecutingJobWorkspace._review_publisher_component=_supplied_publisher_component\n';
+    return assets;
+  }
+
+  test('original native supplied publisher purpose consumes result only after retirement', () async {
+    final request = await currentNativeStagingRequest();
+    final owned = ImportedLinkedDartWorkspaceDirectories();
+    final assets = suppliedPublisherAssets();
+    late ImportedLinkedDartOriginalHandoff expired;
+    await owned.prepareWithSealedStagingHandoffForTesting(
+      request: request,
+      nonce: 'a' * 32,
+      assets: assets,
+      budgetMilliseconds: 30000,
+      handoff: (borrow) async {
+        expired = borrow;
+        borrow.installFixedActions();
+        await borrow.runFixedStagingPublisherReviewForTesting();
+        expect(owned.stagingPreflightSucceededForTesting, true);
+        expect(owned.stagingPreflightSettledForTesting, true);
+        expect(owned.stagingParentForTesting.listSync(), isEmpty);
+        expect(borrow.authorizesExecution, false);
+        await expectLater(
+          borrow.runFixedStagingPublisherReviewForTesting,
+          throwsStateError,
+        );
+      },
+    );
+    expect(owned.stagingOutputRetiredForTesting, true);
+    await expectLater(
+      expired.runFixedStagingPublisherReviewForTesting,
+      throwsStateError,
+    );
+    await owned.retireTransport();
+    await owned.recoverEmpty();
+    expect(owned.cleanupConfirmed, true);
+  });
+
+  test('original native publisher signed components verify and retire without SDK execution', () async {
+    final root = Platform.environment['ASG_PUBLISHER_SDK']!;
+    final components = <String, List<int>>{};
+    for (final path in [
+      'bin/dartaotruntime',
+      'bin/snapshots/analysis_server_aot.dart.snapshot',
+    ]) {
+      final source = File('$root/$path');
+      expect(
+        FileSystemEntity.typeSync(source.path, followLinks: false),
+        FileSystemEntityType.file,
+      );
+      expect(source.lengthSync(), inInclusiveRange(1, 64 * 1024 * 1024));
+      components[path] = source.readAsBytesSync();
+    }
+    final request = await currentNativeStagingRequest(
+      signedComponents: components,
+    );
+    final owned = ImportedLinkedDartWorkspaceDirectories();
+    await owned.prepareWithSealedStagingHandoffForTesting(
+      request: request,
+      nonce: 'a' * 32,
+      assets: {
+        for (final name in sdkAssets)
+          name: File('tools/$name').readAsStringSync(),
+      },
+      budgetMilliseconds: 30000,
+      handoff: (borrow) async {
+        borrow.installFixedActions();
+        await borrow.runFixedStagingPublisherReviewForTesting();
+        expect(borrow.authorizesExecution, false);
+      },
+    );
+    expect(owned.stagingPreflightSucceededForTesting, true);
+    expect(owned.stagingPreflightSettledForTesting, true);
+    expect(owned.stagingOutputRetiredForTesting, true);
+    expect(owned.stagingParentForTesting.listSync(), isEmpty);
+    await owned.retireTransport();
+    await owned.recoverEmpty();
+    expect(owned.cleanupConfirmed, true);
+    for (final entry in components.entries) {
+      expect(File('$root/${entry.key}').readAsBytesSync(), entry.value);
+    }
+  }, skip: !Platform.environment.containsKey('ASG_PUBLISHER_SDK'));
+
+  for (final mode in ['staging', 'analyzer inputs', 'publisher review']) {
+    final analyzerInputs = mode == 'analyzer inputs';
+    final publisherReview = mode == 'publisher review';
     Future<void> runStaging(ImportedLinkedDartOriginalHandoff borrow) =>
-        analyzerInputs
+        publisherReview
+        ? borrow.runFixedStagingPublisherReviewForTesting()
+        : analyzerInputs
         ? borrow.runFixedStagingAnalyzerInputsForTesting()
         : borrow.runFixedStagingPrepareForTesting();
     test(
-      'original native ${analyzerInputs ? 'analyzer inputs' : 'staging'} prepares and retires only its original support workspace',
+      'original native $mode prepares and retires only its original support workspace',
       () async {
         final request = await currentNativeStagingRequest();
         final owned = ImportedLinkedDartWorkspaceDirectories();
@@ -3080,10 +3187,12 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
         await owned.prepareWithSealedStagingHandoffForTesting(
           request: request,
           nonce: 'a' * 32,
-          assets: {
-            for (final name in sdkAssets)
-              name: File('tools/$name').readAsStringSync(),
-          },
+          assets: publisherReview
+              ? suppliedPublisherAssets()
+              : {
+                  for (final name in sdkAssets)
+                    name: File('tools/$name').readAsStringSync(),
+                },
           budgetMilliseconds: 30000,
           handoff: (borrow) async {
             expired = borrow;
@@ -3109,7 +3218,7 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
     );
 
     test(
-      'original native ${analyzerInputs ? 'analyzer inputs' : 'staging'} joins a forgotten await before confirming retirement',
+      'original native $mode joins a forgotten await before confirming retirement',
       () async {
         final request = await currentNativeStagingRequest();
         final owned = ImportedLinkedDartWorkspaceDirectories();
@@ -3117,10 +3226,12 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
         await owned.prepareWithSealedStagingHandoffForTesting(
           request: request,
           nonce: 'a' * 32,
-          assets: {
-            for (final name in sdkAssets)
-              name: File('tools/$name').readAsStringSync(),
-          },
+          assets: publisherReview
+              ? suppliedPublisherAssets()
+              : {
+                  for (final name in sdkAssets)
+                    name: File('tools/$name').readAsStringSync(),
+                },
           budgetMilliseconds: 30000,
           handoff: (borrow) async {
             borrow.installFixedActions();
@@ -3139,7 +3250,7 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
 
     for (final boundary in ['output', 'result', 'settled']) {
       test(
-        'original native ${analyzerInputs ? 'analyzer inputs' : 'staging'} Stop at $boundary preserves inputs and refuses retirement',
+        'original native $mode Stop at $boundary preserves inputs and refuses retirement',
         () async {
           final request = await currentNativeStagingRequest();
           late ImportedLinkedDartWorkspaceDirectories owned;
@@ -3174,10 +3285,12 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
             owned.prepareWithSealedStagingHandoffForTesting(
               request: request,
               nonce: 'a' * 32,
-              assets: {
-                for (final name in sdkAssets)
-                  name: File('tools/$name').readAsStringSync(),
-              },
+              assets: publisherReview
+                  ? suppliedPublisherAssets()
+                  : {
+                      for (final name in sdkAssets)
+                        name: File('tools/$name').readAsStringSync(),
+                    },
               budgetMilliseconds: 30000,
               handoff: (borrow) async {
                 borrow.installFixedActions();
@@ -3202,7 +3315,7 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
     }
 
     test(
-      'original native ${analyzerInputs ? 'analyzer inputs' : 'staging'} independently refuses a foreign entry after child result',
+      'original native $mode independently refuses a foreign entry after child result',
       () async {
         final request = await currentNativeStagingRequest();
         late ImportedLinkedDartWorkspaceDirectories owned;
@@ -3224,10 +3337,12 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
           owned.prepareWithSealedStagingHandoffForTesting(
             request: request,
             nonce: 'a' * 32,
-            assets: {
-              for (final name in sdkAssets)
-                name: File('tools/$name').readAsStringSync(),
-            },
+            assets: publisherReview
+                ? suppliedPublisherAssets()
+                : {
+                    for (final name in sdkAssets)
+                      name: File('tools/$name').readAsStringSync(),
+                  },
             budgetMilliseconds: 30000,
             handoff: (borrow) async {
               borrow.installFixedActions();
@@ -3251,7 +3366,7 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
 
     for (final change in ['SDK', 'support']) {
       test(
-        'original native ${analyzerInputs ? 'analyzer inputs' : 'staging'} refuses changed $change before output creation',
+        'original native $mode refuses changed $change before output creation',
         () async {
           final request = await currentNativeStagingRequest();
           if (change == 'SDK') {
@@ -3274,10 +3389,12 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
             owned.prepareWithSealedStagingHandoffForTesting(
               request: request,
               nonce: 'a' * 32,
-              assets: {
-                for (final name in sdkAssets)
-                  name: File('tools/$name').readAsStringSync(),
-              },
+              assets: publisherReview
+                  ? suppliedPublisherAssets()
+                  : {
+                      for (final name in sdkAssets)
+                        name: File('tools/$name').readAsStringSync(),
+                    },
               budgetMilliseconds: 30000,
               handoff: (borrow) async {
                 borrow.installFixedActions();
