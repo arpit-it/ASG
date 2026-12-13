@@ -149,13 +149,20 @@ final class AgentSessionStore {
     final raw = _expected(expected);
     _authorize(expected);
     final journal = CandidateVerificationStore(records, project.id);
+    // Keep the captured baseline; rereading for CAS could adopt changed bytes
+    // that were never admitted by the checks below.
+    final journalRaw = records.getString(journal.key);
     final saved = journal
         .load()
         .runs
         .where((item) => item.number == run.number)
         .toList();
     final executionId = 'candidate-${project.id}-${run.number}';
-    final checkpoint = AgentExecutionCheckpointStore(records).load(executionId);
+    final executionKey = 'studio.agentExecution.v1.$executionId';
+    final executionRaw = records.getString(executionKey);
+    final checkpoint = executionRaw == null
+        ? null
+        : AgentExecutionCheckpointStore.decode(executionRaw, executionId);
     final plan = BuildPlan.parse(
       expected.approval.content,
       board: RequirementsStore(records).load(project.id),
@@ -185,10 +192,8 @@ final class AgentSessionStore {
       expected: {
         expected.storageKey: raw,
         ..._approvalRecords(),
-        journal.key: records.getString(journal.key),
-        'studio.agentExecution.v1.$executionId': records.getString(
-          'studio.agentExecution.v1.$executionId',
-        ),
+        journal.key: journalRaw,
+        executionKey: executionRaw,
       },
       updates: {next.storageKey: jsonEncode(next.toJson())},
       authorize: () => _authorize(expected),
