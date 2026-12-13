@@ -60,6 +60,20 @@ Future<CandidateVerificationRun> savedRun(
   );
 }
 
+class ReadChangingSessionRecords extends AtomicRecords {
+  String? changeKey;
+  String changedValue = '{changed after read';
+  @override
+  String? getString(String key) {
+    final raw = super.getString(key);
+    if (key == changeKey) {
+      changeKey = null;
+      values[key] = changedValue;
+    }
+    return raw;
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late AtomicRecords records;
@@ -69,6 +83,36 @@ void main() {
     await seed(records);
     store = AgentSessionStore(records, project);
   });
+
+  for (final checkpoint in [false, true]) {
+    for (final formatted in [false, true]) {
+      test(
+        'observation rejects read-time ${checkpoint ? 'checkpoint' : 'journal'} mutation formatted=$formatted',
+        () async {
+          final r = ReadChangingSessionRecords();
+          await seed(r);
+          final owner = AgentSessionStore(r, project);
+          final initial = await owner.create('read-race', selection(r));
+          final run = await savedRun(r);
+          final before = Map.of(r.values);
+          final changedKey = checkpoint
+              ? 'studio.agentExecution.v1.candidate-${project.id}-1'
+              : 'studio.candidateChecks.v1.${project.id}';
+          final changed = formatted
+              ? const JsonEncoder.withIndent('  ')
+                    .convert(jsonDecode(r.values[changedKey]!))
+              : '{changed after read';
+          r.changedValue = changed;
+          r.changeKey = changedKey;
+          await expectLater(
+            owner.observeRun(initial, 'Tanalyze', run),
+            throwsA(anyOf(isA<StateError>(), isA<FormatException>())),
+          );
+          expect(r.values, {...before, changedKey: changed});
+        },
+      );
+    }
+  }
 
   test(
     'native pending cancellation retains unknown outcome and working bytes',
