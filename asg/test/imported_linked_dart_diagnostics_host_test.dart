@@ -13,6 +13,8 @@ import 'package:asg/services/imported_linked_commit_edit_store.dart';
 import 'package:asg/services/imported_linked_commit_edit_comparison_store.dart';
 import 'package:asg/services/inspected_folder_store.dart';
 import 'package:asg/models/runtime_setup.dart';
+import 'package:asg/services/project_inspector.dart';
+import 'package:asg/services/project_metadata_host_native.dart';
 
 import 'saved_linked_dart_observation_store_test.dart' show SavingRecords;
 
@@ -1092,10 +1094,24 @@ void main() {
       expect(observed.observed, true);
       expect(sourceHost.cleanupConfirmed, true);
       final record = ImportedLinkedCommitSourceRecord.capture(intent, observed);
-      final context = linkedContext(
-        source: record,
-        inspection: planningInspection(root: root.path),
+      const manifest =
+          'name: owned_fixture\nenvironment:\n  sdk: ^3.0.0\ndependencies:\n  flutter:\n    sdk: flutter\n';
+      await Directory('${root.path}/lib').create();
+      await File('${root.path}/lib/main.dart').writeAsBytes(sourceBytes);
+      await File('${root.path}/pubspec.yaml').writeAsString(manifest);
+      await Directory('${root.path}/web').create();
+      final inspector = ProjectInspector(
+        host: NativeProjectMetadataHost(
+          loadAsset: () => File('tools/project_metadata.py').readAsString(),
+        ),
       );
+      addTearDown(inspector.dispose);
+      final inspection = await inspector.inspect(root.path, python: python);
+      expect(inspection.packageName, 'owned_fixture');
+      expect(inspection.dartSdk, '^3.0.0');
+      expect(inspection.runners, ['web']);
+      expect(await File('${root.path}/pubspec.yaml').readAsString(), manifest);
+      final context = linkedContext(source: record, inspection: inspection);
       final plan = linkedApprovedPlan(context);
       final replacement = captured
           ? "import 'helper.dart'; void main() { print(answer); }\n"
