@@ -23,7 +23,8 @@ import 'package:asg/services/imported_linked_commit_edit_host_native.dart';
 import 'package:asg/services/imported_linked_commit_edit_comparison_host_native.dart';
 
 import 'imported_linked_commit_source_host_test.dart' as source_fixture;
-import 'imported_head_index_flow_test.dart' show nativeHeadFixture;
+import 'imported_head_index_flow_test.dart'
+    show nativeHeadFixture, looseObject, oidBytes;
 import 'imported_index_flow_test.dart' show nativeIndexFixture;
 
 import 'package:crypto/crypto.dart';
@@ -39,6 +40,7 @@ import 'imported_linked_commit_edit_comparison_host_test.dart' as comparison;
 import 'imported_linked_commit_edit_host_test.dart' show CopyProcess;
 
 import 'package:asg/models/imported_linked_commit_source_history.dart';
+import 'package:asg/models/imported_linked_commit_source_intent.dart';
 import 'package:asg/models/imported_linked_commit_source_observation.dart';
 import 'package:asg/models/imported_linked_commit_proposal_record.dart';
 import 'package:asg/models/imported_linked_commit_copy_record.dart';
@@ -998,244 +1000,289 @@ void main() {
     f = await sdkFixture();
   });
   tearDown(() async => f.clean());
-  for (final withdrawBaseline in [false, true]) {
-    test(
-      'production source receipt original chain withdraw=$withdrawBaseline',
-      () async {
-        const python =
-            '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12';
-        final created = await Directory.systemTemp.createTemp(
-          'asg-copy-chain-',
+  for (final scope in ['selected', 'withdrawn', 'captured']) {
+    test('production source receipt original chain scope=$scope', () async {
+      final withdrawBaseline = scope == 'withdrawn';
+      final captured = scope == 'captured';
+      const python =
+          '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12';
+      final created = await Directory.systemTemp.createTemp('asg-copy-chain-');
+      final base = Directory(await created.resolveSymbolicLinks());
+      addTearDown(() async => base.delete(recursive: true));
+      final root = await Directory('${base.path}/source').create();
+      final common = await Directory('${base.path}/common').create();
+      final metadata = await Directory('${common.path}/worktrees/owned')
+          .create(recursive: true);
+      final sourceBytes = utf8.encode('void main() {}\n');
+      late (String, String) ids;
+      if (captured) {
+        final mainBlob = await looseObject(common, 'blob', sourceBytes);
+        final helperBlob = await looseObject(
+          common,
+          'blob',
+          utf8.encode('const answer = 42;\n'),
         );
-        final base = Directory(await created.resolveSymbolicLinks());
-        addTearDown(() async => base.delete(recursive: true));
-        final root = await Directory('${base.path}/source').create();
-        final common = await Directory('${base.path}/common').create();
-        final metadata = await Directory('${common.path}/worktrees/owned')
-            .create(recursive: true);
-        final sourceBytes = utf8.encode('void main() {}\n');
-        final ids = await nativeHeadFixture(common, sourceBytes);
-        await File('${common.path}/HEAD').rename('${metadata.path}/HEAD');
-        await File('${root.path}/.git')
-            .writeAsString('gitdir: ${metadata.path}\n');
-        await File('${metadata.path}/gitdir')
-            .writeAsString('${root.path}/.git\n');
-        await File('${metadata.path}/commondir').writeAsString('../..\n');
-        final index = nativeIndexFixture();
-        await File('${metadata.path}/index').writeAsBytes(index);
-        final intent = source_fixture.forRoot(
-          root.path,
-          python,
-          'a',
-          commit: ids.$1,
-          indexHash: sha256.convert(index).toString(),
-          indexLength: index.length,
-        );
-        final sourceHost = NativeImportedLinkedCommitSourceHost(
-          loadAssets: () async => {
-            for (final name in source_fixture.sourceAssets)
-              name: File('tools/$name').readAsStringSync(),
-          },
-        );
-        addTearDown(sourceHost.dispose);
-        final observed = await sourceHost.inspect(intent);
-        expect(observed.observed, true);
-        expect(sourceHost.cleanupConfirmed, true);
-        final record = ImportedLinkedCommitSourceRecord.capture(
-          intent,
-          observed,
-        );
-        final context = linkedContext(
-          source: record,
-          inspection: planningInspection(root: root.path),
-        );
-        final plan = linkedApprovedPlan(context);
-        final proposal = ImportedLinkedCommitProposalRecord.create(
-          context: context,
-          plan: plan,
-          proposal: preview(
-            context,
-            plan: plan,
-            replacement: 'void main() { print(42); }\n',
+        final lib = await looseObject(common, 'tree', [
+          ...ascii.encode('100644 helper.dart'),
+          0,
+          ...oidBytes(helperBlob),
+          ...ascii.encode('100644 main.dart'),
+          0,
+          ...oidBytes(mainBlob),
+        ]);
+        final tree = await looseObject(common, 'tree', [
+          ...ascii.encode('40000 lib'),
+          0,
+          ...oidBytes(lib),
+        ]);
+        final commit = await looseObject(
+          common,
+          'commit',
+          ascii.encode(
+            'tree $tree\nauthor Fixture\ncommitter Fixture\n\nowned\n',
           ),
-          recordedAt: DateTime.utc(2026, 12, 13),
         );
-        final destination = await Directory('${base.path}/copies').create();
-        final request = linkedCopyIntent(
-          saved: proposal,
-          destination: destination.path,
-        );
-        final copyHost = NativeImportedLinkedCommitCopyHost(
-          loadAssets: () async => {
-            for (final name in [
-              ...source_fixture.sourceAssets,
-              'imported_linked_commit_copy.py',
-              'prepare_self_candidate.py',
-            ])
-              name: File('tools/$name').readAsStringSync(),
-          },
-        );
-        addTearDown(copyHost.dispose);
-        final copied = await copyHost.prepare(request);
-        expect(copied.status, ImportedLinkedCommitCopyStatus.prepared);
-        expect(copyHost.cleanupConfirmed, true);
-        final history = ImportedLinkedCommitCopyRecord.empty(root.path)
-            .begin(request, DateTime.utc(2026, 12, 13))
-            .settle(request, copied, DateTime.utc(2026, 12, 13));
-        expect(history.lastPrepared, isNotNull);
-        expect(
-          File('${copied.copyPath}/lib/main.dart').readAsBytesSync(),
-          sourceBytes,
-        );
-        final recheckRequest = ImportedLinkedCommitCopyRecheckRequest.create(
-          history: history,
-          python: python,
-          recheckId: 'b' * 32,
-        );
-        final recheckHost = NativeImportedLinkedCommitCopyRecheckHost(
-          loadAssets: () async => {
-            for (final name in [
-              'imported_linked_commit_copy_recheck.py',
-              'prepare_self_candidate.py',
-            ])
-              name: File('tools/$name').readAsStringSync(),
-          },
-        );
-        addTearDown(recheckHost.dispose);
-        final historyRecord = history.recordJson;
-        if (withdrawBaseline) {
-          await File('${copied.copyPath}/lib/main.dart')
-              .writeAsString('const changedAfterCopyReceipt = 1;\n');
-        }
-        final rechecked = await recheckHost.recheck(recheckRequest);
-        if (withdrawBaseline) {
-          expect(
-            rechecked.status,
-            ImportedLinkedCommitCopyRecheckStatus.changed,
-          );
-          expect(recheckHost.cleanupConfirmed, true);
-          expect(history.recordJson, historyRecord);
-          expect(Directory('${base.path}/proposed').existsSync(), false);
-          return;
-        }
-        expect(
-          rechecked.status,
-          ImportedLinkedCommitCopyRecheckStatus.matching,
-        );
+        await Directory('${common.path}/refs/heads').create(recursive: true);
+        await File('${common.path}/refs/heads/main').writeAsString('$commit\n');
+        await File('${common.path}/HEAD')
+            .writeAsString('ref: refs/heads/main\n');
+        ids = (commit, tree);
+      } else {
+        ids = await nativeHeadFixture(common, sourceBytes);
+      }
+      await File('${common.path}/HEAD').rename('${metadata.path}/HEAD');
+      await File('${root.path}/.git')
+          .writeAsString('gitdir: ${metadata.path}\n');
+      await File('${metadata.path}/gitdir')
+          .writeAsString('${root.path}/.git\n');
+      await File('${metadata.path}/commondir').writeAsString('../..\n');
+      final index = nativeIndexFixture();
+      await File('${metadata.path}/index').writeAsBytes(index);
+      final baseIntent = source_fixture.forRoot(
+        root.path,
+        python,
+        'a',
+        commit: ids.$1,
+        indexHash: sha256.convert(index).toString(),
+        indexLength: index.length,
+      );
+      final intent = captured
+          ? ImportedLinkedCommitSourceIntent(
+              headRequest: baseIntent.headRequest,
+              headObservation: baseIntent.headObservation,
+              commit: baseIntent.commit,
+              paths: ['lib/main.dart', 'lib/helper.dart'],
+              readId: baseIntent.readId,
+            )
+          : baseIntent;
+      final sourceHost = NativeImportedLinkedCommitSourceHost(
+        loadAssets: () async => {
+          for (final name in source_fixture.sourceAssets)
+            name: File('tools/$name').readAsStringSync(),
+        },
+      );
+      addTearDown(sourceHost.dispose);
+      final observed = await sourceHost.inspect(intent);
+      expect(observed.observed, true);
+      expect(sourceHost.cleanupConfirmed, true);
+      final record = ImportedLinkedCommitSourceRecord.capture(intent, observed);
+      final context = linkedContext(
+        source: record,
+        inspection: planningInspection(root: root.path),
+      );
+      final plan = linkedApprovedPlan(context);
+      final replacement = captured
+          ? "import 'helper.dart'; void main() { print(answer); }\n"
+          : 'void main() { print(42); }\n';
+      final proposal = ImportedLinkedCommitProposalRecord.create(
+        context: context,
+        plan: plan,
+        proposal: preview(context, plan: plan, replacement: replacement),
+        recordedAt: DateTime.utc(2026, 12, 13),
+      );
+      final destination = await Directory('${base.path}/copies').create();
+      final request = linkedCopyIntent(
+        saved: proposal,
+        destination: destination.path,
+      );
+      final copyHost = NativeImportedLinkedCommitCopyHost(
+        loadAssets: () async => {
+          for (final name in [
+            ...source_fixture.sourceAssets,
+            'imported_linked_commit_copy.py',
+            'prepare_self_candidate.py',
+          ])
+            name: File('tools/$name').readAsStringSync(),
+        },
+      );
+      addTearDown(copyHost.dispose);
+      final copied = await copyHost.prepare(request);
+      expect(copied.status, ImportedLinkedCommitCopyStatus.prepared);
+      expect(copyHost.cleanupConfirmed, true);
+      final history = ImportedLinkedCommitCopyRecord.empty(root.path)
+          .begin(request, DateTime.utc(2026, 12, 13))
+          .settle(request, copied, DateTime.utc(2026, 12, 13));
+      expect(history.lastPrepared, isNotNull);
+      expect(
+        File('${copied.copyPath}/lib/main.dart').readAsBytesSync(),
+        sourceBytes,
+      );
+      final recheckRequest = ImportedLinkedCommitCopyRecheckRequest.create(
+        history: history,
+        python: python,
+        recheckId: 'b' * 32,
+      );
+      final recheckHost = NativeImportedLinkedCommitCopyRecheckHost(
+        loadAssets: () async => {
+          for (final name in [
+            'imported_linked_commit_copy_recheck.py',
+            'prepare_self_candidate.py',
+          ])
+            name: File('tools/$name').readAsStringSync(),
+        },
+      );
+      addTearDown(recheckHost.dispose);
+      final historyRecord = history.recordJson;
+      if (withdrawBaseline) {
+        await File('${copied.copyPath}/lib/main.dart')
+            .writeAsString('const changedAfterCopyReceipt = 1;\n');
+      }
+      final rechecked = await recheckHost.recheck(recheckRequest);
+      if (withdrawBaseline) {
+        expect(rechecked.status, ImportedLinkedCommitCopyRecheckStatus.changed);
         expect(recheckHost.cleanupConfirmed, true);
-        final proposedDestination = await Directory('${base.path}/proposed')
-            .create();
-        final edit = editRequest(
-          (
-            saved: proposal,
-            history: history,
-            read: recheckRequest,
-            observed: rechecked,
+        expect(history.recordJson, historyRecord);
+        expect(Directory('${base.path}/proposed').existsSync(), false);
+        return;
+      }
+      expect(rechecked.status, ImportedLinkedCommitCopyRecheckStatus.matching);
+      expect(recheckHost.cleanupConfirmed, true);
+      final proposedDestination = await Directory('${base.path}/proposed')
+          .create();
+      final edit = editRequest(
+        (
+          saved: proposal,
+          history: history,
+          read: recheckRequest,
+          observed: rechecked,
+        ),
+        destination: proposedDestination.path,
+        python: python,
+      );
+      final editHost = NativeImportedLinkedCommitEditHost(
+        loadAssets: () async => {
+          for (final name in [
+            'imported_linked_commit_edit.py',
+            'imported_linked_commit_copy_recheck.py',
+            'prepare_self_candidate.py',
+          ])
+            name: File('tools/$name').readAsStringSync(),
+        },
+      );
+      addTearDown(editHost.dispose);
+      final edited = await editHost.prepare(edit);
+      expect(edited.status, ImportedLinkedCommitEditStatus.prepared);
+      expect(editHost.cleanupConfirmed, true);
+      final edits = ImportedLinkedCommitEditRecord.empty(root.path)
+          .begin(edit, DateTime.utc(2026, 12, 13))
+          .settle(edit, edited, DateTime.utc(2026, 12, 13));
+      final compared = ImportedLinkedCommitEditComparisonRequest.create(
+        copyHistory: history,
+        editHistory: edits,
+        selectedAttemptId: edit.attemptId,
+        python: python,
+        comparisonId: 'f' * 32,
+      );
+      expect(
+        File('${compared.originalCopy}/lib/main.dart').readAsBytesSync(),
+        sourceBytes,
+      );
+      expect(
+        File('${compared.proposedCopy}/lib/main.dart').readAsStringSync(),
+        replacement,
+      );
+      final comparisonHost = NativeImportedLinkedCommitEditComparisonHost(
+        loadAssets: () async => {
+          for (final name in [
+            'imported_linked_commit_edit_comparison.py',
+            'imported_linked_commit_copy_recheck.py',
+            'prepare_self_candidate.py',
+          ])
+            name: File('tools/$name').readAsStringSync(),
+        },
+      );
+      addTearDown(comparisonHost.dispose);
+      final comparisonObserved = await comparisonHost.compare(compared);
+      expect(
+        comparisonObserved.status,
+        ImportedLinkedCommitEditComparisonStatus.matching,
+      );
+      expect(comparisonHost.cleanupConfirmed, true);
+      if (!Platform.environment.containsKey('ASG_PUBLISHER_SDK')) return;
+      final records = SavingRecords()
+        ..values.addAll({
+          ImportedLinkedCommitCopyStore.key(root.path): history.recordJson,
+          ImportedLinkedCommitEditStore.key(root.path): edits.recordJson,
+          InspectedFolderStore.key: jsonEncode([root.path]),
+          ImportedLinkedCommitEditComparisonStore.runtimeKey: jsonEncode(
+            RuntimeSetup(python: python).toJson(),
           ),
-          destination: proposedDestination.path,
-          python: python,
-        );
-        final editHost = NativeImportedLinkedCommitEditHost(
-          loadAssets: () async => {
-            for (final name in [
-              'imported_linked_commit_edit.py',
-              'imported_linked_commit_copy_recheck.py',
-              'prepare_self_candidate.py',
-            ])
-              name: File('tools/$name').readAsStringSync(),
-          },
-        );
-        addTearDown(editHost.dispose);
-        final edited = await editHost.prepare(edit);
-        expect(edited.status, ImportedLinkedCommitEditStatus.prepared);
-        expect(editHost.cleanupConfirmed, true);
-        final edits = ImportedLinkedCommitEditRecord.empty(root.path)
-            .begin(edit, DateTime.utc(2026, 12, 13))
-            .settle(edit, edited, DateTime.utc(2026, 12, 13));
-        final compared = ImportedLinkedCommitEditComparisonRequest.create(
-          copyHistory: history,
-          editHistory: edits,
-          selectedAttemptId: edit.attemptId,
-          python: python,
-          comparisonId: 'f' * 32,
-        );
-        expect(
-          File('${compared.originalCopy}/lib/main.dart').readAsBytesSync(),
-          sourceBytes,
-        );
-        expect(
-          File('${compared.proposedCopy}/lib/main.dart').readAsStringSync(),
-          'void main() { print(42); }\n',
-        );
-        final comparisonHost = NativeImportedLinkedCommitEditComparisonHost(
-          loadAssets: () async => {
-            for (final name in [
-              'imported_linked_commit_edit_comparison.py',
-              'imported_linked_commit_copy_recheck.py',
-              'prepare_self_candidate.py',
-            ])
-              name: File('tools/$name').readAsStringSync(),
-          },
-        );
-        addTearDown(comparisonHost.dispose);
-        final comparisonObserved = await comparisonHost.compare(compared);
-        expect(
-          comparisonObserved.status,
-          ImportedLinkedCommitEditComparisonStatus.matching,
-        );
-        expect(comparisonHost.cleanupConfirmed, true);
-        if (!Platform.environment.containsKey('ASG_PUBLISHER_SDK')) return;
-        final records = SavingRecords()
-          ..values.addAll({
-            ImportedLinkedCommitCopyStore.key(root.path): history.recordJson,
-            ImportedLinkedCommitEditStore.key(root.path): edits.recordJson,
-            InspectedFolderStore.key: jsonEncode([root.path]),
-            ImportedLinkedCommitEditComparisonStore.runtimeKey: jsonEncode(
-              RuntimeSetup(python: python).toJson(),
-            ),
-          });
-        var loads = 0;
-        final diagnosticsHost = NativeImportedLinkedDartDiagnosticsHost(
-          loadAssets: () async {
-            loads++;
-            return {
-              for (final name in sdkAssets)
-                name: File('tools/$name').readAsStringSync(),
-            };
-          },
-        );
-        final controller = ImportedLinkedDartDiagnosticsController(
-          compared: compared,
-          observation: comparisonObserved,
-          store: ImportedLinkedDartDiagnosticsStore(records),
-          host: diagnosticsHost,
-        );
-        addTearDown(() async {
-          controller.dispose();
-          await controller.cleanupFuture;
         });
-        await controller.load();
-        expect(loads, 0);
-        final sdkReview = await controller.prepareSdkReview(
-          Platform.environment['ASG_PUBLISHER_SDK']!,
-        );
-        expect(sdkReview, isNotNull);
-        expect(loads, 0);
-        await controller.reviewSdk(sdkReview!);
-        expect(controller.sdkReviewCurrent, true);
-        final diagnostic = controller.diagnosticRequest!;
-        expect(diagnostic.supportManifest, isNull);
-        await controller.diagnose(diagnostic);
+      var loads = 0;
+      final diagnosticsHost = NativeImportedLinkedDartDiagnosticsHost(
+        loadAssets: () async {
+          loads++;
+          return {
+            for (final name in sdkAssets)
+              name: File('tools/$name').readAsStringSync(),
+          };
+        },
+      );
+      final controller = ImportedLinkedDartDiagnosticsController(
+        compared: compared,
+        observation: comparisonObserved,
+        store: ImportedLinkedDartDiagnosticsStore(records),
+        host: diagnosticsHost,
+      );
+      addTearDown(() async {
+        controller.dispose();
+        await controller.cleanupFuture;
+      });
+      await controller.load();
+      expect(loads, 0);
+      expect(controller.includeCapturedSupport, false);
+      if (captured) {
+        expect(controller.canIncludeCapturedSupport, true);
+        controller.setIncludeCapturedSupport(true);
+      }
+      final sdkReview = await controller.prepareSdkReview(
+        Platform.environment['ASG_PUBLISHER_SDK']!,
+      );
+      expect(sdkReview, isNotNull);
+      expect(loads, 0);
+      await controller.reviewSdk(sdkReview!);
+      expect(controller.sdkReviewCurrent, true);
+      final diagnostic = controller.diagnosticRequest!;
+      if (captured) {
+        final peer = diagnostic.supportManifest!.files.single;
+        expect(peer.path, 'lib/helper.dart');
         expect(
-          controller.result!.status,
-          ImportedLinkedDartDiagnosticsStatus.clean,
+          peer.digest,
+          sha256.convert(utf8.encode('const answer = 42;\n')).toString(),
         );
-        expect(controller.resultCurrent, true);
-        expect(loads, 2);
-        expect(diagnosticsHost.cleanupConfirmed, true);
-        expect(controller.result!.authorizesExecution, false);
-      },
-    );
+      } else {
+        expect(diagnostic.supportManifest, isNull);
+      }
+      await controller.diagnose(diagnostic);
+      expect(
+        controller.result!.status,
+        ImportedLinkedDartDiagnosticsStatus.clean,
+      );
+      expect(controller.resultCurrent, true);
+      expect(loads, 2);
+      expect(diagnosticsHost.cleanupConfirmed, true);
+      expect(controller.result!.authorizesExecution, false);
+    });
   }
 
   test('actual fixture facts match trusted readonly scanner including modes and Git directory ordering', () async {
