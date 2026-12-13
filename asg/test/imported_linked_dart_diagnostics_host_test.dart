@@ -1577,6 +1577,24 @@ void main() {
         expect(loads, 2);
         expect(diagnosticsHost.cleanupConfirmed, false);
         expect(controller.cleanupUncertain, true);
+        await File('${compared.proposedCopy}/lib/main.dart')
+            .writeAsString(replacement);
+        await controller.load();
+        await controller.diagnose(diagnostic);
+        expect(loads, 2);
+        expect(controller.cleanupUncertain, true);
+        expect(diagnosticsHost.cleanupConfirmed, false);
+        expect(controller.canDiagnose, false);
+        expect(controller.result, isNull);
+        expect(controller.resultCurrent, false);
+        expect(
+          records.values[ImportedLinkedCommitCopyStore.key(root.path)],
+          copiesBefore,
+        );
+        expect(
+          records.values[ImportedLinkedCommitEditStore.key(root.path)],
+          editsBefore,
+        );
         return;
       }
       if (scope == 'sdk-journal-withdrawn') {
