@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:asg/controllers/imported_linked_dart_diagnostics_controller.dart';
 import 'package:asg/controllers/imported_plan_controller.dart';
 import 'package:asg/controllers/imported_linked_commit_proposal_controller.dart';
+import 'package:asg/controllers/imported_linked_commit_copy_controller.dart';
 import 'package:asg/services/imported_linked_commit_proposal_store.dart';
 import 'package:asg/services/imported_plan_store.dart';
 import 'package:asg/services/imported_linked_commit_source_store.dart';
@@ -1267,10 +1268,7 @@ void main() {
       );
       expect(proposalReview.canSave, false);
       final destination = await Directory('${base.path}/copies').create();
-      final request = linkedCopyIntent(
-        saved: proposal,
-        destination: destination.path,
-      );
+
       final copyHost = NativeImportedLinkedCommitCopyHost(
         loadAssets: () async => {
           for (final name in [
@@ -1282,12 +1280,35 @@ void main() {
         },
       );
       addTearDown(copyHost.dispose);
-      final copied = await copyHost.prepare(request);
+      final copyStore = ImportedLinkedCommitCopyStore(planningRecords);
+      final copyAdmission = ImportedLinkedCommitCopyController(
+        root: root.path,
+        inspection: inspection,
+        expectedHistoryDigest: proposal.digest,
+        store: copyStore,
+        host: copyHost,
+        attemptId: () => 'e' * 32,
+      );
+      addTearDown(copyAdmission.dispose);
+      await copyAdmission.load();
+      expect(copyAdmission.error, isNull);
+      expect(copyAdmission.canReview, true);
+      expect(copyAdmission.canPrepare, false);
+      await copyAdmission.review(destination.path);
+      expect(copyAdmission.error, isNull);
+      expect(copyAdmission.canPrepare, true);
+      final request = copyAdmission.draft!;
+      await copyAdmission.prepare(request);
+      expect(copyAdmission.error, isNull);
+      final copied = copyAdmission.reported!;
       expect(copied.status, ImportedLinkedCommitCopyStatus.prepared);
       expect(copyHost.cleanupConfirmed, true);
-      final history = ImportedLinkedCommitCopyRecord.empty(root.path)
-          .begin(request, DateTime.utc(2026, 12, 13))
-          .settle(request, copied, DateTime.utc(2026, 12, 13));
+      final history = copyAdmission.history!;
+      expect(
+        copyStore.history(root.path).record.recordJson,
+        history.recordJson,
+      );
+      expect(copyAdmission.canPrepare, false);
       expect(history.lastPrepared, isNotNull);
       expect(
         File('${copied.copyPath}/lib/main.dart').readAsBytesSync(),
