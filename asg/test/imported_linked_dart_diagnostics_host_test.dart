@@ -15,6 +15,13 @@ import 'package:asg/services/inspected_folder_store.dart';
 import 'package:asg/models/runtime_setup.dart';
 import 'package:asg/services/project_inspector.dart';
 import 'package:asg/services/imported_head_index_host_native.dart';
+import 'package:asg/services/imported_index_host_native.dart';
+import 'package:asg/services/imported_workfile_host_native.dart';
+import 'package:asg/models/imported_index_observation.dart';
+import 'package:asg/models/imported_linked_index_intent.dart';
+import 'package:asg/models/imported_linked_workfile_intent.dart';
+import 'package:asg/models/imported_workfile_comparison.dart';
+import 'package:asg/models/imported_linked_head_index_intent.dart';
 import 'package:asg/models/imported_head_index_observation.dart';
 import 'package:asg/services/project_metadata_host_native.dart';
 
@@ -1069,36 +1076,65 @@ void main() {
       await File('${metadata.path}/commondir').writeAsString('../..\n');
       final index = nativeIndexFixture();
       await File('${metadata.path}/index').writeAsBytes(index);
-      final baseIntent = source_fixture.forRoot(
-        root.path,
-        python,
-        'a',
-        commit: ids.$1,
-        indexHash: sha256.convert(index).toString(),
-        indexLength: index.length,
-      );
       await Directory('${root.path}/lib').create();
       await File('${root.path}/lib/main.dart').writeAsBytes(sourceBytes);
-      final acquiredHead = ImportedHeadIndexRequest.restore(
-        jsonEncode({
-          ...jsonDecode(baseIntent.headRequest.requestJson)
-              as Map<String, dynamic>,
-          'selected_files': [
-            {
-              'path': 'lib/main.dart',
-              'index_mode': '100644',
-              'index_oid': '61' * 20,
-              'working_sha256': sha256.convert(sourceBytes).toString(),
-              'working_byte_length': sourceBytes.length,
-              'working_raw_blob': sha1.convert([
-                ...utf8.encode('blob ${sourceBytes.length}'),
-                0,
-                ...sourceBytes,
-              ]).toString(),
-              'working_executable': false,
-            },
-          ],
-        }),
+      final indexRequest = ImportedIndexReadRequest.linked(
+        intent: ImportedLinkedIndexIntent(
+          root: root.path,
+          metadataRoot: metadata.path,
+          python: python,
+        ),
+        readId: 'a' * 32,
+      );
+      final indexHost = NativeImportedIndexHost(
+        loadAssets: () async => {
+          for (final name in [
+            'imported_index.py',
+            'git_head_metadata.py',
+            'imported_linked_index.py',
+          ])
+            name: File('tools/$name').readAsStringSync(),
+        },
+      );
+      addTearDown(indexHost.dispose);
+      final indexObservation = await indexHost.inspect(indexRequest);
+      expect(indexObservation.observed, true, reason: indexObservation.reason);
+      expect(indexHost.cleanupConfirmed, true);
+      final workfileRequest = ImportedWorkfileRequest.linked(
+        intent: ImportedLinkedWorkfileIntent(
+          indexRequest: indexRequest,
+          indexObservation: indexObservation,
+          paths: ['lib/main.dart'],
+          comparisonId: 'b' * 32,
+        ),
+      );
+      final workfileHost = NativeImportedWorkfileHost(
+        loadAssets: () async => {
+          for (final name in [
+            'imported_workfile_comparison.py',
+            'imported_index.py',
+            'git_head_metadata.py',
+            'imported_linked_index.py',
+            'imported_linked_workfile_comparison.py',
+          ])
+            name: File('tools/$name').readAsStringSync(),
+        },
+      );
+      addTearDown(workfileHost.dispose);
+      final workfileObservation = await workfileHost.inspect(workfileRequest);
+      expect(
+        workfileObservation.observed,
+        true,
+        reason: workfileObservation.reason,
+      );
+      expect(workfileHost.cleanupConfirmed, true);
+      final acquiredHead = ImportedHeadIndexRequest.linked(
+        intent: ImportedLinkedHeadIndexIntent(
+          workfileRequest: workfileRequest,
+          workfileObservation: workfileObservation,
+          commonRoot: common.path,
+          readId: 'c' * 32,
+        ),
       );
       final headHost = NativeImportedHeadIndexHost(
         loadAssets: () async => {
@@ -1130,11 +1166,11 @@ void main() {
       final intent = ImportedLinkedCommitSourceIntent(
         headRequest: acquiredHead,
         headObservation: headObservation,
-        commit: baseIntent.commit,
+        commit: ids.$1,
         paths: captured
             ? ['lib/main.dart', 'lib/helper.dart']
             : ['lib/main.dart'],
-        readId: baseIntent.readId,
+        readId: 'd' * 32,
       );
       final sourceHost = NativeImportedLinkedCommitSourceHost(
         loadAssets: () async => {
