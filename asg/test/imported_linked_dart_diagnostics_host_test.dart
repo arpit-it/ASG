@@ -1028,6 +1028,7 @@ void main() {
     'peer-withdrawn',
     'journal-withdrawn',
     'sdk-journal-withdrawn',
+    'sdk-copy-withdrawn',
     'head-withdrawn',
   ]) {
     test('production source receipt original chain scope=$scope', () async {
@@ -1555,6 +1556,29 @@ void main() {
       await controller.reviewSdk(sdkReview!);
       expect(controller.sdkReviewCurrent, true);
       final diagnostic = controller.diagnosticRequest!;
+      if (scope == 'sdk-copy-withdrawn') {
+        final copiesBefore = history.recordJson;
+        final editsBefore = edits.recordJson;
+        await File('${compared.proposedCopy}/lib/main.dart')
+            .writeAsString('void main() { print(99); }\n');
+        await controller.diagnose(diagnostic);
+        expect(controller.result, isNull);
+        expect(controller.error, isNotNull);
+        expect(controller.canDiagnose, false);
+        expect(controller.resultCurrent, false);
+        expect(
+          records.values[ImportedLinkedCommitCopyStore.key(root.path)],
+          copiesBefore,
+        );
+        expect(
+          records.values[ImportedLinkedCommitEditStore.key(root.path)],
+          editsBefore,
+        );
+        expect(loads, 2);
+        expect(diagnosticsHost.cleanupConfirmed, false);
+        expect(controller.cleanupUncertain, true);
+        return;
+      }
       if (scope == 'sdk-journal-withdrawn') {
         expect(loads, 1);
         final key = ImportedLinkedCommitEditStore.key(root.path);
