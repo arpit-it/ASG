@@ -24,7 +24,7 @@ import 'live_model_config.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  Future<void> exercise({required bool live}) async {
+  Future<void> exercise({required bool live, bool mismatched = false}) async {
     // The operator assigns the exclusive runtime before opting into this test.
     if (live) {
       await checkSourceRequestLiveReadiness(
@@ -49,6 +49,10 @@ void main() {
       liveModelId,
       'Supplied response for the owned acceptance fixture.',
     );
+    final wrong = SuppliedAdvisoryTransportClient(
+      'PRIVATE_WRONG_RESPONSE_MODEL',
+      'This response must never replace the saved answer.',
+    );
     try {
       var records = await StudioDatabase.migrate(database, prefs);
       await InspectedFolderStore(records).save('/project');
@@ -72,7 +76,11 @@ void main() {
                   maxTokens: 512,
                   totalTimeout: const Duration(minutes: 2),
                 )
-              : LocalModelProvider(config, client: supplied, maxTokens: 512);
+              : LocalModelProvider(
+                  config,
+                  client: mismatched && factories > 1 ? wrong : supplied,
+                  maxTokens: 512,
+                );
         },
         requestLimit: const Duration(minutes: 2),
       )..load();
@@ -124,6 +132,16 @@ void main() {
       }
       final encoded = saved.encode();
       final completedRecords = await snapshot();
+      if (mismatched) {
+        await active.ask('Reject the wrong model.', confirm: (_) async => true);
+        expect(active.error, isNotNull);
+        expect(active.error, isNot(contains('PRIVATE_WRONG_RESPONSE_MODEL')));
+        expect(active.saved!.encode(), encoded);
+        expect(active.unsaved, isNull);
+        expect(active.draft, isEmpty);
+        expect(wrong.requests, hasLength(1));
+        expect(await snapshot(), completedRecords);
+      }
       active.dispose();
       active = null;
       await database.close();
@@ -137,12 +155,13 @@ void main() {
       )..load();
       expect(active.saved!.encode(), encoded);
       expect(await snapshot(), completedRecords);
-      expect(factories, 1);
+      expect(factories, mismatched ? 2 : 1);
     } finally {
       preserve = active?.cleanupUncertain ?? false;
       try {
         active?.dispose();
         supplied.close();
+        wrong.close();
         await database.close();
       } catch (_) {
         preserve = true;
@@ -150,6 +169,11 @@ void main() {
       }
     }
   }
+
+  test(
+    'native prior advisory survives mismatched response model and cold reopen',
+    () => exercise(live: false, mismatched: true),
+  );
 
   for (final mode in ['error', 'stop', 'dispose']) {
     test(
