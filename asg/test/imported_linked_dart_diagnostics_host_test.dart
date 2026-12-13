@@ -1492,15 +1492,15 @@ void main() {
           scope != 'journal-withdrawn') {
         return;
       }
-      final records = SavingRecords()
-        ..values.addAll({
-          ImportedLinkedCommitCopyStore.key(root.path): history.recordJson,
-          ImportedLinkedCommitEditStore.key(root.path): edits.recordJson,
-          InspectedFolderStore.key: jsonEncode([root.path]),
-          ImportedLinkedCommitEditComparisonStore.runtimeKey: jsonEncode(
-            RuntimeSetup(python: python).toJson(),
-          ),
-        });
+      final records = planningRecords;
+      expect(
+        records.values[ImportedLinkedCommitCopyStore.key(root.path)],
+        history.recordJson,
+      );
+      expect(
+        records.values[ImportedLinkedCommitEditStore.key(root.path)],
+        edits.recordJson,
+      );
       var loads = 0;
       final diagnosticsHost = NativeImportedLinkedDartDiagnosticsHost(
         loadAssets: () async {
