@@ -11,6 +11,7 @@ import 'package:asg/controllers/imported_plan_controller.dart';
 import 'package:asg/controllers/imported_linked_commit_proposal_controller.dart';
 import 'package:asg/controllers/imported_linked_commit_copy_controller.dart';
 import 'package:asg/controllers/imported_linked_commit_copy_recheck_controller.dart';
+import 'package:asg/controllers/imported_linked_commit_edit_controller.dart';
 import 'package:asg/services/imported_linked_commit_copy_recheck_store.dart';
 import 'package:asg/services/imported_linked_commit_proposal_store.dart';
 import 'package:asg/services/imported_plan_store.dart';
@@ -1361,16 +1362,6 @@ void main() {
       expect(recheckHost.cleanupConfirmed, true);
       final proposedDestination = await Directory('${base.path}/proposed')
           .create();
-      final edit = editRequest(
-        (
-          saved: proposal,
-          history: history,
-          read: recheckRequest,
-          observed: rechecked,
-        ),
-        destination: proposedDestination.path,
-        python: python,
-      );
       final editHost = NativeImportedLinkedCommitEditHost(
         loadAssets: () async => {
           for (final name in [
@@ -1382,12 +1373,42 @@ void main() {
         },
       );
       addTearDown(editHost.dispose);
-      final edited = await editHost.prepare(edit);
+      final editStore = ImportedLinkedCommitEditStore(planningRecords);
+      final editAdmission = ImportedLinkedCommitEditController(
+        root: root.path,
+        inspection: inspection,
+        expectedCopyDigest: history.digest,
+        store: editStore,
+        host: editHost,
+        reader: recheckHost,
+        attemptId: () => 'f' * 32,
+      );
+      addTearDown(editAdmission.dispose);
+      await editAdmission.load();
+      expect(editAdmission.error, isNull);
+      expect(editAdmission.canReview, true);
+      expect(editAdmission.canPrepare, false);
+      final readReview = editAdmission.readReview!;
+      await editAdmission.review(
+        proposedDestination.path,
+        readAuthorized: true,
+        expectedReview: readReview,
+      );
+      expect(editAdmission.error, isNull);
+      expect(editAdmission.canPrepare, true);
+      final edit = editAdmission.draft!;
+      await editAdmission.prepare(edit);
+      expect(editAdmission.error, isNull);
+      final edited = editAdmission.reported!;
       expect(edited.status, ImportedLinkedCommitEditStatus.prepared);
       expect(editHost.cleanupConfirmed, true);
-      final edits = ImportedLinkedCommitEditRecord.empty(root.path)
-          .begin(edit, DateTime.utc(2026, 12, 13))
-          .settle(edit, edited, DateTime.utc(2026, 12, 13));
+      expect(recheckHost.cleanupConfirmed, true);
+      final edits = editAdmission.history!;
+      expect(
+        (await editStore.history(root.path)).record.recordJson,
+        edits.recordJson,
+      );
+      expect(editAdmission.canPrepare, false);
       final compared = ImportedLinkedCommitEditComparisonRequest.create(
         copyHistory: history,
         editHistory: edits,
