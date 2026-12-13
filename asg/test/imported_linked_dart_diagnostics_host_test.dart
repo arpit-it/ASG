@@ -1000,7 +1000,13 @@ void main() {
     f = await sdkFixture();
   });
   tearDown(() async => f.clean());
-  for (final scope in ['selected', 'withdrawn', 'captured', 'peer-withdrawn']) {
+  for (final scope in [
+    'selected',
+    'withdrawn',
+    'captured',
+    'peer-withdrawn',
+    'journal-withdrawn',
+  ]) {
     test('production source receipt original chain scope=$scope', () async {
       final withdrawBaseline = scope == 'withdrawn';
       final captured = scope == 'captured' || scope == 'peer-withdrawn';
@@ -1246,7 +1252,10 @@ void main() {
         );
         return;
       }
-      if (!Platform.environment.containsKey('ASG_PUBLISHER_SDK')) return;
+      if (!Platform.environment.containsKey('ASG_PUBLISHER_SDK') &&
+          scope != 'journal-withdrawn') {
+        return;
+      }
       final records = SavingRecords()
         ..values.addAll({
           ImportedLinkedCommitCopyStore.key(root.path): history.recordJson,
@@ -1279,6 +1288,24 @@ void main() {
       await controller.load();
       expect(loads, 0);
       expect(controller.includeCapturedSupport, false);
+      if (scope == 'journal-withdrawn') {
+        final key = ImportedLinkedCommitEditStore.key(root.path);
+        final editJournal = records.values.remove(key)!;
+        final prepared = await controller.prepareSdkReview(f.request.sdkRoot);
+        expect(prepared, isNull);
+        expect(loads, 0);
+        expect(controller.sdkReviewCurrent, false);
+        expect(controller.canDiagnose, false);
+        expect(controller.diagnosticRequest, isNull);
+        expect(edits.recordJson, editJournal);
+        records.values[key] = editJournal;
+        await controller.load();
+        expect(records.values[key], editJournal);
+        expect(controller.sdkReviewCurrent, false);
+        expect(controller.canDiagnose, false);
+        expect(loads, 0);
+        return;
+      }
       if (captured) {
         expect(controller.canIncludeCapturedSupport, true);
         controller.setIncludeCapturedSupport(true);
