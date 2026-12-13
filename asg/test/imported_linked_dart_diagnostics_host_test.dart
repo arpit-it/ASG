@@ -10,6 +10,8 @@ import 'package:asg/controllers/imported_linked_dart_diagnostics_controller.dart
 import 'package:asg/controllers/imported_plan_controller.dart';
 import 'package:asg/controllers/imported_linked_commit_proposal_controller.dart';
 import 'package:asg/controllers/imported_linked_commit_copy_controller.dart';
+import 'package:asg/controllers/imported_linked_commit_copy_recheck_controller.dart';
+import 'package:asg/services/imported_linked_commit_copy_recheck_store.dart';
 import 'package:asg/services/imported_linked_commit_proposal_store.dart';
 import 'package:asg/services/imported_plan_store.dart';
 import 'package:asg/services/imported_linked_commit_source_store.dart';
@@ -1314,11 +1316,6 @@ void main() {
         File('${copied.copyPath}/lib/main.dart').readAsBytesSync(),
         sourceBytes,
       );
-      final recheckRequest = ImportedLinkedCommitCopyRecheckRequest.create(
-        history: history,
-        python: python,
-        recheckId: 'b' * 32,
-      );
       final recheckHost = NativeImportedLinkedCommitCopyRecheckHost(
         loadAssets: () async => {
           for (final name in [
@@ -1329,12 +1326,28 @@ void main() {
         },
       );
       addTearDown(recheckHost.dispose);
+      final recheckAdmission = ImportedLinkedCommitCopyRecheckController(
+        root: root.path,
+        store: ImportedLinkedCommitCopyRecheckStore(planningRecords),
+        host: recheckHost,
+        expectedHistoryDigest: history.digest,
+        recheckId: () => 'b' * 32,
+      );
+      addTearDown(recheckAdmission.dispose);
+      await recheckAdmission.load();
+      expect(recheckAdmission.error, isNull);
+      expect(recheckAdmission.canRecheck, true);
+      expect(recheckAdmission.resultCurrent, false);
+      final recheckRequest = recheckAdmission.request!;
       final historyRecord = history.recordJson;
       if (withdrawBaseline) {
         await File('${copied.copyPath}/lib/main.dart')
             .writeAsString('const changedAfterCopyReceipt = 1;\n');
       }
-      final rechecked = await recheckHost.recheck(recheckRequest);
+      await recheckAdmission.recheck(recheckRequest);
+      final rechecked = recheckAdmission.result!;
+      expect(recheckAdmission.resultRequest, same(recheckRequest));
+      expect(copyStore.history(root.path).record.recordJson, historyRecord);
       if (withdrawBaseline) {
         expect(rechecked.status, ImportedLinkedCommitCopyRecheckStatus.changed);
         expect(recheckHost.cleanupConfirmed, true);
@@ -1343,6 +1356,8 @@ void main() {
         return;
       }
       expect(rechecked.status, ImportedLinkedCommitCopyRecheckStatus.matching);
+      expect(recheckAdmission.error, isNull);
+      expect(recheckAdmission.resultCurrent, true);
       expect(recheckHost.cleanupConfirmed, true);
       final proposedDestination = await Directory('${base.path}/proposed')
           .create();
