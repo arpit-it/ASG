@@ -8,6 +8,8 @@ import 'dart:typed_data';
 
 import 'package:asg/controllers/imported_linked_dart_diagnostics_controller.dart';
 import 'package:asg/controllers/imported_plan_controller.dart';
+import 'package:asg/controllers/imported_linked_commit_proposal_controller.dart';
+import 'package:asg/services/imported_linked_commit_proposal_store.dart';
 import 'package:asg/services/imported_plan_store.dart';
 import 'package:asg/services/imported_linked_commit_source_store.dart';
 import 'package:asg/services/imported_linked_dart_diagnostics_store.dart';
@@ -1241,12 +1243,29 @@ void main() {
       final replacement = captured
           ? "import 'helper.dart'; void main() { print(answer); }\n"
           : 'void main() { print(42); }\n';
-      final proposal = ImportedLinkedCommitProposalRecord.create(
+      final proposalStore = ImportedLinkedCommitProposalStore(planningRecords);
+      final proposalReview = ImportedLinkedCommitProposalController(
+        inspection: inspection,
         context: context,
-        plan: plan,
-        proposal: preview(context, plan: plan, replacement: replacement),
-        recordedAt: DateTime.utc(2026, 12, 13),
+        store: proposalStore,
       );
+      addTearDown(proposalReview.dispose);
+      await proposalReview.load();
+      expect(proposalReview.error, isNull);
+      expect(proposalReview.canPreview, true);
+      expect(proposalReview.saved, isNull);
+      await proposalReview.preview('lib/main.dart', replacement);
+      expect(proposalReview.error, isNull);
+      expect(proposalReview.canSave, true);
+      final reviewedProposal = proposalReview.proposal!;
+      await proposalReview.save(reviewedProposal);
+      expect(proposalReview.error, isNull);
+      final proposal = proposalReview.saved!;
+      expect(
+        proposalStore.history(root.path).record!.encode(),
+        proposal.encode(),
+      );
+      expect(proposalReview.canSave, false);
       final destination = await Directory('${base.path}/copies').create();
       final request = linkedCopyIntent(
         saved: proposal,
