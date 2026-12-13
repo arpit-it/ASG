@@ -113,9 +113,25 @@ class AgentSessionRunStatusStore {
       final execution = AgentExecutionCheckpointStore(records)
           .load(executionId);
       final tasks = run?.snapshot.tasks;
-      if (run == null ||
+      // The saved session references dispatch revision three. Later retry
+      // cycles can reuse the task ID; their phases cannot describe this run.
+      final elapsed = execution == null ? -1 : execution.revision - 3;
+      final attributable =
+          execution != null &&
+          switch (execution.phase) {
+            AgentExecutionPhase.created ||
+            AgentExecutionPhase.planning => false,
+            AgentExecutionPhase.executing || AgentExecutionPhase.recovering =>
+              execution.dispatchId == reference.dispatchId,
+            AgentExecutionPhase.verifying => elapsed == 1 || elapsed == 2,
+            AgentExecutionPhase.reviewing => elapsed == 2 || elapsed == 3,
+            AgentExecutionPhase.completed => elapsed == 3 || elapsed == 4,
+            AgentExecutionPhase.awaitingApproval ||
+            AgentExecutionPhase.cancelled => elapsed >= 2 && elapsed <= 4,
+          };
+      if (!attributable ||
+          run == null ||
           tasks == null ||
-          execution == null ||
           execution.revision < 3 ||
           run.finished == execution.requiresReconciliation ||
           (execution.phase == AgentExecutionPhase.completed &&
