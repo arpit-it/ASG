@@ -76,6 +76,13 @@ void main() {
         },
         requestLimit: const Duration(minutes: 2),
       )..load();
+      Future<Map<String, String>> snapshot() async => {
+        for (final row in await StoreRef<String, String>(
+          'records',
+        ).find(database))
+          row.key: row.value,
+      };
+      final beforeDenied = await snapshot();
       await active.ask(
         'Explain this owned fixture.',
         confirm: (_) async => false,
@@ -83,6 +90,7 @@ void main() {
       expect(factories, 0);
       expect(supplied.requests, isEmpty);
       expect(active.saved, isNull);
+      expect(await snapshot(), beforeDenied);
       await active.ask(
         'Explain the captured Dart source in two sentences. Do not claim you ran it.',
         confirm: (_) async {
@@ -115,6 +123,7 @@ void main() {
         expect(body['max_tokens'], 512);
       }
       final encoded = saved.encode();
+      final completedRecords = await snapshot();
       active.dispose();
       active = null;
       await database.close();
@@ -127,6 +136,7 @@ void main() {
         createProvider: (_) => throw StateError('Reopening must not dispatch.'),
       )..load();
       expect(active.saved!.encode(), encoded);
+      expect(await snapshot(), completedRecords);
       expect(factories, 1);
     } finally {
       preserve = active?.cleanupUncertain ?? false;
