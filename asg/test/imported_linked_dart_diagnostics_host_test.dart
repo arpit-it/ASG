@@ -1000,10 +1000,10 @@ void main() {
     f = await sdkFixture();
   });
   tearDown(() async => f.clean());
-  for (final scope in ['selected', 'withdrawn', 'captured']) {
+  for (final scope in ['selected', 'withdrawn', 'captured', 'peer-withdrawn']) {
     test('production source receipt original chain scope=$scope', () async {
       final withdrawBaseline = scope == 'withdrawn';
-      final captured = scope == 'captured';
+      final captured = scope == 'captured' || scope == 'peer-withdrawn';
       const python =
           '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12';
       final created = await Directory.systemTemp.createTemp('asg-copy-chain-');
@@ -1218,6 +1218,34 @@ void main() {
         ImportedLinkedCommitEditComparisonStatus.matching,
       );
       expect(comparisonHost.cleanupConfirmed, true);
+      if (scope == 'peer-withdrawn') {
+        final oldComparison = comparisonObserved.recordJson;
+        final oldCopies = history.recordJson, oldEdits = edits.recordJson;
+        await File('${compared.proposedCopy}/lib/helper.dart')
+            .writeAsString('const answer = 99;\n');
+        final changed = await comparisonHost.compare(compared);
+        expect(
+          changed.status,
+          ImportedLinkedCommitEditComparisonStatus.changed,
+        );
+        expect(comparisonHost.cleanupConfirmed, true);
+        expect(comparisonObserved.recordJson, oldComparison);
+        expect(history.recordJson, oldCopies);
+        expect(edits.recordJson, oldEdits);
+        expect(
+          () => ImportedLinkedDartSdkReviewRequest.create(
+            copyHistory: history,
+            editHistory: edits,
+            compared: compared,
+            observation: changed,
+            python: python,
+            sdkRoot: f.request.sdkRoot,
+            reviewId: 'a' * 32,
+          ),
+          throwsFormatException,
+        );
+        return;
+      }
       if (!Platform.environment.containsKey('ASG_PUBLISHER_SDK')) return;
       final records = SavingRecords()
         ..values.addAll({
