@@ -7,6 +7,12 @@ import 'dart:io';
 
 import 'package:asg/controllers/imported_advisory_controller.dart';
 import 'package:asg/models/local_model_config.dart';
+import 'package:asg/services/project_inspector.dart';
+import 'package:asg/services/project_metadata_host_native.dart';
+import 'package:asg/models/project_source_observation.dart';
+import 'package:asg/models/imported_source_context.dart';
+import 'package:asg/models/requirements_board.dart';
+import 'package:asg/services/project_source_host_native.dart';
 import 'package:asg/services/imported_advisory_store.dart';
 import 'package:asg/services/inspected_folder_store.dart';
 import 'package:asg/services/model_settings_store.dart';
@@ -24,7 +30,11 @@ import 'live_model_config.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  Future<void> exercise({required bool live, bool mismatched = false}) async {
+  Future<void> exercise({
+    required bool live,
+    bool mismatched = false,
+    bool nativeCapture = false,
+  }) async {
     // The operator assigns the exclusive runtime before opting into this test.
     if (live) {
       await checkSourceRequestLiveReadiness(
@@ -55,14 +65,63 @@ void main() {
     );
     try {
       var records = await StudioDatabase.migrate(database, prefs);
-      await InspectedFolderStore(records).save('/project');
+      var inspection = finding();
+      var context = capturedSource();
+      if (nativeCapture) {
+        final createdRoot = await Directory('${directory.path}/source')
+            .create();
+        final root = Directory(await createdRoot.resolveSymbolicLinks());
+        final source = File('${root.path}/lib/main.dart');
+        await source.parent.create();
+        const text = 'void main() {}\n';
+        await source.writeAsString(text);
+        await File('${root.path}/pubspec.yaml').writeAsString(
+          'name: owned_fixture\nenvironment:\n  sdk: ^3.0.0\ndependencies:\n  flutter:\n    sdk: flutter\n',
+        );
+        await Directory('${root.path}/web').create();
+        final inspector = ProjectInspector(
+          host: NativeProjectMetadataHost(
+            loadAsset: () => File('tools/project_metadata.py').readAsString(),
+          ),
+        );
+        try {
+          inspection = await inspector.inspect(
+            root.path,
+            python: '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12',
+          );
+          expect(inspection.packageName, 'owned_fixture');
+          expect(inspection.runners, ['web']);
+        } finally {
+          await inspector.dispose();
+        }
+        final request = ProjectSourceReadRequest(
+          root: root.path,
+          python: '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12',
+          selectedPaths: ['lib/main.dart'],
+        );
+        final sourceHost = NativeProjectSourceHost();
+        try {
+          final observation = await sourceHost.inspect(request);
+          expect(observation.files.single.text, text);
+          context = ImportedSourceContext.capture(
+            inspection: inspection,
+            requirements: RequirementsBoard(),
+            request: request,
+            observation: observation,
+          );
+          expect(await source.readAsString(), text);
+          expect(context.sourceVerified, false);
+        } finally {
+          await sourceHost.dispose();
+        }
+      }
+      await InspectedFolderStore(records).save(inspection.root);
       await ModelSettingsStore(
         records,
       ).save(const LocalModelConfig(model: liveModelId, chatOutputTokens: 512));
-      final context = capturedSource();
       var factories = 0;
       active = ImportedAdvisoryController(
-        inspection: finding(),
+        inspection: inspection,
         context: context,
         store: ImportedAdvisoryStore(records),
         createProvider: (config) {
@@ -148,7 +207,7 @@ void main() {
       database = await databaseFactoryIo.openDatabase(path);
       records = await StudioDatabase.migrate(database, prefs);
       active = ImportedAdvisoryController(
-        inspection: finding(),
+        inspection: inspection,
         context: context,
         store: ImportedAdvisoryStore(records),
         createProvider: (_) => throw StateError('Reopening must not dispatch.'),
@@ -169,6 +228,12 @@ void main() {
       }
     }
   }
+
+  test(
+    'original native captured source binds advisory to cold reopened storage',
+    () => exercise(live: false, nativeCapture: true),
+    skip: !Platform.isMacOS,
+  );
 
   test(
     'native prior advisory survives mismatched response model and cold reopen',
