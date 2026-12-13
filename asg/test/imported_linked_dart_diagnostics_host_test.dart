@@ -12,6 +12,7 @@ import 'package:asg/controllers/imported_linked_commit_proposal_controller.dart'
 import 'package:asg/controllers/imported_linked_commit_copy_controller.dart';
 import 'package:asg/controllers/imported_linked_commit_copy_recheck_controller.dart';
 import 'package:asg/controllers/imported_linked_commit_edit_controller.dart';
+import 'package:asg/controllers/imported_linked_commit_edit_comparison_controller.dart';
 import 'package:asg/services/imported_linked_commit_copy_recheck_store.dart';
 import 'package:asg/services/imported_linked_commit_proposal_store.dart';
 import 'package:asg/services/imported_plan_store.dart';
@@ -1409,21 +1410,6 @@ void main() {
         edits.recordJson,
       );
       expect(editAdmission.canPrepare, false);
-      final compared = ImportedLinkedCommitEditComparisonRequest.create(
-        copyHistory: history,
-        editHistory: edits,
-        selectedAttemptId: edit.attemptId,
-        python: python,
-        comparisonId: 'f' * 32,
-      );
-      expect(
-        File('${compared.originalCopy}/lib/main.dart').readAsBytesSync(),
-        sourceBytes,
-      );
-      expect(
-        File('${compared.proposedCopy}/lib/main.dart').readAsStringSync(),
-        replacement,
-      );
       final comparisonHost = NativeImportedLinkedCommitEditComparisonHost(
         loadAssets: () async => {
           for (final name in [
@@ -1435,7 +1421,34 @@ void main() {
         },
       );
       addTearDown(comparisonHost.dispose);
-      final comparisonObserved = await comparisonHost.compare(compared);
+      final comparisonAdmission = ImportedLinkedCommitEditComparisonController(
+        root: root.path,
+        selectedAttemptId: edit.attemptId,
+        expectedEditHistoryDigest: edits.digest,
+        store: ImportedLinkedCommitEditComparisonStore(planningRecords),
+        host: comparisonHost,
+        comparisonId: () => 'f' * 32,
+      );
+      addTearDown(comparisonAdmission.dispose);
+      await comparisonAdmission.load();
+      expect(comparisonAdmission.error, isNull);
+      expect(comparisonAdmission.canCompare, true);
+      expect(comparisonAdmission.resultCurrent, false);
+      final compared = comparisonAdmission.request!;
+      expect(
+        File('${compared.originalCopy}/lib/main.dart').readAsBytesSync(),
+        sourceBytes,
+      );
+      expect(
+        File('${compared.proposedCopy}/lib/main.dart').readAsStringSync(),
+        replacement,
+      );
+      await comparisonAdmission.compare(compared);
+      expect(comparisonAdmission.error, isNull);
+      expect(comparisonAdmission.resultRequest, same(compared));
+      expect(comparisonAdmission.resultCurrent, true);
+      expect(comparisonAdmission.canCompare, false);
+      final comparisonObserved = comparisonAdmission.result!;
       expect(
         comparisonObserved.status,
         ImportedLinkedCommitEditComparisonStatus.matching,
@@ -1446,7 +1459,13 @@ void main() {
         final oldCopies = history.recordJson, oldEdits = edits.recordJson;
         await File('${compared.proposedCopy}/lib/helper.dart')
             .writeAsString('const answer = 99;\n');
-        final changed = await comparisonHost.compare(compared);
+        await comparisonAdmission.load();
+        expect(comparisonAdmission.error, isNull);
+        expect(comparisonAdmission.resultCurrent, false);
+        final changedRequest = comparisonAdmission.request!;
+        await comparisonAdmission.compare(changedRequest);
+        expect(comparisonAdmission.error, isNull);
+        final changed = comparisonAdmission.result!;
         expect(
           changed.status,
           ImportedLinkedCommitEditComparisonStatus.changed,
