@@ -373,6 +373,13 @@ void main() {
     () => exercise(live: false),
   );
   test(
+    'original native captured source binds one live response to reopened storage',
+    () => exercise(live: true, nativeCapture: true),
+    skip:
+        !Platform.isMacOS || !const bool.fromEnvironment('ASG_REAL_INFERENCE'),
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
+  test(
     'owned captured-source advisory binds one live response to reopened storage',
     () => exercise(live: true),
     skip: !const bool.fromEnvironment('ASG_REAL_INFERENCE'),
