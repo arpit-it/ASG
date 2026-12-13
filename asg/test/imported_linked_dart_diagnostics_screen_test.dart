@@ -25,6 +25,65 @@ import 'imported_linked_commit_edit_comparison_store_test.dart' show ready;
 import 'imported_commit_copy_screen_test.dart' show reveal;
 
 void main() {
+  for (final analysis in [false, true]) {
+    testWidgets(
+      'replaced linked owner cannot inherit open ${analysis ? 'analysis' : 'SDK'} consent',
+      (t) async {
+        final records = ready(), oldHost = f.Host(), nextHost = f.Host();
+        final old = f.controller(records, oldHost);
+        final next = f.controller(records, nextHost);
+        final before = Map.of(records.values);
+        const key = ValueKey('linked-owner');
+        await t.pumpWidget(
+          MaterialApp(
+            home: ImportedLinkedDartDiagnosticsScreen(
+              key: key,
+              controller: old,
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        await t.enterText(find.byType(TextField), '/installed/dart-sdk');
+        await t.tap(find.text('Review SDK read scope'));
+        await t.pumpAndSettle();
+        if (analysis) {
+          await t.tap(find.text('Allow one SDK review read'));
+          await t.pumpAndSettle();
+          await reveal(t, find.text('Review isolated analysis scope'));
+          await t.tap(find.text('Review isolated analysis scope'));
+          await t.pumpAndSettle();
+        }
+        expect(find.byType(AlertDialog), findsOneWidget);
+        await t.pumpWidget(
+          MaterialApp(
+            home: ImportedLinkedDartDiagnosticsScreen(
+              key: key,
+              controller: next,
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        await t.tap(
+          find.text(
+            analysis
+                ? 'Allow one isolated analysis'
+                : 'Allow one SDK review read',
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(old.isDisposed, isTrue);
+        expect(oldHost.reviews, analysis ? 1 : 0);
+        expect(oldHost.analyses, 0);
+        expect((nextHost.reviews, nextHost.analyses), (0, 0));
+        expect(next.preparedSdkRequest, isNull);
+        expect(next.diagnosticRequest, isNull);
+        expect(records.values, before);
+        expect(t.takeException(), isNull);
+        await t.pumpWidget(const SizedBox());
+        await t.pumpAndSettle();
+      },
+    );
+  }
   testWidgets(
     'saved captured scope stays visible without current inputs or authority',
     (t) async {
