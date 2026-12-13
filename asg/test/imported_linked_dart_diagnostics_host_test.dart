@@ -14,6 +14,8 @@ import 'package:asg/services/imported_linked_commit_edit_comparison_store.dart';
 import 'package:asg/services/inspected_folder_store.dart';
 import 'package:asg/models/runtime_setup.dart';
 import 'package:asg/services/project_inspector.dart';
+import 'package:asg/services/imported_head_index_host_native.dart';
+import 'package:asg/models/imported_head_index_observation.dart';
 import 'package:asg/services/project_metadata_host_native.dart';
 
 import 'saved_linked_dart_observation_store_test.dart' show SavingRecords;
@@ -1008,6 +1010,7 @@ void main() {
     'captured',
     'peer-withdrawn',
     'journal-withdrawn',
+    'head-withdrawn',
   ]) {
     test('production source receipt original chain scope=$scope', () async {
       final withdrawBaseline = scope == 'withdrawn';
@@ -1074,15 +1077,65 @@ void main() {
         indexHash: sha256.convert(index).toString(),
         indexLength: index.length,
       );
-      final intent = captured
-          ? ImportedLinkedCommitSourceIntent(
-              headRequest: baseIntent.headRequest,
-              headObservation: baseIntent.headObservation,
-              commit: baseIntent.commit,
-              paths: ['lib/main.dart', 'lib/helper.dart'],
-              readId: baseIntent.readId,
-            )
-          : baseIntent;
+      await Directory('${root.path}/lib').create();
+      await File('${root.path}/lib/main.dart').writeAsBytes(sourceBytes);
+      final acquiredHead = ImportedHeadIndexRequest.restore(
+        jsonEncode({
+          ...jsonDecode(baseIntent.headRequest.requestJson)
+              as Map<String, dynamic>,
+          'selected_files': [
+            {
+              'path': 'lib/main.dart',
+              'index_mode': '100644',
+              'index_oid': '61' * 20,
+              'working_sha256': sha256.convert(sourceBytes).toString(),
+              'working_byte_length': sourceBytes.length,
+              'working_raw_blob': sha1.convert([
+                ...utf8.encode('blob ${sourceBytes.length}'),
+                0,
+                ...sourceBytes,
+              ]).toString(),
+              'working_executable': false,
+            },
+          ],
+        }),
+      );
+      final headHost = NativeImportedHeadIndexHost(
+        loadAssets: () async => {
+          for (final name in source_fixture.sourceAssets.where(
+            (name) => name != 'imported_linked_commit_source.py',
+          ))
+            name: File('tools/$name').readAsStringSync(),
+        },
+      );
+      addTearDown(headHost.dispose);
+      if (scope == 'head-withdrawn') {
+        final changed = [...index]..[0] ^= 1;
+        await File('${metadata.path}/index').writeAsBytes(changed);
+      }
+      final headObservation = await headHost.inspect(acquiredHead);
+      if (scope == 'head-withdrawn') {
+        expect(headObservation.observed, false);
+        expect(headObservation.reason, 'index_changed');
+        expect(headHost.cleanupConfirmed, true);
+        expect(headObservation.authorizesMutation, false);
+        expect(await Directory('${base.path}/copies').exists(), false);
+        return;
+      }
+
+      expect(headObservation.observed, true, reason: headObservation.reason);
+      expect(headHost.cleanupConfirmed, true);
+      expect(headObservation.repositoryAuthenticated, false);
+      expect(headObservation.authorizesMutation, false);
+      final intent = ImportedLinkedCommitSourceIntent(
+        headRequest: acquiredHead,
+        headObservation: headObservation,
+        commit: baseIntent.commit,
+        paths: captured
+            ? ['lib/main.dart', 'lib/helper.dart']
+            : ['lib/main.dart'],
+        readId: baseIntent.readId,
+      );
       final sourceHost = NativeImportedLinkedCommitSourceHost(
         loadAssets: () async => {
           for (final name in source_fixture.sourceAssets)
@@ -1096,8 +1149,6 @@ void main() {
       final record = ImportedLinkedCommitSourceRecord.capture(intent, observed);
       const manifest =
           'name: owned_fixture\nenvironment:\n  sdk: ^3.0.0\ndependencies:\n  flutter:\n    sdk: flutter\n';
-      await Directory('${root.path}/lib').create();
-      await File('${root.path}/lib/main.dart').writeAsBytes(sourceBytes);
       await File('${root.path}/pubspec.yaml').writeAsString(manifest);
       await Directory('${root.path}/web').create();
       final inspector = ProjectInspector(
