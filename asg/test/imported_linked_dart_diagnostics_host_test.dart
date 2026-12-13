@@ -7,6 +7,9 @@ import 'dart:ffi';
 import 'dart:typed_data';
 
 import 'package:asg/controllers/imported_linked_dart_diagnostics_controller.dart';
+import 'package:asg/controllers/imported_plan_controller.dart';
+import 'package:asg/services/imported_plan_store.dart';
+import 'package:asg/services/imported_linked_commit_source_store.dart';
 import 'package:asg/services/imported_linked_dart_diagnostics_store.dart';
 import 'package:asg/services/imported_linked_commit_copy_store.dart';
 import 'package:asg/services/imported_linked_commit_edit_store.dart';
@@ -1199,7 +1202,42 @@ void main() {
       expect(inspection.runners, ['web']);
       expect(await File('${root.path}/pubspec.yaml').readAsString(), manifest);
       final context = linkedContext(source: record, inspection: inspection);
-      final plan = linkedApprovedPlan(context);
+      final planningRecords = SavingRecords()
+        ..values.addAll({
+          ImportedLinkedCommitSourceStore.key(
+            root.path,
+          ): ImportedLinkedCommitSourceHistory(
+            latest: record,
+            lastObserved: record,
+          ).recordJson,
+          InspectedFolderStore.key: jsonEncode([root.path]),
+          ImportedLinkedCommitEditComparisonStore.runtimeKey: jsonEncode(
+            const RuntimeSetup(python: python).toJson(),
+          ),
+        });
+      final planningStore = ImportedPlanStore(
+        planningRecords,
+        capturedLinkedCommit: context,
+      );
+      final planning = ImportedPlanController(
+        root.path,
+        planningStore,
+        inspection: inspection,
+      );
+      addTearDown(planning.dispose);
+      await planning.load();
+      expect(planning.error, isNull);
+      expect(planning.approved, false);
+      await planning.saveDraft('Review linked historical source');
+      expect(planning.error, isNull);
+      expect(planning.current, true);
+      expect(planning.approved, false);
+      await planning.decide(true);
+      expect(planning.error, isNull);
+      expect(planning.approved, true);
+      final plan = planningStore.load(root.path)!;
+      expect(plan.context, context.recordJson);
+      expect(plan.approved, true);
       final replacement = captured
           ? "import 'helper.dart'; void main() { print(answer); }\n"
           : 'void main() { print(42); }\n';
