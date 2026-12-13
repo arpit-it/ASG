@@ -93,6 +93,93 @@ void main() {
     },
   );
 
+  test(
+    'later retry checkpoint cannot describe the original session dispatch',
+    () {
+      final executionKey = 'studio.agentExecution.v1.candidate-${project.id}-1';
+      final journalKey = 'studio.candidateChecks.v1.${project.id}';
+      final journal =
+          jsonDecode(records.values[journalKey]!) as Map<String, dynamic>;
+      final run = (journal['runs'] as List).single;
+      run['finished'] = true;
+      run['snapshot']['phase'] = 'failed';
+      records.values[journalKey] = jsonEncode(journal);
+      for (final entry in [
+        ('verifying', 4),
+        ('verifying', 5),
+        ('reviewing', 5),
+        ('reviewing', 6),
+        ('awaitingApproval', 5),
+        ('cancelled', 7),
+      ]) {
+        records.values[executionKey] = jsonEncode({
+          'version': 1,
+          'taskId': 'candidate-${project.id}-1',
+          'revision': entry.$2,
+          'phase': entry.$1,
+        });
+        expect(
+          overview.load(session).single.available,
+          isTrue,
+          reason: 'direct/recovered $entry',
+        );
+      }
+      for (final entry in [
+        ('verifying', 10),
+        ('reviewing', 11),
+        ('completed', 12),
+        ('awaitingApproval', 8),
+        ('cancelled', 8),
+      ]) {
+        records.values[executionKey] = jsonEncode({
+          'version': 1,
+          'taskId': 'candidate-${project.id}-1',
+          'revision': entry.$2,
+          'phase': entry.$1,
+        });
+        final before = Map.of(records.values);
+        final status = overview.load(session).single;
+        expect(status.available, isFalse, reason: entry.toString());
+        expect(status.executionPhase, isNull);
+        expect(records.values, before);
+      }
+    },
+  );
+
+  test(
+    'completed publication cannot borrow a later retry checkpoint',
+    () async {
+      final f = await evidenceFixture(
+        allAuthoredRules: true,
+        taskId: 'Tresolve',
+      );
+      final reader = AgentSessionRunStatusStore(f.records, project.id);
+      final reference = f.session.dispatches.last;
+      final taskId = reference.dispatchId.split(':').first;
+      final key = 'studio.agentExecution.v1.$taskId';
+      for (final revision in [6, 7]) {
+        f.records.values[key] = jsonEncode({
+          'version': 1,
+          'taskId': taskId,
+          'revision': revision,
+          'phase': 'completed',
+        });
+        expect(reader.load(f.session).last.available, isTrue);
+      }
+      f.records.values[key] = jsonEncode({
+        'version': 1,
+        'taskId': taskId,
+        'revision': 12,
+        'phase': 'completed',
+      });
+      final before = Map.of(f.records.values);
+      final status = reader.load(f.session).last;
+      expect(status.available, isFalse);
+      expect(status.publication, isNull);
+      expect(f.records.values, before);
+    },
+  );
+
   test('read keeps pending execution unresolved and every byte unchanged', () {
     final before = Map.of(records.values);
     final status = overview.load(session).single;
