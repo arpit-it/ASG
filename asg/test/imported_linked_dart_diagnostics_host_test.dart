@@ -1027,6 +1027,7 @@ void main() {
     'captured',
     'peer-withdrawn',
     'journal-withdrawn',
+    'sdk-journal-withdrawn',
     'head-withdrawn',
   ]) {
     test('production source receipt original chain scope=$scope', () async {
@@ -1554,6 +1555,27 @@ void main() {
       await controller.reviewSdk(sdkReview!);
       expect(controller.sdkReviewCurrent, true);
       final diagnostic = controller.diagnosticRequest!;
+      if (scope == 'sdk-journal-withdrawn') {
+        expect(loads, 1);
+        final key = ImportedLinkedCommitEditStore.key(root.path);
+        final savedJournal = records.values.remove(key)!;
+        await controller.diagnose(diagnostic);
+        expect(controller.error, isNotNull);
+        expect(loads, 1);
+        expect(controller.result, isNull);
+        expect(controller.resultCurrent, false);
+        expect(controller.sdkReviewCurrent, false);
+        expect(controller.canDiagnose, false);
+        expect(diagnosticsHost.cleanupConfirmed, true);
+        records.values[key] = savedJournal;
+        await controller.load();
+        expect(records.values[key], edits.recordJson);
+        expect(controller.sdkReviewCurrent, false);
+        expect(controller.canDiagnose, false);
+        expect(loads, 1);
+        return;
+      }
+
       if (captured) {
         final peer = diagnostic.supportManifest!.files.single;
         expect(peer.path, 'lib/helper.dart');
