@@ -46,9 +46,11 @@ final class AgentSessionStore {
   }
 
   String get _catalogKey => '${AgentSessionCatalog.prefix}${project.id}';
-  AgentSessionCatalog _catalog() {
+  AgentSessionCatalog _catalog() =>
+      _decodeCatalog(records.getString(_catalogKey));
+
+  AgentSessionCatalog _decodeCatalog(String? raw) {
     try {
-      final raw = records.getString(_catalogKey);
       if (raw == null) return AgentSessionCatalog.empty(project.id);
       if (utf8.encode(raw).length > AgentSessionCatalog.maxEncodedBytes) {
         throw const FormatException();
@@ -66,17 +68,15 @@ final class AgentSessionStore {
   /// Explicit discovery registration for a previously unindexed record. Does
   /// not change that record or require execution consent to retain history.
   Future<AgentSession> remember(String sessionId) async {
+    final sessionRaw = records.getString(_key(sessionId));
     final value = load(sessionId);
     if (value == null) throw StateError('Saved session was not found.');
-    final catalog = _catalog();
-    if (catalog.sessionIds.contains(sessionId)) return value;
     final raw = records.getString(_catalogKey);
+    final catalog = _decodeCatalog(raw);
+    if (catalog.sessionIds.contains(sessionId)) return value;
     final next = catalog.adding(sessionId);
     await records.commitRecords(
-      expected: {
-        _catalogKey: raw,
-        value.storageKey: records.getString(value.storageKey),
-      },
+      expected: {_catalogKey: raw, value.storageKey: sessionRaw},
       updates: {_catalogKey: jsonEncode(next.toJson())},
       authorize: () {},
     );
@@ -121,8 +121,8 @@ final class AgentSessionStore {
       ]),
     );
     _authorize(value);
-    final catalog = _catalog();
     final catalogRaw = records.getString(_catalogKey);
+    final catalog = _decodeCatalog(catalogRaw);
     final indexed = catalog.adding(sessionId);
     await records.commitRecords(
       expected: {

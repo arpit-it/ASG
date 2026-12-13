@@ -84,6 +84,56 @@ void main() {
     store = AgentSessionStore(records, project);
   });
 
+  test(
+    'remember rejects a session record changed after its validated read',
+    () async {
+      final r = ReadChangingSessionRecords();
+      await seed(r);
+      final owner = AgentSessionStore(r, project);
+      await owner.create('first', selection(r));
+      final catalogKey = '${AgentSessionCatalog.prefix}${project.id}';
+      final originalCatalog = r.values[catalogKey]!;
+      final target = await owner.create('target', selection(r));
+      r.values[catalogKey] = originalCatalog;
+      final before = Map.of(r.values);
+      final changed = const JsonEncoder.withIndent('  ')
+          .convert(target.toJson());
+      r.changedValue = changed;
+      r.changeKey = target.storageKey;
+      await expectLater(owner.remember('target'), throwsStateError);
+      expect(r.values, {...before, target.storageKey: changed});
+    },
+  );
+
+  for (final remember in [false, true]) {
+    test(
+      'catalog read-time change preserves competing session remember=$remember',
+      () async {
+        final r = ReadChangingSessionRecords();
+        await seed(r);
+        final owner = AgentSessionStore(r, project);
+        final key = '${AgentSessionCatalog.prefix}${project.id}';
+        await owner.create('first', selection(r));
+        final original = r.values[key]!;
+        await owner.create('competing', selection(r));
+        final competing = r.values[key]!;
+        if (remember) await owner.create('target', selection(r));
+        r.values[key] = original;
+        final before = Map.of(r.values);
+        r.changedValue = competing;
+        r.changeKey = key;
+        await expectLater(
+          remember
+              ? owner.remember('target')
+              : owner.create('target', selection(r)),
+          throwsStateError,
+        );
+        expect(r.values, {...before, key: competing});
+        expect(owner.sessionIds(), ['first', 'competing']);
+      },
+    );
+  }
+
   for (final checkpoint in [false, true]) {
     for (final formatted in [false, true]) {
       test(
