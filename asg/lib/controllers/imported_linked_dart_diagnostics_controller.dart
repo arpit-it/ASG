@@ -13,6 +13,25 @@ import 'base_controller.dart';
 import '../models/saved_linked_dart_observation.dart';
 import '../services/saved_linked_dart_observation_store.dart';
 
+// Ephemeral, exact-store coordination only. Nothing here is serialized and no
+// lease, path, PID or result can construct a replacement cleanup capability.
+final class _RetainedDiagnosticsCleanup {
+  ImportedLinkedDartDiagnosticsController? owner;
+  final listeners = <void Function()>{};
+  bool _notifying = false;
+  void changed() {
+    if (_notifying) return;
+    _notifying = true;
+    try {
+      for (final listener in List.of(listeners)) {
+        if (listeners.contains(listener)) listener();
+      }
+    } finally {
+      _notifying = false;
+    }
+  }
+}
+
 /// Single-use, leased SDK and isolated-text workflow. Neither supplied review
 /// evidence nor historical results restore consent or establish SDK trust.
 class ImportedLinkedDartDiagnosticsController extends BaseController {
@@ -28,7 +47,114 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
            savedObservations ??
            SavedLinkedDartObservationStore(store.records, diagnostics: store),
        _reviewId = reviewId ?? _nonce,
-       _runId = runId ?? _nonce;
+       _runId = runId ?? _nonce {
+    _retainedCleanup.listeners.add(_retainedCleanupChanged);
+  }
+  static final _cleanupOwners = Expando<_RetainedDiagnosticsCleanup>();
+  _RetainedDiagnosticsCleanup get _retainedCleanup =>
+      _cleanupOwners[store.records] ??= _RetainedDiagnosticsCleanup();
+  void _retainedCleanupChanged() {
+    if (!isDisposed) update();
+  }
+
+  bool _retainedRecoveryPending = false;
+  bool get _ownsCleanupLease {
+    final lease = _lease;
+    if (lease == null) return false;
+    try {
+      store.requireLease(lease);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  bool get _retainedRecoveryReady =>
+      isDisposed &&
+      !_busy &&
+      !_workerActive &&
+      !_cancelPending &&
+      !_disposePending &&
+      !_retainedRecoveryPending &&
+      cleanupUncertain &&
+      _ownsCleanupLease;
+  ImportedLinkedDartDiagnosticsController? get _matchingRetainedOwner {
+    final owner = _retainedCleanup.owner;
+    if (owner == null ||
+        identical(owner, this) ||
+        owner.compared.requestJson != compared.requestJson ||
+        owner.observation.recordJson != observation.recordJson) {
+      return null;
+    }
+    return owner;
+  }
+
+  bool get hasRetainedCleanup {
+    final owner = _matchingRetainedOwner;
+    return !isDisposed &&
+        owner != null &&
+        owner.isDisposed &&
+        owner._ownsCleanupLease;
+  }
+
+  bool get canRecoverRetainedCleanup =>
+      !_busy &&
+      hasRetainedCleanup &&
+      _matchingRetainedOwner!._retainedRecoveryReady;
+
+  /// Explicit cleanup of the original live owner, never current worker consent.
+  Future<void> recoverRetainedCleanup() async {
+    if (!canRecoverRetainedCleanup) return;
+    final owner = _matchingRetainedOwner!;
+    _busy = true;
+    _stopped = false;
+    _clearCurrent();
+    _error = null;
+    update();
+    try {
+      if (!await owner._recoverAfterNavigation()) {
+        throw StateError('Original cleanup unconfirmed.');
+      }
+    } catch (_) {
+      if (!isDisposed) _error = 'Previous diagnostics cleanup is unconfirmed. Its ownership is retained; retry recovery after it settles.';
+    } finally {
+      _busy = false;
+      update();
+    }
+    if (!isDisposed && !_stopped && !store.readBusy) await load();
+  }
+
+  Future<bool> _recoverAfterNavigation() async {
+    if (!identical(_retainedCleanup.owner, this) || !_retainedRecoveryReady) {
+      return false;
+    }
+    final lease = _lease!;
+    _retainedRecoveryPending = true;
+    _busy = true;
+    _retainedCleanup.changed();
+    try {
+      store.requireLease(lease);
+      await host.recover();
+      store.requireLease(lease);
+      if (!identical(_lease, lease) ||
+          _workerActive ||
+          _cancelPending ||
+          _disposePending ||
+          !host.cleanupConfirmed) {
+        throw StateError('Original cleanup unsettled.');
+      }
+      _cleanupBlocked = false;
+      return true;
+    } catch (_) {
+      _cleanupBlocked = true;
+      return false;
+    } finally {
+      _retainedRecoveryPending = false;
+      _busy = false;
+      _releaseIfSafe();
+    }
+  }
+
   final ImportedLinkedCommitEditComparisonRequest compared;
   final ImportedLinkedCommitEditComparisonObservation observation;
   final ImportedLinkedDartDiagnosticsStore store;
@@ -295,11 +421,21 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
         !_workerActive &&
         !_cancelPending &&
         !_disposePending &&
+        !_retainedRecoveryPending &&
         !cleanupUncertain &&
         _lease != null) {
-      store.release(_lease!);
-      _lease = null;
+      try {
+        store.requireLease(_lease!);
+        store.release(_lease!);
+        _lease = null;
+      } catch (_) {
+        _cleanupBlocked = true;
+      }
     }
+    if (identical(_retainedCleanup.owner, this) && _lease == null) {
+      _retainedCleanup.owner = null;
+    }
+    _retainedCleanup.changed();
   }
 
   Future<void> _work(Future<void> Function(int) action) async {
@@ -586,8 +722,20 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
         _cleanupBlocked = true;
       }
     }
+    // Retain only this actual owner; another store/cache or serialized record
+    // cannot obtain the capability. Pending disposal/work still blocks recovery.
+    if (_ownsCleanupLease) {
+      final retained = _retainedCleanup.owner;
+      if (retained == null || identical(retained, this)) {
+        _retainedCleanup.owner = this;
+      } else {
+        _cleanupBlocked = true;
+      }
+    }
+    _retainedCleanup.listeners.remove(_retainedCleanupChanged);
     _disposeFuture = _disposeOwned();
     super.dispose();
+    _retainedCleanup.changed();
   }
 
   Future<void> _disposeOwned() async {
