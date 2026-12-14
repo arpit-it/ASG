@@ -20,6 +20,30 @@ class HtmlReviewedRegistrationController extends BaseController {
     this.deadline = const Duration(seconds: 10),
   }) : assert(deadline > Duration.zero),
        checker = checker ?? createHtmlReviewedSourceChecker();
+  bool _retired = false, _notifierDisposed = false;
+  int _notificationDepth = 0;
+
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_retired || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
   final HtmlSourceProposal proposal;
   final String directory;
   final bool locallyEdited;
@@ -158,10 +182,14 @@ class HtmlReviewedRegistrationController extends BaseController {
     update();
   }
 
+  // Withdraw registration authority now; defer only active notifier teardown.
   @override
+  // ignore: must_call_super
   void dispose() {
+    if (isDisposed) return;
+    _retired = true;
     _generation++;
     _review = null;
-    super.dispose();
+    _disposeNotifier();
   }
 }

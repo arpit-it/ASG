@@ -19,6 +19,30 @@ class HtmlReviewedProjectEditController extends BaseController {
   }) : assert(deadline > Duration.zero),
        _draft = saved.proposal,
        _inspect = inspect ?? inspectHtmlReferences;
+  bool _retired = false, _notifierDisposed = false;
+  int _notificationDepth = 0;
+
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_retired || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
   final SavedReviewedHtml saved;
   final void Function() authorizeSource;
   final Duration deadline;
@@ -157,12 +181,16 @@ class HtmlReviewedProjectEditController extends BaseController {
     update();
   }
 
+  // Withdraw edit authority now; defer only this owner's notifier teardown.
   @override
+  // ignore: must_call_super
   void dispose() {
+    if (isDisposed) return;
+    _retired = true;
     _generation++;
     _timer?.cancel();
     _candidate = null;
     _report = null;
-    super.dispose();
+    _disposeNotifier();
   }
 }
