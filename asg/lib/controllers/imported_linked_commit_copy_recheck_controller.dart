@@ -30,26 +30,54 @@ class ImportedLinkedCommitCopyRecheckController extends BaseController {
   ImportedLinkedCommitCopyRecheckObservation? _result, _lastObserved;
   Map<String, String?>? _resultInputs;
   Object? _lease;
-  int _generation = 0;
+  int _generation = 0, _notificationDepth = 0;
+  bool _retired = false, _notifierDisposePending = false;
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      if (_notificationDepth == 0 && _notifierDisposePending) {
+        _notifierDisposePending = false;
+        super.dispose();
+      }
+    }
+  }
+
   bool _cleanupUncertain = false;
   bool _busy = false,
       _checking = false,
       _stopped = false,
       _ready = false,
       _resultValid = false;
+  bool _operationPending = false,
+      _cancelPending = false,
+      _disposePending = false,
+      _cleanupFailed = false;
+  Future<void>? _cancelFuture, _disposeFuture;
+  Future<void>? get cleanupFuture => _disposeFuture ?? _cancelFuture;
   String? _error;
   ImportedLinkedCommitCopyRecheckRequest? get request => _selected?.request;
   ImportedLinkedCommitCopyRecheckRequest? get resultRequest => _resultRequest;
   ImportedLinkedCommitCopyRecheckObservation? get result => _result;
   ImportedLinkedCommitCopyRecheckObservation? get lastObserved => _lastObserved;
   String? get error => _error;
-  bool get busy => _busy;
-  bool get cleanupUncertain => _cleanupUncertain || !host.cleanupConfirmed;
+  bool get busy =>
+      _busy || _operationPending || _cancelPending || _disposePending;
+  bool get cleanupUncertain =>
+      _cleanupUncertain || _cleanupFailed || !host.cleanupConfirmed;
   bool get workerBlocked => store.readBusy && _lease == null;
-  bool get canStop => !isDisposed && _busy && _checking;
+  bool get canStop =>
+      !isDisposed && _busy && _checking && _lease != null && !_stopped;
   bool get canRecheck =>
       !isDisposed &&
-      !_busy &&
+      !busy &&
       _ready &&
       host.supported &&
       !cleanupUncertain &&
@@ -103,7 +131,7 @@ class ImportedLinkedCommitCopyRecheckController extends BaseController {
   }
 
   Future<void> load() async {
-    if (isDisposed || _busy) return;
+    if (isDisposed || busy) return;
     if (_lease != null || cleanupUncertain) {
       _error = 'Worker cleanup is unconfirmed. Reconcile it before reloading.';
       update();
@@ -115,10 +143,11 @@ class ImportedLinkedCommitCopyRecheckController extends BaseController {
     _resultValid = false;
     _stopped = false;
     _error = null;
-    update();
+    _operationPending = true;
     try {
       _history = store.history(root).record;
       _lease = store.acquire();
+      update();
       _success(generation);
       final selected = store.read(
         root,
@@ -133,17 +162,15 @@ class ImportedLinkedCommitCopyRecheckController extends BaseController {
     } catch (_) {
       if (!isDisposed) _error = 'Saved copy inputs cannot be reviewed. Resolve pending recovery and check the current trusted Python configuration, then reopen history.';
     } finally {
-      if (_lease != null && !cleanupUncertain) {
-        store.release(_lease!);
-        _lease = null;
-      }
+      _operationPending = false;
+      _releaseIfSafe();
       _busy = false;
       update();
     }
   }
 
   Future<void> recheck(ImportedLinkedCommitCopyRecheckRequest expected) async {
-    if (isDisposed || _busy) return;
+    if (isDisposed || busy) return;
     if (!canRecheck || !identical(expected, request)) {
       _ready = false;
       _error = 'Selected copy review changed. Reload before rechecking.';
@@ -159,6 +186,7 @@ class ImportedLinkedCommitCopyRecheckController extends BaseController {
       return;
     }
     final generation = ++_generation;
+    _operationPending = true;
     _busy = true;
     _checking = true;
     _ready = false;
@@ -207,19 +235,15 @@ class ImportedLinkedCommitCopyRecheckController extends BaseController {
             : 'Recheck cleanup is unconfirmed. Shared ownership is retained; reconcile the worker before reopening.';
       }
     } finally {
-      if (cleanupUncertain) {
-        try {
-          await host.cancel();
-        } catch (_) {
-          /* Retain uncertain ownership. */
-        }
+      if (_cancelPending) {
+        await _cancelFuture;
+      } else if (cleanupUncertain) {
+        await _cancelOwned();
       }
-      if (!cleanupUncertain && _lease != null) {
-        store.release(_lease!);
-        _lease = null;
-      }
+      _operationPending = false;
       _busy = false;
       _checking = false;
+      _releaseIfSafe();
       update();
     }
   }
@@ -227,37 +251,79 @@ class ImportedLinkedCommitCopyRecheckController extends BaseController {
   Future<void> stop() async {
     if (!canStop) return;
     _stopped = true;
-    update();
+    await _cancelOwned(notify: true);
+  }
+
+  void _releaseIfSafe() {
+    final lease = _lease;
+    if (lease == null ||
+        _operationPending ||
+        _cancelPending ||
+        _disposePending ||
+        cleanupUncertain) {
+      return;
+    }
+    try {
+      store.requireLease(lease);
+      store.release(lease);
+      _lease = null;
+    } catch (_) {
+      _cleanupFailed = true;
+    }
+  }
+
+  Future<void> _cancelOwned({bool notify = false}) {
+    if (_cancelPending) {
+      if (notify) update();
+      return _cancelFuture!;
+    }
+    _cancelPending = true;
+    // Register the original cleanup future before callbacks or notifications.
+    final future = Future<void>.microtask(_settleCancellation);
+    _cancelFuture = future;
+    if (notify) update();
+    return future;
+  }
+
+  Future<void> _settleCancellation() async {
     try {
       await host.cancel();
     } catch (_) {
+      _cleanupFailed = true;
       if (!isDisposed) {
         _error = 'Recheck cleanup is unconfirmed. New work remains blocked.';
-        update();
       }
+    } finally {
+      _cancelPending = false;
+      _releaseIfSafe();
+      update();
     }
   }
 
   @override
   void dispose() {
     if (isDisposed) return;
+    _retired = true;
     _generation++;
     _stopped = true;
-    unawaited(
-      host.dispose().then<void>(
-        (_) {
-          // The in-flight receipt can still report cleanup uncertainty even
-          // after an optimistic dispose completion. Its finally owns release.
-          if (!_checking && !cleanupUncertain && _lease != null) {
-            store.release(_lease!);
-            _lease = null;
-          }
-        },
-        onError: (Object _, StackTrace _) {
-          /* Retain uncertain shared lease. */
-        },
-      ),
-    );
-    super.dispose();
+    _disposePending = true;
+    // Retire immediately. Only notifier teardown waits for notification unwind.
+    if (_notificationDepth == 0) {
+      super.dispose();
+    } else {
+      _notifierDisposePending = true;
+    }
+    _disposeFuture = _settleDisposal();
+  }
+
+  Future<void> _settleDisposal() async {
+    try {
+      await host.dispose();
+    } catch (_) {
+      _cleanupFailed = true;
+    } finally {
+      _disposePending = false;
+      _releaseIfSafe();
+    }
   }
 }
