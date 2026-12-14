@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/foundation.dart' show FlutterError;
 import 'package:asg/controllers/imported_source_baseline_controller.dart';
 import 'package:asg/models/imported_source_proposal_record.dart';
 import 'package:asg/models/imported_source_baseline.dart';
@@ -56,6 +57,7 @@ Future<ProposalRecords> baselineRecords(
   await RuntimeSetupStore(r)
       .save(const RuntimeSetup(python: '/trusted/python'));
   r.values[ImportedSourceProposalStore.key(saved.root)] = saved.encode();
+  r.updatesSeen.clear(); // Fixture setup is outside the read-only workflow.
   return r;
 }
 
@@ -303,4 +305,60 @@ void main() {
       c.dispose();
     },
   );
+  for (final phase in ['busy', 'confirming', 'Stop']) {
+    test(
+      'baseline $phase listener retirement starts original cleanup safely',
+      () async {
+        final saved = baselineSaved(), host = BaselineHost(baselineSaved());
+        final records = await baselineRecords(saved);
+        // Use the exact controller record store for all durable-map assertions.
+        final own = baselineController(records, host);
+        await own.recheck(confirm: (_) async => true);
+        final old = own.comparison,
+            before = Map.of(records.values),
+            reads = host.reads;
+        final errors = <Object>[],
+            oldHandler = FlutterError.onError,
+            gate = Completer<bool>();
+        FlutterError.onError = (details) => errors.add(details.exception);
+        addTearDown(() => FlutterError.onError = oldHandler);
+        own.addListener(() {
+          if (phase == 'busy' && own.busy && !own.confirming ||
+              phase == 'confirming' && own.confirming ||
+              phase == 'Stop' && own.busy && !own.canStop) {
+            own.dispose();
+          }
+        });
+        var prompts = 0;
+        final pending = own.recheck(
+          confirm: (_) async {
+            prompts++;
+            return phase == 'Stop' ? await gate.future : true;
+          },
+        );
+        if (phase == 'Stop') {
+          for (var i = 0; i < 100 && prompts == 0; i++) {
+            await Future<void>.delayed(Duration.zero);
+          }
+          expect(prompts, 1);
+          await own.cancel();
+          gate.complete(false);
+        }
+        await pending;
+        await Future<void>.delayed(Duration.zero);
+        expect(
+          errors,
+          isEmpty,
+          reason: 'original host.dispose calls: ${host.disposals}',
+        );
+        expect(host.disposals, 1);
+        expect(own.isDisposed, true);
+        expect(host.reads, reads);
+        expect(prompts, phase == 'Stop' ? 1 : 0);
+        expect(own.comparison, same(old));
+        expect(records.values, before);
+        expect(records.updatesSeen, everyElement(isEmpty));
+      },
+    );
+  }
 }
