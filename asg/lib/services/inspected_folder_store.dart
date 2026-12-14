@@ -32,10 +32,18 @@ class InspectedFolderStore {
 
   Future<List<String>> save(String root) async {
     if (root.trim().isEmpty) throw const FormatException('Empty folder.');
+    final raw = records.getString(key);
     final roots = load(); // Refuse to overwrite corrupted data.
     if (roots.contains(root)) return roots;
     final updated = [...roots, root];
-    if (!await records.setString(key, jsonEncode(updated))) {
+    final storage = records;
+    if (storage is ConditionalRecordStorage) {
+      await storage.commitRecords(
+        expected: {key: raw},
+        updates: {key: jsonEncode(updated)},
+        authorize: () {},
+      );
+    } else if (!await storage.setString(key, jsonEncode(updated))) {
       throw StateError('Folder reference could not be saved.');
     }
     return List.unmodifiable(updated);

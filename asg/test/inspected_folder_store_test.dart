@@ -37,8 +37,93 @@ class Records implements RecordStorage {
   }
 }
 
+class HeldFolderRecords implements ConditionalRecordStorage {
+  HeldFolderRecords(this.records);
+  final ConditionalRecordStorage records;
+  final entered = Completer<void>();
+  final release = Completer<void>();
+  Future<void> hold() async {
+    entered.complete();
+    await release.future;
+  }
+
+  @override
+  String? getString(String key) => records.getString(key);
+  @override
+  Future<bool> setString(String key, String value) async {
+    await hold();
+    return records.setString(key, value);
+  }
+
+  @override
+  Future<void> commitRecords({
+    required Map<String, String?> expected,
+    required Map<String, String> updates,
+    required void Function() authorize,
+  }) async {
+    await hold();
+    await records.commitRecords(
+      expected: expected,
+      updates: updates,
+      authorize: authorize,
+    );
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('native competing folder save preserves the later root and retries after reopen', () async {
+    SharedPreferences.setMockInitialValues({});
+    final root = await Directory.systemTemp.createTemp('asg-folder-race-');
+    final path = '${root.path}/records.db';
+    final preferences = await SharedPreferences.getInstance();
+    var db = await databaseFactoryIo.openDatabase(path);
+    try {
+      final first = await StudioDatabase.migrate(db, preferences);
+      await InspectedFolderStore(first).save('/seed');
+      final held = HeldFolderRecords(first);
+      final pending = InspectedFolderStore(held).save('/first');
+      final outcome = pending.then<Object?>(
+        (_) => null,
+        onError: (Object error) => error,
+      );
+      await held.entered.future;
+      final other = await StudioDatabase.migrate(db, preferences);
+      await InspectedFolderStore(other).save('/second');
+      final before = {
+        for (final row in await StoreRef<String, String>('records').find(db))
+          row.key: row.value,
+      };
+      expect(InspectedFolderStore(first).load(), ['/seed']);
+      held.release.complete();
+      final failure = await outcome;
+      expect({
+        for (final row in await StoreRef<String, String>('records').find(db))
+          row.key: row.value,
+      }, before);
+      expect(failure, isA<StateError>());
+      await db.close();
+      db = await databaseFactoryIo.openDatabase(path);
+      final reopened = await StudioDatabase.migrate(db, preferences);
+      expect(InspectedFolderStore(reopened).load(), ['/seed', '/second']);
+      expect(await InspectedFolderStore(reopened).save('/first'), [
+        '/seed',
+        '/second',
+        '/first',
+      ]);
+      await db.close();
+      db = await databaseFactoryIo.openDatabase(path);
+      final retry = await StudioDatabase.migrate(db, preferences);
+      expect(InspectedFolderStore(retry).load(), [
+        '/seed',
+        '/second',
+        '/first',
+      ]);
+    } finally {
+      await db.close();
+      await root.delete(recursive: true);
+    }
+  });
   test(
     'native database reopen retains references and freshly inspects',
     () async {
