@@ -45,7 +45,214 @@ class Picker extends FolderPicker {
   Future<String?> pick() async => '/destination';
 }
 
+class _PendingProposalPicker extends FolderPicker {
+  final result = Completer<String?>();
+  @override
+  Future<String?> pick() => result.future;
+}
+
+CandidateProposalController _proposalOwner({
+  ProposalRead? read,
+  ProposalApply? apply,
+}) => CandidateProposalController(
+  snapshot: '/snapshot',
+  python: '/python',
+  read:
+      read ??
+      ({
+        required snapshot,
+        required file,
+        required python,
+        required stop,
+        required stopped,
+      }) async => source(),
+  apply:
+      apply ??
+      ({required proposal, required stop, required stopped}) async =>
+          result(proposal),
+  canonicalize: (value) async => value,
+);
+
 void main() {
+  testWidgets('candidate owner replacement revokes an open apply dialog', (
+    tester,
+  ) async {
+    final writes = <String>[];
+    final first = _proposalOwner(
+      apply: ({required proposal, required stop, required stopped}) async {
+        writes.add('first');
+        return result(proposal);
+      },
+    );
+    final second = _proposalOwner(
+      apply: ({required proposal, required stop, required stopped}) async {
+        writes.add('second');
+        return result(proposal);
+      },
+    );
+    var owner = first;
+    final picker = Picker();
+    late StateSetter rebuild;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return CandidateProposalScreen(
+              key: const ValueKey('candidate-owner'),
+              controller: owner,
+              picker: picker,
+            );
+          },
+        ),
+      ),
+    );
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      if (!first.isDisposed) first.dispose();
+      if (!second.isDisposed) second.dispose();
+    });
+    await tester.tap(find.text('Read candidate source'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(
+        TextField,
+        'Complete replacement (16 KiB, 500 lines maximum)',
+      ),
+      after,
+    );
+    final choose = find.text('Choose new snapshot destination');
+    await tester.scrollUntilVisible(
+      choose,
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(choose);
+    await tester.pumpAndSettle();
+    final review = find.text('Review replacement and destination');
+    await tester.scrollUntilVisible(
+      review,
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(review);
+    await tester.pumpAndSettle();
+    expect(find.text('Create a new unverified snapshot?'), findsOneWidget);
+    rebuild(() => owner = second);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Create new snapshot'));
+    await tester.pumpAndSettle();
+    expect(writes, isEmpty);
+    expect(first.isDisposed, true);
+    expect(second.result, isNull);
+    expect(find.text('/destination'), findsNothing);
+  });
+
+  testWidgets('candidate owner replacement rejects a late source read', (
+    tester,
+  ) async {
+    final pending = Completer<CandidateSourceFile>();
+    final first = _proposalOwner(
+      read: ({
+        required snapshot,
+        required file,
+        required python,
+        required stop,
+        required stopped,
+      }) => pending.future,
+    );
+    final second = _proposalOwner();
+    await second.load(file);
+    var owner = first;
+    final picker = Picker();
+    late StateSetter rebuild;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return CandidateProposalScreen(
+              key: const ValueKey('candidate-load-owner'),
+              controller: owner,
+              picker: picker,
+            );
+          },
+        ),
+      ),
+    );
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      if (!first.isDisposed) first.dispose();
+      if (!second.isDisposed) second.dispose();
+    });
+    await tester.tap(find.text('Read candidate source'));
+    await tester.pump();
+    rebuild(() => owner = second);
+    await tester.pump();
+    pending.complete(source());
+    await tester.pumpAndSettle();
+    final replacement = tester.widget<TextField>(
+      find.widgetWithText(
+        TextField,
+        'Complete replacement (16 KiB, 500 lines maximum)',
+      ),
+    );
+    expect(replacement.controller!.text, isEmpty);
+    expect(first.isDisposed, true);
+    expect(second.source!.before, before);
+  });
+
+  testWidgets('candidate owner replacement rejects a late picker result', (
+    tester,
+  ) async {
+    final first = _proposalOwner(), second = _proposalOwner();
+    await second.load(file);
+    final retained = (await second.review(
+      replacement: after,
+      destination: '/destination',
+    ))!;
+    var owner = first;
+    final picker = _PendingProposalPicker();
+    late StateSetter rebuild;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return CandidateProposalScreen(
+              key: const ValueKey('candidate-picker-owner'),
+              controller: owner,
+              picker: picker,
+            );
+          },
+        ),
+      ),
+    );
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      if (!first.isDisposed) first.dispose();
+      if (!second.isDisposed) second.dispose();
+    });
+    final choose = find.text('Choose new snapshot destination');
+    await tester.scrollUntilVisible(
+      choose,
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(choose);
+    await tester.pump();
+    rebuild(() => owner = second);
+    await tester.pump();
+    picker.result.complete('/late-destination');
+    await tester.pumpAndSettle();
+    expect(second.isCurrent(retained), true);
+    expect(find.text('/late-destination'), findsNothing);
+    expect(first.isDisposed, true);
+  });
+
   for (final action in ['normal', 'stop', 'invalidate']) {
     test('proposal apply listener $action gates service admission', () async {
       var applies = 0;
@@ -481,4 +688,248 @@ void main() {
     expect(c.result, isNotNull);
     expect(tester.takeException(), isNull);
   });
+  for (final replaceOwner in [false, true]) {
+    for (final failure in [false, true]) {
+      testWidgets(
+        'candidate stale picker owner=$replaceOwner failure=$failure keeps current pick pending',
+        (tester) async {
+          final first = _proposalOwner(), second = _proposalOwner();
+          await first.load(file);
+          await second.load(file);
+          var owner = first;
+          final oldPicker = _PendingProposalPicker(),
+              newPicker = _PendingProposalPicker();
+          FolderPicker picker = oldPicker;
+          late StateSetter rebuild;
+          await tester.pumpWidget(
+            MaterialApp(
+              home: StatefulBuilder(
+                builder: (context, setState) {
+                  rebuild = setState;
+                  return CandidateProposalScreen(
+                    key: const ValueKey('candidate-pending-picker'),
+                    controller: owner,
+                    picker: picker,
+                  );
+                },
+              ),
+            ),
+          );
+          addTearDown(() async {
+            await tester.pumpWidget(const SizedBox.shrink());
+            if (!first.isDisposed) first.dispose();
+            if (!second.isDisposed) second.dispose();
+          });
+          final editor = find.widgetWithText(
+            TextField,
+            'Complete replacement (16 KiB, 500 lines maximum)',
+          );
+          await tester.enterText(editor, after);
+          final choose = find.text('Choose new snapshot destination');
+          await tester.scrollUntilVisible(
+            choose,
+            150,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(choose);
+          await tester.pump();
+          rebuild(() {
+            if (replaceOwner) owner = second;
+            picker = newPicker;
+          });
+          await tester.pumpAndSettle();
+          expect(first.isDisposed, replaceOwner);
+          expect(
+            tester.widget<TextField>(editor).controller!.text,
+            replaceOwner ? '' : after,
+          );
+          await tester.scrollUntilVisible(
+            choose,
+            150,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(choose);
+          await tester.pump();
+          if (failure) {
+            oldPicker.result.completeError(StateError('PRIVATE_OLD_PICKER'));
+          } else {
+            oldPicker.result.complete('/old-destination');
+          }
+          await tester.pumpAndSettle();
+          expect(find.text('/old-destination'), findsNothing);
+          expect(find.text('Could not choose the destination.'), findsNothing);
+          expect(
+            tester
+                .widget<OutlinedButton>(
+                  find.widgetWithText(
+                    OutlinedButton,
+                    'Choose new snapshot destination',
+                  ),
+                )
+                .onPressed,
+            isNull,
+          );
+          newPicker.result.complete('/new-destination');
+          await tester.pumpAndSettle();
+          expect(find.text('/new-destination'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
+  testWidgets(
+    'candidate same-owner rebuild preserves editor and pending apply',
+    (tester) async {
+      final pending = Completer<CandidateProposalResult>();
+      late CandidateSourceProposal dispatched;
+      var applies = 0;
+      final owner = _proposalOwner(
+        apply: ({required proposal, required stop, required stopped}) {
+          dispatched = proposal;
+          applies++;
+          return pending.future;
+        },
+      );
+      final picker = Picker();
+      late StateSetter rebuild;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return CandidateProposalScreen(
+                key: const ValueKey('candidate-same-owner'),
+                controller: owner,
+                picker: picker,
+              );
+            },
+          ),
+        ),
+      );
+      await tester.tap(find.text('Read candidate source'));
+      await tester.pumpAndSettle();
+      final editor = find.widgetWithText(
+        TextField,
+        'Complete replacement (16 KiB, 500 lines maximum)',
+      );
+      await tester.enterText(editor, after);
+      final choose = find.text('Choose new snapshot destination');
+      await tester.scrollUntilVisible(
+        choose,
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(choose);
+      await tester.pumpAndSettle();
+      rebuild(() {});
+      await tester.pumpAndSettle();
+      expect(owner.isDisposed, false);
+      expect(tester.widget<TextField>(editor).controller!.text, after);
+      expect(find.text('/destination'), findsOneWidget);
+      final review = find.text('Review replacement and destination');
+      await tester.scrollUntilVisible(
+        review,
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(review);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Create new snapshot'));
+      await tester.pumpAndSettle();
+      expect(applies, 1);
+      expect(owner.busy, true);
+      rebuild(() {});
+      await tester.pumpAndSettle();
+      expect(owner.isDisposed, false);
+      expect(owner.busy, true);
+      pending.complete(result(dispatched));
+      await tester.pumpAndSettle();
+      expect(owner.result!.path, result(dispatched).path);
+      expect(applies, 1);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(owner.isDisposed, true);
+    },
+  );
+
+  testWidgets(
+    'candidate owner replacement suppresses pending destination review',
+    (tester) async {
+      final pending = Completer<String>();
+      final first = CandidateProposalController(
+        snapshot: '/snapshot',
+        python: '/python',
+        read: ({
+          required snapshot,
+          required file,
+          required python,
+          required stop,
+          required stopped,
+        }) async => source(),
+        canonicalize: (_) => pending.future,
+      );
+      final second = _proposalOwner();
+      var owner = first;
+      final picker = Picker();
+      late StateSetter rebuild;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return CandidateProposalScreen(
+                key: const ValueKey('candidate-pending-review'),
+                controller: owner,
+                picker: picker,
+              );
+            },
+          ),
+        ),
+      );
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        if (!first.isDisposed) first.dispose();
+        if (!second.isDisposed) second.dispose();
+      });
+      await tester.tap(find.text('Read candidate source'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(
+          TextField,
+          'Complete replacement (16 KiB, 500 lines maximum)',
+        ),
+        after,
+      );
+      final choose = find.text('Choose new snapshot destination');
+      await tester.scrollUntilVisible(
+        choose,
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(choose);
+      await tester.pumpAndSettle();
+      final review = find.text('Review replacement and destination');
+      await tester.scrollUntilVisible(
+        review,
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(review);
+      await tester.pumpAndSettle();
+      rebuild(() => owner = second);
+      await tester.pumpAndSettle();
+      pending.complete('/destination');
+      await tester.pumpAndSettle();
+      expect(first.isDisposed, true);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(second.result, isNull);
+      expect(second.status, isNull);
+    },
+  );
 }

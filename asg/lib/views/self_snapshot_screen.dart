@@ -31,16 +31,52 @@ class _SelfSnapshotScreenState extends State<SelfSnapshotScreen> {
   String source = '';
   String destination = '';
   bool picking = false;
+  int _ownerEpoch = 0, _pickerEpoch = 0;
+
+  bool _current(SelfSnapshotController owner, int epoch) =>
+      mounted &&
+      epoch == _ownerEpoch &&
+      identical(widget.controller, owner) &&
+      !owner.isDisposed;
+
+  @override
+  void didUpdateWidget(covariant SelfSnapshotScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      _ownerEpoch++;
+      _pickerEpoch++;
+      picking = false;
+      source = '';
+      destination = '';
+      snapshot = '';
+      commit.clear();
+      python.clear();
+      sdk.clear();
+      oldWidget.controller.dispose();
+    } else if (!identical(oldWidget.picker, widget.picker)) {
+      // A replacement picker cannot receive a prior picker's delayed result.
+      _pickerEpoch++;
+      picking = false;
+    }
+  }
 
   Future<void> pick({
     bool sourceFolder = false,
     bool snapshotFolder = false,
   }) async {
+    final owner = widget.controller;
+    final epoch = _ownerEpoch, pickerEpoch = _pickerEpoch;
+    final picker = widget.picker;
+    bool current() =>
+        _current(owner, epoch) &&
+        pickerEpoch == _pickerEpoch &&
+        identical(widget.picker, picker);
     setState(() => picking = true);
     try {
-      final selected = await widget.picker.pick();
-      if (selected == null || !mounted) return;
-      widget.controller.clearStatus();
+      final selected = await picker.pick();
+      if (selected == null || !current()) return;
+      owner.clearStatus();
+      if (!current()) return;
       setState(() {
         if (sourceFolder) {
           source = selected;
@@ -51,57 +87,64 @@ class _SelfSnapshotScreenState extends State<SelfSnapshotScreen> {
         }
       });
     } catch (_) {
-      if (mounted) {
+      if (mounted && current()) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Could not open the folder picker.')),
         );
       }
     } finally {
-      if (mounted) setState(() => picking = false);
+      if (current()) setState(() => picking = false);
     }
   }
 
   Future<void> proposeReplacement() async {
-    widget.controller.clearStatus();
+    final owner = widget.controller, epoch = _ownerEpoch;
+    final selectedSnapshot = snapshot, selectedSource = source;
+    final selectedPython = python.text.trim(), picker = widget.picker;
+    owner.clearStatus();
+    if (!_current(owner, epoch)) return;
+    // The nested screen owns this controller for the complete route lifetime.
+    // Route/theme rebuilds must not replace its source or in-flight work.
+    final candidate = CandidateProposalController(
+      snapshot: selectedSnapshot,
+      python: selectedPython,
+      trustedSource: selectedSource,
+    );
     final selected = await Navigator.of(context).push<String>(
       MaterialPageRoute(
-        builder: (_) => CandidateProposalScreen(
-          controller: CandidateProposalController(
-            snapshot: snapshot,
-            python: python.text.trim(),
-            trustedSource: source,
-          ),
-          picker: widget.picker,
-        ),
+        builder: (_) =>
+            CandidateProposalScreen(controller: candidate, picker: picker),
       ),
     );
-    if (!mounted) return;
-    widget.controller.clearStatus();
+    if (!_current(owner, epoch)) return;
+    owner.clearStatus();
+    if (!_current(owner, epoch)) return;
     if (selected != null) setState(() => snapshot = selected);
   }
 
   Future<void> reviewCandidate() async {
-    final review = await widget.controller.reviewCandidate(
+    final owner = widget.controller, epoch = _ownerEpoch;
+    final review = await owner.reviewCandidate(
       snapshot: snapshot,
       python: python.text.trim(),
       source: source,
       commit: commit.text.trim(),
     );
-    if (review == null || !mounted) return;
+    if (review == null || !mounted || !_current(owner, epoch)) return;
     final approved = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (_) => CandidateFileReviewDialog(
-        controller: widget.controller,
+        controller: owner,
         review: review,
         summary: _comparisonText(review),
       ),
     );
-    if (!mounted) return;
+    if (!_current(owner, epoch)) return;
     if (approved == true) {
-      await widget.controller.approveCandidate(review);
+      await owner.approveCandidate(review);
     } else {
-      widget.controller.discardCandidateReview();
+      owner.discardCandidateReview();
     }
   }
 
@@ -117,6 +160,7 @@ class _SelfSnapshotScreenState extends State<SelfSnapshotScreen> {
   }
 
   Future<void> approveChecks({bool buildWeb = false}) async {
+    final owner = widget.controller, epoch = _ownerEpoch;
     final selected = snapshot;
     final flutterSdk = sdk.text.trim();
     final trustedPython = python.text.trim();
@@ -158,8 +202,8 @@ class _SelfSnapshotScreenState extends State<SelfSnapshotScreen> {
         ],
       ),
     );
-    if (!mounted || approved != true) return;
-    await widget.controller.check(
+    if (!_current(owner, epoch) || approved != true) return;
+    await owner.check(
       approved: true,
       buildWeb: buildWeb,
       snapshot: selected,
@@ -170,6 +214,8 @@ class _SelfSnapshotScreenState extends State<SelfSnapshotScreen> {
 
   @override
   void dispose() {
+    _ownerEpoch++;
+    _pickerEpoch++;
     commit.dispose();
     python.dispose();
     sdk.dispose();
