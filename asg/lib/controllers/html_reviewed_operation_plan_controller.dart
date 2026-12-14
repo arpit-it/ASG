@@ -32,6 +32,30 @@ class HtmlReviewedOperationPlanController extends BaseController {
   }) : assert(decisionDeadline > Duration.zero) {
     _restore();
   }
+  bool _retired = false, _notifierDisposed = false;
+  int _notificationDepth = 0;
+
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_retired || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
   final SavedReviewedHtml saved;
   final String projectName;
   final RequirementsStore requirements;
@@ -489,8 +513,12 @@ class HtmlReviewedOperationPlanController extends BaseController {
     }
   }
 
+  // Preserve immediate authority/timer withdrawal while deferring notifier teardown.
   @override
+  // ignore: must_call_super
   void dispose() {
+    if (isDisposed) return;
+    _retired = true;
     _cleanupGeneration++;
     _cleanupTimer?.cancel();
     _cleanupTimer = null;
@@ -498,6 +526,6 @@ class HtmlReviewedOperationPlanController extends BaseController {
     _plan = null;
     _identity = null;
     _content = null;
-    super.dispose();
+    _disposeNotifier();
   }
 }
