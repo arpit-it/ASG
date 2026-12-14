@@ -11,6 +11,7 @@ import 'package:asg/models/session_proposal_request.dart';
 import 'package:asg/models/source_edit_proposal.dart';
 import 'package:asg/models/source_generation.dart';
 import 'package:asg/services/agent_session_store.dart';
+import 'package:asg/services/record_storage.dart';
 import 'package:asg/services/session_proposal_request_store.dart';
 import 'package:asg/services/studio_database.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +22,33 @@ import 'approved_source_proposer_test.dart' show seed, originals, response;
 import 'agent_session_store_test.dart' show selection;
 import 'planning_conversation_test.dart' show project;
 import 'source_candidate_controller_test.dart' show AtomicRecords;
+
+/// Holds admission before delegating to the real native transaction.
+class GatedRequestRecords implements ConditionalRecordStorage {
+  GatedRequestRecords(this.native);
+  final StudioDatabase native;
+  final entered = Completer<void>();
+  final release = Completer<void>();
+  @override
+  String? getString(String key) => native.getString(key);
+  @override
+  Future<bool> setString(String key, String value) =>
+      native.setString(key, value);
+  @override
+  Future<void> commitRecords({
+    required Map<String, String?> expected,
+    required Map<String, String> updates,
+    required void Function() authorize,
+  }) async {
+    entered.complete();
+    await release.future;
+    await native.commitRecords(
+      expected: expected,
+      updates: updates,
+      authorize: authorize,
+    );
+  }
+}
 
 const model = ModelRequestProvenance(
   model: 'Qwen3.8-27B-4bit',
@@ -314,6 +342,95 @@ void main() {
       records.beforeCommit = null;
     },
   );
+
+  for (final winner in [0, 1]) {
+    test(
+      'native initial request race retains winner $winner on reopen',
+      () async {
+        final root = await Directory.systemTemp.createTemp('asg-request-race-');
+        final dbPath = '${root.path}/records.db';
+        SharedPreferences.setMockInitialValues({});
+        final preferences = await SharedPreferences.getInstance();
+        var db = await databaseFactoryIo.openDatabase(dbPath);
+        try {
+          final first = await StudioDatabase.migrate(db, preferences);
+          for (final entry in records.values.entries) {
+            await first.setString(entry.key, entry.value);
+          }
+          // Independent caches over the real durable transaction boundary.
+          final second = await StudioDatabase.migrate(db, preferences);
+          final adapters = [
+            GatedRequestRecords(first),
+            GatedRequestRecords(second),
+          ];
+          final owners = [
+            for (final adapter in adapters)
+              SessionProposalRequestStore(adapter, project.id, 'initial'),
+          ];
+          final before = {
+            for (final row in await StoreRef<String, String>(
+              'records',
+            ).find(db))
+              row.key: row.value,
+          };
+          final outcomes = [
+            for (final owner in owners)
+              owner
+                  .reserve(
+                    project: project,
+                    binding: binding,
+                    workingRecord: working,
+                    originals: originals,
+                    modelRequest: model,
+                    authorize: () {},
+                  )
+                  .then((_) => true, onError: (_) => false),
+          ];
+          await Future.wait(adapters.map((adapter) => adapter.entered.future));
+          adapters[winner].release.complete();
+          expect(await outcomes[winner], true);
+          final winning = owners[winner].load().encode();
+          adapters[1 - winner].release.complete();
+          expect(await outcomes[1 - winner], false);
+          // A refused reservation owns no terminal outcome or dispatch intent.
+          await owners[1 - winner].finish(
+            SessionProposalRequestStatus.failedLocally,
+          );
+          final expected = {...before, owners[winner].key: winning};
+          expect({
+            for (final row in await StoreRef<String, String>(
+              'records',
+            ).find(db))
+              row.key: row.value,
+          }, expected);
+          await db.close();
+          db = await databaseFactoryIo.openDatabase(dbPath);
+          final reopened = await StudioDatabase.migrate(db, preferences);
+          final history = SessionProposalRequestStore(
+            reopened,
+            project.id,
+            'initial',
+          );
+          expect(history.load().requests, hasLength(1));
+          expect(history.load().requests.single.number, 1);
+          expect(
+            history.load().requests.single.status,
+            SessionProposalRequestStatus.reserved,
+          );
+          expect(reopened.getString(history.key), winning);
+          expect({
+            for (final row in await StoreRef<String, String>(
+              'records',
+            ).find(db))
+              row.key: row.value,
+          }, expected);
+        } finally {
+          await db.close();
+          await root.delete(recursive: true);
+        }
+      },
+    );
+  }
 
   test('actual native database reopen retains unresolved metadata with no replay or writes', () async {
     final root = await Directory.systemTemp.createTemp('asg-initial-request-');
