@@ -49,27 +49,57 @@ class ImportedCommitEditController extends BaseController {
   ImportedCommitEditRequest? _draft;
   ImportedCommitEditObservation? _reported;
   Object? _lease;
-  int _generation = 0;
+  int _generation = 0, _notificationDepth = 0;
+  bool _retired = false, _notifierDisposePending = false;
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      if (_notificationDepth == 0 && _notifierDisposePending) {
+        _notifierDisposePending = false;
+        super.dispose();
+      }
+    }
+  }
+
   bool _busy = false,
       _ready = false,
       _stopped = false,
       _stale = false,
       _copying = false;
+  bool _operationPending = false,
+      _cancelPending = false,
+      _disposePending = false,
+      _cleanupFailed = false;
+  Future<void>? _cancelFuture, _disposeFuture;
+  Future<void>? get cleanupFuture => _disposeFuture ?? _cancelFuture;
   String? _error;
   ImportedCommitEditRecord? get history => _history;
   ImportedCommitEditRequest? get draft => _draft;
   ImportedCommitEditObservation? get reported => _reported;
   String? get error => _error;
-  bool get busy => _busy;
+  bool get busy =>
+      _busy || _operationPending || _cancelPending || _disposePending;
   bool get historyOnly => inspection == null;
   bool get cleanupUncertain =>
-      !host.cleanupConfirmed || !reader.cleanupConfirmed;
+      _cleanupFailed || !host.cleanupConfirmed || !reader.cleanupConfirmed;
   bool get workerBlocked => store.readBusy && _lease == null;
   bool get canStop =>
-      !isDisposed && _busy && (_copying || _reading) && _lease != null;
+      !isDisposed &&
+      _busy &&
+      (_copying || _reading) &&
+      _lease != null &&
+      !_stopped;
   bool get canReview =>
       !isDisposed &&
-      !_busy &&
+      !busy &&
       _ready &&
       host.supported &&
       reader.supported &&
@@ -90,7 +120,7 @@ class ImportedCommitEditController extends BaseController {
   bool get canPrepare => canReview && _draft != null && !stale;
   bool get canAcknowledge =>
       !isDisposed &&
-      !_busy &&
+      !busy &&
       !cleanupUncertain &&
       !store.readBusy &&
       (_history?.needsRecovery ?? false);
@@ -115,13 +145,13 @@ class ImportedCommitEditController extends BaseController {
   }
 
   void invalidateDraft() {
-    if (isDisposed || _busy) return;
+    if (isDisposed || busy) return;
     _stale = _draft != null;
     update();
   }
 
   Future<void> load() async {
-    if (isDisposed || _busy) return;
+    if (isDisposed || busy) return;
     final generation = ++_generation;
     _busy = true;
     _ready = false;
@@ -191,6 +221,7 @@ class ImportedCommitEditController extends BaseController {
       update();
       return;
     }
+    _operationPending = true;
     final generation = ++_generation;
     _busy = true;
     _reading = true;
@@ -244,31 +275,24 @@ class ImportedCommitEditController extends BaseController {
       if (!isDisposed) _error = 'Proposed-copy review failed or stopped. Check current approval, the original copy, trusted Python, destination and supported BOM/legal-header preservation; reload after changed inputs.';
     } finally {
       await _settleWorkers();
+      _operationPending = false;
       _reading = false;
       _busy = false;
+      _releaseIfSafe();
       update();
     }
   }
 
   Future<void> _settleWorkers() async {
-    if (cleanupUncertain) {
-      try {
-        await Future.wait([
-          Future<void>.sync(host.cancel),
-          Future<void>.sync(reader.cancel),
-        ]);
-      } catch (_) {
-        /* Retain uncertain shared ownership. */
-      }
-    }
-    if (!cleanupUncertain && _lease != null) {
-      store.release(_lease!);
-      _lease = null;
+    if (_cancelPending) {
+      await _cancelFuture;
+    } else if (!host.cleanupConfirmed || !reader.cleanupConfirmed) {
+      await _cancelOwned();
     }
   }
 
   Future<void> prepare(ImportedCommitEditRequest expected) async {
-    if (isDisposed || _busy) return;
+    if (isDisposed || busy) return;
     if (!canPrepare || !identical(expected, _draft)) {
       _error =
           'Proposed-copy review changed. Review the exact destination again.';
@@ -282,6 +306,7 @@ class ImportedCommitEditController extends BaseController {
       update();
       return;
     }
+    _operationPending = true;
     final generation = ++_generation;
     _copying = true;
     _busy = true;
@@ -353,27 +378,67 @@ class ImportedCommitEditController extends BaseController {
       }
     } finally {
       await _settleWorkers();
+      _operationPending = false;
       _copying = false;
       _busy = false;
+      _releaseIfSafe();
       update();
     }
   }
 
   Future<void> stop() async {
-    if (isDisposed || !_busy || (!_copying && !_reading)) return;
+    if (!canStop) return;
     _stopped = true;
-    update();
+    await _cancelOwned(notify: true);
+  }
+
+  void _releaseIfSafe() {
+    final lease = _lease;
+    if (lease == null ||
+        _operationPending ||
+        _cancelPending ||
+        _disposePending ||
+        cleanupUncertain) {
+      return;
+    }
+    try {
+      store.requireLease(lease);
+      store.release(lease);
+      _lease = null;
+    } catch (_) {
+      _cleanupFailed = true;
+    }
+  }
+
+  Future<void> _cancelOwned({bool notify = false}) {
+    if (_cancelPending) {
+      if (notify) update();
+      return _cancelFuture!;
+    }
+    _cancelPending = true;
+    // Register the original cleanup future before callbacks or notifications.
+    final future = Future<void>.microtask(_settleCancellation);
+    _cancelFuture = future;
+    if (notify) update();
+    return future;
+  }
+
+  Future<void> _settleCancellation() async {
     try {
       await Future.wait([
         Future<void>.sync(host.cancel),
         Future<void>.sync(reader.cancel),
       ]);
     } catch (_) {
+      _cleanupFailed = true;
       if (!isDisposed) {
         _error =
             'Copy worker cleanup is unconfirmed. New work remains blocked.';
-        update();
       }
+    } finally {
+      _cancelPending = false;
+      _releaseIfSafe();
+      update();
     }
   }
 
@@ -392,6 +457,7 @@ class ImportedCommitEditController extends BaseController {
     } catch (_) {
       return;
     }
+    _operationPending = true;
     _busy = true;
     _error = null;
     update();
@@ -414,11 +480,9 @@ class ImportedCommitEditController extends BaseController {
     } catch (_) {
       if (!isDisposed) _error = 'Recovery acknowledgement could not be confirmed. Reload history; nothing is replayed.';
     } finally {
-      if (_lease != null) {
-        store.release(_lease!);
-        _lease = null;
-      }
+      _operationPending = false;
       _busy = false;
+      _releaseIfSafe();
       update();
     }
   }
@@ -426,24 +490,33 @@ class ImportedCommitEditController extends BaseController {
   @override
   void dispose() {
     if (isDisposed) return;
+    _retired = true;
     _generation++;
     _stopped = true;
-    unawaited(
-      Future.wait([
+    _disposePending = true;
+    // Retire immediately. Only notifier teardown waits for notification unwind.
+    if (_notificationDepth == 0) {
+      super.dispose();
+    } else {
+      _notifierDisposePending = true;
+    }
+    _disposeFuture = _settleDisposal();
+  }
+
+  Future<void> _settleDisposal() async {
+    try {
+      await Future.wait([
         Future<void>.sync(host.dispose),
         Future<void>.sync(reader.dispose),
-      ]).then<void>(
-        (_) {
-          if (!cleanupUncertain && _lease != null) {
-            store.release(_lease!);
-            _lease = null;
-          }
-        },
-        onError: (Object _, StackTrace _) {
-          /* Keep uncertain ownership and pending intent. */
-        },
-      ),
-    );
-    super.dispose();
+      ]);
+      if (!_cancelPending && host.cleanupConfirmed && reader.cleanupConfirmed) {
+        _cleanupFailed = false;
+      }
+    } catch (_) {
+      _cleanupFailed = true;
+    } finally {
+      _disposePending = false;
+      _releaseIfSafe();
+    }
   }
 }
