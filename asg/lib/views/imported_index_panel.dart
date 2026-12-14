@@ -193,88 +193,90 @@ class _ImportedIndexPanelState extends State<ImportedIndexPanel> {
     builder: (context, _) => Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Local index declarations',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const Text(
-              'Read-only index declarations. Working files and HEAD membership are not verified. No commit permission is granted.',
-            ),
-            if (!controller.supported)
-              const Text(
-                'Local index inspection is unavailable on this platform.',
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Local index declarations',
+                style: Theme.of(context).textTheme.titleMedium,
               ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton(
-                  onPressed: controller.canPrepare ? _request : null,
-                  child: const Text('Review index read'),
+              const Text(
+                'Read-only index declarations. Working files and HEAD membership are not verified. No commit permission is granted.',
+              ),
+              if (!controller.supported)
+                const Text(
+                  'Local index inspection is unavailable on this platform.',
                 ),
-                if (!controller.busy)
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
                   OutlinedButton(
-                    onPressed: controller.canPrepare ? _linkedRequest : null,
-                    child: const Text('Review linked index'),
+                    onPressed: controller.canPrepare ? _request : null,
+                    child: const Text('Review index read'),
                   ),
-                if (controller.canStop)
-                  OutlinedButton(
-                    onPressed: controller.cancel,
-                    child: const Text('Stop index read'),
-                  ),
-              ],
-            ),
-            if (controller.busy) const LinearProgressIndicator(),
-            if (controller.stopping) const Text('Finishing read cleanup…'),
-            if (controller.workerBlocked)
-              const Text(
-                'Another source worker owns cleanup. Wait for confirmed cleanup.',
+                  if (!controller.busy)
+                    OutlinedButton(
+                      onPressed: controller.canPrepare ? _linkedRequest : null,
+                      child: const Text('Review linked index'),
+                    ),
+                  if (controller.canStop)
+                    OutlinedButton(
+                      onPressed: controller.cancel,
+                      child: const Text('Stop index read'),
+                    ),
+                ],
               ),
-            if (controller.cleanupUncertain)
-              const Text(
-                'Worker cleanup is unconfirmed. Shared ownership remains held.',
-              ),
-            if (controller.error != null) SelectableText(controller.error!),
-            if (controller.observation case final value?)
-              ..._observation(value, current: controller.observationCurrent),
-            if (controller.lastObserved case final previous?)
-              if (!identical(previous, controller.observation))
-                ..._observation(previous, current: false),
-            if (controller.observation?.directDirectory == false)
-              const Text(
-                'Selected files and scoped workspace names each require their own separate explicit consent.',
-              ),
-            ImportedIndexReadHistory(
-              journal: controller.history,
-              error: controller.historyError,
-              uncertainWrite: controller.journalUncertain,
-              reload: controller.reloadHistory,
-            ),
-            ExpansionTile(
-              dense: true,
-              title: const Text('Scoped workspace names'),
-              children: [
-                ImportedWorkspaceInventoryPanel(
-                  root: widget.root,
-                  records: widget.records,
-                  index: controller,
-                  onFileSelected: (path) =>
-                      workfileKey.currentState?.addObservedPath(path) ??
-                      'File review is not available yet.',
+              if (controller.busy) const LinearProgressIndicator(),
+              if (controller.stopping) const Text('Finishing read cleanup…'),
+              if (controller.workerBlocked)
+                const Text(
+                  'Another source worker owns cleanup. Wait for confirmed cleanup.',
                 ),
-              ],
-            ),
-            ImportedWorkfilePanel(
-              key: workfileKey,
-              inspection: widget.inspection,
-              root: widget.root,
-              records: widget.records,
-              index: controller,
-            ),
-          ],
+              if (controller.cleanupUncertain)
+                const Text(
+                  'Worker cleanup is unconfirmed. Shared ownership remains held.',
+                ),
+              if (controller.error != null) SelectableText(controller.error!),
+              if (controller.observation case final value?)
+                ..._observation(value, current: controller.observationCurrent),
+              if (controller.lastObserved case final previous?)
+                if (!identical(previous, controller.observation))
+                  ..._observation(previous, current: false),
+              if (controller.observation?.directDirectory == false)
+                const Text(
+                  'Selected files and scoped workspace names each require their own separate explicit consent.',
+                ),
+              ImportedIndexReadHistory(
+                journal: controller.history,
+                error: controller.historyError,
+                uncertainWrite: controller.journalUncertain,
+                reload: controller.reloadHistory,
+              ),
+              ExpansionTile(
+                dense: true,
+                title: const Text('Scoped workspace names'),
+                children: [
+                  ImportedWorkspaceInventoryPanel(
+                    root: widget.root,
+                    records: widget.records,
+                    index: controller,
+                    onFileSelected: (path) =>
+                        workfileKey.currentState?.addObservedPath(path) ??
+                        'File review is not available yet.',
+                  ),
+                ],
+              ),
+              ImportedWorkfilePanel(
+                key: workfileKey,
+                inspection: widget.inspection,
+                root: widget.root,
+                records: widget.records,
+                index: controller,
+              ),
+            ],
+          ),
         ),
       ),
     ),

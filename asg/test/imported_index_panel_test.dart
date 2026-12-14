@@ -369,4 +369,109 @@ void main() {
       await t.pump();
     },
   );
+
+  testWidgets(
+    'compact standard-density parent keeps refusal Stop and history reachable',
+    (t) async {
+      for (final platform in [TargetPlatform.linux, TargetPlatform.macOS]) {
+        for (final stop in [false, true]) {
+          final records = await indexRecords(), host = IndexHost();
+          if (stop) host.gate = Completer();
+          final c = indexController(records, host);
+          await t.pumpWidget(
+            MaterialApp(
+              theme: ThemeData(
+                platform: platform,
+                visualDensity: VisualDensity.standard,
+              ),
+              home: Scaffold(
+                body: ImportedIndexPanel(
+                  root: '/project',
+                  records: records,
+                  controller: c,
+                ),
+              ),
+            ),
+          );
+          await t.pumpAndSettle();
+          await t.tap(find.text('Review index read'));
+          await t.pumpAndSettle();
+          if (!stop) records.values[ImportedIndexStore.runtimeKey] = 'changed';
+          await t.tap(find.text('Read index'));
+          await t.pump(const Duration(milliseconds: 300));
+          if (stop) {
+            await t.ensureVisible(find.text('Stop index read'));
+            await t.tap(find.text('Stop index read'));
+          }
+          await t.pumpAndSettle();
+          expect(t.takeException(), isNull, reason: '$platform Stop=$stop');
+          expect(c.observation, isNull);
+          expect(c.busy, false);
+          expect(host.calls, stop ? 1 : 0);
+          expect(
+            find.textContaining('Previous index-read attempts'),
+            findsOneWidget,
+          );
+          await t.ensureVisible(
+            find.text('Previous index-read attempts — history only'),
+          );
+          await t.tap(find.text('Previous index-read attempts — history only'));
+          await t.pumpAndSettle();
+          await t.ensureVisible(find.text('Reload session history'));
+          await t.tap(find.text('Reload session history'));
+          await t.pumpAndSettle();
+          expect(t.takeException(), isNull);
+          expect(host.calls, stop ? 1 : 0);
+          await t.pumpWidget(const SizedBox());
+          await t.pump();
+        }
+      }
+    },
+  );
+  testWidgets(
+    'bounded narrow scaled parent scrolls to retained history and original review control',
+    (t) async {
+      t.view.physicalSize = const Size(320, 480);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final records = await indexRecords(),
+          host = IndexHost()..available = false;
+      final c = indexController(records, host), before = Map.of(records.values);
+      await t.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(visualDensity: VisualDensity.standard),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: ImportedIndexPanel(
+              root: '/project',
+              records: records,
+              controller: c,
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      await t.ensureVisible(
+        find.text('Previous index-read attempts — history only'),
+      );
+      await t.tap(find.text('Previous index-read attempts — history only'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Reload session history'));
+      await t.tap(find.text('Reload session history'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Review index read'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(host.calls, 0);
+      expect(records.values, before);
+      await t.pumpWidget(const SizedBox());
+      await t.pump();
+    },
+  );
 }
