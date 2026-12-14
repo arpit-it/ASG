@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import '../models/imported_index_read_journal.dart';
+import 'imported_index_read_journal_store.dart';
 import 'session_proposal_request_store.dart';
 import '../models/html/html_approved_preview_attempt.dart';
 import '../models/html/html_approved_preview_attempt_journal.dart';
@@ -189,6 +191,7 @@ class StudioDatabase implements ModelSettingsRecoveryStorage {
             !record.key.startsWith(ImportedCommitEditStore.prefix) &&
             !record.key.startsWith(ImportedLinkedCommitEditStore.prefix) &&
             !record.key.startsWith(ImportedLinkedCommitSourceStore.prefix) &&
+            !record.key.startsWith(ImportedIndexReadJournalStore.prefix) &&
             !record.key.startsWith('studio.planApproval.v1.')) {
           rethrow;
         }
@@ -217,6 +220,15 @@ class StudioDatabase implements ModelSettingsRecoveryStorage {
       key.startsWith('studio.application.v1.');
 
   static void validate(String key, String value) {
+    if (key.startsWith(ImportedIndexReadJournalStore.prefix)) {
+      final journal = ImportedIndexReadJournal.decode(value);
+      if (key !=
+          '${ImportedIndexReadJournalStore.prefix}${journal.workspaceId}') {
+        throw const FormatException('Index-read history key changed.');
+      }
+      return;
+    }
+
     if (key.startsWith(ModelSettingsStore.recoveryPrefix)) {
       ModelSettingsStore.validateRecoveryBackup(key, value);
       return;
