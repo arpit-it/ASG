@@ -32,6 +32,30 @@ class CandidateProposalController extends BaseController {
   }) : _read = read ?? readCandidateProposalSource,
        _apply = apply ?? applyCandidateProposal,
        _canonicalize = canonicalize ?? canonicalProposalDirectory;
+  bool _retired = false, _notifierDisposed = false;
+  int _notificationDepth = 0;
+
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_retired || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
   final String snapshot, python, trustedSource;
   final ProposalRead _read;
   final ProposalApply _apply;
@@ -206,12 +230,16 @@ class CandidateProposalController extends BaseController {
     update();
   }
 
+  // Superclass teardown waits only for this owner's active notification.
   @override
+  // ignore: must_call_super
   void dispose() {
+    if (isDisposed) return;
+    _retired = true;
     _epoch++;
     _proposal = null;
     final current = _stop;
     if (current != null && !current.isCompleted) current.complete();
-    super.dispose();
+    _disposeNotifier();
   }
 }
