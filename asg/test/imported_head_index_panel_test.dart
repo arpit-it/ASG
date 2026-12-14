@@ -5,6 +5,14 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:asg/controllers/imported_head_index_controller.dart';
+import 'package:asg/services/imported_head_index_store.dart';
+import 'package:asg/services/imported_head_index_read_journal_store.dart';
+import 'package:asg/models/imported_head_index_read_journal.dart';
+import 'package:asg/services/inspected_folder_store.dart';
+
+import 'imported_workfile_controller_test.dart' as previous;
+
 import 'package:asg/models/imported_head_index_observation.dart';
 import 'package:asg/views/imported_head_index_panel.dart';
 
@@ -55,7 +63,14 @@ void main() {
         find.text('Executable bit: matches observed tree'),
         findsOneWidget,
       );
-      expect(r.updatesSeen.every((m) => m.isEmpty), true);
+      expect(
+        r.updatesSeen.every(
+          (m) => m.keys.every(
+            (key) => key == ImportedHeadIndexReadJournalStore.key('/project'),
+          ),
+        ),
+        true,
+      );
       await tester.pumpWidget(const SizedBox());
       closeWorkfile(workfile);
     },
@@ -371,10 +386,124 @@ void main() {
           findsOneWidget,
         );
         expect(tester.takeException(), isNull);
-        expect(r.updatesSeen.every((m) => m.isEmpty), true);
+        expect(
+          r.updatesSeen.every(
+            (m) => m.keys.every(
+              (key) => key == ImportedHeadIndexReadJournalStore.key('/project'),
+            ),
+          ),
+          true,
+        );
         await tester.pumpWidget(const SizedBox());
         closeWorkfile(workfile);
       }
+    },
+  );
+
+  testWidgets(
+    'replaced root records and controller load only the new owner history',
+    (t) async {
+      final a = await baseline.indexRecords(),
+          b = await baseline.indexRecords();
+      ImportedHeadIndexReadJournal seed(String root, String id) =>
+          ImportedHeadIndexReadJournal.empty(
+            InspectedFolderStore.workspaceId(root),
+          ).reserve(
+            readId: id * 32,
+            requestDigest: '1' * 64,
+            inputDigest: '2' * 64,
+            workfileRequestDigest: '3' * 64,
+            workfileObservationDigest: '4' * 64,
+            selectedCount: 1,
+            linked: false,
+            startedAt: DateTime.utc(2026),
+          );
+      a.values[ImportedHeadIndexReadJournalStore.key('/project')] = seed(
+        '/project',
+        'a',
+      ).encode();
+      b.values[ImportedHeadIndexReadJournalStore.key(
+        '/other',
+      )] = seed('/other', 'b')
+          .finish(
+            1,
+            state: ImportedHeadIndexReadState.failedLocally,
+            finishedAt: DateTime.utc(2026),
+          )
+          .encode();
+      final ai = baseline.indexController(
+            a,
+            baseline.IndexHost()..available = false,
+          ),
+          bi = baseline.indexController(
+            b,
+            baseline.IndexHost()..available = false,
+          );
+      final aw = previous.workfileController(
+            a,
+            previous.WorkfileHost()..available = false,
+            ai,
+          ),
+          bw = previous.workfileController(
+            b,
+            previous.WorkfileHost()..available = false,
+            bi,
+          );
+      final ah = HeadIndexHost()..available = false,
+          bh = HeadIndexHost()..available = false;
+      final ac = ImportedHeadIndexController(
+            root: '/project',
+            store: ImportedHeadIndexStore(a),
+            host: ah,
+            workfile: aw,
+          ),
+          bc = ImportedHeadIndexController(
+            root: '/other',
+            store: ImportedHeadIndexStore(b),
+            host: bh,
+            workfile: bw,
+          );
+      final beforeA = Map.of(a.values), beforeB = Map.of(b.values);
+      Widget page(bool useB) => MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ImportedHeadIndexPanel(
+              key: const ValueKey('owner'),
+              root: useB ? '/other' : '/project',
+              records: useB ? b : a,
+              workfile: useB ? bw : aw,
+              controller: useB ? bc : ac,
+            ),
+          ),
+        ),
+      );
+      await t.pumpWidget(page(false));
+      await t.pumpAndSettle();
+      await t.tap(
+        find.text('Previous declared-object attempts — history only'),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Object read 1 · reserved'), findsOneWidget);
+      await t.pumpWidget(page(true));
+      await t.pumpAndSettle();
+      expect(find.text('Object read 1 · failedLocally'), findsOneWidget);
+      expect(find.text('Object read 1 · reserved'), findsNothing);
+      expect(ac.isDisposed, true);
+      expect(bc.observationCurrent, false);
+      expect(bc.resultRequest, isNull);
+      expect(bc.commonRoot, isEmpty);
+      expect(ah.calls, 0);
+      expect(bh.calls, 0);
+      expect(a.values, beforeA);
+      expect(b.values, beforeB);
+      expect(bc.store.readBusy, false);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+      await t.pump();
+      aw.dispose();
+      bw.dispose();
+      ai.dispose();
+      bi.dispose();
     },
   );
 }

@@ -5,6 +5,11 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:asg/models/imported_head_index_read_journal.dart';
+import 'package:asg/services/imported_head_index_read_journal_store.dart';
+import 'package:asg/views/imported_head_index_panel.dart';
+import 'package:asg/views/imported_head_index_read_history.dart';
+import 'package:asg/controllers/imported_head_index_controller.dart';
 import 'package:asg/services/imported_workfile_read_journal_store.dart';
 import 'package:asg/models/imported_workfile_read_journal.dart';
 import 'package:asg/services/inspected_folder_store.dart';
@@ -503,4 +508,160 @@ void main() {
       index.dispose();
     },
   );
+
+  testWidgets(
+    'cold parent exposes declared-object section without current workfile evidence',
+    (t) async {
+      final r = await baseline.indexRecords();
+      final index = baseline.indexController(
+        r,
+        baseline.IndexHost()..available = false,
+      );
+      final c = workfileController(r, WorkfileHost()..available = false, index);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ImportedWorkfilePanel(
+                root: '/project',
+                records: r,
+                index: index,
+                controller: c,
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(c.lastObserved, isNull);
+      expect(find.text('Declared-object read'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+      await t.pump();
+      index.dispose();
+    },
+  );
+
+  for (final corrupt in [false, true]) {
+    testWidgets(
+      'REAL cold parent reaches scoped declared-object history and reload corrupt=$corrupt',
+      (t) async {
+        t.view.physicalSize = const Size(320, 900);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.resetPhysicalSize);
+        addTearDown(t.view.resetDevicePixelRatio);
+        final r = await baseline.indexRecords();
+        final key = ImportedHeadIndexReadJournalStore.key('/project');
+        final j =
+            ImportedHeadIndexReadJournal.empty(
+              InspectedFolderStore.workspaceId('/project'),
+            ).reserve(
+              readId: 'a' * 32,
+              requestDigest: '1' * 64,
+              inputDigest: '2' * 64,
+              workfileRequestDigest: '3' * 64,
+              workfileObservationDigest: '4' * 64,
+              selectedCount: 1,
+              linked: false,
+              startedAt: DateTime.utc(2026),
+            );
+        r.values[key] = corrupt ? 'PRIVATE_CORRUPT_HEAD_HISTORY' : j.encode();
+        final index = baseline.indexController(
+              r,
+              baseline.IndexHost()..available = false,
+            ),
+            host = WorkfileHost()..available = false;
+        final c = workfileController(r, host, index),
+            before = Map.of(r.values),
+            writes = r.updatesSeen.length;
+        await t.pumpWidget(
+          MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(2)),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: ImportedWorkfilePanel(
+                  root: '/project',
+                  records: r,
+                  index: index,
+                  controller: c,
+                ),
+              ),
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(c.lastObserved, isNull);
+        await t.ensureVisible(find.text('Declared-object read'));
+        await t.tap(find.text('Declared-object read'));
+        await t.pumpAndSettle();
+        final panel = find.byType(ImportedHeadIndexPanel),
+            history = find.descendant(
+              of: panel,
+              matching: find.byType(ImportedHeadIndexReadHistory),
+            );
+        expect(history, findsOneWidget);
+        final title = find.descendant(
+          of: history,
+          matching: find.text(
+            'Previous declared-object attempts — history only',
+          ),
+        );
+        await t.ensureVisible(title);
+        await t.tap(title);
+        await t.pumpAndSettle();
+        final reload = find.descendant(
+          of: history,
+          matching: find.widgetWithText(TextButton, 'Reload session history'),
+        );
+        await t.ensureVisible(reload);
+        await t.tap(reload);
+        await t.pumpAndSettle();
+        if (corrupt) {
+          expect(
+            find.descendant(
+              of: history,
+              matching: find.textContaining('Its bytes are preserved'),
+            ),
+            findsOneWidget,
+          );
+        } else {
+          expect(
+            find.descendant(
+              of: history,
+              matching: find.text('Object read 1 · reserved'),
+            ),
+            findsOneWidget,
+          );
+        }
+        expect(find.textContaining('PRIVATE_CORRUPT'), findsNothing);
+        final animated = find.descendant(
+          of: panel,
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is AnimatedBuilder &&
+                w.animation is ImportedHeadIndexController,
+          ),
+        );
+        final head =
+            t.widget<AnimatedBuilder>(animated.first).animation
+                as ImportedHeadIndexController;
+        expect(head.commonRoot, isEmpty);
+        expect(head.resultRequest, isNull);
+        expect(head.confirming, false);
+        expect(head.canPrepare, false);
+        expect(head.observationCurrent, false);
+        expect(head.store.readBusy, false);
+        expect(host.calls, 0);
+        expect(r.values, before);
+        expect(r.updatesSeen.length, writes);
+        expect(t.takeException(), isNull);
+        await t.pumpWidget(const SizedBox());
+        await t.pump();
+        index.dispose();
+      },
+    );
+  }
 }

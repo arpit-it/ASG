@@ -2,6 +2,8 @@
 // Copyright 2026 Arpit Sinha
 import 'package:flutter/material.dart';
 
+import 'imported_head_index_read_history.dart';
+
 import '../models/project_inspection.dart';
 
 import 'imported_linked_commit_source_panel.dart';
@@ -46,6 +48,7 @@ class _ImportedHeadIndexPanelState extends State<ImportedHeadIndexPanel> {
   void initState() {
     super.initState();
     controller = _create();
+    controller.reloadHistory();
     _commonRoot.text = controller.commonRoot;
   }
 
@@ -58,6 +61,7 @@ class _ImportedHeadIndexPanelState extends State<ImportedHeadIndexPanel> {
         !identical(old.controller, widget.controller)) {
       final previous = controller;
       controller = _create();
+      controller.reloadHistory();
       _commonRoot.text = controller.commonRoot;
       if (!identical(previous, controller)) previous.dispose();
     }
@@ -84,7 +88,7 @@ class _ImportedHeadIndexPanelState extends State<ImportedHeadIndexPanel> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Read the declared HEAD/reference, an optional bounded packed-reference table, bounded loose files or indexed pack2 commit/tree/blob objects, expected index and selected files using the packaged read-only helper. No Git, project, filter or model commands run. Files and app records are not changed.',
+                'Read the declared HEAD/reference, an optional bounded packed-reference table, bounded loose files or indexed pack2 commit/tree/blob objects, expected index and selected files using the packaged read-only helper. No Git, project, filter or model commands run. Repository files are not changed. This app records local attempt metadata: request, original working-file and input/root fingerprints, times, selected count, returned status and object/file counts and object bytes. Up to 32 recent settled attempts, 32 uncompleted attempts and one previous returned summary are kept; older settled metadata is omitted. Fingerprints may correlate reads; history is not confidential or globally bounded. It does not establish repository authentication, HEAD membership, whole-pack integrity or Git status.',
               ),
               SelectableText('Folder: ${request.root}'),
               if (!request.directDirectory) ...[
@@ -296,6 +300,12 @@ class _ImportedHeadIndexPanelState extends State<ImportedHeadIndexPanel> {
                 'Worker cleanup is unconfirmed. Shared ownership remains held.',
               ),
             if (controller.error != null) SelectableText(controller.error!),
+            ImportedHeadIndexReadHistory(
+              journal: controller.history,
+              error: controller.historyError,
+              uncertainWrite: controller.journalUncertain,
+              reload: controller.reloadHistory,
+            ),
             if (controller.observation case final value?)
               ..._result(value, current: controller.observationCurrent),
             if (controller.lastObserved case final previous?)

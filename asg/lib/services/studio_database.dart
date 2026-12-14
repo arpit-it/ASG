@@ -3,6 +3,8 @@
 
 import '../models/imported_index_read_journal.dart';
 import '../models/imported_workfile_read_journal.dart';
+import '../models/imported_head_index_read_journal.dart';
+import 'imported_head_index_read_journal_store.dart';
 import '../models/imported_workspace_inventory_read_journal.dart';
 import 'imported_workspace_inventory_read_journal_store.dart';
 import 'imported_workfile_read_journal_store.dart';
@@ -197,6 +199,7 @@ class StudioDatabase implements ModelSettingsRecoveryStorage {
             !record.key.startsWith(ImportedLinkedCommitSourceStore.prefix) &&
             !record.key.startsWith(ImportedIndexReadJournalStore.prefix) &&
             !record.key.startsWith(ImportedWorkfileReadJournalStore.prefix) &&
+            !record.key.startsWith(ImportedHeadIndexReadJournalStore.prefix) &&
             !record.key.startsWith(
               ImportedWorkspaceInventoryReadJournalStore.prefix,
             ) &&
@@ -228,6 +231,15 @@ class StudioDatabase implements ModelSettingsRecoveryStorage {
       key.startsWith('studio.application.v1.');
 
   static void validate(String key, String value) {
+    if (key.startsWith(ImportedHeadIndexReadJournalStore.prefix)) {
+      final journal = ImportedHeadIndexReadJournal.decode(value);
+      if (key !=
+          '${ImportedHeadIndexReadJournalStore.prefix}${journal.workspaceId}') {
+        throw const FormatException('Declared-object history key changed.');
+      }
+      return;
+    }
+
     if (key.startsWith(ImportedWorkspaceInventoryReadJournalStore.prefix)) {
       final journal = ImportedWorkspaceInventoryReadJournal.decode(value);
       if (key !=

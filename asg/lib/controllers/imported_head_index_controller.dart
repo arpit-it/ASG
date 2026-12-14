@@ -7,6 +7,8 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
 import '../models/imported_head_index_observation.dart';
+import '../models/imported_head_index_read_journal.dart';
+import '../services/imported_head_index_read_journal_store.dart';
 import 'imported_workfile_controller.dart';
 import '../services/imported_head_index_host.dart';
 import '../services/imported_head_index_store.dart';
@@ -59,7 +61,40 @@ class ImportedHeadIndexController extends BaseController {
       _cleanupFailed = false;
   Future<void>? _cancelFuture, _disposeFuture;
   Future<void>? get cleanupFuture => _disposeFuture ?? _cancelFuture;
-  String? _error;
+  String? _error, _historyError;
+  ImportedHeadIndexReadJournal? _history;
+  bool _journalUncertain = false;
+  ImportedHeadIndexReadJournalStore? _journalStore;
+  ImportedHeadIndexReadJournalStore get _journal =>
+      _journalStore ??= ImportedHeadIndexReadJournalStore(store.records, root);
+  ImportedHeadIndexReadJournal? get history => _history;
+  String? get historyError => _historyError;
+  bool get journalUncertain => _journalUncertain;
+
+  /// A session-snapshot read only: never grants current result or worker authority.
+  void reloadHistory() {
+    if (isDisposed) return;
+    try {
+      _history = _journal.load();
+      _historyError = null;
+    } catch (_) {
+      _historyError = 'Saved declared-object read history cannot be read. Its bytes are preserved; new reads for this folder are blocked.';
+    }
+    update();
+  }
+
+  void _settlementAllowed(int generation) {
+    if (isDisposed ||
+        generation != _generation ||
+        _lease == null ||
+        !host.cleanupConfirmed ||
+        _cancelPending ||
+        _cleanupFailed) {
+      throw StateError('Declared-object outcome cannot be recorded.');
+    }
+    store.requireLease(_lease!);
+  }
+
   String _commonRoot = '';
   String get commonRoot => _commonRoot;
   bool get requiresCommonRoot =>
@@ -236,9 +271,23 @@ class ImportedHeadIndexController extends BaseController {
     _valid = false;
     _error = null;
     update();
+    ImportedHeadIndexReadReservation? reservation;
+    var reservationAttempted = false;
     try {
       _alive(generation);
       final selected = _selected!;
+      await store.verify(selected, () => _alive(generation));
+      _alive(generation);
+      reservationAttempted = true;
+      reservation = await _journal.reserve(
+        selected,
+        lease: _lease!,
+        authorize: () => _alive(generation),
+        settlementAuthorize: () => _settlementAllowed(generation),
+      );
+      _alive(generation);
+      reloadHistory();
+      // Notifications and acknowledgments may revoke the original workfile/root.
       await store.verify(selected, () => _alive(generation));
       _alive(generation);
       final value = await host.inspect(expected);
@@ -248,12 +297,37 @@ class ImportedHeadIndexController extends BaseController {
       }
       await store.verify(selected, () => _alive(generation));
       _alive(generation);
+      _history = await _journal.finish(reservation, observation: value);
+      _alive(generation);
       _observation = value;
       _resultRequest = expected;
       _resultInputs = selected.inputs;
       _valid = true;
       if (value.observed) _lastObserved = value;
     } catch (_) {
+      final outcomeWasAttempted = reservation?.finishAttempted ?? false;
+      if (reservation != null && !reservation.finishAttempted && !isDisposed) {
+        if (_cancelPending) await _cancelFuture;
+        if (!host.cleanupConfirmed) await _cancelOwned();
+        if (!isDisposed && host.cleanupConfirmed && !_cleanupFailed) {
+          try {
+            _history = await _journal.finish(
+              reservation,
+              localState: _stopped
+                  ? ImportedHeadIndexReadState.stoppedLocally
+                  : ImportedHeadIndexReadState.failedLocally,
+            );
+          } catch (_) {
+            _journalUncertain = true;
+          }
+        }
+      }
+      if (reservationAttempted &&
+          (reservation == null || outcomeWasAttempted)) {
+        // A failed acknowledgement is not repaired using cached equality.
+        // This flag remains visible even after a session-history reload.
+        _journalUncertain = true;
+      }
       if (!isDisposed) {
         _error = host.cleanupConfirmed
             ? 'Declared-object read stopped, inputs changed or the result could not be confirmed. Previous evidence is historical.'
