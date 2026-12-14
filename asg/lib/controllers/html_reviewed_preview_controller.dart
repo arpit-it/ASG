@@ -19,6 +19,30 @@ class HtmlReviewedPreviewController extends BaseController {
     this.deadline = const Duration(seconds: 10),
   }) : assert(deadline > Duration.zero),
        preview = preview ?? ProjectRunnerRegistry().reviewedHtmlRunner();
+  bool _retired = false, _notifierDisposed = false;
+  int _notificationDepth = 0;
+
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_retired || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
   final HtmlSourceProposal proposal;
   final String directory;
   final void Function() authorizeSource;
@@ -193,15 +217,18 @@ class HtmlReviewedPreviewController extends BaseController {
     }
   }
 
+  // Withdraw authority immediately; defer only active notifier teardown.
   @override
+  // ignore: must_call_super
   void dispose() {
     if (isDisposed) return;
+    _retired = true;
+    _generation++;
+    url = null;
     try {
-      super.dispose();
+      _disposeNotifier();
     } finally {
-      _generation++;
-      url = null;
-      // Preserve framework disposal errors while still revoking owned cleanup.
+      // Original owned cleanup still runs once, including synchronous failure.
       unawaited(Future<void>.sync(preview.stop).catchError((Object _) {}));
     }
   }
