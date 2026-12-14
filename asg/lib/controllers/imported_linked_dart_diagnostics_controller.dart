@@ -305,7 +305,26 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
       _resultValid = false,
       _disposePending = false,
       _cancelPending = false;
-  int _generation = 0;
+  int _generation = 0, _notificationDepth = 0;
+  bool _retired = false, _notifierDisposePending = false;
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      if (_notificationDepth == 0 && _notifierDisposePending) {
+        _notifierDisposePending = false;
+        super.dispose();
+      }
+    }
+  }
+
   String? _error;
   Future<void>? _disposeFuture, _cancelFuture;
   final Set<String> _usedReviews = {}, _usedRuns = {};
@@ -658,12 +677,15 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
     if (!canStop) return;
     _stopped = true;
     _clearCurrent();
+    Future<void>? future;
+    if (_workerActive) {
+      _cancelPending = true;
+      // Publish the original future before Stop listeners or host callbacks.
+      future = Future<void>.microtask(_cancelOwned);
+      _cancelFuture = future;
+    }
     update();
-    if (!_workerActive) return;
-    _cancelPending = true;
-    final future = _cancelOwned();
-    _cancelFuture = future;
-    await future;
+    if (future != null) await future;
   }
 
   Future<void> _cancelOwned() async {
@@ -709,6 +731,7 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
   @override
   void dispose() {
     if (isDisposed) return;
+    _retired = true;
     _generation++;
     _stopped = true;
     _clearCurrent();
@@ -734,7 +757,12 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
     }
     _retainedCleanup.listeners.remove(_retainedCleanupChanged);
     _disposeFuture = _disposeOwned();
-    super.dispose();
+    // Retire immediately; notifier teardown alone waits for listener unwind.
+    if (_notificationDepth == 0) {
+      super.dispose();
+    } else {
+      _notifierDisposePending = true;
+    }
     _retainedCleanup.changed();
   }
 

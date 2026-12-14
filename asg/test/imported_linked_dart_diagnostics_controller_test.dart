@@ -9,6 +9,7 @@ import 'package:asg/services/saved_linked_dart_observation_store.dart';
 import 'package:asg/services/imported_linked_dart_diagnostics_store.dart';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/foundation.dart' show FlutterError;
 import 'package:asg/controllers/imported_linked_dart_diagnostics_controller.dart';
 import 'package:asg/models/imported_linked_dart_diagnostics.dart';
 import 'package:asg/services/imported_linked_dart_diagnostics_host.dart';
@@ -1002,4 +1003,107 @@ void main() {
       },
     );
   }
+  for (final fromStop in [false, true]) {
+    test(
+      'linked diagnostics listener retirement is safe fromStop=$fromStop',
+      () async {
+        final records = ready(),
+            host = Host(),
+            gate = Completer<ImportedLinkedDartSdkReviewObservation>();
+        host.review = (_) => gate.future;
+        final c = controller(records, host);
+        await c.load();
+        final request = await c.prepareSdkReview('/installed/dart-sdk');
+        final before = Map.of(records.values),
+            errors = <Object>[],
+            oldHandler = FlutterError.onError;
+        FlutterError.onError = (details) => errors.add(details.exception);
+        addTearDown(() => FlutterError.onError = oldHandler);
+        c.addListener(() {
+          if (c.busy && (fromStop ? !c.canStop : c.canStop)) c.dispose();
+        });
+        final pending = c.reviewSdk(request!);
+        if (fromStop) {
+          await until(() => host.reviews == 1);
+          await c.stop();
+        }
+        gate.complete(reviewed(request));
+        await pending;
+        await c.cleanupFuture;
+        expect(errors, isEmpty);
+        expect(c.isDisposed, true);
+        expect(c.store.readBusy, false);
+        expect(host.disposals, 1);
+        expect(host.recoveries, 0);
+        expect(host.analyses, 0);
+        expect(records.values, before);
+        expect(records.writes, everyElement(isEmpty));
+      },
+    );
+  }
+  test('retained cleanup hub listener can retire without adopting original ownership', () async {
+    final records = ready(), oldHost = Host(), nextHost = Host();
+    oldHost.disposing = () async {
+      throw StateError('private retained failure');
+    };
+    final old = controller(records, oldHost),
+        next = controller(records, nextHost);
+    await old.load();
+    final before = Map.of(records.values),
+        errors = <Object>[],
+        oldHandler = FlutterError.onError;
+    FlutterError.onError = (details) => errors.add(details.exception);
+    addTearDown(() => FlutterError.onError = oldHandler);
+    next.addListener(() {
+      if (next.hasRetainedCleanup) next.dispose();
+    });
+    old.dispose();
+    await old.cleanupFuture;
+    await next.cleanupFuture;
+    expect(errors, isEmpty);
+    expect(next.isDisposed, true);
+    expect(old.store.readBusy, true);
+    expect(nextHost.recoveries, 0);
+    expect(oldHost.recoveries, 0);
+    expect(nextHost.disposals, 1);
+    final requester = controller(records, Host());
+    expect(requester.canRecoverRetainedCleanup, true);
+    await requester.recoverRetainedCleanup();
+    expect(oldHost.recoveries, 1);
+    expect(old.store.readBusy, false);
+    expect(records.values, before);
+    expect(records.writes, everyElement(isEmpty));
+    await close(requester);
+  });
+  test('Stop notification exposes the original cancellation future before listeners run', () async {
+    final records = ready(),
+        host = Host(),
+        gate = Completer<ImportedLinkedDartSdkReviewObservation>(),
+        ack = Completer<void>();
+    host.review = (_) => gate.future;
+    host.cancelling = () => ack.future;
+    final c = controller(records, host);
+    await c.load();
+    final request = await c.prepareSdkReview('/installed/dart-sdk');
+    final pending = c.reviewSdk(request!);
+    await until(() => host.reviews == 1);
+    Future<void>? notifiedCleanup;
+    var stoppedNotifications = 0;
+    c.addListener(() {
+      if (c.busy && !c.canStop) {
+        stoppedNotifications++;
+        notifiedCleanup = c.cleanupFuture;
+      }
+    });
+    final stopping = c.stop();
+    final seen = notifiedCleanup;
+    ack.complete();
+    await stopping;
+    gate.complete(reviewed(request));
+    await pending;
+    expect(stoppedNotifications, greaterThan(0));
+    expect(seen, isNotNull);
+    expect(host.cancels, 1);
+    await close(c);
+  });
 }
