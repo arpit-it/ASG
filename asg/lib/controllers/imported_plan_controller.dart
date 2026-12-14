@@ -30,6 +30,39 @@ class ImportedPlanController extends BaseController {
              }
              return inspection;
            });
+  bool _retired = false, _notifierDisposed = false;
+  int _notificationDepth = 0;
+
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_retired || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
+  // The superclass notifier is disposed once after its own notification unwinds.
+  @override
+  // ignore: must_call_super
+  void dispose() {
+    if (isDisposed) return;
+    _retired = true;
+    _disposeNotifier();
+  }
+
   final String root;
   final ImportedPlanStore store;
   ImportedCommitContext? get capturedCommit => store.capturedCommit;
