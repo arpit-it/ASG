@@ -51,6 +51,41 @@ class CreationRecords extends DelayedRecords {
   }
 }
 
+class ConcurrentCreationRecords implements ConditionalRecordStorage {
+  final values = <String, String>{};
+  final entered = Completer<void>();
+  final release = Completer<void>();
+  bool held = true;
+  @override
+  String? getString(String key) => values[key];
+  Future<void> holdProjectWrite() async {
+    if (!held) return;
+    entered.complete();
+    await release.future;
+  }
+
+  @override
+  Future<bool> setString(String key, String value) async {
+    if (key == 'studio.projects.v1') await holdProjectWrite();
+    values[key] = value;
+    return true;
+  }
+
+  @override
+  Future<void> commitRecords({
+    required Map<String, String?> expected,
+    required Map<String, String> updates,
+    required void Function() authorize,
+  }) async {
+    await holdProjectWrite();
+    authorize();
+    if (expected.entries.any((e) => values[e.key] != e.value)) {
+      throw StateError('Concurrent project record changed.');
+    }
+    values.addAll(updates);
+  }
+}
+
 void main() {
   late DelayedRecords records;
   late StudioSessionController controller;
@@ -66,6 +101,54 @@ void main() {
   tearDown(() {
     if (!controller.isDisposed) controller.dispose();
   });
+  for (final change in ['insertion', 'details']) {
+    test(
+      'creation preserves concurrent project $change and retries explicitly',
+      () async {
+        final data = ConcurrentCreationRecords();
+        data.values['studio.projects.v1'] = jsonEncode([first.toJson()]);
+        data.values['studio.lastProject.v1'] = first.id;
+        final c = StudioSessionController(
+          StudioSessionStore(StudioStore(data)),
+          [first],
+        );
+        addTearDown(c.dispose);
+        final creation = c.create(second);
+        await data.entered.future;
+        final third = project('third');
+        final concurrent = change == 'insertion'
+            ? [first, third]
+            : [
+                StudioProject.fromJson({
+                  ...first.toJson(),
+                  'name': 'Changed elsewhere',
+                }),
+              ];
+        data.values['studio.projects.v1'] = jsonEncode(
+          concurrent.map((p) => p.toJson()).toList(),
+        );
+        final competing = Map.of(data.values);
+        data.release.complete();
+        expect(await creation, isFalse);
+        expect(data.values, competing);
+        expect(c.current, same(first));
+        expect(c.savedCreation, isNull);
+        expect(c.error, contains('could not be created'));
+        expect(c.busy, isFalse);
+        data.held = false;
+        expect(await c.create(second), isTrue);
+        expect(StudioStore(data).load().map((p) => p.toJson()), [
+          ...concurrent.map((p) => p.toJson()),
+          second.toJson(),
+        ]);
+        expect(data.values['studio.lastProject.v1'], second.id);
+        expect(c.current, same(second));
+        expect(c.savedCreation, isNull);
+        expect(c.error, isNull);
+      },
+    );
+  }
+
   test(
     'selection waits for commit and excludes select/create overlap',
     () async {

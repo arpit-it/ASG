@@ -32,7 +32,7 @@ class StudioSessionController extends BaseController {
         _error = 'Project identity already exists. Open it from Projects.';
         return false;
       }
-      await store.projects.save([...projects, project]);
+      await store.projects.append(project);
       if (isDisposed) return false;
       _savedCreation = project;
       await store.select(project.id);
