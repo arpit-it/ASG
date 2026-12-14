@@ -32,8 +32,33 @@ class ImportedHeadIndexController extends BaseController {
   ImportedHeadIndexObservation? _observation, _lastObserved;
   Map<String, String?>? _resultInputs;
   Object? _lease;
-  int _generation = 0;
+  int _generation = 0, _notificationDepth = 0;
+  bool _retired = false, _notifierDisposePending = false;
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      if (_notificationDepth == 0 && _notifierDisposePending) {
+        _notifierDisposePending = false;
+        super.dispose();
+      }
+    }
+  }
+
   bool _busy = false, _working = false, _stopped = false, _valid = false;
+  bool _inspectPending = false,
+      _cancelPending = false,
+      _disposePending = false,
+      _cleanupFailed = false;
+  Future<void>? _cancelFuture, _disposeFuture;
+  Future<void>? get cleanupFuture => _disposeFuture ?? _cancelFuture;
   String? _error;
   String _commonRoot = '';
   String get commonRoot => _commonRoot;
@@ -49,14 +74,14 @@ class ImportedHeadIndexController extends BaseController {
   }
 
   bool get supported => host.supported;
-  bool get busy => _busy;
+  bool get busy => _busy || _cancelPending || _disposePending;
   bool get confirming => _confirmation != null;
-  bool get stopping => _busy && _working && _stopped;
-  bool get cleanupUncertain => !host.cleanupConfirmed;
+  bool get stopping => busy && (_working || _cancelPending) && _stopped;
+  bool get cleanupUncertain => _cleanupFailed || !host.cleanupConfirmed;
   bool get workerBlocked => store.readBusy && _lease == null;
   bool get canPrepare =>
       !isDisposed &&
-      !_busy &&
+      !busy &&
       !confirming &&
       supported &&
       !cleanupUncertain &&
@@ -184,7 +209,7 @@ class ImportedHeadIndexController extends BaseController {
     ImportedHeadIndexRequest expected, {
     required bool confirmed,
   }) async {
-    if (isDisposed || _busy || !identical(expected, _confirmation)) return;
+    if (isDisposed || busy || !identical(expected, _confirmation)) return;
     _confirmation = null;
     if (!confirmed) {
       update();
@@ -204,6 +229,7 @@ class ImportedHeadIndexController extends BaseController {
       return;
     }
     final generation = ++_generation;
+    _inspectPending = true;
     _busy = true;
     _working = true;
     _stopped = false;
@@ -234,20 +260,34 @@ class ImportedHeadIndexController extends BaseController {
             : 'Worker cleanup is unconfirmed. Shared ownership remains held until reconciled.';
       }
     } finally {
-      if (!host.cleanupConfirmed) {
-        try {
-          await host.cancel();
-        } catch (_) {
-          /* Retain uncertain ownership. */
-        }
+      if (_cancelPending) {
+        await _cancelFuture;
+      } else if (!host.cleanupConfirmed) {
+        await _cancelOwned();
       }
-      if (host.cleanupConfirmed && _lease != null) {
-        store.release(_lease!);
-        _lease = null;
-      }
+      _inspectPending = false;
       _busy = false;
       _working = false;
+      _releaseIfSafe();
       update();
+    }
+  }
+
+  void _releaseIfSafe() {
+    final lease = _lease;
+    if (lease == null ||
+        _inspectPending ||
+        _cancelPending ||
+        _disposePending ||
+        cleanupUncertain) {
+      return;
+    }
+    try {
+      store.requireLease(lease);
+      store.release(lease);
+      _lease = null;
+    } catch (_) {
+      _cleanupFailed = true;
     }
   }
 
@@ -255,37 +295,65 @@ class ImportedHeadIndexController extends BaseController {
     if (!canStop) return;
     _stopped = true;
     _valid = false;
-    update();
+    await _cancelOwned(notify: true);
+  }
+
+  Future<void> _cancelOwned({bool notify = false}) {
+    if (_cancelPending) {
+      if (notify) update();
+      return _cancelFuture!;
+    }
+    _cancelPending = true;
+    // Register this original cleanup frame before notifying or calling host code.
+    final future = Future<void>.microtask(_settleCancellation);
+    _cancelFuture = future;
+    if (notify) update();
+    return future;
+  }
+
+  Future<void> _settleCancellation() async {
     try {
       await host.cancel();
     } catch (_) {
+      _cleanupFailed = true;
       if (!isDisposed) {
         _error = 'Worker cleanup is unconfirmed. New work remains blocked.';
-        update();
       }
+    } finally {
+      _cancelPending = false;
+      _releaseIfSafe();
+      update();
     }
   }
 
   @override
   void dispose() {
     if (isDisposed) return;
+    _retired = true;
     workfile.removeListener(_workfileChanged);
     _generation++;
     _stopped = true;
     _confirmation = null;
-    unawaited(
-      host.dispose().then<void>(
-        (_) {
-          if (host.cleanupConfirmed && _lease != null) {
-            store.release(_lease!);
-            _lease = null;
-          }
-        },
-        onError: (Object _, StackTrace _) {
-          /* Retain uncertain ownership. */
-        },
-      ),
-    );
-    super.dispose();
+    _disposePending = true;
+    // Retire immediately; notifier list teardown waits for notification unwind.
+    // Original host disposal begins now and never releases a pending app frame.
+    if (_notificationDepth == 0) {
+      super.dispose();
+    } else {
+      _notifierDisposePending = true;
+    }
+    _disposeFuture = _settleDisposal();
+  }
+
+  Future<void> _settleDisposal() async {
+    try {
+      await host.dispose();
+      if (!_cancelPending && host.cleanupConfirmed) _cleanupFailed = false;
+    } catch (_) {
+      _cleanupFailed = true;
+    } finally {
+      _disposePending = false;
+      _releaseIfSafe();
+    }
   }
 }
