@@ -65,6 +65,69 @@ void main() {
   });
   tearDown(() async => temp.delete(recursive: true));
 
+  test(
+    'workspace replacement rejects stale native cache and survives reopen',
+    () async {
+      final db = await databaseFactoryIo.openDatabase(path);
+      final prefs = await SharedPreferences.getInstance();
+      final first = await StudioDatabase.migrate(db, prefs);
+      final owner = ApplicationStore(first);
+      final initial = owner.loadForUpdate(project);
+      final ownRecord = await owner.saveExpected(
+        project.id,
+        ApplicationSnapshot(definition, const [], 2),
+        expectedRecord: initial.record,
+      );
+      final stale = ApplicationStore(await StudioDatabase.migrate(db, prefs));
+      final staleState = stale.loadForUpdate(project);
+      final nextRecord = await owner.saveExpected(
+        project.id,
+        ApplicationSnapshot(definition, const [], 3),
+        expectedRecord: ownRecord,
+      );
+      expect(stale.records.getString('studio.application.v1.p'), ownRecord);
+      await expectLater(
+        stale.saveExpected(
+          project.id,
+          ApplicationSnapshot(staleState.state.definition, const [], 4),
+          expectedRecord: staleState.record,
+        ),
+        throwsStateError,
+      );
+      expect(first.getString('studio.application.v1.p'), nextRecord);
+      await db.close();
+      final reopened = await databaseFactoryIo.openDatabase(path);
+      try {
+        final cold = ApplicationStore(
+          await StudioDatabase.migrate(reopened, prefs),
+        );
+        expect(cold.records.getString('studio.application.v1.p'), nextRecord);
+        expect(cold.load(project).revision, 3);
+        final fresh = cold.loadForUpdate(project);
+        await cold.saveExpected(
+          project.id,
+          ApplicationSnapshot(definition, const [], 4),
+          expectedRecord: fresh.record,
+        );
+        expect(cold.load(project).revision, 4);
+        final retained = cold.records.getString('studio.application.v1.p');
+        await expectLater(
+          cold.saveExpected(
+            project.id,
+            ApplicationSnapshot(definition, const [], 5),
+            expectedRecord: retained,
+            authorize: () => throw StateError('Stopped before commit'),
+          ),
+          throwsStateError,
+        );
+        expect(cold.records.getString('studio.application.v1.p'), retained);
+        expect(cold.load(project).revision, 4);
+      } finally {
+        await reopened.close();
+      }
+    },
+  );
+
   test('conditional promotion commits both pointers atomically and refuses stale inputs', () async {
     final db = await databaseFactoryIo.openDatabase(path);
     final prefs = await SharedPreferences.getInstance();
@@ -377,8 +440,18 @@ class RetryStore extends ApplicationStore {
   RetryStore(super.records);
   bool fail = false;
   @override
-  Future<void> save(String id, ApplicationSnapshot state) async {
+  Future<String> saveExpected(
+    String id,
+    ApplicationSnapshot state, {
+    required String? expectedRecord,
+    void Function()? authorize,
+  }) async {
     if (fail) throw StateError('Disk unavailable');
-    await super.save(id, state);
+    return super.saveExpected(
+      id,
+      state,
+      expectedRecord: expectedRecord,
+      authorize: authorize,
+    );
   }
 }

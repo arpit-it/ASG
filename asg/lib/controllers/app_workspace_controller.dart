@@ -25,6 +25,7 @@ class AppWorkspaceController extends BaseController {
   ApplicationStore? _store;
   RecordStorage? get records => _store?.records;
   ApplicationSnapshot? _state;
+  String? _stateRecord;
   AppDefinition? _runtimeDefinition;
   Future<bool>? _interactionWrite;
   bool get savingInteractions => _interactionWrite != null;
@@ -60,7 +61,12 @@ class AppWorkspaceController extends BaseController {
           current.messages,
           current.revision,
         );
-        await store.save(project.id, snapshot);
+        final record = await store.saveExpected(
+          project.id,
+          snapshot,
+          expectedRecord: _stateRecord,
+        );
+        _stateRecord = record;
         _state = snapshot;
         if (identical(_runtimeDefinition, definition)) {
           _runtimeDefinition = null;
@@ -138,10 +144,11 @@ class AppWorkspaceController extends BaseController {
   Future<void> load() async {
     try {
       final store = await _openStore();
-      final loaded = store.load(project);
+      final loaded = store.loadForUpdate(project);
       if (isDisposed) return;
       _store = store;
-      _state = loaded;
+      _state = loaded.state;
+      _stateRecord = loaded.record;
       _error = null;
       refreshPresets();
     } catch (_) {
@@ -174,6 +181,7 @@ class AppWorkspaceController extends BaseController {
       return false;
     }
     final current = _state!;
+    final expectedRecord = _stateRecord;
     _cancelRequested = false;
     _phase = GenerationPhase.thinking;
     _draftResponse = '';
@@ -206,9 +214,19 @@ class AppWorkspaceController extends BaseController {
       ], current.revision + 1);
       _phase = GenerationPhase.applying;
       update();
-      await store.save(project.id, updated);
+      final record = await store.saveExpected(
+        project.id,
+        updated,
+        expectedRecord: expectedRecord,
+        authorize: () {
+          if (_cancelRequested || isDisposed) {
+            throw StateError('Application update was cancelled.');
+          }
+        },
+      );
       if (isDisposed) return false;
       _state = updated;
+      _stateRecord = record;
       _runtimeDefinition = null;
       return true;
     } on PrototypeEditsDisabled {
