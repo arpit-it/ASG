@@ -35,17 +35,42 @@ class ImportedDartDiagnosticsController extends BaseController {
       _lastObservedRequest;
   ImportedDartDiagnosticsObservation? _result, _lastObserved;
   Object? _lease;
-  int _generation = 0;
+  int _generation = 0, _notificationDepth = 0;
+  bool _retired = false, _notifierDisposePending = false;
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      if (_notificationDepth == 0 && _notifierDisposePending) {
+        _notifierDisposePending = false;
+        super.dispose();
+      }
+    }
+  }
+
   bool _busy = false,
       _working = false,
       _stopped = false,
       _ready = false,
       _resultValid = false;
+  bool _workPending = false,
+      _cancelPending = false,
+      _disposePending = false,
+      _cleanupFailed = false;
+  Future<void>? _cancelFuture, _disposeFuture;
+  Future<void>? get cleanupFuture => _disposeFuture ?? _cancelFuture;
   String? _error;
   bool _includeCapturedSupport = false;
   bool get includeCapturedSupport => _includeCapturedSupport;
   bool get canIncludeCapturedSupport {
-    if (isDisposed || _busy || _selected == null || cleanupUncertain || stale) {
+    if (isDisposed || busy || _selected == null || cleanupUncertain || stale) {
       return false;
     }
     try {
@@ -57,7 +82,7 @@ class ImportedDartDiagnosticsController extends BaseController {
 
   void setIncludeCapturedSupport(bool value) {
     if (isDisposed ||
-        _busy ||
+        busy ||
         value == _includeCapturedSupport ||
         (value && !canIncludeCapturedSupport)) {
       return;
@@ -77,7 +102,7 @@ class ImportedDartDiagnosticsController extends BaseController {
   bool get saving => _saving;
   bool get canPrepareSave =>
       !isDisposed &&
-      !_busy &&
+      !busy &&
       _ready &&
       !cleanupUncertain &&
       !store.readBusy &&
@@ -103,7 +128,7 @@ class ImportedDartDiagnosticsController extends BaseController {
   }
 
   void reloadSavedObservation() {
-    if (isDisposed || _busy) return;
+    if (isDisposed || busy) return;
     _revokeSaveReview();
     _loadSavedObservation();
     update();
@@ -122,7 +147,7 @@ class ImportedDartDiagnosticsController extends BaseController {
       _saveReview = selected;
       _saveError = null;
       update();
-      return !isDisposed && !_busy && identical(_saveReview, selected)
+      return !isDisposed && !busy && identical(_saveReview, selected)
           ? selected
           : null;
     } catch (_) {
@@ -196,11 +221,12 @@ class ImportedDartDiagnosticsController extends BaseController {
   ImportedDartDiagnosticsObservation? get result => _result;
   ImportedDartDiagnosticsObservation? get lastObserved => _lastObserved;
   String? get error => _error;
-  bool get busy => _busy;
+  bool get busy => _busy || _workPending || _cancelPending || _disposePending;
   bool get supported => host.supported;
-  bool get cleanupUncertain => !host.cleanupConfirmed;
+  bool get cleanupUncertain => _cleanupFailed || !host.cleanupConfirmed;
   bool get workerBlocked => store.readBusy && _lease == null;
-  bool get canStop => !isDisposed && _busy && _working;
+  bool get canStop =>
+      !isDisposed && _busy && _working && _lease != null && !_stopped;
   bool get stale {
     try {
       if (_selected == null) return true;
@@ -213,10 +239,10 @@ class ImportedDartDiagnosticsController extends BaseController {
 
   bool get canReview =>
       !isDisposed &&
-      !_busy &&
+      !busy &&
       _ready &&
       host.supported &&
-      host.cleanupConfirmed &&
+      !cleanupUncertain &&
       !store.readBusy &&
       !stale;
   bool get canDiagnose => canReview && _request != null;
@@ -243,7 +269,7 @@ class ImportedDartDiagnosticsController extends BaseController {
   }
 
   Future<void> load() async {
-    if (isDisposed || _busy) return;
+    if (isDisposed || busy) return;
     final generation = ++_generation;
     _revokeSaveReview();
     _loadSavedObservation();
@@ -269,7 +295,7 @@ class ImportedDartDiagnosticsController extends BaseController {
   }
 
   void clearReview() {
-    if (isDisposed || _busy) return;
+    if (isDisposed || busy) return;
     _request = null;
     _resultValid = false;
     _revokeSaveReview();
@@ -303,7 +329,7 @@ class ImportedDartDiagnosticsController extends BaseController {
   /// The view passes the exact reviewed request only after explicit user consent.
   Future<void> diagnose(ImportedDartDiagnosticsRequest expected) async {
     if (!canDiagnose || !identical(expected, _request)) {
-      if (!isDisposed && !_busy) {
+      if (!isDisposed && !busy) {
         _error = 'Review the SDK and selected bytes again before consenting.';
         update();
       }
@@ -350,6 +376,7 @@ class ImportedDartDiagnosticsController extends BaseController {
       update();
       return;
     }
+    _workPending = true;
     final generation = ++_generation;
     _revokeSaveReview();
     _busy = true;
@@ -372,19 +399,15 @@ class ImportedDartDiagnosticsController extends BaseController {
             : 'Worker cleanup is unconfirmed. Shared ownership remains held until reconciled.';
       }
     } finally {
-      if (!host.cleanupConfirmed) {
-        try {
-          await host.cancel();
-        } catch (_) {
-          /* Retain unknown ownership. */
-        }
+      if (_cancelPending) {
+        await _cancelFuture;
+      } else if (!host.cleanupConfirmed) {
+        await _cancelOwned();
       }
-      if (host.cleanupConfirmed && _lease != null) {
-        store.release(_lease!);
-        _lease = null;
-      }
+      _workPending = false;
       _busy = false;
       _working = false;
+      _releaseIfSafe();
       update();
     }
   }
@@ -394,36 +417,81 @@ class ImportedDartDiagnosticsController extends BaseController {
     _stopped = true;
     _request = null;
     _resultValid = false;
-    update();
+    await _cancelOwned(notify: true);
+  }
+
+  void _releaseIfSafe() {
+    final lease = _lease;
+    if (lease == null ||
+        _workPending ||
+        _cancelPending ||
+        _disposePending ||
+        cleanupUncertain) {
+      return;
+    }
+    try {
+      store.requireLease(lease);
+      store.release(lease);
+      _lease = null;
+    } catch (_) {
+      _cleanupFailed = true;
+    }
+  }
+
+  Future<void> _cancelOwned({bool notify = false}) {
+    if (_cancelPending) {
+      if (notify) update();
+      return _cancelFuture!;
+    }
+    _cancelPending = true;
+    // Register the original cleanup future before callbacks or notifications.
+    final future = Future<void>.microtask(_settleCancellation);
+    _cancelFuture = future;
+    if (notify) update();
+    return future;
+  }
+
+  Future<void> _settleCancellation() async {
     try {
       await host.cancel();
     } catch (_) {
+      _cleanupFailed = true;
       if (!isDisposed) {
         _error = 'Worker cleanup is unconfirmed. New work remains blocked.';
-        update();
       }
+    } finally {
+      _cancelPending = false;
+      _releaseIfSafe();
+      update();
     }
   }
 
   @override
   void dispose() {
     if (isDisposed) return;
+    _retired = true;
     _generation++;
     _revokeSaveReview();
     _stopped = true;
-    unawaited(
-      Future<void>.sync(host.dispose).then<void>(
-        (_) {
-          if (host.cleanupConfirmed && _lease != null) {
-            store.release(_lease!);
-            _lease = null;
-          }
-        },
-        onError: (Object _, StackTrace _) {
-          /* Retain uncertain lease. */
-        },
-      ),
-    );
-    super.dispose();
+    _disposePending = true;
+    // Retire immediately. Only notifier teardown waits for notification unwind.
+    if (_notificationDepth == 0) {
+      super.dispose();
+    } else {
+      _notifierDisposePending = true;
+    }
+    _disposeFuture = _settleDisposal();
+  }
+
+  Future<void> _settleDisposal() async {
+    try {
+      await host.dispose();
+      if (!_cancelPending && host.cleanupConfirmed) _cleanupFailed = false;
+    } catch (_) {
+      _cleanupFailed = true;
+    } finally {
+      _disposePending = false;
+      _releaseIfSafe();
+    }
   }
 }
