@@ -203,9 +203,10 @@ class AskController extends BaseController {
         await _save(updated);
         accepted = true;
       }
-      if (isDisposed) return accepted;
+      if (isDisposed || _stopped) return accepted;
       saving = false;
       _provider = _createProvider(config);
+      if (isDisposed || _stopped) return accepted;
       final completion = _completion = Completer<void>();
       deadline = Timer(requestLimit, () {
         if (!completion.isCompleted) {

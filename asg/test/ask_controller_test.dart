@@ -70,6 +70,98 @@ void main() {
   tearDown(() {
     if (!controller.isDisposed) controller.dispose();
   });
+  test('Stop during retry admission prevents provider dispatch', () async {
+    records.values[AskStore.key] = AskStore.encode([
+      AskConversation(
+        id: 'ask-1',
+        messages: [ChatMessage(role: 'user', content: 'Saved question')],
+      ),
+    ]);
+    final before = Map<String, String>.from(records.values);
+    var factories = 0;
+    final ask = AskController(
+      AskStore(records),
+      createProvider: (_) {
+        factories++;
+        return provider;
+      },
+    )..load();
+    ask.select('ask-1');
+    var stopped = false;
+    ask.addListener(() {
+      if (ask.busy && !ask.saving && !stopped) {
+        stopped = true;
+        ask.stop();
+        unawaited(provider.stream.close());
+      }
+    });
+    try {
+      expect(
+        await ask.retryAnswer().timeout(const Duration(seconds: 1)),
+        isTrue,
+      );
+      expect(stopped, isTrue);
+      expect(factories, 0);
+      expect(provider.prompts, isEmpty);
+      expect(records.values, before);
+      expect(ask.busy, isFalse);
+      expect(ask.error, contains('Ask stopped'));
+    } finally {
+      ask.dispose();
+    }
+  });
+  for (final disposing in [false, true]) {
+    test(
+      'withdrawal during provider creation dispatches nothing dispose=$disposing',
+      () async {
+        provider.failCancel = true;
+        records.values[AskStore.key] = AskStore.encode([
+          AskConversation(
+            id: 'ask-1',
+            messages: [ChatMessage(role: 'user', content: 'Saved question')],
+          ),
+        ]);
+        final before = Map<String, String>.from(records.values);
+        late AskController ask;
+        var withdraw = true;
+        ask = AskController(
+          AskStore(records),
+          createProvider: (_) {
+            if (withdraw) {
+              if (disposing) {
+                ask.dispose();
+              } else {
+                ask.stop();
+              }
+            }
+            return provider;
+          },
+        )..load();
+        ask.select('ask-1');
+        try {
+          expect(await ask.retryAnswer(), isTrue);
+          await tick();
+          expect(provider.prompts, isEmpty);
+          expect(provider.cancelled, isTrue);
+          expect(records.values, before);
+          expect(ask.busy, isFalse);
+          expect('${ask.error}', isNot(contains('private cancel error')));
+          if (!disposing) {
+            withdraw = false;
+            provider.cancelled = false;
+            final retry = ask.retryAnswer();
+            provider.stream.add('Fresh answer');
+            await provider.stream.close();
+            expect(await retry, isTrue);
+            expect(provider.prompts, hasLength(1));
+            expect(ask.messages.last.content, 'Fresh answer');
+          }
+        } finally {
+          if (!ask.isDisposed) ask.dispose();
+        }
+      },
+    );
+  }
   test('Ask snapshots each requested model before initial save and restores metadata', () async {
     final settings = ModelSettingsStore(records);
     await settings.save(
