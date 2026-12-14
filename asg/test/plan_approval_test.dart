@@ -13,6 +13,8 @@ import 'package:asg/services/conversation_store.dart';
 import 'package:asg/services/application_store.dart';
 import 'package:asg/models/app_definition.dart';
 import 'package:asg/services/plan_approval_store.dart';
+import 'package:asg/services/record_storage.dart';
+import 'package:asg/models/requirements_board.dart';
 import 'package:asg/services/studio_database.dart';
 import 'package:asg/services/studio_store.dart';
 import 'package:asg/views/model_chat.dart';
@@ -23,6 +25,74 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'planning_conversation_test.dart'
     show project, ControlledRecords, PlanningProvider, chat, tick;
+
+class ApprovalBoundaryRecords extends ControlledRecords
+    implements ConditionalRecordStorage {
+  bool _pauseNext = false;
+  Completer<void>? entered, release;
+  void pauseNextApproval() {
+    _pauseNext = true;
+    entered = Completer<void>();
+    release = Completer<void>();
+  }
+
+  Future<void> _pause(Iterable<String> keys) async {
+    if (!_pauseNext ||
+        !keys.any((key) => key.startsWith('studio.planApproval.'))) {
+      return;
+    }
+    _pauseNext = false;
+    entered!.complete();
+    await release!.future;
+  }
+
+  @override
+  Future<bool> setString(String key, String value) async {
+    await _pause([key]);
+    return super.setString(key, value);
+  }
+
+  @override
+  Future<void> commitRecords({
+    required Map<String, String?> expected,
+    required Map<String, String> updates,
+    required void Function() authorize,
+  }) async {
+    await _pause(updates.keys);
+    writes++;
+    if (writes == failWrite ||
+        expected.entries.any((entry) => values[entry.key] != entry.value)) {
+      throw StateError('Approval publication refused.');
+    }
+    authorize();
+    values.addAll(updates);
+  }
+}
+
+class NativeApprovalGate implements ConditionalRecordStorage {
+  NativeApprovalGate(this.native);
+  final StudioDatabase native;
+  final entered = Completer<void>(), release = Completer<void>();
+  @override
+  String? getString(String key) => native.getString(key);
+  @override
+  Future<bool> setString(String key, String value) =>
+      native.setString(key, value);
+  @override
+  Future<void> commitRecords({
+    required Map<String, String?> expected,
+    required Map<String, String> updates,
+    required void Function() authorize,
+  }) async {
+    entered.complete();
+    await release.future;
+    await native.commitRecords(
+      expected: expected,
+      updates: updates,
+      authorize: authorize,
+    );
+  }
+}
 
 Future<ChatController> planned(ControlledRecords records) async {
   await StudioStore(records).save([project]);
@@ -45,6 +115,204 @@ Future<ChatController> planned(ControlledRecords records) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('late approval cannot revive a later exact-plan withdrawal', () async {
+    final records = ApprovalBoundaryRecords();
+    final first = await planned(records);
+    final other = chat(records, PlanningProvider());
+    addTearDown(first.dispose);
+    addTearDown(other.dispose);
+    await other.load();
+    expect(first.canApprovePlan, true);
+    expect(other.canApprovePlan, true);
+    records.pauseNextApproval();
+    final pending = first.setPlanApproval(true);
+    await records.entered!.future.timeout(const Duration(seconds: 5));
+    await other.setPlanApproval(true);
+    expect(other.planApproved, true);
+    await other.setPlanApproval(false);
+    expect(other.planApproved, false);
+    final withdrawn = Map.of(records.values);
+    records.release!.complete();
+    await pending;
+    expect(PlanApprovalStore(records).load(project.id)!.approved, false);
+    expect(records.values, withdrawn);
+    expect(first.planApproved, false);
+    expect(first.error, isNotNull);
+    expect(
+      () => PlanApprovalStore(records).requireCurrentApproval(project),
+      throwsStateError,
+    );
+  });
+
+  for (final input in ['project', 'chat', 'requirements', 'application']) {
+    test('pending approval refuses changed $input at commit', () async {
+      final records = ApprovalBoundaryRecords();
+      final controller = await planned(records);
+      addTearDown(controller.dispose);
+      records.pauseNextApproval();
+      final pending = controller.setPlanApproval(true);
+      await records.entered!.future.timeout(const Duration(seconds: 5));
+      switch (input) {
+        case 'project':
+          await StudioStore(records).save([
+            StudioProject(
+              id: project.id,
+              name: 'Other owner',
+              description: project.description,
+              type: project.type,
+              platforms: project.platforms,
+              location: project.location,
+            ),
+          ]);
+        case 'chat':
+          await ConversationStore(records).save(project.id, [
+            ...controller.messages,
+            const ChatMessage(role: 'user', content: 'Later conversation'),
+          ]);
+        case 'requirements':
+          records.values['studio.requirements.v1.${project.id}'] = jsonEncode(
+            RequirementsBoard(revision: 1).toJson(),
+          );
+        case 'application':
+          final applications = ApplicationStore(records);
+          final loaded = applications.load(project);
+          await applications.save(
+            project.id,
+            ApplicationSnapshot(
+              loaded.definition,
+              loaded.messages,
+              loaded.revision + 1,
+            ),
+          );
+      }
+      final changed = Map.of(records.values);
+      records.release!.complete();
+      await pending;
+      expect(records.values, changed);
+      expect(PlanApprovalStore(records).load(project.id), isNull);
+      expect(controller.error, isNotNull);
+      expect(controller.planApproved, false);
+    });
+  }
+
+  for (final boundary in ['callback', 'disposal']) {
+    test('approval $boundary withdrawal is checked at commit', () async {
+      final records = ApprovalBoundaryRecords();
+      final controller = await planned(records);
+      addTearDown(() {
+        if (!controller.isDisposed) controller.dispose();
+      });
+      final before = Map.of(records.values);
+      records.pauseNextApproval();
+      var denied = false;
+      final pending = boundary == 'disposal'
+          ? controller.setPlanApproval(true)
+          : PlanApprovalStore(records).save(
+              project,
+              controller.messages,
+              true,
+              authorize: () {
+                if (denied) throw StateError('Owner withdrawn.');
+              },
+            );
+      final rejected = boundary == 'callback'
+          ? expectLater(pending, throwsStateError)
+          : null;
+      await records.entered!.future.timeout(const Duration(seconds: 5));
+      denied = true;
+      if (boundary == 'disposal') controller.dispose();
+      records.release!.complete();
+      if (rejected != null) {
+        await rejected;
+      } else {
+        await pending;
+      }
+      expect(records.values, before);
+      expect(PlanApprovalStore(records).load(project.id), isNull);
+    });
+  }
+
+  for (final conflict in ['withdrawal', 'owner']) {
+    test(
+      'native approval $conflict conflict preserves cold reopened records',
+      () async {
+        final seeded = ControlledRecords();
+        final source = await planned(seeded);
+        addTearDown(source.dispose);
+        final root = await Directory.systemTemp.createTemp(
+          'asg-approval-race-',
+        );
+        final preferences = await SharedPreferences.getInstance();
+        final path = '${root.path}/records.db';
+        var db = await databaseFactoryIo.openDatabase(path);
+        try {
+          final native = await StudioDatabase.migrate(db, preferences);
+          for (final entry in seeded.values.entries) {
+            await native.setString(entry.key, entry.value);
+          }
+          final original = NativeApprovalGate(native);
+          var ownerWithdrawn = false;
+          final pending = PlanApprovalStore(original).save(
+            project,
+            source.messages,
+            true,
+            authorize: () {
+              if (ownerWithdrawn) throw StateError('Owner withdrawn.');
+            },
+          );
+          final rejected = expectLater(pending, throwsStateError);
+          await original.entered.future.timeout(const Duration(seconds: 5));
+          if (conflict == 'withdrawal') {
+            final other = await StudioDatabase.migrate(db, preferences);
+            await PlanApprovalStore(other).save(project, source.messages, true);
+            await PlanApprovalStore(other)
+                .save(project, source.messages, false);
+          } else {
+            ownerWithdrawn = true;
+          }
+          final before = {
+            for (final row in await StoreRef<String, String>(
+              'records',
+            ).find(db))
+              row.key: row.value,
+          };
+          expect(
+            native.getString('studio.planApproval.v1.${project.id}'),
+            isNull,
+          );
+          original.release.complete();
+          await rejected;
+          expect({
+            for (final row in await StoreRef<String, String>(
+              'records',
+            ).find(db))
+              row.key: row.value,
+          }, before);
+          await db.close();
+          db = await databaseFactoryIo.openDatabase(path);
+          final reopened = await StudioDatabase.migrate(db, preferences);
+          expect(
+            PlanApprovalStore(reopened).load(project.id)?.approved,
+            conflict == 'withdrawal' ? false : null,
+          );
+          expect(
+            () => PlanApprovalStore(reopened).requireCurrentApproval(project),
+            throwsStateError,
+          );
+          expect({
+            for (final row in await StoreRef<String, String>(
+              'records',
+            ).find(db))
+              row.key: row.value,
+          }, before);
+        } finally {
+          await db.close();
+          await root.delete(recursive: true);
+        }
+      },
+    );
+  }
 
   test(
     'prototype edits and revision-only changes invalidate exact approval',
