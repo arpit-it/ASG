@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:asg/models/agent_session_binding.dart';
 import 'package:asg/models/model_request_provenance.dart';
 import 'package:asg/models/session_proposal_request.dart';
+import 'package:asg/models/session_proposal_reference.dart';
 import 'package:asg/models/source_edit_proposal.dart';
 import 'package:asg/models/source_generation.dart';
 import 'package:asg/services/agent_session_store.dart';
@@ -512,6 +513,91 @@ void main() {
       }
     });
   }
+
+  test(
+    'native validated return reopens exact provenance without ownership',
+    () async {
+      final root = await Directory.systemTemp.createTemp('asg-request-return-');
+      final dbPath = '${root.path}/records.db';
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      var db = await databaseFactoryIo.openDatabase(dbPath);
+      try {
+        final native = await StudioDatabase.migrate(db, preferences);
+        for (final entry in records.values.entries) {
+          await native.setString(entry.key, entry.value);
+        }
+        final before = {
+          for (final row in await StoreRef<String, String>('records').find(db))
+            row.key: row.value,
+        };
+        final original = SessionProposalRequestStore(
+          native,
+          project.id,
+          'initial',
+        );
+        await original.reserve(
+          project: project,
+          binding: binding,
+          workingRecord: working,
+          originals: originals,
+          modelRequest: model,
+          authorize: () {},
+        );
+        final proposal = SourceEditProposal.parse(
+          jsonDecode(response()),
+          originals: originals,
+        );
+        await original.finish(
+          SessionProposalRequestStatus.returnedValidated,
+          proposal: proposal,
+          authorizeReturn: () {},
+        );
+        final origin = original.returnedOrigin!;
+        final completed = original.load().requests.single;
+        origin.requireRequest(completed);
+        expect(
+          completed.returnedSha256.values.single,
+          SessionProposalRequestStore.fingerprint(
+            proposal.changes.single.after,
+          ),
+        );
+        final raw = native.getString(original.key)!;
+        expect(raw, isNot(contains(proposal.changes.single.after)));
+        final expected = {...before, original.key: raw};
+        await db.close();
+        db = await databaseFactoryIo.openDatabase(dbPath);
+        final reopened = await StudioDatabase.migrate(db, preferences);
+        final historical = SessionProposalRequestStore(
+          reopened,
+          project.id,
+          'initial',
+        );
+        final reference = SessionProposalRequestReference.decode(
+          origin.reference.encode(),
+        );
+        expect(historical.referenced(reference).toJson(), completed.toJson());
+        expect(historical.returnedOrigin, isNull);
+        final changed = SessionProposalRequestReference(
+          projectId: reference.projectId,
+          sessionId: reference.sessionId,
+          number: reference.number,
+          requestSha256: List.filled(64, '0').join(),
+        );
+        expect(() => historical.referenced(changed), throwsFormatException);
+        // Historical decoding cannot acquire the original request owner.
+        await historical.finish(SessionProposalRequestStatus.failedLocally);
+        expect(historical.returnedOrigin, isNull);
+        expect({
+          for (final row in await StoreRef<String, String>('records').find(db))
+            row.key: row.value,
+        }, expected);
+      } finally {
+        await db.close();
+        await root.delete(recursive: true);
+      }
+    },
+  );
 
   test('actual native database reopen retains unresolved metadata with no replay or writes', () async {
     final root = await Directory.systemTemp.createTemp('asg-initial-request-');
