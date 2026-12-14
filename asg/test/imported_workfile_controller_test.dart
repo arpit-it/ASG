@@ -10,6 +10,14 @@ import 'package:asg/controllers/imported_workfile_controller.dart';
 import 'package:asg/models/imported_workfile_comparison.dart';
 import 'package:asg/services/imported_workfile_host.dart';
 import 'package:asg/services/imported_workfile_store.dart';
+import 'package:asg/services/imported_workfile_read_journal_store.dart';
+import 'package:asg/models/imported_workfile_read_journal.dart';
+import 'package:asg/models/imported_index_observation.dart';
+import 'package:asg/services/imported_index_store.dart';
+
+import 'imported_workfile_read_journal_store_test.dart'
+    show workfileJournalRecords;
+
 import 'package:asg/services/inspected_folder_store.dart';
 
 import 'imported_index_controller_test.dart' as baseline;
@@ -97,6 +105,43 @@ class TrackedWorkfileStore extends ImportedWorkfileStore {
   Object acquire() => acquired = super.acquire();
 }
 
+Future<ImportedWorkfileController> journalController(
+  ProposalRecords records,
+  WorkfileHost host,
+) async {
+  final index = ImportedIndexController(
+    root: '/project',
+    store: ImportedIndexStore(records),
+    host: baseline.IndexHost(),
+  );
+  await index.inspect((await index.prepare())!, confirmed: true);
+  expect(index.observationCurrent, true);
+  addTearDown(() async {
+    index.dispose();
+    await index.cleanupFuture;
+  });
+  records.updatesSeen.clear();
+  return workfileController(records, host, index);
+}
+
+class MutableIndexEvidence extends ImportedIndexController {
+  MutableIndexEvidence(ProposalRecords records, this.original)
+    : super(
+        root: '/project',
+        store: ImportedIndexStore(records),
+        host: baseline.IndexHost(),
+      );
+  final ImportedIndexController original;
+  ImportedIndexObservation? replacement;
+  @override
+  ImportedIndexObservation? get observation =>
+      replacement ?? original.observation;
+  @override
+  ImportedIndexReadRequest? get resultRequest => original.resultRequest;
+  @override
+  bool get observationCurrent => !isDisposed && original.observationCurrent;
+}
+
 void main() {
   for (final postHost in [false, true]) {
     test(
@@ -121,7 +166,7 @@ void main() {
           await waitUntil(
             () =>
                 records.updatesSeen.where((u) => u.isEmpty).length >=
-                count + (postHost ? 2 : 1),
+                count + (postHost ? 3 : 1),
           );
           expect(host.calls, postHost ? 1 : 0);
           expect(
@@ -175,8 +220,18 @@ void main() {
       expect(c.observationCurrent, true);
       await c.inspect(next, confirmed: true);
       expect(h.calls, 1);
-      expect(r.values, before);
-      expect(r.updatesSeen.every((m) => m.isEmpty), true);
+      expect(
+        {...r.values}..remove(ImportedWorkfileReadJournalStore.key('/project')),
+        before,
+      );
+      expect(
+        r.updatesSeen.every(
+          (m) => m.keys.every(
+            (key) => key == ImportedWorkfileReadJournalStore.key('/project'),
+          ),
+        ),
+        true,
+      );
       c.dispose();
       index.dispose();
     },
@@ -241,7 +296,15 @@ void main() {
           expect(c.observationCurrent, false);
           expect(c.observation, null);
           expect(c.error, isNot(contains('private')));
-          expect(r.updatesSeen.every((m) => m.isEmpty), true);
+          expect(
+            r.updatesSeen.every(
+              (m) => m.keys.every(
+                (key) =>
+                    key == ImportedWorkfileReadJournalStore.key('/project'),
+              ),
+            ),
+            true,
+          );
           c.dispose();
           index.dispose();
         }
@@ -500,7 +563,7 @@ void main() {
     host.onRead = () => records.gate = fence;
     final pending = c.inspect(scope, confirmed: true);
     await waitUntil(
-      () => records.updatesSeen.where((u) => u.isEmpty).length >= count + 2,
+      () => records.updatesSeen.where((u) => u.isEmpty).length >= count + 3,
     );
     await c.cancel();
     expect(c.store.readBusy, true);
@@ -555,4 +618,271 @@ void main() {
       index.dispose();
     }
   });
+  for (final key in [
+    ImportedWorkfileStore.runtimeKey,
+    InspectedFolderStore.key,
+  ]) {
+    test(
+      'reserved history notification revalidates original input $key before host',
+      () async {
+        final r = await workfileJournalRecords(), host = WorkfileHost();
+        final c = await journalController(r, host);
+        final request = (await c.prepare(['lib/main.dart']))!;
+        c.addListener(() {
+          if (c.history?.attempts.last.state ==
+              ImportedWorkfileReadState.reserved) {
+            r.values[key] = 'PRIVATE_CHANGED';
+          }
+        });
+        await c.inspect(request, confirmed: true);
+        expect(host.calls, 0);
+        expect(c.observationCurrent, false);
+        expect(
+          c.history!.attempts.single.state,
+          ImportedWorkfileReadState.failedLocally,
+        );
+        expect(r.journalCalls, 2);
+        c.dispose();
+        await c.cleanupFuture;
+      },
+    );
+  }
+  for (final phase in [1, 2]) {
+    for (final after in [false, true]) {
+      test(
+        'journal phase $phase ${after ? 'lost ack' : 'before write'} never retries or publishes',
+        () async {
+          final r = await workfileJournalRecords(), host = WorkfileHost();
+          final c = await journalController(r, host);
+          final scope = (await c.prepare(['lib/main.dart']))!;
+          if (after) {
+            r.failAfter = phase;
+          } else {
+            r.failBefore = phase;
+          }
+          await c.inspect(scope, confirmed: true);
+          expect(host.calls, phase == 1 ? 0 : 1);
+          expect(r.journalCalls, phase);
+          expect(c.observationCurrent, false);
+          expect(c.journalUncertain, true);
+          c.reloadHistory();
+          expect(c.journalUncertain, true);
+          expect(c.observationCurrent, false);
+          expect(c.store.readBusy, false);
+          expect(c.error, isNot(contains('PRIVATE')));
+          c.dispose();
+          await c.cleanupFuture;
+        },
+      );
+    }
+    for (final dispose in [false, true]) {
+      test(
+        '${dispose ? 'Dispose' : 'Stop'} while journal phase $phase pending keeps original lease',
+        () async {
+          final r = await workfileJournalRecords(), host = WorkfileHost();
+          final c = await journalController(r, host);
+          final scope = (await c.prepare(['lib/main.dart']))!;
+          r.hold = phase;
+          r.pending = Completer<void>();
+          final pending = c.inspect(scope, confirmed: true);
+          await waitUntil(() => r.journalCalls == phase);
+          if (dispose) {
+            c.dispose();
+            await c.cleanupFuture;
+          } else {
+            await c.cancel();
+          }
+          expect(c.store.readBusy, true);
+          expect(c.observationCurrent, false);
+          r.pending!.complete();
+          await pending;
+          expect(host.calls, phase == 1 ? 0 : 1);
+          expect(c.observationCurrent, false);
+          expect(c.store.readBusy, false);
+          expect(
+            r.journalCalls,
+            phase,
+          ); // No fallback settlement after attempted CAS.
+          c.dispose();
+          await c.cleanupFuture;
+        },
+      );
+    }
+  }
+  for (final dispose in [false, true]) {
+    test(
+      '${dispose ? 'Dispose' : 'Stop'} from reserved history notification prevents helper',
+      () async {
+        final r = await workfileJournalRecords(), host = WorkfileHost();
+        final c = await journalController(r, host);
+        final scope = (await c.prepare(['lib/main.dart']))!;
+        c.addListener(() {
+          if (c.history?.attempts.last.state ==
+                  ImportedWorkfileReadState.reserved &&
+              !c.stopping) {
+            if (dispose) {
+              c.dispose();
+            } else {
+              unawaited(c.cancel());
+            }
+          }
+        });
+        await c.inspect(scope, confirmed: true);
+        expect(host.calls, 0);
+        expect(c.observationCurrent, false);
+        expect(r.journalCalls, dispose ? 1 : 2);
+        c.dispose();
+        await c.cleanupFuture;
+      },
+    );
+  }
+  test('malformed full and overflow journals refuse before helper and preserve bytes', () async {
+    final r = await workfileJournalRecords(), host = WorkfileHost();
+    var full = ImportedWorkfileReadJournal.empty(
+      InspectedFolderStore.workspaceId('/project'),
+    );
+    for (var i = 1; i <= 32; i++) {
+      full = full.reserve(
+        comparisonId: i.toRadixString(16).padLeft(32, '0'),
+        requestDigest: 'a' * 64,
+        inputDigest: 'b' * 64,
+        indexRequestDigest: 'c' * 64,
+        indexObservationDigest: 'd' * 64,
+        selectedCount: 1,
+        linked: false,
+        startedAt: DateTime.utc(2026),
+      );
+    }
+    final overflow = jsonDecode(
+      ImportedWorkfileReadJournal.empty(full.workspaceId).encode(),
+    ) as Map<String, dynamic>;
+    overflow['next_sequence'] = ImportedWorkfileReadJournal.maxSequence;
+    for (final raw in ['PRIVATE_BAD', full.encode(), jsonEncode(overflow)]) {
+      final c = await journalController(r, host);
+      r.values[ImportedWorkfileReadJournalStore.key('/project')] = raw;
+      await c.inspect((await c.prepare(['lib/main.dart']))!, confirmed: true);
+      expect(host.calls, 0);
+      expect(r.journalCalls, 0);
+      expect(r.values[ImportedWorkfileReadJournalStore.key('/project')], raw);
+      c.dispose();
+      await c.cleanupFuture;
+    }
+  });
+  for (final boundary in [
+    'intentAck',
+    'history',
+    'outcomeBefore',
+    'outcomeAck',
+  ]) {
+    test(
+      'same index hash with changed original observation digest refuses at $boundary',
+      () async {
+        final r = await workfileJournalRecords(), host = WorkfileHost();
+        final original = await readyIndex(r);
+        final index = MutableIndexEvidence(r, original);
+        final c = workfileController(r, host, index);
+        final scope = (await c.prepare(['lib/main.dart']))!;
+        final old = index.observation!;
+        final data = jsonDecode(old.recordJson) as Map<String, dynamic>;
+        data['recorded_at'] = DateTime.utc(2026, 2).toIso8601String();
+        final changed = ImportedIndexObservation.fromJson(
+          jsonEncode(data),
+          request: index.resultRequest!,
+        );
+        expect(changed.indexHash, old.indexHash);
+        expect(changed.recordJson, isNot(old.recordJson));
+        void change() {
+          index.replacement = changed;
+        }
+
+        if (boundary == 'intentAck' || boundary == 'outcomeAck') {
+          r.onAcknowledged = (call) {
+            if (call == (boundary == 'intentAck' ? 1 : 2)) change();
+          };
+        } else if (boundary == 'history') {
+          c.addListener(() {
+            if (c.history?.attempts.last.state ==
+                ImportedWorkfileReadState.reserved) {
+              change();
+            }
+          });
+        } else {
+          r.hold = 2;
+          r.pending = Completer<void>();
+        }
+        final pending = c.inspect(scope, confirmed: true);
+        if (boundary == 'outcomeBefore') {
+          await waitUntil(() => r.journalCalls == 2);
+          change();
+          expect(c.store.readBusy, true);
+          r.pending!.complete();
+        }
+        await pending;
+        expect(host.calls, boundary.startsWith('outcome') ? 1 : 0);
+        expect(c.observationCurrent, false);
+        expect(c.resultRequest, isNull);
+        expect(r.journalCalls, boundary == 'intentAck' ? 1 : 2);
+        final state = ImportedWorkfileReadJournalStore(
+          r,
+          '/project',
+        ).load().attempts.single.state;
+        expect(
+          state,
+          boundary == 'outcomeAck'
+              ? ImportedWorkfileReadState.returned
+              : boundary == 'history'
+              ? ImportedWorkfileReadState.failedLocally
+              : ImportedWorkfileReadState.reserved,
+        );
+        c.dispose();
+        await c.cleanupFuture;
+        index.dispose();
+        original.dispose();
+        await original.cleanupFuture;
+      },
+    );
+  }
+  for (final phase in [1, 2]) {
+    test(
+      'actual original index disposal without notification at journal ack $phase excludes dispatch/current',
+      () async {
+        final r = await workfileJournalRecords(), host = WorkfileHost();
+        final c = await journalController(r, host);
+        final scope = (await c.prepare(['lib/main.dart']))!;
+        r.onAcknowledged = (call) {
+          if (call == phase) c.index.dispose();
+        };
+        await c.inspect(scope, confirmed: true);
+        expect(host.calls, phase == 1 ? 0 : 1);
+        expect(c.observationCurrent, false);
+        expect(c.resultRequest, isNull);
+        expect(r.journalCalls, phase);
+        expect(c.store.readBusy, false);
+        c.dispose();
+        await c.cleanupFuture;
+      },
+    );
+  }
+  test(
+    'eighty acknowledged file comparisons retain rolling32 aggregate summaries',
+    () async {
+      final r = await workfileJournalRecords(), host = WorkfileHost();
+      final c = await journalController(r, host);
+      for (var i = 0; i < 80; i++) {
+        await c.inspect((await c.prepare(['lib/main.dart']))!, confirmed: true);
+        expect(c.observationCurrent, true);
+      }
+      expect(host.calls, 80);
+      expect(r.journalCalls, 160);
+      expect(c.history!.nextSequence, 81);
+      expect(c.history!.attempts.length, 32);
+      expect(c.history!.attempts.first.sequence, 49);
+      expect(
+        c.history!.attempts.last.indexRequestDigest,
+        c.index.resultRequest!.digest,
+      );
+      c.dispose();
+      await c.cleanupFuture;
+    },
+  );
 }

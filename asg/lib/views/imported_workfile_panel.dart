@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../models/project_inspection.dart';
 
 import 'imported_head_index_panel.dart';
+import 'imported_workfile_read_history.dart';
 
 import '../controllers/imported_index_controller.dart';
 import '../controllers/imported_workfile_controller.dart';
@@ -70,6 +71,7 @@ class ImportedWorkfilePanelState extends State<ImportedWorkfilePanel> {
   void initState() {
     super.initState();
     controller = _create();
+    controller.reloadHistory();
   }
 
   @override
@@ -81,6 +83,7 @@ class ImportedWorkfilePanelState extends State<ImportedWorkfilePanel> {
         !identical(oldWidget.controller, widget.controller)) {
       final previous = controller;
       controller = _create();
+      controller.reloadHistory();
       if (!identical(previous, controller)) {
         previous.dispose();
         paths.clear();
@@ -119,7 +122,10 @@ class ImportedWorkfilePanelState extends State<ImportedWorkfilePanel> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Read only the selected regular files and the expected index using the packaged helper. No Git, filters, project commands or model requests run. Files and app records are not changed.',
+                'Read only the selected regular files and the expected index using the packaged helper. No Git, filters, project commands or model requests run. Repository files are not changed.',
+              ),
+              const Text(
+                'This app records local comparison metadata: request, original index and input fingerprints, times, selected count, returned status and aggregate byte count. Up to 32 recent settled attempts, 32 uncompleted attempts and one previous returned summary are retained. Older settled metadata is omitted. Fingerprints may correlate comparisons; this is not confidential or globally bounded history. Repository files remain unchanged.',
               ),
               SelectableText('Folder: ${request.root}'),
               if (request.roots case final roots?) ...[
@@ -279,6 +285,12 @@ class ImportedWorkfilePanelState extends State<ImportedWorkfilePanel> {
             if (controller.lastObserved case final previous?)
               if (!identical(previous, controller.observation))
                 ..._result(previous, current: false),
+            ImportedWorkfileReadHistory(
+              journal: controller.history,
+              error: controller.historyError,
+              uncertainWrite: controller.journalUncertain,
+              reload: controller.reloadHistory,
+            ),
             if (controller.lastObserved != null)
               ExpansionTile(
                 maintainState: true,
