@@ -5,6 +5,9 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:asg/services/imported_workfile_read_journal_store.dart';
+import 'package:asg/models/imported_workfile_read_journal.dart';
+import 'package:asg/services/inspected_folder_store.dart';
 import 'package:asg/models/imported_workfile_comparison.dart';
 import 'package:asg/views/imported_workfile_panel.dart';
 
@@ -53,7 +56,14 @@ void main() {
     expect(key.currentState!.addObservedPath('test/c.dart'), contains('four'));
     expect(field.controller!.text, full);
     expect(host.calls, 0);
-    expect(r.updatesSeen.every((m) => m.isEmpty), true);
+    expect(
+      r.updatesSeen.every(
+        (m) => m.keys.every(
+          (key) => key == ImportedWorkfileReadJournalStore.key('/project'),
+        ),
+      ),
+      true,
+    );
     await tester.enterText(find.byType(TextField), 'lib/main.dart');
     await tester.tap(find.text('Review selected-file read'));
     await tester.pumpAndSettle();
@@ -135,7 +145,14 @@ void main() {
         find.text('Executable bit: matches index declaration'),
         findsOneWidget,
       );
-      expect(r.updatesSeen.every((m) => m.isEmpty), true);
+      expect(
+        r.updatesSeen.every(
+          (m) => m.keys.every(
+            (key) => key == ImportedWorkfileReadJournalStore.key('/project'),
+          ),
+        ),
+        true,
+      );
       await tester.pumpWidget(const SizedBox());
       index.dispose();
     },
@@ -351,4 +368,139 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     index.dispose();
   });
+  testWidgets(
+    'restored comparison history is visible with no current index or in-memory last result',
+    (t) async {
+      t.view.physicalSize = const Size(320, 900);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final r = await baseline.indexRecords();
+      final key = ImportedWorkfileReadJournalStore.key('/project');
+      final journal =
+          ImportedWorkfileReadJournal.empty(
+            InspectedFolderStore.workspaceId('/project'),
+          ).reserve(
+            comparisonId: 'a' * 32,
+            requestDigest: 'b' * 64,
+            indexRequestDigest: 'c' * 64,
+            indexObservationDigest: 'd' * 64,
+            inputDigest: 'e' * 64,
+            selectedCount: 1,
+            linked: false,
+            startedAt: DateTime.utc(2026),
+          );
+      r.values[key] = journal.encode();
+      final index = baseline.indexController(
+        r,
+        baseline.IndexHost()..available = false,
+      );
+      final host = WorkfileHost()..available = false;
+      final c = workfileController(r, host, index);
+      final before = Map.of(r.values), writes = r.updatesSeen.length;
+      await t.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ImportedWorkfilePanel(
+                root: '/project',
+                records: r,
+                index: index,
+                controller: c,
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(c.lastObserved, isNull);
+      expect(c.index.observationCurrent, false);
+      expect(
+        find.text('Previous file-comparison attempts — history only'),
+        findsOneWidget,
+      );
+      await t.ensureVisible(
+        find.text('Previous file-comparison attempts — history only'),
+      );
+      await t.tap(
+        find.text('Previous file-comparison attempts — history only'),
+      );
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Reload session history'));
+      await t.tap(find.text('Reload session history'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Comparison 1 · reserved'));
+      await t.tap(find.text('Comparison 1 · reserved'));
+      await t.pumpAndSettle();
+      expect(
+        find.text(
+          'Completion was not recorded; whether the helper started, finished or cleaned up cannot be determined from this history.',
+        ),
+        findsOneWidget,
+      );
+      expect(host.calls, 0);
+      expect(c.observationCurrent, false);
+      expect(c.resultRequest, isNull);
+      expect(r.values, before);
+      expect(r.updatesSeen.length, writes);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+      await t.pump();
+      index.dispose();
+    },
+  );
+  testWidgets(
+    'unavailable current index still exposes private corrupt-history error and read-only reload',
+    (t) async {
+      final r = await baseline.indexRecords();
+      final index = baseline.indexController(
+        r,
+        baseline.IndexHost()..available = false,
+      );
+      final host = WorkfileHost()..available = false,
+          c = workfileController(r, host, index);
+      r.values[ImportedWorkfileReadJournalStore.key('/project')] =
+          'PRIVATE_BAD_HISTORY';
+      final before = Map.of(r.values);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ImportedWorkfilePanel(
+                root: '/project',
+                records: r,
+                index: index,
+                controller: c,
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(
+        find.text('Previous file-comparison attempts — history only'),
+        findsOneWidget,
+      );
+      await t.tap(
+        find.text('Previous file-comparison attempts — history only'),
+      );
+      await t.pumpAndSettle();
+      expect(find.textContaining('Its bytes are preserved'), findsOneWidget);
+      expect(find.textContaining('PRIVATE_BAD'), findsNothing);
+      await t.ensureVisible(find.text('Reload session history'));
+      await t.tap(find.text('Reload session history'));
+      await t.pumpAndSettle();
+      expect(r.values, before);
+      expect(host.calls, 0);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+      await t.pump();
+      index.dispose();
+    },
+  );
 }

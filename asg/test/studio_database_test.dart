@@ -3,6 +3,9 @@
 
 import 'dart:io';
 
+import 'package:asg/models/imported_workfile_read_journal.dart';
+import 'package:asg/services/imported_workfile_read_journal_store.dart';
+
 import 'package:asg/models/imported_index_read_journal.dart';
 import 'package:asg/services/imported_index_read_journal_store.dart';
 
@@ -25,6 +28,28 @@ import 'session_proposal_request_test.dart' show requestMetadata;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'working-file journal registry validates key binding and malformed row',
+    () {
+      final key = ImportedWorkfileReadJournalStore.key('/project');
+      final raw = ImportedWorkfileReadJournal.empty(
+        key.substring(ImportedWorkfileReadJournalStore.prefix.length),
+      ).encode();
+      expect(() => StudioDatabase.validate(key, raw), returnsNormally);
+      expect(
+        () => StudioDatabase.validate(
+          ImportedWorkfileReadJournalStore.key('/other'),
+          raw,
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => StudioDatabase.validate(key, '{"private":"bad"}'),
+        throwsFormatException,
+      );
+    },
+  );
+
   test(
     'index history strict prefix binds workspace and rejects malformed records',
     () {
