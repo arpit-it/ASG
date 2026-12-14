@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/foundation.dart' show FlutterError;
 import 'package:asg/controllers/imported_linked_commit_edit_comparison_controller.dart';
 import 'package:asg/models/imported_linked_commit_edit_comparison_request.dart';
 import 'package:asg/models/imported_linked_commit_edit_comparison_observation.dart';
@@ -43,7 +44,8 @@ class Host implements ImportedLinkedCommitEditComparisonHost {
   bool cleanupConfirmed = true;
   @override
   ImportedLinkedCommitEditComparisonObservation? lastObservation;
-  var calls = 0, cancels = 0;
+  var calls = 0, cancels = 0, disposals = 0;
+  Future<void> Function()? cancellation, disposal;
   Future<ImportedLinkedCommitEditComparisonObservation> Function(
     ImportedLinkedCommitEditComparisonRequest,
   )?
@@ -61,10 +63,14 @@ class Host implements ImportedLinkedCommitEditComparisonHost {
   @override
   Future<void> cancel() async {
     cancels++;
+    await cancellation?.call();
   }
 
   @override
-  Future<void> dispose() async {}
+  Future<void> dispose() async {
+    disposals++;
+    await disposal?.call();
+  }
 }
 
 ImportedLinkedCommitEditComparisonController controller(
@@ -89,6 +95,31 @@ Future<void> until(bool Function() test) async {
     await Future<void>.delayed(Duration.zero);
   }
   expect(test(), true);
+}
+
+class TrackingComparisonStore extends ImportedLinkedCommitEditComparisonStore {
+  TrackingComparisonStore(super.records)
+    : super(
+        selectionRunner: (job) async => runLinkedComparisonSelectionJob(job),
+      );
+  Object? acquired;
+  @override
+  Object acquire() => acquired = super.acquire();
+}
+
+ImportedLinkedCommitEditComparisonController trackedController(
+  Records records,
+  Host host,
+  TrackingComparisonStore store,
+) {
+  final r = intent();
+  return ImportedLinkedCommitEditComparisonController(
+    root: r.root,
+    selectedAttemptId: r.editAttemptId,
+    store: store,
+    host: host,
+    comparisonId: () => r.comparisonId,
+  );
 }
 
 void main() {
@@ -202,6 +233,317 @@ void main() {
         ImportedLinkedCommitEditComparisonStatus.refused,
       );
       own.dispose();
+    },
+  );
+  for (final disposing in [false, true]) {
+    test(
+      'linked comparison retains original cleanup response disposing=$disposing',
+      () async {
+        final records = ready(), host = Host(), ack = Completer<void>();
+        final gate = Completer<ImportedLinkedCommitEditComparisonObservation>();
+        host.action = (_) => gate.future;
+        if (disposing) {
+          host.disposal = () => ack.future;
+        } else {
+          host.cancellation = () => ack.future;
+        }
+        final c = controller(records, host);
+        await c.load();
+        final before = Map.of(records.values),
+            request = c.request!,
+            pending = c.compare(c.request!);
+        await until(() => host.calls == 1);
+        Future<void>? stopping;
+        if (disposing) {
+          c.dispose();
+          await until(() => host.disposals == 1);
+        } else {
+          stopping = c.stop();
+          await until(() => host.cancels == 1);
+        }
+        gate.complete(observed(request));
+        await until(() => host.lastObservation != null);
+        await Future<void>.delayed(Duration.zero);
+        try {
+          expect(c.busy, true);
+          expect(c.store.readBusy, true);
+          expect(
+            () => ImportedLinkedCommitEditComparisonStore(records).acquire(),
+            throwsStateError,
+          );
+        } finally {
+          ack.complete();
+          await stopping;
+          await pending;
+          c.dispose();
+          await Future<void>.delayed(Duration.zero);
+        }
+        expect(c.store.readBusy, false);
+        expect(c.resultCurrent, false);
+        expect(records.values, before);
+        expect(records.writes, everyElement(isEmpty));
+      },
+    );
+  }
+  for (final fromStop in [false, true]) {
+    test(
+      'linked comparison notification disposal is safe fromStop=$fromStop',
+      () async {
+        final records = ready(),
+            host = Host(),
+            gate = Completer<ImportedLinkedCommitEditComparisonObservation>();
+        host.action = (_) => gate.future;
+        final c = controller(records, host);
+        await c.load();
+        final request = c.request!;
+        final errors = <Object>[], oldHandler = FlutterError.onError;
+        FlutterError.onError = (details) => errors.add(details.exception);
+        addTearDown(() => FlutterError.onError = oldHandler);
+        var notifications = 0;
+        c.addListener(() {
+          notifications++;
+          if (notifications == (fromStop ? 2 : 1)) c.dispose();
+        });
+        final pending = c.compare(request);
+        if (fromStop) {
+          await until(() => host.calls == 1);
+          await c.stop();
+        }
+        gate.complete(observed(request));
+        await pending;
+        await Future<void>.delayed(Duration.zero);
+        expect(errors, isEmpty);
+        expect(c.isDisposed, true);
+        expect(c.store.readBusy, false);
+        expect(records.writes, everyElement(isEmpty));
+      },
+    );
+  }
+  for (final disposeFirst in [false, true]) {
+    test(
+      'linked comparison crossed cleanup keeps exact original frames disposeFirst=$disposeFirst',
+      () async {
+        final records = ready(),
+            host = Host(),
+            cancelAck = Completer<void>(),
+            disposeAck = Completer<void>();
+        final gate = Completer<ImportedLinkedCommitEditComparisonObservation>();
+        host.action = (_) => gate.future;
+        host.cancellation = () => cancelAck.future;
+        host.disposal = () => disposeAck.future;
+        final c = controller(records, host);
+        await c.load();
+        final request = c.request!,
+            before = Map.of(records.values),
+            pending = c.compare(c.request!);
+        await until(() => host.calls == 1);
+        final stopping = c.stop();
+        await until(() => host.cancels == 1);
+        c.dispose();
+        await until(() => host.disposals == 1);
+        gate.complete(observed(request));
+        await until(() => host.lastObservation != null);
+        await Future<void>.delayed(Duration.zero);
+        expect(c.store.readBusy, true);
+        if (disposeFirst) {
+          disposeAck.complete();
+          await c.cleanupFuture;
+        } else {
+          cancelAck.complete();
+          await stopping;
+        }
+        expect(c.store.readBusy, true);
+        if (disposeFirst) {
+          cancelAck.complete();
+          await stopping;
+        } else {
+          disposeAck.complete();
+          await c.cleanupFuture;
+        }
+        await pending;
+        expect(c.store.readBusy, false);
+        expect(records.values, before);
+        expect(records.writes, everyElement(isEmpty));
+      },
+    );
+  }
+  for (final lateCancel in [false, true]) {
+    test(
+      'linked comparison cleanup failure stays monotonic lateCancel=$lateCancel',
+      () async {
+        final records = ready(),
+            host = Host(),
+            cancelAck = Completer<void>(),
+            disposeAck = Completer<void>();
+        final gate = Completer<ImportedLinkedCommitEditComparisonObservation>();
+        host.action = (_) => gate.future;
+        host.cancellation = () => cancelAck.future;
+        host.disposal = () => disposeAck.future;
+        final store = TrackingComparisonStore(records),
+            c = trackedController(records, host, store);
+        await c.load();
+        final request = c.request!, pending = c.compare(c.request!);
+        await until(() => host.calls == 1);
+        final stopping = c.stop();
+        await until(() => host.cancels == 1);
+        c.dispose();
+        await until(() => host.disposals == 1);
+        gate.complete(observed(request));
+        if (lateCancel) {
+          disposeAck.complete();
+          await c.cleanupFuture;
+          cancelAck.completeError(StateError('private cancel'));
+        } else {
+          cancelAck.complete();
+          await stopping;
+          disposeAck.completeError(StateError('private dispose'));
+        }
+        await stopping;
+        await c.cleanupFuture;
+        await pending;
+        expect(c.cleanupUncertain, true);
+        expect(store.readBusy, true);
+        expect(
+          () => ImportedLinkedCommitEditComparisonStore(records).acquire(),
+          throwsStateError,
+        );
+        expect(records.writes, everyElement(isEmpty));
+        store.release(
+          store.acquired!,
+        ); // Reconcile only this supplied fixture token.
+      },
+    );
+  }
+  test('linked comparison replacement token cannot be released by original cleanup', () async {
+    final records = ready(),
+        host = Host(),
+        gate = Completer<ImportedLinkedCommitEditComparisonObservation>();
+    host.action = (_) => gate.future;
+    final store = TrackingComparisonStore(records),
+        c = trackedController(records, host, store);
+    await c.load();
+    final request = c.request!,
+        before = Map.of(records.values),
+        pending = c.compare(c.request!);
+    await until(() => host.calls == 1);
+    store.release(store.acquired!);
+    final replacement = ImportedLinkedCommitEditComparisonStore(records),
+        token = replacement.acquire();
+    try {
+      gate.complete(observed(request));
+      await pending;
+      c.dispose();
+      await c.cleanupFuture;
+      replacement.requireLease(token);
+      expect(c.cleanupUncertain, true);
+      expect(records.values, before);
+      expect(records.writes, everyElement(isEmpty));
+    } finally {
+      replacement.release(token);
+    }
+  });
+  test(
+    'linked comparison coalesced cleanup announces Stop immediately',
+    () async {
+      final records = ready(), host = Host(), ack = Completer<void>();
+      host.action = (_) async {
+        host.cleanupConfirmed = false;
+        throw StateError('private');
+      };
+      host.cancellation = () async {
+        await ack.future;
+        host.cleanupConfirmed = true;
+      };
+      final c = controller(records, host);
+      await c.load();
+      final before = Map.of(records.values), pending = c.compare(c.request!);
+      await until(() => host.cancels == 1);
+      expect(c.canStop, true);
+      var notifications = 0;
+      c.addListener(() {
+        notifications++;
+      });
+      final stopping = c.stop();
+      expect(c.canStop, false);
+      expect(notifications, 1);
+      expect(c.busy, true);
+      await c.stop();
+      expect(host.cancels, 1);
+      ack.complete();
+      await stopping;
+      await pending;
+      expect(c.store.readBusy, false);
+      expect(records.values, before);
+      expect(records.writes, everyElement(isEmpty));
+      c.dispose();
+      await c.cleanupFuture;
+    },
+  );
+  test(
+    'existing active linked load codec retains ownership after clean disposal',
+    () async {
+      final records = ready(), host = Host(), gate = Completer<void>();
+      var enteredCodec = false;
+      final r = intent();
+      final store = ImportedLinkedCommitEditComparisonStore(
+        records,
+        selectionRunner: (job) async {
+          enteredCodec = true;
+          await gate.future;
+          return runLinkedComparisonSelectionJob(job);
+        },
+      );
+      final c = ImportedLinkedCommitEditComparisonController(
+        root: r.root,
+        selectedAttemptId: r.editAttemptId,
+        store: store,
+        host: host,
+        comparisonId: () => r.comparisonId,
+      );
+      final before = Map.of(records.values), pending = c.load();
+      await until(() => enteredCodec);
+      c.dispose();
+      await c.cleanupFuture;
+      expect(store.readBusy, true);
+      expect(
+        () => ImportedLinkedCommitEditComparisonStore(records).acquire(),
+        throwsStateError,
+      );
+      gate.complete();
+      await pending;
+      expect(store.readBusy, false);
+      expect(c.request, isNull);
+      expect(host.calls, 0);
+      expect(records.values, before);
+      expect(records.writes, everyElement(isEmpty));
+    },
+  );
+  test(
+    'failed original cancellation is not erased by later clean disposal',
+    () async {
+      final records = ready(),
+          host = Host(),
+          gate = Completer<ImportedLinkedCommitEditComparisonObservation>();
+      host.action = (_) => gate.future;
+      host.cancellation = () async {
+        throw StateError('private cancel');
+      };
+      final store = TrackingComparisonStore(records),
+          c = trackedController(records, host, store);
+      await c.load();
+      final request = c.request!, pending = c.compare(c.request!);
+      await until(() => host.calls == 1);
+      await c.stop();
+      expect(c.cleanupUncertain, true);
+      gate.complete(observed(request));
+      await pending;
+      c.dispose();
+      await c.cleanupFuture;
+      expect(host.cleanupConfirmed, true);
+      expect(c.cleanupUncertain, true);
+      expect(store.readBusy, true);
+      expect(records.writes, everyElement(isEmpty));
+      store.release(store.acquired!);
     },
   );
 }
