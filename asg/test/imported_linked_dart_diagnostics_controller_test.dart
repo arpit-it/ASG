@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'saved_linked_dart_observation_store_test.dart' show SavingRecords;
 
 import 'package:asg/services/saved_linked_dart_observation_store.dart';
+import 'package:asg/services/imported_linked_dart_diagnostics_store.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/controllers/imported_linked_dart_diagnostics_controller.dart';
@@ -29,6 +30,7 @@ class Host implements ImportedLinkedDartDiagnosticsHost {
   @override
   bool cleanupConfirmed = true;
   int reviews = 0, analyses = 0, cancels = 0, recoveries = 0, disposals = 0;
+  bool confirmsRecovery = true;
   Future<ImportedLinkedDartSdkReviewObservation> Function(
     ImportedLinkedDartSdkReviewRequest,
   )?
@@ -64,7 +66,7 @@ class Host implements ImportedLinkedDartDiagnosticsHost {
   Future<void> recover() async {
     recoveries++;
     await recovering?.call();
-    cleanupConfirmed = true;
+    cleanupConfirmed = confirmsRecovery;
   }
 
   @override
@@ -149,7 +151,236 @@ Future<void> close(ImportedLinkedDartDiagnosticsController c) async {
   await c.cleanupFuture;
 }
 
+class TrackedCleanupStore extends ImportedLinkedDartDiagnosticsStore {
+  TrackedCleanupStore(super.records);
+  Object? acquired;
+  @override
+  Object acquire() => acquired = super.acquire();
+}
+
 void main() {
+  test('retained original cleanup waits every frame and notifies only live requester', () async {
+    final records = ready(), host = Host(), nextHost = Host();
+    final frame = Completer<ImportedLinkedDartSdkReviewObservation>();
+    final disposal = Completer<void>();
+    host.review = (_) => frame.future;
+    host.disposing = () async {
+      await disposal.future;
+      throw StateError('Uncertain disposal');
+    };
+    final old = controller(records, host), next = controller(records, nextHost);
+    final before = Map.of(records.values);
+    var oldUpdates = 0, nextUpdates = 0;
+    old.addListener(() => oldUpdates++);
+    next.addListener(() => nextUpdates++);
+    await old.load();
+    final scope = (await old.prepareSdkReview('/sdk'))!;
+    final pending = old.reviewSdk(scope);
+    await until(() => host.reviews == 1);
+    old.dispose();
+    final atDisposal = oldUpdates;
+    await next.load();
+    expect(next.hasRetainedCleanup, true);
+    expect(next.canRecoverRetainedCleanup, false);
+    await next.recoverRetainedCleanup();
+    expect(host.recoveries, 0);
+    disposal.complete();
+    await old.cleanupFuture;
+    expect(next.canRecoverRetainedCleanup, false);
+    final updatesBeforeFrame = nextUpdates;
+    frame.complete(reviewed(scope, reason: 'cleanup_uncertain'));
+    await pending;
+    expect(nextUpdates, greaterThan(updatesBeforeFrame));
+    expect(next.canRecoverRetainedCleanup, true);
+    expect(oldUpdates, atDisposal);
+    await next.recoverRetainedCleanup();
+    expect(host.recoveries, 1);
+    expect(nextHost.recoveries, 0);
+    expect(next.store.readBusy, false);
+    expect(next.sdkReviewCurrent, false);
+    expect(next.canDiagnose, false);
+    expect(next.hasRetainedCleanup, false);
+    expect(records.values, before);
+    await close(next);
+  });
+  test('retained cleanup waits an original cancellation frame after disposal and work settle', () async {
+    final records = ready(), host = Host();
+    final frame = Completer<ImportedLinkedDartSdkReviewObservation>();
+    final cancellation = Completer<void>();
+    host.review = (_) => frame.future;
+    host.cancelling = () => cancellation.future;
+    final old = controller(records, host), next = controller(records, Host());
+    await old.load();
+    final scope = (await old.prepareSdkReview('/sdk'))!;
+    final pending = old.reviewSdk(scope);
+    await until(() => host.reviews == 1);
+    final stop = old.stop();
+    await until(() => host.cancels == 1);
+    old.dispose();
+    await old.cleanupFuture;
+    frame.complete(reviewed(scope, reason: 'cleanup_uncertain'));
+    await pending;
+    expect(next.canRecoverRetainedCleanup, false);
+    await next.recoverRetainedCleanup();
+    expect(host.recoveries, 0);
+    cancellation.complete();
+    await stop;
+    expect(next.canRecoverRetainedCleanup, true);
+    await next.recoverRetainedCleanup();
+    expect(host.recoveries, 1);
+    expect(next.store.readBusy, false);
+    await close(next);
+  });
+  test('retained cleanup failure retries original host and refuses other store identity', () async {
+    final records = ready(),
+        host = Host()
+          ..disposing = () async {
+            throw StateError('Uncertain');
+          };
+    final old = controller(records, host), nextHost = Host();
+    await old.load();
+    old.dispose();
+    await old.cleanupFuture;
+    final next = controller(records, nextHost),
+        other = controller(ready(), Host());
+    expect(next.canRecoverRetainedCleanup, true);
+    expect(other.hasRetainedCleanup, false);
+    final foreignScope = controller(
+      records,
+      Host(),
+      fixture: Fixture(editDestination: '/foreign-output'),
+    );
+    expect(foreignScope.hasRetainedCleanup, false);
+    await foreignScope.recoverRetainedCleanup();
+    await close(foreignScope);
+    await other.recoverRetainedCleanup();
+    host.recovering = () async {
+      throw StateError('PRIVATE_RECOVERY');
+    };
+    await next.recoverRetainedCleanup();
+    expect(next.store.readBusy, true);
+    expect(next.canRecoverRetainedCleanup, true);
+    expect(next.error, isNot(contains('PRIVATE_RECOVERY')));
+    host.recovering = null;
+    host.confirmsRecovery = false;
+    await next.recoverRetainedCleanup();
+    expect(next.store.readBusy, true);
+    expect(next.canRecoverRetainedCleanup, true);
+    host.confirmsRecovery = true;
+    await next.recoverRetainedCleanup();
+    expect(host.recoveries, 3);
+    expect(nextHost.recoveries, 0);
+    expect(next.store.readBusy, false);
+    await close(next);
+    await close(other);
+  });
+  for (final disposeRequester in [false, true]) {
+    test(
+      'retained cleanup serializes requesters and survives requester withdrawal dispose=$disposeRequester',
+      () async {
+        final records = ready(),
+            host = Host()
+              ..disposing = () async {
+                throw StateError('Uncertain');
+              };
+        final old = controller(records, host);
+        await old.load();
+        old.dispose();
+        await old.cleanupFuture;
+        final aHost = Host(), bHost = Host();
+        final a = controller(records, aHost), b = controller(records, bHost);
+        final gate = Completer<void>();
+        host.recovering = () => gate.future;
+        final pending = a.recoverRetainedCleanup();
+        await until(() => host.recoveries == 1);
+        expect(b.canRecoverRetainedCleanup, false);
+        await b.recoverRetainedCleanup();
+        var notifications = 0;
+        a.addListener(() => notifications++);
+        if (disposeRequester) {
+          a.dispose();
+          await a.cleanupFuture;
+        } else {
+          await a.stop();
+        }
+        final afterWithdrawal = notifications;
+        expect(b.store.readBusy, true);
+        gate.complete();
+        await pending;
+        expect(host.recoveries, 1);
+        expect(
+          aHost.recoveries + bHost.recoveries + aHost.cancels + bHost.cancels,
+          0,
+        );
+        expect(b.store.readBusy, false);
+        expect(b.canDiagnose, false);
+        if (disposeRequester) {
+          expect(notifications, afterWithdrawal);
+        } else {
+          await close(a);
+        }
+        await close(b);
+      },
+    );
+  }
+  test('retained cleanup refuses lost actual lease proof without affecting its replacement', () async {
+    final records = ready(),
+        fixture = Fixture(),
+        host = Host()
+          ..disposing = () async {
+            throw StateError('Uncertain');
+          };
+    final tracked = TrackedCleanupStore(records);
+    final old = ImportedLinkedDartDiagnosticsController(
+      compared: fixture.compared,
+      observation: fixture.observed,
+      store: tracked,
+      host: host,
+    );
+    await old.load();
+    old.dispose();
+    await old.cleanupFuture;
+    final actual = tracked.acquired!;
+    // Explicit reconciliation of this disposable test lease only. No native work.
+    tracked.release(actual);
+    final replacement = storeFor(records),
+        replacementLease = replacement.acquire();
+    final next = controller(records, Host());
+    expect(next.hasRetainedCleanup, false);
+    await next.recoverRetainedCleanup();
+    expect(host.recoveries, 0);
+    replacement.requireLease(replacementLease);
+    expect(replacement.readBusy, true);
+    replacement.release(replacementLease);
+    await close(next);
+  });
+  test(
+    'living owner and unrelated source lease never offer retained recovery',
+    () async {
+      final records = ready(), host = Host(), c = controller(records, Host());
+      final source = storeFor(records), token = source.acquire();
+      expect(c.hasRetainedCleanup, false);
+      await c.recoverRetainedCleanup();
+      expect(host.recoveries, 0);
+      source.requireLease(token);
+      source.release(token);
+      final live = controller(records, host);
+      await live.load();
+      final gate = Completer<ImportedLinkedDartSdkReviewObservation>();
+      host.review = (_) => gate.future;
+      final scope = (await live.prepareSdkReview('/sdk'))!;
+      final pending = live.reviewSdk(scope);
+      await until(() => host.reviews == 1);
+      expect(live.store.readBusy, true);
+      expect(c.hasRetainedCleanup, false);
+      await c.recoverRetainedCleanup();
+      expect(host.recoveries, 0);
+      gate.complete(reviewed(scope));
+      await pending;
+      await close(live);
+      await close(c);
+    },
+  );
   test(
     'busy or stale captured scope cannot change or revive consent',
     () async {

@@ -364,6 +364,13 @@ class _ImportedLinkedDartDiagnosticsScreenState
                   onPressed: c.stop,
                   child: const Text('Stop current work'),
                 ),
+              if (c.hasRetainedCleanup)
+                OutlinedButton(
+                  onPressed: c.canRecoverRetainedCleanup
+                      ? c.recoverRetainedCleanup
+                      : null,
+                  child: const Text('Recover previous diagnostics cleanup'),
+                ),
               if (c.canRecover)
                 OutlinedButton(
                   onPressed: c.recover,

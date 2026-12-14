@@ -25,6 +25,45 @@ import 'imported_linked_commit_edit_comparison_store_test.dart' show ready;
 import 'imported_commit_copy_screen_test.dart' show reveal;
 
 void main() {
+  testWidgets(
+    'navigation exposes explicit recovery for the original uncertain cleanup owner',
+    (t) async {
+      final records = ready();
+      final oldHost = f.Host()
+        ..disposing = () async {
+          throw StateError('Original cleanup uncertain');
+        };
+      final old = f.controller(records, oldHost);
+      final nextHost = f.Host();
+      final next = f.controller(records, nextHost);
+      final before = Map.of(records.values);
+      const key = ValueKey('cleanup-navigation');
+      await t.pumpWidget(
+        MaterialApp(
+          home: ImportedLinkedDartDiagnosticsScreen(key: key, controller: old),
+        ),
+      );
+      await t.pumpAndSettle();
+      await t.pumpWidget(
+        MaterialApp(
+          home: ImportedLinkedDartDiagnosticsScreen(key: key, controller: next),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(old.isDisposed, true);
+      expect(next.workerBlocked, true);
+      expect(find.text('Recover previous diagnostics cleanup'), findsOneWidget);
+      await t.tap(find.text('Recover previous diagnostics cleanup'));
+      await t.pumpAndSettle();
+      expect(oldHost.recoveries, 1);
+      expect(nextHost.recoveries, 0);
+      expect(next.store.readBusy, false);
+      expect(next.sdkReviewCurrent, false);
+      expect(next.canDiagnose, false);
+      expect(records.values, before);
+      await t.pumpWidget(const SizedBox.shrink());
+    },
+  );
   for (final analysis in [false, true]) {
     testWidgets(
       'replaced linked owner cannot inherit open ${analysis ? 'analysis' : 'SDK'} consent',
