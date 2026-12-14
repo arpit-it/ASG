@@ -39,6 +39,42 @@ class ApplicationStore {
     );
   }
 
+  /// Bind decoded state to the exact record observed before loading it.
+  ({ApplicationSnapshot state, String? record}) loadForUpdate(
+    StudioProject project,
+  ) {
+    final key = 'studio.application.v1.${project.id}';
+    final record = records.getString(key);
+    final state = load(project);
+    if (records.getString(key) != record) {
+      throw StateError('Application changed while loading.');
+    }
+    return (state: state, record: record);
+  }
+
+  /// Refuse stale workspace writes without replacing another owner's output.
+  Future<String> saveExpected(
+    String id,
+    ApplicationSnapshot state, {
+    required String? expectedRecord,
+    void Function()? authorize,
+  }) async {
+    final encoded = _encode(state);
+    final storage = records;
+    if (storage is ConditionalRecordStorage) {
+      final key = 'studio.application.v1.$id';
+      await storage.commitRecords(
+        expected: {key: expectedRecord},
+        updates: {key: encoded},
+        authorize: authorize ?? () {},
+      );
+    } else {
+      authorize?.call();
+      await save(id, state);
+    }
+    return encoded;
+  }
+
   String _encode(ApplicationSnapshot state) => jsonEncode({
     'definition': state.definition.toJson(),
     'messages': state.messages.map((m) => m.toJson()).toList(),

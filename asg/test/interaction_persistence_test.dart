@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:asg/controllers/app_workspace_controller.dart';
 import 'package:asg/models/app_definition.dart';
 import 'package:asg/models/project.dart';
+import 'package:asg/models/chat_message.dart';
 import 'package:asg/services/application_store.dart';
 import 'package:asg/services/record_storage.dart';
 import 'package:asg/views/live_application_view.dart';
@@ -14,6 +15,8 @@ import 'package:asg/views/project_workspace.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'application_loop_test.dart' show ConditionalApplicationRecords;
 
 const project = StudioProject(
   id: 'p',
@@ -39,6 +42,54 @@ const initial = AppDefinition(
 );
 
 void main() {
+  test(
+    'stale interaction preserves another workspace revision and chat',
+    () async {
+      final records = ConditionalApplicationRecords();
+      final store = ApplicationStore(records);
+      await store.save(project.id, const ApplicationSnapshot(initial, [], 1));
+      final owner = AppWorkspaceController(
+        project,
+        openStore: () async => store,
+      );
+      addTearDown(owner.dispose);
+      await owner.load();
+      final competing = ApplicationSnapshot(
+        AppDefinition(
+          title: 'Other workspace',
+          theme: initial.theme,
+          elements: initial.elements,
+        ),
+        const [
+          ChatMessage(role: 'assistant', content: 'Keep newer conversation'),
+        ],
+        9,
+      );
+      await ApplicationStore(records).save(project.id, competing);
+      final expected = Map.of(records.values);
+      final pending = AppDefinition(
+        title: initial.title,
+        theme: initial.theme,
+        elements: [
+          const AppElement(
+            id: 'counter',
+            kind: ElementKind.counter,
+            label: 'Count',
+            value: '7',
+          ),
+          ...initial.elements.skip(1),
+        ],
+      );
+      await owner.recordRuntimeState(pending);
+      expect(records.values, expected);
+      expect(owner.hasUnsavedInteractions, isTrue);
+      expect(owner.revision, 1);
+      expect(owner.messages, isEmpty);
+      expect(await owner.saveInteractions(), isFalse);
+      expect(records.values, expected);
+    },
+  );
+
   testWidgets(
     'counter, task completion, removal and notes survive view recreation',
     (tester) async {

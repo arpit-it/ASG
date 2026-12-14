@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -11,6 +12,8 @@ import 'package:asg/controllers/app_workspace_controller.dart';
 import 'package:asg/controllers/studio_session_controller.dart';
 import 'package:asg/models/app_definition.dart';
 import 'package:asg/models/project.dart';
+import 'package:asg/models/chat_message.dart';
+import 'package:asg/services/record_storage.dart';
 import 'package:asg/services/application_editor.dart';
 import 'package:asg/services/application_store.dart';
 import 'package:asg/services/model_provider.dart';
@@ -58,8 +61,93 @@ ApplicationEditor editor(String reply) => ApplicationEditor(
   allowBuiltInEdits: false,
   createProvider: (_) => ReplyProvider(reply),
 );
+
+class ConditionalApplicationRecords implements ConditionalRecordStorage {
+  final values = <String, String>{};
+  @override
+  String? getString(String key) => values[key];
+  @override
+  Future<bool> setString(String key, String value) async {
+    values[key] = value;
+    return true;
+  }
+
+  @override
+  Future<void> commitRecords({
+    required Map<String, String?> expected,
+    required Map<String, String> updates,
+    required void Function() authorize,
+  }) async {
+    authorize();
+    if (expected.entries.any((e) => values[e.key] != e.value)) {
+      throw StateError('Application changed.');
+    }
+    values.addAll(updates);
+  }
+}
+
+class HeldApplicationReply implements ModelProvider {
+  final started = Completer<void>();
+  final response = StreamController<String>();
+  @override
+  Stream<String> generate(String prompt) {
+    started.complete();
+    return response.stream;
+  }
+
+  @override
+  Future<void> cancel() async {}
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  test(
+    'held model result preserves another workspace saved application',
+    () async {
+      final records = ConditionalApplicationRecords();
+      final store = ApplicationStore(records);
+      await store.save(
+        project.id,
+        ApplicationSnapshot(store.starter(project), const [], 1),
+      );
+      final provider = HeldApplicationReply();
+      final owner = AppWorkspaceController(
+        project,
+        openStore: () async => store,
+        editor: ApplicationEditor(
+          allowBuiltInEdits: false,
+          createProvider: (_) => provider,
+        ),
+      );
+      addTearDown(owner.dispose);
+      await owner.load();
+      final applying = owner.apply('Update the title');
+      await provider.started.future;
+      final competing = ApplicationSnapshot(
+        AppDefinition(
+          title: 'Other workspace',
+          theme: 'indigo',
+          elements: changed.elements,
+        ),
+        const [ChatMessage(role: 'user', content: 'Keep newer conversation')],
+        9,
+      );
+      await ApplicationStore(records).save(project.id, competing);
+      final expected = Map.of(records.values);
+      provider.response.add(
+        jsonEncode({'summary': 'Updated title', 'app': changed.toJson()}),
+      );
+      await provider.response.close();
+      final result = await applying;
+      expect(records.values, expected);
+      expect(result, isFalse);
+      expect(owner.revision, 1);
+      expect(owner.messages, isEmpty);
+      expect(owner.definition!.title, 'Demo');
+      expect(owner.error, isNotNull);
+    },
+  );
+
   test(
     'chat update persists revision before publishing the new preview',
     () async {
