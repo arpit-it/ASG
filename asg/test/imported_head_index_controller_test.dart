@@ -4,14 +4,22 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/foundation.dart' show FlutterError;
 import 'package:asg/controllers/imported_workfile_controller.dart';
+import 'package:asg/models/imported_workfile_comparison.dart';
+import 'package:asg/services/imported_workfile_store.dart';
+import 'package:asg/controllers/imported_index_controller.dart';
+
+import 'imported_linked_head_index_intent_test.dart' as linked;
+import 'imported_linked_head_index_wire_test.dart' show linkedHeadData;
+
 import 'package:asg/controllers/imported_head_index_controller.dart';
 import 'package:asg/models/imported_head_index_observation.dart';
 import 'package:asg/services/imported_head_index_host.dart';
 import 'package:asg/services/imported_head_index_store.dart';
 import 'package:asg/services/inspected_folder_store.dart';
 
-import 'imported_index_controller_test.dart' as records;
+import 'imported_index_controller_test.dart' as baseline;
 import 'imported_workfile_controller_test.dart' as previous;
 import 'imported_commit_proposal_controller_test.dart' show ProposalRecords;
 import 'imported_commit_copy_controller_test.dart' show waitUntil;
@@ -19,10 +27,12 @@ import 'imported_head_index_observation_test.dart'
     show headIndexObservationData;
 
 class HeadIndexHost implements ImportedHeadIndexHost {
-  int calls = 0, cancels = 0;
+  int calls = 0, cancels = 0, disposals = 0;
+  Future<void> Function()? cancellation, disposal;
   bool clean = true, available = true, fail = false, failCancel = false;
   Completer<ImportedHeadIndexObservation>? gate;
   void Function()? onRead;
+  Map<String, Object?> Function(ImportedHeadIndexRequest)? reply;
   @override
   bool get supported => available;
   @override
@@ -38,7 +48,7 @@ class HeadIndexHost implements ImportedHeadIndexHost {
     if (fail) throw StateError('private error');
     return gate == null
         ? ImportedHeadIndexObservation.fromJson(
-            jsonEncode(headIndexObservationData(r)),
+            jsonEncode(reply?.call(r) ?? headIndexObservationData(r)),
             request: r,
           )
         : await gate!.future;
@@ -47,6 +57,7 @@ class HeadIndexHost implements ImportedHeadIndexHost {
   @override
   Future<void> cancel() async {
     cancels++;
+    await cancellation?.call();
     if (failCancel) throw StateError('private cleanup');
     clean = true;
     if (gate != null && !gate!.isCompleted) {
@@ -55,7 +66,14 @@ class HeadIndexHost implements ImportedHeadIndexHost {
   }
 
   @override
-  Future<void> dispose() => cancel();
+  Future<void> dispose() async {
+    disposals++;
+    if (disposal != null) {
+      await disposal!();
+      return;
+    }
+    await cancel();
+  }
 }
 
 Future<ImportedWorkfileController> readyWorkfile(ProposalRecords r) async {
@@ -68,6 +86,8 @@ Future<ImportedWorkfileController> readyWorkfile(ProposalRecords r) async {
   final request = await workfile.prepare(['lib/main.dart']);
   await workfile.inspect(request!, confirmed: true);
   expect(workfile.observationCurrent, true);
+  // Measure only this reader's fences, independently of prerequisite journals.
+  r.updatesSeen.clear();
   return workfile;
 }
 
@@ -91,9 +111,116 @@ ImportedHeadIndexController headIndexController(
   );
 }
 
+class TrackedHeadIndexStore extends ImportedHeadIndexStore {
+  TrackedHeadIndexStore(super.records);
+  Object? acquired;
+  @override
+  Object acquire() => acquired = super.acquire();
+}
+
+class SuppliedLinkedWorkfile extends ImportedWorkfileController {
+  SuppliedLinkedWorkfile(ProposalRecords records, ImportedIndexController index)
+    : super(
+        root: '/project',
+        store: ImportedWorkfileStore(records),
+        host: previous.WorkfileHost(),
+        index: index,
+      );
+  final ImportedWorkfileRequest evidenceRequest = linked.parent();
+  late final ImportedWorkfileObservation evidence = linked.value(
+    evidenceRequest,
+  );
+  bool valid = true;
+  void invalidate() {
+    valid = false;
+    update();
+  }
+
+  @override
+  bool get observationCurrent => !isDisposed && valid;
+  @override
+  ImportedWorkfileRequest? get resultRequest => evidenceRequest;
+  @override
+  ImportedWorkfileObservation? get observation => evidence;
+}
+
 void main() {
+  for (final postHost in [false, true]) {
+    test(
+      'settled host disposal retains ownership through ${postHost ? 'posthost' : 'prehost'} durable fence',
+      () async {
+        final records = await baseline.indexRecords(), host = HeadIndexHost();
+        final index = await readyWorkfile(records);
+        final c = headIndexController(records, host, index);
+        final request = (await c.prepare())!;
+        final count = records.updatesSeen.where((u) => u.isEmpty).length;
+        final fence = Completer<void>();
+        if (postHost) {
+          host.onRead = () => records.gate = fence;
+        } else {
+          records.gate = fence;
+        }
+        var settled = false;
+        final pending = c.inspect(request, confirmed: true).then((_) {
+          settled = true;
+        });
+        try {
+          await waitUntil(
+            () =>
+                records.updatesSeen.where((u) => u.isEmpty).length >=
+                count + (postHost ? 2 : 1),
+          );
+          expect(host.calls, postHost ? 1 : 0);
+          expect(
+            host.cleanupConfirmed,
+            true,
+          ); // No active native helper is claimed.
+          c.dispose();
+          await waitUntil(() => host.disposals == 1);
+          await Future<void>.delayed(Duration.zero);
+          expect(settled, false);
+          expect(ImportedHeadIndexStore(records).readBusy, true);
+          expect(
+            () => ImportedHeadIndexStore(records).acquire(),
+            throwsStateError,
+          );
+        } finally {
+          records.gate = null;
+          fence.complete();
+          await pending;
+          c.dispose();
+          closeWorkfile(index);
+        }
+        expect(ImportedHeadIndexStore(records).readBusy, false);
+        expect(c.observation, isNull);
+      },
+    );
+  }
+
+  test('dispose from busy notification retires without suppressing original cleanup', () async {
+    final records = await baseline.indexRecords();
+    final originalIndex = await readyWorkfile(records), host = HeadIndexHost();
+    final c = headIndexController(records, host, originalIndex);
+    final request = (await c.prepare())!;
+    final errors = <Object>[];
+    final previous = FlutterError.onError;
+    FlutterError.onError = (details) => errors.add(details.exception);
+    addTearDown(() => FlutterError.onError = previous);
+    c.addListener(() {
+      if (c.canStop) c.dispose();
+    });
+    await c.inspect(request, confirmed: true);
+    await Future<void>.delayed(Duration.zero);
+    expect(errors, isEmpty);
+    expect(host.calls, 0);
+    expect(host.disposals, 1);
+    expect(c.observation, isNull);
+    expect(c.store.readBusy, false);
+    closeWorkfile(originalIndex);
+  });
+
   test('no automatic dispatch cancelled consent and exact single-use read preserve records', () async {
-    final r = await records.indexRecords();
+    final r = await baseline.indexRecords();
     final workfile = await readyWorkfile(r);
     final h = HeadIndexHost();
     final c = headIndexController(r, h, workfile);
@@ -122,7 +249,7 @@ void main() {
     closeWorkfile(workfile);
   });
   test('a current selected-file comparison is required before any declared-object consent', () async {
-    final r = await records.indexRecords();
+    final r = await baseline.indexRecords();
     final index = await previous.readyIndex(r);
     final workfile = previous.workfileController(
       r,
@@ -144,7 +271,7 @@ void main() {
     'new or disposed selected-file evidence invalidates open exact consent',
     () async {
       for (final dispose in [false, true]) {
-        final r = await records.indexRecords();
+        final r = await baseline.indexRecords();
         final workfile = await readyWorkfile(r);
         final h = HeadIndexHost();
         final c = headIndexController(r, h, workfile);
@@ -169,7 +296,7 @@ void main() {
       InspectedFolderStore.key,
     ]) {
       for (final duringRead in [false, true]) {
-        final r = await records.indexRecords();
+        final r = await baseline.indexRecords();
         final workfile = await readyWorkfile(r);
         final h = HeadIndexHost();
         final c = headIndexController(r, h, workfile);
@@ -193,7 +320,7 @@ void main() {
   test(
     'synchronous Stop listener prevents startup and remains idempotent',
     () async {
-      final r = await records.indexRecords();
+      final r = await baseline.indexRecords();
       final workfile = await readyWorkfile(r);
       final h = HeadIndexHost();
       final c = headIndexController(r, h, workfile);
@@ -212,7 +339,7 @@ void main() {
   test(
     'shared ownership blocks upstream work until Stop cleanup settles',
     () async {
-      final r = await records.indexRecords();
+      final r = await baseline.indexRecords();
       final workfile = await readyWorkfile(r);
       final h = HeadIndexHost()..gate = Completer();
       final c = headIndexController(r, h, workfile);
@@ -231,7 +358,7 @@ void main() {
     },
   );
   test('disposal during read suppresses late result and releases only confirmed ownership', () async {
-    final r = await records.indexRecords();
+    final r = await baseline.indexRecords();
     final workfile = await readyWorkfile(r);
     final h = HeadIndexHost()..gate = Completer();
     final c = headIndexController(r, h, workfile);
@@ -246,7 +373,7 @@ void main() {
     closeWorkfile(workfile);
   });
   test('failed retry preserves dated history and uncertain cleanup holds the source lease', () async {
-    final r = await records.indexRecords();
+    final r = await baseline.indexRecords();
     final workfile = await readyWorkfile(r);
     final h = HeadIndexHost();
     final c = headIndexController(r, h, workfile);
@@ -273,7 +400,7 @@ void main() {
   test(
     'durable preparation that finishes after disposal cannot open consent',
     () async {
-      final r = await records.indexRecords();
+      final r = await baseline.indexRecords();
       final workfile = await readyWorkfile(r);
       final h = HeadIndexHost();
       final c = headIndexController(r, h, workfile);
@@ -288,4 +415,268 @@ void main() {
       closeWorkfile(workfile);
     },
   );
+  test('coalesced cleanup still immediately announces explicit Stop', () async {
+    final records = await baseline.indexRecords(), host = HeadIndexHost();
+    final index = await readyWorkfile(records),
+        c = headIndexController(records, host, index);
+    final request = (await c.prepare())!;
+    final ack = Completer<void>();
+    host.fail = true;
+    host.onRead = () => host.clean = false;
+    host.cancellation = () => ack.future;
+    final pending = c.inspect(request, confirmed: true);
+    await waitUntil(() => host.cancels == 1);
+    var sawStopping = false;
+    c.addListener(() {
+      if (c.stopping) sawStopping = true;
+    });
+    final stopping = c.cancel();
+    try {
+      expect(sawStopping, true);
+      expect(c.stopping, true);
+      expect(host.cancels, 1);
+      expect(c.store.readBusy, true);
+    } finally {
+      ack.complete();
+      await pending;
+      await stopping;
+      c.dispose();
+      await c.cleanupFuture;
+      closeWorkfile(index);
+    }
+    expect(c.store.readBusy, false);
+  });
+  for (final disposeFirst in [false, true]) {
+    test(
+      'crossed cancellation and disposal acknowledgments hold original lease disposeFirst=$disposeFirst',
+      () async {
+        final records = await baseline.indexRecords(), host = HeadIndexHost();
+        final index = await readyWorkfile(records),
+            c = headIndexController(records, host, index);
+        final scope = (await c.prepare())!;
+        final fence = Completer<void>(),
+            cancelAck = Completer<void>(),
+            disposeAck = Completer<void>();
+        final count = records.updatesSeen.where((u) => u.isEmpty).length;
+        records.gate = fence;
+        host.cancellation = () => cancelAck.future;
+        host.disposal = () => disposeAck.future;
+        final pending = c.inspect(scope, confirmed: true);
+        await waitUntil(
+          () => records.updatesSeen.where((u) => u.isEmpty).length > count,
+        );
+        final stopping = c.cancel();
+        await waitUntil(() => host.cancels == 1);
+        c.dispose();
+        await waitUntil(() => host.disposals == 1);
+        records.gate = null;
+        fence.complete();
+        await Future<void>.delayed(Duration.zero);
+        expect(host.calls, 0);
+        expect(c.store.readBusy, true);
+        expect(c.busy, true);
+        if (disposeFirst) {
+          disposeAck.complete();
+          await c.cleanupFuture;
+        } else {
+          cancelAck.complete();
+          await stopping;
+        }
+        expect(c.store.readBusy, true);
+        if (disposeFirst) {
+          cancelAck.complete();
+          await stopping;
+        } else {
+          disposeAck.complete();
+          await c.cleanupFuture;
+        }
+        await pending;
+        expect(c.store.readBusy, false);
+        expect(c.observation, isNull);
+        closeWorkfile(index);
+      },
+    );
+  }
+  for (final lateCancelFailure in [false, true]) {
+    test(
+      'failed original acknowledgment retains token lateCancelFailure=$lateCancelFailure',
+      () async {
+        final records = await baseline.indexRecords(), host = HeadIndexHost();
+        final index = await readyWorkfile(records),
+            c = headIndexController(records, host, index);
+        final scope = (await c.prepare())!;
+        final count = records.updatesSeen.where((u) => u.isEmpty).length;
+        final fence = Completer<void>(), ack = Completer<void>();
+        records.gate = fence;
+        host.disposal = () async {
+          if (!lateCancelFailure) throw StateError('PRIVATE_DISPOSE');
+        };
+        if (lateCancelFailure) {
+          host.cancellation = () async {
+            await ack.future;
+            throw StateError('PRIVATE_CANCEL');
+          };
+        }
+        final pending = c.inspect(scope, confirmed: true);
+        await waitUntil(
+          () => records.updatesSeen.where((u) => u.isEmpty).length > count,
+        );
+        final stopping = lateCancelFailure ? c.cancel() : null;
+        if (lateCancelFailure) await waitUntil(() => host.cancels == 1);
+        c.dispose();
+        await c.cleanupFuture;
+        records.gate = null;
+        fence.complete();
+        if (lateCancelFailure) {
+          ack.complete();
+          await stopping;
+        }
+        await pending;
+        expect(
+          host.cleanupConfirmed,
+          true,
+        ); // This is failed app acknowledgment, not an OS claim.
+        expect(c.cleanupUncertain, true);
+        expect(c.store.readBusy, true);
+        expect(c.observation, isNull);
+        closeWorkfile(index);
+      },
+    );
+  }
+  test('Stop behind settled-host posthost fence preserves previous working comparison', () async {
+    final records = await baseline.indexRecords(), host = HeadIndexHost();
+    final index = await readyWorkfile(records),
+        c = headIndexController(records, host, index);
+    await c.inspect((await c.prepare())!, confirmed: true);
+    final previous = c.lastObserved;
+    final scope = (await c.prepare())!;
+    final count = records.updatesSeen.where((u) => u.isEmpty).length;
+    final fence = Completer<void>();
+    host.onRead = () => records.gate = fence;
+    final pending = c.inspect(scope, confirmed: true);
+    await waitUntil(
+      () => records.updatesSeen.where((u) => u.isEmpty).length >= count + 2,
+    );
+    await c.cancel();
+    expect(c.store.readBusy, true);
+    records.gate = null;
+    fence.complete();
+    await pending;
+    expect(c.lastObserved, same(previous));
+    expect(c.observationCurrent, false);
+    expect(c.store.readBusy, false);
+    c.dispose();
+    await c.cleanupFuture;
+    closeWorkfile(index);
+  });
+  test('lost original token proof cannot release replacement owner', () async {
+    final records = await baseline.indexRecords(), host = HeadIndexHost();
+    final index = await readyWorkfile(records),
+        store = TrackedHeadIndexStore(records);
+    final c = ImportedHeadIndexController(
+      root: '/project',
+      store: store,
+      host: host,
+      workfile: index,
+      readId: () => 'a' * 32,
+    );
+    final scope = (await c.prepare())!;
+    final before = Map.of(records.values),
+        count = records.updatesSeen.where((u) => u.isEmpty).length;
+    final fence = Completer<void>();
+    records.gate = fence;
+    final pending = c.inspect(scope, confirmed: true);
+    await waitUntil(
+      () => records.updatesSeen.where((u) => u.isEmpty).length > count,
+    );
+    c.dispose();
+    await c.cleanupFuture;
+    store.release(
+      store.acquired!,
+    ); // Explicit disposable-test reconciliation only.
+    final replacement = ImportedHeadIndexStore(records),
+        token = replacement.acquire();
+    try {
+      records.gate = null;
+      fence.complete();
+      await pending;
+      replacement.requireLease(token);
+      expect(replacement.readBusy, true);
+      expect(c.cleanupUncertain, true);
+      expect(records.values, before);
+      expect(host.calls, 0);
+    } finally {
+      replacement.release(token);
+      closeWorkfile(index);
+    }
+  });
+
+  for (final isLinked in [false, true]) {
+    for (final postHost in [false, true]) {
+      for (final changeRoot in [false, true]) {
+        test(
+          'upstream or common-root change Stops original held frame linked=$isLinked postHost=$postHost rootChange=$changeRoot',
+          () async {
+            final r = await baseline.indexRecords(), host = HeadIndexHost();
+            final original = await readyWorkfile(r);
+            final ImportedWorkfileController upstream = isLinked
+                ? SuppliedLinkedWorkfile(r, original.index)
+                : original;
+            if (isLinked) host.reply = linkedHeadData;
+            final c = headIndexController(r, host, upstream);
+            if (isLinked) c.setCommonRoot('/common');
+            await c.inspect((await c.prepare())!, confirmed: true);
+            final previousValue = c.lastObserved;
+            expect(previousValue!.directDirectory, !isLinked);
+            final scope = (await c.prepare())!;
+            final count = r.updatesSeen.where((u) => u.isEmpty).length;
+            final fence = Completer<void>();
+            if (postHost) {
+              host.onRead = () => r.gate = fence;
+            } else {
+              r.gate = fence;
+            }
+            var sawStop = false;
+            c.addListener(() {
+              if (c.stopping) sawStop = true;
+            });
+            final pending = c.inspect(scope, confirmed: true);
+            await waitUntil(
+              () =>
+                  r.updatesSeen.where((u) => u.isEmpty).length >=
+                  count + (postHost ? 2 : 1),
+            );
+            expect(host.cleanupConfirmed, true);
+            if (changeRoot) {
+              c.setCommonRoot('/changed-common');
+            } else if (isLinked) {
+              (upstream as SuppliedLinkedWorkfile).invalidate();
+            } else {
+              r.values[ImportedHeadIndexStore.runtimeKey] = 'PRIVATE_CHANGED';
+              upstream.update();
+            }
+            expect(sawStop, true);
+            await waitUntil(() => host.cancels == 1);
+            expect(c.store.readBusy, true);
+            expect(c.observationCurrent, false);
+            r.gate = null;
+            fence.complete();
+            await pending;
+            expect(c.store.readBusy, false);
+            expect(c.lastObserved, same(previousValue));
+            expect(c.observationCurrent, false);
+            expect(host.calls, postHost ? 2 : 1);
+            expect(host.cancels, 1);
+            c.dispose();
+            await c.cleanupFuture;
+            if (isLinked) {
+              upstream.dispose();
+              await upstream.cleanupFuture;
+            }
+            closeWorkfile(original);
+          },
+        );
+      }
+    }
+  }
 }
