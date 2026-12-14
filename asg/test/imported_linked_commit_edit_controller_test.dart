@@ -3,6 +3,8 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/foundation.dart' show FlutterError;
+import 'package:asg/services/record_storage.dart';
 import 'package:asg/controllers/imported_linked_commit_edit_controller.dart';
 import 'package:asg/models/imported_linked_commit_edit_request.dart';
 import 'package:asg/models/imported_linked_commit_edit_observation.dart';
@@ -19,7 +21,9 @@ import 'imported_linked_commit_edit_observation_test.dart'
 import 'imported_linked_commit_proposal_state_test.dart' show changeInput;
 
 class LinkedEditHost implements ImportedLinkedCommitEditHost {
-  int calls = 0;
+  int calls = 0, cancels = 0, disposals = 0;
+  bool fail = false;
+  Future<void> Function()? cancellation, disposal;
   bool clean = true;
   Completer<ImportedLinkedCommitEditObservation>? gate;
   void Function(ImportedLinkedCommitEditRequest)? onPrepare;
@@ -36,6 +40,7 @@ class LinkedEditHost implements ImportedLinkedCommitEditHost {
     ImportedLinkedCommitEditRequest request,
   ) async {
     calls++;
+    if (fail) throw StateError('private prepare failure');
     received = request;
     onPrepare?.call(request);
     return last = gate == null
@@ -44,9 +49,16 @@ class LinkedEditHost implements ImportedLinkedCommitEditHost {
   }
 
   @override
-  Future<void> cancel() async {}
+  Future<void> cancel() async {
+    cancels++;
+    await cancellation?.call();
+  }
+
   @override
-  Future<void> dispose() async {}
+  Future<void> dispose() async {
+    disposals++;
+    await disposal?.call();
+  }
 }
 
 class SyncThrowLinkedEditHost extends LinkedEditHost {
@@ -74,6 +86,111 @@ class CountingLinkedEditReader extends LinkedRecheckHost {
     disposeAttempts++;
     return super.dispose();
   }
+}
+
+class HeldLinkedEditStore extends ImportedLinkedCommitEditStore {
+  HeldLinkedEditStore(super.records);
+  String? hold, entered;
+  Completer<void>? fence;
+  Object? acquired;
+  bool recovered = false;
+  @override
+  Object acquire() => acquired = super.acquire();
+  Future<void> waitFrame(String frame) async {
+    if (hold == frame) {
+      entered = frame;
+      await fence!.future;
+    }
+  }
+
+  @override
+  Future<void> verify(
+    Map<String, String?> inputs,
+    void Function() alive, {
+    required Object lease,
+  }) async {
+    await waitFrame('verify');
+    await super.verify(inputs, alive, lease: lease);
+  }
+
+  @override
+  Future<ImportedLinkedCommitEditRecord> acknowledge(
+    ImportedLinkedCommitEditHistory selected,
+    DateTime at,
+    void Function() alive, {
+    required Object lease,
+  }) async {
+    await waitFrame('ack');
+    return super.acknowledge(selected, at, alive, lease: lease);
+  }
+
+  @override
+  Future<ImportedLinkedCommitEditRecord> recover(
+    ImportedLinkedCommitEditSelection pending,
+    ImportedLinkedCommitEditRequest request,
+    ImportedLinkedCommitEditObservation? result,
+    DateTime at,
+    void Function() alive, {
+    required Object lease,
+  }) async {
+    final value = await super.recover(
+      pending,
+      request,
+      result,
+      at,
+      alive,
+      lease: lease,
+    );
+    recovered = true;
+    return value;
+  }
+
+  @override
+  Future<ImportedLinkedCommitEditRecord> complete(
+    ImportedLinkedCommitEditSelection selected,
+    ImportedLinkedCommitEditRequest request,
+    ImportedLinkedCommitEditObservation result,
+    DateTime at,
+    void Function() alive, {
+    required Object lease,
+  }) async {
+    await waitFrame('complete');
+    return super.complete(selected, request, result, at, alive, lease: lease);
+  }
+}
+
+ImportedLinkedCommitEditController heldLinkedEdit(
+  RecordStorage records,
+  LinkedEditHost host,
+  LinkedRecheckHost reader,
+  HeldLinkedEditStore store,
+) {
+  var id = 0;
+  return ImportedLinkedCommitEditController(
+    root: '/project',
+    inspection: planningInspection(),
+    store: store,
+    host: host,
+    reader: reader,
+    clock: () => DateTime.utc(2026),
+    attemptId: () => (++id).toRadixString(16).padLeft(32, '0'),
+  );
+}
+
+Future<void> linkedReview(ImportedLinkedCommitEditController c) async {
+  await c.review(
+    '/proposal-output',
+    readAuthorized: true,
+    expectedReview: c.readReview,
+  );
+}
+
+Future<void> waitHeld(bool Function() condition) async {
+  for (var i = 0; i < 1000; i++) {
+    if (condition()) return;
+    await Future<void>.delayed(const Duration(milliseconds: 1));
+  }
+  fail('Original supplied frame not reached.');
 }
 
 void main() {
@@ -405,4 +522,307 @@ void main() {
       expect(c.draft, isNull);
     },
   );
+  for (final operation in ['load', 'review', 'prepare', 'ack']) {
+    for (final disposing in [false, true]) {
+      if (!disposing && (operation == 'load' || operation == 'ack')) continue;
+      for (final hostFirst in [false, true]) {
+        test(
+          'linked $operation original cleanup responses retained dispose=$disposing hostFirst=$hostFirst',
+          () async {
+            final f = await readyOriginalCopy(),
+                host = LinkedEditHost(),
+                reader = LinkedRecheckHost();
+            final store = HeldLinkedEditStore(f.records),
+                c = heldLinkedEdit(f.records, host, reader, store);
+            if (operation != 'load') {
+              await c.load();
+            }
+            if (operation == 'prepare' || operation == 'ack') {
+              await linkedReview(c);
+              expect(c.draft, isNotNull, reason: c.error);
+            }
+            if (operation == 'ack') {
+              host.fail = true;
+              await c.prepare(c.draft!);
+              host.fail = false;
+            }
+            final hostAck = Completer<void>(), readerAck = Completer<void>();
+            if (disposing) {
+              host.disposal = () => hostAck.future;
+              reader.disposal = () => readerAck.future;
+            } else {
+              host.cancellation = () => hostAck.future;
+              reader.cancellation = () => readerAck.future;
+            }
+            store.hold = operation == 'ack' ? 'ack' : 'verify';
+            store.fence = Completer<void>();
+            final before = Map.of(f.records.values),
+                calls = host.calls,
+                reads = reader.calls;
+            final pending = operation == 'load'
+                ? c.load()
+                : operation == 'review'
+                ? linkedReview(c)
+                : operation == 'prepare'
+                ? c.prepare(c.draft!)
+                : c.acknowledge(c.history!, inspectedAndStopped: true);
+            await waitHeld(() => store.entered == store.hold);
+            expect(host.cleanupConfirmed, true);
+            expect(reader.cleanupConfirmed, true);
+            if (operation == 'ack') {
+              final hc = host.cancels, rc = reader.cancels;
+              expect(c.canStop, false);
+              await c.stop();
+              expect(host.cancels, hc);
+              expect(reader.cancels, rc);
+            }
+            Future<void>? stopping;
+            if (disposing) {
+              c.dispose();
+              await waitHeld(
+                () => host.disposals == 1 && reader.disposals == 1,
+              );
+            } else {
+              stopping = c.stop();
+              await waitHeld(() => host.cancels == 1 && reader.cancels == 1);
+            }
+            store.fence!.complete();
+            if (operation == 'prepare' && !disposing) {
+              await waitHeld(() => store.recovered);
+            }
+            await Future<void>.delayed(Duration.zero);
+            if (hostFirst) {
+              hostAck.complete();
+            } else {
+              readerAck.complete();
+            }
+            await Future<void>.delayed(Duration.zero);
+            try {
+              expect(c.busy, true);
+              expect(store.readBusy, true);
+              expect(
+                () => ImportedLinkedCommitEditStore(f.records).acquire(),
+                throwsStateError,
+              );
+            } finally {
+              if (hostFirst) {
+                readerAck.complete();
+              } else {
+                hostAck.complete();
+              }
+              await stopping;
+              await pending;
+              c.dispose();
+              await Future<void>.delayed(Duration.zero);
+            }
+            expect(store.readBusy, false);
+            expect(host.calls, calls);
+            expect(reader.calls, reads);
+            final key = ImportedLinkedCommitEditStore.key('/project');
+            expect(
+              {...f.records.values}..remove(key),
+              {...before}..remove(key),
+            );
+            if (operation != 'prepare') expect(f.records.values, before);
+          },
+        );
+      }
+    }
+  }
+  for (final fromStop in [false, true]) {
+    test(
+      'linked edit notifier retirement is safe fromStop=$fromStop',
+      () async {
+        final f = await readyOriginalCopy(),
+            host = LinkedEditHost(),
+            reader = LinkedRecheckHost();
+        final store = HeldLinkedEditStore(f.records),
+            c = heldLinkedEdit(f.records, host, reader, store);
+        await c.load();
+        store.hold = 'verify';
+        store.fence = Completer<void>();
+        final errors = <Object>[], oldHandler = FlutterError.onError;
+        FlutterError.onError = (details) => errors.add(details.exception);
+        addTearDown(() => FlutterError.onError = oldHandler);
+        var notifications = 0;
+        c.addListener(() {
+          notifications++;
+          if (c.busy && (fromStop ? notifications == 2 : c.canStop)) {
+            c.dispose();
+          }
+        });
+        final pending = linkedReview(c);
+        if (fromStop) {
+          await waitHeld(() => store.entered == 'verify');
+          await c.stop();
+        }
+        store.fence!.complete();
+        await pending;
+        await Future<void>.delayed(Duration.zero);
+        expect(errors, isEmpty);
+        expect(host.disposals, 1);
+        expect(reader.disposals, 1);
+        expect(store.readBusy, false);
+        expect(host.calls, 0);
+        expect(reader.calls, 0);
+      },
+    );
+  }
+  for (final readerFails in [false, true]) {
+    test(
+      'linked dual cleanup failure stays sticky without replay readerFails=$readerFails',
+      () async {
+        final f = await readyOriginalCopy(),
+            host = LinkedEditHost(),
+            reader = LinkedRecheckHost();
+        final store = HeldLinkedEditStore(f.records),
+            c = heldLinkedEdit(f.records, host, reader, store);
+        await c.load();
+        store.hold = 'verify';
+        store.fence = Completer<void>();
+        final hostAck = Completer<void>(), readerAck = Completer<void>();
+        host.cancellation = () => hostAck.future;
+        reader.cancellation = () => readerAck.future;
+        final pending = linkedReview(c);
+        await waitHeld(() => store.entered == 'verify');
+        final stopping = c.stop();
+        await waitHeld(() => host.cancels == 1 && reader.cancels == 1);
+        host.disposal = () async {};
+        reader.disposal = () async {};
+        c.dispose();
+        await c.cleanupFuture;
+        if (readerFails) {
+          hostAck.complete();
+          readerAck.completeError(StateError('private reader'));
+        } else {
+          readerAck.complete();
+          hostAck.completeError(StateError('private host'));
+        }
+        await stopping;
+        store.fence!.complete();
+        await pending;
+        expect(c.cleanupUncertain, true);
+        expect(store.readBusy, true);
+        expect(host.cancels, 1);
+        expect(reader.cancels, 1);
+        expect(
+          () => ImportedLinkedCommitEditStore(f.records).acquire(),
+          throwsStateError,
+        );
+        store.release(store.acquired!);
+      },
+    );
+  }
+  for (final operation in ['load', 'prepare', 'ack']) {
+    test(
+      'linked edit $operation original cleanup cannot release replacement owner',
+      () async {
+        final f = await readyOriginalCopy(),
+            host = LinkedEditHost(),
+            reader = LinkedRecheckHost();
+        final store = HeldLinkedEditStore(f.records),
+            c = heldLinkedEdit(f.records, host, reader, store);
+        if (operation != 'load') {
+          await c.load();
+          await linkedReview(c);
+        }
+        if (operation == 'ack') {
+          host.fail = true;
+          await c.prepare(c.draft!);
+          host.fail = false;
+        }
+        store.hold = operation == 'ack' ? 'ack' : 'verify';
+        store.fence = Completer<void>();
+        final pending = operation == 'load'
+            ? c.load()
+            : operation == 'prepare'
+            ? c.prepare(c.draft!)
+            : c.acknowledge(c.history!, inspectedAndStopped: true);
+        await waitHeld(() => store.entered == store.hold);
+        final held = Map.of(f.records.values);
+        store.release(store.acquired!);
+        final replacement = ImportedLinkedCommitEditStore(f.records),
+            token = replacement.acquire();
+        try {
+          c.dispose();
+          store.fence!.complete();
+          await pending;
+          await c.cleanupFuture;
+          replacement.requireLease(token);
+          expect(c.cleanupUncertain, true);
+          expect(f.records.values, held);
+        } finally {
+          replacement.release(token);
+        }
+      },
+    );
+  }
+  test('linked automatic cleanup coalesces Stop while waiting both original workers', () async {
+    final f = await readyOriginalCopy(),
+        host = LinkedEditHost(),
+        reader = LinkedRecheckHost();
+    final store = HeldLinkedEditStore(f.records),
+        c = heldLinkedEdit(f.records, host, reader, store);
+    await c.load();
+    final hostAck = Completer<void>(), readerAck = Completer<void>();
+    host.cancellation = () => hostAck.future;
+    reader.cancellation = () => readerAck.future;
+    reader.onRead = () {
+      reader.clean = false;
+    };
+    reader.fail = true;
+    final pending = linkedReview(c);
+    await waitHeld(() => host.cancels == 1 && reader.cancels == 1);
+    var notifications = 0;
+    c.addListener(() {
+      notifications++;
+    });
+    final stopping = c.stop();
+    expect(c.canStop, false);
+    expect(notifications, 1);
+    await c.stop();
+    expect(host.cancels, 1);
+    expect(reader.cancels, 1);
+    hostAck.complete();
+    await Future<void>.delayed(Duration.zero);
+    expect(store.readBusy, true);
+    readerAck.complete();
+    await stopping;
+    await pending;
+    expect(store.readBusy, false);
+    c.dispose();
+    await c.cleanupFuture;
+  });
+  test('linked Stop completion keeps prior prepared output and original ACK authority', () async {
+    final f = await readyOriginalCopy(),
+        host = LinkedEditHost(),
+        reader = LinkedRecheckHost();
+    final store = HeldLinkedEditStore(f.records),
+        c = heldLinkedEdit(f.records, host, reader, store);
+    await c.load();
+    await linkedReview(c);
+    await c.prepare(c.draft!);
+    final previous = c.history!.lastPrepared!.request.digest;
+    await c.load();
+    await linkedReview(c);
+    store.hold = 'complete';
+    store.fence = Completer<void>();
+    final pending = c.prepare(c.draft!);
+    await waitHeld(() => store.entered == 'complete');
+    await c.stop();
+    store.fence!.complete();
+    await pending;
+    expect(c.history!.latest!.phase, ImportedLinkedCommitEditPhase.unconfirmed);
+    expect(c.history!.lastPrepared!.request.digest, previous);
+    expect(c.reported, isNotNull);
+    final calls = host.calls, reads = reader.calls;
+    await c.acknowledge(c.history!, inspectedAndStopped: true);
+    expect(c.history!.latest!.acknowledgedAt, isNotNull);
+    expect(c.history!.lastPrepared!.request.digest, previous);
+    expect(host.calls, calls);
+    expect(reader.calls, reads);
+    expect(c.canStop, false);
+    c.dispose();
+    await c.cleanupFuture;
+  });
 }
