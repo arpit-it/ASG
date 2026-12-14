@@ -2,6 +2,10 @@
 // Copyright 2026 Arpit Sinha
 
 import 'dart:io';
+
+import 'package:asg/models/imported_index_read_journal.dart';
+import 'package:asg/services/imported_index_read_journal_store.dart';
+
 import 'dart:convert';
 
 import 'package:asg/services/model_settings_store.dart';
@@ -21,6 +25,27 @@ import 'session_proposal_request_test.dart' show requestMetadata;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'index history strict prefix binds workspace and rejects malformed records',
+    () {
+      final key = ImportedIndexReadJournalStore.key('/project');
+      final raw = ImportedIndexReadJournal.empty(
+        key.substring(ImportedIndexReadJournalStore.prefix.length),
+      ).encode();
+      expect(() => StudioDatabase.validate(key, raw), returnsNormally);
+      expect(
+        () => StudioDatabase.validate(
+          ImportedIndexReadJournalStore.key('/other'),
+          raw,
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => StudioDatabase.validate(key, '{"private":"bad"}'),
+        throwsFormatException,
+      );
+    },
+  );
 
   test('unreadable active model recovery retains exact backup across native reopen', () async {
     final root = await Directory.systemTemp.createTemp('asg-model-recovery-');

@@ -4,6 +4,8 @@ import 'dart:async';
 import 'dart:math';
 
 import '../models/imported_index_observation.dart';
+import '../models/imported_index_read_journal.dart';
+import '../services/imported_index_read_journal_store.dart';
 import '../services/imported_index_host.dart';
 import '../services/imported_index_store.dart';
 import 'base_controller.dart';
@@ -24,7 +26,26 @@ class ImportedIndexController extends BaseController {
   ImportedIndexObservation? _observation, _lastObserved;
   Map<String, String?>? _resultInputs;
   Object? _lease;
-  int _generation = 0;
+  int _generation = 0, _notificationDepth = 0;
+  bool _retired = false, _notifierDisposePending = false;
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      if (_notificationDepth == 0 && _notifierDisposePending) {
+        _notifierDisposePending = false;
+        super.dispose();
+      }
+    }
+  }
+
   bool _busy = false, _working = false, _stopped = false, _valid = false;
   bool _inspectPending = false,
       _cancelPending = false,
@@ -32,7 +53,40 @@ class ImportedIndexController extends BaseController {
       _cleanupFailed = false;
   Future<void>? _cancelFuture, _disposeFuture;
   Future<void>? get cleanupFuture => _disposeFuture ?? _cancelFuture;
-  String? _error;
+  String? _error, _historyError;
+  ImportedIndexReadJournal? _history;
+  bool _journalUncertain = false;
+  ImportedIndexReadJournalStore? _journalStore;
+  ImportedIndexReadJournalStore get _journal =>
+      _journalStore ??= ImportedIndexReadJournalStore(store.records, root);
+  ImportedIndexReadJournal? get history => _history;
+  String? get historyError => _historyError;
+  bool get journalUncertain => _journalUncertain;
+
+  /// A session-snapshot read only: never grants current result or worker authority.
+  void reloadHistory() {
+    if (isDisposed) return;
+    try {
+      _history = _journal.load();
+      _historyError = null;
+    } catch (_) {
+      _historyError = 'Saved index-read history cannot be read. Its bytes are preserved; new reads for this folder are blocked.';
+    }
+    update();
+  }
+
+  void _settlementAllowed(int generation) {
+    if (isDisposed ||
+        generation != _generation ||
+        _lease == null ||
+        !host.cleanupConfirmed ||
+        _cancelPending ||
+        _cleanupFailed) {
+      throw StateError('Index outcome cannot be recorded.');
+    }
+    store.requireLease(_lease!);
+  }
+
   bool get supported => host.supported;
   bool get busy => _busy || _cancelPending || _disposePending;
   bool get confirming => _confirmation != null;
@@ -139,9 +193,24 @@ class ImportedIndexController extends BaseController {
     _valid = false;
     _error = null;
     update();
+    ImportedIndexReadReservation? reservation;
+    var reservationAttempted = false;
     try {
       _alive(generation);
       final selected = _selected!;
+      await store.verify(selected, () => _alive(generation));
+      _alive(generation);
+      reservationAttempted = true;
+      reservation = await _journal.reserve(
+        selected,
+        authorize: () => _alive(generation),
+        settlementAuthorize: () => _settlementAllowed(generation),
+        lease: _lease!,
+      );
+      _alive(generation);
+      reloadHistory();
+      // History listeners may change inputs. Revalidate after that notification
+      // before entering the helper, under the same original operation token.
       await store.verify(selected, () => _alive(generation));
       _alive(generation);
       final value = await host.inspect(expected);
@@ -151,12 +220,37 @@ class ImportedIndexController extends BaseController {
       }
       await store.verify(selected, () => _alive(generation));
       _alive(generation);
+      _history = await _journal.finish(reservation, observation: value);
+      _alive(generation);
       _observation = value;
       _resultRequest = expected;
       _resultInputs = selected.inputs;
       _valid = true;
       if (value.observed) _lastObserved = value;
     } catch (_) {
+      final outcomeWasAttempted = reservation?.finishAttempted ?? false;
+      if (reservation != null && !reservation.finishAttempted && !isDisposed) {
+        if (_cancelPending) await _cancelFuture;
+        if (!host.cleanupConfirmed) await _cancelOwned();
+        if (!isDisposed && host.cleanupConfirmed && !_cleanupFailed) {
+          try {
+            _history = await _journal.finish(
+              reservation,
+              localState: _stopped
+                  ? ImportedIndexReadState.stoppedLocally
+                  : ImportedIndexReadState.failedLocally,
+            );
+          } catch (_) {
+            _journalUncertain = true;
+          }
+        }
+      }
+      if (reservationAttempted &&
+          (reservation == null || outcomeWasAttempted)) {
+        // A failed acknowledgement is not repaired using cached equality.
+        // This flag remains visible even after a session-history reload.
+        _journalUncertain = true;
+      }
       if (!isDisposed) {
         _error = host.cleanupConfirmed
             ? 'Index reading stopped, inputs changed or the result could not be confirmed. Previous evidence is historical.'
@@ -235,11 +329,18 @@ class ImportedIndexController extends BaseController {
   @override
   void dispose() {
     if (isDisposed) return;
+    _retired = true;
     _generation++;
     _stopped = true;
     _confirmation = null;
     _disposePending = true;
-    super.dispose();
+    // Retire immediately, but ChangeNotifier cannot clear its listener list
+    // inside its own notification. Resource cleanup still starts now.
+    if (_notificationDepth == 0) {
+      super.dispose();
+    } else {
+      _notifierDisposePending = true;
+    }
     _disposeFuture = _settleDisposal();
   }
 

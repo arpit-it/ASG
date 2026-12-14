@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../models/project_inspection.dart';
 
 import 'imported_workfile_panel.dart';
+import 'imported_index_read_history.dart';
 import 'imported_linked_index_dialog.dart';
 import 'imported_workspace_inventory_panel.dart';
 
@@ -44,6 +45,7 @@ class _ImportedIndexPanelState extends State<ImportedIndexPanel> {
   void initState() {
     super.initState();
     controller = _create();
+    controller.reloadHistory();
   }
 
   @override
@@ -54,6 +56,7 @@ class _ImportedIndexPanelState extends State<ImportedIndexPanel> {
         !identical(old.controller, widget.controller)) {
       final previous = controller;
       controller = _create();
+      controller.reloadHistory();
       if (!identical(previous, controller)) previous.dispose();
     }
   }
@@ -91,7 +94,7 @@ class _ImportedIndexPanelState extends State<ImportedIndexPanel> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Read the local index file using the packaged read-only helper. Git, project commands and model requests are not run. Files are not changed.',
+                'Read the local index file using the packaged read-only helper. Git, project commands and model requests are not run. Repository files are not changed. This app records local attempt metadata: request and input fingerprints, times, status and a bounded result summary. It keeps up to 32 recent settled attempts, 32 uncompleted attempts and one previous returned summary. Older settled metadata is omitted. Fingerprints can correlate reads; this is not confidential or globally bounded history.',
               ),
               SelectableText('Folder: ${request.root}'),
               SelectableText('Existing interpreter: ${request.python}'),
@@ -244,6 +247,12 @@ class _ImportedIndexPanelState extends State<ImportedIndexPanel> {
               const Text(
                 'Selected files and scoped workspace names each require their own separate explicit consent.',
               ),
+            ImportedIndexReadHistory(
+              journal: controller.history,
+              error: controller.historyError,
+              uncertainWrite: controller.journalUncertain,
+              reload: controller.reloadHistory,
+            ),
             ExpansionTile(
               dense: true,
               title: const Text('Scoped workspace names'),

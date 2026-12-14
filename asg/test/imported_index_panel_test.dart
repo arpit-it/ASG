@@ -5,6 +5,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/services/imported_index_store.dart';
+import 'package:asg/models/imported_index_read_journal.dart';
+import 'package:asg/services/inspected_folder_store.dart';
+import 'package:asg/services/imported_index_read_journal_store.dart';
 import 'package:asg/views/imported_index_panel.dart';
 
 import 'imported_index_controller_test.dart'
@@ -50,7 +53,14 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('lib/main.dart'), findsOneWidget);
       expect(find.textContaining('Index SHA-256:'), findsOneWidget);
-      expect(r.updatesSeen.every((m) => m.isEmpty), true);
+      expect(
+        r.updatesSeen.every(
+          (m) => m.keys.every(
+            (k) => k == ImportedIndexReadJournalStore.key('/project'),
+          ),
+        ),
+        true,
+      );
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox());
       await t.pump();
@@ -64,7 +74,13 @@ void main() {
     await t.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: ImportedIndexPanel(root: '/project', records: r, controller: c),
+          body: SingleChildScrollView(
+            child: ImportedIndexPanel(
+              root: '/project',
+              records: r,
+              controller: c,
+            ),
+          ),
         ),
       ),
     );
@@ -88,10 +104,12 @@ void main() {
       await t.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: ImportedIndexPanel(
-              root: '/project',
-              records: r,
-              controller: c,
+            body: SingleChildScrollView(
+              child: ImportedIndexPanel(
+                root: '/project',
+                records: r,
+                controller: c,
+              ),
             ),
           ),
         ),
@@ -210,4 +228,145 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await t.pump();
   });
+  testWidgets(
+    'history reload remains independent of unavailable input admission at narrow text scale',
+    (t) async {
+      t.view.physicalSize = const Size(320, 900);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final r = await indexRecords(), h = IndexHost();
+      final first = indexController(r, h);
+      await first.inspect((await first.prepare())!, confirmed: true);
+      first.dispose();
+      await first.cleanupFuture;
+      r.values[ImportedIndexStore.runtimeKey] = 'PRIVATE_BAD_RUNTIME';
+      final host = IndexHost()..available = false;
+      final c = indexController(r, host);
+      final before = Map.of(r.values), writes = r.updatesSeen.length;
+      await t.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ImportedIndexPanel(
+                root: '/project',
+                records: r,
+                controller: c,
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      await t.ensureVisible(
+        find.text('Previous index-read attempts — history only'),
+      );
+      await t.tap(find.text('Previous index-read attempts — history only'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Reload session history'));
+      await t.tap(find.text('Reload session history'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Writer-recorded metadata'), findsOneWidget);
+      expect(find.text('Attempt 1 · returned'), findsOneWidget);
+      expect(c.observationCurrent, false);
+      expect(c.resultRequest, isNull);
+      expect(host.calls, 0);
+      expect(r.values, before);
+      expect(r.updatesSeen.length, writes);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+      await t.pump();
+    },
+  );
+  testWidgets(
+    'corrupt history remains private visible and session reload performs no writes',
+    (t) async {
+      final r = await indexRecords(), h = IndexHost()..available = false;
+      r.values[ImportedIndexReadJournalStore.key('/project')] =
+          'PRIVATE_BAD_JOURNAL';
+      final c = indexController(r, h), before = Map.of(r.values);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ImportedIndexPanel(
+                root: '/project',
+                records: r,
+                controller: c,
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.text('Previous index-read attempts — history only'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Its bytes are preserved'), findsOneWidget);
+      expect(find.textContaining('PRIVATE_BAD'), findsNothing);
+      await t.ensureVisible(find.text('Reload session history'));
+      await t.tap(find.text('Reload session history'));
+      await t.pumpAndSettle();
+      expect(r.values, before);
+      expect(h.calls, 0);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+      await t.pump();
+    },
+  );
+
+  testWidgets(
+    'uncompleted history states dispatch and cleanup are unknowable and has no replay',
+    (t) async {
+      final r = await indexRecords(), host = IndexHost()..available = false;
+      final journal =
+          ImportedIndexReadJournal.empty(
+            InspectedFolderStore.workspaceId('/project'),
+          ).reserve(
+            readId: 'a' * 32,
+            requestDigest: 'b' * 64,
+            inputDigest: 'c' * 64,
+            linked: false,
+            startedAt: DateTime.utc(2026),
+          );
+      r.values[ImportedIndexReadJournalStore.key('/project')] = journal
+          .encode();
+      final c = indexController(r, host);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ImportedIndexPanel(
+                root: '/project',
+                records: r,
+                controller: c,
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.text('Previous index-read attempts — history only'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Attempt 1 · reserved'));
+      await t.tap(find.text('Attempt 1 · reserved'));
+      await t.pumpAndSettle();
+      expect(
+        find.text(
+          'Completion was not recorded; whether the helper started, finished or cleaned up cannot be determined from this history.',
+        ),
+        findsOneWidget,
+      );
+      expect(host.calls, 0);
+      expect(c.observationCurrent, false);
+      expect(find.textContaining('Replay'), findsNothing);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+      await t.pump();
+    },
+  );
 }
