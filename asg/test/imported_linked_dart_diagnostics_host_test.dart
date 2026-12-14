@@ -6,6 +6,13 @@ import 'dart:io';
 import 'dart:ffi';
 import 'dart:typed_data';
 
+import 'package:asg/services/studio_database.dart';
+import 'package:asg/services/saved_linked_dart_observation_store.dart';
+import 'package:sembast/sembast_io.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'saved_dart_observation_native_test.dart' show nativeRows;
+
 import 'package:asg/controllers/imported_linked_dart_diagnostics_controller.dart';
 import 'package:asg/controllers/imported_plan_controller.dart';
 import 'package:asg/controllers/imported_linked_commit_proposal_controller.dart';
@@ -3958,7 +3965,7 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
 
   for (final captured in [false, true]) {
     test(
-      'production controller current journals and distinct consent captured=$captured',
+      'production controller native durable journals and cold reopen captured=$captured',
       () async {
         final seed = await currentNativeStagingRequest(
           actualSdkRoot: Platform.environment['ASG_PUBLISHER_SDK']!,
@@ -3968,17 +3975,31 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
               : 'void main() {}',
         );
         final compared = seed.comparison;
-        final records = SavingRecords()
-          ..values.addAll({
-            ImportedLinkedCommitCopyStore.key(compared.root):
-                compared.copyHistory.recordJson,
-            ImportedLinkedCommitEditStore.key(compared.root):
-                compared.editHistory.recordJson,
-            InspectedFolderStore.key: jsonEncode([compared.root]),
-            ImportedLinkedCommitEditComparisonStore.runtimeKey: jsonEncode(
-              RuntimeSetup(python: seed.python).toJson(),
-            ),
-          });
+        final initial = {
+          ImportedLinkedCommitCopyStore.key(compared.root):
+              compared.copyHistory.recordJson,
+          ImportedLinkedCommitEditStore.key(compared.root):
+              compared.editHistory.recordJson,
+          InspectedFolderStore.key: jsonEncode([compared.root]),
+          ImportedLinkedCommitEditComparisonStore.runtimeKey: jsonEncode(
+            RuntimeSetup(python: seed.python).toJson(),
+          ),
+        };
+        SharedPreferences.setMockInitialValues({});
+        final preferences = await SharedPreferences.getInstance();
+        final durableRoot = await Directory.systemTemp.createTemp(
+          'asg-native-durable-',
+        );
+        final databasePath = '${durableRoot.path}/records.db';
+        var database = await databaseFactoryIo.openDatabase(databasePath);
+        addTearDown(() async {
+          await database.close();
+          await durableRoot.delete(recursive: true);
+        });
+        var records = await StudioDatabase.migrate(database, preferences);
+        for (final entry in initial.entries) {
+          await records.setString(entry.key, entry.value);
+        }
         var loads = 0;
         final host = NativeImportedLinkedDartDiagnosticsHost(
           loadAssets: () async {
@@ -4026,16 +4047,24 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
         expect(loads, 2);
         expect(host.cleanupConfirmed, true);
         final retained = c.lastObserved;
-        final beforeSave = Map.of(records.values);
+        final beforeSave = await nativeRows(database);
         final withdrawnSave = await c.prepareObservationSave();
         expect(withdrawnSave, isNotNull);
         expect(await c.saveObservation(withdrawnSave!, consent: false), false);
-        expect(records.values, beforeSave);
+        expect(await nativeRows(database), beforeSave);
         final acceptedSave = await c.prepareObservationSave();
         expect(acceptedSave, isNotNull);
         expect(await c.saveObservation(acceptedSave!, consent: true), true);
         final savedRecord = c.savedObservation!.recordJson;
-        expect(records.saves, 1);
+        final nativeObservation = c.result!.recordJson;
+        expect(c.savedObservation!.observation.recordJson, nativeObservation);
+        expect(c.savedObservation!.observation.requestDigest, request.digest);
+        expect(c.savedObservation!.observation.authorizesExecution, false);
+        expect(c.savedObservation!.observation.verifiesProject, false);
+        expect(await nativeRows(database), {
+          ...beforeSave,
+          SavedLinkedDartObservationStore.key(compared.root): savedRecord,
+        });
         expect(loads, 2);
         await c.diagnose(request);
         expect(loads, 2);
@@ -4048,7 +4077,10 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
         expect(c.sdkReviewCurrent, true);
         expect(loads, 3);
         final staleRequest = c.diagnosticRequest!;
-        records.values[InspectedFolderStore.key] = jsonEncode(<String>[]);
+        await records.setString(
+          InspectedFolderStore.key,
+          jsonEncode(<String>[]),
+        );
         await c.diagnose(staleRequest);
         expect(loads, 3);
         expect(c.resultCurrent, false);
@@ -4057,6 +4089,11 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
         c.dispose();
         await c.cleanupFuture;
         expect(host.cleanupConfirmed, true);
+        final beforeClose = await nativeRows(database);
+        await database.close();
+        database = await databaseFactoryIo.openDatabase(databasePath);
+        records = await StudioDatabase.migrate(database, preferences);
+        expect(await nativeRows(database), beforeClose);
         var reopenedLoads = 0;
         final reopenedHost = NativeImportedLinkedDartDiagnosticsHost(
           loadAssets: () async {
@@ -4079,10 +4116,19 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
         });
         await reopened.load();
         expect(reopened.savedObservation!.recordJson, savedRecord);
+        expect(
+          reopened.savedObservation!.observation.recordJson,
+          nativeObservation,
+        );
+        expect(
+          reopened.savedObservation!.observation.authorizesExecution,
+          false,
+        );
+        expect(reopened.savedObservation!.observation.verifiesProject, false);
         expect(reopened.sdkReviewCurrent, false);
         expect(reopened.canDiagnose, false);
         expect(reopenedLoads, 0);
-        expect(records.saves, 1);
+        expect(await nativeRows(database), beforeClose);
       },
       skip: !Platform.environment.containsKey('ASG_PUBLISHER_SDK'),
     );
