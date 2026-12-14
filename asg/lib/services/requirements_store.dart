@@ -29,8 +29,10 @@ class RequirementsStore {
   Future<RequirementsBoard> save(
     String projectId,
     RequirementsBoard original,
-    RequirementsBoard draft,
-  ) async {
+    RequirementsBoard draft, {
+    void Function()? authorize,
+  }) async {
+    authorize?.call();
     final writers = _writers[records] ??= <String>{};
     if (!writers.add(projectId)) {
       throw StateError(
@@ -53,12 +55,13 @@ class RequirementsStore {
       saved.validate();
       final encoded = jsonEncode(saved.toJson());
       final storage = records;
+      authorize?.call();
       if (storage is ConditionalRecordStorage) {
         // Compare durable bytes, not just this session's potentially stale cache.
         await storage.commitRecords(
           expected: {key(projectId): previous},
           updates: {key(projectId): encoded},
-          authorize: () {},
+          authorize: authorize ?? () {},
         );
       } else if (!await storage.setString(key(projectId), encoded)) {
         throw StateError('Requirements could not be saved. Retry your edit.');

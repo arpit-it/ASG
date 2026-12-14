@@ -7,6 +7,39 @@ import 'base_controller.dart';
 
 class RequirementsController extends BaseController {
   RequirementsController(this.projectId, this.store);
+  bool _retired = false, _notifierDisposed = false;
+  int _notificationDepth = 0;
+
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_retired || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
+  // Superclass teardown occurs once after the owner's notification unwinds.
+  @override
+  // ignore: must_call_super
+  void dispose() {
+    if (isDisposed) return;
+    _retired = true;
+    _disposeNotifier();
+  }
+
   final String projectId;
   final RequirementsStore store;
   RequirementsBoard? _board;
@@ -42,7 +75,15 @@ class RequirementsController extends BaseController {
     _error = null;
     update();
     try {
-      final saved = await store.save(projectId, _board!, draft);
+      if (isDisposed) return false;
+      final saved = await store.save(
+        projectId,
+        _board!,
+        draft,
+        authorize: () {
+          if (isDisposed) throw StateError('Requirements owner is retired.');
+        },
+      );
       if (isDisposed) return false;
       _board = saved;
       return true;
