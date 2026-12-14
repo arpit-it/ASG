@@ -25,7 +25,26 @@ class ImportedLinkedCommitProposalController extends BaseController {
   final ImportedLinkedCommitContext? context;
   bool get historyOnly => context == null;
   final ImportedLinkedCommitProposalStore store;
-  int _generation = 0;
+  int _generation = 0, _notificationDepth = 0;
+  bool _retired = false, _notifierDisposePending = false;
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      if (_notificationDepth == 0 && _notifierDisposePending) {
+        _notifierDisposePending = false;
+        super.dispose();
+      }
+    }
+  }
+
   bool _busy = false, _ready = false, _stale = false;
   bool _stopped = false, _consumed = false;
   Object? _lease;
@@ -259,8 +278,14 @@ class ImportedLinkedCommitProposalController extends BaseController {
   @override
   void dispose() {
     if (isDisposed) return;
+    _retired = true;
     _generation++;
     _stopped = true;
-    super.dispose();
+    // Retire now; only notifier teardown waits for listener unwind.
+    if (_notificationDepth == 0) {
+      super.dispose();
+    } else {
+      _notifierDisposePending = true;
+    }
   }
 }
