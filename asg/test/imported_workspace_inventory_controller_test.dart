@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/foundation.dart' show FlutterError;
 import 'package:asg/controllers/imported_index_controller.dart';
 import 'package:asg/controllers/imported_workspace_inventory_controller.dart';
 import 'package:asg/models/imported_workspace_inventory_observation.dart';
@@ -18,7 +19,8 @@ import 'imported_workspace_inventory_observation_test.dart'
     show inventoryObservationData;
 
 class InventoryHost implements ImportedWorkspaceInventoryHost {
-  int calls = 0, cancels = 0;
+  int calls = 0, cancels = 0, disposals = 0;
+  Future<void> Function()? cancellation, disposal;
   bool clean = true, available = true, fail = false, failCancel = false;
   Completer<ImportedWorkspaceInventoryObservation>? gate;
   void Function()? onRead;
@@ -47,6 +49,7 @@ class InventoryHost implements ImportedWorkspaceInventoryHost {
   @override
   Future<void> cancel() async {
     cancels++;
+    await cancellation?.call();
     if (failCancel) throw StateError('private cleanup');
     clean = true;
     if (gate != null && !gate!.isCompleted) {
@@ -55,7 +58,14 @@ class InventoryHost implements ImportedWorkspaceInventoryHost {
   }
 
   @override
-  Future<void> dispose() => cancel();
+  Future<void> dispose() async {
+    disposals++;
+    if (disposal != null) {
+      await disposal!();
+      return;
+    }
+    await cancel();
+  }
 }
 
 Future<ImportedIndexController> readyIndex(ProposalRecords r) async {
@@ -63,6 +73,8 @@ Future<ImportedIndexController> readyIndex(ProposalRecords r) async {
   final request = await index.prepare();
   await index.inspect(request!, confirmed: true);
   expect(index.observationCurrent, true);
+  // Inventory checks count only their own fences, not prerequisite metadata.
+  r.updatesSeen.clear();
   return index;
 }
 
@@ -81,7 +93,88 @@ ImportedWorkspaceInventoryController inventoryController(
   );
 }
 
+class TrackedInventoryStore extends ImportedWorkspaceInventoryStore {
+  TrackedInventoryStore(super.records);
+  Object? acquired;
+  @override
+  Object acquire() => acquired = super.acquire();
+}
+
 void main() {
+  for (final postHost in [false, true]) {
+    test(
+      'settled host disposal retains ownership through ${postHost ? 'posthost' : 'prehost'} durable fence',
+      () async {
+        final records = await baseline.indexRecords(), host = InventoryHost();
+        final index = await readyIndex(records);
+        final c = inventoryController(records, host, index);
+        final request = (await c.prepare(['lib']))!;
+        final count = records.updatesSeen.where((u) => u.isEmpty).length;
+        final fence = Completer<void>();
+        if (postHost) {
+          host.onRead = () => records.gate = fence;
+        } else {
+          records.gate = fence;
+        }
+        var settled = false;
+        final pending = c.inspect(request, confirmed: true).then((_) {
+          settled = true;
+        });
+        try {
+          await waitUntil(
+            () =>
+                records.updatesSeen.where((u) => u.isEmpty).length >=
+                count + (postHost ? 2 : 1),
+          );
+          expect(host.calls, postHost ? 1 : 0);
+          expect(
+            host.cleanupConfirmed,
+            true,
+          ); // No active native helper is claimed.
+          c.dispose();
+          await waitUntil(() => host.disposals == 1);
+          await Future<void>.delayed(Duration.zero);
+          expect(settled, false);
+          expect(ImportedWorkspaceInventoryStore(records).readBusy, true);
+          expect(
+            () => ImportedWorkspaceInventoryStore(records).acquire(),
+            throwsStateError,
+          );
+        } finally {
+          records.gate = null;
+          fence.complete();
+          await pending;
+          c.dispose();
+          index.dispose();
+        }
+        expect(ImportedWorkspaceInventoryStore(records).readBusy, false);
+        expect(c.observation, isNull);
+      },
+    );
+  }
+
+  test('dispose from busy notification retires without suppressing original cleanup', () async {
+    final records = await baseline.indexRecords();
+    final originalIndex = await readyIndex(records), host = InventoryHost();
+    final c = inventoryController(records, host, originalIndex);
+    final request = (await c.prepare(['lib']))!;
+    final errors = <Object>[];
+    final previous = FlutterError.onError;
+    FlutterError.onError = (details) => errors.add(details.exception);
+    addTearDown(() => FlutterError.onError = previous);
+    c.addListener(() {
+      if (c.canStop) c.dispose();
+    });
+    await c.inspect(request, confirmed: true);
+    await Future<void>.delayed(Duration.zero);
+    expect(errors, isEmpty);
+    expect(host.calls, 0);
+    expect(host.disposals, 1);
+    expect(c.observation, isNull);
+    expect(c.store.readBusy, false);
+    originalIndex.dispose();
+  });
+
   test(
     'no auto dispatch exact one-use selection consent and zero writes',
     () async {
@@ -296,4 +389,242 @@ void main() {
       index.dispose();
     }
   });
+  test('coalesced cleanup still immediately announces explicit Stop', () async {
+    final records = await baseline.indexRecords(), host = InventoryHost();
+    final index = await readyIndex(records),
+        c = inventoryController(records, host, index);
+    final request = (await c.prepare(['lib']))!;
+    final ack = Completer<void>();
+    host.fail = true;
+    host.onRead = () => host.clean = false;
+    host.cancellation = () => ack.future;
+    final pending = c.inspect(request, confirmed: true);
+    await waitUntil(() => host.cancels == 1);
+    var sawStopping = false;
+    c.addListener(() {
+      if (c.stopping) sawStopping = true;
+    });
+    final stopping = c.cancel();
+    try {
+      expect(sawStopping, true);
+      expect(c.stopping, true);
+      expect(host.cancels, 1);
+      expect(c.store.readBusy, true);
+    } finally {
+      ack.complete();
+      await pending;
+      await stopping;
+      c.dispose();
+      await c.cleanupFuture;
+      index.dispose();
+    }
+    expect(c.store.readBusy, false);
+  });
+  for (final disposeFirst in [false, true]) {
+    test(
+      'crossed cancellation and disposal acknowledgments hold original lease disposeFirst=$disposeFirst',
+      () async {
+        final records = await baseline.indexRecords(), host = InventoryHost();
+        final index = await readyIndex(records),
+            c = inventoryController(records, host, index);
+        final scope = (await c.prepare(['lib']))!;
+        final fence = Completer<void>(),
+            cancelAck = Completer<void>(),
+            disposeAck = Completer<void>();
+        final count = records.updatesSeen.where((u) => u.isEmpty).length;
+        records.gate = fence;
+        host.cancellation = () => cancelAck.future;
+        host.disposal = () => disposeAck.future;
+        final pending = c.inspect(scope, confirmed: true);
+        await waitUntil(
+          () => records.updatesSeen.where((u) => u.isEmpty).length > count,
+        );
+        final stopping = c.cancel();
+        await waitUntil(() => host.cancels == 1);
+        c.dispose();
+        await waitUntil(() => host.disposals == 1);
+        records.gate = null;
+        fence.complete();
+        await Future<void>.delayed(Duration.zero);
+        expect(host.calls, 0);
+        expect(c.store.readBusy, true);
+        expect(c.busy, true);
+        if (disposeFirst) {
+          disposeAck.complete();
+          await c.cleanupFuture;
+        } else {
+          cancelAck.complete();
+          await stopping;
+        }
+        expect(c.store.readBusy, true);
+        if (disposeFirst) {
+          cancelAck.complete();
+          await stopping;
+        } else {
+          disposeAck.complete();
+          await c.cleanupFuture;
+        }
+        await pending;
+        expect(c.store.readBusy, false);
+        expect(c.observation, isNull);
+        index.dispose();
+      },
+    );
+  }
+  for (final lateCancelFailure in [false, true]) {
+    test(
+      'failed original acknowledgment retains token lateCancelFailure=$lateCancelFailure',
+      () async {
+        final records = await baseline.indexRecords(), host = InventoryHost();
+        final index = await readyIndex(records),
+            c = inventoryController(records, host, index);
+        final scope = (await c.prepare(['lib']))!;
+        final count = records.updatesSeen.where((u) => u.isEmpty).length;
+        final fence = Completer<void>(), ack = Completer<void>();
+        records.gate = fence;
+        host.disposal = () async {
+          if (!lateCancelFailure) throw StateError('PRIVATE_DISPOSE');
+        };
+        if (lateCancelFailure) {
+          host.cancellation = () async {
+            await ack.future;
+            throw StateError('PRIVATE_CANCEL');
+          };
+        }
+        final pending = c.inspect(scope, confirmed: true);
+        await waitUntil(
+          () => records.updatesSeen.where((u) => u.isEmpty).length > count,
+        );
+        final stopping = lateCancelFailure ? c.cancel() : null;
+        if (lateCancelFailure) await waitUntil(() => host.cancels == 1);
+        c.dispose();
+        await c.cleanupFuture;
+        records.gate = null;
+        fence.complete();
+        if (lateCancelFailure) {
+          ack.complete();
+          await stopping;
+        }
+        await pending;
+        expect(
+          host.cleanupConfirmed,
+          true,
+        ); // This is failed app acknowledgment, not an OS claim.
+        expect(c.cleanupUncertain, true);
+        expect(c.store.readBusy, true);
+        expect(c.observation, isNull);
+        index.dispose();
+      },
+    );
+  }
+  test('Stop behind settled-host posthost fence preserves previous inventory observation', () async {
+    final records = await baseline.indexRecords(), host = InventoryHost();
+    final index = await readyIndex(records),
+        c = inventoryController(records, host, index);
+    await c.inspect((await c.prepare(['lib']))!, confirmed: true);
+    final previous = c.lastObserved;
+    final scope = (await c.prepare(['lib']))!;
+    final count = records.updatesSeen.where((u) => u.isEmpty).length;
+    final fence = Completer<void>();
+    host.onRead = () => records.gate = fence;
+    final pending = c.inspect(scope, confirmed: true);
+    await waitUntil(
+      () => records.updatesSeen.where((u) => u.isEmpty).length >= count + 2,
+    );
+    await c.cancel();
+    expect(c.store.readBusy, true);
+    records.gate = null;
+    fence.complete();
+    await pending;
+    expect(c.lastObserved, same(previous));
+    expect(c.observationCurrent, false);
+    expect(c.store.readBusy, false);
+    c.dispose();
+    await c.cleanupFuture;
+    index.dispose();
+  });
+  test('lost original token proof cannot release replacement owner', () async {
+    final records = await baseline.indexRecords(), host = InventoryHost();
+    final index = await readyIndex(records),
+        store = TrackedInventoryStore(records);
+    final c = ImportedWorkspaceInventoryController(
+      root: '/project',
+      store: store,
+      host: host,
+      index: index,
+      inventoryId: () => 'a' * 32,
+    );
+    final scope = (await c.prepare(['lib']))!;
+    final before = Map.of(records.values),
+        count = records.updatesSeen.where((u) => u.isEmpty).length;
+    final fence = Completer<void>();
+    records.gate = fence;
+    final pending = c.inspect(scope, confirmed: true);
+    await waitUntil(
+      () => records.updatesSeen.where((u) => u.isEmpty).length > count,
+    );
+    c.dispose();
+    await c.cleanupFuture;
+    store.release(
+      store.acquired!,
+    ); // Explicit disposable-test reconciliation only.
+    final replacement = ImportedWorkspaceInventoryStore(records),
+        token = replacement.acquire();
+    try {
+      records.gate = null;
+      fence.complete();
+      await pending;
+      replacement.requireLease(token);
+      expect(replacement.readBusy, true);
+      expect(c.cleanupUncertain, true);
+      expect(records.values, before);
+      expect(host.calls, 0);
+    } finally {
+      replacement.release(token);
+      index.dispose();
+    }
+  });
+
+  for (final disposeFromStop in [false, true]) {
+    test(
+      'original index invalidation synchronously stops inventory disposeFromStop=$disposeFromStop',
+      () async {
+        final records = await baseline.indexRecords(), host = InventoryHost();
+        final index = await readyIndex(records),
+            c = inventoryController(records, host, index);
+        await c.inspect((await c.prepare(['lib']))!, confirmed: true);
+        final previous = c.lastObserved;
+        final scope = (await c.prepare(['lib']))!;
+        host.gate = Completer<ImportedWorkspaceInventoryObservation>();
+        final errors = <Object>[];
+        final oldHandler = FlutterError.onError;
+        FlutterError.onError = (details) => errors.add(details.exception);
+        addTearDown(() => FlutterError.onError = oldHandler);
+        var sawStop = false;
+        c.addListener(() {
+          if (c.stopping) {
+            sawStop = true;
+            if (disposeFromStop) c.dispose();
+          }
+        });
+        final pending = c.inspect(scope, confirmed: true);
+        await waitUntil(() => host.calls == 2);
+        records.values[ImportedWorkspaceInventoryStore.runtimeKey] =
+            'PRIVATE_CHANGED';
+        index.update();
+        expect(sawStop, true);
+        await pending;
+        if (disposeFromStop) await c.cleanupFuture;
+        expect(errors, isEmpty);
+        expect(c.lastObserved, same(previous));
+        expect(c.observationCurrent, false);
+        expect(c.store.readBusy, false);
+        expect(host.disposals, disposeFromStop ? 1 : 0);
+        c.dispose();
+        await c.cleanupFuture;
+        index.dispose();
+        await index.cleanupFuture;
+      },
+    );
+  }
 }
