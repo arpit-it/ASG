@@ -26,7 +26,26 @@ class ImportedCommitComparisonController extends BaseController {
   final ImportedSourceProposalRecord saved;
   final ImportedCommitComparisonStore store;
   final ImportedCommitSourceHost _host;
-  int _generation = 0;
+  int _generation = 0, _notificationDepth = 0;
+  bool _retired = false, _notifierDisposePending = false;
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      if (_notificationDepth == 0 && _notifierDisposePending) {
+        _notifierDisposePending = false;
+        super.dispose();
+      }
+    }
+  }
+
   String _commit = '';
   String get commit => _commit;
   void setCommit(String value) {
@@ -262,9 +281,15 @@ class ImportedCommitComparisonController extends BaseController {
   @override
   void dispose() {
     if (isDisposed) return;
+    _retired = true;
     _generation++;
     _stopped = true;
-    super.dispose();
+    // Retire now; only notifier teardown waits for listener unwind.
+    if (_notificationDepth == 0) {
+      super.dispose();
+    } else {
+      _notifierDisposePending = true;
+    }
     unawaited(
       _host.dispose().catchError((Object _) {
         if (_lease != null) _cleanupUncertain = true;
