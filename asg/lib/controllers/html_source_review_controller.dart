@@ -46,6 +46,30 @@ class HtmlSourceReviewController extends BaseController {
        _proposer = proposer ?? HtmlSourceProposer(),
        _inspectReferences = inspectReferences ?? inspectHtmlReferences;
 
+  bool _retired = false, _notifierDisposed = false;
+  int _notificationDepth = 0;
+
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_retired || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
   final StudioProject? project;
   HtmlCreationDraft? _creationDraft;
   int _creationRevision = 0;
@@ -715,12 +739,16 @@ class HtmlSourceReviewController extends BaseController {
     update();
   }
 
+  // Withdraw review authority now; defer only active notifier teardown.
   @override
+  // ignore: must_call_super
   void dispose() {
+    if (isDisposed) return;
+    _retired = true;
     _revoked = true;
     _discardPendingInspection();
     _retryEditBase = null;
     unawaited(_proposer.cancel().catchError((Object _) {}));
-    super.dispose();
+    _disposeNotifier();
   }
 }
