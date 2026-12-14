@@ -188,6 +188,18 @@ class PlanApprovalStore {
       await _saveHtml(project, messages, approved, authorize ?? () {});
       return;
     }
+    final key = 'studio.planApproval.v1.${project.id}';
+    // Capture before decoding: newly read context cannot authorize an older write.
+    final expected = {
+      for (final entry in [
+        key,
+        'studio.projects.v1',
+        'studio.chat.v1.${project.id}',
+        'studio.requirements.v1.${project.id}',
+        'studio.application.v1.${project.id}',
+      ])
+        entry: records.getString(entry),
+    };
     // Refuse to replace unreadable approval evidence.
     load(project.id);
     final current = currentProject(project.id);
@@ -211,10 +223,26 @@ class PlanApprovalStore {
       approved: approved,
       recordedAt: DateTime.now().toUtc(),
     );
-    if (!await records.setString(
-      'studio.planApproval.v1.${project.id}',
-      jsonEncode(record.toJson()),
-    )) {
+    void authorizeCurrent() {
+      authorize?.call();
+      if (expected.entries.any(
+        (entry) => records.getString(entry.key) != entry.value,
+      )) {
+        throw StateError('Plan approval or its context changed before saving.');
+      }
+    }
+
+    final encoded = jsonEncode(record.toJson());
+    authorizeCurrent();
+    final storage = records;
+    if (storage is ConditionalRecordStorage) {
+      await storage.commitRecords(
+        expected: expected,
+        updates: {key: encoded},
+        authorize: authorizeCurrent,
+      );
+    } else if (!await storage.setString(key, encoded)) {
+      // Legacy injected adapters retain their existing write/failure behavior.
       throw StateError('Plan approval could not be saved. Retry the action.');
     }
   }
