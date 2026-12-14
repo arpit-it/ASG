@@ -3,6 +3,9 @@
 
 import 'dart:io';
 
+import 'package:asg/models/imported_head_index_read_journal.dart';
+import 'package:asg/services/imported_head_index_read_journal_store.dart';
+
 import 'package:asg/models/imported_workspace_inventory_read_journal.dart';
 import 'package:asg/services/imported_workspace_inventory_read_journal_store.dart';
 
@@ -31,6 +34,25 @@ import 'session_proposal_request_test.dart' show requestMetadata;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('declared-object history registry binds exact workspace key and strict schema', () {
+    final key = ImportedHeadIndexReadJournalStore.key('/project');
+    final raw = ImportedHeadIndexReadJournal.empty(
+      key.substring(ImportedHeadIndexReadJournalStore.prefix.length),
+    ).encode();
+    expect(() => StudioDatabase.validate(key, raw), returnsNormally);
+    expect(
+      () => StudioDatabase.validate(
+        ImportedHeadIndexReadJournalStore.key('/other'),
+        raw,
+      ),
+      throwsFormatException,
+    );
+    expect(
+      () => StudioDatabase.validate(key, '{"private":"bad"}'),
+      throwsFormatException,
+    );
+  });
+
   test('inventory journal strict key binding and malformed row refusal', () {
     final key = ImportedWorkspaceInventoryReadJournalStore.key('/project');
     final raw = ImportedWorkspaceInventoryReadJournal.empty(

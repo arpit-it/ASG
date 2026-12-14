@@ -291,19 +291,18 @@ class ImportedWorkfilePanelState extends State<ImportedWorkfilePanel> {
               uncertainWrite: controller.journalUncertain,
               reload: controller.reloadHistory,
             ),
-            if (controller.lastObserved != null)
-              ExpansionTile(
-                maintainState: true,
-                title: const Text('Declared-object read'),
-                children: [
-                  ImportedHeadIndexPanel(
-                    inspection: widget.inspection,
-                    root: widget.root,
-                    records: widget.records,
-                    workfile: controller,
-                  ),
-                ],
-              ),
+            ExpansionTile(
+              maintainState: true,
+              title: const Text('Declared-object read'),
+              children: [
+                ImportedHeadIndexPanel(
+                  inspection: widget.inspection,
+                  root: widget.root,
+                  records: widget.records,
+                  workfile: controller,
+                ),
+              ],
+            ),
           ],
         ),
       ),
