@@ -2,6 +2,8 @@
 // Copyright 2026 Arpit Sinha
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:asg/controllers/project_details_controller.dart';
 import 'package:asg/controllers/studio_session_controller.dart';
@@ -15,6 +17,9 @@ import 'package:asg/services/project_details_store.dart';
 import 'package:asg/services/record_storage.dart';
 import 'package:asg/services/studio_session_store.dart';
 import 'package:asg/services/studio_store.dart';
+import 'package:asg/services/studio_database.dart';
+import 'package:sembast/sembast_io.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:asg/views/project_details_dialog.dart';
 import 'package:asg/views/studio_home.dart';
 import 'package:flutter/material.dart';
@@ -48,6 +53,72 @@ class Records implements RecordStorage {
   }
 }
 
+class ConcurrentDetailsRecords extends Records
+    implements ConditionalRecordStorage {
+  final entered = Completer<void>();
+  final release = Completer<void>();
+  bool held = true;
+
+  Future<void> holdProjectWrite() async {
+    if (!held) return;
+    entered.complete();
+    await release.future;
+  }
+
+  @override
+  Future<bool> setString(String key, String value) async {
+    if (key == projectKey) await holdProjectWrite();
+    return super.setString(key, value);
+  }
+
+  @override
+  Future<void> commitRecords({
+    required Map<String, String?> expected,
+    required Map<String, String> updates,
+    required void Function() authorize,
+  }) async {
+    await holdProjectWrite();
+    authorize();
+    if (expected.entries.any((entry) => values[entry.key] != entry.value)) {
+      throw StateError('Concurrent registry changed.');
+    }
+    values.addAll(updates);
+  }
+}
+
+class ConcurrentInitialApplicationRecords extends Records
+    implements ConditionalRecordStorage {
+  final entered = Completer<void>();
+  final release = Completer<void>();
+  int applicationWrites = 0;
+  Future<void> beforeApplicationWrite() async {
+    if (++applicationWrites == 1) {
+      entered.complete();
+      await release.future;
+    }
+  }
+
+  @override
+  Future<bool> setString(String key, String value) async {
+    if (key == appKey) await beforeApplicationWrite();
+    return super.setString(key, value);
+  }
+
+  @override
+  Future<void> commitRecords({
+    required Map<String, String?> expected,
+    required Map<String, String> updates,
+    required void Function() authorize,
+  }) async {
+    if (updates.containsKey(appKey)) await beforeApplicationWrite();
+    authorize();
+    if (expected.entries.any((e) => values[e.key] != e.value)) {
+      throw StateError('Concurrent application changed.');
+    }
+    values.addAll(updates);
+  }
+}
+
 void main() {
   late Records records;
   late StudioStore projects;
@@ -65,6 +136,183 @@ void main() {
   tearDown(() {
     if (!controller.isDisposed) controller.dispose();
   });
+
+  test(
+    'native first snapshot CAS preserves an application hidden by stale cache',
+    () async {
+      final root = await Directory.systemTemp.createTemp('asg-first-snapshot-');
+      final dbPath = '${root.path}/records.db';
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      var db = await databaseFactoryIo.openDatabase(dbPath);
+      try {
+        final first = await StudioDatabase.migrate(db, preferences);
+        final untouched = StudioProject.fromJson({
+          ...original.toJson(),
+          'id': 'untouched',
+          'name': 'Untouched',
+        });
+        await StudioStore(first).save([original, untouched]);
+        final stale = ApplicationStore(first);
+        await stale.saveInitial(untouched.id, stale.load(untouched));
+        expect(first.getString('studio.application.v1.untouched'), isNotNull);
+        expect(stale.load(untouched).definition.title, 'Untouched');
+        final starter = stale.load(original);
+        final second = await StudioDatabase.migrate(db, preferences);
+        const actual = ApplicationSnapshot(
+          AppDefinition(
+            title: 'Actual app',
+            theme: 'green',
+            elements: [
+              AppElement(
+                id: 'welcome',
+                kind: ElementKind.heading,
+                label: 'Actual app',
+              ),
+            ],
+          ),
+          [ChatMessage(role: 'user', content: 'Keep my native history')],
+          9,
+        );
+        await ApplicationStore(second).save(original.id, actual);
+        expect(first.getString(appKey), isNull);
+        final expected = {
+          for (final row in await StoreRef<String, String>('records').find(db))
+            row.key: row.value,
+        };
+        await expectLater(
+          stale.saveInitial(original.id, starter),
+          throwsStateError,
+        );
+        expect({
+          for (final row in await StoreRef<String, String>('records').find(db))
+            row.key: row.value,
+        }, expected);
+        await db.close();
+        db = await databaseFactoryIo.openDatabase(dbPath);
+        final reopened = await StudioDatabase.migrate(db, preferences);
+        final restored = ApplicationStore(reopened).load(original);
+        expect(restored.definition.toJson(), actual.definition.toJson());
+        expect(restored.messages.single.content, 'Keep my native history');
+        expect(restored.revision, 9);
+        expect({
+          for (final row in await StoreRef<String, String>('records').find(db))
+            row.key: row.value,
+        }, expected);
+      } finally {
+        await db.close();
+        await root.delete(recursive: true);
+      }
+    },
+  );
+
+  test(
+    'first starter freeze preserves a concurrent working application',
+    () async {
+      final data = ConcurrentInitialApplicationRecords();
+      data.values[projectKey] = jsonEncode([original.toJson()]);
+      final store = StudioStore(data);
+      final owner = ProjectDetailsController(
+        original,
+        ProjectDetailsStore(store),
+      );
+      addTearDown(owner.dispose);
+      final saving = owner.save('Renamed', 'New requirements');
+      await data.entered.future;
+      const actual = ApplicationSnapshot(
+        AppDefinition(
+          title: 'Actual app',
+          theme: 'green',
+          elements: [
+            AppElement(
+              id: 'notes',
+              kind: ElementKind.notes,
+              label: 'Notes',
+              value: 'Keep this',
+            ),
+          ],
+        ),
+        [ChatMessage(role: 'user', content: 'Keep my conversation')],
+        9,
+      );
+      await ApplicationStore(data).save(original.id, actual);
+      final competing = Map.of(data.values);
+      data.release.complete();
+      final result = await saving;
+      expect(data.values, competing);
+      expect(result, isFalse);
+      expect(owner.project, same(original));
+      expect(owner.error, contains('could not be saved'));
+      expect(owner.busy, isFalse);
+      expect(await owner.save('Renamed', 'New requirements'), isTrue);
+      expect(data.values[appKey], competing[appKey]);
+      expect(data.applicationWrites, 2);
+      final restored = ApplicationStore(data).load(store.load().single);
+      expect(restored.definition.toJson(), actual.definition.toJson());
+      expect(restored.messages.single.content, 'Keep my conversation');
+      expect(restored.revision, 9);
+      expect(owner.project.name, 'Renamed');
+    },
+  );
+
+  for (final change in ['insertion', 'details']) {
+    test(
+      'details save preserves concurrent registry $change and retries after reopen',
+      () async {
+        final data = ConcurrentDetailsRecords();
+        data.values[projectKey] = jsonEncode([original.toJson()]);
+        final store = StudioStore(data);
+        final applications = ApplicationStore(data);
+        await applications.save(original.id, applications.load(original));
+        final frozenApp = data.values[appKey];
+        final owner = ProjectDetailsController(
+          original,
+          ProjectDetailsStore(store),
+        );
+        addTearDown(owner.dispose);
+        final saving = owner.save('User rename', 'User requirements');
+        await data.entered.future;
+        const other = StudioProject(
+          id: 'other',
+          name: 'Other',
+          description: 'Concurrent project',
+          type: 'Flutter',
+          platforms: ['Web'],
+          location: '/other',
+        );
+        final changed = StudioProject.fromJson({
+          ...original.toJson(),
+          'name': 'Other owner rename',
+        });
+        final competing = change == 'insertion' ? [original, other] : [changed];
+        data.values[projectKey] = jsonEncode(
+          competing.map((p) => p.toJson()).toList(),
+        );
+        final before = Map.of(data.values);
+        data.release.complete();
+        expect(await saving, isFalse);
+        expect(data.values, before);
+        expect(owner.project, same(original));
+        expect(owner.error, contains('could not be saved'));
+        expect(owner.busy, isFalse);
+        data.held = false;
+        final reopened = ProjectDetailsController(
+          store.load().singleWhere((p) => p.id == original.id),
+          ProjectDetailsStore(store),
+        );
+        addTearDown(reopened.dispose);
+        expect(await reopened.save('User rename', 'User requirements'), isTrue);
+        expect(store.load().map((p) => p.id), competing.map((p) => p.id));
+        expect(store.load().first.name, 'User rename');
+        expect(store.load().first.description, 'User requirements');
+        if (change == 'insertion') {
+          expect(store.load().last.toJson(), other.toJson());
+        }
+        expect(data.values[appKey], frozenApp);
+        expect(reopened.error, isNull);
+      },
+    );
+  }
 
   test(
     'save preserves starter before metadata, other fields and export identity',

@@ -39,15 +39,29 @@ class ApplicationStore {
     );
   }
 
+  String _encode(ApplicationSnapshot state) => jsonEncode({
+    'definition': state.definition.toJson(),
+    'messages': state.messages.map((m) => m.toJson()).toList(),
+    'revision': state.revision,
+  });
+
+  /// Preserve a first starter only while no durable application exists.
+  Future<void> saveInitial(String id, ApplicationSnapshot state) async {
+    final storage = records;
+    if (storage is! ConditionalRecordStorage) {
+      await save(id, state);
+      return;
+    }
+    final key = 'studio.application.v1.$id';
+    await storage.commitRecords(
+      expected: {key: null},
+      updates: {key: _encode(state)},
+      authorize: () {},
+    );
+  }
+
   Future<void> save(String id, ApplicationSnapshot state) async {
-    if (!await records.setString(
-      'studio.application.v1.$id',
-      jsonEncode({
-        'definition': state.definition.toJson(),
-        'messages': state.messages.map((m) => m.toJson()).toList(),
-        'revision': state.revision,
-      }),
-    )) {
+    if (!await records.setString('studio.application.v1.$id', _encode(state))) {
       throw StateError('Application update could not be saved.');
     }
   }
