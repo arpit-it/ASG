@@ -17,6 +17,30 @@ import 'base_controller.dart';
 /// marks board tasks complete. Every read boundary revalidates durable consent.
 class HtmlPlanCheckController extends BaseController {
   HtmlPlanCheckController(this.project, this.records, this.runner);
+  bool _retired = false, _notifierDisposed = false;
+  int _notificationDepth = 0;
+
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_retired || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
   final StudioProject project;
   final RecordStorage records;
   final HtmlStarterRunner runner;
@@ -94,9 +118,13 @@ class HtmlPlanCheckController extends BaseController {
     update();
   }
 
+  // Revoke authority immediately; defer only active notifier teardown.
   @override
+  // ignore: must_call_super
   void dispose() {
+    if (isDisposed) return;
+    _retired = true;
     _generation++;
-    super.dispose();
+    _disposeNotifier();
   }
 }
