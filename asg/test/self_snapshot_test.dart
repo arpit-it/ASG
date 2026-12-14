@@ -14,6 +14,7 @@ import 'package:asg/controllers/self_snapshot_controller.dart';
 import 'package:asg/models/generation_command_result.dart';
 import 'package:asg/services/folder_picker.dart';
 import 'package:asg/views/self_snapshot_screen.dart';
+import 'package:asg/views/candidate_proposal_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -25,6 +26,12 @@ class FixturePicker extends FolderPicker {
 
   @override
   Future<String?> pick() async => folders.moveNext() ? folders.current : null;
+}
+
+class _PendingSnapshotPicker extends FolderPicker {
+  final result = Completer<String?>();
+  @override
+  Future<String?> pick() => result.future;
 }
 
 // Place with test helpers. The callback runs after notification unwinds;
@@ -43,6 +50,85 @@ class _ClosingInspectionOwner extends SelfSnapshotController {
 }
 
 void main() {
+  for (final buildWeb in [false, true]) {
+    testWidgets(
+      'snapshot owner replacement revokes open checks consent build=$buildWeb',
+      (tester) async {
+        final calls = <String>[];
+        SelfSnapshotController owner(String name) => SelfSnapshotController(
+          check:
+              ({
+                required snapshot,
+                required sdk,
+                required python,
+                required operation,
+                required stop,
+                required stopped,
+              }) async {
+                calls.add('$name:${operation.name}');
+                return const GenerationCommandResult(exitCode: 0, output: '');
+              },
+        );
+        final first = owner('first'), second = owner('second');
+        addTearDown(() async {
+          await tester.pumpWidget(const SizedBox.shrink());
+          if (!first.isDisposed) first.dispose();
+          if (!second.isDisposed) second.dispose();
+        });
+        var current = first;
+        final picker = FixturePicker(['/old-snapshot']);
+        late StateSetter rebuild;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: StatefulBuilder(
+              builder: (context, setState) {
+                rebuild = setState;
+                return SelfSnapshotScreen(
+                  key: const ValueKey('snapshot-owner'),
+                  controller: current,
+                  picker: picker,
+                );
+              },
+            ),
+          ),
+        );
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Python executable path'),
+          '/old-python',
+        );
+        final choose = find.text('Choose prepared snapshot for checks');
+        await tester.ensureVisible(choose);
+        await tester.tap(choose);
+        await tester.pumpAndSettle();
+        final sdk = find.widgetWithText(TextField, 'Flutter SDK folder');
+        await tester.ensureVisible(sdk);
+        await tester.enterText(sdk, '/old-sdk');
+        final review = find.text(
+          buildWeb ? 'Review offline web build' : 'Review offline checks',
+        );
+        await tester.ensureVisible(review);
+        await tester.tap(review);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Flutter SDK: /old-sdk'), findsOneWidget);
+        rebuild(() => current = second);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Approve and run'));
+        await tester.pumpAndSettle();
+        expect(calls, isEmpty);
+        expect(first.isDisposed, true);
+        expect(second.isDisposed, false);
+        expect(find.text('/old-snapshot'), findsNothing);
+        for (final field in tester.widgetList<TextField>(
+          find.byType(TextField),
+        )) {
+          expect(field.controller!.text, isEmpty);
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(second.isDisposed, true);
+      },
+    );
+  }
+
   // Insert inside existing self_snapshot_test.dart main().
   test(
     'closing initial inspection notification prevents service dispatch',
@@ -1699,6 +1785,362 @@ void main() {
         controller.status,
         contains('Web artifacts at /source/asg/build/asg-web-fixture0'),
       );
+    },
+  );
+  Future<void> snapshotInputs(
+    WidgetTester tester, {
+    bool trusted = false,
+    bool checks = false,
+  }) async {
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Python executable path'),
+      '/python',
+    );
+    if (trusted) {
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Reviewed commit ID'),
+        commitId,
+      );
+      await tester.tap(find.text('Choose trusted checkout'));
+      await tester.pumpAndSettle();
+    }
+    final choose = find.text('Choose prepared snapshot for checks');
+    await tester.ensureVisible(choose);
+    await tester.tap(choose);
+    await tester.pumpAndSettle();
+    if (checks) {
+      final sdk = find.widgetWithText(TextField, 'Flutter SDK folder');
+      await tester.ensureVisible(sdk);
+      await tester.enterText(sdk, '/sdk');
+    }
+  }
+
+  for (final replaceOwner in [false, true]) {
+    for (final failure in [false, true]) {
+      testWidgets(
+        'snapshot stale picker owner=$replaceOwner failure=$failure preserves current pending pick',
+        (tester) async {
+          final first = SelfSnapshotController(),
+              second = SelfSnapshotController();
+          final oldPicker = _PendingSnapshotPicker(),
+              nextPicker = _PendingSnapshotPicker();
+          var owner = first;
+          FolderPicker picker = oldPicker;
+          late StateSetter rebuild;
+          await tester.pumpWidget(
+            MaterialApp(
+              home: StatefulBuilder(
+                builder: (context, setState) {
+                  rebuild = setState;
+                  return SelfSnapshotScreen(
+                    key: const ValueKey('snapshot-picker-owner'),
+                    controller: owner,
+                    picker: picker,
+                  );
+                },
+              ),
+            ),
+          );
+          addTearDown(() async {
+            await tester.pumpWidget(const SizedBox.shrink());
+            if (!first.isDisposed) first.dispose();
+            if (!second.isDisposed) second.dispose();
+          });
+          await tester.enterText(
+            find.widgetWithText(TextField, 'Python executable path'),
+            '/retained-python',
+          );
+          await tester.tap(find.text('Choose trusted checkout'));
+          await tester.pump();
+          rebuild(() {
+            if (replaceOwner) owner = second;
+            picker = nextPicker;
+          });
+          await tester.pump();
+          expect(first.isDisposed, replaceOwner);
+          final input = tester.widget<TextField>(
+            find.widgetWithText(TextField, 'Python executable path'),
+          );
+          expect(
+            input.controller!.text,
+            replaceOwner ? '' : '/retained-python',
+          );
+          await tester.tap(find.text('Choose trusted checkout'));
+          await tester.pump();
+          if (failure) {
+            oldPicker.result.completeError(StateError('PRIVATE_OLD_PICKER'));
+          } else {
+            oldPicker.result.complete('/old-picker-source');
+          }
+          await tester.pumpAndSettle();
+          expect(find.text('/old-picker-source'), findsNothing);
+          expect(find.text('Could not open the folder picker.'), findsNothing);
+          final stillPending = tester.widget<TextButton>(
+            find.widgetWithText(TextButton, 'Choose trusted checkout'),
+          );
+          expect(stillPending.onPressed, isNull);
+          nextPicker.result.complete('/new-picker-source');
+          await tester.pumpAndSettle();
+          expect(find.text('/new-picker-source'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
+  testWidgets(
+    'snapshot same-owner rebuild preserves inputs and active checks',
+    (tester) async {
+      final pending = Completer<GenerationCommandResult>();
+      final calls = <SelfSnapshotOperation>[];
+      final owner = SelfSnapshotController(
+        check:
+            ({
+              required snapshot,
+              required sdk,
+              required python,
+              required operation,
+              required stop,
+              required stopped,
+            }) {
+              expect((snapshot, sdk, python), ('/snapshot', '/sdk', '/python'));
+              calls.add(operation);
+              return operation == SelfSnapshotOperation.resolve
+                  ? pending.future
+                  : Future.value(
+                      const GenerationCommandResult(exitCode: 0, output: ''),
+                    );
+            },
+      );
+      final picker = FixturePicker(['/snapshot']);
+      late StateSetter rebuild;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return SelfSnapshotScreen(
+                key: const ValueKey('snapshot-same-owner'),
+                controller: owner,
+                picker: picker,
+              );
+            },
+          ),
+        ),
+      );
+      await snapshotInputs(tester, checks: true);
+      final review = find.text('Review offline checks');
+      await tester.ensureVisible(review);
+      await tester.tap(review);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Approve and run'));
+      await tester.pump();
+      expect(calls, [SelfSnapshotOperation.resolve]);
+      rebuild(() {});
+      await tester.pump();
+      expect(owner.isDisposed, false);
+      expect(owner.busy, true);
+      expect(find.text('/snapshot'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.widgetWithText(TextField, 'Python executable path'),
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(
+        tester
+            .widget<TextField>(
+              find.widgetWithText(TextField, 'Python executable path'),
+            )
+            .controller!
+            .text,
+        '/python',
+      );
+      pending.complete(const GenerationCommandResult(exitCode: 0, output: ''));
+      await tester.pumpAndSettle();
+      expect(calls, [
+        SelfSnapshotOperation.resolve,
+        SelfSnapshotOperation.analyze,
+      ]);
+      expect(owner.status, contains('Analysis passed'));
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(owner.isDisposed, true);
+    },
+  );
+
+  for (final pendingReview in [false, true]) {
+    testWidgets(
+      'snapshot owner replacement revokes candidate review pending=$pendingReview',
+      (tester) async {
+        final pending = Completer<CandidateComparison>();
+        var approvals = 0;
+        final first = SelfSnapshotController(
+          compare:
+              ({
+                required snapshot,
+                required source,
+                required commit,
+                required python,
+                required stop,
+                required stopped,
+              }) => pendingReview
+              ? pending.future
+              : Future.value(comparison('a' * 64, commitId)),
+          fingerprint:
+              ({
+                required snapshot,
+                required python,
+                required stop,
+                required stopped,
+              }) async {
+                approvals++;
+                return 'a' * 64;
+              },
+        );
+        final second = SelfSnapshotController();
+        var owner = first;
+        final picker = FixturePicker(['/trusted', '/snapshot']);
+        late StateSetter rebuild;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: StatefulBuilder(
+              builder: (context, setState) {
+                rebuild = setState;
+                return SelfSnapshotScreen(
+                  key: const ValueKey('snapshot-review-owner'),
+                  controller: owner,
+                  picker: picker,
+                );
+              },
+            ),
+          ),
+        );
+        addTearDown(() async {
+          await tester.pumpWidget(const SizedBox.shrink());
+          if (!first.isDisposed) first.dispose();
+          if (!second.isDisposed) second.dispose();
+        });
+        await snapshotInputs(tester, trusted: true);
+        final review = find.text('Review candidate fingerprint');
+        await tester.ensureVisible(review);
+        await tester.tap(review);
+        await tester.pumpAndSettle();
+        rebuild(() => owner = second);
+        await tester.pumpAndSettle();
+        if (pendingReview) {
+          pending.complete(comparison('a' * 64, commitId));
+          await tester.pumpAndSettle();
+          expect(find.byType(AlertDialog), findsNothing);
+        } else {
+          await tester.tap(find.text('Approve candidate'));
+          await tester.pumpAndSettle();
+        }
+        expect(first.isDisposed, true);
+        expect(approvals, 0);
+        expect(second.status, isNull);
+        expect(find.text('/snapshot'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'snapshot owner replacement ignores old candidate navigation result',
+    (tester) async {
+      final first = SelfSnapshotController(), second = SelfSnapshotController();
+      var owner = first;
+      final picker = FixturePicker(['/snapshot']);
+      late StateSetter rebuild;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return SelfSnapshotScreen(
+                key: const ValueKey('snapshot-navigation-owner'),
+                controller: owner,
+                picker: picker,
+              );
+            },
+          ),
+        ),
+      );
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        if (!first.isDisposed) first.dispose();
+        if (!second.isDisposed) second.dispose();
+      });
+      await snapshotInputs(tester);
+      final propose = find.text('Propose source replacement');
+      await tester.ensureVisible(propose);
+      await tester.tap(propose);
+      await tester.pumpAndSettle();
+      expect(find.byType(CandidateProposalScreen), findsOneWidget);
+      rebuild(() => owner = second);
+      await tester.pumpAndSettle();
+      Navigator.of(tester.element(find.byType(CandidateProposalScreen)))
+          .pop('/old-route-snapshot');
+      await tester.pumpAndSettle();
+      expect(first.isDisposed, true);
+      expect(second.status, isNull);
+      expect(find.text('/old-route-snapshot'), findsNothing);
+      expect(
+        tester
+            .widget<TextField>(
+              find.widgetWithText(TextField, 'Python executable path'),
+            )
+            .controller!
+            .text,
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets(
+    'snapshot nested proposal keeps one owner across theme rebuilds',
+    (tester) async {
+      final owner = SelfSnapshotController();
+      final picker = FixturePicker(['/snapshot']);
+      var dark = false;
+      late StateSetter rebuild;
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return MaterialApp(
+              theme: ThemeData(
+                brightness: dark ? Brightness.dark : Brightness.light,
+              ),
+              home: SelfSnapshotScreen(controller: owner, picker: picker),
+            );
+          },
+        ),
+      );
+      await snapshotInputs(tester);
+      final propose = find.text('Propose source replacement');
+      await tester.ensureVisible(propose);
+      await tester.tap(propose);
+      await tester.pumpAndSettle();
+      final original = tester
+          .widget<CandidateProposalScreen>(find.byType(CandidateProposalScreen))
+          .controller;
+      final path = find.widgetWithText(TextField, 'Relative Dart source path');
+      await tester.enterText(path, 'asg/test/retained.dart');
+      rebuild(() => dark = true);
+      await tester.pumpAndSettle();
+      final rebuilt = tester
+          .widget<CandidateProposalScreen>(find.byType(CandidateProposalScreen))
+          .controller;
+      expect(identical(original, rebuilt), true);
+      expect(original.isDisposed, false);
+      expect(
+        tester.widget<TextField>(path).controller!.text,
+        'asg/test/retained.dart',
+      );
+      Navigator.of(tester.element(find.byType(CandidateProposalScreen))).pop();
+      await tester.pumpAndSettle();
+      expect(original.isDisposed, true);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(owner.isDisposed, true);
     },
   );
 }

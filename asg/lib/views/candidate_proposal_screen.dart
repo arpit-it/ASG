@@ -24,39 +24,72 @@ class _CandidateProposalScreenState extends State<CandidateProposalScreen> {
   final replacement = TextEditingController();
   String destination = '';
   bool picking = false;
+  int _ownerEpoch = 0, _pickerEpoch = 0;
+
+  bool _current(CandidateProposalController owner, int epoch) =>
+      mounted &&
+      epoch == _ownerEpoch &&
+      identical(widget.controller, owner) &&
+      !owner.isDisposed;
+
+  @override
+  void didUpdateWidget(covariant CandidateProposalScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      _ownerEpoch++;
+      _pickerEpoch++;
+      picking = false;
+      file.text = 'asg/lib/main.dart';
+      replacement.clear();
+      destination = '';
+      oldWidget.controller.dispose();
+    } else if (!identical(oldWidget.picker, widget.picker)) {
+      _pickerEpoch++;
+      picking = false;
+    }
+  }
+
   Future<void> load() async {
-    await widget.controller.load(file.text);
-    if (mounted && widget.controller.source != null) {
-      replacement.text = widget.controller.source!.before;
+    final owner = widget.controller, epoch = _ownerEpoch;
+    await owner.load(file.text);
+    if (_current(owner, epoch) && owner.source != null) {
+      replacement.text = owner.source!.before;
     }
   }
 
   Future<void> chooseDestination() async {
+    final owner = widget.controller, epoch = _ownerEpoch;
+    final picker = widget.picker, pickerEpoch = _pickerEpoch;
+    bool current() =>
+        _current(owner, epoch) &&
+        pickerEpoch == _pickerEpoch &&
+        identical(widget.picker, picker);
     setState(() => picking = true);
     try {
-      final selected = await widget.picker.pick();
-      if (selected != null && mounted) {
-        widget.controller.invalidate();
+      final selected = await picker.pick();
+      if (selected != null && current()) {
+        owner.invalidate();
+        if (!current()) return;
         setState(() => destination = selected);
       }
     } catch (_) {
-      if (mounted) {
+      if (mounted && current()) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Could not choose the destination.')),
         );
       }
     } finally {
-      if (mounted) setState(() => picking = false);
+      if (current()) setState(() => picking = false);
     }
   }
 
   Future<void> review() async {
-    final controller = widget.controller;
+    final controller = widget.controller, epoch = _ownerEpoch;
     final proposal = await controller.review(
       replacement: replacement.text,
       destination: destination,
     );
-    if (proposal == null || !mounted) return;
+    if (proposal == null || !mounted || !_current(controller, epoch)) return;
     final approved = await showDialog<bool>(
       context: context,
       builder: (context) => ListenableBuilder(
@@ -89,7 +122,7 @@ class _CandidateProposalScreenState extends State<CandidateProposalScreen> {
         ),
       ),
     );
-    if (!mounted) return;
+    if (!_current(controller, epoch)) return;
     if (approved != true) {
       controller.invalidate();
       return;
@@ -99,6 +132,8 @@ class _CandidateProposalScreenState extends State<CandidateProposalScreen> {
 
   @override
   void dispose() {
+    _ownerEpoch++;
+    _pickerEpoch++;
     file.dispose();
     replacement.dispose();
     widget.controller.dispose();
@@ -111,7 +146,7 @@ class _CandidateProposalScreenState extends State<CandidateProposalScreen> {
     body: ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
-        final controller = widget.controller;
+        final controller = widget.controller, epoch = _ownerEpoch;
         final enabled = !controller.busy && !picking;
         return ListView(
           padding: const EdgeInsets.all(16),
@@ -168,7 +203,11 @@ class _CandidateProposalScreenState extends State<CandidateProposalScreen> {
               SelectableText(result.path),
               TextButton(
                 onPressed: enabled
-                    ? () => Navigator.pop(context, result.path)
+                    ? () {
+                        if (_current(controller, epoch)) {
+                          Navigator.pop(context, result.path);
+                        }
+                      }
                     : null,
                 child: const Text('Use new snapshot for fresh review'),
               ),
