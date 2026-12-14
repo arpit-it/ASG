@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:ffi';
 import 'dart:typed_data';
 
+import 'package:asg/models/saved_linked_dart_observation.dart';
 import 'package:asg/services/studio_database.dart';
 import 'package:asg/services/saved_linked_dart_observation_store.dart';
 import 'package:sembast/sembast_io.dart';
@@ -98,7 +99,7 @@ import 'imported_linked_commit_edit_comparison_observation_test.dart'
 import 'package:asg/models/imported_linked_commit_edit_comparison_observation.dart';
 
 import 'imported_linked_dart_diagnostics_test.dart'
-    show reviewData, Fixture, supportContext;
+    show reviewData, diagnosticsData, Fixture, supportContext;
 
 const sdkAssets = [
   'imported_linked_dart_diagnostics.py',
@@ -5513,6 +5514,131 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
     expect(owned.cleanupConfirmed, true);
     expect(owned.transport.parent.existsSync(), false);
     completed = true;
+  });
+
+  test('original native SDK refusal retains supplied historical seed through durable cold reopen', () async {
+    final seed = await matchingNativeSupportDiagnostic();
+    final compared = seed.comparison;
+    // Supplied historical fixture only: this is not a prior native analysis result.
+    final historical = SavedLinkedDartObservation.capture(
+      ImportedLinkedDartDiagnosticsObservation.fromJson(
+        jsonEncode(diagnosticsData(seed)),
+        request: seed,
+      ),
+    );
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final root = await Directory.systemTemp.createTemp(
+      'asg-native-refusal-history-',
+    );
+    final databasePath = '${root.path}/records.db';
+    var database = await databaseFactoryIo.openDatabase(databasePath);
+    addTearDown(() async {
+      await database.close();
+      await root.delete(recursive: true);
+    });
+    var records = await StudioDatabase.migrate(database, preferences);
+    final initial = {
+      ImportedLinkedCommitCopyStore.key(compared.root):
+          compared.copyHistory.recordJson,
+      ImportedLinkedCommitEditStore.key(compared.root):
+          compared.editHistory.recordJson,
+      InspectedFolderStore.key: jsonEncode([compared.root]),
+      ImportedLinkedCommitEditComparisonStore.runtimeKey: jsonEncode(
+        RuntimeSetup(python: seed.python).toJson(),
+      ),
+      SavedLinkedDartObservationStore.key(compared.root): historical.recordJson,
+    };
+    for (final entry in initial.entries) {
+      await records.setString(entry.key, entry.value);
+    }
+    final before = await nativeRows(database);
+    // Change only the disposable SDK fixture. No installed SDK is read or changed.
+    File('${seed.sdkReviewRequest.sdkRoot}/version')
+        .writeAsStringSync('not-a-version\n');
+    var loads = 0, analysisOwners = 0;
+    final host = NativeImportedLinkedDartDiagnosticsHost(
+      loadAssets: () async {
+        loads++;
+        return {
+          for (final name in sdkAssets)
+            name: File('tools/$name').readAsStringSync(),
+        };
+      },
+      createDiagnosticsWorkspace: () {
+        analysisOwners++;
+        throw StateError('Analysis must not start after SDK refusal.');
+      },
+    );
+    final c = ImportedLinkedDartDiagnosticsController(
+      compared: compared,
+      observation: seed.sdkReviewRequest.comparisonObservation,
+      store: ImportedLinkedDartDiagnosticsStore(records),
+      host: host,
+    );
+    addTearDown(() async {
+      c.dispose();
+      await c.cleanupFuture;
+    });
+    await c.load();
+    expect(c.savedObservation!.recordJson, historical.recordJson);
+    expect(loads, 0);
+    final review = await c.prepareSdkReview(seed.sdkReviewRequest.sdkRoot);
+    expect(review, isNotNull);
+    expect(loads, 0);
+    await c.reviewSdk(review!);
+    expect(c.sdkReview!.status, ImportedLinkedDartSdkReviewStatus.refused);
+    expect(c.sdkReview!.sdk, isNull);
+    expect(c.lastSdkReview, isNull);
+    expect(c.sdkReviewCurrent, false);
+    expect(c.result, isNull);
+    expect(c.lastObserved, isNull);
+    expect(c.canDiagnose, false);
+    expect(c.canPrepareSave, false);
+    expect(await c.prepareObservationSave(), isNull);
+    await c.diagnose(seed);
+    expect((loads, analysisOwners), (1, 0));
+    expect(c.savedObservation!.recordJson, historical.recordJson);
+    expect(await nativeRows(database), before);
+    expect(host.cleanupConfirmed, true);
+    expect(c.cleanupUncertain, false);
+    expect(c.store.readBusy, false);
+    c.dispose();
+    await c.cleanupFuture;
+    expect(host.cleanupConfirmed, true);
+    await database.close();
+    database = await databaseFactoryIo.openDatabase(databasePath);
+    records = await StudioDatabase.migrate(database, preferences);
+    var reopenedLoads = 0;
+    final reopenedHost = NativeImportedLinkedDartDiagnosticsHost(
+      loadAssets: () async {
+        reopenedLoads++;
+        throw StateError('Historical loading must not start a native worker.');
+      },
+    );
+    final reopened = ImportedLinkedDartDiagnosticsController(
+      compared: compared,
+      observation: seed.sdkReviewRequest.comparisonObservation,
+      store: ImportedLinkedDartDiagnosticsStore(records),
+      host: reopenedHost,
+    );
+    addTearDown(() async {
+      reopened.dispose();
+      await reopened.cleanupFuture;
+    });
+    await reopened.load();
+    expect(reopened.savedObservation!.recordJson, historical.recordJson);
+    expect(
+      reopened.savedObservation!.observation.recordJson,
+      historical.observation.recordJson,
+    );
+    expect(reopened.savedObservation!.observation.authorizesExecution, false);
+    expect(reopened.savedObservation!.observation.verifiesProject, false);
+    expect(reopened.sdkReviewCurrent, false);
+    expect(reopened.canDiagnose, false);
+    expect(reopened.canPrepareSave, false);
+    expect(reopenedLoads, 0);
+    expect(await nativeRows(database), before);
   });
 
   test('original native SDK review returns a bound refusal for invalid synthetic SDK bytes', () async {
