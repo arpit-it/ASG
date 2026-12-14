@@ -80,11 +80,57 @@ class ImportedLinkedCommitSourceController extends BaseController {
   int _generation = 0;
   bool _busy = false, _working = false, _stopped = false, _valid = false;
   String? _error;
+  bool _retired = false, _applicationPending = false;
+  bool _cancelPending = false, _disposePending = false, _cleanupFailed = false;
+  int _notificationDepth = 0;
+  bool _notifierDisposed = false;
+  Future<void>? _cancelFuture, _disposeFuture;
+
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_retired || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
+  void _releaseIfSafe() {
+    final lease = _lease;
+    if (lease == null ||
+        _applicationPending ||
+        _cancelPending ||
+        _disposePending ||
+        _cleanupFailed ||
+        !host.cleanupConfirmed) {
+      return;
+    }
+    try {
+      store.requireLease(lease);
+      store.release(lease);
+      _lease = null;
+    } catch (_) {
+      _cleanupFailed = true;
+    }
+  }
+
   bool get supported => host.supported;
   bool get busy => _busy;
   bool get confirming => _confirmation != null || _planningConfirmation != null;
   bool get stopping => _working && _stopped;
-  bool get cleanupUncertain => !host.cleanupConfirmed;
+  bool get cleanupUncertain => _cleanupFailed || !host.cleanupConfirmed;
   bool get workerBlocked => store.readBusy && _lease == null;
   String? get error => _error;
   ImportedLinkedCommitSourceObservation? get observation => _observation;
@@ -236,6 +282,7 @@ class ImportedLinkedCommitSourceController extends BaseController {
     }
     final generation = ++_generation;
     _busy = true;
+    _applicationPending = true;
     _working = true;
     _stopped = false;
     _valid = false;
@@ -277,15 +324,15 @@ class ImportedLinkedCommitSourceController extends BaseController {
     } finally {
       if (!host.cleanupConfirmed) {
         try {
-          await host.cancel();
+          await _cancelOwned();
         } catch (_) {
           /* Keep uncertain ownership. */
         }
       }
-      if (host.cleanupConfirmed && _lease != null) {
-        store.release(_lease!);
-        _lease = null;
-      }
+      await _cancelFuture;
+      await _disposeFuture;
+      _applicationPending = false;
+      _releaseIfSafe();
       _busy = false;
       _working = false;
       update();
@@ -303,6 +350,7 @@ class ImportedLinkedCommitSourceController extends BaseController {
     _error = null;
     _planningSelected = null;
     _planningConfirmation = null;
+    _applicationPending = true;
     update();
     try {
       _alive(generation);
@@ -324,10 +372,9 @@ class ImportedLinkedCommitSourceController extends BaseController {
       if (!isDisposed) _error = 'Current linked source, planning metadata or saved requirements could not be reviewed.';
       return null;
     } finally {
-      if (_lease != null && host.cleanupConfirmed) {
-        store.release(_lease!);
-        _lease = null;
-      }
+      await _disposeFuture;
+      _applicationPending = false;
+      _releaseIfSafe();
       _busy = false;
       update();
     }
@@ -355,6 +402,7 @@ class ImportedLinkedCommitSourceController extends BaseController {
     }
     final generation = ++_generation;
     ImportedLinkedCommitContext? captured;
+    _applicationPending = true;
     _busy = true;
     _stopped = false;
     _error = null;
@@ -375,10 +423,9 @@ class ImportedLinkedCommitSourceController extends BaseController {
     } catch (_) {
       if (!isDisposed) _error = 'Planning review stopped or its source/requirements changed. Review again before opening a plan.';
     } finally {
-      if (_lease != null && host.cleanupConfirmed) {
-        store.release(_lease!);
-        _lease = null;
-      }
+      await _disposeFuture;
+      _applicationPending = false;
+      _releaseIfSafe();
       _busy = false;
       update();
     }
@@ -396,43 +443,74 @@ class ImportedLinkedCommitSourceController extends BaseController {
     return null;
   }
 
-  Future<void> cancel() async {
-    if (!canStop) return;
-    _stopped = true;
-    _valid = false;
-    update();
-    try {
-      if (_working) await host.cancel();
-    } catch (_) {
-      if (!isDisposed) {
-        _error = 'Worker cleanup is unconfirmed. New work remains blocked.';
+  Future<void> _cancelOwned() {
+    final existing = _cancelFuture;
+    if (existing != null) return existing;
+    _cancelPending = true;
+    final pending = Future<void>.microtask(() async {
+      try {
+        await host.cancel();
+      } catch (_) {
+        _cleanupFailed = true;
+        if (!isDisposed) {
+          _error = 'Worker cleanup is unconfirmed. New work remains blocked.';
+        }
+      } finally {
+        _cancelPending = false;
+        _cancelFuture = null;
+        _releaseIfSafe();
         update();
       }
-    }
+    });
+    _cancelFuture = pending;
+    return pending;
   }
 
+  Future<void> cancel() {
+    final existing = _cancelFuture;
+    if (existing != null) {
+      if (canStop) {
+        _stopped = true;
+        _valid = false;
+        update();
+      }
+      return existing;
+    }
+    if (!canStop) return Future<void>.value();
+    _stopped = true;
+    _valid = false;
+    // Register cleanup before notifying listeners that can synchronously retire
+    // this controller or reenter Stop.
+    final pending = _working ? _cancelOwned() : Future<void>.value();
+    update();
+    return pending;
+  }
+
+  // _disposeNotifier calls super.dispose exactly once after own notification unwinds.
   @override
+  // ignore: must_call_super
   void dispose() {
     if (isDisposed) return;
+    _retired = true;
     head.removeListener(_headChanged);
     _generation++;
     _stopped = true;
     _confirmation = null;
     _planningConfirmation = null;
     _planningSelected = null;
-    unawaited(
-      host.dispose().then<void>(
-        (_) {
-          if (host.cleanupConfirmed && _lease != null) {
-            store.release(_lease!);
-            _lease = null;
-          }
-        },
-        onError: (Object _, StackTrace _) {
-          /* Keep uncertain ownership. */
-        },
-      ),
-    );
-    super.dispose();
+    _disposePending = true;
+    final pending = Future<void>.sync(() async {
+      try {
+        await host.dispose();
+      } catch (_) {
+        _cleanupFailed = true;
+      } finally {
+        _disposePending = false;
+        _releaseIfSafe();
+      }
+    });
+    _disposeFuture = pending;
+    unawaited(pending);
+    _disposeNotifier();
   }
 }
