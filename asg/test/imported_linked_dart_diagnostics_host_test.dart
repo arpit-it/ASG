@@ -358,6 +358,7 @@ class SdkFixture {
   final processes = <CopyProcess>[], temps = <Directory>[];
   int starts = 0, loads = 0, tempCalls = 0;
   bool groupAlive = false;
+  bool preserveForRecovery = false;
   final kills = <int>[];
   void Function(int)? groupKill;
   Future<Map<String, String>> Function()? loading;
@@ -458,6 +459,11 @@ class SdkFixture {
   }
 
   Future<void> clean() async {
+    // matchingNativeSupportDiagnostic materializes copies beneath this exact
+    // pair.original.base; the real host's default scratch is separate and is
+    // never in temps. Preserve both fixture inputs and its fake SDK if original
+    // native cleanup is still uncertain, rather than recursively deleting them.
+    if (preserveForRecovery) return;
     for (final p in processes) {
       p.finish(-9);
     }
@@ -543,7 +549,7 @@ class CancelFaultSubscription implements StreamSubscription<List<int>> {
 
 class StreamFaultProcess implements Process {
   StreamFaultProcess(this.source, this.fault);
-  final CopyProcess source;
+  final Process source;
   final bool Function() fault;
   @override
   Stream<List<int>> get stdout => CancelFaultStream(source.stdout, fault);
@@ -558,6 +564,35 @@ class StreamFaultProcess implements Process {
   @override
   bool kill([ProcessSignal signal = ProcessSignal.sigterm]) =>
       source.kill(signal);
+}
+
+class NoNewRecoveryHost extends UnsupportedImportedLinkedDartDiagnosticsHost {
+  int workCalls = 0;
+  @override
+  Future<ImportedLinkedDartSdkReviewObservation> reviewSdk(
+    ImportedLinkedDartSdkReviewRequest r,
+  ) async {
+    workCalls++;
+    throw StateError('New host must not review.');
+  }
+
+  @override
+  Future<ImportedLinkedDartDiagnosticsObservation> diagnose(
+    ImportedLinkedDartDiagnosticsRequest r,
+  ) async {
+    workCalls++;
+    throw StateError('New host must not analyze.');
+  }
+
+  @override
+  Future<void> cancel() async {
+    workCalls++;
+  }
+
+  @override
+  Future<void> recover() async {
+    workCalls++;
+  }
 }
 
 Future<void> until(bool Function() check) async {
@@ -3925,6 +3960,166 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
     await owned.recoverEmpty();
     expect(owned.cleanupConfirmed, true);
   }, skip: !Platform.environment.containsKey('ASG_PUBLISHER_SDK'));
+
+  test(
+    'actual native SDK transport cancellation refusal recovers only original owner after navigation',
+    () async {
+      final seed = await matchingNativeSupportDiagnostic(
+        includeCapturedSupport: false,
+      );
+      final compared = seed.comparison;
+      // The helper consumes global f.request and materializes ONLY this pair's
+      // owned copy destinations. Installed SDK metadata is a separate read-only
+      // request, and default native scratch is owned exclusively by the host.
+      final fixtureBase = f.pair.original.base.path;
+      expect(compared.originalDestination, startsWith('$fixtureBase/'));
+      expect(compared.proposedDestination, startsWith('$fixtureBase/'));
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final databaseRoot = await Directory.systemTemp.createTemp(
+        'asg-native-retained-cleanup-',
+      );
+      final database = await databaseFactoryIo.openDatabase(
+        '${databaseRoot.path}/records.db',
+      );
+      final records = await StudioDatabase.migrate(database, preferences);
+      final initial = {
+        ImportedLinkedCommitCopyStore.key(compared.root):
+            compared.copyHistory.recordJson,
+        ImportedLinkedCommitEditStore.key(compared.root):
+            compared.editHistory.recordJson,
+        InspectedFolderStore.key: jsonEncode([compared.root]),
+        ImportedLinkedCommitEditComparisonStore.runtimeKey: jsonEncode(
+          RuntimeSetup(python: seed.python).toJson(),
+        ),
+      };
+      for (final entry in initial.entries) {
+        await records.setString(entry.key, entry.value);
+      }
+      final before = await nativeRows(database);
+      var refuseCancellation = true, starts = 0;
+      Process? original;
+      String? originalTemp;
+      // Only stdout subscription cancellation is refused BEFORE underlyingcancel.
+      // This is an adapter fault, not a real OS failure or an analyzer execution.
+      final host = NativeImportedLinkedDartDiagnosticsHost(
+        deadline: const Duration(seconds: 30),
+        loadAssets: () async => {
+          for (final name in sdkAssets)
+            name: File('tools/$name').readAsStringSync(),
+        },
+        startProcess:
+            (
+              executable,
+              arguments, {
+              required workingDirectory,
+              required runInShell,
+              required includeParentEnvironment,
+              required environment,
+            }) async {
+              expect(executable, seed.python);
+              expect(arguments.take(4), ['-I', '-S', '-B', '-c']);
+              expect(arguments[4], importedLinkedDartBootstrapEntry);
+              expect(arguments, hasLength(8));
+              expect(runInShell, false);
+              expect(includeParentEnvironment, false);
+              expect(environment, isEmpty);
+              starts++;
+              expect(starts, 1);
+              originalTemp = workingDirectory;
+              final child = await Process.start(
+                executable,
+                arguments,
+                workingDirectory: workingDirectory,
+                runInShell: runInShell,
+                includeParentEnvironment: includeParentEnvironment,
+                environment: environment,
+              );
+              original = child;
+              return StreamFaultProcess(child, () => refuseCancellation);
+            },
+      );
+      final old = ImportedLinkedDartDiagnosticsController(
+        compared: compared,
+        observation: seed.sdkReviewRequest.comparisonObservation,
+        store: ImportedLinkedDartDiagnosticsStore(records),
+        host: host,
+      );
+      final nextHost = NoNewRecoveryHost();
+      final next = ImportedLinkedDartDiagnosticsController(
+        compared: compared,
+        observation: seed.sdkReviewRequest.comparisonObservation,
+        store: ImportedLinkedDartDiagnosticsStore(records),
+        host: nextHost,
+      );
+      try {
+        await old.load();
+        final scope = await old.prepareSdkReview(
+          Platform.environment['ASG_PUBLISHER_SDK']!,
+        );
+        expect(scope, isNotNull);
+        await old.reviewSdk(scope!);
+        expect(starts, 1);
+        expect(await original!.exitCode, 0);
+        expect(
+          File('$originalTemp/sdk-session').readAsStringSync(),
+          original!.pid.toString(),
+        );
+        expect(host.cleanupConfirmed, false);
+        expect(old.store.readBusy, true);
+        expect(old.sdkReviewCurrent, false);
+        old.dispose();
+        await old.cleanupFuture;
+        await next.load();
+        expect(next.workerBlocked, true);
+        expect(next.canRecoverRetainedCleanup, true);
+        await next.recoverRetainedCleanup();
+        expect(host.cleanupConfirmed, false);
+        expect(next.store.readBusy, true);
+        expect(Directory(originalTemp!).existsSync(), true);
+        expect(await nativeRows(database), before);
+        expect(nextHost.workCalls, 0);
+        refuseCancellation = false;
+        await next.recoverRetainedCleanup();
+        expect(host.cleanupConfirmed, true);
+        expect(next.store.readBusy, false);
+        expect(Directory(originalTemp!).existsSync(), false);
+        expect(nextHost.workCalls, 0);
+        expect(starts, 1);
+        expect(next.sdkReviewCurrent, false);
+        expect(next.canDiagnose, false);
+        expect(next.result, isNull);
+        expect(next.lastObserved, isNull);
+        expect(await nativeRows(database), before);
+      } finally {
+        // Preserve before ANY await: failed cleanup or database close must not
+        // let global teardown remove inputs still held by the original owner.
+        f.preserveForRecovery = true;
+        // Known original capability only; never reset a lease or recursively
+        // remove uncertain native scratch.
+        refuseCancellation = false;
+        if (!old.isDisposed) {
+          old.dispose();
+          await old.cleanupFuture;
+        }
+        if (next.canRecoverRetainedCleanup) await next.recoverRetainedCleanup();
+        // Cleanup proof is independent of happy-path assertion success.
+        var safelyRetired = host.cleanupConfirmed && !old.store.readBusy;
+        if (safelyRetired) {
+          next.dispose();
+          await next.cleanupFuture;
+          safelyRetired = host.cleanupConfirmed && !old.store.readBusy;
+        }
+        await database.close();
+        if (safelyRetired) {
+          await databaseRoot.delete(recursive: true);
+          f.preserveForRecovery = false;
+        }
+      }
+    },
+    skip: !Platform.environment.containsKey('ASG_PUBLISHER_SDK'),
+    timeout: const Timeout(Duration(seconds: 90)),
+  );
 
   test('original native selected-file diagnostics existing SDK returns typed retired findings', () async {
     final root = Platform.environment['ASG_PUBLISHER_SDK']!;
