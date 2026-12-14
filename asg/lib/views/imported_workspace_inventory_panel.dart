@@ -2,6 +2,8 @@
 // Copyright 2026 Arpit Sinha
 import 'package:flutter/material.dart';
 
+import 'imported_workspace_inventory_read_history.dart';
+
 import '../controllers/imported_index_controller.dart';
 import '../controllers/imported_workspace_inventory_controller.dart';
 import '../models/imported_workspace_inventory_observation.dart';
@@ -46,6 +48,7 @@ class _ImportedWorkspaceInventoryPanelState
   void initState() {
     super.initState();
     controller = _create();
+    controller.reloadHistory();
   }
 
   @override
@@ -57,6 +60,7 @@ class _ImportedWorkspaceInventoryPanelState
         !identical(old.controller, widget.controller)) {
       final previous = controller;
       controller = _create();
+      controller.reloadHistory();
       if (!identical(previous, controller)) {
         previous.dispose();
         paths.clear();
@@ -98,7 +102,7 @@ class _ImportedWorkspaceInventoryPanelState
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Read regular-file names within these exact directories and bounded index bytes. Working-file contents are not read. No Git, ignore rules, filters, project commands or model requests run. Files and app records are not changed.',
+                'Read regular-file names within these exact directories and bounded index bytes. Working-file contents are not read. No Git, ignore rules, filters, project commands or model requests run. Repository files are not changed. This app records local attempt metadata: request, original index and input fingerprints, times, scope count, returned status and aggregate name counts. Up to 32 recent settled attempts, 32 uncompleted attempts and one previous returned summary are retained; older settled metadata is omitted. Fingerprints may correlate reads; storage is bounded per folder, not confidential or globally bounded. Counts do not establish Git untracked or deleted files.',
               ),
               SelectableText('Folder: ${request.root}'),
               if (request.roots case final roots?) ...[
@@ -296,6 +300,12 @@ class _ImportedWorkspaceInventoryPanelState
                         ),
                 ),
               ),
+            ImportedWorkspaceInventoryReadHistory(
+              journal: controller.history,
+              error: controller.historyError,
+              uncertainWrite: controller.journalUncertain,
+              reload: controller.reloadHistory,
+            ),
             if (controller.observation case final value?)
               ..._result(value, current: controller.observationCurrent),
             if (controller.lastObserved case final previous?)

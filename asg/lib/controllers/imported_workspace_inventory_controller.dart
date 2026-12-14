@@ -7,6 +7,8 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
 import '../models/imported_workspace_inventory_observation.dart';
+import '../models/imported_workspace_inventory_read_journal.dart';
+import '../services/imported_workspace_inventory_read_journal_store.dart';
 import 'imported_index_controller.dart';
 import '../services/imported_workspace_inventory_host.dart';
 import '../services/imported_workspace_inventory_store.dart';
@@ -59,7 +61,40 @@ class ImportedWorkspaceInventoryController extends BaseController {
       _cleanupFailed = false;
   Future<void>? _cancelFuture, _disposeFuture;
   Future<void>? get cleanupFuture => _disposeFuture ?? _cancelFuture;
-  String? _error;
+  String? _error, _historyError;
+  ImportedWorkspaceInventoryReadJournal? _history;
+  bool _journalUncertain = false;
+  ImportedWorkspaceInventoryReadJournalStore? _journalStore;
+  ImportedWorkspaceInventoryReadJournalStore get _journal => _journalStore ??=
+      ImportedWorkspaceInventoryReadJournalStore(store.records, root);
+  ImportedWorkspaceInventoryReadJournal? get history => _history;
+  String? get historyError => _historyError;
+  bool get journalUncertain => _journalUncertain;
+
+  /// A session-snapshot read only: never grants current result or worker authority.
+  void reloadHistory() {
+    if (isDisposed) return;
+    try {
+      _history = _journal.load();
+      _historyError = null;
+    } catch (_) {
+      _historyError = 'Saved workspace inventory history cannot be read. Its bytes are preserved; new reads for this folder are blocked.';
+    }
+    update();
+  }
+
+  void _settlementAllowed(int generation) {
+    if (isDisposed ||
+        generation != _generation ||
+        _lease == null ||
+        !host.cleanupConfirmed ||
+        _cancelPending ||
+        _cleanupFailed) {
+      throw StateError('Inventory outcome cannot be recorded.');
+    }
+    store.requireLease(_lease!);
+  }
+
   bool get supported => host.supported;
   bool get busy => _busy || _cancelPending || _disposePending;
   bool get confirming => _confirmation != null;
@@ -213,9 +248,23 @@ class ImportedWorkspaceInventoryController extends BaseController {
     _valid = false;
     _error = null;
     update();
+    ImportedWorkspaceInventoryReadReservation? reservation;
+    var reservationAttempted = false;
     try {
       _alive(generation);
       final selected = _selected!;
+      await store.verify(selected, () => _alive(generation));
+      _alive(generation);
+      reservationAttempted = true;
+      reservation = await _journal.reserve(
+        selected,
+        lease: _lease!,
+        authorize: () => _alive(generation),
+        settlementAuthorize: () => _settlementAllowed(generation),
+      );
+      _alive(generation);
+      reloadHistory();
+      // Recheck durable inputs and the original current index after notification.
       await store.verify(selected, () => _alive(generation));
       _alive(generation);
       final value = await host.inspect(expected);
@@ -231,12 +280,37 @@ class ImportedWorkspaceInventoryController extends BaseController {
         selected.indexObservation,
       );
       _alive(generation);
+      _history = await _journal.finish(reservation, observation: value);
+      _alive(generation);
       _observation = value;
       _resultRequest = expected;
       _resultInputs = selected.inputs;
       _valid = true;
       if (value.observed) _lastObserved = value;
     } catch (_) {
+      final outcomeWasAttempted = reservation?.finishAttempted ?? false;
+      if (reservation != null && !reservation.finishAttempted && !isDisposed) {
+        if (_cancelPending) await _cancelFuture;
+        if (!host.cleanupConfirmed) await _cancelOwned();
+        if (!isDisposed && host.cleanupConfirmed && !_cleanupFailed) {
+          try {
+            _history = await _journal.finish(
+              reservation,
+              localState: _stopped
+                  ? ImportedWorkspaceInventoryReadState.stoppedLocally
+                  : ImportedWorkspaceInventoryReadState.failedLocally,
+            );
+          } catch (_) {
+            _journalUncertain = true;
+          }
+        }
+      }
+      if (reservationAttempted &&
+          (reservation == null || outcomeWasAttempted)) {
+        // A failed acknowledgement is not repaired using cached equality.
+        // This flag remains visible even after a session-history reload.
+        _journalUncertain = true;
+      }
       if (!isDisposed) {
         _error = host.cleanupConfirmed
             ? 'Inventory stopped, inputs changed or the result could not be confirmed. Previous evidence is historical.'

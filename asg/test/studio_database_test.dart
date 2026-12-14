@@ -3,6 +3,9 @@
 
 import 'dart:io';
 
+import 'package:asg/models/imported_workspace_inventory_read_journal.dart';
+import 'package:asg/services/imported_workspace_inventory_read_journal_store.dart';
+
 import 'package:asg/models/imported_workfile_read_journal.dart';
 import 'package:asg/services/imported_workfile_read_journal_store.dart';
 
@@ -28,6 +31,25 @@ import 'session_proposal_request_test.dart' show requestMetadata;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('inventory journal strict key binding and malformed row refusal', () {
+    final key = ImportedWorkspaceInventoryReadJournalStore.key('/project');
+    final raw = ImportedWorkspaceInventoryReadJournal.empty(
+      key.substring(ImportedWorkspaceInventoryReadJournalStore.prefix.length),
+    ).encode();
+    expect(() => StudioDatabase.validate(key, raw), returnsNormally);
+    expect(
+      () => StudioDatabase.validate(
+        ImportedWorkspaceInventoryReadJournalStore.key('/other'),
+        raw,
+      ),
+      throwsFormatException,
+    );
+    expect(
+      () => StudioDatabase.validate(key, '{"private":"bad"}'),
+      throwsFormatException,
+    );
+  });
+
   test(
     'working-file journal registry validates key binding and malformed row',
     () {

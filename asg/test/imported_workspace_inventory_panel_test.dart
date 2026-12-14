@@ -5,6 +5,9 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:asg/services/imported_workspace_inventory_read_journal_store.dart';
+import 'package:asg/models/imported_workspace_inventory_read_journal.dart';
+import 'package:asg/services/inspected_folder_store.dart';
 import 'package:asg/models/imported_workspace_inventory_observation.dart';
 import 'package:asg/views/imported_workspace_inventory_panel.dart';
 import 'package:asg/views/imported_index_panel.dart';
@@ -140,7 +143,16 @@ void main() {
         find.text('lib/new.dart — not declared by this index'),
         findsOneWidget,
       );
-      expect(r.updatesSeen.every((m) => m.isEmpty), true);
+      expect(
+        r.updatesSeen.every(
+          (m) => m.keys.every(
+            (key) =>
+                key ==
+                ImportedWorkspaceInventoryReadJournalStore.key('/project'),
+          ),
+        ),
+        true,
+      );
       await tester.pumpWidget(const SizedBox());
       index.dispose();
     },
@@ -410,6 +422,137 @@ void main() {
           await tester.pump();
         }
       }
+    },
+  );
+  testWidgets(
+    'restored inventory history is visible with no current index or in-memory last result',
+    (t) async {
+      t.view.physicalSize = const Size(320, 900);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final r = await baseline.indexRecords();
+      final key = ImportedWorkspaceInventoryReadJournalStore.key('/project');
+      final journal =
+          ImportedWorkspaceInventoryReadJournal.empty(
+            InspectedFolderStore.workspaceId('/project'),
+          ).reserve(
+            inventoryId: 'a' * 32,
+            requestDigest: 'b' * 64,
+            indexRequestDigest: 'c' * 64,
+            indexObservationDigest: 'd' * 64,
+            inputDigest: 'e' * 64,
+            selectedScopeCount: 1,
+            linked: false,
+            startedAt: DateTime.utc(2026),
+          );
+      r.values[key] = journal.encode();
+      final index = baseline.indexController(
+        r,
+        baseline.IndexHost()..available = false,
+      );
+      final host = InventoryHost()..available = false;
+      final c = inventoryController(r, host, index);
+      final before = Map.of(r.values), writes = r.updatesSeen.length;
+      await t.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ImportedWorkspaceInventoryPanel(
+                root: '/project',
+                records: r,
+                index: index,
+                controller: c,
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(c.lastObserved, isNull);
+      expect(c.index.observationCurrent, false);
+      expect(
+        find.text('Previous workspace-name attempts — history only'),
+        findsOneWidget,
+      );
+      await t.ensureVisible(
+        find.text('Previous workspace-name attempts — history only'),
+      );
+      await t.tap(find.text('Previous workspace-name attempts — history only'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Reload session history'));
+      await t.tap(find.text('Reload session history'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Inventory 1 · reserved'));
+      await t.tap(find.text('Inventory 1 · reserved'));
+      await t.pumpAndSettle();
+      expect(
+        find.text(
+          'Completion was not recorded; whether the helper started, finished or cleaned up cannot be determined from this history.',
+        ),
+        findsOneWidget,
+      );
+      expect(host.calls, 0);
+      expect(c.observationCurrent, false);
+      expect(c.resultRequest, isNull);
+      expect(r.values, before);
+      expect(r.updatesSeen.length, writes);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+      await t.pump();
+      index.dispose();
+    },
+  );
+  testWidgets(
+    'unavailable current index still exposes private corrupt-history error and read-only reload',
+    (t) async {
+      final r = await baseline.indexRecords();
+      final index = baseline.indexController(
+        r,
+        baseline.IndexHost()..available = false,
+      );
+      final host = InventoryHost()..available = false,
+          c = inventoryController(r, host, index);
+      r.values[ImportedWorkspaceInventoryReadJournalStore.key('/project')] =
+          'PRIVATE_BAD_HISTORY';
+      final before = Map.of(r.values);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ImportedWorkspaceInventoryPanel(
+                root: '/project',
+                records: r,
+                index: index,
+                controller: c,
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(
+        find.text('Previous workspace-name attempts — history only'),
+        findsOneWidget,
+      );
+      await t.tap(find.text('Previous workspace-name attempts — history only'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Its bytes are preserved'), findsOneWidget);
+      expect(find.textContaining('PRIVATE_BAD'), findsNothing);
+      await t.ensureVisible(find.text('Reload session history'));
+      await t.tap(find.text('Reload session history'));
+      await t.pumpAndSettle();
+      expect(r.values, before);
+      expect(host.calls, 0);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+      await t.pump();
+      index.dispose();
     },
   );
 }
