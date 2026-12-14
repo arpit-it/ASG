@@ -25,7 +25,26 @@ class ImportedSourceProposalController extends BaseController {
   final ImportedSourceContext? context;
   bool get historyOnly => context == null;
   final ImportedSourceProposalStore store;
-  int _generation = 0;
+  int _generation = 0, _notificationDepth = 0;
+  bool _retired = false, _notifierDisposePending = false;
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      if (_notificationDepth == 0 && _notifierDisposePending) {
+        _notifierDisposePending = false;
+        super.dispose();
+      }
+    }
+  }
+
   bool _busy = false, _ready = false, _stale = false;
   String? _error;
   ImportedPlan? _plan;
@@ -195,7 +214,14 @@ class ImportedSourceProposalController extends BaseController {
 
   @override
   void dispose() {
+    if (isDisposed) return;
+    _retired = true;
     _generation++;
-    super.dispose();
+    // Retire now; only notifier teardown waits for listener unwind.
+    if (_notificationDepth == 0) {
+      super.dispose();
+    } else {
+      _notifierDisposePending = true;
+    }
   }
 }

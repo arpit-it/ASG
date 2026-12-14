@@ -4,9 +4,11 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/foundation.dart';
 import 'package:asg/controllers/imported_head_index_controller.dart';
 import 'package:asg/controllers/imported_linked_commit_source_controller.dart';
 import 'package:asg/models/imported_linked_commit_source_intent.dart';
+import 'package:asg/models/project_inspection.dart';
 import 'package:asg/models/imported_linked_commit_source_history.dart';
 import 'package:asg/models/imported_linked_commit_source_observation.dart';
 import 'package:asg/services/imported_linked_commit_source_host.dart';
@@ -26,6 +28,8 @@ class SourceHost implements ImportedLinkedCommitSourceHost {
   bool clean = true, failCancel = false, available = true, refused = false;
   Completer<ImportedLinkedCommitSourceObservation>? gate;
   void Function()? onRead;
+  Future<void> Function()? onCancel, onDispose;
+  int cancels = 0, disposals = 0;
   @override
   bool get supported => available;
   @override
@@ -71,6 +75,8 @@ class SourceHost implements ImportedLinkedCommitSourceHost {
 
   @override
   Future<void> cancel() async {
+    cancels++;
+    await onCancel?.call();
     if (failCancel) throw StateError('private cleanup failure');
     clean = true;
     if (gate != null && !gate!.isCompleted) {
@@ -79,7 +85,11 @@ class SourceHost implements ImportedLinkedCommitSourceHost {
   }
 
   @override
-  Future<void> dispose() => cancel();
+  Future<void> dispose() async {
+    disposals++;
+    await onDispose?.call();
+    await cancel();
+  }
 }
 
 Future<ImportedHeadIndexController> readyHead(ProposalRecords records) async {
@@ -124,8 +134,329 @@ Future<void> readSource(ImportedLinkedCommitSourceController c) async {
   await c.inspect(r!, confirmed: true);
 }
 
+class HeldSourceStore extends ImportedLinkedCommitSourceStore {
+  HeldSourceStore(super.records);
+  Object? acquired;
+  @override
+  Object acquire() => acquired = super.acquire();
+  String? hold;
+  final entered = Completer<void>(), resume = Completer<void>();
+  int verifies = 0;
+  Future<void> pause(String point) async {
+    if (hold != point) return;
+    entered.complete();
+    await resume.future;
+  }
+
+  @override
+  Future<void> verify(
+    ImportedLinkedCommitSourceSnapshot selected,
+    void Function() alive,
+  ) async {
+    final stage = ++verifies == 1 ? 'pre' : 'post';
+    await pause(stage);
+    await super.verify(selected, alive);
+    await pause('${stage}Ack');
+  }
+
+  @override
+  Future<Map<String, String?>> save(
+    ImportedLinkedCommitSourceSnapshot selected,
+    ImportedLinkedCommitSourceObservation observation,
+    void Function() alive,
+  ) async {
+    await pause('save');
+    final value = await super.save(selected, observation, alive);
+    await pause('saveAck');
+    return value;
+  }
+
+  @override
+  Future<void> verifyPlanning(
+    ImportedLinkedPlanningSelection selected,
+    void Function() alive,
+  ) async {
+    await pause('planning');
+    await super.verifyPlanning(selected, alive);
+    await pause('planningAck');
+  }
+}
+
+ImportedLinkedCommitSourceController heldSource(
+  ProposalRecords records,
+  ImportedHeadIndexController head,
+  SourceHost host,
+  HeldSourceStore store,
+) {
+  var nonce = 0;
+  return ImportedLinkedCommitSourceController(
+      root: '/project',
+      head: head,
+      store: store,
+      host: host,
+      readId: () => (++nonce).toRadixString(16).padLeft(32, '0'),
+    )
+    ..setCommit('b' * 40)
+    ..setPaths(['lib/main.dart']);
+}
+
+final sourceInspection = ProjectInspection(
+  root: '/project',
+  packageName: 'sample',
+  dartSdk: '^3.0.0',
+  runners: ['macos'],
+);
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'explicit Stop joins automatic cleanup and immediately publishes intent',
+    () async {
+      final records = await indexRecords();
+      final head = await readyHead(records), host = SourceHost();
+      final c = sourceController(records, head, host);
+      final request = await c.prepare();
+      final before = Map.of(records.values), cleanupAck = Completer<void>();
+      host.onRead = () {
+        host.clean = false;
+      };
+      host.onCancel = () => cleanupAck.future;
+      final pending = c.inspect(request!, confirmed: true);
+      await waitUntil(() => host.cancels == 1);
+      expect(c.canStop, true);
+      expect(c.stopping, false);
+      var notifications = 0;
+      c.addListener(() {
+        notifications++;
+      });
+      final stopping = c.cancel();
+      expect(c.stopping, true);
+      expect(c.canStop, false);
+      expect(notifications, 1);
+      final sameStop = c.cancel();
+      expect(identical(stopping, sameStop), true);
+      expect(notifications, 1);
+      expect(host.cancels, 1);
+      cleanupAck.complete();
+      await stopping;
+      await pending;
+      expect(host.cancels, 1);
+      expect(c.observation, null);
+      expect(records.values, before);
+      expect(ImportedLinkedCommitSourceStore(records).readBusy, false);
+      closeSource(c, head);
+    },
+  );
+  test(
+    'failed original cleanup response stays fail closed without cleanup replay',
+    () async {
+      final records = await indexRecords();
+      final head = await readyHead(records), host = SourceHost();
+      final store = HeldSourceStore(records);
+      final c = heldSource(records, head, host, store);
+      final request = await c.prepare();
+      store.verifies = 0;
+      store.hold = 'pre';
+      final pending = c.inspect(request!, confirmed: true);
+      await store.entered.future;
+      final before = Map.of(records.values);
+      host.failCancel = true;
+      await c.cancel();
+      store.resume.complete();
+      await pending;
+      expect(host.cancels, 1);
+      expect(c.cleanupUncertain, true);
+      expect(store.readBusy, true);
+      expect(store.acquire, throwsStateError);
+      expect(records.values, before);
+      // A later optimistic flag does not prove the failed original response.
+      host.failCancel = false;
+      c.dispose();
+      await Future<void>.delayed(Duration.zero);
+      expect(store.readBusy, true);
+      expect(host.disposals, 1);
+      expect(host.cancels, 2);
+      // Reconcile only this supplied fixture's exact token for teardown.
+      store.release(store.acquired!);
+      head.dispose();
+      closeWorkfile(head.workfile);
+    },
+  );
+  for (final disposeFirst in [false, true]) {
+    test(
+      'original cleanup responses retain ownership ${disposeFirst ? 'dispose' : 'cancel'} first',
+      () async {
+        final records = await indexRecords();
+        final head = await readyHead(records), host = SourceHost();
+        final store = HeldSourceStore(records);
+        final c = heldSource(records, head, host, store);
+        final request = await c.prepare();
+        store.verifies = 0;
+        store.hold = 'pre';
+        final pending = c.inspect(request!, confirmed: true);
+        await store.entered.future;
+        final cancelAck = Completer<void>(), disposeAck = Completer<void>();
+        host.onCancel = () =>
+            host.cancels == 1 ? cancelAck.future : Future<void>.value();
+        host.onDispose = () => disposeAck.future;
+        final stopping = c.cancel();
+        await waitUntil(() => host.cancels == 1);
+        c.dispose();
+        store.resume.complete();
+        if (disposeFirst) {
+          disposeAck.complete();
+        } else {
+          cancelAck.complete();
+        }
+        await Future<void>.delayed(Duration.zero);
+        expect(store.readBusy, true);
+        expect(store.acquire, throwsStateError);
+        if (disposeFirst) {
+          cancelAck.complete();
+        } else {
+          disposeAck.complete();
+        }
+        await stopping;
+        await pending;
+        await waitUntil(() => !store.readBusy);
+        expect(host.disposals, 1);
+        head.dispose();
+        closeWorkfile(head.workfile);
+      },
+    );
+  }
+  test('retired original frame cannot release a replacement token', () async {
+    final records = await indexRecords();
+    final head = await readyHead(records), host = SourceHost();
+    final store = HeldSourceStore(records);
+    final c = heldSource(records, head, host, store);
+    final request = await c.prepare();
+    store.verifies = 0;
+    store.hold = 'pre';
+    final pending = c.inspect(request!, confirmed: true);
+    await store.entered.future;
+    final original = store.acquired!;
+    store.release(original);
+    final competing = ImportedLinkedCommitSourceStore(records);
+    final replacement = competing.acquire();
+    c.dispose();
+    store.resume.complete();
+    await pending;
+    await Future<void>.delayed(Duration.zero);
+    competing.requireLease(replacement);
+    expect(competing.readBusy, true);
+    competing.release(replacement);
+    head.dispose();
+    closeWorkfile(head.workfile);
+  });
+  for (final stop in [false, true]) {
+    test(
+      'own ${stop ? 'Stop' : 'busy'} notification retires without notifier error',
+      () async {
+        final records = await indexRecords();
+        final head = await readyHead(records), host = SourceHost();
+        final store = HeldSourceStore(records);
+        final c = heldSource(records, head, host, store);
+        final request = await c.prepare();
+        final before = Map.of(records.values);
+        final errors = <FlutterErrorDetails>[];
+        final old = FlutterError.onError;
+        FlutterError.onError = errors.add;
+        try {
+          c.addListener(() {
+            if (stop ? !c.canStop && c.busy : c.busy) c.dispose();
+          });
+          if (stop) host.gate = Completer();
+          final pending = c.inspect(request!, confirmed: true);
+          if (stop) {
+            await waitUntil(() => host.calls == 1);
+            final first = c.cancel(), second = c.cancel();
+            expect(identical(first, second), true);
+            await first;
+          }
+          await pending;
+          await Future<void>.delayed(Duration.zero);
+          expect(errors, isEmpty);
+          expect(c.isDisposed, true);
+          expect(host.disposals, 1);
+          expect(host.calls, stop ? 1 : 0);
+          expect(records.values, before);
+          expect(store.readBusy, false);
+        } finally {
+          FlutterError.onError = old;
+          c.dispose();
+          head.dispose();
+          closeWorkfile(head.workfile);
+        }
+      },
+    );
+  }
+  for (final stage in ['pre', 'preAck', 'post', 'postAck', 'save', 'saveAck']) {
+    test(
+      'original source $stage response retains ownership through clean disposal',
+      () async {
+        final records = await indexRecords();
+        final head = await readyHead(records), host = SourceHost();
+        final store = HeldSourceStore(records);
+        final c = heldSource(records, head, host, store);
+        await readSource(c);
+        final previous = c.observation;
+        final request = await c.prepare();
+        store.verifies = 0;
+        store.hold = stage;
+        final pending = c.inspect(request!, confirmed: true);
+        await store.entered.future;
+        final durable = Map.of(records.values);
+        c.dispose();
+        await Future<void>.delayed(Duration.zero);
+        final competing = ImportedLinkedCommitSourceStore(records);
+        expect(host.cleanupConfirmed, true);
+        expect(competing.readBusy, true);
+        expect(competing.acquire, throwsStateError);
+        store.resume.complete();
+        await pending;
+        expect(competing.readBusy, false);
+        expect(records.values, durable);
+        expect(c.observation, same(previous));
+        head.dispose();
+        closeWorkfile(head.workfile);
+      },
+    );
+  }
+  for (final review in [false, true]) {
+    for (final stage in ['planning', 'planningAck']) {
+      test(
+        'original ${review ? 'review' : 'capture'} $stage retains ownership through clean disposal',
+        () async {
+          final records = await indexRecords();
+          final head = await readyHead(records), host = SourceHost();
+          final store = HeldSourceStore(records);
+          final c = heldSource(records, head, host, store);
+          await readSource(c);
+          final context = review
+              ? await c.preparePlanning(sourceInspection)
+              : null;
+          store.hold = stage;
+          final pending = review
+              ? c.reviewPlanning(context!, confirmed: true)
+              : c.preparePlanning(sourceInspection);
+          await store.entered.future;
+          final before = Map.of(records.values), calls = host.calls;
+          c.dispose();
+          await Future<void>.delayed(Duration.zero);
+          expect(store.readBusy, true);
+          expect(store.acquire, throwsStateError);
+          store.resume.complete();
+          expect(await pending, null);
+          expect(store.readBusy, false);
+          expect(records.values, before);
+          expect(host.calls, calls);
+          head.dispose();
+          closeWorkfile(head.workfile);
+        },
+      );
+    }
+  }
   test('exact single-use consent saves only app history after read and leaves input records intact', () async {
     final records = await indexRecords();
     final head = await readyHead(records), host = SourceHost();

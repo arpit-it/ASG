@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/foundation.dart' show FlutterError;
 import 'package:asg/controllers/imported_source_proposal_controller.dart';
 import 'package:asg/models/imported_plan.dart';
 import 'package:asg/services/imported_plan_store.dart';
@@ -49,6 +50,7 @@ Future<ProposalRecords> proposalRecords() async {
       recordedAt: DateTime.utc(2026),
     ).toJson(),
   );
+  records.updatesSeen.clear(); // Setup is outside the proposal workflow.
   return records;
 }
 
@@ -307,4 +309,62 @@ void main() {
       c.dispose();
     },
   );
+  for (final operation in ['load', 'preview', 'save']) {
+    for (final atEnd in [false, true]) {
+      test(
+        'authored-source proposal $operation notification retires safely final=$atEnd',
+        () async {
+          final records = await proposalRecords(),
+              c = proposalController(records);
+          await c.load();
+          await c.preview('lib/main.dart', '// prior authored draft');
+          await c.save(c.proposal!);
+          if (operation == 'save') {
+            await c.preview('lib/main.dart', '// reviewed next draft');
+          }
+          final priorDraft = c.proposal!,
+              priorSaved = c.saved!.encode(),
+              before = Map.of(records.values);
+          final errors = <Object>[], oldHandler = FlutterError.onError;
+          FlutterError.onError = (details) => errors.add(details.exception);
+          addTearDown(() => FlutterError.onError = oldHandler);
+          c.addListener(() {
+            if (atEnd ? !c.busy : c.busy) {
+              c.dispose();
+            }
+          });
+          if (operation == 'load') {
+            await c.load();
+          } else if (operation == 'preview') {
+            await c.preview('lib/main.dart', '// completed next draft');
+          } else {
+            await c.save(c.proposal!);
+          }
+          expect(errors, isEmpty);
+          expect(c.isDisposed, true);
+          expect(c.canPreview, false);
+          expect(c.canSave, false);
+          final key = ImportedSourceProposalStore.key('/project');
+          if (operation == 'save' && atEnd) {
+            expect(c.saved!.proposal.matches(priorDraft), true);
+            expect(records.values, {...before, key: c.saved!.encode()});
+          } else {
+            expect(c.saved!.encode(), priorSaved);
+            expect(records.values, before);
+          }
+          expect(
+            c.proposal!.replacement,
+            operation == 'preview' && atEnd
+                ? '// completed next draft'
+                : priorDraft.replacement,
+          );
+          final settled = Map.of(records.values);
+          await c.load();
+          await c.preview('lib/main.dart', '// retired action');
+          await c.save(priorDraft);
+          expect(records.values, settled);
+        },
+      );
+    }
+  }
 }
