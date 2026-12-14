@@ -432,6 +432,87 @@ void main() {
     );
   }
 
+  for (final status in [
+    SessionProposalRequestStatus.failedLocally,
+    SessionProposalRequestStatus.cancelledLocally,
+  ]) {
+    test('native stale $status outcome preserves a newer request', () async {
+      final root = await Directory.systemTemp.createTemp(
+        'asg-request-outcome-',
+      );
+      final dbPath = '${root.path}/records.db';
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      var db = await databaseFactoryIo.openDatabase(dbPath);
+      try {
+        final first = await StudioDatabase.migrate(db, preferences);
+        for (final entry in records.values.entries) {
+          await first.setString(entry.key, entry.value);
+        }
+        final old = SessionProposalRequestStore(first, project.id, 'initial');
+        Future<SessionProposalRequest> admit(
+          SessionProposalRequestStore owner,
+        ) => owner.reserve(
+          project: project,
+          binding: binding,
+          workingRecord: working,
+          originals: originals,
+          modelRequest: model,
+          authorize: () {},
+        );
+        await admit(old);
+        final second = await StudioDatabase.migrate(db, preferences);
+        final current = SessionProposalRequestStore(
+          second,
+          project.id,
+          'initial',
+        );
+        await admit(current);
+        expect(old.load().requests, hasLength(1));
+        expect(current.load().requests, hasLength(2));
+        final before = {
+          for (final row in await StoreRef<String, String>('records').find(db))
+            row.key: row.value,
+        };
+        await expectLater(old.finish(status), throwsStateError);
+        await expectLater(old.finish(status), throwsStateError);
+        expect(old.returnedOrigin, isNull);
+        expect({
+          for (final row in await StoreRef<String, String>('records').find(db))
+            row.key: row.value,
+        }, before);
+        // The current original owner can settle only its second request.
+        await current.finish(status);
+        final expected = {...before, current.key: current.load().encode()};
+        expect(current.load().requests.map((r) => r.status), [
+          SessionProposalRequestStatus.reserved,
+          status,
+        ]);
+        await db.close();
+        db = await databaseFactoryIo.openDatabase(dbPath);
+        final reopened = await StudioDatabase.migrate(db, preferences);
+        final historical = SessionProposalRequestStore(
+          reopened,
+          project.id,
+          'initial',
+        );
+        expect(historical.load().requests.map((r) => r.status), [
+          SessionProposalRequestStatus.reserved,
+          status,
+        ]);
+        await historical.finish(SessionProposalRequestStatus.failedLocally);
+        expect(historical.returnedOrigin, isNull);
+        expect({
+          for (final row in await StoreRef<String, String>('records').find(db))
+            row.key: row.value,
+        }, expected);
+      } finally {
+        await db.close();
+        await root.delete(recursive: true);
+      }
+    });
+  }
+
   test('actual native database reopen retains unresolved metadata with no replay or writes', () async {
     final root = await Directory.systemTemp.createTemp('asg-initial-request-');
     SharedPreferences.setMockInitialValues({});
