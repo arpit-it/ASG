@@ -28,7 +28,26 @@ class ImportedLinkedCommitEditComparisonController extends BaseController {
   ImportedLinkedCommitEditComparisonObservation? _result, _lastObserved;
   Map<String, String?>? _resultInputs;
   Object? _lease;
-  int _generation = 0;
+  int _generation = 0, _notificationDepth = 0;
+  bool _retired = false, _notifierDisposePending = false;
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      if (_notificationDepth == 0 && _notifierDisposePending) {
+        _notifierDisposePending = false;
+        super.dispose();
+      }
+    }
+  }
+
   bool _busy = false,
       _checking = false,
       _stopped = false,
@@ -36,6 +55,9 @@ class ImportedLinkedCommitEditComparisonController extends BaseController {
       _resultValid = false,
       _cleanupBlocked = false,
       _inFlight = false;
+  bool _cancelPending = false, _disposePending = false;
+  Future<void>? _cancelFuture, _disposeFuture;
+  Future<void>? get cleanupFuture => _disposeFuture ?? _cancelFuture;
   String? _error;
   ImportedLinkedCommitEditComparisonRequest? get request => _selected?.request;
   ImportedLinkedCommitEditComparisonRequest? get resultRequest =>
@@ -44,13 +66,14 @@ class ImportedLinkedCommitEditComparisonController extends BaseController {
   ImportedLinkedCommitEditComparisonObservation? get lastObserved =>
       _lastObserved;
   String? get error => _error;
-  bool get busy => _busy;
+  bool get busy => _busy || _inFlight || _cancelPending || _disposePending;
   bool get cleanupUncertain => _cleanupBlocked || !host.cleanupConfirmed;
   bool get workerBlocked => store.readBusy && _lease == null;
-  bool get canStop => !isDisposed && _busy && _checking;
+  bool get canStop =>
+      !isDisposed && _busy && _checking && _lease != null && !_stopped;
   bool get canCompare =>
       !isDisposed &&
-      !_busy &&
+      !busy &&
       _ready &&
       host.supported &&
       !cleanupUncertain &&
@@ -103,7 +126,7 @@ class ImportedLinkedCommitEditComparisonController extends BaseController {
   }
 
   Future<void> load() async {
-    if (isDisposed || _busy || cleanupUncertain) return;
+    if (isDisposed || busy || cleanupUncertain) return;
     final generation = ++_generation;
     _busy = true;
     _ready = false;
@@ -141,7 +164,7 @@ class ImportedLinkedCommitEditComparisonController extends BaseController {
   Future<void> compare(
     ImportedLinkedCommitEditComparisonRequest expected,
   ) async {
-    if (isDisposed || _busy) return;
+    if (isDisposed || busy) return;
     if (!canCompare || !identical(expected, request)) {
       _error = 'Selected copy review changed. Reload before comparing.';
       update();
@@ -195,12 +218,10 @@ class ImportedLinkedCommitEditComparisonController extends BaseController {
             : 'Comparison cleanup is unconfirmed. Shared ownership is retained; reconcile the worker before reopening.';
       }
     } finally {
-      if (!host.cleanupConfirmed) {
-        try {
-          await host.cancel();
-        } catch (_) {
-          _cleanupBlocked = true;
-        }
+      if (_cancelPending) {
+        await _cancelFuture;
+      } else if (!host.cleanupConfirmed) {
+        await _cancelOwned();
       }
       _observeCleanup(host.lastObservation);
       _inFlight = false;
@@ -214,15 +235,35 @@ class ImportedLinkedCommitEditComparisonController extends BaseController {
   Future<void> stop() async {
     if (!canStop) return;
     _stopped = true;
-    update();
+    await _cancelOwned(notify: true);
+  }
+
+  Future<void> _cancelOwned({bool notify = false}) {
+    if (_cancelPending) {
+      if (notify) update();
+      return _cancelFuture!;
+    }
+    _cancelPending = true;
+    // Register the original cleanup future before callbacks or notifications.
+    final future = Future<void>.microtask(_settleCancellation);
+    _cancelFuture = future;
+    if (notify) update();
+    return future;
+  }
+
+  Future<void> _settleCancellation() async {
     try {
       await host.cancel();
     } catch (_) {
       _cleanupBlocked = true;
       if (!isDisposed) {
         _error = 'Comparison cleanup is unconfirmed. New work remains blocked.';
-        update();
       }
+    } finally {
+      _observeCleanup(host.lastObservation);
+      _cancelPending = false;
+      _releaseIfSafe();
+      update();
     }
   }
 
@@ -231,29 +272,49 @@ class ImportedLinkedCommitEditComparisonController extends BaseController {
   }
 
   void _releaseIfSafe() {
-    if (!_inFlight && !cleanupUncertain && _lease != null) {
-      store.release(_lease!);
+    final lease = _lease;
+    if (_inFlight ||
+        _cancelPending ||
+        _disposePending ||
+        cleanupUncertain ||
+        lease == null) {
+      return;
+    }
+    try {
+      store.requireLease(lease);
+      store.release(lease);
       _lease = null;
+    } catch (_) {
+      _cleanupBlocked = true;
     }
   }
 
   @override
   void dispose() {
     if (isDisposed) return;
+    _retired = true;
     _generation++;
     _stopped = true;
-    unawaited(
-      host.dispose().then<void>(
-        (_) {
-          _observeCleanup(host.lastObservation);
-          // The pending codec/compare still owns its final settlement and lease.
-          if (!_busy) _releaseIfSafe();
-        },
-        onError: (Object _, StackTrace _) {
-          _cleanupBlocked = true;
-        },
-      ),
-    );
-    super.dispose();
+    _disposePending = true;
+    // Retire immediately. Only notifier teardown waits for notification unwind.
+    if (_notificationDepth == 0) {
+      super.dispose();
+    } else {
+      _notifierDisposePending = true;
+    }
+    _disposeFuture = _settleDisposal();
+  }
+
+  Future<void> _settleDisposal() async {
+    try {
+      await host.dispose();
+    } catch (_) {
+      _cleanupBlocked = true;
+    } finally {
+      _observeCleanup(host.lastObservation);
+      _disposePending = false;
+      // The original app/codec frame still owns settlement and its lease.
+      if (!_busy) _releaseIfSafe();
+    }
   }
 }
