@@ -26,6 +26,30 @@ class HtmlReviewedProjectCheckController extends BaseController {
        _now = now ?? (() => DateTime.now().toUtc()) {
     _loadHistory();
   }
+  bool _retired = false, _notifierDisposed = false;
+  int _notificationDepth = 0;
+
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_retired || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
   final SavedReviewedHtml saved;
   final void Function() authorizeSource;
   final HtmlReviewedRunner runner;
@@ -208,13 +232,17 @@ class HtmlReviewedProjectCheckController extends BaseController {
     update();
   }
 
+  // Withdraw check authority immediately; defer only active notifier teardown.
   @override
+  // ignore: must_call_super
   void dispose() {
+    if (isDisposed) return;
+    _retired = true;
     _timer?.cancel();
     _timer = null;
     _generation++;
     _review = null;
     _result = null;
-    super.dispose();
+    _disposeNotifier();
   }
 }
