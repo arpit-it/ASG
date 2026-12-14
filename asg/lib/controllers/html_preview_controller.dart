@@ -12,6 +12,30 @@ class HtmlPreviewController extends BaseController {
     this.service, {
     this.deadline = const Duration(seconds: 10),
   }) : assert(deadline > Duration.zero);
+  bool _retired = false, _notifierDisposed = false;
+  int _notificationDepth = 0;
+
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_retired || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
   final HtmlPreview service;
   final Duration deadline;
   Uri? _url;
@@ -149,15 +173,18 @@ class HtmlPreviewController extends BaseController {
     }
   }
 
+  // Revoke authority now; defer only notifier teardown until notification unwinds.
   @override
+  // ignore: must_call_super
   void dispose() {
     if (isDisposed) return;
+    _retired = true;
+    _generation++;
+    _url = null;
     try {
-      super.dispose();
+      _disposeNotifier();
     } finally {
-      _generation++;
-      _url = null;
-      // Preserve framework disposal errors while still revoking owned cleanup.
+      // Original owned cleanup still runs once, including synchronous failure.
       unawaited(Future<void>.sync(service.stop).catchError((Object _) {}));
     }
   }
