@@ -14,6 +14,7 @@ import 'package:asg/services/imported_plan_store.dart';
 import 'package:asg/services/runtime_setup_store.dart';
 import 'package:asg/services/folder_picker.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/foundation.dart' show FlutterError;
 
 import 'imported_commit_proposal_controller_test.dart' as proposal;
 import 'imported_plan_test.dart' show finding;
@@ -64,7 +65,8 @@ Future<CopyRecords> copyRecords() async {
 }
 
 class CopyHost implements ImportedCommitCopyHost {
-  int calls = 0, cancels = 0;
+  int calls = 0, cancels = 0, disposals = 0;
+  Future<void> Function()? cancellation, disposal;
   bool supportedValue = true, clean = true, fail = false, failCleanup = false;
   Completer<ImportedCommitCopyObservation>? gate;
   void Function(ImportedCommitCopyRequest)? onPrepare;
@@ -95,6 +97,7 @@ class CopyHost implements ImportedCommitCopyHost {
   @override
   Future<void> cancel() async {
     cancels++;
+    await cancellation?.call();
     if (failCleanup) throw StateError('private cleanup failure');
     clean = true;
     if (gate != null && !gate!.isCompleted) {
@@ -103,7 +106,14 @@ class CopyHost implements ImportedCommitCopyHost {
   }
 
   @override
-  Future<void> dispose() => cancel();
+  Future<void> dispose() async {
+    disposals++;
+    if (disposal != null) {
+      await disposal!();
+      return;
+    }
+    await cancel();
+  }
 }
 
 ImportedCommitCopyController copyController(
@@ -138,7 +148,185 @@ class DeferredCopyPicker extends FolderPicker {
   Future<String?> pick() => gate.future;
 }
 
+class FramedCopyStore extends ImportedCommitCopyStore {
+  FramedCopyStore(super.records);
+  String? hold, entered;
+  Completer<void>? fence;
+  int verifies = 0;
+  Object? acquired;
+  @override
+  Object acquire() => acquired = super.acquire();
+  Future<void> waitFrame(String frame) async {
+    if (hold == frame) {
+      entered = frame;
+      await fence!.future;
+    }
+  }
+
+  @override
+  Future<void> verify(
+    Map<String, String?> inputs,
+    void Function() alive,
+  ) async {
+    final frame = ++verifies == 1 ? 'pre' : 'post';
+    await waitFrame(frame);
+    await super.verify(inputs, alive);
+    await waitFrame('${frame}Ack');
+  }
+
+  @override
+  Future<ImportedCommitCopySelection> begin(
+    ImportedCommitCopySelection selected,
+    ImportedCommitCopyRequest request,
+    DateTime at,
+    void Function() alive,
+  ) async {
+    await waitFrame('begin');
+    final value = await super.begin(selected, request, at, alive);
+    await waitFrame('beginAck');
+    return value;
+  }
+
+  @override
+  Future<ImportedCommitCopyRecord> complete(
+    ImportedCommitCopySelection selected,
+    ImportedCommitCopyRequest request,
+    ImportedCommitCopyObservation result,
+    DateTime at,
+    void Function() alive,
+  ) async {
+    await waitFrame('complete');
+    final value = await super.complete(selected, request, result, at, alive);
+    await waitFrame('completeAck');
+    return value;
+  }
+
+  @override
+  Future<ImportedCommitCopyRecord> recover(
+    ImportedCommitCopySelection pending,
+    ImportedCommitCopyRequest request,
+    ImportedCommitCopyObservation? result,
+    DateTime at,
+    void Function() alive,
+  ) async {
+    await waitFrame('recover');
+    final value = await super.recover(pending, request, result, at, alive);
+    await waitFrame('recoverAck');
+    return value;
+  }
+
+  @override
+  Future<ImportedCommitCopyRecord> acknowledge(
+    ImportedCommitCopyHistory selected,
+    DateTime at,
+    void Function() alive,
+  ) async {
+    await waitFrame('ack');
+    final value = await super.acknowledge(selected, at, alive);
+    await waitFrame('ackAck');
+    return value;
+  }
+}
+
+ImportedCommitCopyController framedController(
+  CopyRecords records,
+  CopyHost host,
+  FramedCopyStore store,
+) {
+  var id = 0;
+  return ImportedCommitCopyController(
+    root: '/project',
+    store: store,
+    host: host,
+    inspection: finding(),
+    clock: () => DateTime.utc(2026),
+    attemptId: () => (++id).toRadixString(16).padLeft(32, '0'),
+  );
+}
+
 void main() {
+  for (final phase in ['begin', 'pre', 'post', 'complete', 'recover', 'ack']) {
+    test(
+      'clean disposal retains original copy operation through held $phase storage frame',
+      () async {
+        final r = await copyRecords(), host = CopyHost();
+        // All operation records and the actual source token belong to one store.
+        final own = FramedCopyStore(r), c = framedController(r, host, own);
+        await c.load();
+        await c.review('/copies');
+        if (phase == 'ack') {
+          host.fail = true;
+          await c.prepare(c.draft!);
+          expect(c.history!.needsRecovery, true);
+        }
+        if (phase == 'recover') host.fail = true;
+        own.verifies = 0;
+        own.hold = phase;
+        own.fence = Completer<void>();
+        final before = Map.of(r.values), calls = host.calls;
+        var settled = false;
+        final pending =
+            (phase == 'ack'
+                    ? c.acknowledge(c.history!, inspectedAndStopped: true)
+                    : c.prepare(c.draft!))
+                .then((_) {
+                  settled = true;
+                });
+        try {
+          await waitUntil(() => own.entered == phase);
+          expect(host.cleanupConfirmed, true);
+          expect(c.canStop, phase != 'ack');
+          c.dispose();
+          await waitUntil(() => host.disposals == 1);
+          await Future<void>.delayed(Duration.zero);
+          expect(settled, false);
+          expect(own.readBusy, true);
+          expect(() => ImportedCommitCopyStore(r).acquire(), throwsStateError);
+        } finally {
+          own.fence!.complete();
+          await pending;
+          c.dispose();
+        }
+        expect(own.readBusy, false);
+        expect(
+          host.calls,
+          phase == 'ack'
+              ? calls
+              : ['begin', 'pre'].contains(phase)
+              ? 0
+              : 1,
+        );
+        if (phase == 'begin' || phase == 'ack') expect(r.values, before);
+        if (phase != 'begin' && phase != 'ack') {
+          expect(
+            ImportedCommitCopyRecord.decode(
+              r.values[ImportedCommitCopyStore.key('/project')]!,
+            ).lastPrepared,
+            isNull,
+          );
+        }
+      },
+    );
+  }
+  test('copy busy notification disposal keeps original cleanup and avoids notifier assertion', () async {
+    final r = await copyRecords(), host = CopyHost();
+    final own = FramedCopyStore(r), c = framedController(r, host, own);
+    await c.load();
+    await c.review('/copies');
+    final errors = <Object>[], oldHandler = FlutterError.onError;
+    FlutterError.onError = (details) => errors.add(details.exception);
+    addTearDown(() => FlutterError.onError = oldHandler);
+    c.addListener(() {
+      if (c.canStop) c.dispose();
+    });
+    await c.prepare(c.draft!);
+    await Future<void>.delayed(Duration.zero);
+    expect(errors, isEmpty);
+    expect(host.calls, 0);
+    expect(host.disposals, 1);
+    expect(own.readBusy, false);
+  });
+
   test(
     'closed or replaced destination picker cannot return an actionable path',
     () async {
@@ -411,4 +599,307 @@ void main() {
     replacement.dispose();
     c.dispose();
   });
+
+  for (final disposeFirst in [false, true]) {
+    test(
+      'crossed copy cancellation and disposal acks retain original operation disposeFirst=$disposeFirst',
+      () async {
+        final r = await copyRecords(), host = CopyHost();
+        final own = FramedCopyStore(r), c = framedController(r, host, own);
+        await c.load();
+        await c.review('/copies');
+        own.verifies = 0;
+        own.hold = 'pre';
+        own.fence = Completer<void>();
+        final cancelAck = Completer<void>(), disposeAck = Completer<void>();
+        host.cancellation = () => cancelAck.future;
+        host.disposal = () => disposeAck.future;
+        final pending = c.prepare(c.draft!);
+        await waitUntil(() => own.entered == 'pre');
+        final stopping = c.stop();
+        await waitUntil(() => host.cancels == 1);
+        c.dispose();
+        await waitUntil(() => host.disposals == 1);
+        own.fence!.complete();
+        await Future<void>.delayed(Duration.zero);
+        expect(own.readBusy, true);
+        expect(c.busy, true);
+        expect(host.calls, 0);
+        if (disposeFirst) {
+          disposeAck.complete();
+          await c.cleanupFuture;
+        } else {
+          cancelAck.complete();
+          await stopping;
+        }
+        expect(own.readBusy, true);
+        if (disposeFirst) {
+          cancelAck.complete();
+          await stopping;
+        } else {
+          disposeAck.complete();
+          await c.cleanupFuture;
+        }
+        await pending;
+        expect(own.readBusy, false);
+      },
+    );
+  }
+  for (final lateCancelFailure in [false, true]) {
+    test(
+      'failed original copy cleanup ack stays sticky lateCancel=$lateCancelFailure',
+      () async {
+        final r = await copyRecords(), host = CopyHost();
+        final store = FramedCopyStore(r), c = framedController(r, host, store);
+        await c.load();
+        await c.review('/copies');
+        store.verifies = 0;
+        store.hold = 'pre';
+        store.fence = Completer<void>();
+        final ack = Completer<void>();
+        host.disposal = () async {
+          if (!lateCancelFailure) throw StateError('PRIVATE_DISPOSE');
+        };
+        if (lateCancelFailure) {
+          host.cancellation = () async {
+            await ack.future;
+            throw StateError('PRIVATE_CANCEL');
+          };
+        }
+        final pending = c.prepare(c.draft!);
+        await waitUntil(() => store.entered == 'pre');
+        final stopping = lateCancelFailure ? c.stop() : null;
+        if (lateCancelFailure) await waitUntil(() => host.cancels == 1);
+        c.dispose();
+        await c.cleanupFuture;
+        store.fence!.complete();
+        if (lateCancelFailure) {
+          ack.complete();
+          await stopping;
+        }
+        await pending;
+        expect(host.cleanupConfirmed, true);
+        expect(c.cleanupUncertain, true);
+        expect(store.readBusy, true);
+        expect(host.calls, 0);
+      },
+    );
+  }
+  for (final ack in [false, true]) {
+    test(
+      'lost original copy or ACK token never releases replacement ack=$ack',
+      () async {
+        final r = await copyRecords(), host = CopyHost();
+        final own = FramedCopyStore(r), c = framedController(r, host, own);
+        await c.load();
+        await c.review('/copies');
+        if (ack) {
+          host.fail = true;
+          await c.prepare(c.draft!);
+        }
+        own.verifies = 0;
+        own.hold = ack ? 'ack' : 'pre';
+        own.fence = Completer<void>();
+        final pending = ack
+            ? c.acknowledge(c.history!, inspectedAndStopped: true)
+            : c.prepare(c.draft!);
+        await waitUntil(() => own.entered == own.hold);
+        c.dispose();
+        await c.cleanupFuture;
+        own.release(
+          own.acquired!,
+        ); // Explicit disposable fixture reconciliation only.
+        final replacement = ImportedCommitCopyStore(r),
+            token = replacement.acquire();
+        try {
+          own.fence!.complete();
+          await pending;
+          replacement.requireLease(token);
+          expect(replacement.readBusy, true);
+          expect(c.cleanupUncertain, true);
+        } finally {
+          replacement.release(token);
+        }
+      },
+    );
+  }
+  test('coalesced automatic cleanup announces Stop immediately and preserves recovery authority', () async {
+    final r = await copyRecords(), host = CopyHost();
+    final own = FramedCopyStore(r), c = framedController(r, host, own);
+    await c.load();
+    await c.review('/copies');
+    host.fail = true;
+    host.clean = false;
+    final ack = Completer<void>();
+    host.cancellation = () => ack.future;
+    final pending = c.prepare(c.draft!);
+    await waitUntil(() => host.cancels == 1);
+    expect(c.canStop, true);
+    var sawStopped = false;
+    c.addListener(() {
+      if (c.busy && !c.canStop) sawStopped = true;
+    });
+    final stopping = c.stop();
+    expect(sawStopped, true);
+    expect(c.canStop, false);
+    expect(host.cancels, 1);
+    expect(own.readBusy, true);
+    ack.complete();
+    await stopping;
+    await pending;
+    expect(c.history!.needsRecovery, true);
+    expect(c.history!.lastPrepared, isNull);
+    expect(own.readBusy, false);
+    c.dispose();
+    await c.cleanupFuture;
+  });
+  for (final phase in ['complete', 'recover']) {
+    test(
+      'Stop during $phase refuses promotion but alive recovery preserves receipt and lastPrepared',
+      () async {
+        final r = await copyRecords(), host = CopyHost();
+        final own = FramedCopyStore(r), c = framedController(r, host, own);
+        await c.load();
+        await c.review('/copies');
+        await c.prepare(c.draft!);
+        final previous = c.history!.lastPrepared!;
+        await c.load();
+        await c.review('/second-copies');
+        own.verifies = 0;
+        own.hold = phase;
+        own.fence = Completer<void>();
+        if (phase == 'recover') host.fail = true;
+        final pending = c.prepare(c.draft!);
+        await waitUntil(() => own.entered == phase);
+        final receipt = c.reported;
+        await c.stop();
+        expect(own.readBusy, true);
+        expect(c.canStop, false);
+        own.fence!.complete();
+        await pending;
+        expect(c.history!.latest!.phase, ImportedCommitCopyPhase.unconfirmed);
+        expect(c.history!.needsRecovery, true);
+        expect(
+          c.history!.lastPrepared!.request.digest,
+          previous.request.digest,
+        );
+        expect(c.reported, same(receipt));
+        expect(host.calls, 2);
+        expect(own.readBusy, false);
+        final beforeCalls = host.calls;
+        await c.acknowledge(c.history!, inspectedAndStopped: true);
+        expect(c.history!.needsRecovery, false);
+        expect(
+          c.history!.lastPrepared!.request.digest,
+          previous.request.digest,
+        );
+        expect(host.calls, beforeCalls);
+        expect(c.canPrepare, false);
+        c.dispose();
+        await c.cleanupFuture;
+      },
+    );
+  }
+
+  for (final localAck in [false, true]) {
+    test(
+      'disposal from ${localAck ? 'local ACK busy' : 'copy Stop'} notification is safe and starts no new helper',
+      () async {
+        final r = await copyRecords(), host = CopyHost();
+        final store = FramedCopyStore(r), c = framedController(r, host, store);
+        await c.load();
+        await c.review('/copies');
+        if (localAck) {
+          host.fail = true;
+          await c.prepare(c.draft!);
+        } else {
+          store.verifies = 0;
+          store.hold = 'pre';
+          store.fence = Completer<void>();
+        }
+        final beforeCalls = host.calls,
+            errors = <Object>[],
+            oldHandler = FlutterError.onError;
+        FlutterError.onError = (details) => errors.add(details.exception);
+        addTearDown(() => FlutterError.onError = oldHandler);
+        if (localAck) {
+          c.addListener(() {
+            if (c.busy && !c.canStop) c.dispose();
+          });
+          await c.acknowledge(c.history!, inspectedAndStopped: true);
+        } else {
+          final pending = c.prepare(c.draft!);
+          await waitUntil(() => store.entered == 'pre');
+          c.addListener(() {
+            if (c.busy && !c.canStop) c.dispose();
+          });
+          final stopping = c.stop();
+          store.fence!.complete();
+          await stopping;
+          await pending;
+        }
+        await c.cleanupFuture;
+        expect(errors, isEmpty);
+        expect(host.disposals, 1);
+        expect(host.calls, beforeCalls);
+        expect(store.readBusy, false);
+        expect(c.history!.needsRecovery, true);
+      },
+    );
+  }
+
+  for (final phase in [
+    'beginAck',
+    'preAck',
+    'postAck',
+    'completeAck',
+    'recoverAck',
+    'ackAck',
+  ]) {
+    test(
+      'already committed $phase response retains ownership and exact durable bytes after disposal',
+      () async {
+        final r = await copyRecords(), host = CopyHost();
+        final own = FramedCopyStore(r), c = framedController(r, host, own);
+        await c.load();
+        await c.review('/copies');
+        if (phase == 'ackAck') {
+          host.fail = true;
+          await c.prepare(c.draft!);
+        }
+        if (phase == 'recoverAck') host.fail = true;
+        own.verifies = 0;
+        own.hold = phase;
+        own.fence = Completer<void>();
+        final callsBefore = host.calls;
+        final pending = phase == 'ackAck'
+            ? c.acknowledge(c.history!, inspectedAndStopped: true)
+            : c.prepare(c.draft!);
+        await waitUntil(() => own.entered == phase);
+        final durable = Map.of(r.values);
+        final record = ImportedCommitCopyRecord.decode(
+          r.values[ImportedCommitCopyStore.key('/project')]!,
+        );
+        if (phase == 'completeAck') expect(record.lastPrepared, isNotNull);
+        if (phase == 'ackAck') expect(record.latest!.acknowledgedAt, isNotNull);
+        c.dispose();
+        await c.cleanupFuture;
+        expect(host.cleanupConfirmed, true);
+        expect(own.readBusy, true);
+        expect(() => ImportedCommitCopyStore(r).acquire(), throwsStateError);
+        own.fence!.complete();
+        await pending;
+        expect(own.readBusy, false);
+        expect(r.values, durable);
+        expect(
+          host.calls,
+          phase == 'ackAck'
+              ? callsBefore
+              : ['beginAck', 'preAck'].contains(phase)
+              ? 0
+              : 1,
+        );
+      },
+    );
+  }
 }
