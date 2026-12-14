@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/foundation.dart' show FlutterError;
 import 'package:asg/controllers/imported_plan_controller.dart';
 import 'package:asg/controllers/imported_linked_commit_proposal_controller.dart';
 import 'package:asg/models/imported_linked_commit_context.dart';
@@ -392,4 +393,64 @@ void main() {
     );
     bad.dispose();
   });
+  for (final operation in ['load', 'preview', 'save']) {
+    for (final atEnd in [false, true]) {
+      test(
+        'linked proposal $operation listener retirement is safe final=$atEnd',
+        () async {
+          final f = await readyPreview(), c = f.c;
+          await c.preview('lib/main.dart', '// retained prior draft\n');
+          await c.save(c.proposal!);
+          if (operation == 'save') {
+            await c.preview('lib/main.dart', '// reviewed next draft\n');
+          }
+          final priorDraft = c.proposal!,
+              priorSaved = c.saved!.encode(),
+              before = Map.of(f.records.values),
+              calls = f.calls();
+          final errors = <Object>[], oldHandler = FlutterError.onError;
+          FlutterError.onError = (details) => errors.add(details.exception);
+          addTearDown(() => FlutterError.onError = oldHandler);
+          c.addListener(() {
+            if (atEnd ? !c.busy : c.busy) {
+              c.dispose();
+            }
+          });
+          if (operation == 'load') {
+            await c.load();
+          } else if (operation == 'preview') {
+            await c.preview('lib/main.dart', '// completed next draft\n');
+          } else {
+            await c.save(c.proposal!);
+          }
+          expect(errors, isEmpty);
+          expect(c.isDisposed, true);
+          expect(c.store.readBusy, false);
+          expect(c.canPreview, false);
+          expect(c.canSave, false);
+          expect(f.calls(), calls);
+          final key = ImportedLinkedCommitProposalStore.key('/project');
+          if (operation == 'save' && atEnd) {
+            expect(c.saved!.proposal.matches(priorDraft), true);
+            expect(f.records.values, {...before, key: c.saved!.encode()});
+          } else {
+            expect(c.saved!.encode(), priorSaved);
+            expect(f.records.values, before);
+          }
+          expect(
+            c.proposal!.replacement,
+            operation == 'preview' && atEnd
+                ? '// completed next draft\n'
+                : priorDraft.replacement,
+          );
+          final settled = Map.of(f.records.values);
+          await c.load();
+          await c.preview('lib/main.dart', '// retired action');
+          await c.save(priorDraft);
+          expect(f.records.values, settled);
+          expect(f.calls(), calls);
+        },
+      );
+    }
+  }
 }
