@@ -3,6 +3,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:asg/models/agent_session_binding.dart';
 import 'package:asg/models/session_proposal_request.dart';
@@ -20,7 +21,10 @@ import 'package:asg/services/requirements_store.dart';
 import 'package:asg/services/source_edit_proposer.dart';
 import 'package:asg/services/model_provider.dart';
 import 'package:asg/services/studio_store.dart';
+import 'package:asg/services/studio_database.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sembast/sembast_io.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'board_mapped_build_plan_test.dart' show boardContent, mappedBoard;
 import 'planning_conversation_test.dart' show ControlledRecords, project, tick;
@@ -105,6 +109,7 @@ class NoChangeIdentityProvider extends FakeProvider
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   for (final scenario in [
     'completed',
     'mismatched',
@@ -179,6 +184,122 @@ void main() {
       expect(history.returnedOrigin, isNull);
     });
   }
+  for (final exactModel in [true, false]) {
+    test(
+      'native no-change provenance reopens with exact model $exactModel',
+      () async {
+        final seedRecords = AtomicRecords();
+        final context = await initialContext(seedRecords);
+        final root = await Directory.systemTemp.createTemp('asg-no-change-');
+        final dbPath = '${root.path}/records.db';
+        SharedPreferences.setMockInitialValues({});
+        final preferences = await SharedPreferences.getInstance();
+        var db = await databaseFactoryIo.openDatabase(dbPath);
+        final provider = NoChangeIdentityProvider(
+          exactModel ? 'Qwen3.8-27B-4bit' : 'PRIVATE_WRONG_MODEL',
+        );
+        ApprovedSourceProposer? service;
+        try {
+          final native = await StudioDatabase.migrate(db, preferences);
+          for (final entry in seedRecords.values.entries) {
+            await native.setString(entry.key, entry.value);
+          }
+          Future<Map<String, String>> physical() async => {
+            for (final row in await StoreRef<String, String>(
+              'records',
+            ).find(db))
+              row.key: row.value,
+          };
+          final before = await physical();
+          var providers = 0;
+          service = ApprovedSourceProposer(
+            native,
+            proposer: SourceEditProposer(
+              createProvider: (_) {
+                providers++;
+                return provider;
+              },
+            ),
+          );
+          final rejected = expectLater(
+            service.propose(
+              project: project,
+              boardTaskId: 'Tanalyze',
+              config: const LocalModelConfig(model: 'Qwen3.8-27B-4bit'),
+              originals: originals,
+              sessionBinding: context.binding,
+              requestWorkingRecord: context.working,
+              authorizeSession: () {},
+            ),
+            throwsA(
+              allOf(
+                exactModel
+                    ? isA<SourceProposalNoChangesFailure>()
+                    : isA<FormatException>(),
+                predicate<Object>(
+                  (error) =>
+                      !error.toString().contains('PRIVATE_NO_CHANGE_SUMMARY') &&
+                      !error.toString().contains('PRIVATE_WRONG_MODEL'),
+                ),
+              ),
+            ),
+          );
+          await tick();
+          provider.stream.add(
+            jsonEncode({'summary': 'PRIVATE_NO_CHANGE_SUMMARY', 'changes': []}),
+          );
+          await provider.stream.close();
+          await rejected;
+          expect(providers, 1);
+          expect(provider.prompt, isNotNull);
+          final history = SessionProposalRequestStore(
+            native,
+            project.id,
+            'initial-request',
+          );
+          final saved = history.load().requests.single;
+          final status = exactModel
+              ? SessionProposalRequestStatus.returnedNoChanges
+              : SessionProposalRequestStatus.failedLocally;
+          expect(saved.status, status);
+          expect(saved.modelRequest.model, 'Qwen3.8-27B-4bit');
+          expect(
+            saved.modelRequest.outputTokens,
+            SourceEditProposer.outputTokens,
+          );
+          expect(saved.returnedSha256, isEmpty);
+          expect(
+            saved.modelRequest.responseModel,
+            exactModel ? 'Qwen3.8-27B-4bit' : null,
+          );
+          expect(history.returnedOrigin, isNull);
+          final raw = native.getString(history.key)!;
+          expect(raw, isNot(contains('PRIVATE_NO_CHANGE_SUMMARY')));
+          expect(raw, isNot(contains('PRIVATE_WRONG_MODEL')));
+          final expected = {...before, history.key: raw};
+          expect(await physical(), expected);
+          await db.close();
+          db = await databaseFactoryIo.openDatabase(dbPath);
+          final reopened = await StudioDatabase.migrate(db, preferences);
+          final historical = SessionProposalRequestStore(
+            reopened,
+            project.id,
+            'initial-request',
+          );
+          expect(historical.load().requests.single.toJson(), saved.toJson());
+          expect(historical.returnedOrigin, isNull);
+          await historical.finish(SessionProposalRequestStatus.failedLocally);
+          expect(await physical(), expected);
+          expect(providers, 1);
+        } finally {
+          await service?.cancel();
+          await db.close();
+          await root.delete(recursive: true);
+        }
+      },
+    );
+  }
+
   test(
     'saved task and acceptance bind review evidence without writes',
     () async {
