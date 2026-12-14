@@ -81,6 +81,30 @@ class HtmlExportController extends BaseController {
     }
   }
 
+  bool _retired = false, _notifierDisposed = false;
+  int _notificationDepth = 0;
+
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_retired || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
   final HtmlStarterStore? starterStore;
   bool _registering = false;
   StudioProject? _registeredProject;
@@ -428,18 +452,22 @@ class HtmlExportController extends BaseController {
     update();
   }
 
+  // Withdraw authority immediately; defer only this owner's notifier teardown.
   @override
+  // ignore: must_call_super
   void dispose() {
     if (isDisposed) return;
+    _retired = true;
+    _exportDeadline?.cancel();
+    _exportDeadline = null;
+    _checkGeneration++;
+    _exportedRequest = null;
+    _authority++;
+    _review = null;
     try {
-      super.dispose();
+      _disposeNotifier();
     } finally {
-      _exportDeadline?.cancel();
-      _exportDeadline = null;
-      _checkGeneration++;
-      _exportedRequest = null;
-      _authority++;
-      _review = null;
+      // Retain original child cleanup even if superclass teardown fails.
       preview.dispose();
     }
   }

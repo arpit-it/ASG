@@ -23,6 +23,30 @@ class HtmlReviewedExportController extends BaseController {
        _picker = picker ?? FolderPicker(),
        sourceChecker = sourceChecker ?? createHtmlReviewedSourceChecker();
 
+  bool _retired = false, _notifierDisposed = false;
+  int _notificationDepth = 0;
+
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_retired || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
   final HtmlSourceProposal proposal;
   final void Function() authorizeSource;
   final HtmlReviewedSourceExport exporter;
@@ -290,12 +314,16 @@ class HtmlReviewedExportController extends BaseController {
     update();
   }
 
+  // Withdraw review authority now; defer only this owner's notifier teardown.
   @override
+  // ignore: must_call_super
   void dispose() {
+    if (isDisposed) return;
+    _retired = true;
     _generation++;
     _sourceCheck = null;
     _checkError = null;
     _review = null;
-    super.dispose();
+    _disposeNotifier();
   }
 }
