@@ -26,16 +26,22 @@ class ImportedIndexController extends BaseController {
   Object? _lease;
   int _generation = 0;
   bool _busy = false, _working = false, _stopped = false, _valid = false;
+  bool _inspectPending = false,
+      _cancelPending = false,
+      _disposePending = false,
+      _cleanupFailed = false;
+  Future<void>? _cancelFuture, _disposeFuture;
+  Future<void>? get cleanupFuture => _disposeFuture ?? _cancelFuture;
   String? _error;
   bool get supported => host.supported;
-  bool get busy => _busy;
+  bool get busy => _busy || _cancelPending || _disposePending;
   bool get confirming => _confirmation != null;
-  bool get stopping => _busy && _working && _stopped;
-  bool get cleanupUncertain => !host.cleanupConfirmed;
+  bool get stopping => busy && (_working || _cancelPending) && _stopped;
+  bool get cleanupUncertain => _cleanupFailed || !host.cleanupConfirmed;
   bool get workerBlocked => store.readBusy && _lease == null;
   bool get canPrepare =>
       !isDisposed &&
-      !_busy &&
+      !busy &&
       !confirming &&
       supported &&
       !cleanupUncertain &&
@@ -106,7 +112,7 @@ class ImportedIndexController extends BaseController {
     ImportedIndexReadRequest expected, {
     required bool confirmed,
   }) async {
-    if (isDisposed || _busy || !identical(expected, _confirmation)) return;
+    if (isDisposed || busy || !identical(expected, _confirmation)) return;
     _confirmation = null;
     if (!confirmed) {
       update();
@@ -126,6 +132,7 @@ class ImportedIndexController extends BaseController {
       return;
     }
     final generation = ++_generation;
+    _inspectPending = true;
     _busy = true;
     _working = true;
     _stopped = false;
@@ -156,20 +163,34 @@ class ImportedIndexController extends BaseController {
             : 'Worker cleanup is unconfirmed. Shared ownership remains held until reconciled.';
       }
     } finally {
-      if (!host.cleanupConfirmed) {
-        try {
-          await host.cancel();
-        } catch (_) {
-          /* Retain uncertain ownership. */
-        }
+      if (_cancelPending) {
+        await _cancelFuture;
+      } else if (!host.cleanupConfirmed) {
+        await _cancelOwned();
       }
-      if (host.cleanupConfirmed && _lease != null) {
-        store.release(_lease!);
-        _lease = null;
-      }
+      _inspectPending = false;
       _busy = false;
       _working = false;
+      _releaseIfSafe();
       update();
+    }
+  }
+
+  void _releaseIfSafe() {
+    final lease = _lease;
+    if (lease == null ||
+        _inspectPending ||
+        _cancelPending ||
+        _disposePending ||
+        cleanupUncertain) {
+      return;
+    }
+    try {
+      store.requireLease(lease);
+      store.release(lease);
+      _lease = null;
+    } catch (_) {
+      _cleanupFailed = true;
     }
   }
 
@@ -177,14 +198,37 @@ class ImportedIndexController extends BaseController {
     if (!canStop) return;
     _stopped = true;
     _valid = false;
-    update();
+    await _cancelOwned(notify: true);
+  }
+
+  Future<void> _cancelOwned({bool notify = false}) {
+    if (_cancelPending) {
+      // The original future is already registered; notify new Stop intent
+      // without dispatching another cleanup request.
+      if (notify) update();
+      return _cancelFuture!;
+    }
+    _cancelPending = true;
+    // Register the pending frame/future before a notification or host callback
+    // can reenter disposal. Cleanup itself remains on this original host.
+    final future = Future<void>.microtask(_settleCancellation);
+    _cancelFuture = future;
+    if (notify) update();
+    return future;
+  }
+
+  Future<void> _settleCancellation() async {
     try {
       await host.cancel();
     } catch (_) {
+      _cleanupFailed = true;
       if (!isDisposed) {
         _error = 'Worker cleanup is unconfirmed. New work remains blocked.';
-        update();
       }
+    } finally {
+      _cancelPending = false;
+      _releaseIfSafe();
+      update();
     }
   }
 
@@ -194,19 +238,22 @@ class ImportedIndexController extends BaseController {
     _generation++;
     _stopped = true;
     _confirmation = null;
-    unawaited(
-      host.dispose().then<void>(
-        (_) {
-          if (host.cleanupConfirmed && _lease != null) {
-            store.release(_lease!);
-            _lease = null;
-          }
-        },
-        onError: (Object _, StackTrace _) {
-          /* Retain uncertain ownership. */
-        },
-      ),
-    );
+    _disposePending = true;
     super.dispose();
+    _disposeFuture = _settleDisposal();
+  }
+
+  Future<void> _settleDisposal() async {
+    try {
+      await host.dispose();
+      // A later explicit acknowledgment from the same original host may
+      // reconcile an earlier cancellation failure, never a pending late frame.
+      if (!_cancelPending && host.cleanupConfirmed) _cleanupFailed = false;
+    } catch (_) {
+      _cleanupFailed = true;
+    } finally {
+      _disposePending = false;
+      _releaseIfSafe();
+    }
   }
 }

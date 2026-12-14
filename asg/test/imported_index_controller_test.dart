@@ -26,7 +26,8 @@ Future<ProposalRecords> indexRecords() async {
 }
 
 class IndexHost implements ImportedIndexHost {
-  int calls = 0, cancels = 0;
+  int calls = 0, cancels = 0, disposals = 0;
+  Future<void> Function()? cancellation, disposal;
   bool clean = true, available = true, fail = false, failCancel = false;
   Completer<ImportedIndexObservation>? gate;
   void Function()? onRead;
@@ -52,6 +53,7 @@ class IndexHost implements ImportedIndexHost {
   @override
   Future<void> cancel() async {
     cancels++;
+    await cancellation?.call();
     if (failCancel) throw StateError('private cleanup');
     clean = true;
     if (gate != null && !gate!.isCompleted) {
@@ -60,7 +62,14 @@ class IndexHost implements ImportedIndexHost {
   }
 
   @override
-  Future<void> dispose() => cancel();
+  Future<void> dispose() async {
+    disposals++;
+    if (disposal != null) {
+      await disposal!();
+    } else {
+      await cancel();
+    }
+  }
 }
 
 ImportedIndexController indexController(
@@ -76,7 +85,241 @@ ImportedIndexController indexController(
   );
 }
 
+class TrackedIndexStore extends ImportedIndexStore {
+  TrackedIndexStore(super.records);
+  Object? acquired;
+  @override
+  Object acquire() => acquired = super.acquire();
+}
+
 void main() {
+  test(
+    'explicit Stop immediately notifies during coalesced automatic cleanup',
+    () async {
+      final records = await indexRecords(), host = IndexHost();
+      final ack = Completer<void>();
+      host.fail = true;
+      host.onRead = () => host.clean = false;
+      host.cancellation = () => ack.future;
+      final c = indexController(records, host);
+      final scope = (await c.prepare())!;
+      final pending = c.inspect(scope, confirmed: true);
+      await waitUntil(() => host.cancels == 1);
+      expect(c.canStop, true);
+      var observedStopping = false;
+      c.addListener(() {
+        if (c.stopping) observedStopping = true;
+      });
+      final stopping = c.cancel();
+      try {
+        expect(observedStopping, true);
+        expect(c.stopping, true);
+        expect(host.cancels, 1);
+        expect(c.store.readBusy, true);
+      } finally {
+        ack.complete();
+        await pending;
+        await stopping;
+        c.dispose();
+        await c.cleanupFuture;
+      }
+      expect(c.store.readBusy, false);
+    },
+  );
+
+  for (final disposeFirst in [false, true]) {
+    test(
+      'original lease waits cancel and disposal frames disposeFirst=$disposeFirst',
+      () async {
+        final records = await indexRecords(), host = IndexHost();
+        final c = indexController(records, host);
+        final scope = (await c.prepare())!;
+        final fence = Completer<void>(),
+            cancelAck = Completer<void>(),
+            disposeAck = Completer<void>();
+        records.gate = fence;
+        host.cancellation = () => cancelAck.future;
+        host.disposal = () => disposeAck.future;
+        final pending = c.inspect(scope, confirmed: true);
+        await waitUntil(() => records.updatesSeen.length >= 2);
+        final stopping = c.cancel();
+        await waitUntil(() => host.cancels == 1);
+        c.dispose();
+        await waitUntil(() => host.disposals == 1);
+        records.gate = null;
+        fence.complete();
+        await Future<void>.delayed(Duration.zero);
+        expect(host.calls, 0);
+        expect(c.store.readBusy, true);
+        expect(c.busy, true);
+        if (disposeFirst) {
+          disposeAck.complete();
+          await c.cleanupFuture;
+        } else {
+          cancelAck.complete();
+          await stopping;
+        }
+        expect(c.store.readBusy, true);
+        if (disposeFirst) {
+          cancelAck.complete();
+          await stopping;
+        } else {
+          disposeAck.complete();
+          await c.cleanupFuture;
+        }
+        await pending;
+        expect(c.store.readBusy, false);
+        expect(c.busy, false);
+        expect(c.observation, isNull);
+      },
+    );
+  }
+  for (final lateCancelFailure in [false, true]) {
+    test(
+      'failed original cleanup acknowledgment retains lease lateCancel=$lateCancelFailure',
+      () async {
+        final records = await indexRecords(), host = IndexHost();
+        final c = indexController(records, host);
+        final scope = (await c.prepare())!;
+        final fence = Completer<void>(), ack = Completer<void>();
+        records.gate = fence;
+        host.disposal = () async {
+          if (!lateCancelFailure) throw StateError('PRIVATE_DISPOSE');
+        };
+        if (lateCancelFailure) {
+          host.cancellation = () async {
+            await ack.future;
+            throw StateError('PRIVATE_CANCEL');
+          };
+        }
+        final pending = c.inspect(scope, confirmed: true);
+        await waitUntil(() => records.updatesSeen.length >= 2);
+        final stopping = lateCancelFailure ? c.cancel() : null;
+        if (lateCancelFailure) await waitUntil(() => host.cancels == 1);
+        c.dispose();
+        await c.cleanupFuture;
+        records.gate = null;
+        fence.complete();
+        if (lateCancelFailure) {
+          ack.complete();
+          await stopping;
+        }
+        await pending;
+        expect(
+          host.cleanupConfirmed,
+          true,
+        ); // Failure is logical acknowledgment.
+        expect(c.cleanupUncertain, true);
+        expect(c.store.readBusy, true);
+        expect(c.observation, isNull);
+      },
+    );
+  }
+  test(
+    'lost original lease proof never releases a replacement owner',
+    () async {
+      final records = await indexRecords(), host = IndexHost();
+      final before = Map.of(records.values);
+      final store = TrackedIndexStore(records);
+      // Use the same exact record store for the tracked owner and replacement.
+      final c = ImportedIndexController(
+        root: '/project',
+        store: store,
+        host: host,
+        readId: () => 'a' * 32,
+      );
+      final scope = (await c.prepare())!;
+      final trackedRecords = store.records as ProposalRecords;
+      final fence = Completer<void>();
+      trackedRecords.gate = fence;
+      final pending = c.inspect(scope, confirmed: true);
+      await waitUntil(() => trackedRecords.updatesSeen.length >= 2);
+      c.dispose();
+      await c.cleanupFuture;
+      store.release(
+        store.acquired!,
+      ); // Explicit disposable-test reconciliation only.
+      final replacement = ImportedIndexStore(trackedRecords),
+          token = replacement.acquire();
+      trackedRecords.gate = null;
+      fence.complete();
+      await pending;
+      replacement.requireLease(token);
+      expect(replacement.readBusy, true);
+      expect(c.cleanupUncertain, true);
+      replacement.release(token);
+      expect(records.values, before);
+    },
+  );
+  test(
+    'Stop during posthost fence preserves earlier working observation',
+    () async {
+      final records = await indexRecords(), host = IndexHost();
+      final c = indexController(records, host);
+      await c.inspect((await c.prepare())!, confirmed: true);
+      final previous = c.lastObserved;
+      final scope = (await c.prepare())!;
+      final fence = Completer<void>();
+      host.onRead = () => records.gate = fence;
+      final count = records.updatesSeen.length;
+      final pending = c.inspect(scope, confirmed: true);
+      await waitUntil(() => records.updatesSeen.length >= count + 2);
+      await c.cancel();
+      expect(c.store.readBusy, true);
+      records.gate = null;
+      fence.complete();
+      await pending;
+      expect(c.lastObserved, same(previous));
+      expect(c.observationCurrent, false);
+      expect(c.store.readBusy, false);
+      c.dispose();
+      await c.cleanupFuture;
+    },
+  );
+  for (final postHost in [false, true]) {
+    test(
+      'disposal retains original lease through ${postHost ? 'posthost' : 'prehost'} storage fence',
+      () async {
+        final records = await indexRecords(), host = IndexHost();
+        final c = indexController(records, host);
+        final scope = (await c.prepare())!;
+        final fence = Completer<void>();
+        if (postHost) {
+          host.onRead = () => records.gate = fence;
+        } else {
+          records.gate = fence;
+        }
+        var settled = false;
+        final pending = c.inspect(scope, confirmed: true).then((_) {
+          settled = true;
+        });
+        final other = indexController(records, IndexHost());
+        try {
+          await waitUntil(
+            () => records.updatesSeen.length >= (postHost ? 3 : 2),
+          );
+          expect(host.calls, postHost ? 1 : 0);
+          expect(
+            host.cleanupConfirmed,
+            true,
+          ); // No active native resource claim.
+          c.dispose();
+          await Future<void>.delayed(Duration.zero);
+          expect(settled, false);
+          expect(ImportedIndexStore(records).readBusy, true);
+          expect(other.canPrepare, false);
+        } finally {
+          records.gate = null;
+          if (!fence.isCompleted) fence.complete();
+          await pending;
+          c.dispose();
+          other.dispose();
+        }
+        expect(ImportedIndexStore(records).readBusy, false);
+      },
+    );
+  }
+
   test('prepare and cancelled consent never dispatch; exact single-use consent has only read-only fences', () async {
     final r = await indexRecords(), h = IndexHost();
     final c = indexController(r, h), before = Map<String, String>.of(r.values);
