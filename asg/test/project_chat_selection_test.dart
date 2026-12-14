@@ -7,6 +7,8 @@ import 'dart:io';
 
 import 'package:asg/controllers/chat_controller.dart';
 import 'package:asg/models/local_model_config.dart';
+import 'package:asg/models/chat_message.dart';
+import 'package:asg/services/record_storage.dart';
 import 'package:asg/models/model_connection_preset.dart';
 import 'package:asg/models/project.dart';
 import 'package:asg/services/conversation_store.dart';
@@ -20,6 +22,26 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ask_controller_test.dart' show AskRecords, AskProvider, tick;
 import 'chat_diagnostics_test.dart' show project;
+
+class AtomicChatRecords extends AskRecords implements ConditionalRecordStorage {
+  Future<void> Function()? beforeCommit;
+  @override
+  Future<void> commitRecords({
+    required Map<String, String?> expected,
+    required Map<String, String> updates,
+    required void Function() authorize,
+  }) async {
+    writes++;
+    await gate?.future;
+    await beforeCommit?.call();
+    if (writes == failWrite ||
+        expected.entries.any((entry) => values[entry.key] != entry.value)) {
+      throw StateError('Conversation publication refused.');
+    }
+    authorize();
+    values.addAll(updates);
+  }
+}
 
 const preset = ModelConnectionPreset(
   name: 'Local coding',
@@ -52,6 +74,194 @@ Future<ChatController> open(
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'stale conversation refuses prompt before a provider is created',
+    () async {
+      final records = AtomicChatRecords();
+      var providers = 0;
+      final controller = await open(
+        records,
+        provider: (_) {
+          providers++;
+          return AskProvider()
+            ..stream.add('answer')
+            ..stream.close();
+        },
+      );
+      addTearDown(controller.dispose);
+      await ConversationStore(records).save(project.id, const [
+        ChatMessage(role: 'user', content: 'Competing question'),
+        ChatMessage(role: 'assistant', content: 'Competing answer'),
+      ]);
+      final competing = Map.of(records.values);
+      expect(await controller.send('Stale question'), false);
+      expect(providers, 0);
+      expect(controller.messages, isEmpty);
+      expect(controller.hasUnsavedResponse, false);
+      expect(records.values, competing);
+      expect(controller.error, contains('reopen'));
+      await controller.load();
+      expect(await controller.send('Fresh question'), true);
+      expect(providers, 1);
+      expect(
+        ConversationStore(records).load(project.id).map((m) => m.content),
+        ['Competing question', 'Competing answer', 'Fresh question', 'answer'],
+      );
+    },
+  );
+
+  test('competing conversation survives late answer and save retry', () async {
+    final records = AtomicChatRecords();
+    final provider = AskProvider();
+    var providers = 0;
+    final controller = await open(
+      records,
+      provider: (_) {
+        providers++;
+        return provider;
+      },
+    );
+    addTearDown(controller.dispose);
+    final pending = controller.send('Original question');
+    await tick();
+    expect(provider.prompts, hasLength(1));
+    await ConversationStore(records).save(project.id, [
+      ...ConversationStore(records).load(project.id),
+      const ChatMessage(role: 'user', content: 'Other question'),
+      const ChatMessage(role: 'assistant', content: 'Other answer'),
+    ]);
+    final competing = Map.of(records.values);
+    provider.stream.add('Completed original answer');
+    await provider.stream.close();
+    expect(await pending, true);
+    expect(controller.unsavedResponse?.content, 'Completed original answer');
+    expect(controller.messages, hasLength(1));
+    expect(records.values, competing);
+    await controller.retrySavingResponse();
+    expect(controller.unsavedResponse?.content, 'Completed original answer');
+    expect(records.values, competing);
+    expect(providers, 1);
+    expect(controller.busy, false);
+    expect(controller.error, contains('copy the response'));
+    // Reopening in place cannot silently discard an unsaved completed answer.
+    await controller.load();
+    expect(controller.unsavedResponse?.content, 'Completed original answer');
+    expect(records.values, competing);
+  });
+
+  test(
+    'conditional prompt admission checks the actual commit boundary',
+    () async {
+      final records = AtomicChatRecords();
+      var providers = 0;
+      final controller = await open(
+        records,
+        provider: (_) {
+          providers++;
+          return AskProvider()
+            ..stream.add('unused')
+            ..stream.close();
+        },
+      );
+      addTearDown(controller.dispose);
+      final key = 'studio.chat.v1.${project.id}';
+      final competing = jsonEncode([
+        const ChatMessage(
+          role: 'user',
+          content: 'Commit boundary question',
+        ).toJson(),
+      ]);
+      records.beforeCommit = () async {
+        records.values[key] = competing;
+      };
+      expect(await controller.send('Pending old question'), false);
+      expect(providers, 0);
+      expect(records.values, {key: competing});
+    },
+  );
+
+  for (final boundary in ['prompt', 'response']) {
+    test('native $boundary conflict preserves cold reopened history', () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final root = await Directory.systemTemp.createTemp('asg-chat-conflict-');
+      final path = '${root.path}/records.db';
+      var db = await databaseFactoryIo.openDatabase(path);
+      ChatController? controller;
+      final provider = AskProvider();
+      final providerEntered = Completer<void>();
+      var providers = 0;
+      try {
+        final native = await StudioDatabase.migrate(db, preferences);
+        final store = ConversationStore(native);
+        controller = ChatController(
+          project,
+          openStore: () async => store,
+          createProvider: (_) {
+            providers++;
+            providerEntered.complete();
+            return provider;
+          },
+        );
+        await controller.load();
+        Future<bool>? pending;
+        if (boundary == 'response') {
+          pending = controller.send('Accepted original question');
+          await providerEntered.future.timeout(const Duration(seconds: 5));
+          expect(provider.prompts, hasLength(1));
+        }
+        final other = await StudioDatabase.migrate(db, preferences);
+        await ConversationStore(other).save(project.id, const [
+          ChatMessage(role: 'user', content: 'Newer durable question'),
+          ChatMessage(role: 'assistant', content: 'Newer durable answer'),
+        ]);
+        final expected = {
+          for (final row in await StoreRef<String, String>('records').find(db))
+            row.key: row.value,
+        };
+        // Original adapter still has stale cached history; only durable CAS can refuse.
+        expect(
+          native.getString('studio.chat.v1.${project.id}'),
+          isNot(other.getString('studio.chat.v1.${project.id}')),
+        );
+        if (boundary == 'prompt') {
+          expect(await controller.send('Old cached question'), false);
+          expect(providers, 0);
+        } else {
+          provider.stream.add('Completed old response');
+          await provider.stream.close();
+          expect(await pending!, true);
+          expect(controller.unsavedResponse?.content, 'Completed old response');
+          await controller.retrySavingResponse();
+          expect(controller.unsavedResponse?.content, 'Completed old response');
+          expect(providers, 1);
+        }
+        expect({
+          for (final row in await StoreRef<String, String>('records').find(db))
+            row.key: row.value,
+        }, expected);
+        controller.dispose();
+        await db.close();
+        db = await databaseFactoryIo.openDatabase(path);
+        final reopened = await StudioDatabase.migrate(db, preferences);
+        expect(
+          ConversationStore(reopened).load(project.id).map((m) => m.content),
+          ['Newer durable question', 'Newer durable answer'],
+        );
+        expect({
+          for (final row in await StoreRef<String, String>('records').find(db))
+            row.key: row.value,
+        }, expected);
+        expect(providers, boundary == 'prompt' ? 0 : 1);
+      } finally {
+        if (controller != null && !controller.isDisposed) controller.dispose();
+        await db.close();
+        await root.delete(recursive: true);
+      }
+    });
+  }
+
   test('project snapshot survives deletion/reopen; other projects and global default remain separate', () async {
     final r = AskRecords();
     final settings = ModelSettingsStore(r);

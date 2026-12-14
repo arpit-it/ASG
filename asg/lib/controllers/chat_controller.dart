@@ -79,6 +79,7 @@ class ChatController extends BaseController {
   ConversationStore? _store;
   ModelProvider? _provider;
   List<ChatMessage> _messages = [];
+  String? _historyRecord;
   List<ChatMessage> get messages => List.unmodifiable(_messages);
   GenerationPhase phase = GenerationPhase.idle;
   String draftResponse = '';
@@ -128,16 +129,21 @@ class ChatController extends BaseController {
         ? 'Chat response save failed. Completed response retained for Retry saving.'
         : 'Chat preparation failed. Saved messages retained; no model request started.';
     error = hasUnsavedResponse
-        ? 'Conversation could not be saved. Check local storage and Retry saving. The completed response remains available in this screen.'
+        ? 'Conversation could not be saved, or another screen changed this conversation. The completed response remains available here. Retry saving never replaces changed history; copy the response before reopening this chat.'
         : _outputTokenLimit == null
         ? 'Saved model settings could not be loaded, or the chat selection changed elsewhere. Check settings and reopen this chat before retrying. Saved data has not been overwritten.'
-        : 'Conversation could not be saved or prepared. Check local storage and saved settings, then retry. Saved messages have not been replaced.';
+        : 'Conversation could not be saved or prepared. Check local storage and saved settings, or reopen this chat if another screen changed its history. Saved messages have not been replaced.';
   }
 
   Future<void> _saveCompletedResponse() async {
     final completed = [..._messages, _unsavedResponse!];
-    await _store!.save(project.id, completed);
+    final written = await _store!.saveExpected(
+      project.id,
+      completed,
+      expectedRecord: _historyRecord,
+    );
     if (isDisposed) return;
+    _historyRecord = written;
     _messages = completed;
     _unsavedResponse = null;
   }
@@ -436,10 +442,11 @@ class ChatController extends BaseController {
     update();
     try {
       final store = await _openStore();
-      final saved = store.load(project.id);
+      final saved = store.loadForUpdate(project.id);
       if (isDisposed) return;
       _store = store;
-      _messages = saved;
+      _messages = saved.messages;
+      _historyRecord = saved.record;
       try {
         _connectionPreset = store.loadConnection(project.id);
         connectionError = null;
@@ -514,8 +521,13 @@ class ChatController extends BaseController {
         ..._messages,
         ChatMessage(role: 'user', content: requestMode.labelRequest(text)),
       ];
-      await _store!.save(project.id, updated);
+      final written = await _store!.saveExpected(
+        project.id,
+        updated,
+        expectedRecord: _historyRecord,
+      );
       if (isDisposed) return false;
+      _historyRecord = written;
       _messages = updated;
       accepted = true;
       update();

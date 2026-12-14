@@ -11,6 +11,11 @@ import 'studio_database.dart';
 import '../models/chat_message.dart';
 import '../models/model_connection_preset.dart';
 
+/// A changed durable history is never silently merged into an old request.
+class ConversationChanged implements Exception {
+  const ConversationChanged();
+}
+
 class ConversationStore {
   ConversationStore(this.records);
   ConversationStore.fromPreferences(SharedPreferences preferences)
@@ -24,10 +29,50 @@ class ConversationStore {
         .toList();
   }
 
+  /// Capture the exact bytes paired with the decoded screen snapshot.
+  ({List<ChatMessage> messages, String? record}) loadForUpdate(
+    String projectId,
+  ) {
+    final key = 'studio.chat.v1.$projectId';
+    final raw = records.getString(key);
+    final messages = load(projectId); // Preserve injected load behavior.
+    if (records.getString(key) != raw) throw const ConversationChanged();
+    return (messages: messages, record: raw);
+  }
+
+  String _encode(List<ChatMessage> messages) =>
+      jsonEncode(messages.map((message) => message.toJson()).toList());
+
+  /// Replace only the history originally loaded or committed by this owner.
+  /// The returned bytes are this write's baseline, never a later competing read.
+  /// Atomic exclusion requires conditional storage; legacy adapters retain save.
+  Future<String> saveExpected(
+    String projectId,
+    List<ChatMessage> messages, {
+    required String? expectedRecord,
+  }) async {
+    final key = 'studio.chat.v1.$projectId';
+    if (records.getString(key) != expectedRecord) {
+      throw const ConversationChanged();
+    }
+    final encoded = _encode(messages);
+    final storage = records;
+    if (storage is ConditionalRecordStorage) {
+      await storage.commitRecords(
+        expected: {key: expectedRecord},
+        updates: {key: encoded},
+        authorize: () {},
+      );
+    } else {
+      await save(projectId, messages); // Keep legacy injected save overrides.
+    }
+    return encoded;
+  }
+
   Future<void> save(String projectId, List<ChatMessage> messages) async {
     if (!await records.setString(
       'studio.chat.v1.$projectId',
-      jsonEncode(messages.map((m) => m.toJson()).toList()),
+      _encode(messages),
     )) {
       throw StateError('Conversation could not be saved.');
     }
