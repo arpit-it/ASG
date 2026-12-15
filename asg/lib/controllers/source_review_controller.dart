@@ -197,16 +197,18 @@ class SourceReviewController extends BaseController {
 
   Future<void> selectCandidateParent() async {
     if (busy || isDisposed || !candidateSupported || proposal == null) return;
+    _cancelled = false;
     _busy = true;
     _error = null;
     update();
     try {
+      if (isDisposed || _cancelled || proposal == null) return;
       final parent = await _folderPicker.pick();
-      if (!isDisposed && proposal != null && parent != null) {
+      if (!isDisposed && !_cancelled && proposal != null && parent != null) {
         _candidateParent = parent;
       }
     } catch (_) {
-      if (!isDisposed) _error = 'Folder selection failed. Try the folder picker again and check local file access.';
+      if (!isDisposed && !_cancelled) _error = 'Folder selection failed. Try the folder picker again and check local file access.';
     } finally {
       _busy = false;
       update();
