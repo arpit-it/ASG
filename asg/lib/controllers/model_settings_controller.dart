@@ -343,7 +343,7 @@ class ModelSettingsController extends BaseController {
     } on FormatException {
       if (!isDisposed) presetStatus = 'Invalid preset. Use a unique name (1–64 characters), local URL (up to 512), model ID (up to 256) and supported token limit; at most 20 presets. Profile notes must be trimmed text of up to 256 characters each, with a declared context limit of 1–1048576 tokens.';
     } catch (_) {
-      if (!isDisposed) presetStatus = 'Presets could not be saved. Previous presets and draft are retained; check storage, close and reopen settings, then retry.';
+      if (!isDisposed) presetStatus = 'Preset save could not be confirmed. Changes may already have been saved. Previously loaded presets and the draft are retained locally. Keep any unsaved draft or test details you need before closing settings. Reopen to check saved values before retrying.';
     } finally {
       busy = false;
       if (!isDisposed) update();
@@ -365,7 +365,7 @@ class ModelSettingsController extends BaseController {
       if (!isDisposed) status = 'Invalid connection settings. Use a local HTTP URL without credentials, query or fragment, a nonempty model ID and a supported chat token limit.';
     } catch (_) {
       if (!isDisposed) {
-        status = 'Settings could not be saved. Check local storage and retry.';
+        status = 'Settings save could not be confirmed. Changes may already have been saved. The connection draft remains here. Keep any unsaved draft or test details you need before closing settings. Reopen to check the saved connection before retrying.';
       }
     } finally {
       busy = false;

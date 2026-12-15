@@ -164,7 +164,7 @@ void main() {
       profileNotes: notes,
     );
     await stale.removePreset();
-    expect(stale.presetStatus, contains('could not be saved'));
+    expect(stale.presetStatus, contains('could not be confirmed'));
     expect(store.loadPresets().single.profileNotes!.revision, notes.revision);
     c.dispose();
     stale.dispose();
