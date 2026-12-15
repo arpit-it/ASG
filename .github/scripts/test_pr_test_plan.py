@@ -844,5 +844,92 @@ class CandidateAcceptanceRoutingTests(Fixture):
             self.plan()
 
 
+
+class ReviewAcceptanceRoutingTests(Fixture):
+    coverage = (planner.REVIEW_PURE_TEST, planner.REVIEW_RETIREMENT_TEST,
+                planner.CANDIDATE_PURE_TEST, planner.CANDIDATE_RETIREMENT_TEST,
+                planner.NATIVE_PURE_TEST,
+                'asg/test/saved_candidate_recovery_controller_retirement_test.dart')
+
+    def prepare_review(self, consumer=False):
+        import hashlib
+        for path in self.coverage + (planner.REVIEW_PURE_FIXTURE,
+                                     planner.CANDIDATE_PURE_FIXTURE,
+                                     planner.NATIVE_PURE_FIXTURE):
+            self.write(path)
+        target = ('asg/test/native_request_task_confirmation_test.dart'
+                  if consumer else planner.REVIEW_NATIVE)
+        if consumer:
+            self.write(target, "import 'source_review_controller_test.dart';\n")
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        self.write(target, "import 'source_review_native_acceptance_test.dart';\n"
+                   if consumer else '// preserved review acceptance\n')
+        self.configure(flutter=list(self.coverage))
+        self.commit()
+        pins = {target: hashlib.sha256((self.root / target).read_bytes()).hexdigest()}
+        patcher = patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', pins)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return target
+
+    def test_review_native_keeps_format_and_selects_all_pure_groups(self):
+        target = self.prepare_review()
+        plan = self.plan()
+        self.assertNotIn(target[4:], plan['flutter_vm'])
+        self.assertIn(target[4:], plan['format'])
+        for path in self.coverage:
+            self.assertIn(path[4:], plan['flutter_vm'])
+
+    def test_review_native_missing_candidate_or_recovery_group_refuses(self):
+        self.prepare_review()
+        for missing in (planner.CANDIDATE_PURE_TEST, planner.NATIVE_PURE_TEST):
+            self.configure(flutter=[p for p in self.coverage if p != missing])
+            self.commit()
+            with self.assertRaisesRegex(planner.Refused, 'selected pure recovery'):
+                self.plan()
+
+    def test_review_native_altered_bytes_and_explicit_selection_refuse(self):
+        target = self.prepare_review()
+        self.configure(flutter=list(self.coverage) + [target])
+        self.commit()
+        with self.assertRaisesRegex(planner.Refused, 'manual full'):
+            self.plan()
+        self.configure(flutter=list(self.coverage))
+        self.write(target, '// altered native\n')
+        self.commit()
+        with self.assertRaisesRegex(planner.Refused, 'bytes changed'):
+            self.plan()
+
+    def test_review_consumer_exact_migration_retains_union_and_refuses_extra_delta(self):
+        target = self.prepare_review(consumer=True)
+        self.assertNotIn(target[4:], self.plan()['flutter_vm'])
+        self.write(target, "import 'source_review_native_acceptance_test.dart';\n// extra\n")
+        self.commit()
+        with self.assertRaisesRegex(planner.Refused, 'exact import-only'):
+            self.plan()
+
+    def test_unchanged_review_native_consumer_cannot_be_silently_omitted(self):
+        target = self.prepare_review(consumer=True)
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        self.write('asg/lib/services/native_request_task_confirmation.dart')
+        self.configure(flutter=list(self.coverage))
+        self.commit()
+        with self.assertRaisesRegex(planner.Refused, 'Unchanged native consumer'):
+            self.plan()
+
+    def test_review_fixture_only_change_requires_retirement_consumer(self):
+        self.prepare_review()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        self.write(planner.REVIEW_PURE_FIXTURE, '// changed fixture\n')
+        self.configure(flutter=[planner.REVIEW_PURE_TEST])
+        self.commit()
+        with self.assertRaisesRegex(planner.Refused, 'review fixture'):
+            self.plan()
+        self.configure(flutter=[planner.REVIEW_PURE_TEST, planner.REVIEW_RETIREMENT_TEST])
+        self.commit()
+        self.assertIn(planner.REVIEW_PURE_TEST[4:], self.plan()['flutter_vm'])
+
+
 if __name__ == '__main__':
     unittest.main()

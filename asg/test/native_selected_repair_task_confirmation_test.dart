@@ -42,7 +42,7 @@ import 'published_task_evidence_store_test.dart' show evidenceFixture;
 import 'saved_candidate_recovery_native_acceptance_test.dart'
     show ReopenInspectionHost;
 import 'source_edit_proposer_test.dart' show FakeProvider;
-import 'source_review_controller_test.dart' show CandidateFolderPicker;
+import 'source_review_native_acceptance_test.dart' show CandidateFolderPicker;
 
 class ControlledRequestIdentityProvider extends FakeProvider
     implements ModelResponseIdentityProvider {
