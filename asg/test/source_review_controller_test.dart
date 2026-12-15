@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/foundation.dart';
 
 import 'fixtures/source_review_fixture.dart';
 
@@ -200,4 +201,85 @@ void main() {
       }
     },
   );
+  for (final action in ['Stop', 'dispose']) {
+    test('picker busy notification $action admits no picker', () async {
+      final f = await fixture();
+      await f.request();
+      final before = Map.of(f.records.values);
+      final errors = <FlutterErrorDetails>[], previous = FlutterError.onError;
+      FlutterError.onError = errors.add;
+      var acted = false;
+      Future<void>? stopping;
+      try {
+        f.controller.addListener(() {
+          if (!acted && f.controller.reviewBusy) {
+            acted = true;
+            if (action == 'Stop') {
+              stopping = f.controller.cancel();
+            } else {
+              f.controller.dispose();
+            }
+          }
+        });
+        await f.controller.selectCandidateParent();
+        await stopping;
+        expect(acted, true);
+        expect(errors, isEmpty);
+        expect(f.picker.calls, 0);
+        expect(f.controller.candidateParent, isNull);
+        expect(f.prepares, 0);
+        expect(f.records.values, before);
+      } finally {
+        FlutterError.onError = previous;
+        if (!f.controller.isDisposed) f.controller.dispose();
+      }
+    });
+  }
+  for (final lateError in [false, true]) {
+    test(
+      'stopped pending picker ignores late ${lateError ? 'error' : 'folder'} and allows explicit retry',
+      () async {
+        final f = await fixture();
+        await f.request();
+        await f.controller.selectCandidateParent();
+        expect(f.controller.candidateParent, '/supplied-parent');
+        final before = Map.of(f.records.values);
+        f.picker.gate = Completer<String?>();
+        final pending = f.controller.selectCandidateParent();
+        try {
+          expect(f.picker.calls, 2);
+          await f.controller.selectCandidateParent();
+          expect(f.picker.calls, 2);
+          await f.controller.cancel();
+          final stoppedError = f.controller.error;
+          if (lateError) {
+            f.picker.gate!.completeError(
+              StateError('private late picker failure'),
+            );
+          } else {
+            f.picker.gate!.complete('/cancelled-parent');
+          }
+          await pending;
+          expect(f.controller.candidateParent, '/supplied-parent');
+          expect(f.controller.error, stoppedError);
+          expect(f.prepares, 0);
+          expect(f.hosts, 0);
+          expect(f.records.values, before);
+          f.picker.gate = null;
+          f.picker.result = '/fresh-explicit-parent';
+          await f.controller.selectCandidateParent();
+          expect(f.picker.calls, 3);
+          expect(f.controller.candidateParent, '/fresh-explicit-parent');
+          expect(f.controller.error, isNull);
+          expect(f.records.values, before);
+        } finally {
+          if (f.picker.gate != null && !f.picker.gate!.isCompleted) {
+            f.picker.gate!.complete(null);
+          }
+          await pending;
+          if (!f.controller.isDisposed) f.controller.dispose();
+        }
+      },
+    );
+  }
 }

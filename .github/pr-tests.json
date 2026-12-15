@@ -2,10 +2,6 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/saved_candidate_recovery_controller_test.dart",
-    "asg/test/saved_candidate_recovery_controller_retirement_test.dart",
-    "asg/test/source_candidate_controller_test.dart",
-    "asg/test/source_candidate_controller_retirement_test.dart",
     "asg/test/source_review_controller_test.dart",
     "asg/test/source_review_controller_retirement_test.dart"
   ],

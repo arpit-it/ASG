@@ -285,12 +285,14 @@ class SuppliedProvider implements ModelResponseIdentityProvider {
 
 class SuppliedPicker extends FolderPicker {
   int calls = 0;
+  Completer<String?>? gate;
+  String? result = '/supplied-parent';
   @override
   bool get supported => true;
   @override
   Future<String?> pick() async {
     calls++;
-    return '/supplied-parent';
+    return gate == null ? result : await gate!.future;
   }
 }
 
