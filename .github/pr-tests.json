@@ -2,11 +2,9 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/model_settings_save_confirmation_test.dart",
-    "asg/test/model_settings_controller_test.dart",
-    "asg/test/model_profile_notes_test.dart",
-    "asg/test/model_connection_presets_test.dart",
-    "asg/test/model_profile_update_test.dart"
+    "asg/test/model_catalog_duplicate_metadata_test.dart",
+    "asg/test/model_catalog_transport_test.dart",
+    "asg/test/model_catalog_test.dart"
   ],
   "browser": [],
   "python": []
