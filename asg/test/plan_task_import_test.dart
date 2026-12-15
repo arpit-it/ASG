@@ -223,7 +223,7 @@ void main() {
       final original = records.values[RequirementsStore.key(project.id)];
       records.failWrite = records.writes + 1;
       await controller.addPlanTasks();
-      expect(controller.error, contains('could not be saved'));
+      expect(controller.error, contains('could not be confirmed'));
       expect(controller.canAddPlanTasks, true);
       expect(records.values[RequirementsStore.key(project.id)], original);
       records.gate = Completer<void>();
