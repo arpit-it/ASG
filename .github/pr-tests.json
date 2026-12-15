@@ -2,12 +2,9 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/source_candidate_acknowledgment_notification_test.dart",
-    "asg/test/source_candidate_controller_test.dart",
-    "asg/test/source_candidate_controller_retirement_test.dart",
-    "asg/test/source_candidate_recovery_ownership_test.dart",
-    "asg/test/saved_candidate_recovery_controller_test.dart",
-    "asg/test/saved_candidate_recovery_controller_retirement_test.dart"
+    "asg/test/model_settings_save_admission_test.dart",
+    "asg/test/model_settings_controller_test.dart",
+    "asg/test/model_connection_presets_test.dart"
   ],
   "browser": [],
   "python": []
