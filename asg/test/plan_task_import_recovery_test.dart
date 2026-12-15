@@ -163,14 +163,21 @@ void main() {
         expect(records.durable, expected);
         expect(records.attempts, 1);
         expect(records.writes, 1);
-        expect(chat.error, contains('Proposed tasks could not be saved'));
+        expect(chat.error, contains('Task import could not be confirmed'));
         expect(
-          find.textContaining('Proposed tasks could not be saved'),
+          find.textContaining('Task import could not be confirmed'),
           findsOneWidget,
         );
         expect(
           '${chat.error} ${chat.requestDiagnostic}',
           isNot(contains('PRIVATE')),
+        );
+        expect(chat.error, contains('Tasks may already have been saved'));
+        expect(chat.error, isNot(contains('could not be saved')));
+        expect(chat.error, contains('Reopen the project'));
+        expect(
+          chat.error,
+          isNot(contains('existing task records have not been replaced')),
         );
         expect(records.durable[historyKey], before[historyKey]);
         expect(records.durable[approvalKey], before[approvalKey]);

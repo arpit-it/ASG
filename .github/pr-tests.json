@@ -5,7 +5,11 @@
     "asg/test/plan_task_import_test.dart",
     "asg/test/plan_task_import_recovery_test.dart",
     "asg/test/plan_task_import_admission_test.dart",
-    "asg/test/plan_task_import_retirement_test.dart"
+    "asg/test/plan_task_import_retirement_test.dart",
+    "asg/test/task_import_privacy_test.dart",
+    "asg/test/chat_controller_test.dart",
+    "asg/test/project_chat_dispatch_selection_test.dart",
+    "asg/test/project_chat_selection_retirement_test.dart"
   ],
   "browser": [],
   "python": []

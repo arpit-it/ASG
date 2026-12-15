@@ -413,9 +413,10 @@ class ChatController extends BaseController {
     } catch (_) {
       if (!isDisposed) {
         error =
-            'Proposed tasks could not be saved. Check local storage and retry. '
-            'If the Plan or requirements changed, reopen the project and draft a current Plan. '
-            'Saved conversation and existing task records have not been replaced.';
+            'Task import could not be confirmed. Tasks may already have been saved. '
+            'Reopen the project to check the task board before trying again. '
+            'If the Plan or requirements changed, draft a current Plan. '
+            'This action does not change the saved conversation.';
       }
     } finally {
       busy = false;
