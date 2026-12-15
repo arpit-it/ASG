@@ -4,6 +4,7 @@
 import 'dart:convert';
 
 import '../../models/html/saved_html_starter.dart';
+import '../../models/structured_proposal_json.dart';
 import '../record_storage.dart';
 
 class HtmlStarterStore {
@@ -19,6 +20,7 @@ class HtmlStarterStore {
       throw const FormatException('Starter library too large.');
     }
     final value = jsonDecode(raw);
+    rejectDuplicateJsonMembers(raw);
     if (value is! List || value.length > 100) {
       throw const FormatException('Invalid starter library.');
     }

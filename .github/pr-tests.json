@@ -2,9 +2,8 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/source_generation_action_admission_test.dart",
-    "asg/test/source_generation_controller_retirement_test.dart",
-    "asg/test/source_generation_controller_test.dart"
+    "asg/test/html_starter_duplicate_json_test.dart",
+    "asg/test/html_starter_library_test.dart"
   ],
   "browser": [],
   "python": []
