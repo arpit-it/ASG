@@ -316,17 +316,17 @@ class ImportedProjectWorkspace extends StatelessWidget {
           label: const Text('Plan and approval'),
         ),
         OutlinedButton.icon(
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => _comparisonScreen(
-                context,
-                ImportedSourceProposalController.history(
-                  root: inspection.root,
-                  store: ImportedSourceProposalStore(records),
-                ),
+          onPressed: () {
+            final controller = ImportedSourceProposalController.history(
+              root: inspection.root,
+              store: ImportedSourceProposalStore(records),
+            );
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => _comparisonScreen(context, controller),
               ),
-            ),
-          ),
+            );
+          },
           icon: const Icon(Icons.history),
           label: const Text('Open saved source comparison'),
         ),
@@ -518,16 +518,14 @@ class ImportedProjectWorkspace extends StatelessWidget {
           inspection: inspection,
           onProposal: (captured) {
             if (!context.mounted) return;
+            final controller = ImportedSourceProposalController(
+              inspection: inspection,
+              context: captured,
+              store: ImportedSourceProposalStore(records),
+            );
             Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => _comparisonScreen(
-                  context,
-                  ImportedSourceProposalController(
-                    inspection: inspection,
-                    context: captured,
-                    store: ImportedSourceProposalStore(records),
-                  ),
-                ),
+                builder: (_) => _comparisonScreen(context, controller),
               ),
             );
           },
