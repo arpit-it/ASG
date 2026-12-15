@@ -37,7 +37,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'approved_source_proposer_test.dart'
     show seed, originals, response, initialContext;
 import 'planning_conversation_test.dart' show project, tick;
-import 'source_candidate_controller_test.dart'
+import 'source_candidate_native_acceptance_test.dart'
     show AtomicRecords, FailedCheckHost, IntentCheckHost;
 import 'source_edit_proposer_test.dart' show FakeProvider;
 import 'source_generation_controller_test.dart' show FixtureHost;

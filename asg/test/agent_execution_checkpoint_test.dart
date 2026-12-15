@@ -11,7 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sembast/sembast_io.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'source_candidate_controller_test.dart' show AtomicRecords;
+import 'source_candidate_native_acceptance_test.dart' show AtomicRecords;
 
 void main() {
   test(

@@ -30,7 +30,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'board_mapped_build_plan_test.dart'
     show boardContent, boardContract, mappedBoard;
 import 'planning_conversation_test.dart' show project;
-import 'source_candidate_controller_test.dart' show IntentCheckHost;
+import 'source_candidate_native_acceptance_test.dart' show IntentCheckHost;
 import 'source_generation_controller_test.dart' show FixtureHost;
 
 // All writes delegate to actual private native transactions. The second cache

@@ -15,7 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'approved_source_proposer_test.dart' show seed, originals, response;
 import 'planning_conversation_test.dart' show project, tick;
-import 'source_candidate_controller_test.dart' show AtomicRecords;
+import 'source_candidate_native_acceptance_test.dart' show AtomicRecords;
 import 'source_edit_proposer_test.dart' show FakeProvider;
 
 const preset = ModelConnectionPreset(

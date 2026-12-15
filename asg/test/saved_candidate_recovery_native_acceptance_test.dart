@@ -44,7 +44,7 @@ import 'candidate_request_lineage_test.dart' show lineageFixture;
 import 'candidate_reopen_context_test.dart' show ReopenFixture, reopenFixture;
 import 'candidate_reopen_context_store_test.dart' show startReopen;
 import 'planning_conversation_test.dart' show project, tick;
-import 'source_candidate_controller_test.dart' show IntentCheckHost;
+import 'source_candidate_native_acceptance_test.dart' show IntentCheckHost;
 
 class AfterOpeningNotificationRecovery
     extends SavedCandidateRecoveryController {

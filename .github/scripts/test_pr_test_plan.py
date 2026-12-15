@@ -648,6 +648,14 @@ class RunnerTests(Fixture):
 
 
 class NativeAcceptanceRoutingTests(Fixture):
+    def setUp(self):
+        super().setUp()
+        for name, value in [('CANDIDATE_NATIVE_BYTES', {}),
+                            ('CANDIDATE_NATIVE_IMPORTERS', frozenset())]:
+            patcher = patch.object(planner, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     native = 'asg/test/saved_candidate_recovery_native_acceptance_test.dart'
 
     def prepare(self):
@@ -766,6 +774,74 @@ class NativeAcceptanceRoutingTests(Fixture):
         self.write('asg/test/unrelated_native_test.dart')
         self.commit()
         self.assertIn('test/unrelated_native_test.dart', self.plan()['flutter_vm'])
+
+
+class CandidateAcceptanceRoutingTests(Fixture):
+    native = 'asg/test/source_candidate_native_acceptance_test.dart'
+
+    def prepare_candidate(self):
+        import hashlib
+        self.write(self.native, '// preserved candidate native\n')
+        self.write(planner.CANDIDATE_PURE_TEST)
+        self.write(planner.CANDIDATE_RETIREMENT_TEST)
+        self.write(planner.CANDIDATE_PURE_FIXTURE)
+        self.configure(flutter=[planner.CANDIDATE_PURE_TEST,
+                                planner.CANDIDATE_RETIREMENT_TEST])
+        self.commit()
+        return {self.native: hashlib.sha256((self.root / self.native).read_bytes()).hexdigest()}
+
+    def test_exact_candidate_native_requires_candidate_pure_coverage(self):
+        pins = self.prepare_candidate()
+        with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', pins), patch.object(
+                planner, 'CANDIDATE_NATIVE_BYTES', pins):
+            plan = self.plan()
+        self.assertNotIn(self.native[4:], plan['flutter_vm'])
+        self.assertIn(planner.CANDIDATE_PURE_TEST[4:], plan['flutter_vm'])
+        self.assertIn(self.native[4:], plan['format'])
+
+    def test_overlapping_importer_requires_both_original_groups(self):
+        import hashlib
+        consumer = 'asg/test/published_task_evidence_store_test.dart'
+        self.write(consumer, "import 'source_candidate_controller_test.dart';\n")
+        for path in (planner.CANDIDATE_PURE_TEST, planner.CANDIDATE_PURE_FIXTURE,
+                     planner.NATIVE_PURE_TEST, planner.NATIVE_PURE_FIXTURE):
+            self.write(path)
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        self.write(consumer, "import 'source_candidate_native_acceptance_test.dart';\n")
+        self.configure(flutter=[planner.CANDIDATE_PURE_TEST])
+        self.commit()
+        pins = {consumer: hashlib.sha256((self.root / consumer).read_bytes()).hexdigest()}
+        with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', pins), patch.object(
+                planner, 'CANDIDATE_NATIVE_BYTES', pins), patch.object(
+                planner, 'CANDIDATE_NATIVE_IMPORTERS', frozenset({consumer})), patch.object(
+                planner, 'RECOVERY_NATIVE_PATHS', frozenset({consumer})):
+            with self.assertRaisesRegex(planner.Refused, 'selected pure recovery'):
+                self.plan()
+            self.configure(flutter=[planner.CANDIDATE_PURE_TEST, planner.NATIVE_PURE_TEST])
+            self.commit()
+            plan = self.plan()
+            self.assertIn(planner.NATIVE_PURE_TEST[4:], plan['flutter_vm'])
+            self.assertIn(planner.CANDIDATE_PURE_TEST[4:], plan['flutter_vm'])
+            self.assertNotIn(consumer[4:], plan['flutter_vm'])
+
+    def test_changed_candidate_native_refuses(self):
+        pins = self.prepare_candidate()
+        self.write(self.native, '// altered native\n')
+        self.commit()
+        with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', pins), patch.object(
+                planner, 'CANDIDATE_NATIVE_BYTES', pins):
+            with self.assertRaisesRegex(planner.Refused, 'bytes changed'):
+                self.plan()
+
+    def test_candidate_fixture_only_requires_retirement(self):
+        self.prepare_candidate()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        self.write(planner.CANDIDATE_PURE_FIXTURE, '// changed fixture\n')
+        self.configure(flutter=[planner.CANDIDATE_PURE_TEST])
+        self.commit()
+        with self.assertRaisesRegex(planner.Refused, 'candidate fixture'):
+            self.plan()
 
 
 if __name__ == '__main__':

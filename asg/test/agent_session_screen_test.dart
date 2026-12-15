@@ -28,7 +28,7 @@ import 'approved_source_proposer_test.dart' show seed;
 import 'agent_session_publication_test.dart' show publishedFixture;
 import 'agent_session_store_test.dart' show savedRun, selection;
 import 'planning_conversation_test.dart' show project;
-import 'source_candidate_controller_test.dart' show AtomicRecords;
+import 'source_candidate_native_acceptance_test.dart' show AtomicRecords;
 
 Future<void> reveal(WidgetTester tester, Finder target, double delta) async {
   await tester.scrollUntilVisible(

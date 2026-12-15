@@ -20,7 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'candidate_reopen_context_test.dart'
     show reopenFixture, reopenBefore, reopenAfter;
 import 'planning_conversation_test.dart' show project;
-import 'source_candidate_controller_test.dart' show AtomicRecords;
+import 'source_candidate_native_acceptance_test.dart' show AtomicRecords;
 
 typedef LineageFixture = ({
   AtomicRecords records,

@@ -9,7 +9,7 @@ import 'package:asg/services/runtime_connection.dart';
 import 'package:asg/services/runtime_setup_store.dart';
 import 'package:asg/services/model_settings_store.dart';
 
-import 'source_candidate_controller_test.dart' show AtomicRecords;
+import 'source_candidate_native_acceptance_test.dart' show AtomicRecords;
 import 'runtime_setup_test.dart' show FakeRuntimeHost;
 
 class DisposalPickerHost extends FakeRuntimeHost {

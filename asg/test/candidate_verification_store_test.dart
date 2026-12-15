@@ -23,7 +23,7 @@ import 'approved_source_proposer_test.dart' show seed;
 import 'planning_conversation_test.dart' show project;
 import 'source_generation_controller_test.dart' show FixtureHost;
 import 'candidate_failure_test.dart' show failure;
-import 'source_candidate_controller_test.dart' show AtomicRecords;
+import 'source_candidate_native_acceptance_test.dart' show AtomicRecords;
 
 void main() {
   for (final operation in ['progress', 'complete', 'stop', 'acknowledge']) {

@@ -52,6 +52,30 @@ class SourceCandidateController extends BaseController {
     _sessionBinding = sessionBinding;
     _refreshHistory();
   }
+  bool _retired = false, _notifierDisposed = false;
+  int _notificationDepth = 0;
+
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_retired || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
   AgentSessionBinding? _sessionBinding;
   AgentSessionBinding? get sessionBinding => _sessionBinding;
   final StudioProject project;
@@ -644,20 +668,25 @@ class SourceCandidateController extends BaseController {
     }
   }
 
+  // Revoke authority now; defer only this owner's active notifier teardown.
   @override
+  // ignore: must_call_super
   void dispose() {
     if (isDisposed) return;
-    // Revoke callbacks before invoking external cleanup, including reentry.
-    super.dispose();
-    if (!_transferred) {
-      try {
-        host.cancelVerification();
-      } catch (_) {
-        // A failed cancellation request cannot skip independent disposal.
-      }
-      // Publication owns the host until its durable commit resolves.
-      if (!_promoting) {
-        unawaited(Future<void>.sync(host.dispose).catchError((Object _) {}));
+    _retired = true;
+    try {
+      _disposeNotifier();
+    } finally {
+      if (!_transferred) {
+        try {
+          host.cancelVerification();
+        } catch (_) {
+          // A failed cancellation request cannot skip independent disposal.
+        }
+        // Publication owns the host until its original durable commit resolves.
+        if (!_promoting) {
+          unawaited(Future<void>.sync(host.dispose).catchError((Object _) {}));
+        }
       }
     }
   }

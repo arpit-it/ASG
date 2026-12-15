@@ -20,7 +20,7 @@ import 'candidate_reopen_context_test.dart'
 import 'candidate_repair_proposer_test.dart' show boundFailure, saveFailure;
 import 'planning_conversation_test.dart' show project;
 import 'selected_repair_request_test.dart' show selectedRepairFixture;
-import 'source_candidate_controller_test.dart' show AtomicRecords;
+import 'source_candidate_native_acceptance_test.dart' show AtomicRecords;
 
 void main() {
   test(

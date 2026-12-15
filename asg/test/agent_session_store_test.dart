@@ -27,7 +27,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'approved_source_proposer_test.dart' show seed;
 import 'planning_conversation_test.dart' show project;
-import 'source_candidate_controller_test.dart' show AtomicRecords;
+import 'source_candidate_native_acceptance_test.dart' show AtomicRecords;
 
 List<String> selection(AtomicRecords records) =>
     RequirementsStore(records)

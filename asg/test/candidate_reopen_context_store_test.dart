@@ -21,7 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'candidate_reopen_context_test.dart' show ReopenFixture, reopenFixture;
 import 'planning_conversation_test.dart' show project;
-import 'source_candidate_controller_test.dart' show IntentCheckHost;
+import 'source_candidate_native_acceptance_test.dart' show IntentCheckHost;
 
 Future<CandidateVerificationRun> startReopen(
   ReopenFixture f,
