@@ -2,9 +2,7 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/imported_advisory_save_recovery_test.dart",
-    "asg/test/imported_advisory_screen_test.dart",
-    "asg/test/imported_advisory_test.dart"
+    "asg/test/imported_proposal_admission_test.dart"
   ],
   "browser": [],
   "python": []
