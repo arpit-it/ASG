@@ -408,6 +408,7 @@ class ChatController extends BaseController {
     error = null;
     update();
     try {
+      if (isDisposed) return;
       await PlanTaskImport(_store!.records).add(project, _messages);
     } catch (_) {
       if (!isDisposed) {
