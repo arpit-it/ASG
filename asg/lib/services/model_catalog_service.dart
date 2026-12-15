@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../models/model_catalog.dart';
+import '../models/structured_proposal_json.dart';
 
 const codingModelCatalog = [
   ModelCatalogEntry(
@@ -169,7 +170,10 @@ class ModelCatalogService {
       );
       final contents = await body.future;
       request.ensureOpen();
-      return jsonDecode(utf8.decode(contents));
+      final raw = utf8.decode(contents);
+      final decoded = jsonDecode(raw);
+      rejectDuplicateJsonMembers(raw);
+      return decoded;
     } finally {
       request.readers.remove(cancel);
       stopReader();
