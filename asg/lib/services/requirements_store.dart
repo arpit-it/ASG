@@ -31,6 +31,7 @@ class RequirementsStore {
     RequirementsBoard original,
     RequirementsBoard draft, {
     void Function()? authorize,
+    bool preserveUnchanged = false,
   }) async {
     authorize?.call();
     final writers = _writers[records] ??= <String>{};
@@ -40,20 +41,36 @@ class RequirementsStore {
       );
     }
     try {
+      original.validate();
+      draft.validate();
       final previous = records.getString(key(projectId));
       final current = load(projectId);
+      current.validate();
       if (jsonEncode(current.toJson()) != jsonEncode(original.toJson())) {
         throw StateError(
           'Requirements changed. Reopen the board before editing.',
         );
       }
-      final saved = RequirementsBoard(
-        revision: current.revision + 1,
+      final comparable = RequirementsBoard(
+        revision: current.revision,
         requirements: draft.requirements,
         tasks: draft.tasks,
       );
+      comparable.validate();
+      final unchanged =
+          preserveUnchanged &&
+          previous != null &&
+          jsonEncode(comparable.toJson()) == jsonEncode(current.toJson());
+      final saved = unchanged
+          ? current
+          : RequirementsBoard(
+              revision: current.revision + 1,
+              requirements: draft.requirements,
+              tasks: draft.tasks,
+            );
       saved.validate();
-      final encoded = jsonEncode(saved.toJson());
+      // A no-op still traverses the original same-byte CAS and authorization.
+      final encoded = unchanged ? previous : jsonEncode(saved.toJson());
       final storage = records;
       authorize?.call();
       if (storage is ConditionalRecordStorage) {
