@@ -1,9 +1,10 @@
 {
   "version": 1,
-  "flutter": [],
+  "flutter": [
+    "asg/test/architecture_test.dart",
+    "asg/test/project_instruction_controller_test.dart",
+    "asg/test/project_instruction_host_native_test.dart"
+  ],
   "browser": [],
-  "python": [
-    "asg/tools/test_imported_index_unmerged_observation.py",
-    "asg/tools/test_imported_index_stage_reporting.py"
-  ]
+  "python": []
 }

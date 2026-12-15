@@ -193,10 +193,16 @@ class NativeProjectInstructionHost implements ProjectInstructionHost {
       final complete = () async {
         final code = await job.exit!;
         await Future.wait(ends);
-        if (code != 0 || errors.length != 0) throw StateError(_failed);
-        return ProjectInstructionObservation.fromJson(
+        if ((code != 0 && code != 2) || errors.length != 0) {
+          throw StateError(_failed);
+        }
+        final value = ProjectInstructionObservation.fromJson(
           utf8.decode(output.takeBytes()),
         );
+        if (code == 2 && value.status == ProjectInstructionStatus.observed) {
+          throw StateError(_failed);
+        }
+        return value;
       }();
       return await Future.any([
         complete,
