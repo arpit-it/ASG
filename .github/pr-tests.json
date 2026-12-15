@@ -2,14 +2,9 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/imported_index_observation_test.dart",
-    "asg/test/imported_index_controller_test.dart",
-    "asg/test/imported_index_panel_test.dart",
-    "asg/test/imported_linked_index_wire_test.dart"
+    "asg/test/runtime_setup_action_admission_test.dart",
+    "asg/test/runtime_subscription_cleanup_test.dart"
   ],
   "browser": [],
-  "python": [
-    "asg/tools/test_imported_index_stage_reporting.py",
-    "asg/tools/test_imported_index.py"
-  ]
+  "python": []
 }
