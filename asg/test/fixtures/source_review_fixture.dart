@@ -34,7 +34,12 @@ class RecoveryRecords implements ConditionalRecordStorage {
   final values = <String, String>{'unrelated': 'preserved'};
   Completer<void>? entered, admission, committed, acknowledgment;
   @override
-  String? getString(String key) => values[key];
+  String? getString(String key) {
+    onRead?.call(key);
+    return values[key];
+  }
+
+  void Function(String)? onRead;
   @override
   Future<bool> setString(String key, String value) async {
     values[key] = value;
@@ -332,7 +337,8 @@ class ReviewFixture {
       folderPicker: picker,
       createCandidateHost: () {
         hosts++;
-        return host;
+        onCreateHost?.call();
+        return nextHost ?? host;
       },
       publishCandidate: (_, _, _) async =>
           throw StateError('unexpected publication'),
@@ -347,6 +353,8 @@ class ReviewFixture {
   late final SourceReviewController controller;
   Completer<void>? snapshot, preparing;
   int reads = 0, prepares = 0, hosts = 0;
+  void Function()? onCreateHost;
+  SuppliedHost? nextHost;
   Future<void> request({
     String task = 'Tanalyze',
     List<String> paths = const ['lib/main.dart'],

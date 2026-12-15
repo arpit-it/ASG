@@ -282,4 +282,122 @@ void main() {
       },
     );
   }
+  for (final withdrawal in ['Stop', 'dispose', 'approval', 'working']) {
+    test('host factory $withdrawal rejects newly returned owner', () async {
+      final f = await fixture();
+      await f.request();
+      await f.controller.selectCandidateParent();
+      f.onCreateHost = () {
+        if (withdrawal == 'Stop') unawaited(f.controller.cancel());
+        if (withdrawal == 'dispose') f.controller.dispose();
+        if (withdrawal == 'approval') {
+          f.records.values['studio.planApproval.v1.${project.id}'] = 'changed';
+        }
+        if (withdrawal == 'working') {
+          f.records.values['studio.generation.v1.${project.id}'] = 'changed';
+        }
+      };
+      final before = Map.of(f.records.values);
+      await f.controller.prepareCandidate();
+      final expected = Map.of(before);
+      if (withdrawal == 'approval') {
+        expected['studio.planApproval.v1.${project.id}'] = 'changed';
+      }
+      if (withdrawal == 'working') {
+        expected['studio.generation.v1.${project.id}'] = 'changed';
+      }
+      expect((f.controller.candidateSession, f.host.disposals), (null, 1));
+      expect(f.controller.candidate!.directory, '/candidate');
+      expect(f.host.verifications, 0);
+      expect(f.host.unexpected, 0);
+      expect(f.records.values, expected);
+      if (!f.controller.isDisposed) f.controller.dispose();
+    });
+  }
+  test(
+    'constructor record callback retirement cannot adopt returned child',
+    () async {
+      final f = await fixture();
+      await f.request();
+      await f.controller.selectCandidateParent();
+      final before = Map.of(f.records.values);
+      var triggered = false;
+      f.onCreateHost = () {
+        f.records.onRead = (key) {
+          if (key.startsWith('studio.candidateChecks.v1.')) {
+            f.records.onRead = null;
+            triggered = true;
+            f.controller.dispose();
+          }
+        };
+      };
+      await f.controller.prepareCandidate();
+      expect(triggered, true);
+      expect((f.controller.candidateSession, f.host.disposals), (null, 1));
+      expect(f.host.verifications, 0);
+      expect(f.records.values, before);
+    },
+  );
+  test('old child disposal withdrawal refuses another factory', () async {
+    final f = await fixture();
+    await f.request();
+    await f.controller.selectCandidateParent();
+    await f.controller.prepareCandidate();
+    final old = f.controller.candidateSession;
+    expect(old, isNotNull);
+    await f.controller.selectCandidateParent();
+    f.nextHost = SuppliedHost();
+    f.host.onDispose = () {
+      f.records.values['studio.planApproval.v1.${project.id}'] = 'changed';
+    };
+    final before = Map.of(f.records.values);
+    await f.controller.prepareCandidate();
+    expect(f.hosts, 1);
+    expect(f.nextHost!.disposals, 0);
+    expect(old!.isDisposed, true);
+    expect(f.records.values, {
+      ...before,
+      'studio.planApproval.v1.${project.id}': 'changed',
+    });
+    if (!f.controller.isDisposed) f.controller.dispose();
+  });
+  for (final failure in ['sync', 'async', 'reentry']) {
+    test('rejected returned host cleanup isolates $failure', () async {
+      final f = await fixture();
+      await f.request();
+      await f.controller.selectCandidateParent();
+      final before = Map.of(f.records.values);
+      f.host.cleanupFailure = failure;
+      f.host.onDispose = () {
+        if (failure == 'reentry') f.controller.dispose();
+      };
+      f.onCreateHost = f.controller.dispose;
+      await f.controller.prepareCandidate();
+      await Future<void>.delayed(Duration.zero);
+      expect(f.host.disposals, 1);
+      expect(f.host.verifications, 0);
+      expect(f.host.unexpected, 0);
+      expect(f.controller.candidateSession, isNull);
+      expect(f.controller.candidate!.directory, '/candidate');
+      expect(f.records.values, before);
+    });
+  }
+  test(
+    'throwing factory without a returned owner invents no cleanup identity',
+    () async {
+      final f = await fixture();
+      await f.request();
+      await f.controller.selectCandidateParent();
+      final before = Map.of(f.records.values);
+      f.onCreateHost = () => throw StateError('supplied factory failure');
+      await f.controller.prepareCandidate();
+      expect(f.hosts, 1);
+      expect(f.host.disposals, 0);
+      expect(f.controller.candidateSession, isNull);
+      expect(f.controller.candidate!.directory, '/candidate');
+      expect(f.records.values, before);
+      f.controller.dispose();
+      expect(f.host.disposals, 0);
+    },
+  );
 }

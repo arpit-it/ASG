@@ -362,23 +362,43 @@ class SourceReviewController extends BaseController {
               );
         _candidateSession?.removeListener(_sessionChanged);
         _candidateSession?.dispose();
-        _candidateSession = SourceCandidateController(
-          project: project,
-          candidate: value,
-          evidence: candidateEvidence,
-          records: records,
-          host: _createCandidateHost(),
-          publish: publishCandidate!,
-          sessionBinding: binding,
-          reopenBasis: reopenBasis,
-          requireWorking: () {
-            if (_repairLoopActive && _loopCancelled) {
-              throw StateError('Automatic repair stopped.');
-            }
-            _requireWorking();
-          },
-        );
-        _candidateSession!.addListener(_sessionChanged);
+        checkActive();
+        GenerationHost? pendingHost;
+        SourceCandidateController? pendingSession;
+        try {
+          pendingHost = _createCandidateHost();
+          checkActive();
+          pendingSession = SourceCandidateController(
+            project: project,
+            candidate: value,
+            evidence: candidateEvidence,
+            records: records,
+            host: pendingHost,
+            publish: publishCandidate!,
+            sessionBinding: binding,
+            reopenBasis: reopenBasis,
+            requireWorking: () {
+              if (_repairLoopActive && _loopCancelled) {
+                throw StateError('Automatic repair stopped.');
+              }
+              _requireWorking();
+            },
+          );
+          checkActive();
+          pendingSession.addListener(_sessionChanged);
+          _candidateSession = pendingSession;
+          pendingSession = null;
+          pendingHost = null;
+        } finally {
+          // Only the original returned owner is ours to retire on failed admission.
+          if (pendingSession != null) {
+            pendingSession.dispose();
+          } else if (pendingHost != null) {
+            unawaited(
+              Future<void>.sync(pendingHost.dispose).catchError((Object _) {}),
+            );
+          }
+        }
       }
       _candidateParent = null;
       _status =
