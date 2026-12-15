@@ -36,7 +36,7 @@ void main() {
         final before = Map<String, String>.of(records.values);
         records.fail = true;
         await controller.setPlanApproval(approving);
-        expect(controller.error, contains('could not be saved'));
+        expect(controller.error, contains('could not be confirmed'));
         for (final marker in ['PRIVATE_PROMPT', 'token=secret', '/private/']) {
           expect(controller.error, isNot(contains(marker)));
           expect(controller.requestDiagnostic, isNot(contains(marker)));

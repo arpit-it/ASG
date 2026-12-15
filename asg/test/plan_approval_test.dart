@@ -415,7 +415,7 @@ void main() {
     records.failWrite = records.writes + 1;
     await controller.setPlanApproval(true);
     expect(controller.planApproved, false);
-    expect(controller.error, contains('could not be saved'));
+    expect(controller.error, contains('could not be confirmed'));
     records.gate = Completer<void>();
     final saving = controller.setPlanApproval(true);
     final writes = records.writes;
@@ -656,7 +656,7 @@ void main() {
       await controller.setPlanApproval(true);
       records.failWrite = records.writes + 1;
       await controller.setPlanApproval(false);
-      expect(controller.error, contains('could not be saved'));
+      expect(controller.error, contains('could not be confirmed'));
       await tester.pumpWidget(
         MaterialApp(
           home: ModelChat(project: project, controller: controller),

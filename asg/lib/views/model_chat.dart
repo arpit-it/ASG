@@ -86,7 +86,9 @@ class _ModelChatState extends State<ModelChat> {
             children: [
               Text(
                 controller.approvalError ??
-                    (controller.planApproved
+                    (controller.approvalOutcomeUncertain
+                        ? 'Plan approval update could not be confirmed. Reopen the project to review the saved decision.'
+                        : controller.planApproved
                         ? (controller.isHtml
                               ? 'Latest HTML Plan consent saved. Execution remains unavailable.'
                               : 'Latest saved plan approved for these requirements.')
@@ -265,7 +267,9 @@ class _ModelChatState extends State<ModelChat> {
         title: const Text('Project advisory-chat connection'),
         subtitle: Text(
           controller.connectionError ??
-              (controller.connectionPreset == null
+              (controller.connectionOutcomeUncertain
+                  ? 'Last loaded: ${controller.connectionPreset == null ? 'Global model settings' : '${controller.connectionPreset!.name} · ${controller.connectionPreset!.config.model}'} · saved selection unconfirmed'
+                  : controller.connectionPreset == null
                   ? 'Global model settings'
                   : 'Selected: ${controller.connectionPreset!.name} · ${controller.connectionPreset!.config.model}'),
         ),
@@ -280,15 +284,20 @@ class _ModelChatState extends State<ModelChat> {
                 value: controller.connectionPreset == null ? -1 : -2,
                 isExpanded: true,
                 items: [
-                  const DropdownMenuItem(
+                  DropdownMenuItem(
                     value: -1,
-                    child: Text('Global model settings'),
+                    child: Text(
+                      controller.connectionOutcomeUncertain &&
+                              controller.connectionPreset == null
+                          ? 'Last loaded: Global model settings'
+                          : 'Global model settings',
+                    ),
                   ),
                   if (controller.connectionPreset != null)
                     DropdownMenuItem(
                       value: -2,
                       child: Text(
-                        'Selected: ${controller.connectionPreset!.name}',
+                        '${controller.connectionOutcomeUncertain ? 'Last loaded' : 'Selected'}: ${controller.connectionPreset!.name}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -316,7 +325,9 @@ class _ModelChatState extends State<ModelChat> {
             ),
           ),
           Text(
-            controller.connectionPreset == null
+            controller.connectionOutcomeUncertain
+                ? 'Last loaded choice only. The saved selection may differ. Reopen the project to review it before sending another request.'
+                : controller.connectionPreset == null
                 ? 'Discuss, Plan and Review use current global settings for each request.'
                 : 'Requested model: ${controller.connectionPreset!.config.model} · output ceiling ${controller.connectionPreset!.config.chatOutputTokens} tokens. This project chat retains a connection snapshot even if its preset changes.',
           ),
