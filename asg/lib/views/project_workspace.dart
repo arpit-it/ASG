@@ -200,13 +200,14 @@ class _ProjectWorkspaceState extends State<_FlutterProjectWorkspace> {
         controller.hasUnsavedInteractions) {
       return;
     }
+    final requirementsController = RequirementsController(
+      widget.project.id,
+      RequirementsStore(records),
+    );
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => RequirementsScreen(
-          controller: RequirementsController(
-            widget.project.id,
-            RequirementsStore(records),
-          ),
+          controller: requirementsController,
           projectName: widget.project.name,
           onCheckReport: () => Navigator.of(context).push(
             MaterialPageRoute<void>(

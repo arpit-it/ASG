@@ -281,17 +281,20 @@ class ImportedProjectWorkspace extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         FilledButton.icon(
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => RequirementsScreen(
-                controller: RequirementsController(
-                  InspectedFolderStore.workspaceId(inspection.root),
-                  RequirementsStore(records),
+          onPressed: () {
+            final controller = RequirementsController(
+              InspectedFolderStore.workspaceId(inspection.root),
+              RequirementsStore(records),
+            );
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => RequirementsScreen(
+                  controller: controller,
+                  projectName: inspection.packageName,
                 ),
-                projectName: inspection.packageName,
               ),
-            ),
-          ),
+            );
+          },
           icon: const Icon(Icons.checklist),
           label: const Text('Requirements and tasks'),
         ),
