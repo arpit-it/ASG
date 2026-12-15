@@ -39,6 +39,30 @@ class ChatController extends BaseController {
              idleTimeout: inactivityLimit,
              totalTimeout: requestLimit,
            ));
+  bool _retired = false, _notifierDisposed = false;
+  int _notificationDepth = 0;
+
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_retired || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
   int? _outputTokenLimit = LocalModelConfig.defaultChatOutputTokens;
   static const inactivityLimit = Duration(seconds: 30);
   static const requestLimit = Duration(minutes: 3);
@@ -114,6 +138,7 @@ class ChatController extends BaseController {
     _failureDiagnostic = null;
     update();
     try {
+      if (isDisposed) return;
       await _saveCompletedResponse();
     } catch (_) {
       if (!isDisposed) _reportSaveFailure();
@@ -183,6 +208,7 @@ class ChatController extends BaseController {
     error = null;
     update();
     try {
+      if (isDisposed) return;
       await _store!.saveConnection(
         project.id,
         preset,
@@ -653,11 +679,14 @@ class ChatController extends BaseController {
     return accepted;
   }
 
+  // The superclass notifier is disposed once after an own notification unwinds.
   @override
+  // ignore: must_call_super
   void dispose() {
     if (isDisposed) return;
+    _retired = true;
     try {
-      super.dispose();
+      _disposeNotifier();
     } finally {
       _cancelProvider();
     }

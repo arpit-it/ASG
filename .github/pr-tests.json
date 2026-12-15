@@ -3,7 +3,8 @@
   "flutter": [
     "asg/test/architecture_test.dart",
     "asg/test/chat_controller_test.dart",
-    "asg/test/project_chat_dispatch_selection_test.dart"
+    "asg/test/project_chat_dispatch_selection_test.dart",
+    "asg/test/project_chat_selection_retirement_test.dart"
   ],
   "browser": [],
   "python": []
