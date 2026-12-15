@@ -143,7 +143,7 @@ class HtmlExportController extends BaseController {
         _saved = true;
       }
     } catch (_) {
-      if (!isDisposed) _registrationError = 'HTML project could not be registered. Exported files are retained. Check local storage and retry registration; do not export again.';
+      if (!isDisposed) _registrationError = 'HTML project registration could not be confirmed. Changes may already have been saved. Exported files are retained. Keep the export path and original details you need before closing. Reopen projects and the starter library to check saved entries before retrying; do not export again.';
     } finally {
       _registering = false;
       update();
@@ -184,7 +184,7 @@ class HtmlExportController extends BaseController {
       );
       if (!isDisposed) _saved = true;
     } catch (_) {
-      if (!isDisposed) _saveError = 'Starter could not be saved. Exported files are retained. Check local storage and retry saving; do not export again.';
+      if (!isDisposed) _saveError = 'Starter save could not be confirmed. Changes may already have been saved. Exported files are retained. Keep the export path and original details you need before closing. Reopen the starter library to check saved entries before retrying; do not export again.';
     } finally {
       _saving = false;
       update();

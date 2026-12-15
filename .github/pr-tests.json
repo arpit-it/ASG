@@ -2,8 +2,10 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/html_starter_duplicate_json_test.dart",
-    "asg/test/html_starter_library_test.dart"
+    "asg/test/html_export_save_confirmation_test.dart",
+    "asg/test/html_starter_library_test.dart",
+    "asg/test/html_project_registration_test.dart",
+    "asg/test/html_export_controller_retirement_test.dart"
   ],
   "browser": [],
   "python": []
