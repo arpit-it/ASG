@@ -29,7 +29,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'agent_session_publication_test.dart' show publishedFixture;
 import 'planning_conversation_test.dart' show project;
 import 'candidate_reopen_context_test.dart' show reopenHash;
-import 'saved_candidate_recovery_controller_test.dart'
+import 'saved_candidate_recovery_native_acceptance_test.dart'
     show admittedReopen, ReopenInspectionHost;
 
 void main() {

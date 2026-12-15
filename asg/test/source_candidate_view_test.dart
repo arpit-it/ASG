@@ -8,7 +8,7 @@ import 'package:asg/controllers/source_candidate_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'planning_conversation_test.dart' show project;
-import 'saved_candidate_recovery_controller_test.dart'
+import 'saved_candidate_recovery_native_acceptance_test.dart'
     show admittedReopen, ReopenInspectionHost;
 
 class StarterOnlyCandidateHost extends ReopenInspectionHost

@@ -27,7 +27,7 @@ import 'published_task_evidence_store_test.dart'
     show evidenceFixture, EvidenceFixture;
 import 'named_check_observation_test.dart' as named;
 import 'candidate_reopen_context_test.dart' show reopenAfter, reopenHash;
-import 'saved_candidate_recovery_controller_test.dart'
+import 'saved_candidate_recovery_native_acceptance_test.dart'
     show ReopenInspectionHost;
 
 Future<EvidenceFixture> dependentPublication(

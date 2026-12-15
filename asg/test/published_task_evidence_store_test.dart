@@ -30,7 +30,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'agent_session_publication_test.dart' show publishedFixture;
 import 'candidate_reopen_context_test.dart' show reopenFixture;
 import 'planning_conversation_test.dart' show project;
-import 'saved_candidate_recovery_controller_test.dart'
+import 'saved_candidate_recovery_native_acceptance_test.dart'
     show ReopenInspectionHost;
 import 'source_candidate_controller_test.dart' show AtomicRecords;
 import 'named_check_observation_test.dart' as named;

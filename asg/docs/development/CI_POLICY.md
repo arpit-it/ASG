@@ -72,3 +72,5 @@ project builds on the exact reviewed main revision. It does not rerun the full
 regression suite already validated on its PR. Use the same approved ephemeral
 runner, existing-toolchain verification and cleanup procedure; keep the input
 false by default and workflow permissions read-only.
+
+Reviewed recovery native acceptance and its import-only consumers have exact-path, SHA256-pinned focused routing. The planner requires selected pure recovery coverage and its tracked fixture, refuses changed bytes or explicit focused native requests, and still formats/analyzes those paths. Manual full discovery remains unchanged and retains these suites. This route does not certify native acceptance or permit general native exclusions.

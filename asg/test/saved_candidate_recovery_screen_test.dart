@@ -15,7 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'candidate_reopen_context_test.dart' show reopenFixture;
 import 'candidate_reopen_context_store_test.dart' show startReopen;
 import 'planning_conversation_test.dart' show project;
-import 'saved_candidate_recovery_controller_test.dart'
+import 'saved_candidate_recovery_native_acceptance_test.dart'
     show ReopenInspectionHost;
 
 class LifecycleRecovery extends SavedCandidateRecoveryController {

@@ -36,6 +36,30 @@ class SavedCandidateRecoveryController extends BaseController {
     required this.runNumber,
     GenerationHost Function()? createHost,
   }) : _createHost = createHost ?? createGenerationHost;
+  bool _retired = false, _notifierDisposed = false;
+  int _notificationDepth = 0, _childNotificationDepth = 0;
+
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_retired || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
   final StudioProject project;
   final ConditionalRecordStorage records;
   final AgentSession selectedSession;
@@ -320,20 +344,53 @@ class SavedCandidateRecoveryController extends BaseController {
     }
   }
 
-  void _changed() => update();
+  void _changed() {
+    _childNotificationDepth++;
+    try {
+      update();
+    } finally {
+      _childNotificationDepth--;
+    }
+  }
+
+  // Revoke ownership immediately; defer only active notifier teardown.
   @override
+  // ignore: must_call_super
   void dispose() {
     if (isDisposed) return;
-    super.dispose();
+    _retired = true;
     _epoch++;
     final opening = _openingHosts.toList();
     _openingHosts.clear();
+    final candidate = _candidate;
+    final working = _working;
+    candidate?.removeListener(_changed);
+    working?.removeListener(_changed);
     for (final host in opening) {
       unawaited(_disposeHost(host));
     }
-    _candidate?.removeListener(_changed);
-    _working?.removeListener(_changed);
-    _candidate?.dispose();
-    _working?.dispose();
+    void disposeChildren() {
+      // Each original child retains its own host cleanup. One failure must not
+      // prevent the other original owner from receiving disposal.
+      try {
+        candidate?.dispose();
+      } catch (_) {
+        /* Cleanup failure grants no authority. */
+      }
+      try {
+        working?.dispose();
+      } catch (_) {
+        /* Cleanup failure grants no authority. */
+      }
+    }
+
+    if (_childNotificationDepth != 0) {
+      // _changed is itself inside a child's notifyListeners. Let that stack
+      // unwind before disposing the same notifier; listeners are already gone.
+      scheduleMicrotask(disposeChildren);
+    } else {
+      disposeChildren();
+    }
+    _disposeNotifier();
   }
 }

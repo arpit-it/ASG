@@ -647,5 +647,126 @@ class RunnerTests(Fixture):
             runner.assert_not_called()
 
 
+class NativeAcceptanceRoutingTests(Fixture):
+    native = 'asg/test/saved_candidate_recovery_native_acceptance_test.dart'
+
+    def prepare(self):
+        import hashlib
+        self.write(self.native, '// preserved native acceptance\n')
+        self.write(planner.NATIVE_PURE_TEST)
+        self.write(planner.NATIVE_PURE_FIXTURE)
+        self.write('asg/test/saved_candidate_recovery_controller_retirement_test.dart')
+        self.configure(flutter=[planner.NATIVE_PURE_TEST,
+                                'asg/test/saved_candidate_recovery_controller_retirement_test.dart'])
+        self.commit()
+        return {self.native: hashlib.sha256((self.root / self.native).read_bytes()).hexdigest()}
+
+    def test_exact_preserved_native_routes_to_pure_but_keeps_format(self):
+        pins = self.prepare()
+        with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', pins):
+            plan = self.plan()
+        self.assertIn(planner.NATIVE_PURE_TEST[4:], plan['flutter_vm'])
+        self.assertNotIn(self.native[4:], plan['flutter_vm'])
+        self.assertIn(self.native[4:], plan['format'])
+        self.assertTrue(planner.POLICY_TESTS <= set(plan['python']))
+
+    def test_changed_native_bytes_refuse(self):
+        pins = self.prepare()
+        self.write(self.native, '// changed\n')
+        self.commit()
+        with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', pins):
+            with self.assertRaisesRegex(planner.Refused, 'bytes changed'):
+                self.plan()
+
+    def test_explicit_native_selection_refuses(self):
+        pins = self.prepare()
+        self.configure(flutter=[planner.NATIVE_PURE_TEST, self.native,
+                                'asg/test/saved_candidate_recovery_controller_retirement_test.dart'])
+        self.commit()
+        with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', pins):
+            with self.assertRaisesRegex(planner.Refused, 'manual full'):
+                self.plan()
+
+    def test_missing_pure_fixture_refuses(self):
+        pins = self.prepare()
+        (self.root / planner.NATIVE_PURE_FIXTURE).unlink()
+        self.commit()
+        with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', pins):
+            with self.assertRaises(planner.Refused):
+                self.plan()
+
+    def test_unchanged_native_consumer_selected_by_future_runtime_refuses(self):
+        import hashlib
+        consumer = 'asg/test/source_candidate_view_test.dart'
+        self.write(consumer, "import 'saved_candidate_recovery_native_acceptance_test.dart';\n")
+        self.write(planner.NATIVE_PURE_TEST)
+        self.write(planner.NATIVE_PURE_FIXTURE)
+        self.write('asg/lib/views/source_candidate_view.dart')
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        pins = {consumer: hashlib.sha256((self.root / consumer).read_bytes()).hexdigest()}
+        self.write('asg/lib/views/source_candidate_view.dart', '// runtime changed\n')
+        self.configure(flutter=[planner.NATIVE_PURE_TEST])
+        self.commit()
+        with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', pins):
+            with self.assertRaisesRegex(planner.Refused, 'Unchanged native consumer'):
+                self.plan()
+
+    def test_native_consumer_requires_exact_base_import_only_delta(self):
+        import hashlib
+        consumer = 'asg/test/source_candidate_view_test.dart'
+        self.write(consumer, "import 'saved_candidate_recovery_controller_test.dart';\n")
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        self.write(consumer, "import 'saved_candidate_recovery_native_acceptance_test.dart';\n// extra change\n")
+        self.write(planner.NATIVE_PURE_TEST)
+        self.write(planner.NATIVE_PURE_FIXTURE)
+        self.write('asg/test/saved_candidate_recovery_controller_retirement_test.dart')
+        self.configure(flutter=[planner.NATIVE_PURE_TEST,
+                                'asg/test/saved_candidate_recovery_controller_retirement_test.dart'])
+        self.commit()
+        pins = {consumer: hashlib.sha256((self.root / consumer).read_bytes()).hexdigest()}
+        with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', pins):
+            with self.assertRaisesRegex(planner.Refused, 'exact import-only'):
+                self.plan()
+
+    def test_shared_fixture_missing_retirement_consumer_refuses(self):
+        pins = self.prepare()
+        self.configure(flutter=[planner.NATIVE_PURE_TEST])
+        self.commit()
+        with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', pins):
+            with self.assertRaisesRegex(planner.Refused, 'explicit pure matching'):
+                self.plan()
+
+    def test_missing_pure_counterpart_refuses(self):
+        pins = self.prepare()
+        (self.root / planner.NATIVE_PURE_TEST).unlink()
+        self.commit()
+        with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', pins):
+            with self.assertRaises(planner.Refused):
+                self.plan()
+
+    def test_fixture_only_change_requires_both_consumers_without_native_paths(self):
+        self.write(planner.NATIVE_PURE_FIXTURE)
+        self.write(planner.NATIVE_PURE_TEST)
+        retirement = 'asg/test/saved_candidate_recovery_controller_retirement_test.dart'
+        self.write(retirement)
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        self.write(planner.NATIVE_PURE_FIXTURE, '// changed fixture\n')
+        self.configure(flutter=[planner.NATIVE_PURE_TEST])
+        self.commit()
+        with self.assertRaisesRegex(planner.Refused, 'explicit pure matching'):
+            self.plan()
+        self.configure(flutter=[planner.NATIVE_PURE_TEST, retirement])
+        self.commit()
+        self.assertIn(retirement[4:], self.plan()['flutter_vm'])
+
+    def test_unrelated_native_name_still_selected(self):
+        self.write('asg/test/unrelated_native_test.dart')
+        self.commit()
+        self.assertIn('test/unrelated_native_test.dart', self.plan()['flutter_vm'])
+
+
 if __name__ == '__main__':
     unittest.main()
