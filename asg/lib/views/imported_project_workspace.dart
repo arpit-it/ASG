@@ -207,14 +207,15 @@ class ImportedProjectWorkspace extends StatelessWidget {
             inspection: inspection,
             onPlan: (captured) {
               if (!context.mounted) return;
+              final planController = ImportedPlanController(
+                inspection.root,
+                ImportedPlanStore(records, capturedCommit: captured),
+                inspection: inspection,
+              );
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => ImportedPlanScreen(
-                    controller: ImportedPlanController(
-                      inspection.root,
-                      ImportedPlanStore(records, capturedCommit: captured),
-                      inspection: inspection,
-                    ),
+                    controller: planController,
                     onCommittedProposal: () {
                       if (!context.mounted) return;
                       Navigator.of(context).push(
@@ -299,17 +300,18 @@ class ImportedProjectWorkspace extends StatelessWidget {
           label: const Text('Requirements and tasks'),
         ),
         OutlinedButton.icon(
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => ImportedPlanScreen(
-                controller: ImportedPlanController(
-                  inspection.root,
-                  ImportedPlanStore(records),
-                  inspection: inspection,
-                ),
+          onPressed: () {
+            final controller = ImportedPlanController(
+              inspection.root,
+              ImportedPlanStore(records),
+              inspection: inspection,
+            );
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ImportedPlanScreen(controller: controller),
               ),
-            ),
-          ),
+            );
+          },
           icon: const Icon(Icons.approval),
           label: const Text('Plan and approval'),
         ),
@@ -531,15 +533,14 @@ class ImportedProjectWorkspace extends StatelessWidget {
           },
           onPlan: (captured) {
             if (!context.mounted) return;
+            final planController = ImportedPlanController(
+              inspection.root,
+              ImportedPlanStore(records, capturedSource: captured),
+              inspection: inspection,
+            );
             Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => ImportedPlanScreen(
-                  controller: ImportedPlanController(
-                    inspection.root,
-                    ImportedPlanStore(records, capturedSource: captured),
-                    inspection: inspection,
-                  ),
-                ),
+                builder: (_) => ImportedPlanScreen(controller: planController),
               ),
             );
           },
@@ -579,15 +580,14 @@ class ImportedProjectWorkspace extends StatelessWidget {
           },
           onPlan: (captured) {
             if (!context.mounted) return;
+            final planController = ImportedPlanController(
+              inspection.root,
+              ImportedPlanStore(records, capturedDocuments: captured),
+              inspection: inspection,
+            );
             Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => ImportedPlanScreen(
-                  controller: ImportedPlanController(
-                    inspection.root,
-                    ImportedPlanStore(records, capturedDocuments: captured),
-                    inspection: inspection,
-                  ),
-                ),
+                builder: (_) => ImportedPlanScreen(controller: planController),
               ),
             );
           },

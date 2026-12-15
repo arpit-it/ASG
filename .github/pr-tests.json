@@ -2,8 +2,8 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/requirements_controller_retirement_test.dart",
-    "asg/test/requirements_route_ownership_test.dart"
+    "asg/test/imported_plan_controller_retirement_test.dart",
+    "asg/test/imported_plan_route_ownership_test.dart"
   ],
   "browser": [],
   "python": []
