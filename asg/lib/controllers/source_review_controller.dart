@@ -955,12 +955,45 @@ class SourceReviewController extends BaseController {
     }
   }
 
+  bool _retired = false;
+  int _notificationDepth = 0;
+  bool _notifierDisposed = false;
+
   @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (_retired && _notificationDepth == 0 && !_notifierDisposed) {
+      _notifierDisposed = true;
+      super.dispose();
+    }
+  }
+
+  // Revoke now; defer only superclass notifier teardown until dispatch unwinds.
+  @override
+  // ignore: must_call_super
   void dispose() {
-    _candidateSession?.removeListener(_sessionChanged);
-    _candidateSession?.dispose();
+    if (isDisposed) return;
+    _retired = true;
     _cancelled = true;
-    unawaited(_proposer.cancel().catchError((Object _) {}));
-    super.dispose();
+    try {
+      _candidateSession?.removeListener(_sessionChanged);
+      _candidateSession?.dispose();
+    } finally {
+      unawaited(Future<void>.sync(_proposer.cancel).catchError((Object _) {}));
+      _disposeNotifier();
+    }
   }
 }
