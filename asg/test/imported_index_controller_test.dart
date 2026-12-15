@@ -20,7 +20,8 @@ import 'package:asg/services/runtime_setup_store.dart';
 
 import 'imported_commit_proposal_controller_test.dart' show ProposalRecords;
 import 'imported_commit_copy_controller_test.dart' show waitUntil;
-import 'imported_index_observation_test.dart' show indexObservationData;
+import 'imported_index_observation_test.dart'
+    show indexObservationData, unmergedIndexData;
 
 Future<ProposalRecords> indexRecords() async {
   final r = ProposalRecords();
@@ -684,6 +685,30 @@ void main() {
     expect(c.history!.attempts.length, 32);
     expect(c.history!.attempts.first.sequence, 49);
     expect(c.history!.nextSequence, 81);
+    c.dispose();
+    await c.cleanupFuture;
+  });
+  test('validated unmerged refusal retains history but withdraws current observation', () async {
+    final records = await indexRecords(), host = IndexHost();
+    final c = indexController(records, host);
+    await c.inspect((await c.prepare())!, confirmed: true);
+    final previous = c.lastObserved;
+    final request = (await c.prepare())!;
+    host.gate = Completer<ImportedIndexObservation>()
+      ..complete(
+        ImportedIndexObservation.fromJson(
+          jsonEncode(unmergedIndexData(request)),
+          request: request,
+        ),
+      );
+    await c.inspect(request, confirmed: true);
+    expect(c.observation!.reason, 'unmerged');
+    expect(c.observation!.entries, isEmpty);
+    expect(c.lastObserved, same(previous));
+    expect(c.observationCurrent, true);
+    expect(c.observation!.observed, false);
+    expect(c.observation, isNot(same(previous)));
+    expect(c.resultRequest!.requestJson, request.requestJson);
     c.dispose();
     await c.cleanupFuture;
   });

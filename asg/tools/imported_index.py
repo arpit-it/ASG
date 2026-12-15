@@ -147,7 +147,7 @@ def decode(raw):
     if count > 2048:
         raise Refusal('invalid', 'bounds')
     pos, end = 12, len(raw) - 20
-    entries, seen, previous = [], set(), None
+    entries, seen, previous, unmerged = [], {}, None, False
     for _ in range(count):
         check()
         start = pos
@@ -156,20 +156,25 @@ def decode(raw):
         mode = struct.unpack('!I', raw[pos + 24:pos + 28])[0]
         oid = raw[pos + 40:pos + 60]
         flags = struct.unpack('!H', raw[pos + 60:pos + 62])[0]
-        if mode not in (0o100644, 0o100755) or flags & 0xf000 or oid == b'\0' * 20:
+        if mode not in (0o100644, 0o100755) or flags & 0xc000 or oid == b'\0' * 20:
             raise Refusal('unsupported', 'entry')
         pos += 62
         zero = raw.find(b'\0', pos, min(end, pos + 1025))
         if zero < 0:
             raise Refusal('invalid', 'path')
         name = raw[pos:zero]
+        stage = (flags >> 12) & 3
         if (not name or len(name) != flags & 0xfff
                 or re.fullmatch(rb'[A-Za-z0-9_. @+()/\-]+', name) is None
                 or any(p.lower() in (b'', b'.', b'..', b'.git') for p in name.split(b'/'))
-                or name.lower() in seen or (previous is not None and name <= previous)):
+                or (name.lower() in seen and seen[name.lower()] != name)
+                or (previous is not None and (name, stage) <= previous)
+                or (previous is not None and name == previous[0]
+                    and (stage == 0 or previous[1] == 0))):
             raise Refusal('invalid', 'path')
-        seen.add(name.lower())
-        previous = name
+        seen[name.lower()] = name
+        previous = (name, stage)
+        unmerged = unmerged or stage != 0
         pos = start + ((zero + 1 - start + 7) // 8) * 8
         if pos > end or any(raw[zero:pos]):
             raise Refusal('invalid', 'malformed')
@@ -189,6 +194,10 @@ def decode(raw):
         # The cache payload is opaque. Never use its tree labels or claims.
         caches.append('TREE')
         pos += size
+    # Report stages only after all entries and extensions passed validation.
+    # None of these declarations may become downstream source authority.
+    if unmerged:
+        raise Refusal('unsupported', 'unmerged')
     return entries, caches
 
 

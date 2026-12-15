@@ -354,6 +354,7 @@ final class ImportedIndexObservation {
             'layout',
             'format',
             'entry',
+            'unmerged',
             'extension',
           },
           ImportedIndexStatus.invalid: {
