@@ -1,10 +1,9 @@
 {
   "version": 1,
-  "flutter": [
-    "asg/test/architecture_test.dart",
-    "asg/test/runtime_setup_action_admission_test.dart",
-    "asg/test/runtime_subscription_cleanup_test.dart"
-  ],
+  "flutter": [],
   "browser": [],
-  "python": []
+  "python": [
+    "asg/tools/test_imported_index_unmerged_observation.py",
+    "asg/tools/test_imported_index_stage_reporting.py"
+  ]
 }
