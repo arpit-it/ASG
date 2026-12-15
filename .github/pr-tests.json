@@ -2,11 +2,9 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/runtime_setup_save_confirmation_test.dart",
-    "asg/test/runtime_setup_test.dart",
-    "asg/test/runtime_setup_action_admission_test.dart",
-    "asg/test/runtime_subscription_cleanup_test.dart",
-    "asg/test/runtime_connection_cleanup_test.dart"
+    "asg/test/source_generation_action_admission_test.dart",
+    "asg/test/source_generation_controller_retirement_test.dart",
+    "asg/test/source_generation_controller_test.dart"
   ],
   "browser": [],
   "python": []

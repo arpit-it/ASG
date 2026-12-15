@@ -745,6 +745,7 @@ class SourceGenerationController extends BaseController {
     GeneratedProject? active;
     _stopRequested = false;
     try {
+      if (isDisposed) return false;
       final approval = _requirePlan();
       final plan = BuildPlan.parse(
         approval.content,
@@ -808,6 +809,7 @@ class SourceGenerationController extends BaseController {
     var verificationStarted = false;
     _stopRequested = false;
     try {
+      if (isDisposed) return false;
       if (current.confined) {
         throw StateError(
           'Model-written working output is preserved. Reopen source review '
