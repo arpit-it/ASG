@@ -544,15 +544,14 @@ class ImportedProjectWorkspace extends StatelessWidget {
           },
           onAdvisory: (captured) {
             if (!context.mounted) return;
+            final controller = ImportedAdvisoryController(
+              inspection: inspection,
+              context: captured,
+              store: ImportedAdvisoryStore(records),
+            );
             Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => ImportedAdvisoryScreen(
-                  controller: ImportedAdvisoryController(
-                    inspection: inspection,
-                    context: captured,
-                    store: ImportedAdvisoryStore(records),
-                  ),
-                ),
+                builder: (_) => ImportedAdvisoryScreen(controller: controller),
               ),
             );
           },
@@ -564,15 +563,14 @@ class ImportedProjectWorkspace extends StatelessWidget {
           inspection: inspection,
           onAdvisory: (captured) {
             if (!context.mounted) return;
+            final controller = ImportedAdvisoryController(
+              inspection: inspection,
+              context: captured,
+              store: ImportedAdvisoryStore(records),
+            );
             Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => ImportedAdvisoryScreen(
-                  controller: ImportedAdvisoryController(
-                    inspection: inspection,
-                    context: captured,
-                    store: ImportedAdvisoryStore(records),
-                  ),
-                ),
+                builder: (_) => ImportedAdvisoryScreen(controller: controller),
               ),
             );
           },
