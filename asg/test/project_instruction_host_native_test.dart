@@ -80,6 +80,18 @@ class Fixture {
     root = await Directory('${await base.resolveSymbolicLinks()}/project')
         .create();
     await File('${root.path}/sentinel').writeAsString('unchanged');
+    expect(await root.resolveSymbolicLinks(), root.path);
+    expect(
+      await FileSystemEntity.type(root.path, followLinks: false),
+      FileSystemEntityType.directory,
+    );
+    final executableInfo = await File(inspectedExecutable).stat();
+    expect(executableInfo.type, FileSystemEntityType.file);
+    expect(
+      executableInfo.mode & 0x49,
+      isNot(0),
+      reason: 'Existing fixture identity must be executable',
+    );
   }
 
   ProjectInstructionReadRequest get request => ProjectInstructionReadRequest(
@@ -100,6 +112,22 @@ class Fixture {
         'asg-instruction-supplied-worker-',
       );
       temps.add(d);
+      // Establish private mode only on this just-created disposable fixture.
+      if (!Platform.isMacOS) {
+        final permission = await Process.run(
+          '/bin/chmod',
+          ['0700', d.path],
+          runInShell: false,
+          includeParentEnvironment: false,
+          environment: const {},
+        );
+        expect(permission.exitCode, 0);
+      }
+      expect(
+        (await d.stat()).mode & 0x3f,
+        0,
+        reason: 'Worker fixture must be owner-only',
+      );
       return d;
     },
     startProcess:
