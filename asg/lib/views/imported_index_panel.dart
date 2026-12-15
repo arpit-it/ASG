@@ -130,6 +130,7 @@ class _ImportedIndexPanelState extends State<ImportedIndexPanel> {
 
   String _description(ImportedIndexObservation value) => switch (value.status) {
     ImportedIndexStatus.observed => 'Supported index declarations were observed. They do not establish repository or working-tree state.',
+    ImportedIndexStatus.unsupported when value.reason == 'unmerged' => 'Validated index declarations contain unmerged stages. No declarations were accepted. Reconcile the index outside this app, then read it again. This does not establish current Git conflicts or mergeability.',
     ImportedIndexStatus.unsupported => 'This index format or metadata layout is outside the supported subset. No declarations were accepted.',
     ImportedIndexStatus.invalid => 'Index bytes were missing, corrupt or outside the read bounds. No declarations were accepted.',
     ImportedIndexStatus.changed =>

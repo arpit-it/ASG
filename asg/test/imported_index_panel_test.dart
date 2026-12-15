@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:asg/models/imported_index_observation.dart';
+
+import 'imported_index_observation_test.dart' show unmergedIndexData;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -472,6 +477,48 @@ void main() {
       expect(records.values, before);
       await t.pumpWidget(const SizedBox());
       await t.pump();
+    },
+  );
+  testWidgets(
+    'unmerged refusal explains external reconciliation without claiming Git conflict',
+    (t) async {
+      final records = await indexRecords(), host = IndexHost();
+      final controller = indexController(records, host);
+      final request = (await controller.prepare())!;
+      host.gate = Completer<ImportedIndexObservation>()
+        ..complete(
+          ImportedIndexObservation.fromJson(
+            jsonEncode(unmergedIndexData(request)),
+            request: request,
+          ),
+        );
+      await controller.inspect(request, confirmed: true);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ImportedIndexPanel(
+                root: '/project',
+                records: records,
+                controller: controller,
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(
+        find.textContaining('Reconcile the index outside this app'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('does not establish current Git conflicts'),
+        findsOneWidget,
+      );
+      expect(controller.observationCurrent, true);
+      expect(controller.observation!.observed, false);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox.shrink());
     },
   );
 }

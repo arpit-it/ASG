@@ -49,6 +49,17 @@ Map<String, Object?> indexObservationData(
   };
 }
 
+Map<String, Object?> unmergedIndexData(ImportedIndexReadRequest r) => {
+  ...indexObservationData(r),
+  'status': 'unsupported',
+  'reason': 'unmerged',
+  'format': null,
+  'index_sha256': null,
+  'index_byte_length': null,
+  'optional_caches': <String>[],
+  'entries': <Map<String, Object?>>[],
+};
+
 void main() {
   test('request binds literal root interpreter nonce and grants no commit authority', () {
     final r = indexRequest();
@@ -309,4 +320,30 @@ void main() {
       );
     },
   );
+  test('unmerged refusal is strict metadata with no accepted declarations or authority', () {
+    final request = indexRequest(), data = unmergedIndexData(indexRequest());
+    final value = ImportedIndexObservation.fromJson(
+      jsonEncode(data),
+      request: request,
+    );
+    expect(value.status, ImportedIndexStatus.unsupported);
+    expect(value.reason, 'unmerged');
+    expect(value.observed, false);
+    expect(value.entries, isEmpty);
+    for (final mutation in [
+      <String, Object?>{'status': 'observed'},
+      {'entries': indexObservationData(request)['entries']},
+      {'format': 'index-v2-sha1'},
+      {'commit_authorized': true},
+      {'reason': 'conflict'},
+    ]) {
+      expect(
+        () => ImportedIndexObservation.fromJson(
+          jsonEncode({...data, ...mutation}),
+          request: request,
+        ),
+        throwsFormatException,
+      );
+    }
+  });
 }

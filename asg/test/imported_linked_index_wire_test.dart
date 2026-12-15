@@ -13,7 +13,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'imported_commit_proposal_controller_test.dart' show ProposalRecords;
 import 'imported_index_controller_test.dart' as baseline;
-import 'imported_index_observation_test.dart' show indexObservationData;
+import 'imported_index_observation_test.dart'
+    show indexObservationData, unmergedIndexData;
 import 'imported_workfile_controller_test.dart' as workfile;
 import 'imported_workspace_inventory_controller_test.dart' as inventory;
 
@@ -310,4 +311,40 @@ void main() {
     ic.dispose();
     upstream.dispose();
   });
+  test(
+    'linked unmerged refusal grants no downstream comparison or inventory',
+    () async {
+      final records = await baseline.indexRecords(), request = linkedRequest();
+      final data = {
+        ...linkedObservationData(request),
+        ...unmergedIndexData(request),
+        'version': 2,
+        'layout_acquisition': null,
+      };
+      final value = ImportedIndexObservation.fromJson(
+        jsonEncode(data),
+        request: request,
+      );
+      expect(value.reason, 'unmerged');
+      expect(value.observed, false);
+      expect(value.entries, isEmpty);
+      expect(value.linkedAcquisition, isNull);
+      final upstream = LinkedIndex(records, request, value),
+          wh = workfile.WorkfileHost(),
+          ih = inventory.InventoryHost();
+      final wc = workfile.workfileController(records, wh, upstream),
+          ic = inventory.inventoryController(records, ih, upstream);
+      final before = Map.of(records.values);
+      expect(wc.canPrepare, false);
+      expect(ic.canPrepare, false);
+      expect(await wc.prepare(['lib/main.dart']), isNull);
+      expect(await ic.prepare(['lib']), isNull);
+      expect(wh.calls, 0);
+      expect(ih.calls, 0);
+      expect(records.values, before);
+      wc.dispose();
+      ic.dispose();
+      upstream.dispose();
+    },
+  );
 }
