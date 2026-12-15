@@ -209,16 +209,18 @@ class _ProjectWorkspaceState extends State<_FlutterProjectWorkspace> {
         builder: (_) => RequirementsScreen(
           controller: requirementsController,
           projectName: widget.project.name,
-          onCheckReport: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => RequirementCheckReportScreen(
-                controller: RequirementCheckReportController(
-                  widget.project,
-                  RequirementCheckReportStore(records),
-                ),
+          onCheckReport: () {
+            final controller = RequirementCheckReportController(
+              widget.project,
+              RequirementCheckReportStore(records),
+            );
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    RequirementCheckReportScreen(controller: controller),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
