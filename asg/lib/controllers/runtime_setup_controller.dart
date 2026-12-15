@@ -700,7 +700,7 @@ class RuntimeSetupController extends BaseController {
     } catch (_) {
       // Storage exceptions can include private paths or serialized setup data.
       throw StateError(
-        'Runtime setup settings could not be saved. Check local storage and retry. '
+        'Runtime setup save could not be confirmed. Changes may already have been saved. Keep any unsaved setup details you need before closing. Reopen to check saved values before retrying. '
         'No download or runtime launch was started.',
       );
     }
@@ -731,7 +731,7 @@ class RuntimeSetupController extends BaseController {
     } catch (_) {
       // Storage errors may contain private paths or serialized record content.
       throw StateError(
-        'Connection settings could not be saved. Check local storage and retry. '
+        'Connection settings save could not be confirmed. Changes may already have been saved. Keep any unsaved connection details you need before closing. Reopen to check saved values before retrying. '
         'A started managed runtime can still be stopped with Stop.',
       );
     }

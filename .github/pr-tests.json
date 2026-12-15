@@ -2,9 +2,11 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/model_catalog_duplicate_metadata_test.dart",
-    "asg/test/model_catalog_transport_test.dart",
-    "asg/test/model_catalog_test.dart"
+    "asg/test/runtime_setup_save_confirmation_test.dart",
+    "asg/test/runtime_setup_test.dart",
+    "asg/test/runtime_setup_action_admission_test.dart",
+    "asg/test/runtime_subscription_cleanup_test.dart",
+    "asg/test/runtime_connection_cleanup_test.dart"
   ],
   "browser": [],
   "python": []

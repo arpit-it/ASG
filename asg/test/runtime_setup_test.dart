@@ -1098,7 +1098,7 @@ void main() {
         } else {
           await c.download(values);
         }
-        expect(c.error, contains('Runtime setup settings could not be saved'));
+        expect(c.error, contains('Runtime setup save could not be confirmed'));
         expect(c.error, contains('retry'));
         for (final private in [
           'PRIVATE_SETUP_SENTINEL',
@@ -1838,7 +1838,10 @@ void main() {
         } else {
           await c.connect(const LocalModelConfig());
         }
-        expect(c.error, contains('Connection settings could not be saved'));
+        expect(
+          c.error,
+          contains('Connection settings save could not be confirmed'),
+        );
         expect(c.error, contains('retry'));
         for (final private in [
           'PRIVATE_SAVE_SENTINEL',
