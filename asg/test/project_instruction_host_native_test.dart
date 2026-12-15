@@ -70,9 +70,12 @@ Map<String, Object?> observed() => {
 
 class Fixture {
   late final Directory base, root;
+  late final String inspectedExecutable;
   final temps = <Directory>[], children = <SuppliedProcess>[];
   int starts = 0;
   Future<void> initialize() async {
+    // Only inspect an existing interpreter identity; the supplied starter never executes it.
+    inspectedExecutable = await File('/usr/bin/python3').resolveSymbolicLinks();
     base = await Directory.systemTemp.createTemp('asg-instruction-supplied-');
     root = await Directory('${await base.resolveSymbolicLinks()}/project')
         .create();
@@ -81,7 +84,7 @@ class Fixture {
 
   ProjectInstructionReadRequest get request => ProjectInstructionReadRequest(
     root: root.path,
-    python: Platform.resolvedExecutable,
+    python: inspectedExecutable,
     selectedPaths: ['AGENTS.md'],
   );
   NativeProjectInstructionHost host(
@@ -109,10 +112,7 @@ class Fixture {
           required environment,
         }) async {
           starts++;
-          expect(
-            exe,
-            await File(Platform.resolvedExecutable).resolveSymbolicLinks(),
-          );
+          expect(exe, inspectedExecutable);
           expect(runInShell, false);
           expect(includeParentEnvironment, false);
           expect(environment, isEmpty);
