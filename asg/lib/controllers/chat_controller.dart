@@ -531,7 +531,10 @@ class ChatController extends BaseController {
       _messages = updated;
       accepted = true;
       update();
-      if (cancelled) return accepted;
+      if (isDisposed || cancelled) return accepted;
+      // Prompt publication and its notification can outlive a saved selection.
+      // Refuse stale routing; the accepted prompt remains in its original history.
+      _store!.checkConnection(project.id, _connectionPreset);
       requestingModel = true;
       _provider = _createProvider(config);
       update();

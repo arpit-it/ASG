@@ -2,9 +2,8 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/portable_archive_controller_retirement_test.dart",
-    "asg/test/portable_project_archive_test.dart",
-    "asg/test/portable_export_policy_test.dart"
+    "asg/test/chat_controller_test.dart",
+    "asg/test/project_chat_dispatch_selection_test.dart"
   ],
   "browser": [],
   "python": []
