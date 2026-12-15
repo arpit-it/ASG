@@ -2,7 +2,11 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/imported_proposal_admission_test.dart"
+    "asg/test/model_settings_save_confirmation_test.dart",
+    "asg/test/model_settings_controller_test.dart",
+    "asg/test/model_profile_notes_test.dart",
+    "asg/test/model_connection_presets_test.dart",
+    "asg/test/model_profile_update_test.dart"
   ],
   "browser": [],
   "python": []
