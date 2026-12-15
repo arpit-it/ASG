@@ -238,7 +238,7 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
               SelectableText(c.draft),
             ],
             if (c.unsaved != null) ...[
-              const Text('Completed answer · not saved'),
+              const Text('Completed answer · retained local copy'),
               SelectableText(c.unsaved!.answer),
               Wrap(
                 spacing: 8,
@@ -260,7 +260,9 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
             ],
             if (c.saved != null) ...[
               const SizedBox(height: 16),
-              const Text('Last saved advisory answer · historical, unverified'),
+              const Text(
+                'Last confirmed advisory answer · historical, unverified',
+              ),
               SelectableText('Question: ${c.saved!.question}'),
               SelectableText(c.saved!.answer),
               SelectableText(

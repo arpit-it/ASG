@@ -150,7 +150,7 @@ class ImportedAdvisoryController extends BaseController {
     } catch (failure) {
       if (!isDisposed && !_stopped) {
         if (unsaved != null) {
-          error = 'Answer completed but could not be saved. Previous saved answer remains. Retry saving without another model request.';
+          error = 'Answer save could not be confirmed. It may already have been saved. The completed answer is retained here as a local copy. Retry saving without another model request. Copy this answer before discarding the local copy. Reopen to check saved data.';
         } else if (failure is ModelOutputLimitFailure) {
           error = 'The local model reached the answer limit. Shorten the question or choose a higher supported output budget, then retry. Previous saved answer remains.';
         } else {
@@ -193,7 +193,7 @@ class ImportedAdvisoryController extends BaseController {
     try {
       await _persist();
     } catch (_) {
-      if (!isDisposed) error = 'Answer could not be saved. Inputs may have changed; previous saved data remains. The completed answer is retained here.';
+      if (!isDisposed) error = 'Answer save could not be confirmed. It may already have been saved, or inputs may have changed. The completed answer is retained here as a local copy. Copy this answer before discarding the local copy. Reopen to check saved data before trying again.';
     } finally {
       if (!isDisposed) {
         busy = false;
