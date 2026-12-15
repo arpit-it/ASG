@@ -99,7 +99,9 @@ const project = StudioProject(
   location: '',
 );
 String hash(String value) => sha256.convert(utf8.encode(value)).toString();
-Future<({RecoveryRecords records, AgentSession session})> seed() async {
+Future<({RecoveryRecords records, AgentSession session})> seed({
+  String pendingOperation = '',
+}) async {
   final r = RecoveryRecords();
   await StudioStore(r).save([project]);
   const raw = [
@@ -218,6 +220,7 @@ Future<({RecoveryRecords records, AgentSession session})> seed() async {
   );
   final prepared = GeneratedProject(
     directory: '/candidate',
+    checkpointVersion: pendingOperation.isEmpty ? 0 : 1,
     sdk: working.sdk,
     python: working.python,
     confined: true,
@@ -240,7 +243,10 @@ Future<({RecoveryRecords records, AgentSession session})> seed() async {
   ).create('reopen', board.tasks.map((t) => t.id).toList());
   final journal = CandidateVerificationStore(r, project.id);
   await journal.start(
-    prepared.copy(phase: SourceGenerationPhase.verifying),
+    prepared.copy(
+      phase: SourceGenerationPhase.verifying,
+      pendingOperation: pendingOperation,
+    ),
     () {},
     reopenBasis: basis,
     sessionAdmission: AgentSessionRunAdmission(
