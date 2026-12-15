@@ -153,9 +153,14 @@ class ProjectInstructionController extends BaseController {
       }
       final result = await _host.inspect(request);
       if (isDisposed || _stopped) return;
-      if (result.status != ProjectInstructionStatus.observed ||
-          result.selectedPaths.join('|') != request.selectedPaths.join('|')) {
+      if (result.selectedPaths.join('|') != request.selectedPaths.join('|')) {
         throw const FormatException();
+      }
+      if (result.status != ProjectInstructionStatus.observed) {
+        final guidance = _refusalGuidance(result);
+        if (guidance == null) throw const FormatException();
+        _error = guidance;
+        return;
       }
       _findings = result;
       _capturedRequest = request;
@@ -175,6 +180,38 @@ class ProjectInstructionController extends BaseController {
       update();
     }
   }
+
+  String? _refusalGuidance(ProjectInstructionObservation value) => switch ((
+    value.status,
+    value.reason,
+  )) {
+    (ProjectInstructionStatus.invalid, 'document_missing') => 'Selected documents were not found. Check the selected files, then read again.',
+    (
+      ProjectInstructionStatus.invalid,
+      'document_too_large' || 'documents_too_large',
+    ) =>
+      'The selected documents exceed the supported limits: 32 KiB per document and 64 KiB total. Reduce them outside this app, then read again.',
+    (ProjectInstructionStatus.invalid, 'document_encoding') => 'Selected documents must be UTF-8 text without NUL bytes. Repair the files outside this app, then read again.',
+    (
+      ProjectInstructionStatus.changed,
+      'document_changed' || 'directory_changed' || 'missing_document_appeared',
+    ) =>
+      'Selected documents changed while reading. Check the files and read again.',
+    (
+      ProjectInstructionStatus.unsupported,
+      'unsafe_document' ||
+          'directory_indirection' ||
+          'root_path_subset' ||
+          'posix_nofollow_unavailable',
+    ) =>
+      'The selected document or folder layout is unsupported. Use regular contained files on a supported host; do not bypass the read checks.',
+    (
+      ProjectInstructionStatus.unavailable,
+      'invalid_root' || 'document_unavailable',
+    ) =>
+      'Selected documents could not be accessed. Check the folder, read access and configured Python path, then retry.',
+    _ => null,
+  };
 
   Future<void> cancel() async {
     if (isDisposed || !canStop) return;

@@ -357,4 +357,154 @@ void main() {
       expect(c.canPreparePlan, false);
     },
   );
+  for (final scenario in [
+    ('invalid', 'document_missing', 'not found'),
+    ('invalid', 'document_too_large', '32 KiB'),
+    ('invalid', 'documents_too_large', '64 KiB'),
+    ('invalid', 'document_encoding', 'UTF-8'),
+    ('changed', 'document_changed', 'read again'),
+    ('unsupported', 'unsafe_document', 'unsupported'),
+    ('unsupported', 'directory_indirection', 'unsupported'),
+    ('unsupported', 'root_path_subset', 'unsupported'),
+    ('unsupported', 'posix_nofollow_unavailable', 'unsupported'),
+    ('changed', 'directory_changed', 'read again'),
+    ('changed', 'missing_document_appeared', 'read again'),
+    ('unavailable', 'invalid_root', 'could not be accessed'),
+    ('unavailable', 'document_unavailable', 'could not be accessed'),
+  ]) {
+    test(
+      'bound ${scenario.$2} refusal gives fixed safe guidance and preserves prior findings',
+      () async {
+        await c.read(['AGENTS.md'], confirm: (_) async => true);
+        final previous = c.findings, before = Map.of(records.values);
+        host.onRead = (request) async => ProjectInstructionObservation.fromJson(
+          jsonEncode({
+            'version': 1,
+            'scope': 'project-instruction-documents',
+            'status': scenario.$1,
+            'reason': scenario.$2,
+            'selected_paths': request.selectedPaths,
+            'documents': <Object>[],
+            'source_verified': false,
+          }),
+        );
+        await c.read(['AGENTS.md'], confirm: (_) async => true);
+        expect(c.error, contains(scenario.$3));
+        expect(c.findings, same(previous));
+        expect(c.stale, true);
+        expect(c.canPreparePlan, false);
+        expect(records.values, before);
+        host.onRead = null;
+        await c.read(['AGENTS.md'], confirm: (_) async => true);
+        expect(c.error, isNull);
+        expect(c.stale, false);
+      },
+    );
+  }
+  for (final mode in [
+    'wrongReadset',
+    'wrongPair',
+    'unknownReason',
+    'transport',
+  ]) {
+    test(
+      '$mode refuses generic guidance without private diagnostics',
+      () async {
+        host.onRead = (request) async {
+          if (mode == 'transport') throw StateError('private transport error');
+          return ProjectInstructionObservation.fromJson(
+            jsonEncode({
+              'version': 1,
+              'scope': 'project-instruction-documents',
+              'status': mode == 'wrongPair' ? 'unsupported' : 'invalid',
+              'reason': mode == 'unknownReason'
+                  ? 'private unknown'
+                  : 'document_too_large',
+              'selected_paths': mode == 'wrongReadset'
+                  ? ['README.md']
+                  : request.selectedPaths,
+              'documents': <Object>[],
+              'source_verified': false,
+            }),
+          );
+        };
+        await c.read(['AGENTS.md'], confirm: (_) async => true);
+        expect(c.error, contains('Documents could not be read'));
+        expect(c.error, isNot(contains('private')));
+        expect(c.canPreparePlan, false);
+        expect(records.writes, 0);
+      },
+    );
+  }
+  test(
+    'cleanup uncertainty overrides otherwise actionable bound refusal',
+    () async {
+      host.onRead = (request) async => ProjectInstructionObservation.fromJson(
+        jsonEncode({
+          'version': 1,
+          'scope': 'project-instruction-documents',
+          'status': 'invalid',
+          'reason': 'document_too_large',
+          'selected_paths': request.selectedPaths,
+          'documents': <Object>[],
+          'source_verified': false,
+        }),
+      );
+      host.onCancel = () async => throw StateError('private cleanup');
+      await c.read(['AGENTS.md'], confirm: (_) async => true);
+      expect(c.cleanupUncertain, true);
+      expect(c.error, contains('cleanup could not be confirmed'));
+      expect(c.error, isNot(contains('32 KiB')));
+      final reads = host.reads;
+      await c.read(['AGENTS.md'], confirm: (_) async => true);
+      expect(host.reads, reads);
+    },
+  );
+  for (final action in ['Stop', 'dispose']) {
+    test(
+      'late bound refusal cannot replace $action state with new guidance',
+      () async {
+        final response = Completer<ProjectInstructionObservation>(),
+            entered = Completer<void>();
+        host.onRead = (_) {
+          entered.complete();
+          return response.future;
+        };
+        final before = Map.of(records.values),
+            pending = c.read(['AGENTS.md'], confirm: (_) async => true);
+        try {
+          await entered.future.timeout(const Duration(seconds: 1));
+          if (action == 'Stop') {
+            await c.cancel();
+          } else {
+            c.dispose();
+          }
+          final error = c.error;
+          response.complete(
+            ProjectInstructionObservation.fromJson(
+              jsonEncode({
+                'version': 1,
+                'scope': 'project-instruction-documents',
+                'status': 'invalid',
+                'reason': 'document_too_large',
+                'selected_paths': ['AGENTS.md'],
+                'documents': <Object>[],
+                'source_verified': false,
+              }),
+            ),
+          );
+          await pending;
+          expect(c.error, error);
+          expect(c.findings, isNull);
+          expect(c.canPreparePlan, false);
+          expect(records.values, before);
+        } finally {
+          if (!response.isCompleted) {
+            response.complete(instructionReply(['AGENTS.md']));
+          }
+          await pending;
+        }
+      },
+    );
+  }
 }
