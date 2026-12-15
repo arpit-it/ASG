@@ -184,6 +184,7 @@ class RuntimeSetupController extends BaseController {
     _error = null;
     update();
     try {
+      if (isDisposed) return;
       await operation();
     } catch (e) {
       if (isDisposed) return;
@@ -746,12 +747,39 @@ class RuntimeSetupController extends BaseController {
     unawaited(Future<void>.sync(cleanup).catchError((Object _) {}));
   }
 
+  bool _retired = false;
+  int _notificationDepth = 0;
+  bool _notifierDisposed = false;
+
   @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (_retired && _notificationDepth == 0 && !_notifierDisposed) {
+      _notifierDisposed = true;
+      super.dispose();
+    }
+  }
+
+  // Original cleanup runs now; only notifier teardown waits for dispatch unwind.
+  @override
+  // ignore: must_call_super
   void dispose() {
     if (isDisposed) return;
+    _retired = true;
     try {
-      super.dispose();
-    } finally {
       final transfer = _transfer;
       final stopTransfer = downloadProgress.active;
       final downloadSubscription = _downloadSubscription;
@@ -770,6 +798,8 @@ class RuntimeSetupController extends BaseController {
       _probe.removeListener(_probeChanged);
       _disposeCleanup(_probe.dispose);
       _disposeCleanup(connection.close);
+    } finally {
+      _disposeNotifier();
     }
   }
 }
