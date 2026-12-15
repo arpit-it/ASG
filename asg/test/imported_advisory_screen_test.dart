@@ -301,7 +301,7 @@ void main() {
       expect(c.saved, isNotNull);
       expect(c.error, isNull);
       await tester.scrollUntilVisible(
-        find.text('Last saved advisory answer · historical, unverified'),
+        find.text('Last confirmed advisory answer · historical, unverified'),
         200,
         scrollable: find.byType(Scrollable).first,
       );

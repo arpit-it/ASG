@@ -2,19 +2,9 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/plan_task_import_test.dart",
-    "asg/test/plan_task_import_recovery_test.dart",
-    "asg/test/plan_task_import_admission_test.dart",
-    "asg/test/plan_task_import_retirement_test.dart",
-    "asg/test/task_import_privacy_test.dart",
-    "asg/test/chat_controller_test.dart",
-    "asg/test/project_chat_dispatch_selection_test.dart",
-    "asg/test/project_chat_selection_retirement_test.dart",
-    "asg/test/plan_approval_recovery_test.dart",
-    "asg/test/plan_approval_test.dart",
-    "asg/test/plan_approval_diagnostics_test.dart",
-    "asg/test/project_chat_connection_recovery_test.dart",
-    "asg/test/project_chat_selection_test.dart"
+    "asg/test/imported_advisory_save_recovery_test.dart",
+    "asg/test/imported_advisory_screen_test.dart",
+    "asg/test/imported_advisory_test.dart"
   ],
   "browser": [],
   "python": []
