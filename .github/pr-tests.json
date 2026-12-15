@@ -2,8 +2,7 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/project_instruction_controller_test.dart",
-    "asg/test/project_instruction_host_native_test.dart"
+    "asg/test/project_source_controller_test.dart"
   ],
   "browser": [],
   "python": []
