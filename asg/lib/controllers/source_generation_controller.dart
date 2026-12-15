@@ -971,16 +971,50 @@ class SourceGenerationController extends BaseController {
     }
   }
 
+  bool _retired = false;
+  int _notificationDepth = 0;
+  bool _notifierDisposed = false;
+
   @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (_retired && _notificationDepth == 0 && !_notifierDisposed) {
+      _notifierDisposed = true;
+      super.dispose();
+    }
+  }
+
+  // Superclass teardown runs in _disposeNotifier after active notifications unwind.
+  @override
+  // ignore: must_call_super
   void dispose() {
     if (isDisposed) return;
-    super.dispose();
-    final owned = Set<GenerationHost>.identity()
-      ..add(host)
-      ..addAll(_uncertainRollbackHosts);
-    _uncertainRollbackHosts.clear();
-    for (final ownedHost in owned) {
-      unawaited(Future<void>.sync(ownedHost.dispose).catchError((Object _) {}));
+    _retired = true;
+    try {
+      final owned = Set<GenerationHost>.identity()
+        ..add(host)
+        ..addAll(_uncertainRollbackHosts);
+      _uncertainRollbackHosts.clear();
+      for (final ownedHost in owned) {
+        unawaited(
+          Future<void>.sync(ownedHost.dispose).catchError((Object _) {}),
+        );
+      }
+    } finally {
+      _disposeNotifier();
     }
   }
 }
