@@ -39,7 +39,7 @@ import 'candidate_reopen_context_test.dart' show reopenAfter;
 import 'named_check_observation_test.dart' as named;
 import 'planning_conversation_test.dart' show project;
 import 'published_task_evidence_store_test.dart' show evidenceFixture;
-import 'saved_candidate_recovery_controller_test.dart'
+import 'saved_candidate_recovery_native_acceptance_test.dart'
     show ReopenInspectionHost;
 import 'source_edit_proposer_test.dart' show FakeProvider;
 import 'source_review_controller_test.dart' show CandidateFolderPicker;

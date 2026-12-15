@@ -2,6 +2,7 @@
 # Copyright 2026 Arpit Sinha
 """Select explicit relevant PR tests; never build apps or fall back to a full suite."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -14,6 +15,23 @@ HISTORY = frozenset({
     'asg/docs/REQUIREMENTS.md', 'asg/docs/history/AGENT_MEMORY.md',
     'asg/docs/history/PROGRESS.md',
 })
+# Reviewed native acceptance and import-only consumers remain in manual full tests.
+# Focused omission is tied to exact bytes and required pure recovery coverage.
+NATIVE_ACCEPTANCE_BYTES = {'asg/test/agent_session_publication_store_test.dart': '7026383dcfb154c6a5e46283a19107c8690938b1c8414dc992dc7eace0ad9010',
+ 'asg/test/agent_session_publication_test.dart': 'ed546556f5a047a5ae8090c4c94f464a8fad1a5ae4af85d46c3c03e563571843',
+ 'asg/test/agent_task_decision_store_test.dart': '399209aacb6a8ed40ed93c36fdc12762fa26bc3438da62425c884bad59a6fb0a',
+ 'asg/test/native_candidate_acknowledgement_close_test.dart': 'd412762d321b101d41e99f72bddffdf386b89ac623488af3ba0da25d3cc93dc2',
+ 'asg/test/native_recovery_initial_admission_test.dart': '9cb13586eb8f5390eeda9b2b5db22add08eaf8e9759aba24bb0af9e5ad847ab0',
+ 'asg/test/native_recovery_working_rollback_test.dart': '58811208eb609e848d11389b0a2e6e116386cda55a4ebc9b1314be23ff24bba4',
+ 'asg/test/native_request_task_confirmation_test.dart': 'b860f1156f29d582de523d284f265254af71349e2276af3909757727cd6b64c9',
+ 'asg/test/native_selected_repair_task_confirmation_test.dart': '3c422fdd4c6a93a504f0006d440956b80c63affba1cb6e16505512fd91a48c31',
+ 'asg/test/published_task_evidence_store_test.dart': 'bdc35899015d0ebcf1a155f1e6cd0d386a0416620fbe6698d002f1d3c643bb83',
+ 'asg/test/saved_candidate_recovery_native_acceptance_test.dart': '39d2d9bed35d0777b0cb2f1d1757edb0c57e5b9a5b9b0777389c939ad5dbed5a',
+ 'asg/test/saved_candidate_recovery_screen_test.dart': '4425d463408087ad754aa21d4cff6a1fd40678430a2e38d265177c5627701599',
+ 'asg/test/source_candidate_view_test.dart': '844833792c7158bfa3a1b7e709d19019edc1e94f8ea857dc29e81bd191523adf'}
+NATIVE_PURE_TEST = 'asg/test/saved_candidate_recovery_controller_test.dart'
+NATIVE_PURE_FIXTURE = 'asg/test/fixtures/saved_candidate_recovery_fixture.dart'
+
 MANIFEST = '.github/pr-tests.json'
 POLICY_TESTS = frozenset({
     '.github/scripts/test_ci_scope.py', '.github/scripts/test_pr_test_plan.py',
@@ -176,7 +194,7 @@ def flutter_runtime(path):
             for platform in ('android', 'ios', 'macos', 'windows', 'linux', 'web')))
 
 
-def make_plan(root, changes, tracked):
+def make_plan(root, changes, tracked, *, base_contents=None):
     root = Path(root).resolve()
     require(bool(changes), 'An exact nonempty PR diff is required.')
     for status, path in changes:
@@ -241,6 +259,38 @@ def make_plan(root, changes, tracked):
         dart.discard(TRANSPORT_TEST)
         browser_explicit.discard(TRANSPORT_TEST)
         python.add(test_path(root, TRANSPORT_DRIVER, 'python', tracked))
+    if NATIVE_PURE_FIXTURE in {path for _, path in changes}:
+        require({NATIVE_PURE_TEST,
+                 'asg/test/saved_candidate_recovery_controller_retirement_test.dart'} <=
+                set(chosen['flutter']),
+                'Changed recovery fixture requires explicit pure matching and retirement consumers.')
+    native_paths = set(NATIVE_ACCEPTANCE_BYTES) & (dart | browser_explicit | {p for _, p in changes})
+    if native_paths:
+        require(not native_paths & (set(chosen['flutter']) | set(chosen['browser'])),
+                'Native acceptance requires explicit manual full validation, not focused selection.')
+        for path in native_paths:
+            require(path in tracked, 'Native acceptance path must remain tracked.')
+            regular(root, path)
+            if path != 'asg/test/saved_candidate_recovery_native_acceptance_test.dart':
+                require(dict((p, status) for status, p in changes).get(path) == 'M',
+                        'Unchanged native consumer requires separate focused coverage review.')
+                previous = (base_contents or {}).get(path)
+                require(isinstance(previous, bytes) and
+                        previous.count(b'saved_candidate_recovery_controller_test.dart') == 1 and
+                        previous.replace(b'saved_candidate_recovery_controller_test.dart',
+                                         b'saved_candidate_recovery_native_acceptance_test.dart') ==
+                        (root / path).read_bytes(),
+                        'Native consumer routing requires the exact import-only migration.')
+            require(hashlib.sha256((root / path).read_bytes()).hexdigest() ==
+                    NATIVE_ACCEPTANCE_BYTES[path],
+                    'Native acceptance bytes changed; review explicit acceptance routing.')
+        require(NATIVE_PURE_TEST in dart, 'Native acceptance routing requires selected pure recovery tests.')
+        for path in (NATIVE_PURE_TEST, NATIVE_PURE_FIXTURE):
+            require(path in tracked, 'Native acceptance routing requires tracked pure coverage.')
+            regular(root, path)
+        dart.difference_update(native_paths)
+        browser_explicit.difference_update(native_paths)
+        changed_dart.update(path[4:] for path in native_paths)
     relevant_python = python - POLICY_ONLY_TESTS if nonpolicy_python_runtime else python
     require(not needs_python_coverage or relevant_python,
             'Changed Python runtime needs relevant tests; add matching tests or a changed test manifest.')
@@ -281,7 +331,10 @@ def compute_plan(root, base, *, run=subprocess.run):
     require(git(root, ['cat-file', '-t', base], run=run).strip() == b'commit',
             'Pull-request base is not a commit.')
     changes = parse_diff(git(root, ['diff', '--no-renames', '--name-status', '-z', base, 'HEAD'], run=run))
-    return make_plan(root, changes, tracked_paths(root, run=run))
+    base_contents = {path: git(root, ['show', base + ':' + path], run=run)
+                     for status, path in changes
+                     if status == 'M' and path in NATIVE_ACCEPTANCE_BYTES}
+    return make_plan(root, changes, tracked_paths(root, run=run), base_contents=base_contents)
 
 
 def commands(root, plan):

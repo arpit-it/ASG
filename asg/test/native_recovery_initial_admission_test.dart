@@ -14,7 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'candidate_reopen_context_test.dart' show reopenFixture;
 import 'candidate_reopen_context_store_test.dart' show startReopen;
-import 'saved_candidate_recovery_controller_test.dart'
+import 'saved_candidate_recovery_native_acceptance_test.dart'
     show ReopenInspectionHost;
 import 'planning_conversation_test.dart' show project;
 
