@@ -573,7 +573,9 @@ class SourceCandidateController extends BaseController {
     if (_busy || isDisposed) return;
     _busy = true;
     _cancelled = false;
+    update();
     try {
+      _authorize();
       final binding = _sessionBinding;
       await CandidateVerificationStore(records, project.id).acknowledgeStopped(
         expected,
