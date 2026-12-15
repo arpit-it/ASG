@@ -32,6 +32,45 @@ NATIVE_ACCEPTANCE_BYTES = {'asg/test/agent_session_publication_store_test.dart':
 NATIVE_PURE_TEST = 'asg/test/saved_candidate_recovery_controller_test.dart'
 NATIVE_PURE_FIXTURE = 'asg/test/fixtures/saved_candidate_recovery_fixture.dart'
 
+# Candidate acceptance uses independently reviewed exact bytes and migration pairs.
+CANDIDATE_NATIVE_BYTES = {'asg/test/agent_execution_checkpoint_test.dart': 'a4e688adc7b18c169889e5f4fb4b6c92aa5abb1bc00b714f13fa2512283ba6f4',
+ 'asg/test/agent_session_admission_test.dart': '047479c09c9f7c289e9b541d3c37200de45eb53e9ae90eed18bc247d9e647628',
+ 'asg/test/agent_session_controller_test.dart': '91e5f38ad225941d1e3a6ae8c0f70b8fb72f42fce46946aeee652ba1e8e347f0',
+ 'asg/test/agent_session_run_status_test.dart': '19475b0fec81f241e60404f239533a6bd0a5a06cc91b281571427b969303b952',
+ 'asg/test/agent_session_screen_test.dart': '3b2d7ca8566b035bcc2ef7a29ef7c853fe4d18cb2fcaa1def5b6712224038afc',
+ 'asg/test/agent_session_store_test.dart': '4a1de6c5f57cde158513ebc33c085ef488c88f48fd128226ccd03a35743fbe6e',
+ 'asg/test/approved_source_proposer_test.dart': 'a089fd2bca45329a6485e6d6d3cf7d96de1670241267983528a024ae77afa006',
+ 'asg/test/candidate_promotion_native_test.dart': '9e49109c9a7f773a9f1dd285c36322bc2ee3e4ed74f9fe75ecd4d4cd6d494944',
+ 'asg/test/candidate_reopen_context_store_test.dart': 'b6f43c170b131fc72ec02e40ab3529b829165834e6c0e9937e42899b9246ee33',
+ 'asg/test/candidate_reopen_context_test.dart': '2bed56b8a050734ca408c5852124a74ff570fae63bd5ca40e325a2f5196d931c',
+ 'asg/test/candidate_repair_lineage_store_test.dart': 'e602b9c184f30899419b176dae827b84aad14065ed8120aefd2351188eecc2ec',
+ 'asg/test/candidate_repair_proposer_test.dart': '5ed4d11ef186867bcc03af3485f3e8c7c63844ca176f16e05ea3ba342f4d9d3c',
+ 'asg/test/candidate_request_lineage_test.dart': '5adc3df15fba9c450d5560eb42999a32c88e8a97096cd58e55875e65e2066fcf',
+ 'asg/test/candidate_task_history_store_test.dart': '108c3c8de8a5e9d9e38a03b94bb67ccf6a8e5da56c7485059bc9dfc245654c87',
+ 'asg/test/candidate_verification_store_test.dart': '3e512fb3e297b2dddbb461e813043712f1556895e47e20c4180e9f153ddda671',
+ 'asg/test/initial_request_http_journal_test.dart': 'bbb3d287dfc1f30ead8f4526f275f09324642f1735828d0c3658daa507ea8c8d',
+ 'asg/test/initial_request_live_test.dart': 'bbdbdbc6dfd6ff072ac8dbd8e6117ebee4d6c6ecfe6d0dfb4dbc1c27cd7b2350',
+ 'asg/test/model_settings_admission_test.dart': '569734a87f1a7d818e584598be1c7a969de31a29b757075d4040019ca8b17ab5',
+ 'asg/test/published_task_evidence_store_test.dart': 'd049a76ea919e3f029563290a70eac4fd406f02dc9d253b621728024993e6e44',
+ 'asg/test/repair_attempt_store_test.dart': 'f088107747dd004ee2c21ac881161b26fd37ce36c849ceb92cc3ba538bafe0bf',
+ 'asg/test/repair_history_test.dart': 'a3b3e6f56ec2aaa1009876a73c9a4cd5720a2f2969e274f75f3db1267bbee8f0',
+ 'asg/test/runtime_setup_disposal_test.dart': '83490fdbeca8883695ff08524441952da62c0793a6d5dea8646027c8a27ab278',
+ 'asg/test/saved_candidate_recovery_native_acceptance_test.dart': 'b2c2f96279b4aa13a7230f376a1cbef53de7a934eaf76cef4303c18aaa7c04c6',
+ 'asg/test/selected_repair_request_store_test.dart': '42768e1679894ae21c3c99806536823d1422b344d7b96cd4ceffdf92f0b96a39',
+ 'asg/test/session_proposal_request_store_test.dart': '616ce1c405341f8b2f06e1cbcfc711293bd8eed83c0ae3191d98028716e49ba6',
+ 'asg/test/source_candidate_execution_history_test.dart': '4cf16c5df3580d2dcd40ed4eac13f76ba3297ed9f681dab313d3985edee2df04',
+ 'asg/test/source_candidate_native_acceptance_test.dart': 'd3ef21146a40830637b5d6190f11e05d076d6fe489149e40123dbcaa79ee38b8',
+ 'asg/test/source_connection_selection_test.dart': '7fd5ef16dc7a9286ce397d81e19551aa8b1053f4c6ae395446eee54190d86716',
+ 'asg/test/source_model_provenance_test.dart': '33b3a1744c556cb29530748656de3244c5ba153d94f7fb128a071e4666f89393',
+ 'asg/test/source_review_controller_test.dart': '85afcc27f769a84d5a6e5a37b1edeb05ca8999a8618147f34057bf49bd5dd47b',
+ 'asg/test/source_review_screen_test.dart': '430d7950b6de77b96d881e16c1756e67d4efb42dbc3c144ada1501f3936163c5'}
+RECOVERY_NATIVE_PATHS = frozenset(NATIVE_ACCEPTANCE_BYTES)
+NATIVE_ACCEPTANCE_BYTES.update(CANDIDATE_NATIVE_BYTES)
+CANDIDATE_NATIVE_IMPORTERS = frozenset(['asg/test/agent_execution_checkpoint_test.dart', 'asg/test/agent_session_admission_test.dart', 'asg/test/agent_session_controller_test.dart', 'asg/test/agent_session_run_status_test.dart', 'asg/test/agent_session_screen_test.dart', 'asg/test/agent_session_store_test.dart', 'asg/test/approved_source_proposer_test.dart', 'asg/test/candidate_promotion_native_test.dart', 'asg/test/candidate_reopen_context_store_test.dart', 'asg/test/candidate_reopen_context_test.dart', 'asg/test/candidate_repair_lineage_store_test.dart', 'asg/test/candidate_repair_proposer_test.dart', 'asg/test/candidate_request_lineage_test.dart', 'asg/test/candidate_task_history_store_test.dart', 'asg/test/candidate_verification_store_test.dart', 'asg/test/initial_request_http_journal_test.dart', 'asg/test/initial_request_live_test.dart', 'asg/test/model_settings_admission_test.dart', 'asg/test/published_task_evidence_store_test.dart', 'asg/test/repair_attempt_store_test.dart', 'asg/test/repair_history_test.dart', 'asg/test/runtime_setup_disposal_test.dart', 'asg/test/saved_candidate_recovery_native_acceptance_test.dart', 'asg/test/selected_repair_request_store_test.dart', 'asg/test/session_proposal_request_store_test.dart', 'asg/test/source_candidate_execution_history_test.dart', 'asg/test/source_connection_selection_test.dart', 'asg/test/source_model_provenance_test.dart', 'asg/test/source_review_controller_test.dart', 'asg/test/source_review_screen_test.dart'])
+CANDIDATE_PURE_TEST = 'asg/test/source_candidate_controller_test.dart'
+CANDIDATE_RETIREMENT_TEST = 'asg/test/source_candidate_controller_retirement_test.dart'
+CANDIDATE_PURE_FIXTURE = 'asg/test/fixtures/source_candidate_fixture.dart'
+
 MANIFEST = '.github/pr-tests.json'
 POLICY_TESTS = frozenset({
     '.github/scripts/test_ci_scope.py', '.github/scripts/test_pr_test_plan.py',
@@ -264,6 +303,9 @@ def make_plan(root, changes, tracked, *, base_contents=None):
                  'asg/test/saved_candidate_recovery_controller_retirement_test.dart'} <=
                 set(chosen['flutter']),
                 'Changed recovery fixture requires explicit pure matching and retirement consumers.')
+    if CANDIDATE_PURE_FIXTURE in {path for _, path in changes}:
+        require({CANDIDATE_PURE_TEST, CANDIDATE_RETIREMENT_TEST} <= set(chosen['flutter']),
+                'Changed candidate fixture requires explicit pure matching and retirement consumers.')
     native_paths = set(NATIVE_ACCEPTANCE_BYTES) & (dart | browser_explicit | {p for _, p in changes})
     if native_paths:
         require(not native_paths & (set(chosen['flutter']) | set(chosen['browser'])),
@@ -271,23 +313,36 @@ def make_plan(root, changes, tracked, *, base_contents=None):
         for path in native_paths:
             require(path in tracked, 'Native acceptance path must remain tracked.')
             regular(root, path)
-            if path != 'asg/test/saved_candidate_recovery_native_acceptance_test.dart':
+            if (path in CANDIDATE_NATIVE_IMPORTERS or path not in {
+                    'asg/test/saved_candidate_recovery_native_acceptance_test.dart',
+                    'asg/test/source_candidate_native_acceptance_test.dart'}):
                 require(dict((p, status) for status, p in changes).get(path) == 'M',
                         'Unchanged native consumer requires separate focused coverage review.')
                 previous = (base_contents or {}).get(path)
+                old_import, new_import = (
+                    (b'source_candidate_controller_test.dart',
+                     b'source_candidate_native_acceptance_test.dart')
+                    if path in CANDIDATE_NATIVE_IMPORTERS else
+                    (b'saved_candidate_recovery_controller_test.dart',
+                     b'saved_candidate_recovery_native_acceptance_test.dart'))
                 require(isinstance(previous, bytes) and
-                        previous.count(b'saved_candidate_recovery_controller_test.dart') == 1 and
-                        previous.replace(b'saved_candidate_recovery_controller_test.dart',
-                                         b'saved_candidate_recovery_native_acceptance_test.dart') ==
+                        previous.count(old_import) == 1 and
+                        previous.replace(old_import, new_import) ==
                         (root / path).read_bytes(),
                         'Native consumer routing requires the exact import-only migration.')
             require(hashlib.sha256((root / path).read_bytes()).hexdigest() ==
                     NATIVE_ACCEPTANCE_BYTES[path],
                     'Native acceptance bytes changed; review explicit acceptance routing.')
-        require(NATIVE_PURE_TEST in dart, 'Native acceptance routing requires selected pure recovery tests.')
-        for path in (NATIVE_PURE_TEST, NATIVE_PURE_FIXTURE):
-            require(path in tracked, 'Native acceptance routing requires tracked pure coverage.')
-            regular(root, path)
+        required_groups = set()
+        if native_paths & RECOVERY_NATIVE_PATHS:
+            required_groups.add((NATIVE_PURE_TEST, NATIVE_PURE_FIXTURE))
+        if native_paths & set(CANDIDATE_NATIVE_BYTES):
+            required_groups.add((CANDIDATE_PURE_TEST, CANDIDATE_PURE_FIXTURE))
+        for pure_test, fixture in required_groups:
+            require(pure_test in dart, 'Native acceptance routing requires selected pure recovery tests.')
+            for path in (pure_test, fixture):
+                require(path in tracked, 'Native acceptance routing requires tracked pure coverage.')
+                regular(root, path)
         dart.difference_update(native_paths)
         browser_explicit.difference_update(native_paths)
         changed_dart.update(path[4:] for path in native_paths)

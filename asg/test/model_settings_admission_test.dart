@@ -8,7 +8,7 @@ import 'package:asg/models/local_model_config.dart';
 import 'package:asg/services/model_provider.dart';
 import 'package:asg/services/model_settings_store.dart';
 
-import 'source_candidate_controller_test.dart' show AtomicRecords;
+import 'source_candidate_native_acceptance_test.dart' show AtomicRecords;
 
 class AdmissionProvider implements ModelProvider {
   final output = StreamController<String>();

@@ -19,7 +19,7 @@ import 'approved_source_proposer_test.dart'
     show seed, serviceFor, originals, response;
 import 'candidate_repair_proposer_test.dart' show boundFailure, saveFailure;
 import 'planning_conversation_test.dart' show project, tick;
-import 'source_candidate_controller_test.dart' show AtomicRecords;
+import 'source_candidate_native_acceptance_test.dart' show AtomicRecords;
 import 'source_edit_proposer_test.dart' show FakeProvider;
 
 import 'package:asg/models/local_model_config.dart';

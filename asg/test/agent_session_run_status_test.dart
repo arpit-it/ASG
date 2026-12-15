@@ -17,7 +17,7 @@ import 'agent_session_store_test.dart' show savedRun, selection;
 import 'approved_source_proposer_test.dart' show seed;
 import 'planning_conversation_test.dart' show project;
 import 'published_task_evidence_store_test.dart' show evidenceFixture;
-import 'source_candidate_controller_test.dart' show AtomicRecords;
+import 'source_candidate_native_acceptance_test.dart' show AtomicRecords;
 
 class ChangingStatusRecords extends AtomicRecords {
   void Function(String)? afterRead;

@@ -21,7 +21,7 @@ import 'approved_source_proposer_test.dart'
 import 'initial_request_live_readiness.dart';
 import 'live_model_config.dart' show liveModelId;
 import 'planning_conversation_test.dart' show project;
-import 'source_candidate_controller_test.dart' show AtomicRecords;
+import 'source_candidate_native_acceptance_test.dart' show AtomicRecords;
 
 /// Checks the actual native reservation before its completion permits transport.
 class _IntentObserver implements ConditionalRecordStorage {

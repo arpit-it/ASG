@@ -29,7 +29,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'board_mapped_build_plan_test.dart' show boardContent, mappedBoard;
 import 'planning_conversation_test.dart' show ControlledRecords, project, tick;
 import 'source_edit_proposer_test.dart' show FakeProvider;
-import 'source_candidate_controller_test.dart' show AtomicRecords;
+import 'source_candidate_native_acceptance_test.dart' show AtomicRecords;
 import 'agent_session_store_test.dart' show selection;
 
 const originals = {'lib/main.dart': 'void main() {}'};

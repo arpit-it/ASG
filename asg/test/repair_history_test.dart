@@ -18,7 +18,7 @@ import 'approved_source_proposer_test.dart' show seed, originals, response;
 import 'candidate_repair_proposer_test.dart' show boundFailure;
 import 'planning_conversation_test.dart' show project;
 import 'repair_attempt_store_test.dart' show run;
-import 'source_candidate_controller_test.dart' show AtomicRecords;
+import 'source_candidate_native_acceptance_test.dart' show AtomicRecords;
 
 void main() {
   testWidgets(

@@ -11,7 +11,7 @@ import 'package:asg/models/source_generation.dart';
 import 'package:asg/services/application_store.dart';
 import 'package:asg/services/repair_attempt_store.dart';
 
-import 'source_candidate_controller_test.dart' show AtomicRecords;
+import 'source_candidate_native_acceptance_test.dart' show AtomicRecords;
 
 import 'package:asg/services/candidate_repair_evidence.dart';
 import 'package:asg/services/generation_input.dart';
