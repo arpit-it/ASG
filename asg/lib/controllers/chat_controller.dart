@@ -198,6 +198,9 @@ class ChatController extends BaseController {
     update();
   }
 
+  bool _connectionOutcomeUncertain = false;
+  bool get connectionOutcomeUncertain => _connectionOutcomeUncertain;
+
   Future<void> choosePreset(ModelConnectionPreset? preset) async {
     if (!canChooseConnection ||
         (preset != null && !_presets.contains(preset))) {
@@ -216,12 +219,16 @@ class ChatController extends BaseController {
       );
       if (!isDisposed) {
         _connectionPreset = preset;
+        _connectionOutcomeUncertain = false;
         try {
           _loadModelConfig();
         } catch (_) {}
       }
     } catch (_) {
-      if (!isDisposed) error = 'Chat model selection could not be saved. Previous selection and messages remain. Check local storage or reopen if another screen changed the selection.';
+      if (!isDisposed) {
+        _connectionOutcomeUncertain = true;
+        error = 'Chat model selection update could not be confirmed. It may already have been saved. Reopen the project and review the saved connection before trying again. This action does not change saved messages.';
+      }
     } finally {
       busy = false;
       phase = GenerationPhase.idle;
@@ -230,6 +237,8 @@ class ChatController extends BaseController {
   }
 
   PlanApproval? _approval;
+  bool _approvalOutcomeUncertain = false;
+  bool get approvalOutcomeUncertain => _approvalOutcomeUncertain;
   String? approvalError;
   int get latestPlanIndex => PlanApprovalStore.latestPlan(_messages);
   ChatMessage? get latestPlan =>
@@ -311,14 +320,19 @@ class ChatController extends BaseController {
           if (isDisposed) throw StateError('Plan screen closed.');
         },
       );
-      if (!isDisposed) _approval = store.load(project.id);
+      if (!isDisposed) {
+        _approval = store.load(project.id);
+        _approvalOutcomeUncertain = false;
+      }
     } catch (_) {
       if (!isDisposed) {
+        _approvalOutcomeUncertain = true;
         error =
-            'Plan approval could not be saved. Check local storage and retry. '
+            'Plan approval update could not be confirmed. It may already have been saved. '
+            'Reopen the project and review the saved Plan decision before trying again. '
             'If the project is missing or ambiguous, or the Plan or requirements changed, '
-            'reopen the project and draft a current Plan. '
-            'The previous saved approval and conversation have not been replaced.';
+            'resolve the problem and draft a current Plan. '
+            'This action does not change the saved conversation.';
       }
     } finally {
       busy = false;
@@ -477,6 +491,7 @@ class ChatController extends BaseController {
       _historyRecord = saved.record;
       try {
         _connectionPreset = store.loadConnection(project.id);
+        _connectionOutcomeUncertain = false;
         connectionError = null;
       } catch (_) {
         connectionError = 'Saved chat model selection could not be loaded. Reopen after repairing local storage; requests are blocked and saved data is preserved.';
@@ -496,6 +511,7 @@ class ChatController extends BaseController {
       try {
         _approval = PlanApprovalStore(store.records).load(project.id);
         approvalError = null;
+        _approvalOutcomeUncertain = false;
       } catch (_) {
         approvalError = 'Plan approval could not be loaded. Saved evidence has not been overwritten.';
       }

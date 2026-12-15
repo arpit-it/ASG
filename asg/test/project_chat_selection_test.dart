@@ -305,7 +305,7 @@ void main() {
     r.failWrite = r.writes + 1;
     await c.choosePreset(c.presets.single);
     expect(c.connectionPreset, isNull);
-    expect(c.error, contains('could not be saved'));
+    expect(c.error, contains('could not be confirmed'));
     r.failWrite = null;
     r.gate = Completer<void>();
     final saving = c.choosePreset(c.presets.single);
