@@ -58,7 +58,26 @@ class PortableArchiveController extends ChangeNotifier {
   /// review of fields that the readable summary does not display.
   String? get exportContents => _exportPreview?.encode();
   String? get importContents => _importPreview?.encode();
-  bool _disposed = false;
+  bool _disposed = false, _notifierDisposed = false;
+  int _notificationDepth = 0;
+
+  void _notify() {
+    if (_disposed) return;
+    _notificationDepth++;
+    try {
+      notifyListeners();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_disposed || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
   bool _busy = false;
   bool get busy => _busy;
   String? _error;
@@ -71,8 +90,9 @@ class PortableArchiveController extends ChangeNotifier {
     _busy = true;
     _error = null;
     _status = null;
-    notifyListeners();
+    _notify();
     try {
+      if (_disposed) return;
       await action();
     } on PortableExportRefused {
       if (!_disposed) {
@@ -91,7 +111,7 @@ class PortableArchiveController extends ChangeNotifier {
       }
     } finally {
       _busy = false;
-      if (!_disposed) notifyListeners();
+      if (!_disposed) _notify();
     }
   }
 
@@ -220,9 +240,12 @@ class PortableArchiveController extends ChangeNotifier {
     }
   }
 
+  // The superclass notifier is disposed once after an own notification unwinds.
   @override
+  // ignore: must_call_super
   void dispose() {
+    if (_disposed) return;
     _disposed = true;
-    super.dispose();
+    _disposeNotifier();
   }
 }
