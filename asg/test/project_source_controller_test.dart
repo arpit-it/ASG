@@ -331,4 +331,152 @@ void main() {
       expect(c.prepareAdvisory(right), isNull);
     },
   );
+  ProjectSourceObservation refused(
+    String status,
+    String reason,
+    List<String> paths,
+  ) => ProjectSourceObservation.fromJson(
+    jsonEncode({
+      'version': 1,
+      'scope': 'project-source-files',
+      'status': status,
+      'reason': reason,
+      'selected_paths': paths,
+      'files': <Object>[],
+      'source_verified': false,
+    }),
+  );
+  for (final scenario in [
+    ('invalid', 'source_missing', 'not found'),
+    ('invalid', 'source_too_large', '32 KiB'),
+    ('invalid', 'sources_too_large', '64 KiB'),
+    ('invalid', 'source_encoding', 'UTF-8'),
+    ('changed', 'source_changed', 'read again'),
+    ('changed', 'directory_changed', 'read again'),
+    ('changed', 'missing_source_appeared', 'read again'),
+    ('unsupported', 'unsafe_source', 'distinct regular files'),
+    ('unsupported', 'directory_indirection', 'distinct regular files'),
+    ('unsupported', 'root_path_subset', 'unsupported'),
+    ('unsupported', 'posix_nofollow_unavailable', 'unsupported'),
+    ('unsupported', 'duplicate_source_identity', 'distinct regular files'),
+    ('unavailable', 'invalid_root', 'could not be accessed'),
+    ('unavailable', 'source_unavailable', 'could not be accessed'),
+  ]) {
+    test(
+      'bound ${scenario.$2} refusal has fixed actionable guidance without current authority',
+      () async {
+        await c.read(['lib/main.dart'], confirm: (_) async => true);
+        final previous = c.findings, before = Map.of(records.values);
+        host.onRead = (request) async =>
+            refused(scenario.$1, scenario.$2, request.selectedPaths);
+        await c.read(['lib/main.dart'], confirm: (_) async => true);
+        expect(c.error, contains(scenario.$3));
+        expect(c.error, isNot(contains('private')));
+        expect(c.findings, same(previous));
+        expect(c.stale, true);
+        expect(c.canPreparePlan, false);
+        expect(c.canPrepareAdvisory, false);
+        expect(records.values, before);
+        host.onRead = null;
+        await c.read(['lib/main.dart'], confirm: (_) async => true);
+        expect(c.error, isNull);
+        expect(c.stale, false);
+      },
+    );
+  }
+  for (final mode in [
+    'wrongReadset',
+    'emptyReadset',
+    'wrongPair',
+    'unknownReason',
+    'invalid_request',
+    'invalid_selection',
+    'output_limit',
+    'transport',
+  ]) {
+    test(
+      '$mode remains generic and preserves private failure isolation',
+      () async {
+        final before = Map.of(records.values);
+        host.onRead = (request) async {
+          if (mode == 'transport') {
+            throw StateError('private transport failure');
+          }
+          final paths = mode == 'wrongReadset'
+              ? ['test/other.dart']
+              : mode == 'emptyReadset'
+              ? <String>[]
+              : request.selectedPaths;
+          if ([
+            'invalid_request',
+            'invalid_selection',
+            'output_limit',
+          ].contains(mode)) {
+            return refused('unavailable', mode, paths);
+          }
+          return refused(
+            mode == 'wrongPair' ? 'unsupported' : 'invalid',
+            mode == 'unknownReason'
+                ? 'private unknown reason'
+                : 'source_too_large',
+            paths,
+          );
+        };
+        await c.read(['lib/main.dart'], confirm: (_) async => true);
+        expect(c.error, contains('Source files could not be read'));
+        expect(c.error, isNot(contains('private')));
+        expect(c.canPreparePlan, false);
+        expect(records.values, before);
+      },
+    );
+  }
+  test(
+    'cleanup uncertainty overrides otherwise actionable bound source refusal',
+    () async {
+      host.onRead = (request) async =>
+          refused('invalid', 'source_too_large', request.selectedPaths);
+      host.onCancel = () async => throw StateError('private cleanup');
+      await c.read(['lib/main.dart'], confirm: (_) async => true);
+      expect(c.cleanupUncertain, true);
+      expect(c.error, contains('cleanup could not be confirmed'));
+      expect(c.error, isNot(contains('32 KiB')));
+      final reads = host.reads;
+      await c.read(['lib/main.dart'], confirm: (_) async => true);
+      expect(host.reads, reads);
+    },
+  );
+  for (final action in ['Stop', 'dispose']) {
+    test('late typed source refusal cannot replace $action state', () async {
+      final response = Completer<ProjectSourceObservation>(),
+          entered = Completer<void>();
+      host.onRead = (_) {
+        entered.complete();
+        return response.future;
+      };
+      final before = Map.of(records.values),
+          pending = c.read(['lib/main.dart'], confirm: (_) async => true);
+      try {
+        await entered.future.timeout(const Duration(seconds: 1));
+        if (action == 'Stop') {
+          await c.cancel();
+        } else {
+          c.dispose();
+        }
+        final error = c.error;
+        response.complete(
+          refused('invalid', 'source_too_large', ['lib/main.dart']),
+        );
+        await pending;
+        expect(c.error, error);
+        expect(c.findings, isNull);
+        expect(c.canPreparePlan, false);
+        expect(records.values, before);
+      } finally {
+        if (!response.isCompleted) {
+          response.complete(sourceReply(['lib/main.dart']));
+        }
+        await pending;
+      }
+    });
+  }
 }
