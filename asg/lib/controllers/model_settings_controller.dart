@@ -330,6 +330,7 @@ class ModelSettingsController extends BaseController {
     busy = true;
     update();
     try {
+      if (isDisposed) return;
       await store.savePresets(next, expected: _presets);
       if (isDisposed) return;
       _presets = List.unmodifiable(next);
@@ -356,12 +357,16 @@ class ModelSettingsController extends BaseController {
     busy = true;
     update();
     try {
+      if (isDisposed) return;
       await store.save(config);
+      if (isDisposed) return;
       status = 'Settings saved. Model availability has not been verified.';
     } on FormatException {
-      status = 'Invalid connection settings. Use a local HTTP URL without credentials, query or fragment, a nonempty model ID and a supported chat token limit.';
+      if (!isDisposed) status = 'Invalid connection settings. Use a local HTTP URL without credentials, query or fragment, a nonempty model ID and a supported chat token limit.';
     } catch (_) {
-      status = 'Settings could not be saved. Check local storage and retry.';
+      if (!isDisposed) {
+        status = 'Settings could not be saved. Check local storage and retry.';
+      }
     } finally {
       busy = false;
       update();
@@ -553,14 +558,43 @@ class ModelSettingsController extends BaseController {
     }
   }
 
+  bool _retired = false;
+  int _notificationDepth = 0;
+  bool _notifierDisposed = false;
+
   @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (_retired && _notificationDepth == 0 && !_notifierDisposed) {
+      _notifierDisposed = true;
+      super.dispose();
+    }
+  }
+
+  // Revoke immediately; superclass teardown waits only for own notifications.
+  @override
+  // ignore: must_call_super
   void dispose() {
     if (isDisposed) return;
+    _retired = true;
     try {
-      super.dispose();
-    } finally {
       runtimeMetrics = null;
       _finish('Connection test closed.');
+    } finally {
+      _disposeNotifier();
     }
   }
 }
