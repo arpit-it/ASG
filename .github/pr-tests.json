@@ -1,9 +1,10 @@
 {
   "version": 1,
-  "flutter": [],
+  "flutter": [
+    "asg/test/architecture_test.dart",
+    "asg/test/html_fixed_restore_identity_test.dart",
+    "asg/test/html_project_registration_test.dart"
+  ],
   "browser": [],
-  "python": [
-    "asg/tools/test_html_container_memory_probe.py",
-    "asg/tools/test_html_container_worker_probe.py"
-  ]
+  "python": []
 }

@@ -16,10 +16,11 @@ class HtmlProjectStore {
   static const projectsKey = 'studio.projects.v1';
 
   SavedHtmlStarter resolve(StudioProject project) {
-    final canonical = StudioStore(records)
-        .load()
-        .where((p) => p.id == project.id)
-        .single;
+    final projects = StudioStore(records).load();
+    final canonical = projects.where((p) => p.id == project.id).single;
+    if (projects.where((p) => p.location == canonical.location).length != 1) {
+      throw StateError('Ambiguous HTML project destination.');
+    }
     if (canonical.type != 'HTML' || canonical.location != project.location) {
       throw StateError('HTML project identity changed.');
     }
