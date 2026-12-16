@@ -2,11 +2,8 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/imported_advisory_controller_retirement_test.dart",
-    "asg/test/imported_advisory_save_recovery_test.dart",
-    "asg/test/imported_advisory_history_retirement_test.dart",
-    "asg/test/imported_advisory_history_controller_test.dart",
-    "asg/test/imported_advisory_history_screen_test.dart"
+    "asg/test/project_instruction_retirement_test.dart",
+    "asg/test/project_instruction_controller_test.dart"
   ],
   "browser": [],
   "python": []
