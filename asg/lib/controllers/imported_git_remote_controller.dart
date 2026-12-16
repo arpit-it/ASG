@@ -61,7 +61,7 @@ class ImportedGitRemoteController extends BaseController {
   String? get error => _error;
 
   /// Reads only application setup; the returned snapshot needs explicit consent.
-  GitRemoteReadRequest? prepare() {
+  GitRemoteReadRequest? prepare({String? metadataRoot, String? commonRoot}) {
     if (isDisposed || busy || confirming || _cleanupUncertain) return null;
     if (!supported) {
       _error = 'Local metadata inspection is unavailable on this platform.';
@@ -74,11 +74,20 @@ class ImportedGitRemoteController extends BaseController {
         throw const FormatException();
       }
       _error = null;
-      _confirmation = GitRemoteReadRequest(root: root, python: python);
+      _confirmation = metadataRoot == null && commonRoot == null
+          ? GitRemoteReadRequest(root: root, python: python)
+          : GitRemoteReadRequest.linked(
+              root: root,
+              python: python,
+              metadataRoot: metadataRoot ?? '',
+              commonRoot: commonRoot ?? '',
+            );
       update();
       return _confirmation;
     } catch (_) {
-      _error = 'Choose an existing absolute Python interpreter in Runtime setup before reading metadata. Saved settings have not been changed.';
+      _error = metadataRoot != null || commonRoot != null
+          ? 'Review valid absolute working, private and common folders with an existing interpreter outside those folders. Nothing was read or saved.'
+          : 'Choose an existing absolute Python interpreter in Runtime setup before reading metadata. Saved settings have not been changed.';
       update();
       return null;
     }
@@ -114,6 +123,9 @@ class ImportedGitRemoteController extends BaseController {
       final result = await host.inspect(request);
       if (isDisposed || _stopRequested) return;
       if (setupStore.load().python.trim() != request.python) {
+        throw const FormatException();
+      }
+      if (result.requestDigest != (request.linked ? request.digest : null)) {
         throw const FormatException();
       }
       _observation = result;

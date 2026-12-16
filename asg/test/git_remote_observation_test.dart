@@ -23,7 +23,114 @@ Map<String, dynamic> reply() => {
   'network_contacted': false,
   'credentials_retained': false,
 };
+GitRemoteReadRequest linkedRequest({String root = '/selected/folder'}) =>
+    GitRemoteReadRequest.linked(
+      root: root,
+      python: '/trusted/python',
+      metadataRoot: '/common/worktrees/one',
+      commonRoot: '/common',
+    );
+Map<String, dynamic> linkedReply(GitRemoteReadRequest r) => {
+  'version': 1,
+  'scope': 'declared-linked-git-remotes',
+  'request_sha256': r.digest,
+  'layout_sha256': {
+    'gitfile': 'a' * 64,
+    'backlink': 'b' * 64,
+    'commondir': 'c' * 64,
+  },
+  'observation': reply(),
+};
 void main() {
+  test('linked intent requires separate literal three-root geometry', () {
+    final r = linkedRequest();
+    expect(r.linked, isTrue);
+    expect(r.commonRoot, '/common');
+    expect(r.metadataRoot, '/common/worktrees/one');
+    for (final private in [
+      '/different/one',
+      '/common/worktrees/one/deeper',
+      '/common/worktrees/',
+    ]) {
+      expect(
+        () => GitRemoteReadRequest.linked(
+          root: '/selected/folder',
+          python: '/trusted/python',
+          metadataRoot: private,
+          commonRoot: '/common',
+        ),
+        throwsFormatException,
+      );
+    }
+    expect(
+      () => GitRemoteReadRequest.linked(
+        root: '/common/work',
+        python: '/trusted/python',
+        metadataRoot: '/common/worktrees/one',
+        commonRoot: '/common',
+      ),
+      throwsFormatException,
+    );
+  });
+  test('linked response binds exact request and safe markers without pointer values', () {
+    final r = linkedRequest(),
+        value = GitRemoteObservation.parse(
+          jsonEncode(linkedReply(linkedRequest())),
+          request: linkedRequest(),
+        );
+    expect(value.requestDigest, r.digest);
+    expect(value.layoutDigests, {
+      'gitfile': 'a' * 64,
+      'backlink': 'b' * 64,
+      'commondir': 'c' * 64,
+    });
+    expect(() => value.layoutDigests.clear(), throwsUnsupportedError);
+    expect(
+      () => GitRemoteObservation.parse(jsonEncode(linkedReply(r))),
+      throwsFormatException,
+    );
+    expect(
+      () => GitRemoteObservation.parse(jsonEncode(reply()), request: r),
+      throwsFormatException,
+    );
+    expect(
+      () => GitRemoteObservation.parse(
+        jsonEncode(linkedReply(r)),
+        request: linkedRequest(root: '/other/folder'),
+      ),
+      throwsFormatException,
+    );
+  });
+  test(
+    'linked envelope rejects missing or forged acquisition binding privately',
+    () {
+      final r = linkedRequest();
+      for (final key in ['request_sha256', 'scope', 'layout_sha256']) {
+        final v = linkedReply(r)..[key] = 'PRIVATE_UNTRUSTED';
+        expect(
+          () => GitRemoteObservation.parse(jsonEncode(v), request: r),
+          throwsA(
+            isA<FormatException>().having(
+              (e) => e.toString(),
+              'private',
+              isNot(contains('PRIVATE')),
+            ),
+          ),
+        );
+      }
+      final version = linkedReply(r)..['version'] = 1.0;
+      expect(
+        () => GitRemoteObservation.parse(jsonEncode(version), request: r),
+        throwsFormatException,
+      );
+      final v = linkedReply(r)..['layout_sha256'] = null;
+      expect(
+        () => GitRemoteObservation.parse(jsonEncode(v), request: r),
+        throwsFormatException,
+      );
+    },
+  );
+
   test('only safe redacted identity survives typed decoding', () {
     final value = GitRemoteObservation.parse(jsonEncode(reply()));
     expect(

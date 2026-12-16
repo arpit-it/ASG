@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from git_remote_metadata import inspect, parse_config, MAX_BYTES
+from git_remote_metadata import inspect, inspect_linked, parse_config, MAX_BYTES
 
 class RemoteConfigTests(unittest.TestCase):
     def test_safe_literal_https_and_ssh_are_declarations_not_connections(self):
@@ -81,5 +81,50 @@ class RemoteConfigTests(unittest.TestCase):
             value=parse_config(f'[remote "origin"]\nurl = {url}\n'.encode());self.assertNotIn('PRIVATE',json.dumps(value));self.assertEqual(value['remotes'][0]['kind'],'unresolved')
         for raw in [b'[credential]\nhelper = PRIVATE\n',b'[includeIf "PRIVATE"]\npath = PRIVATE\n',b'[url "PRIVATE"]\ninsteadOf = PRIVATE\n']:
             self.assertEqual(parse_config(raw)['status'],'unresolved');self.assertNotIn('PRIVATE',json.dumps(parse_config(raw)))
+
+class LinkedRemoteConfigTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.base=Path(self.temp.name).resolve();self.root=self.base/'work';self.common=self.base/'common';self.private=self.common/'worktrees'/'one';self.root.mkdir();self.private.mkdir(parents=True)
+        self.marker=self.root/'.git';self.backlink=self.private/'gitdir';self.commondir=self.private/'commondir';self.config=self.common/'config'
+        self.marker.write_text('gitdir: '+str(self.private)+'\n');self.backlink.write_text(str(self.root)+'/.git\n');self.commondir.write_text('../..\n');self.config.write_text('[remote "origin"]\nurl = https://PRIVATE_USER:PRIVATE_SECRET@example.com/private?PRIVATE_QUERY#PRIVATE_FRAGMENT\n')
+    def tearDown(self):self.temp.cleanup()
+    def read(self,**kw):return inspect_linked(str(self.root),str(self.private),str(self.common),'/trusted/python',**kw)
+    def test_malformed_unicode_inputs_refuse_before_filesystem_access(self):
+        inputs=[str(self.root),str(self.private),str(self.common),'/trusted/python']
+        for index in range(4):
+            bad=list(inputs);bad[index]='/PRIVATE/\udcff'
+            value=inspect_linked(*bad);self.assertEqual(value['observation']['status'],'unsupported');self.assertNotIn('PRIVATE',json.dumps(value));self.assertIsNone(value['layout_sha256'])
+        value=subprocess.run([sys.executable,'-I','-S','-B',str(Path(__file__).with_name('git_remote_metadata.py')),'--root','/PRIVATE/\udcff','--metadata-root',str(self.private),'--common-root',str(self.common),'--reviewed-python','/trusted/python'],capture_output=True,timeout=3,check=True)
+        self.assertEqual(value.stderr,b'');self.assertNotIn(b'PRIVATE',value.stdout);self.assertEqual(json.loads(value.stdout)['observation']['status'],'unsupported')
+    def test_common_config_has_bound_distinct_scope_and_private_identity(self):
+        before={p:p.read_bytes() for p in [self.marker,self.backlink,self.commondir,self.config]}
+        value=self.read();self.assertEqual(value['scope'],'declared-linked-git-remotes');self.assertEqual(value['observation']['status'],'observed');self.assertEqual(len(value['layout_sha256']),3);self.assertEqual(len(value['request_sha256']),64);self.assertNotIn('PRIVATE',json.dumps(value));self.assertEqual(value['observation']['remotes'][0]['host'],'example.com');self.assertEqual(before,{p:p.read_bytes() for p in before})
+        (self.private/'config.worktree').write_text('PRIVATE_UNREAD_INVALID')
+        self.assertEqual(self.read()['observation']['status'],'observed')
+    def test_no_discovery_or_alternate_pointer_target(self):
+        for file,wrong in [(self.marker,'gitdir: /PRIVATE_UNREVIEWED\n'),(self.backlink,'/PRIVATE_UNREVIEWED/.git\n'),(self.commondir,'/PRIVATE_UNREVIEWED\n')]:
+            before=file.read_bytes();file.write_text(wrong);value=self.read();self.assertEqual(value['observation']['status'],'unsupported');self.assertNotIn('PRIVATE',json.dumps(value));file.write_bytes(before)
+    def test_changed_each_marker_or_config_refuses(self):
+        for file in [self.marker,self.backlink,self.commondir,self.config]:
+            before=file.read_bytes()
+            value=self.read(after_read=lambda:file.write_bytes(before+b'# changed'))
+            self.assertNotEqual(value['observation']['status'],'observed');self.assertEqual(value['observation']['remotes'],[]);file.write_bytes(before)
+    def test_symlink_hardlink_fifo_and_oversize_are_bounded_refusals(self):
+        for file in [self.marker,self.config]:
+            before=file.read_bytes();file.unlink();target=self.base/'private';target.write_bytes(before);file.symlink_to(target);self.assertEqual(self.read()['observation']['status'],'unavailable');file.unlink();os.link(target,file);self.assertEqual(self.read()['observation']['status'],'unavailable');file.unlink();os.mkfifo(file);value=subprocess.run([sys.executable,'-I','-S','-B',str(Path(__file__).with_name('git_remote_metadata.py')),'--root',str(self.root),'--metadata-root',str(self.private),'--common-root',str(self.common),'--reviewed-python','/trusted/python'],capture_output=True,timeout=3,check=True);self.assertEqual(json.loads(value.stdout)['observation']['status'],'unavailable');self.assertEqual(value.stderr,b'');file.unlink();file.write_bytes(b'x'*(MAX_BYTES+1));self.assertEqual(self.read()['observation']['status'],'unavailable');file.write_bytes(before);target.unlink()
+    def test_missing_config_and_creation_race_are_fenced(self):
+        self.config.unlink();self.assertEqual(self.read()['observation']['status'],'not_present')
+        value=self.read(after_read=lambda:self.config.write_text('PRIVATE'));self.assertNotEqual(value['observation']['status'],'not_present');self.assertEqual(value['observation']['remotes'],[])
+    def test_root_geometry_and_aliases_refuse(self):
+        self.assertEqual(inspect_linked(str(self.root),str(self.common),str(self.private),'/trusted/python')['observation']['status'],'unsupported')
+        alias=self.base/'alias';alias.symlink_to(self.common,target_is_directory=True)
+        self.assertEqual(inspect_linked(str(self.root),str(alias/'worktrees/one'),str(alias),'/trusted/python')['observation']['status'],'unavailable')
+    def test_root_and_config_replacement_are_refused(self):
+        value=self.read(after_read=lambda:self.config.rename(self.common/'old-config'));self.assertNotEqual(value['observation']['status'],'observed')
+        (self.common/'old-config').rename(self.config)
+        value=self.read(after_read=lambda:self.root.rename(self.base/'moved'));self.assertNotEqual(value['observation']['status'],'observed')
+    def test_cli_fixed_linked_flags_never_emit_private_inputs(self):
+        value=subprocess.run([sys.executable,'-I','-S','-B',str(Path(__file__).with_name('git_remote_metadata.py')),'--root',str(self.root),'--metadata-root',str(self.private),'--common-root',str(self.common),'--reviewed-python','/trusted/python'],capture_output=True,timeout=3,check=True)
+        self.assertEqual(value.stderr,b'');self.assertNotIn(b'PRIVATE',value.stdout);self.assertEqual(json.loads(value.stdout)['observation']['status'],'observed')
 
 if __name__=='__main__':unittest.main()

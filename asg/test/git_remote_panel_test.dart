@@ -2,6 +2,9 @@
 // Copyright 2026 Arpit Sinha
 
 import 'dart:async';
+import 'dart:convert';
+
+import 'git_remote_observation_test.dart' as wire;
 
 import 'package:asg/models/git_remote_observation.dart';
 import 'package:asg/controllers/imported_git_remote_controller.dart';
@@ -12,6 +15,88 @@ import 'package:flutter_test/flutter_test.dart';
 import 'imported_git_remote_controller_test.dart';
 
 void main() {
+  testWidgets(
+    'linked roots form is data only and separate three-folder consent gates read',
+    (tester) async {
+      final host = MetadataHostFixture(),
+          c = controllerFixture(host, SetupFixture());
+      host.read = () => Future.value(
+        GitRemoteObservation.parse(
+          jsonEncode(wire.linkedReply(host.requests.last)),
+          request: host.requests.last,
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListView(
+              children: [
+                GitRemotePanel(
+                  root: c.root,
+                  records: NoWriteRecords(),
+                  controller: c,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Review linked-worktree remotes'));
+      await tester.pumpAndSettle();
+      expect(host.requests, isEmpty);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Private metadata folder'),
+        '/common/worktrees/one',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Common metadata folder'),
+        '/common',
+      );
+      await tester.tap(find.text('Review three folders'));
+      await tester.pumpAndSettle();
+      expect(find.text('Read linked-worktree common remotes?'), findsOneWidget);
+      expect(
+        find.text('Private metadata: /common/worktrees/one'),
+        findsOneWidget,
+      );
+      expect(find.text('Common configuration: /common/config'), findsOneWidget);
+      expect(host.requests, isEmpty);
+      await tester.tap(find.text('Read declarations'));
+      await tester.pumpAndSettle();
+      expect(host.requests, hasLength(1));
+      expect(host.requests.single.linked, isTrue);
+      expect(
+        find.text('Scope: reviewed linked-worktree common config only.'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+  testWidgets('cancel linked folder form never prepares or dispatches', (
+    tester,
+  ) async {
+    final h = MetadataHostFixture(), s = SetupFixture();
+    final c = controllerFixture(h, s);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: GitRemotePanel(
+            root: c.root,
+            records: NoWriteRecords(),
+            controller: c,
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Review linked-worktree remotes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(h.requests, isEmpty);
+    expect(s.loads, 0);
+    expect(c.confirming, isFalse);
+  });
+
   testWidgets('opening and cancelling dialog never start helper', (
     tester,
   ) async {

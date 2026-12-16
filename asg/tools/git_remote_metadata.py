@@ -7,6 +7,8 @@ resolve credentials, write project data or emit raw URL values.
 """
 import argparse
 import contextlib
+import hashlib
+import sys
 import json
 import os
 import re
@@ -179,11 +181,118 @@ def inspect(root, *, after_read=None):
     except (OSError, ValueError, UnicodeError):
         return result('unavailable')
 
+def inspect_linked(root, metadata_root, common_root, python, *, after_read=None):
+    """Three literal reviewed roots; pointer files are equality checks, not discovery."""
+    request = dict(version=1, scope='declared-linked-git-remotes-request', root=root,
+                   metadata_root=metadata_root, common_root=common_root, python=python)
+    digest = '0' * 64
+    proof = None
+    def response(status, remotes=None):
+        return dict(version=1, scope='declared-linked-git-remotes', request_sha256=digest,
+                    layout_sha256=proof, observation=result(status, remotes))
+    try:
+        if any(not isinstance(v, str) or len(v) > 4096 for v in (root, metadata_root, common_root, python)):
+            return response('unsupported')
+        digest = hashlib.sha256(json.dumps(request, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
+    except (UnicodeError, ValueError, TypeError):
+        return response('unsupported')
+    def valid(value):
+        return (isinstance(value, str) and value.startswith('/') and value != '/'
+                and os.path.normpath(value) == value and len(value.encode()) <= 1023
+                and len(value.split('/')) <= 33 and re.fullmatch(r'[A-Za-z0-9_. @+()/\-]+', value))
+    def inside(parent, child):
+        return child.lower() == parent.lower() or child.lower().startswith(parent.lower() + '/')
+    prefix = common_root + '/worktrees/' if isinstance(common_root, str) else ''
+    if (not hasattr(os, 'O_NOFOLLOW') or not all(valid(v) for v in (root, metadata_root, common_root))
+            or not isinstance(python, str) or not python.startswith('/')
+            or any(ord(c) < 32 or ord(c) == 127 for c in python)
+            or os.path.normpath(python) != python or len(python.encode()) > 4096
+            or not metadata_root.startswith(prefix) or not metadata_root[len(prefix):]
+            or '/' in metadata_root[len(prefix):]
+            or inside(root, common_root) or inside(common_root, root)
+            or any(inside(v, python) or inside(python, v) for v in (root, metadata_root, common_root))):
+        return response('unsupported')
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK
+    try:
+        with contextlib.ExitStack() as stack:
+            entries, held = [], []
+            def owned(fd):
+                if len(held) >= 128:
+                    os.close(fd)
+                    raise ValueError()
+                held.append(fd)
+                stack.callback(os.close, fd)
+                return fd
+            def directory(parent, name):
+                fd = owned(os.open(name, flags, dir_fd=parent))
+                entries.append((parent, name, _signature(os.fstat(fd))))
+                return fd
+            def open_root(value):
+                fd = owned(os.open('/', flags))
+                for name in value.split('/')[1:]:
+                    fd = directory(fd, name)
+                return fd
+            def read(parent, name, limit):
+                fd = owned(os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent))
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not 0 <= info.st_size <= limit:
+                    raise ValueError()
+                entries.append((parent, name, _signature(info)))
+                chunks, count = [], 0
+                while count <= limit:
+                    block = os.read(fd, min(8192, limit + 1 - count))
+                    if not block:
+                        break
+                    chunks.append(block)
+                    count += len(block)
+                if count > limit or _signature(os.fstat(fd)) != _signature(info):
+                    raise ValueError()
+                return b''.join(chunks)
+            working, private, common = open_root(root), open_root(metadata_root), open_root(common_root)
+            worktrees = directory(common, 'worktrees')
+            same_private = directory(worktrees, metadata_root[len(prefix):])
+            if (os.fstat(private).st_dev, os.fstat(private).st_ino) != (os.fstat(same_private).st_dev, os.fstat(same_private).st_ino):
+                return response('unsupported')
+            marker = read(working, '.git', 2048)
+            backlink = read(private, 'gitdir', 2048)
+            commondir = read(private, 'commondir', 2048)
+            def literal(raw, expected):
+                return raw in (expected.encode(), (expected + '\n').encode())
+            if not literal(marker, 'gitdir: ' + metadata_root) or not literal(backlink, root + '/.git') or not literal(commondir, '../..'):
+                return response('unsupported')
+            proof = dict(gitfile=hashlib.sha256(marker).hexdigest(), backlink=hashlib.sha256(backlink).hexdigest(), commondir=hashlib.sha256(commondir).hexdigest())
+            try:
+                raw = read(common, 'config', MAX_BYTES)
+                observation = parse_config(raw)
+            except FileNotFoundError:
+                observation = result('not_present')
+            if after_read is not None:
+                after_read()
+            if any(_signature(os.stat(name, dir_fd=parent, follow_symlinks=False)) != signature for parent, name, signature in entries):
+                return response('changed')
+            # Absence is also fenced: a concurrent config creation must not be accepted.
+            if observation['status'] == 'not_present':
+                try:
+                    os.stat('config', dir_fd=common, follow_symlinks=False)
+                    return response('changed')
+                except FileNotFoundError:
+                    pass
+            return response(observation['status'], observation['remotes'])
+    except (OSError, ValueError, UnicodeError, TypeError):
+        return response('unavailable')
+
 def main():
     parser = argparse.ArgumentParser(description='Read declared local remote identities without Git or network.')
     parser.add_argument('--root', required=True)
+    parser.add_argument('--metadata-root')
+    parser.add_argument('--common-root')
+    parser.add_argument('--reviewed-python')
     args = parser.parse_args()
-    print(json.dumps(inspect(args.root), separators=(',', ':')))
+    if any(v is not None for v in (args.metadata_root, args.common_root, args.reviewed_python)):
+        value = inspect_linked(args.root, args.metadata_root, args.common_root, args.reviewed_python)
+    else:
+        value = inspect(args.root)
+    print(json.dumps(value, separators=(',', ':')))
 
 if __name__ == '__main__':
     main()
