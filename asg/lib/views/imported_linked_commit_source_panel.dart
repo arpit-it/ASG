@@ -83,9 +83,53 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
     super.dispose();
   }
 
+  Future<void> _publicTarget() async {
+    final owner = controller, target = controller.preparePublicTarget();
+    if (target == null) return;
+    final value = target.selection.observation;
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Use this historical public commit?'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Use this saved public identifier only as draft data for a separate local immutable-object review. This does not check the network, fetch objects, read source, reuse local HEAD/index consent or authenticate this repository.',
+              ),
+              SelectableText(
+                'Historical public repository: ${value.request.owner}/${value.request.repository}',
+              ),
+              SelectableText('Historical branch: ${value.request.branch}'),
+              SelectableText('Historical commit: ${target.commit}'),
+              Text('Public observation: ${value.observedAt.toLocal()}'),
+              SelectableText('Saved selection SHA-256: ${target.digest}'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Use draft commit target'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || !identical(owner, controller)) return;
+    owner.acceptPublicTarget(target, confirmed: accepted == true);
+    _sync();
+  }
+
   Future<void> _request() async {
     final owner = controller, request = await controller.prepare();
     if (!mounted || !identical(owner, controller) || request == null) return;
+    final publicTarget = owner.preparedPublicTarget;
     final approved = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -103,6 +147,20 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
               SelectableText('Common metadata: ${request.commonRoot}'),
               SelectableText('Interpreter: ${request.roots.python}'),
               SelectableText('Explicit commit: ${request.commit}'),
+              if (publicTarget != null) ...[
+                const Text(
+                  'Historical public selection is only a target identifier. This local read does not fetch, authenticate or verify current remote state.',
+                ),
+                SelectableText(
+                  'Historical public repository: ${publicTarget.selection.observation.request.owner}/${publicTarget.selection.observation.request.repository}',
+                ),
+                SelectableText(
+                  'Historical branch: ${publicTarget.selection.observation.request.branch}',
+                ),
+                SelectableText(
+                  'Saved selection SHA-256: ${publicTarget.digest}',
+                ),
+              ],
               for (final path in request.selectedPaths) SelectableText(path),
               const Text(
                 'At most four Dart files, 32 KiB each and 64 KiB together; tree metadata is bounded to 2,048 files, 128 directories and depth 16. Object acquisition is limited to 70 objects, 256 KiB expanded and 512 KiB packed encoded bytes. Unsupported layouts and changed proof refuse.',
@@ -362,6 +420,12 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
           Wrap(
             spacing: 8,
             children: [
+              OutlinedButton(
+                onPressed: controller.canReviewPublicTarget
+                    ? _publicTarget
+                    : null,
+                child: const Text('Review saved public commit target'),
+              ),
               OutlinedButton(
                 onPressed: controller.canPrepare ? _request : null,
                 child: const Text('Review committed-source read'),

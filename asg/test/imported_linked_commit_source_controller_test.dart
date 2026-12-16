@@ -3,6 +3,11 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:asg/services/public_git_ref_selection_store.dart';
+import 'package:asg/models/public_git_ref_local_source_selection.dart';
+
+import 'public_git_ref_local_source_selection_test.dart' show publicLocalRecord;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/foundation.dart';
 import 'package:asg/controllers/imported_head_index_controller.dart';
@@ -25,6 +30,7 @@ import 'imported_linked_commit_source_wire_test.dart' show linkedSourceData;
 
 class SourceHost implements ImportedLinkedCommitSourceHost {
   int calls = 0;
+  String refusalReason = 'changed';
   bool clean = true, failCancel = false, available = true, refused = false;
   Completer<ImportedLinkedCommitSourceObservation>? gate;
   void Function()? onRead;
@@ -60,7 +66,7 @@ class SourceHost implements ImportedLinkedCommitSourceHost {
       }
       d.addAll({
         'status': 'refused',
-        'reason': 'changed',
+        'reason': refusalReason,
         'manifest': [],
         'files': [],
         'object_count': 0,
@@ -208,6 +214,215 @@ final sourceInspection = ProjectInspection(
 );
 
 void main() {
+  test('public target changed after save acknowledgement cannot replace displayed prior reading', () async {
+    final records = await indexRecords();
+    final key = PublicGitRefSelectionStore.key('/project');
+    records.values[key] = publicLocalRecord();
+    final head = await readyHead(records),
+        host = SourceHost(),
+        store = HeldSourceStore(records),
+        c = heldSource(records, head, host, store);
+    c.setCommit('c' * 40);
+    await readSource(c);
+    final prior = c.observation!.recordJson;
+    c.acceptPublicTarget(c.preparePublicTarget()!, confirmed: true);
+    final request = await c.prepare();
+    store.hold = 'saveAck';
+    final work = c.inspect(request!, confirmed: true);
+    await store.entered.future;
+    records.values[key] = publicLocalRecord(branch: 'changed');
+    store.resume.complete();
+    await work;
+    expect(c.observation!.recordJson, prior);
+    expect(c.observationCurrent, isFalse);
+    expect(store.history('/project')!.latest.request.commit, 'b' * 40);
+    expect(
+      store.history('/project')!.recordJson,
+      isNot(contains('historical-public-github-branch')),
+    );
+    closeSource(c, head);
+  });
+
+  test('Stop or disposal of a public-target read retains prior durable source evidence', () async {
+    for (final dispose in [false, true]) {
+      final records = await indexRecords();
+      records.values[PublicGitRefSelectionStore.key('/project')] =
+          publicLocalRecord();
+      final head = await readyHead(records),
+          host = SourceHost(),
+          c = sourceController(records, head, host);
+      c.setCommit('c' * 40);
+      await readSource(c);
+      final before =
+              records.values[ImportedLinkedCommitSourceStore.key('/project')],
+          calls = host.calls;
+      c.acceptPublicTarget(c.preparePublicTarget()!, confirmed: true);
+      final request = await c.prepare();
+      host.gate = Completer<ImportedLinkedCommitSourceObservation>();
+      final work = c.inspect(request!, confirmed: true);
+      await waitUntil(() => host.calls == calls + 1);
+      if (dispose) {
+        c.dispose();
+      } else {
+        await c.cancel();
+      }
+      await work;
+      await waitUntil(() => !c.store.readBusy);
+      expect(
+        records.values[ImportedLinkedCommitSourceStore.key('/project')],
+        before,
+      );
+      closeSource(c, head);
+    }
+  });
+
+  test('public target review is data only; Cancel preserves manual draft and separate source consent', () async {
+    final records = await indexRecords();
+    records.values[PublicGitRefSelectionStore.key('/project')] =
+        publicLocalRecord();
+    final head = await readyHead(records),
+        host = SourceHost(),
+        c = sourceController(records, head, host);
+    c.setCommit('c' * 40);
+    final before = Map.of(records.values), target = c.preparePublicTarget()!;
+    expect(c.commit, 'c' * 40);
+    expect(host.calls, 0);
+    final copy = PublicGitRefLocalSourceSelection.capture(
+      target.recordJson,
+      workspaceId: target.workspaceId,
+    );
+    c.acceptPublicTarget(copy, confirmed: true);
+    expect(c.commit, 'c' * 40);
+    c.acceptPublicTarget(target, confirmed: false);
+    expect(c.commit, 'c' * 40);
+    expect(records.values, before);
+    c.acceptPublicTarget(c.preparePublicTarget()!, confirmed: true);
+    expect(c.commit, 'b' * 40);
+    expect(c.publicTarget, isNotNull);
+    expect(host.calls, 0);
+    final request = await c.prepare();
+    expect(c.preparedPublicTarget, same(c.publicTarget));
+    await c.inspect(request!, confirmed: false);
+    expect(host.calls, 0);
+    expect(records.values, before);
+    await readSource(c);
+    expect(host.calls, 1);
+    expect(c.observationCurrent, isTrue);
+    records.values[PublicGitRefSelectionStore.key('/project')] =
+        publicLocalRecord(branch: 'other');
+    expect(c.observationCurrent, isFalse);
+    closeSource(c, head);
+  });
+  test('changed/deleted/foreign public target before acceptance keeps prior form and no dispatch', () async {
+    for (final change in ['changed', 'deleted', 'corrupt']) {
+      final records = await indexRecords();
+      final key = PublicGitRefSelectionStore.key('/project');
+      records.values[key] = publicLocalRecord();
+      final head = await readyHead(records),
+          host = SourceHost(),
+          c = sourceController(records, head, host);
+      c.setCommit('c' * 40);
+      final target = c.preparePublicTarget()!;
+      if (change == 'deleted') {
+        records.values.remove(key);
+      } else {
+        records.values[key] = change == 'corrupt'
+            ? 'PRIVATE_CORRUPT'
+            : publicLocalRecord(branch: 'other');
+      }
+      c.acceptPublicTarget(target, confirmed: true);
+      expect(c.commit, 'c' * 40);
+      expect(c.publicTarget, isNull);
+      expect(host.calls, 0);
+      expect(c.error, isNot(contains('PRIVATE')));
+      closeSource(c, head);
+    }
+  });
+  test('public selection mutation before dispatch, on return or inside atomic save retains previous history', () async {
+    for (final stage in ['dispatch', 'return', 'save']) {
+      final records = await indexRecords();
+      final key = PublicGitRefSelectionStore.key('/project');
+      records.values[key] = publicLocalRecord();
+      final head = await readyHead(records),
+          host = SourceHost(),
+          c = sourceController(records, head, host);
+      c.setCommit('c' * 40);
+      await readSource(c);
+      final prior =
+              records.values[ImportedLinkedCommitSourceStore.key('/project')],
+          calls = host.calls;
+      c.acceptPublicTarget(c.preparePublicTarget()!, confirmed: true);
+      final request = await c.prepare();
+      if (stage == 'dispatch') records.values.remove(key);
+      if (stage == 'return') {
+        host.onRead = () =>
+            records.values[key] = publicLocalRecord(branch: 'changed');
+      }
+      if (stage == 'save') {
+        records.updatesSeen.clear();
+        records.writeGate = Completer<void>();
+      }
+      final work = c.inspect(request!, confirmed: true);
+      if (stage == 'save') {
+        await waitUntil(
+          () =>
+              records.updatesSeen.any(
+                (v) => v.containsKey(
+                  ImportedLinkedCommitSourceStore.key('/project'),
+                ),
+              ) &&
+              c.busy,
+        );
+        records.values.remove(key);
+        records.writeGate!.complete();
+      }
+      await work;
+      expect(host.calls, stage == 'dispatch' ? calls : calls + 1);
+      expect(
+        records.values[ImportedLinkedCommitSourceStore.key('/project')],
+        prior,
+      );
+      expect(c.observationCurrent, isFalse);
+      closeSource(c, head);
+    }
+  });
+  test('missing local public commit is existing object refusal and retains last observed output', () async {
+    final records = await indexRecords();
+    records.values[PublicGitRefSelectionStore.key('/project')] =
+        publicLocalRecord();
+    final head = await readyHead(records),
+        host = SourceHost(),
+        c = sourceController(records, head, host);
+    c.setCommit('c' * 40);
+    await readSource(c);
+    final prior = c.lastObserved;
+    c.acceptPublicTarget(c.preparePublicTarget()!, confirmed: true);
+    host.refused = true;
+    host.refusalReason = 'object_unavailable';
+    await readSource(c);
+    expect(c.observation!.reason, 'object_unavailable');
+    expect(c.lastObserved!.recordJson, prior!.recordJson);
+    expect(c.cleanupUncertain, isFalse);
+    closeSource(c, head);
+  });
+  test('manual commit edit withdraws public binding and reentrant disposal withdraws target consent', () async {
+    final records = await indexRecords();
+    records.values[PublicGitRefSelectionStore.key('/project')] =
+        publicLocalRecord();
+    final head = await readyHead(records),
+        host = SourceHost(),
+        c = sourceController(records, head, host);
+    c.acceptPublicTarget(c.preparePublicTarget()!, confirmed: true);
+    c.setCommit('d' * 40);
+    expect(c.publicTarget, isNull);
+    c.addListener(() {
+      if (c.confirming) c.dispose();
+    });
+    expect(c.preparePublicTarget(), isNull);
+    expect(host.calls, 0);
+    closeSource(c, head);
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
     'explicit Stop joins automatic cleanup and immediately publishes intent',

@@ -4,6 +4,8 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:convert';
 
+import '../models/public_git_ref_local_source_selection.dart';
+
 import 'package:crypto/crypto.dart';
 
 import '../models/imported_commit_source_observation.dart';
@@ -40,6 +42,12 @@ class ImportedLinkedCommitSourceController extends BaseController {
   final ImportedLinkedCommitSourceStore store;
   final ImportedLinkedCommitSourceHost host;
   final String Function() _readId;
+  PublicGitRefLocalSourceSelection? _publicTarget, _publicConfirmation;
+  PublicGitRefLocalSourceSelection? get publicTarget => _publicTarget;
+  PublicGitRefLocalSourceSelection? get preparedPublicTarget =>
+      identical(_confirmation, _selected?.request)
+      ? _selected?.publicTarget
+      : null;
   String _commit = '';
   List<String> _paths = const [];
   String get commit => _commit;
@@ -47,6 +55,7 @@ class ImportedLinkedCommitSourceController extends BaseController {
   void setCommit(String value) {
     if (isDisposed || value == _commit) return;
     _commit = value;
+    _publicTarget = null;
     _invalidate();
   }
 
@@ -63,6 +72,7 @@ class ImportedLinkedCommitSourceController extends BaseController {
   void _invalidate() {
     _valid = false;
     _confirmation = null;
+    _publicConfirmation = null;
     _planningConfirmation = null;
     _planningSelected = null;
     if (_busy) unawaited(cancel());
@@ -128,7 +138,10 @@ class ImportedLinkedCommitSourceController extends BaseController {
 
   bool get supported => host.supported;
   bool get busy => _busy;
-  bool get confirming => _confirmation != null || _planningConfirmation != null;
+  bool get confirming =>
+      _confirmation != null ||
+      _publicConfirmation != null ||
+      _planningConfirmation != null;
   bool get stopping => _working && _stopped;
   bool get cleanupUncertain => _cleanupFailed || !host.cleanupConfirmed;
   bool get workerBlocked => store.readBusy && _lease == null;
@@ -219,6 +232,61 @@ class ImportedLinkedCommitSourceController extends BaseController {
   }
 
   /// App-record inspection only. The returned object is single-use consent data.
+  bool get canReviewPublicTarget =>
+      !isDisposed && !_busy && !confirming && _publicPrerequisites;
+  bool get _publicPrerequisites =>
+      supported &&
+      !cleanupUncertain &&
+      !store.readBusy &&
+      head.observationCurrent &&
+      head.observation?.observed == true &&
+      head.resultRequest?.directDirectory == false;
+  PublicGitRefLocalSourceSelection? preparePublicTarget() {
+    if (!canReviewPublicTarget) return null;
+    try {
+      final selected = store.capturePublicTarget(root);
+      if (isDisposed || !_publicPrerequisites) return null;
+      _publicConfirmation = selected;
+      _error = null;
+      update();
+      return _publicConfirmation;
+    } catch (_) {
+      _error = 'Saved public commit cannot be reviewed. Check the saved selection and workspace. No local files were read.';
+      update();
+      return null;
+    }
+  }
+
+  void acceptPublicTarget(
+    PublicGitRefLocalSourceSelection expected, {
+    required bool confirmed,
+  }) {
+    if (isDisposed || _busy || !identical(expected, _publicConfirmation)) {
+      return;
+    }
+    _publicConfirmation = null;
+    if (!confirmed) {
+      update();
+      return;
+    }
+    try {
+      if (!_publicPrerequisites) {
+        throw StateError('Local source review prerequisites changed.');
+      }
+      store.requirePublicTarget(root, expected);
+      if (isDisposed || !_publicPrerequisites) {
+        throw StateError('Local target review retired.');
+      }
+      _publicTarget = expected;
+      _commit = expected.commit;
+      _error = null;
+      _invalidate();
+    } catch (_) {
+      _error = 'Saved public commit or local review inputs changed. Review again. Existing draft and readings are retained.';
+      update();
+    }
+  }
+
   Future<ImportedLinkedCommitSourceIntent?> prepare() async {
     if (!canPrepare) return null;
     final generation = ++_generation;
@@ -242,6 +310,7 @@ class ImportedLinkedCommitSourceController extends BaseController {
         commit: _commit,
         paths: _paths,
         readId: _readId(),
+        publicTarget: _publicTarget,
       );
       _selected = selected;
       await store.verify(selected, () => _alive(generation));
@@ -310,6 +379,7 @@ class ImportedLinkedCommitSourceController extends BaseController {
         () => _alive(generation),
       );
       _alive(generation);
+      store.requireInputs(inputs);
       _history = store.history(root);
       _observation = value;
       _resultRequest = expected;
@@ -496,6 +566,7 @@ class ImportedLinkedCommitSourceController extends BaseController {
     _generation++;
     _stopped = true;
     _confirmation = null;
+    _publicConfirmation = null;
     _planningConfirmation = null;
     _planningSelected = null;
     _disposePending = true;

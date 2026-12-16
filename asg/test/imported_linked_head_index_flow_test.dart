@@ -18,6 +18,7 @@ import 'package:asg/services/imported_workfile_host_native.dart';
 import 'package:asg/services/imported_workfile_store.dart';
 import 'package:asg/services/imported_head_index_host_native.dart';
 import 'package:asg/services/imported_head_index_store.dart';
+import 'package:asg/services/imported_head_index_read_journal_store.dart';
 import 'package:asg/services/inspected_folder_store.dart';
 import 'package:asg/services/runtime_setup_store.dart';
 import 'package:asg/services/studio_database.dart';
@@ -244,9 +245,10 @@ void main() {
   });
 
   test('linked HEAD exact consent replay and changed common input preserve records', () async {
-    final records = await baseline.indexRecords(), before = <String, String>{};
-    before.addAll(records.values);
+    final records = await baseline.indexRecords();
     final workfile = await readyLinked(records), host = LinkedHeadHost();
+    final before = Map<String, String>.of(records.values);
+    records.updatesSeen.clear();
     final c = head_flow.headIndexController(records, host, workfile);
     expect(await c.prepare(), null);
     c.setCommonRoot('/common');
@@ -259,10 +261,32 @@ void main() {
       confirmed: true,
     );
     expect(host.calls, 0);
+    expect(records.values, before);
+    expect(records.updatesSeen.every((m) => m.isEmpty), true);
     await c.inspect(r, confirmed: true);
     expect(c.error, null);
     expect(host.calls, 1);
     expect(c.observationCurrent, true);
+    final journalKey = ImportedHeadIndexReadJournalStore.key('/project');
+    final journal = ImportedHeadIndexReadJournalStore(
+      records,
+      '/project',
+    ).load();
+    expect(journal.attempts, hasLength(1));
+    expect(journal.attempts.single.state.name, 'returned');
+    expect(journal.lastReturnedSequence, 1);
+    expect(journal.nextSequence, 2);
+    expect(records.values.keys.toSet().difference(before.keys.toSet()), {
+      journalKey,
+    });
+    for (final entry in before.entries) {
+      expect(records.values[entry.key], entry.value);
+    }
+    final afterRead = Map<String, String>.of(records.values);
+    final writesAfterRead = records.updatesSeen
+        .where((m) => m.isNotEmpty)
+        .length;
+    expect(writesAfterRead, greaterThan(0));
     final previous = c.lastObserved;
     await c.inspect(r, confirmed: true);
     expect(host.calls, 1);
@@ -272,8 +296,17 @@ void main() {
     expect(host.calls, 1);
     expect(c.lastObserved, same(previous));
     expect(c.observationCurrent, false);
-    expect(records.values, before);
-    expect(records.updatesSeen.every((m) => m.isEmpty), true);
+    expect(records.values, afterRead);
+    expect(
+      records.updatesSeen.where((m) => m.isNotEmpty).length,
+      writesAfterRead,
+    );
+    expect(
+      records.updatesSeen.every(
+        (m) => m.keys.every((key) => key == journalKey),
+      ),
+      true,
+    );
     c.dispose();
     head_flow.closeWorkfile(workfile);
   });

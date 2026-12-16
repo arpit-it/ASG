@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 import '../models/public_git_ref.dart';
+import '../models/public_git_ref_local_source_selection.dart';
 import 'inspected_folder_store.dart';
 import 'record_storage.dart';
 
@@ -40,6 +41,29 @@ class PublicGitRefSelectionStore {
       throw const FormatException('Public branch workspace mismatch.');
     }
     return v;
+  }
+
+  PublicGitRefLocalSourceSelection captureLocalSource() {
+    final snapshot = capture();
+    final raw = snapshot.prior;
+    if (raw == null) {
+      throw StateError(
+        'Save a public branch selection before local source review.',
+      );
+    }
+    return PublicGitRefLocalSourceSelection.capture(
+      raw,
+      workspaceId: InspectedFolderStore.workspaceId(root),
+    );
+  }
+
+  void requireLocalSource(PublicGitRefLocalSourceSelection selected) {
+    if (selected.workspaceId != InspectedFolderStore.workspaceId(root) ||
+        records.getString(key(root)) != selected.recordJson) {
+      throw StateError(
+        'Saved public commit selection changed. Review it again.',
+      );
+    }
   }
 
   PublicGitRefSaveSnapshot capture() {

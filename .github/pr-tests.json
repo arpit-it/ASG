@@ -2,17 +2,16 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/public_git_ref_test.dart",
-    "asg/test/public_git_ref_client_test.dart",
+    "asg/test/public_git_ref_local_source_selection_test.dart",
+    "asg/test/imported_linked_commit_source_controller_test.dart",
+    "asg/test/imported_linked_commit_source_panel_test.dart",
+    "asg/test/imported_linked_commit_source_store_test.dart",
+    "asg/test/imported_linked_commit_source_flow_test.dart",
     "asg/test/public_git_ref_selection_store_test.dart",
     "asg/test/public_git_ref_controller_test.dart",
-    "asg/test/public_git_ref_screen_test.dart",
     "asg/test/public_git_ref_database_test.dart",
-    "asg/test/studio_database_test.dart",
-    "asg/test/git_remote_panel_test.dart",
-    "asg/test/git_remote_observation_test.dart",
-    "asg/test/imported_git_remote_controller_test.dart",
-    "asg/test/git_metadata_panel_test.dart"
+    "asg/test/public_git_ref_test.dart",
+    "asg/test/imported_linked_head_index_flow_test.dart"
   ],
   "browser": [],
   "python": []
