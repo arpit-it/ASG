@@ -2,10 +2,8 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/requirement_check_report_retirement_test.dart",
-    "asg/test/requirement_check_report_test.dart",
-    "asg/test/report_named_test_action_test.dart",
-    "asg/test/manual_check_observation_test.dart"
+    "asg/test/initial_source_edit_native_journal_test.dart",
+    "asg/test/initial_source_edit_fixture_test.dart"
   ],
   "browser": [],
   "python": []
