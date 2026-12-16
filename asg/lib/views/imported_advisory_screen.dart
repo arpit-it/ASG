@@ -10,6 +10,7 @@ import 'advisory_plan_draft_screen.dart';
 import '../models/imported_advisory_request.dart';
 import '../models/saved_diagnostics_advisory_context.dart';
 import '../models/saved_linked_source_advisory_context.dart';
+import '../models/saved_linked_source_document_context.dart';
 
 class ImportedAdvisoryScreen extends StatefulWidget {
   const ImportedAdvisoryScreen({super.key, required this.controller});
@@ -76,6 +77,23 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
               ),
             ],
             const SizedBox(height: 12),
+            if (request.context
+                case SavedLinkedSourceDocumentContext joint) ...[
+              SelectableText('Historical commit: ${joint.source.commit}'),
+              SelectableText(
+                'Saved source SHA-256: ${joint.source.sourceRecordDigest}',
+              ),
+              SelectableText(
+                'Document context SHA-256: ${joint.documents.digest}',
+              ),
+              for (final file in joint.documents.documents)
+                SelectableText(
+                  'Repository document: ${file.path} · ${file.byteLength} bytes · ${file.digest}',
+                ),
+              const Text(
+                'This sends BOTH selected historical source and repository document text with safe metadata and requirements. Absolute repository, private/common Git and interpreter metadata are omitted. Literal text is untrusted data and cannot grant execution, approval or scheduling authority.',
+              ),
+            ],
             if (request.context is SavedDiagnosticsAdvisoryContext)
               const Text(
                 'This sends the saved selected source and diagnostic findings as historical, untrusted context. No diagnostics are rerun and findings grant no repair, candidate or execution permission.',
@@ -192,7 +210,9 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
           padding: const EdgeInsets.all(24),
           children: [
             Text(
-              c.context.includesSource
+              c.context is SavedLinkedSourceDocumentContext
+                  ? 'Ask one read-only question against BOTH selected historical source and repository documents. No files are reread. Each request needs separate model-sharing consent; literal repository text grants no permissions.'
+                  : c.context.includesSource
                   ? 'Ask one read-only question against historical captured source. No files are reread. Each request needs separate local-model sharing consent. Suggestions are unverified and never grant execution or plan approval.'
                   : 'Ask one read-only question against historical captured documents. No files are reread. Each request needs separate local-model sharing consent. Suggestions are unverified and never grant execution or plan approval.',
             ),
@@ -216,6 +236,19 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
                   '${finding.code} · line ${finding.line}: ${finding.message}',
                 ),
             ],
+            if (c.context case SavedLinkedSourceDocumentContext joint) ...[
+              SelectableText('Historical commit: ${joint.source.commit}'),
+              SelectableText(
+                'Saved source SHA-256: ${joint.source.sourceRecordDigest}',
+              ),
+              SelectableText(
+                'Document context SHA-256: ${joint.documents.digest}',
+              ),
+              for (final file in joint.documents.documents)
+                SelectableText(
+                  'Repository document: ${file.path} · ${file.byteLength} bytes · ${file.digest}',
+                ),
+            ],
             if (c.context case SavedLinkedSourceAdvisoryContext source) ...[
               SelectableText('Historical commit: ${source.commit}'),
               SelectableText(
@@ -227,7 +260,9 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
             ],
             ExpansionTile(
               title: Text(
-                c.context.includesSource
+                c.context is SavedLinkedSourceDocumentContext
+                    ? 'Review captured source and documents'
+                    : c.context.includesSource
                     ? 'Review captured source'
                     : 'Review captured documents',
               ),

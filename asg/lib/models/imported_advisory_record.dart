@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'imported_advisory_request.dart';
 import 'saved_linked_source_advisory_context.dart';
+import 'saved_linked_source_document_context.dart';
 import 'local_model_config.dart';
 import 'structured_proposal_json.dart';
 
@@ -40,7 +41,9 @@ final class ImportedAdvisoryRecord {
   ) => ImportedAdvisoryRecord.decode(
     jsonEncode({
       'version': 1,
-      'root': request.context is SavedLinkedSourceAdvisoryContext
+      'root': request.context is SavedLinkedSourceDocumentContext
+          ? (request.context as SavedLinkedSourceDocumentContext).root
+          : request.context is SavedLinkedSourceAdvisoryContext
           ? (request.context as SavedLinkedSourceAdvisoryContext).root
           : (jsonDecode(request.context.recordJson)['metadata'] as Map)['root'],
       'question': request.question,

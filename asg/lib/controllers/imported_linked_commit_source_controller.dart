@@ -306,6 +306,19 @@ class ImportedLinkedCommitSourceController extends BaseController {
     ProjectInspection inspection, {
     ProviderFactory? createProvider,
   }) {
+    final selected = captureAdvisoryStore(inspection);
+    if (selected == null) return null;
+    return ImportedAdvisoryController(
+      inspection: inspection,
+      context: selected.context,
+      store: selected,
+      createProvider: createProvider,
+    );
+  }
+
+  SavedLinkedSourceAdvisoryStore? captureAdvisoryStore(
+    ProjectInspection inspection,
+  ) {
     if (isDisposed ||
         busy ||
         confirming ||
@@ -347,12 +360,7 @@ class ImportedLinkedCommitSourceController extends BaseController {
           !observationCurrent) {
         return null;
       }
-      return ImportedAdvisoryController(
-        inspection: inspection,
-        context: context,
-        store: selected,
-        createProvider: createProvider,
-      );
+      return selected;
     } catch (_) {
       if (!isDisposed) {
         _error = 'Committed-source advisory context exceeds its limit or saved inputs changed. Select a smaller capture or review current source again.';

@@ -13,11 +13,41 @@ import '../services/requirements_store.dart';
 import '../services/project_instruction_host.dart';
 import '../services/project_instruction_host_factory.dart';
 import '../services/runtime_setup_store.dart';
+import '../services/record_storage.dart';
+import '../services/saved_linked_source_document_advisory_store.dart'
+    show ProjectInstructionAdvisoryCapture;
 import 'base_controller.dart';
 
 typedef ConfirmInstructionRead = Future<bool> Function(
   ProjectInstructionReadRequest request,
 );
+
+/// Exact view-owned capture identity; never a durable document record or permission.
+final class _OwnedInstructionAdvisoryCapture
+    implements ProjectInstructionAdvisoryCapture {
+  _OwnedInstructionAdvisoryCapture(
+    this._owner,
+    this.context,
+    this._request,
+    this._findings,
+    this.runtimeRaw,
+  );
+  final ProjectInstructionController _owner;
+  @override
+  final ImportedDocumentContext context;
+  final ProjectInstructionReadRequest _request;
+  final ProjectInstructionObservation _findings;
+  @override
+  final String? runtimeRaw;
+  @override
+  void requireCurrent(ProjectInspection inspection, RecordStorage records) {
+    if (!_owner._matchesAdvisoryCapture(this, inspection, records)) {
+      throw StateError(
+        'Captured repository documents changed or were withdrawn.',
+      );
+    }
+  }
+}
 
 /// Manual read/review only. Never sends document text to a model or storage.
 class ProjectInstructionController extends BaseController {
@@ -75,6 +105,72 @@ class ProjectInstructionController extends BaseController {
       !_cleanupUncertain &&
       _findings != null &&
       _capturedRequest != null;
+
+  bool ownsRecords(RecordStorage records) =>
+      identical(_setupStore.records, records);
+
+  /// Pure capture/matching: safe to use inside a conditional transaction guard.
+  ProjectInstructionAdvisoryCapture captureAdvisory(
+    ProjectInspection inspection,
+  ) {
+    if (!canPreparePlan ||
+        confirming ||
+        error != null ||
+        inspection.root != root ||
+        !InspectedFolderStore(_setupStore.records).load().contains(root) ||
+        _setupStore.load().python != _capturedRequest!.python) {
+      throw StateError('Review matching repository documents again.');
+    }
+    final request = _capturedRequest!, findings = _findings!;
+    final context = ImportedDocumentContext.capture(
+      inspection: inspection,
+      requirements: RequirementsStore(_setupStore.records)
+          .load(InspectedFolderStore.workspaceId(root)),
+      request: request,
+      observation: findings,
+    );
+    final runtimeRaw = _setupStore.records.getString('studio.runtimeSetup.v1');
+    if (!canPreparePlan ||
+        confirming ||
+        error != null ||
+        !identical(request, _capturedRequest) ||
+        !identical(findings, _findings)) {
+      throw StateError('Repository document capture changed during review.');
+    }
+    return _OwnedInstructionAdvisoryCapture(
+      this,
+      context,
+      request,
+      findings,
+      runtimeRaw,
+    );
+  }
+
+  bool _matchesAdvisoryCapture(
+    _OwnedInstructionAdvisoryCapture capture,
+    ProjectInspection inspection,
+    RecordStorage records,
+  ) {
+    try {
+      if (!identical(capture._owner, this) ||
+          !ownsRecords(records) ||
+          !identical(capture._request, _capturedRequest) ||
+          !identical(capture._findings, _findings) ||
+          capture.runtimeRaw != records.getString('studio.runtimeSetup.v1')) {
+        return false;
+      }
+      final current = captureAdvisory(inspection);
+      return canPreparePlan &&
+          !confirming &&
+          error == null &&
+          identical(capture._request, _capturedRequest) &&
+          identical(capture._findings, _findings) &&
+          capture.runtimeRaw == current.runtimeRaw &&
+          capture.context.matches(current.context);
+    } catch (_) {
+      return false;
+    }
+  }
 
   /// Captures current app requirements; does not read files or save a plan.
   ImportedDocumentContext? preparePlan(ProjectInspection inspection) {
