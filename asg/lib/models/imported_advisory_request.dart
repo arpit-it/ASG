@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 
 import 'imported_repository_context.dart';
 import 'local_model_config.dart';
+import 'saved_diagnostics_advisory_context.dart';
 
 /// Immutable consent input for one advisory request; never tool authority.
 final class ImportedAdvisoryRequest {
@@ -53,7 +54,11 @@ final class ImportedAdvisoryRequest {
         'question': value,
         'captured_context': jsonDecode(context.recordJson),
       });
-      final capturedKind = context.includesSource ? 'source' : 'document';
+      final capturedKind = context is SavedDiagnosticsAdvisoryContext
+          ? 'selected source and saved diagnostic findings'
+          : context.includesSource
+          ? 'source'
+          : 'document';
       final prompt =
           'Answer one read-only engineering question using the supplied historical '
           'repository data. You have no file, repository, command, build, write or '
