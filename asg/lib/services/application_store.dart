@@ -9,6 +9,7 @@ import 'record_storage.dart';
 import 'studio_database.dart';
 
 import '../models/app_definition.dart';
+import '../models/structured_proposal_json.dart';
 import '../models/chat_message.dart';
 import '../models/project.dart';
 
@@ -29,7 +30,9 @@ class ApplicationStore {
   ApplicationSnapshot load(StudioProject project) {
     final raw = records.getString('studio.application.v1.${project.id}');
     if (raw == null) return ApplicationSnapshot(starter(project), const [], 1);
-    final data = jsonDecode(raw) as Map<String, dynamic>;
+    final value = jsonDecode(raw);
+    rejectDuplicateJsonMembers(raw);
+    final data = value as Map<String, dynamic>;
     return ApplicationSnapshot(
       AppDefinition.fromJson(data['definition'] as Map<String, dynamic>),
       (data['messages'] as List)

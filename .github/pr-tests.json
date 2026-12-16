@@ -2,10 +2,9 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/repair_attempt_duplicate_json_test.dart",
-    "asg/test/model_request_provenance_test.dart",
-    "asg/test/source_generation_provenance_duplicate_json_test.dart",
-    "asg/test/build_history_test.dart"
+    "asg/test/application_provenance_duplicate_json_test.dart",
+    "asg/test/workspace_request_admission_test.dart",
+    "asg/test/model_request_provenance_test.dart"
   ],
   "browser": [],
   "python": []
