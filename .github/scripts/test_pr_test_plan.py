@@ -1045,5 +1045,12 @@ class RepairStoreRoutingTests(Fixture):
                 self.plan()
 
 
+class SelectedRepairHistoryRoutingTests(RepairStoreRoutingTests):
+    source = 'asg/lib/services/selected_repair_request_store.dart'
+    native = 'asg/test/selected_repair_request_store_test.dart'
+    pure = ('asg/test/selected_repair_history_duplicate_json_test.dart',
+            'asg/test/selected_repair_request_test.dart')
+
+
 if __name__ == '__main__':
     unittest.main()

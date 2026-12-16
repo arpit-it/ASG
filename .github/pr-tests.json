@@ -2,9 +2,8 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/imported_plan_duplicate_json_test.dart",
-    "asg/test/imported_plan_controller_retirement_test.dart",
-    "asg/test/imported_plan_route_ownership_test.dart"
+    "asg/test/selected_repair_history_duplicate_json_test.dart",
+    "asg/test/selected_repair_request_test.dart"
   ],
   "browser": [],
   "python": []
