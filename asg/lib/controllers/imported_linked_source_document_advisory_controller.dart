@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 import 'base_controller.dart';
+import 'imported_linked_source_document_plan_controller.dart';
+import '../services/saved_linked_source_document_plan_store.dart';
 import 'project_instruction_controller.dart';
 import 'imported_linked_commit_source_controller.dart';
 import 'imported_advisory_controller.dart';
@@ -99,6 +101,44 @@ class ImportedLinkedSourceDocumentAdvisoryController extends BaseController {
     } catch (_) {
       if (!isDisposed) {
         _error = 'Joint source and document context cannot be prepared. Review matching captures or select fewer bytes; the combined limit is 20 KiB.';
+        update();
+      }
+      return null;
+    }
+  }
+
+  ImportedLinkedSourceDocumentPlanController? preparePlan() {
+    if (!canPrepare) return null;
+    try {
+      final selected = source.captureAdvisoryStore(inspection);
+      if (selected == null || !canPrepare) throw StateError('Source changed.');
+      final capture = documents.captureAdvisory(inspection);
+      final context = SavedLinkedSourceDocumentContext(
+        source: selected.context,
+        documents: capture.context,
+        inspection: inspection,
+        requirements: RequirementsStore(selected.records)
+            .load(InspectedFolderStore.workspaceId(source.root)),
+      );
+      final selection = SavedLinkedSourceDocumentAdvisoryStore(
+        source: selected,
+        documents: capture,
+        context: context,
+        inspection: inspection,
+      );
+      capture.requireCurrent(inspection, selected.records);
+      if (!canPrepare) throw StateError('Review changed.');
+      final plan = ImportedLinkedSourceDocumentPlanController(
+        source: source,
+        documents: documents,
+        inspection: inspection,
+        store: SavedLinkedSourceDocumentPlanStore(selection: selection),
+      );
+      _error = null;
+      return plan;
+    } catch (_) {
+      if (!isDisposed) {
+        _error = 'Joint plan cannot be prepared. Review matching source and document captures; the combined limit is 20 KiB.';
         update();
       }
       return null;

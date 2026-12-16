@@ -18,6 +18,9 @@ import 'record_storage.dart';
 /// Implemented by the document workflow using its original typed capture identity.
 abstract interface class ProjectInstructionAdvisoryCapture {
   ImportedDocumentContext get context;
+
+  /// Identity comparison only; never grants read or planning authority.
+  bool ownsDocumentReview(Object owner);
   String? get runtimeRaw;
   void requireCurrent(ProjectInspection inspection, RecordStorage records);
 }

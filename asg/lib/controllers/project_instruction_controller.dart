@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:path/path.dart' as path;
+import 'package:flutter/foundation.dart';
 
 import '../models/project_instruction_observation.dart';
 import '../models/project_inspection.dart';
@@ -40,6 +41,8 @@ final class _OwnedInstructionAdvisoryCapture
   @override
   final String? runtimeRaw;
   @override
+  bool ownsDocumentReview(Object owner) => identical(_owner, owner);
+  @override
   void requireCurrent(ProjectInspection inspection, RecordStorage records) {
     if (!_owner._matchesAdvisoryCapture(this, inspection, records)) {
       throw StateError(
@@ -56,6 +59,10 @@ class ProjectInstructionController extends BaseController {
     required this._setupStore,
     ProjectInstructionHost? host,
   }) : _host = host ?? createProjectInstructionHost();
+  final _retirement = ValueNotifier<bool>(false);
+
+  /// Final lifecycle signal only; it grants no read or planning authority.
+  ValueListenable<bool> get retirement => _retirement;
   bool _retired = false, _notifierDisposed = false;
   int _notificationDepth = 0;
   @override
@@ -351,10 +358,23 @@ class ProjectInstructionController extends BaseController {
   void dispose() {
     if (isDisposed) return;
     _retired = true;
+    var delivered = false;
     try {
-      _disposeNotifier();
+      try {
+        _retirement.value = true;
+        delivered = true;
+      } finally {
+        // A throwing Flutter error reporter can abort ChangeNotifier dispatch
+        // before its internal depth unwinds. Quarantine this one-way signal
+        // rather than disposing or ever notifying it again in that case.
+        if (delivered) _retirement.dispose();
+      }
     } finally {
-      unawaited(_host.dispose().catchError((Object _) {}));
+      try {
+        _disposeNotifier();
+      } finally {
+        unawaited(_host.dispose().catchError((Object _) {}));
+      }
     }
   }
 }

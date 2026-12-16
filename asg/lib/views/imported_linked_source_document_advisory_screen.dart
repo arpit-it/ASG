@@ -10,6 +10,7 @@ import '../services/record_storage.dart';
 import '../services/runtime_setup_store.dart';
 import 'project_instruction_panel.dart';
 import 'imported_advisory_screen.dart';
+import 'imported_plan_screen.dart';
 
 class ImportedLinkedSourceDocumentAdvisoryScreen extends StatefulWidget {
   const ImportedLinkedSourceDocumentAdvisoryScreen({
@@ -89,6 +90,16 @@ class _JointState extends State<ImportedLinkedSourceDocumentAdvisoryScreen> {
     );
   }
 
+  void _plan() {
+    final plan = controller.preparePlan();
+    if (plan == null) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ImportedPlanScreen(controller: plan),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -115,6 +126,10 @@ class _JointState extends State<ImportedLinkedSourceDocumentAdvisoryScreen> {
               FilledButton(
                 onPressed: controller.canPrepare ? _review : null,
                 child: const Text('Review joint question context'),
+              ),
+              OutlinedButton(
+                onPressed: controller.canPrepare ? _plan : null,
+                child: const Text('Review joint change plan'),
               ),
             ],
           ),

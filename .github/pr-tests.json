@@ -21,7 +21,14 @@
     "asg/test/project_instruction_controller_test.dart",
     "asg/test/project_instruction_panel_test.dart",
     "asg/test/project_instruction_retirement_test.dart",
-    "asg/test/project_instruction_observation_test.dart"
+    "asg/test/project_instruction_observation_test.dart",
+    "asg/test/imported_linked_commit_source_controller_test.dart",
+    "asg/test/imported_plan_test.dart",
+    "asg/test/imported_plan_duplicate_json_test.dart",
+    "asg/test/imported_plan_route_ownership_test.dart",
+    "asg/test/imported_plan_controller_retirement_test.dart",
+    "asg/test/saved_linked_source_document_plan_store_test.dart",
+    "asg/test/imported_plan_controller_joint_context_test.dart"
   ],
   "browser": [],
   "python": []
