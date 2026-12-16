@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import '../models/model_request_provenance.dart';
 import '../models/repair_attempt.dart';
+import '../models/structured_proposal_json.dart';
 import '../models/selected_repair_request.dart';
 import 'repair_request_context.dart';
 import 'record_storage.dart';
@@ -83,11 +84,16 @@ final class SelectedRepairRequestStore {
 
     try {
       final raw = read('studio.repairAttempts.v1.$projectId');
-      final journal = raw == null
-          ? RepairAttemptJournal([])
-          : RepairAttemptJournal.fromJson(
-              jsonDecode(raw) as Map<String, dynamic>,
-            );
+      RepairAttemptJournal journal;
+      if (raw == null) {
+        journal = RepairAttemptJournal([]);
+      } else {
+        final decoded = jsonDecode(raw);
+        rejectDuplicateJsonMembers(raw);
+        journal = RepairAttemptJournal.fromJson(
+          decoded as Map<String, dynamic>,
+        );
+      }
       final omitted = journal.attempts.length > maxVisibleProjectAttempts
           ? journal.attempts.length - maxVisibleProjectAttempts
           : 0;
