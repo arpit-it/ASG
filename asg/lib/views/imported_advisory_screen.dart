@@ -5,6 +5,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../controllers/imported_advisory_controller.dart';
+import '../controllers/advisory_plan_draft_controller.dart';
+import 'advisory_plan_draft_screen.dart';
 import '../models/imported_advisory_request.dart';
 import '../models/saved_diagnostics_advisory_context.dart';
 
@@ -90,6 +92,25 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
         identical(owner, c) &&
         !owner.isDisposed &&
         accepted == true;
+  }
+
+  void _reviewPlanDraft() {
+    try {
+      final draft = AdvisoryPlanDraftController.fromAdvisory(c);
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => AdvisoryPlanDraftScreen(controller: draft),
+        ),
+      );
+    } catch (_) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Finish or reload the saved answer before reviewing a plan draft.',
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _confirmLeave() async {
@@ -300,6 +321,10 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
               ),
               const Text(
                 'Server-reported identity does not verify loaded weights. This saved answer is not a current-disk check or an approved plan.',
+              ),
+              OutlinedButton(
+                onPressed: c.canAsk ? _reviewPlanDraft : null,
+                child: const Text('Review as plan draft'),
               ),
             ],
           ],
