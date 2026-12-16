@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../controllers/imported_advisory_history_controller.dart';
+import 'advisory_plan_draft_screen.dart';
 
 class ImportedAdvisoryHistoryScreen extends StatefulWidget {
   const ImportedAdvisoryHistoryScreen({super.key, required this.controller});
@@ -63,6 +64,22 @@ class _HistoryState extends State<ImportedAdvisoryHistoryScreen> {
               const Text(
                 'Server-reported identity does not verify loaded weights. This saved answer is not a current-disk check or an approved plan.',
               ),
+              if (c.inspection?.root == c.root)
+                OutlinedButton(
+                  onPressed: c.canReviewDraft
+                      ? () {
+                          final draft = c.createPlanDraftReview();
+                          if (draft == null) return;
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  AdvisoryPlanDraftScreen(controller: draft),
+                            ),
+                          );
+                        }
+                      : null,
+                  child: const Text('Review as plan draft'),
+                ),
             ],
             TextButton(
               onPressed: c.load,

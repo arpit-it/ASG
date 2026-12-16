@@ -2,18 +2,14 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
+    "asg/test/advisory_history_plan_draft_test.dart",
+    "asg/test/imported_advisory_history_controller_test.dart",
+    "asg/test/imported_advisory_history_screen_test.dart",
+    "asg/test/imported_advisory_history_retirement_test.dart",
+    "asg/test/project_source_panel_test.dart",
     "asg/test/advisory_plan_draft_store_test.dart",
     "asg/test/advisory_plan_draft_controller_test.dart",
-    "asg/test/advisory_plan_draft_screen_test.dart",
-    "asg/test/imported_plan_test.dart",
-    "asg/test/imported_plan_duplicate_json_test.dart",
-    "asg/test/imported_plan_controller_retirement_test.dart",
-    "asg/test/imported_plan_route_ownership_test.dart",
-    "asg/test/imported_advisory_test.dart",
-    "asg/test/imported_advisory_controller_retirement_test.dart",
-    "asg/test/imported_advisory_route_ownership_test.dart",
-    "asg/test/imported_advisory_screen_test.dart",
-    "asg/test/saved_diagnostics_advisory_screen_test.dart"
+    "asg/test/advisory_plan_draft_screen_test.dart"
   ],
   "browser": [],
   "python": []

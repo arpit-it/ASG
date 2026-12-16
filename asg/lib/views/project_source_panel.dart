@@ -184,6 +184,7 @@ class _ProjectSourcePanelState extends State<ProjectSourcePanel> {
   void _history() {
     final controller = ImportedAdvisoryHistoryController(
       root: widget.root,
+      inspection: widget.inspection,
       store: ImportedAdvisoryStore(widget.records),
     );
     Navigator.of(context).push<void>(
