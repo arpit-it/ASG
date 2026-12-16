@@ -2,6 +2,8 @@
 // Copyright 2026 Arpit Sinha
 import 'dart:convert';
 
+import 'package:asg/models/project_inspection.dart';
+
 import 'package:asg/controllers/imported_advisory_history_controller.dart';
 import 'package:asg/services/imported_advisory_store.dart';
 import 'package:asg/services/record_storage.dart';
@@ -80,5 +82,70 @@ void main() {
     expect(c.error, contains('could not be loaded'));
     expect(records.raw, 'PRIVATE malformed record');
     c.dispose();
+  });
+  for (final mode in ['absent', 'mismatched', 'valid']) {
+    test('history draft gate requires matching supplied inspection $mode', () {
+      final records = HistoryRecords()..raw = savedHistory();
+      final c = ImportedAdvisoryHistoryController(
+        root: '/history',
+        store: ImportedAdvisoryStore(records),
+        inspection: mode == 'absent'
+            ? null
+            : ProjectInspection(
+                root: mode == 'valid' ? '/history' : '/other',
+                packageName: 'fixture',
+                dartSdk: '^3.0.0',
+                runners: const ['web'],
+              ),
+      );
+      c.load();
+      final reads = records.reads;
+      expect(c.canReviewDraft, mode == 'valid');
+      final draft = c.createPlanDraftReview();
+      expect(draft != null, mode == 'valid');
+      expect(records.reads, reads);
+      draft?.dispose();
+      c.dispose();
+      expect(c.createPlanDraftReview(), isNull);
+    });
+  }
+  test('corrupt reload retaining answer cannot hand it off as current', () {
+    final records = HistoryRecords()..raw = savedHistory();
+    final c = ImportedAdvisoryHistoryController(
+      root: '/history',
+      store: ImportedAdvisoryStore(records),
+      inspection: ProjectInspection(
+        root: '/history',
+        packageName: 'fixture',
+        dartSdk: '^3.0.0',
+        runners: const ['web'],
+      ),
+    );
+    c.load();
+    final saved = c.saved;
+    expect(c.canReviewDraft, true);
+    records.raw = 'PRIVATE corrupt';
+    c.load();
+    expect(c.saved, same(saved));
+    expect(c.canReviewDraft, false);
+    expect(c.createPlanDraftReview(), isNull);
+    c.dispose();
+  });
+  test('disposal during history load notification prevents draft entry', () {
+    final records = HistoryRecords()..raw = savedHistory();
+    final c = ImportedAdvisoryHistoryController(
+      root: '/history',
+      store: ImportedAdvisoryStore(records),
+      inspection: ProjectInspection(
+        root: '/history',
+        packageName: 'fixture',
+        dartSdk: '^3.0.0',
+        runners: const ['web'],
+      ),
+    );
+    c.addListener(c.dispose);
+    c.load();
+    expect(c.isDisposed, true);
+    expect(c.createPlanDraftReview(), isNull);
   });
 }

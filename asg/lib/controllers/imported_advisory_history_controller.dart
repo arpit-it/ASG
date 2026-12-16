@@ -3,10 +3,17 @@
 import '../models/imported_advisory_record.dart';
 import '../services/imported_advisory_store.dart';
 import 'base_controller.dart';
+import 'advisory_plan_draft_controller.dart';
+import '../models/project_inspection.dart';
+import '../services/advisory_plan_draft_store.dart';
 
 /// Reads historical answers without capturing source or creating a model client.
 class ImportedAdvisoryHistoryController extends BaseController {
-  ImportedAdvisoryHistoryController({required this.root, required this.store});
+  ImportedAdvisoryHistoryController({
+    required this.root,
+    required this.store,
+    this.inspection,
+  });
 
   bool _retired = false, _notifierDisposed = false;
   int _notificationDepth = 0;
@@ -36,6 +43,21 @@ class ImportedAdvisoryHistoryController extends BaseController {
     if (isDisposed) return;
     _retired = true;
     _disposeNotifier();
+  }
+
+  final ProjectInspection? inspection;
+  bool get canReviewDraft =>
+      !isDisposed &&
+      _error == null &&
+      _saved != null &&
+      inspection?.root == root;
+  AdvisoryPlanDraftController? createPlanDraftReview() {
+    if (!canReviewDraft) return null;
+    return AdvisoryPlanDraftController(
+      inspection: inspection!,
+      answer: _saved!,
+      store: AdvisoryPlanDraftStore(store.records),
+    );
   }
 
   final String root;
