@@ -4,6 +4,7 @@
 import 'dart:convert';
 
 import '../models/ask_conversation.dart';
+import '../models/structured_proposal_json.dart';
 import 'record_storage.dart';
 
 class AskStore {
@@ -15,6 +16,7 @@ class AskStore {
   static List<AskConversation> decode(String? raw) {
     if (raw == null) return [];
     final data = jsonDecode(raw);
+    rejectDuplicateJsonMembers(raw);
     if (data is! Map ||
         data['version'] != 1 ||
         data['conversations'] is! List) {

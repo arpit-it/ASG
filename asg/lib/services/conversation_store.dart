@@ -93,6 +93,7 @@ class ConversationStore {
       throw const FormatException('Saved chat connection exceeds the limit.');
     }
     final data = jsonDecode(raw);
+    rejectDuplicateJsonMembers(raw);
     if (data is! Map<String, dynamic> ||
         data.length != 2 ||
         data['version'] is! int ||
