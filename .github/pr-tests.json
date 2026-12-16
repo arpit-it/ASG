@@ -1,11 +1,9 @@
 {
   "version": 1,
-  "flutter": [
-    "asg/test/architecture_test.dart",
-    "asg/test/initial_source_edit_fixture_test.dart",
-    "asg/test/repair_source_edit_fixture_test.dart",
-    "asg/test/repair_source_edit_native_journal_test.dart"
-  ],
+  "flutter": [],
   "browser": [],
-  "python": []
+  "python": [
+    "asg/tools/test_live_process_memory.py",
+    "asg/tools/test_live_mlx_profile.py"
+  ]
 }

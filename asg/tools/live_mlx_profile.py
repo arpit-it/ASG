@@ -27,8 +27,15 @@ parser.add_argument('--check-input-limit', action='store_true',
                     help='Verify an oversized synthetic prompt is refused before the normal short retry.')
 parser.add_argument('--check-near-input-limit', action='store_true',
                     help='Observe exact marker retrieval for a bounded near-ceiling synthetic input; not total-context verification.')
+parser.add_argument('--observe-process-memory-pid', type=int,
+                    help='Explicit same-user macOS process for before/after OS footprint snapshots, separate from MLX metrics. No model binding or fit claim.')
 parser.add_argument('--confirm-live', action='store_true', required=True)
 args = parser.parse_args()
+if args.observe_process_memory_pid is not None:
+    if not 0 < args.observe_process_memory_pid < (1 << 31):
+        parser.error('Use a valid explicitly selected process ID.')
+    if not (args.require_bridge_source and args.require_response_model):
+        parser.error('--observe-process-memory-pid requires --require-bridge-source and --require-response-model.')
 if args.check_input_limit and not args.require_bridge_source:
     parser.error('--check-input-limit requires --require-bridge-source.')
 if args.check_near_input_limit and not (args.require_bridge_source and args.require_response_model):
@@ -219,6 +226,31 @@ def safe_metrics(value, budget):
         result[key] = number
     return result
 
+def observe_selected_process():
+    # Lazy import preserves the existing default profiling path.
+    from live_process_memory import observe_process_memory
+    return observe_process_memory(args.observe_process_memory_pid)
+
+
+def collect_memory_before(report, health):
+    if args.observe_process_memory_pid is None:
+        return
+    if health.get('status') != 'ready':
+        raise ValueError('Runtime is not ready for an OS memory observation.')
+    before = observe_selected_process()
+    report['process_memory'] = {'before': before}
+
+
+def collect_memory_after(report):
+    if args.observe_process_memory_pid is None:
+        return
+    after = observe_selected_process()
+    before = report['process_memory']['before']
+    if after['process_identity_sha256'] != before['process_identity_sha256']:
+        raise ValueError('Selected process changed during the profile.')
+    report['process_memory']['after'] = after
+
+
 failure_stage = 'metadata'
 
 
@@ -265,6 +297,10 @@ def run():
     weights = list(folder.glob('*.safetensors'))
     assert weights and all(p.is_file() and not p.is_symlink() for p in weights)
     report['weights'] = {'file_count': len(weights), 'disk_bytes': sum(p.stat().st_size for p in weights)}
+    if args.observe_process_memory_pid is not None:
+        failure_stage = 'process_memory_before'
+        collect_memory_before(report, h)
+
     if args.check_input_limit:
         failure_stage = 'input_limit'
         prompt = archive_marker_prompt(260)
@@ -388,6 +424,9 @@ def run():
     validate_response_identity(result)
     assert status == 200 and result['choices'][0]['message']['content'].strip() == 'READY'
     report['checks']['retry'] = {'metrics': safe_metrics(result['metrics'], 32)}
+    if args.observe_process_memory_pid is not None:
+        failure_stage = 'process_memory_after'
+        collect_memory_after(report)
     failure_stage = 'report'
     report['recorded_at'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
     require_report_outside_checkpoint()
