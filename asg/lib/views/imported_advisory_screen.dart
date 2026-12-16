@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../controllers/imported_advisory_controller.dart';
 import '../models/imported_advisory_request.dart';
+import '../models/saved_diagnostics_advisory_context.dart';
 
 class ImportedAdvisoryScreen extends StatefulWidget {
   const ImportedAdvisoryScreen({super.key, required this.controller});
@@ -57,7 +58,15 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
             SelectableText('Requested model: ${request.config.model}'),
             Text('Output budget: ${request.config.chatOutputTokens} tokens'),
             SelectableText('Question: ${request.question}'),
+            if (request.context case SavedDiagnosticsAdvisoryContext diagnostic)
+              SelectableText(
+                'Saved observation SHA-256: ${diagnostic.observationDigest}',
+              ),
             const SizedBox(height: 12),
+            if (request.context is SavedDiagnosticsAdvisoryContext)
+              const Text(
+                'This sends the saved selected source and diagnostic findings as historical, untrusted context. No diagnostics are rerun and findings grant no repair, candidate or execution permission.',
+              ),
             Text(
               request.context.includesSource
                   ? 'Send this question and the historical captured metadata, requirements and source text to the displayed local model endpoint. The latest completed answer, question and identity/provenance will replace this folder’s previous advisory answer in ASG application records. Captured source text is not copied into this answer record. Answers are advisory; no source writes, commands, builds, plan approval or scheduling are authorized. Stop closes the app connection; server inference may continue.'
@@ -157,6 +166,24 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
             ),
             SelectableText('Folder: ${c.inspection.root}'),
             SelectableText('Captured context SHA-256: ${c.context.digest}'),
+            if (c.context case SavedDiagnosticsAdvisoryContext diagnostic) ...[
+              const Text(
+                'Saved diagnostic observation · historical, untrusted',
+              ),
+              SelectableText(
+                'Observation SHA-256: ${diagnostic.observationDigest}',
+              ),
+              SelectableText(
+                'Observed request SHA-256: ${diagnostic.saved.request.digest}',
+              ),
+              Text(
+                'Observed result: ${diagnostic.saved.observation.status.name}',
+              ),
+              for (final finding in diagnostic.saved.observation.diagnostics)
+                SelectableText(
+                  '${finding.code} · line ${finding.line}: ${finding.message}',
+                ),
+            ],
             ExpansionTile(
               title: Text(
                 c.context.includesSource

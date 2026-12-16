@@ -10,6 +10,9 @@ import '../models/imported_linked_commit_edit_comparison_observation.dart';
 import '../services/imported_linked_dart_diagnostics_host.dart';
 import '../services/imported_linked_dart_diagnostics_store.dart';
 import 'base_controller.dart';
+import 'imported_advisory_controller.dart';
+import '../models/saved_diagnostics_advisory_context.dart';
+import '../services/saved_diagnostics_advisory_store.dart';
 import '../models/saved_linked_dart_observation.dart';
 import '../services/saved_linked_dart_observation_store.dart';
 
@@ -157,6 +160,20 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
 
   final ImportedLinkedCommitEditComparisonRequest compared;
   final ImportedLinkedCommitEditComparisonObservation observation;
+  ImportedAdvisoryController? advisoryForSavedObservation() {
+    if (isDisposed || busy || cleanupUncertain) return null;
+    final saved = savedObservations.load(compared.root);
+    if (saved == null || saved.recordJson != savedObservation?.recordJson) {
+      return null;
+    }
+    final context = SavedDiagnosticsAdvisoryContext(saved);
+    return ImportedAdvisoryController(
+      inspection: context.inspection,
+      context: context,
+      store: SavedDiagnosticsAdvisoryStore(store.records, saved),
+    );
+  }
+
   final ImportedLinkedDartDiagnosticsStore store;
   final ImportedLinkedDartDiagnosticsHost host;
   final String Function() _reviewId, _runId;

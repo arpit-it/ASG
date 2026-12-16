@@ -2,10 +2,17 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/imported_linked_dart_diagnostics_host_test.dart",
-    "asg/test/initial_request_live_readiness_test.dart",
-    "asg/test/repair_source_edit_fixture_test.dart",
-    "asg/test/initial_source_edit_fixture_test.dart"
+    "asg/test/saved_diagnostics_advisory_test.dart",
+    "asg/test/saved_diagnostics_advisory_screen_test.dart",
+    "asg/test/imported_advisory_request_test.dart",
+    "asg/test/imported_advisory_test.dart",
+    "asg/test/imported_advisory_save_recovery_test.dart",
+    "asg/test/imported_advisory_controller_retirement_test.dart",
+    "asg/test/imported_advisory_route_ownership_test.dart",
+    "asg/test/imported_advisory_screen_test.dart",
+    "asg/test/imported_linked_dart_diagnostics_controller_test.dart",
+    "asg/test/imported_linked_dart_diagnostics_screen_test.dart",
+    "asg/test/saved_linked_dart_observation_store_test.dart"
   ],
   "browser": [],
   "python": []

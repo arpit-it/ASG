@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../controllers/imported_linked_dart_diagnostics_controller.dart';
 import '../models/imported_linked_dart_diagnostics.dart';
+import 'imported_advisory_screen.dart';
 
 class ImportedLinkedDartDiagnosticsScreen extends StatefulWidget {
   const ImportedLinkedDartDiagnosticsScreen({
@@ -394,6 +395,31 @@ class _ImportedLinkedDartDiagnosticsScreenState
               'Retained after separate save confirmation. Historical provenance does not restore review consent, SDK trust or execution authority.',
             ),
             ..._result(saved.observation, current: false),
+            OutlinedButton(
+              onPressed: c.busy || c.cleanupUncertain
+                  ? null
+                  : () {
+                      try {
+                        final advisory = c.advisoryForSavedObservation();
+                        if (advisory == null) throw StateError('Unavailable');
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                ImportedAdvisoryScreen(controller: advisory),
+                          ),
+                        );
+                      } catch (_) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Saved observation changed or exceeds the advisory limit. Reload history before trying again.',
+                            ),
+                          ),
+                        );
+                      }
+                    },
+              child: const Text('Ask about saved observation'),
+            ),
           ],
           if (c.stale)
             const Text(
