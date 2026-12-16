@@ -12,6 +12,14 @@ import 'package:asg/services/saved_linked_dart_observation_store.dart';
 import 'package:sembast/sembast_io.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:asg/models/local_model_config.dart';
+import 'package:asg/services/approved_source_proposer.dart';
+
+import 'repair_source_edit_fixture.dart';
+import 'initial_request_live_readiness.dart';
+import 'live_model_config.dart' show liveModelId;
+import 'planning_conversation_test.dart' as repair_project;
+
 import 'saved_dart_observation_native_test.dart' show nativeRows;
 
 import 'package:asg/controllers/imported_linked_dart_diagnostics_controller.dart';
@@ -3835,6 +3843,121 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
       includeCapturedSupport: !sourceOnly,
     );
   }
+
+  test(
+    'owner Qwen repaired source passes original fixed SDK diagnostics',
+    () async {
+      final sdk = Platform.environment['ASG_PUBLISHER_SDK']!;
+      final context = await repairSourceEditContext();
+      final before = Map.of(context.records.values);
+      // Keep all owned input fixtures until every native owner confirms cleanup.
+      f.preserveForRecovery = true;
+      var nativeClean = true;
+      Future<void>? settled;
+      Future<void> inspect(
+        String text,
+        ImportedLinkedDartDiagnosticsStatus expected,
+      ) async {
+        nativeClean = false;
+        final request = await currentNativeStagingRequest(
+          actualSdkRoot: sdk,
+          selectedText: text,
+          sourceOnly: true,
+        );
+        expect(
+          sha256.convert(utf8.encode(request.replacement)).toString(),
+          sha256.convert(utf8.encode(text)).toString(),
+        );
+        final host = NativeImportedLinkedDartDiagnosticsHost(
+          loadAssets: () async => {
+            for (final name in sdkAssets)
+              name: File('tools/$name').readAsStringSync(),
+          },
+        );
+        try {
+          final result = await host.diagnose(request);
+          expect(result.status, expected);
+          expect(result.verifiesProject, false);
+          expect(result.authorizesExecution, false);
+          if (expected == ImportedLinkedDartDiagnosticsStatus.issues) {
+            expect(
+              result.diagnostics.any(
+                (d) =>
+                    d.code == 'undefined_identifier' &&
+                    d.offset == text.indexOf('READY'),
+              ),
+              true,
+            );
+          }
+          expect(host.cleanupConfirmed, true);
+          if (expected == ImportedLinkedDartDiagnosticsStatus.clean) {
+            expect(result.diagnostics, isEmpty);
+          }
+        } finally {
+          await host.dispose();
+          nativeClean = host.cleanupConfirmed;
+          if (!nativeClean) {
+            throw StateError('Retain native diagnostic fixtures for recovery.');
+          }
+        }
+      }
+
+      ApprovedSourceProposer? proposer;
+      final previous = HttpOverrides.current;
+      try {
+        await inspect(
+          repairOriginals['lib/main.dart']!,
+          ImportedLinkedDartDiagnosticsStatus.issues,
+        );
+        HttpOverrides.global = null;
+        await checkInitialRequestLiveReadiness();
+        proposer = ApprovedSourceProposer(context.records);
+        final pending = proposer.propose(
+          project: repair_project.project,
+          boardTaskId: 'Tanalyze',
+          config: const LocalModelConfig(
+            baseUrl: 'http://127.0.0.1:8765/v1',
+            model: liveModelId,
+          ),
+          originals: repairOriginals,
+          repairCandidate: context.failed,
+          repairSessionBinding: context.binding,
+          repairWorkingRecord: context.working,
+        );
+        settled = pending.then<void>(
+          (_) {},
+          onError: (Object _, StackTrace _) {},
+        );
+        final evidence = await pending.timeout(const Duration(minutes: 2));
+        expect(evidence.modelRequest!.responseModel, liveModelId);
+        expect(evidence.proposal.changes, hasLength(1));
+        final change = evidence.proposal.changes.single;
+        expect(change.path, 'lib/main.dart');
+        expect(change.before, repairOriginals[change.path]);
+        await inspect(change.after, ImportedLinkedDartDiagnosticsStatus.clean);
+        final retained = Map.of(context.records.values)
+          ..remove('studio.repairAttempts.v1.${repair_project.project.id}')
+          ..remove(
+            'studio.selectedRepairRequest.v1.${repair_project.project.id}.1',
+          );
+        expect(retained, before);
+      } finally {
+        HttpOverrides.global = previous;
+        var proposerClean = false;
+        try {
+          await proposer?.cancel();
+          await settled?.timeout(const Duration(seconds: 10));
+          proposerClean = true;
+        } finally {
+          if (nativeClean && proposerClean) f.preserveForRecovery = false;
+        }
+      }
+    },
+    skip:
+        !Platform.environment.containsKey('ASG_PUBLISHER_SDK') ||
+        !const bool.fromEnvironment('ASG_REAL_INFERENCE'),
+    timeout: const Timeout(Duration(minutes: 5)),
+  );
 
   Map<String, String> suppliedPublisherAssets() {
     final assets = {
