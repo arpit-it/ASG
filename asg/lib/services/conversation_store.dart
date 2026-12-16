@@ -9,6 +9,7 @@ import 'record_storage.dart';
 import 'studio_database.dart';
 
 import '../models/chat_message.dart';
+import '../models/structured_proposal_json.dart';
 import '../models/model_connection_preset.dart';
 
 /// A changed durable history is never silently merged into an old request.
@@ -24,7 +25,9 @@ class ConversationStore {
   List<ChatMessage> load(String projectId) {
     final raw = records.getString('studio.chat.v1.$projectId');
     if (raw == null) return [];
-    return (jsonDecode(raw) as List)
+    final value = jsonDecode(raw);
+    rejectDuplicateJsonMembers(raw);
+    return (value as List)
         .map((m) => ChatMessage.fromJson(Map<String, dynamic>.from(m as Map)))
         .toList();
   }
