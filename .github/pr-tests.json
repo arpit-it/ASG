@@ -2,15 +2,18 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/advisory_history_plan_draft_test.dart",
-    "asg/test/imported_advisory_history_controller_test.dart",
-    "asg/test/imported_advisory_history_screen_test.dart",
-    "asg/test/imported_advisory_history_retirement_test.dart",
-    "asg/test/project_source_panel_test.dart",
-    "asg/test/advisory_plan_draft_store_test.dart",
-    "asg/test/advisory_plan_draft_controller_test.dart",
-    "asg/test/advisory_plan_draft_screen_test.dart"
+    "asg/test/git_remote_observation_test.dart",
+    "asg/test/imported_git_remote_controller_test.dart",
+    "asg/test/git_remote_host_test.dart",
+    "asg/test/git_remote_panel_test.dart",
+    "asg/test/git_head_observation_test.dart",
+    "asg/test/imported_git_metadata_controller_test.dart",
+    "asg/test/imported_git_metadata_retirement_test.dart",
+    "asg/test/git_metadata_host_test.dart",
+    "asg/test/git_metadata_panel_test.dart"
   ],
   "browser": [],
-  "python": []
+  "python": [
+    "asg/tools/test_git_remote_metadata.py"
+  ]
 }

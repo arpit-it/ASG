@@ -11,6 +11,8 @@ import 'package:path/path.dart' as path;
 
 import '../models/git_head_observation.dart';
 import 'git_metadata_host.dart';
+import '../models/git_remote_observation.dart';
+import 'git_remote_host.dart';
 
 /// Injectable only for deterministic lifecycle tests; production uses Process.start.
 typedef GitMetadataProcessStarter = Future<Process> Function(
@@ -45,7 +47,7 @@ const _failed =
 const _stopped = 'Git metadata inspection stopped or exceeded its deadline.';
 const _cleanupFailed = 'Git metadata helper cleanup could not be confirmed.';
 
-class _ReadJob {
+class _ReadJob<T> {
   _ReadJob() {
     // Keep the original futures observable while also draining disposal races.
     unawaited(
@@ -55,7 +57,7 @@ class _ReadJob {
       done.future.then<void>((_) {}, onError: (Object _, StackTrace _) {}),
     );
   }
-  final result = Completer<GitHeadObservation>();
+  final result = Completer<T>();
   final done = Completer<void>(), stop = Completer<void>();
   Timer? timer;
   Process? process;
@@ -73,18 +75,82 @@ class _ReadJob {
   }
 }
 
-/// Runs only the packaged, command-free reader. No Git or runtime process reuse.
-class NativeGitMetadataHost implements GitMetadataHost {
+sealed class _MetadataPurpose<T> {
+  const _MetadataPurpose();
+  String get filename;
+  int get outputLimit;
+  T parse(String raw);
+}
+
+final class _HeadPurpose extends _MetadataPurpose<GitHeadObservation> {
+  const _HeadPurpose();
+  @override
+  String get filename => 'git_head_metadata.py';
+  @override
+  int get outputLimit => 4096;
+  @override
+  GitHeadObservation parse(String raw) => GitHeadObservation.parse(raw);
+}
+
+final class _RemotePurpose extends _MetadataPurpose<GitRemoteObservation> {
+  const _RemotePurpose();
+  @override
+  String get filename => 'git_remote_metadata.py';
+  @override
+  int get outputLimit => 16384;
+  @override
+  GitRemoteObservation parse(String raw) => GitRemoteObservation.parse(raw);
+}
+
+/// Fixed typed adapters only; HEAD consent never selects the remote reader.
+class NativeGitMetadataHost extends _FixedMetadataReader<GitHeadObservation>
+    implements GitMetadataHost {
   NativeGitMetadataHost({
+    super.loadAsset,
+    super.createTemp,
+    super.startProcess,
+    super.platformSupported,
+    super.createTimer,
+    super.deadline,
+  }) : super(purpose: const _HeadPurpose());
+  @override
+  Future<GitHeadObservation> inspect(GitMetadataReadRequest request) =>
+      _inspect(request);
+}
+
+class NativeGitRemoteHost extends _FixedMetadataReader<GitRemoteObservation>
+    implements GitRemoteHost {
+  NativeGitRemoteHost({
+    super.loadAsset,
+    super.createTemp,
+    super.startProcess,
+    super.platformSupported,
+    super.createTimer,
+    super.deadline,
+  }) : super(purpose: const _RemotePurpose());
+  @override
+  Future<GitRemoteObservation> inspect(GitRemoteReadRequest request) =>
+      _inspect(
+        GitMetadataReadRequest(root: request.root, python: request.python),
+      );
+}
+
+GitRemoteHost createGitRemoteHost() => NativeGitRemoteHost();
+
+/// Runs only the packaged, command-free reader. No Git or runtime process reuse.
+class _FixedMetadataReader<T> {
+  _FixedMetadataReader({
+    required _MetadataPurpose<T> purpose,
     Future<String> Function()? loadAsset,
     Future<Directory> Function()? createTemp,
     GitMetadataProcessStarter? startProcess,
     bool? platformSupported,
     Timer Function(Duration, void Function())? createTimer,
     this.deadline = const Duration(seconds: 10),
-  }) : _loadAsset =
+  }) : _purpose = purpose,
+       _loadAsset =
            loadAsset ??
-           (() => rootBundle.loadString('tools/git_head_metadata.py')),
+           (() => rootBundle.loadString('tools/${purpose.filename}')),
        _createTemp =
            createTemp ??
            (() => Directory.systemTemp.createTemp('asg-git-metadata-')),
@@ -98,9 +164,9 @@ class NativeGitMetadataHost implements GitMetadataHost {
   final bool _supported;
   final Timer Function(Duration, void Function()) _createTimer;
   final Duration deadline;
-  _ReadJob? _job;
+  final _MetadataPurpose<T> _purpose;
+  _ReadJob<T>? _job;
   bool _disposed = false;
-  @override
   bool get supported => _supported;
 
   bool _inside(String root, String value) =>
@@ -134,19 +200,18 @@ class NativeGitMetadataHost implements GitMetadataHost {
     return python;
   }
 
-  @override
-  Future<GitHeadObservation> inspect(GitMetadataReadRequest request) {
+  Future<T> _inspect(GitMetadataReadRequest request) {
     if (!_supported || _disposed || _job != null || deadline <= Duration.zero) {
       return Future.error(StateError(_failed));
     }
-    final job = _ReadJob();
+    final job = _ReadJob<T>();
     _job = job;
     job.timer = _createTimer(deadline, job.interrupt);
     unawaited(_execute(job, request));
     return job.result.future;
   }
 
-  Future<GitHeadObservation> _capture(_ReadJob job, Process process) async {
+  Future<T> _capture(_ReadJob<T> job, Process process) async {
     final output = BytesBuilder(copy: false),
         errors = BytesBuilder(copy: false);
     final failure = Completer<Never>();
@@ -169,7 +234,7 @@ class NativeGitMetadataHost implements GitMetadataHost {
           stream.listen(
             (chunk) {
               if (failure.isCompleted || job.stopped) return;
-              if (chunk.length > 4096 - buffer.length) {
+              if (chunk.length > _purpose.outputLimit - buffer.length) {
                 fail(StateError(_failed));
                 return;
               }
@@ -184,22 +249,20 @@ class NativeGitMetadataHost implements GitMetadataHost {
         final code = await job.exit!;
         await Future.wait(ends);
         if (code != 0 || errors.length != 0) throw StateError(_failed);
-        return GitHeadObservation.parse(utf8.decode(output.takeBytes()));
+        return _purpose.parse(utf8.decode(output.takeBytes()));
       }();
       return await Future.any([
         complete,
         failed,
-        job.stop.future.then<GitHeadObservation>(
-          (_) => throw StateError(_stopped),
-        ),
+        job.stop.future.then<T>((_) => throw StateError(_stopped)),
       ]);
     } finally {
       await Future.wait(subscriptions.map((s) => s.cancel()));
     }
   }
 
-  Future<void> _execute(_ReadJob job, GitMetadataReadRequest request) async {
-    GitHeadObservation? value;
+  Future<void> _execute(_ReadJob<T> job, GitMetadataReadRequest request) async {
+    T? value;
     Object? failure;
     var cleaned = false;
     try {
@@ -221,7 +284,7 @@ class NativeGitMetadataHost implements GitMetadataHost {
       }
       job.temp = temp;
       job.check();
-      final helper = File(path.join(temp.path, 'git_head_metadata.py'));
+      final helper = File(path.join(temp.path, _purpose.filename));
       await helper.writeAsString(asset, flush: true);
       job.check();
       if (await _inputs(request) != python) throw const FormatException();
@@ -258,7 +321,7 @@ class NativeGitMetadataHost implements GitMetadataHost {
               await temp.resolveSymbolicLinks() != temp.path) {
             throw const FileSystemException();
           }
-          final helper = File(path.join(temp.path, 'git_head_metadata.py'));
+          final helper = File(path.join(temp.path, _purpose.filename));
           if (await FileSystemEntity.type(helper.path, followLinks: false) !=
               FileSystemEntityType.notFound) {
             await helper.delete();
@@ -288,7 +351,6 @@ class NativeGitMetadataHost implements GitMetadataHost {
     }
   }
 
-  @override
   Future<void> cancel() async {
     final job = _job;
     if (job == null) return;
@@ -300,7 +362,6 @@ class NativeGitMetadataHost implements GitMetadataHost {
     }
   }
 
-  @override
   Future<void> dispose() async {
     _disposed = true;
     await cancel();
