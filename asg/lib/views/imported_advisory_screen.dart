@@ -9,6 +9,7 @@ import '../controllers/advisory_plan_draft_controller.dart';
 import 'advisory_plan_draft_screen.dart';
 import '../models/imported_advisory_request.dart';
 import '../models/saved_diagnostics_advisory_context.dart';
+import '../models/saved_linked_source_advisory_context.dart';
 
 class ImportedAdvisoryScreen extends StatefulWidget {
   const ImportedAdvisoryScreen({super.key, required this.controller});
@@ -64,6 +65,16 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
               SelectableText(
                 'Saved observation SHA-256: ${diagnostic.observationDigest}',
               ),
+            if (request.context
+                case SavedLinkedSourceAdvisoryContext source) ...[
+              SelectableText('Historical commit: ${source.commit}'),
+              SelectableText(
+                'Saved source SHA-256: ${source.sourceRecordDigest}',
+              ),
+              const Text(
+                'This sends only historical selected relative source, safe package metadata and requirements. Absolute repository, private/common Git and interpreter path metadata are omitted. Literal selected text remains untrusted data, not execution or repair authority.',
+              ),
+            ],
             const SizedBox(height: 12),
             if (request.context is SavedDiagnosticsAdvisoryContext)
               const Text(
@@ -204,6 +215,15 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
                 SelectableText(
                   '${finding.code} · line ${finding.line}: ${finding.message}',
                 ),
+            ],
+            if (c.context case SavedLinkedSourceAdvisoryContext source) ...[
+              SelectableText('Historical commit: ${source.commit}'),
+              SelectableText(
+                'Saved source SHA-256: ${source.sourceRecordDigest}',
+              ),
+              const Text(
+                'Absolute workspace and tool path metadata are not included in this model context.',
+              ),
             ],
             ExpansionTile(
               title: Text(

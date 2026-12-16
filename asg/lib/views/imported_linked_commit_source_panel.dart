@@ -2,6 +2,8 @@
 // Copyright 2026 Arpit Sinha
 import 'package:flutter/material.dart';
 
+import 'imported_advisory_screen.dart';
+
 import '../controllers/imported_head_index_controller.dart';
 import '../controllers/imported_plan_controller.dart';
 import '../models/project_inspection.dart';
@@ -186,6 +188,22 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
     );
     if (!mounted || !identical(owner, controller)) return;
     await owner.inspect(request, confirmed: approved == true);
+  }
+
+  void _advisory() {
+    final owner = controller, inspection = widget.inspection;
+    if (inspection == null || !owner.canCreateAdvisory) return;
+    final advisory = owner.createAdvisory(inspection);
+    if (advisory == null) return;
+    if (!mounted || !identical(owner, controller)) {
+      advisory.dispose();
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ImportedAdvisoryScreen(controller: advisory),
+      ),
+    );
   }
 
   Future<void> _planning() async {
@@ -430,6 +448,11 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
                 onPressed: controller.canPrepare ? _request : null,
                 child: const Text('Review committed-source read'),
               ),
+              if (widget.inspection != null)
+                OutlinedButton(
+                  onPressed: controller.canCreateAdvisory ? _advisory : null,
+                  child: const Text('Ask about committed source'),
+                ),
               if (widget.inspection != null &&
                   controller.observationCurrent &&
                   controller.observation?.observed == true)

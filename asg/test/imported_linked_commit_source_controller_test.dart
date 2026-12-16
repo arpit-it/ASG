@@ -3,6 +3,11 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:asg/services/model_settings_store.dart';
+import 'package:asg/models/local_model_config.dart';
+
+import 'imported_advisory_test.dart' show AdvisoryProvider;
+
 import 'package:asg/services/public_git_ref_selection_store.dart';
 import 'package:asg/models/public_git_ref_local_source_selection.dart';
 
@@ -214,6 +219,45 @@ final sourceInspection = ProjectInspection(
 );
 
 void main() {
+  test('current committed source creates sanitized advisory without dispatch and preserves source scope', () async {
+    final records = await indexRecords();
+    await ModelSettingsStore(records).save(const LocalModelConfig());
+    final head = await readyHead(records),
+        host = SourceHost(),
+        c = sourceController(records, head, host);
+    expect(c.createAdvisory(sourceInspection), isNull);
+    await readSource(c);
+    var factories = 0;
+    final provider = AdvisoryProvider(),
+        advisory = c.createAdvisory(
+          sourceInspection,
+          createProvider: (_) {
+            factories++;
+            return provider;
+          },
+        )!;
+    expect(factories, 0);
+    expect(host.calls, 1);
+    advisory.load();
+    await advisory.ask(
+      'Explain selected source.',
+      confirm: (request) async {
+        expect(request.prompt, isNot(contains('/common')));
+        expect(request.prompt, isNot(contains('/trusted/python')));
+        expect(request.prompt, isNot(contains('/project')));
+        return true;
+      },
+    );
+    expect(factories, 1);
+    expect(advisory.saved!.root, '/project');
+    expect(advisory.saved!.contextDigest, advisory.context.digest);
+    expect(host.calls, 1);
+    advisory.dispose();
+    c.setCommit('c' * 40);
+    expect(c.createAdvisory(sourceInspection), isNull);
+    closeSource(c, head);
+  });
+
   test('public target changed after save acknowledgement cannot replace displayed prior reading', () async {
     final records = await indexRecords();
     final key = PublicGitRefSelectionStore.key('/project');

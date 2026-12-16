@@ -4,6 +4,13 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:convert';
 
+import 'imported_advisory_controller.dart';
+import '../models/saved_linked_source_advisory_context.dart';
+import '../services/saved_linked_source_advisory_store.dart';
+import '../services/requirements_store.dart';
+import '../services/inspected_folder_store.dart';
+import '../services/model_provider.dart';
+
 import '../models/public_git_ref_local_source_selection.dart';
 
 import 'package:crypto/crypto.dart';
@@ -284,6 +291,74 @@ class ImportedLinkedCommitSourceController extends BaseController {
     } catch (_) {
       _error = 'Saved public commit or local review inputs changed. Review again. Existing draft and readings are retained.';
       update();
+    }
+  }
+
+  bool get canCreateAdvisory =>
+      !isDisposed &&
+      !busy &&
+      !confirming &&
+      !cleanupUncertain &&
+      error == null &&
+      observationCurrent &&
+      observation?.observed == true;
+  ImportedAdvisoryController? createAdvisory(
+    ProjectInspection inspection, {
+    ProviderFactory? createProvider,
+  }) {
+    if (isDisposed ||
+        busy ||
+        confirming ||
+        cleanupUncertain ||
+        error != null ||
+        !observationCurrent ||
+        observation?.observed != true ||
+        inspection.root != root) {
+      return null;
+    }
+    try {
+      store.requireInputs(_resultInputs!);
+      final raw = store.records.getString(
+        ImportedLinkedCommitSourceStore.key(root),
+      );
+      if (raw == null) throw StateError('Source history unavailable.');
+      final latest = ImportedLinkedCommitSourceHistory.decode(raw).latest;
+      if (latest.request.digest != _resultRequest?.digest ||
+          latest.observation.recordJson != _observation?.recordJson) {
+        throw StateError('Source history changed.');
+      }
+      final context = SavedLinkedSourceAdvisoryContext(
+        sourceRecord: latest,
+        inspection: inspection,
+        requirements: RequirementsStore(store.records)
+            .load(InspectedFolderStore.workspaceId(root)),
+      );
+      final selected = SavedLinkedSourceAdvisoryStore(
+        store.records,
+        context: context,
+        historyRaw: raw,
+        publicTarget: _selected?.publicTarget,
+      );
+      store.requireInputs(_resultInputs!);
+      if (isDisposed ||
+          busy ||
+          confirming ||
+          cleanupUncertain ||
+          !observationCurrent) {
+        return null;
+      }
+      return ImportedAdvisoryController(
+        inspection: inspection,
+        context: context,
+        store: selected,
+        createProvider: createProvider,
+      );
+    } catch (_) {
+      if (!isDisposed) {
+        _error = 'Committed-source advisory context exceeds its limit or saved inputs changed. Select a smaller capture or review current source again.';
+        update();
+      }
+      return null;
     }
   }
 
