@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 
 import '../controllers/imported_git_metadata_controller.dart';
+import 'git_remote_panel.dart';
 import '../models/git_head_observation.dart';
 import '../services/git_metadata_host_factory.dart';
 import '../services/record_storage.dart';
@@ -184,6 +185,7 @@ class _GitMetadataPanelState extends State<GitMetadataPanel> {
                 'Working tree: unknown · Ahead/behind: unknown · Conflicts: unknown',
               ),
             ],
+            GitRemotePanel(root: widget.root, records: widget.records),
           ],
         ),
       ),
