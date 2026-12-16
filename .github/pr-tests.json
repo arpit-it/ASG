@@ -1,12 +1,9 @@
 {
   "version": 1,
-  "flutter": [
-    "asg/test/architecture_test.dart",
-    "asg/test/project_registry_duplicate_json_test.dart",
-    "asg/test/studio_session_controller_test.dart",
-    "asg/test/html_project_registration_test.dart",
-    "asg/test/html_export_save_confirmation_test.dart"
-  ],
+  "flutter": [],
   "browser": [],
-  "python": []
+  "python": [
+    "asg/tools/test_html_container_memory_probe.py",
+    "asg/tools/test_html_container_worker_probe.py"
+  ]
 }
