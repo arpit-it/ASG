@@ -4,6 +4,7 @@
 import 'dart:convert';
 
 import '../models/manual_check_observation.dart';
+import '../models/structured_proposal_json.dart';
 import 'record_storage.dart';
 
 /// Latest observation per authored check; no command output or inferred results.
@@ -13,6 +14,7 @@ class ManualCheckObservationStore {
   static String key(String projectId) => 'studio.manualChecks.v1.$projectId';
   static List<ManualCheckObservation> decode(String raw) {
     final json = jsonDecode(raw);
+    rejectDuplicateJsonMembers(raw);
     if (json is! Map<String, dynamic> ||
         json.length != 2 ||
         json['version'] != 1 ||
