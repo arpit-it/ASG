@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import 'imported_advisory_screen.dart';
+import 'imported_linked_source_document_advisory_screen.dart';
 
 import '../controllers/imported_head_index_controller.dart';
 import '../controllers/imported_plan_controller.dart';
@@ -188,6 +189,22 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
     );
     if (!mounted || !identical(owner, controller)) return;
     await owner.inspect(request, confirmed: approved == true);
+  }
+
+  void _jointAdvisory() {
+    final owner = controller,
+        inspection = widget.inspection,
+        records = widget.records;
+    if (inspection == null || !owner.canCreateAdvisory) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ImportedLinkedSourceDocumentAdvisoryScreen(
+          source: owner,
+          inspection: inspection,
+          records: records,
+        ),
+      ),
+    );
   }
 
   void _advisory() {
@@ -452,6 +469,13 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
                 OutlinedButton(
                   onPressed: controller.canCreateAdvisory ? _advisory : null,
                   child: const Text('Ask about committed source'),
+                ),
+              if (widget.inspection != null)
+                OutlinedButton(
+                  onPressed: controller.canCreateAdvisory
+                      ? _jointAdvisory
+                      : null,
+                  child: const Text('Ask with repository documents'),
                 ),
               if (widget.inspection != null &&
                   controller.observationCurrent &&
