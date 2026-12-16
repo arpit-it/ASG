@@ -203,6 +203,18 @@ class OwnedReaderTests(unittest.TestCase):
         with patch.object(r,'relationship',change):value=r.observe(self.raw())
         self.assertEqual(value['status'],'unknown')
     def test_owned_linked_markers_and_private_binding(self):
+        # Production linked readers remain macOS-only. Linux CI supplies its
+        # descriptor-path equivalent for this owned fixture, without changing
+        # production host support or skipping marker/object checks.
+        if sys.platform == 'linux':
+            factory = r.linked_head.linked._reader
+            def fixture_reader(module):
+                reader = factory(module)
+                reader.held_path = lambda fd: os.readlink('/proc/self/fd/' + str(fd))
+                return reader
+            supplied = patch.object(r.linked_head.linked, '_reader', fixture_reader)
+            supplied.start()
+            self.addCleanup(supplied.stop)
         old=self.git;self.git=self.base/'common';old.rename(self.git)
         private=self.git/'worktrees'/'id';private.mkdir(parents=True)
         (private/'HEAD').write_text(self.b[0]+'\n')
