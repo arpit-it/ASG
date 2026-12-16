@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import 'imported_head_index_read_history.dart';
+import 'imported_commit_relation_panel.dart';
 
 import '../models/project_inspection.dart';
 
@@ -311,6 +312,10 @@ class _ImportedHeadIndexPanelState extends State<ImportedHeadIndexPanel> {
             if (controller.lastObserved case final previous?)
               if (!identical(previous, controller.observation))
                 ..._result(previous, current: false),
+            ImportedCommitRelationPanel(
+              head: controller,
+              records: widget.records,
+            ),
             if (controller.requiresCommonRoot)
               ExpansionTile(
                 title: const Text('Read committed source from linked metadata'),

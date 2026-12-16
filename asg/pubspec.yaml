@@ -87,6 +87,7 @@ flutter:
     - tools/imported_workfile_comparison.py
     - tools/imported_linked_workfile_comparison.py
     - tools/imported_head_index.py
+    - tools/imported_commit_relation.py
     - tools/imported_linked_head_index.py
     - tools/imported_linked_commit_source.py
     - tools/imported_linked_commit_copy.py
