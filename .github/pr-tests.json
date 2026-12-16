@@ -1,15 +1,13 @@
 {
   "version": 1,
-  "flutter": [],
+  "flutter": [
+    "asg/test/architecture_test.dart",
+    "asg/test/requirements_store_duplicate_json_test.dart",
+    "asg/test/plan_approval_duplicate_json_test.dart",
+    "asg/test/requirements_controller_test.dart",
+    "asg/test/requirements_controller_retirement_test.dart",
+    "asg/test/plan_approval_test.dart"
+  ],
   "browser": [],
-  "python": [
-    "asg/tools/test_html_container_worker_probe.py",
-    "asg/tools/test_html_container_ipc_probe.py",
-    "asg/tools/test_html_container_memory_probe.py",
-    "asg/tools/test_html_container_pid_probe.py",
-    "asg/tools/test_html_container_tmpfs_probe.py",
-    "asg/tools/test_html_container_browser_probe.py",
-    "asg/tools/test_html_container_recorded_probe.py",
-    "asg/tools/test_html_container_owner_inspect.py"
-  ]
+  "python": []
 }

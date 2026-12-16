@@ -4,6 +4,7 @@
 import 'dart:convert';
 
 import '../models/requirements_board.dart';
+import '../models/structured_proposal_json.dart';
 import 'record_storage.dart';
 
 class RequirementsStore {
@@ -16,9 +17,9 @@ class RequirementsStore {
     final raw = records.getString(key(projectId));
     if (raw == null) return RequirementsBoard();
     try {
-      return RequirementsBoard.fromJson(
-        jsonDecode(raw) as Map<String, dynamic>,
-      );
+      final value = jsonDecode(raw);
+      rejectDuplicateJsonMembers(raw);
+      return RequirementsBoard.fromJson(value as Map<String, dynamic>);
     } catch (_) {
       throw const FormatException(
         'Saved requirements are unreadable. They have not been replaced.',

@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import '../models/chat_message.dart';
 import '../models/plan_approval.dart';
+import '../models/structured_proposal_json.dart';
 import '../models/project.dart';
 import '../models/html/html_operation_plan.dart';
 import 'html/html_starter_store.dart';
@@ -48,9 +49,10 @@ class PlanApprovalStore {
   );
   PlanApproval? load(String id) {
     final raw = records.getString('studio.planApproval.v1.$id');
-    return raw == null
-        ? null
-        : PlanApproval.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    if (raw == null) return null;
+    final value = jsonDecode(raw);
+    rejectDuplicateJsonMembers(raw);
+    return PlanApproval.fromJson(value as Map<String, dynamic>);
   }
 
   StudioProject currentProject(String id) {
