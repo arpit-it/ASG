@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import '../models/candidate_verification_run.dart';
 import '../models/repair_attempt.dart';
+import '../models/structured_proposal_json.dart';
 import '../models/model_request_provenance.dart';
 import '../models/source_edit_proposal.dart';
 import 'record_storage.dart';
@@ -28,11 +29,10 @@ class RepairAttemptStore {
 
   RepairAttemptJournal load() {
     final raw = records.getString(key);
-    return raw == null
-        ? RepairAttemptJournal([])
-        : RepairAttemptJournal.fromJson(
-            jsonDecode(raw) as Map<String, dynamic>,
-          );
+    if (raw == null) return RepairAttemptJournal([]);
+    final value = jsonDecode(raw);
+    rejectDuplicateJsonMembers(raw);
+    return RepairAttemptJournal.fromJson(value as Map<String, dynamic>);
   }
 
   Future<void> reserve(

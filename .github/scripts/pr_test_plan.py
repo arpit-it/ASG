@@ -323,6 +323,26 @@ def make_plan(root, changes, tracked, *, base_contents=None):
     if REVIEW_PURE_FIXTURE in {path for _, path in changes}:
         require({REVIEW_PURE_TEST, REVIEW_RETIREMENT_TEST} <= set(chosen['flutter']),
                 'Changed review fixture requires explicit pure matching and retirement consumers.')
+    # The repair store has standalone retained-provenance coverage. Keep its
+    # reviewed legacy importer in manual full validation, never execute it here.
+    repair_native = 'asg/test/repair_attempt_store_test.dart'
+    changed = {path: status for status, path in changes}
+    if (repair_native in dart and repair_native not in changed and
+            changed.get('asg/lib/services/repair_attempt_store.dart') == 'M'):
+        require(repair_native not in set(chosen['flutter']) | set(chosen['browser']),
+                'Native acceptance requires explicit manual full validation, not focused selection.')
+        pure = {'asg/test/repair_attempt_duplicate_json_test.dart',
+                'asg/test/model_request_provenance_test.dart'}
+        require(pure <= set(chosen['flutter']),
+                'Repair store routing requires explicit journal and provenance coverage.')
+        for path in pure | {repair_native}:
+            require(path in tracked, 'Repair store routing requires tracked coverage.')
+            regular(root, path)
+        require(hashlib.sha256((root / repair_native).read_bytes()).hexdigest() ==
+                NATIVE_ACCEPTANCE_BYTES.get(repair_native),
+                'Native acceptance bytes changed; review explicit acceptance routing.')
+        dart.remove(repair_native)
+        changed_dart.add(repair_native[4:])
     native_paths = set(NATIVE_ACCEPTANCE_BYTES) & (dart | browser_explicit | {p for _, p in changes})
     if native_paths:
         require(not native_paths & (set(chosen['flutter']) | set(chosen['browser'])),

@@ -931,5 +931,119 @@ class ReviewAcceptanceRoutingTests(Fixture):
         self.assertIn(planner.REVIEW_PURE_TEST[4:], self.plan()['flutter_vm'])
 
 
+class RepairStoreRoutingTests(Fixture):
+    source = 'asg/lib/services/repair_attempt_store.dart'
+    native = 'asg/test/repair_attempt_store_test.dart'
+    pure = ('asg/test/repair_attempt_duplicate_json_test.dart',
+            'asg/test/model_request_provenance_test.dart')
+
+    def prepare(self):
+        import hashlib
+        self.write(self.source)
+        self.write(self.native, '// retained native acceptance\n')
+        for path in self.pure:
+            self.write(path)
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        self.write(self.source, '// changed repair store\n')
+        self.configure(flutter=list(self.pure))
+        self.commit()
+        return {self.native: hashlib.sha256((self.root / self.native).read_bytes()).hexdigest()}
+
+    def test_exact_repair_store_routes_only_to_required_pure_tests(self):
+        pins = self.prepare()
+        with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', pins):
+            plan = self.plan()
+        self.assertEqual(plan['flutter_vm'], sorted(p[4:] for p in self.pure))
+        self.assertIn(self.native[4:], plan['format'])
+        self.assertNotIn(self.native[4:], plan['browser'])
+        self.assertTrue(planner.POLICY_TESTS <= set(plan['python']))
+
+    def test_either_missing_pure_test_refuses(self):
+        pins = self.prepare()
+        for missing in self.pure:
+            with self.subTest(missing=missing):
+                self.configure(flutter=[p for p in self.pure if p != missing])
+                self.commit()
+                with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', pins):
+                    with self.assertRaises(planner.Refused):
+                        self.plan()
+
+    def test_explicit_native_vm_or_browser_refuses(self):
+        pins = self.prepare()
+        for group in ('flutter', 'browser'):
+            with self.subTest(group=group):
+                groups = {'flutter': list(self.pure)}
+                groups.setdefault(group, []).append(self.native)
+                self.configure(**groups)
+                self.commit()
+                with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', pins):
+                    with self.assertRaisesRegex(planner.Refused, 'manual full'):
+                        self.plan()
+
+    def test_changed_or_deleted_native_refuses(self):
+        pins = self.prepare()
+        self.write(self.native, '// altered native\n')
+        self.commit()
+        with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', pins):
+            with self.assertRaises(planner.Refused):
+                self.plan()
+        (self.root / self.native).unlink()
+        self.commit()
+        with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', pins):
+            with self.assertRaises(planner.Refused):
+                self.plan()
+
+    def test_native_hash_mismatch_refuses(self):
+        self.prepare()
+        with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', {self.native: '0' * 64}):
+            with self.assertRaises(planner.Refused):
+                self.plan()
+
+    def test_missing_or_symlink_pure_test_refuses(self):
+        pins = self.prepare()
+        target = self.root / self.pure[0]
+        target.unlink()
+        self.commit()
+        with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', pins):
+            with self.assertRaises(planner.Refused):
+                self.plan()
+        target.symlink_to(self.root / self.pure[1])
+        self.commit()
+        with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', pins):
+            with self.assertRaises(planner.Refused):
+                self.plan()
+
+    def test_other_native_consumer_is_not_exempted(self):
+        import hashlib
+        pins = self.prepare()
+        other_source = 'asg/lib/services/other_store.dart'
+        other_native = 'asg/test/other_store_test.dart'
+        self.write(other_source)
+        self.write(other_native, '// another retained native consumer\n')
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        pins[other_native] = hashlib.sha256((self.root / other_native).read_bytes()).hexdigest()
+        self.write(self.source, '// second repair change\n')
+        self.write(other_source, '// unrelated runtime change\n')
+        self.configure(flutter=list(reversed(self.pure)))
+        self.commit()
+        with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', pins):
+            with self.assertRaisesRegex(planner.Refused, 'Unchanged native consumer'):
+                self.plan()
+
+    def test_new_source_does_not_qualify_for_modified_source_route(self):
+        pins = self.prepare()
+        self.git('rm', self.source)
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        self.write(self.source)
+        self.configure(flutter=list(reversed(self.pure)))
+        self.commit()
+        with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', pins):
+            with self.assertRaisesRegex(planner.Refused, 'Unchanged native consumer'):
+                self.plan()
+
+
 if __name__ == '__main__':
     unittest.main()
