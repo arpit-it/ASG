@@ -26,6 +26,28 @@ class ProjectInstructionController extends BaseController {
     required this._setupStore,
     ProjectInstructionHost? host,
   }) : _host = host ?? createProjectInstructionHost();
+  bool _retired = false, _notifierDisposed = false;
+  int _notificationDepth = 0;
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_retired || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
   final String root;
   final RuntimeSetupStore _setupStore;
   final ProjectInstructionHost _host;
@@ -229,9 +251,14 @@ class ProjectInstructionController extends BaseController {
   }
 
   @override
+  // ignore: must_call_super
   void dispose() {
     if (isDisposed) return;
-    super.dispose();
-    unawaited(_host.dispose().catchError((Object _) {}));
+    _retired = true;
+    try {
+      _disposeNotifier();
+    } finally {
+      unawaited(_host.dispose().catchError((Object _) {}));
+    }
   }
 }
