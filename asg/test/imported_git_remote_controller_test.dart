@@ -4,6 +4,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'git_remote_observation_test.dart' as wire;
+
 import 'package:asg/controllers/imported_git_remote_controller.dart';
 import 'package:asg/models/git_remote_observation.dart';
 import 'package:asg/models/runtime_setup.dart';
@@ -90,6 +92,103 @@ ImportedGitRemoteController controllerFixture(
 );
 
 void main() {
+  test('direct consent cannot accept a linked reading and linked late settings changes retain prior', () async {
+    final h = MetadataHostFixture(),
+        s = SetupFixture(),
+        c = controllerFixture(h, s);
+    await c.inspect(c.prepare()!, confirmed: true);
+    final prior = c.observation;
+    final linked = wire.linkedRequest();
+    h.read = () => Future.value(
+      GitRemoteObservation.parse(
+        jsonEncode(wire.linkedReply(linked)),
+        request: linked,
+      ),
+    );
+    await c.inspect(c.prepare()!, confirmed: true);
+    expect(c.observation, same(prior));
+    expect(c.stale, isTrue);
+    final request = c.prepare(
+      metadataRoot: '/common/worktrees/one',
+      commonRoot: '/common',
+    )!;
+    final pending = Completer<GitRemoteObservation>();
+    h.read = () => pending.future;
+    final work = c.inspect(request, confirmed: true);
+    s.python = '/changed/python';
+    pending.complete(
+      GitRemoteObservation.parse(
+        jsonEncode(wire.linkedReply(request)),
+        request: request,
+      ),
+    );
+    await work;
+    expect(c.observation, same(prior));
+    expect(c.stale, isTrue);
+    c.dispose();
+  });
+
+  test('linked read has separate frozen consent and refuses unbound or changed response', () async {
+    final h = MetadataHostFixture(),
+        s = SetupFixture(),
+        c = controllerFixture(MetadataHostFixture(), SetupFixture());
+    c.dispose();
+    final controller = controllerFixture(h, s);
+    await controller.inspect(controller.prepare()!, confirmed: true);
+    final prior = controller.observation;
+    final r = controller.prepare(
+      metadataRoot: '/common/worktrees/one',
+      commonRoot: '/common',
+    )!;
+    expect(h.requests, hasLength(1));
+    await controller.inspect(r, confirmed: false);
+    expect(controller.observation, same(prior));
+    expect(h.requests, hasLength(1));
+    final selected = controller.prepare(
+      metadataRoot: '/common/worktrees/one',
+      commonRoot: '/common',
+    )!;
+    await controller.inspect(selected, confirmed: true);
+    expect(controller.observation, same(prior));
+    expect(controller.stale, isTrue);
+    h.read = () => Future.value(
+      GitRemoteObservation.parse(
+        jsonEncode(wire.linkedReply(selected)),
+        request: selected,
+      ),
+    );
+    final next = controller.prepare(
+      metadataRoot: '/common/worktrees/one',
+      commonRoot: '/common',
+    )!;
+    await controller.inspect(next, confirmed: true);
+    expect(controller.observation!.requestDigest, next.digest);
+    expect(controller.stale, isFalse);
+    controller.dispose();
+  });
+  test(
+    'linked confirmation cannot survive settings change or disposal',
+    () async {
+      final h = MetadataHostFixture(),
+          s = SetupFixture(),
+          c = controllerFixture(h, s);
+      final r = c.prepare(
+        metadataRoot: '/common/worktrees/one',
+        commonRoot: '/common',
+      )!;
+      s.python = '/changed/python';
+      await c.inspect(r, confirmed: true);
+      expect(h.requests, isEmpty);
+      final next = c.prepare(
+        metadataRoot: '/common/worktrees/one',
+        commonRoot: '/common',
+      )!;
+      c.dispose();
+      await c.inspect(next, confirmed: true);
+      expect(h.requests, isEmpty);
+    },
+  );
+
   test(
     'synchronous Stop or disposal on busy notification prevents dispatch',
     () async {

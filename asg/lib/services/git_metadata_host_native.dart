@@ -79,7 +79,7 @@ sealed class _MetadataPurpose<T> {
   const _MetadataPurpose();
   String get filename;
   int get outputLimit;
-  T parse(String raw);
+  T parse(String raw, GitRemoteReadRequest? remote);
 }
 
 final class _HeadPurpose extends _MetadataPurpose<GitHeadObservation> {
@@ -89,7 +89,8 @@ final class _HeadPurpose extends _MetadataPurpose<GitHeadObservation> {
   @override
   int get outputLimit => 4096;
   @override
-  GitHeadObservation parse(String raw) => GitHeadObservation.parse(raw);
+  GitHeadObservation parse(String raw, GitRemoteReadRequest? remote) =>
+      GitHeadObservation.parse(raw);
 }
 
 final class _RemotePurpose extends _MetadataPurpose<GitRemoteObservation> {
@@ -99,7 +100,8 @@ final class _RemotePurpose extends _MetadataPurpose<GitRemoteObservation> {
   @override
   int get outputLimit => 16384;
   @override
-  GitRemoteObservation parse(String raw) => GitRemoteObservation.parse(raw);
+  GitRemoteObservation parse(String raw, GitRemoteReadRequest? remote) =>
+      GitRemoteObservation.parse(raw, request: remote);
 }
 
 /// Fixed typed adapters only; HEAD consent never selects the remote reader.
@@ -132,6 +134,7 @@ class NativeGitRemoteHost extends _FixedMetadataReader<GitRemoteObservation>
   Future<GitRemoteObservation> inspect(GitRemoteReadRequest request) =>
       _inspect(
         GitMetadataReadRequest(root: request.root, python: request.python),
+        remote: request,
       );
 }
 
@@ -200,18 +203,40 @@ class _FixedMetadataReader<T> {
     return python;
   }
 
-  Future<T> _inspect(GitMetadataReadRequest request) {
+  Future<void> _linkedInputs(
+    GitRemoteReadRequest? remote,
+    String python,
+  ) async {
+    if (remote?.linked != true) return;
+    for (final value in [remote!.metadataRoot!, remote.commonRoot!]) {
+      if (_inside(value, python) ||
+          await FileSystemEntity.type(value, followLinks: false) !=
+              FileSystemEntityType.directory ||
+          await Directory(value).resolveSymbolicLinks() != value) {
+        throw const FormatException();
+      }
+    }
+  }
+
+  Future<T> _inspect(
+    GitMetadataReadRequest request, {
+    GitRemoteReadRequest? remote,
+  }) {
     if (!_supported || _disposed || _job != null || deadline <= Duration.zero) {
       return Future.error(StateError(_failed));
     }
     final job = _ReadJob<T>();
     _job = job;
     job.timer = _createTimer(deadline, job.interrupt);
-    unawaited(_execute(job, request));
+    unawaited(_execute(job, request, remote));
     return job.result.future;
   }
 
-  Future<T> _capture(_ReadJob<T> job, Process process) async {
+  Future<T> _capture(
+    _ReadJob<T> job,
+    Process process,
+    GitRemoteReadRequest? remote,
+  ) async {
     final output = BytesBuilder(copy: false),
         errors = BytesBuilder(copy: false);
     final failure = Completer<Never>();
@@ -249,7 +274,7 @@ class _FixedMetadataReader<T> {
         final code = await job.exit!;
         await Future.wait(ends);
         if (code != 0 || errors.length != 0) throw StateError(_failed);
-        return _purpose.parse(utf8.decode(output.takeBytes()));
+        return _purpose.parse(utf8.decode(output.takeBytes()), remote);
       }();
       return await Future.any([
         complete,
@@ -261,12 +286,17 @@ class _FixedMetadataReader<T> {
     }
   }
 
-  Future<void> _execute(_ReadJob<T> job, GitMetadataReadRequest request) async {
+  Future<void> _execute(
+    _ReadJob<T> job,
+    GitMetadataReadRequest request,
+    GitRemoteReadRequest? remote,
+  ) async {
     T? value;
     Object? failure;
     var cleaned = false;
     try {
       final python = await _inputs(request);
+      await _linkedInputs(remote, python);
       job.check();
       final asset = await _loadAsset();
       job.check();
@@ -278,6 +308,11 @@ class _FixedMetadataReader<T> {
       }
       final temp = Directory(await created.resolveSymbolicLinks());
       if (_inside(request.root, temp.path) ||
+          (remote?.linked == true &&
+              [
+                remote!.metadataRoot!,
+                remote.commonRoot!,
+              ].any((root) => _inside(root, temp.path))) ||
           (await temp.stat()).mode & 0x3f != 0 ||
           !await temp.list(followLinks: false).isEmpty) {
         throw const FormatException();
@@ -288,10 +323,26 @@ class _FixedMetadataReader<T> {
       await helper.writeAsString(asset, flush: true);
       job.check();
       if (await _inputs(request) != python) throw const FormatException();
+      await _linkedInputs(remote, python);
       job.check();
       final process = await _startProcess(
         python,
-        ['-I', '-S', '-B', helper.path, '--root', request.root],
+        [
+          '-I',
+          '-S',
+          '-B',
+          helper.path,
+          '--root',
+          request.root,
+          if (remote?.linked == true) ...[
+            '--metadata-root',
+            remote!.metadataRoot!,
+            '--common-root',
+            remote.commonRoot!,
+            '--reviewed-python',
+            remote.python,
+          ],
+        ],
         workingDirectory: temp.path,
         runInShell: false,
         includeParentEnvironment: false,
@@ -303,7 +354,7 @@ class _FixedMetadataReader<T> {
         return code;
       });
       // Even a late startup is captured and then killed/reaped by this job.
-      value = await _capture(job, process);
+      value = await _capture(job, process, remote);
       job.check();
     } catch (_) {
       failure = StateError(job.stopped ? _stopped : _failed);

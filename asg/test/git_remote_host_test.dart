@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'git_remote_observation_test.dart' as wire;
+
 import 'package:asg/models/git_remote_observation.dart';
 import 'package:asg/services/git_metadata_host_native.dart';
 import 'package:crypto/crypto.dart';
@@ -170,6 +172,99 @@ class _Fixture {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
+    'packaged linked remotes reader inspects only reviewed owned Mac roots',
+    () async {
+      const python =
+          '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12';
+      expect(
+        await File(python).exists(),
+        isTrue,
+        reason: 'Existing fixture Python must be available.',
+      );
+      final base = Directory(
+        await (await Directory.systemTemp.createTemp(
+          'asg-linked-remotes-native-',
+        )).resolveSymbolicLinks(),
+      );
+      final working = await Directory(path.join(base.path, 'working')).create();
+      final common = await Directory(path.join(base.path, 'common')).create();
+      final private = await Directory(
+        path.join(common.path, 'worktrees', 'review-id'),
+      ).create(recursive: true);
+      final marker = 'gitdir: ${private.path}\n';
+      final backlink = '${working.path}/.git\n';
+      const commondir = '../..\n';
+      await File(path.join(working.path, '.git')).writeAsString(marker);
+      await File(path.join(private.path, 'gitdir')).writeAsString(backlink);
+      await File(path.join(private.path, 'commondir')).writeAsString(commondir);
+      await File(path.join(private.path, 'config.worktree'))
+          .writeAsString('PRIVATE_OVERRIDE must remain unread\n');
+      await File(path.join(common.path, 'config')).writeAsString(
+        '[remote "origin"]\nurl = https://PRIVATE_USER:PRIVATE_SECRET@example.com/owner/repo?PRIVATE_QUERY#PRIVATE_FRAGMENT\n',
+      );
+      Future<Map<String, String>> snapshot() async {
+        final result = <String, String>{};
+        await for (final item in base.list(
+          recursive: true,
+          followLinks: false,
+        )) {
+          final key = path.relative(item.path, from: base.path);
+          final kind = await FileSystemEntity.type(
+            item.path,
+            followLinks: false,
+          );
+          result[key] = kind == FileSystemEntityType.file
+              ? sha256.convert(await File(item.path).readAsBytes()).toString()
+              : kind.toString();
+        }
+        return result;
+      }
+
+      final before = await snapshot();
+      final request = GitRemoteReadRequest.linked(
+        root: working.path,
+        python: python,
+        metadataRoot: private.path,
+        commonRoot: common.path,
+      );
+      final host = NativeGitRemoteHost();
+      var cleaned = false;
+      try {
+        final value = await host.inspect(request);
+        expect(value.status, 'observed');
+        expect(value.requestDigest, request.digest);
+        expect(value.layoutDigests, {
+          'gitfile': sha256.convert(utf8.encode(marker)).toString(),
+          'backlink': sha256.convert(utf8.encode(backlink)).toString(),
+          'commondir': sha256.convert(utf8.encode(commondir)).toString(),
+        });
+        expect(value.remotes, hasLength(1));
+        expect(value.remotes.single.name, 'origin');
+        expect(value.remotes.single.host, 'example.com');
+        expect(value.remotes.single.path, isNull);
+        expect(value.remotes.single.redacted, isTrue);
+        expect(
+          value.remotes.single.displayIdentity,
+          'https://example.com · private URL omitted',
+        );
+        expect(await snapshot(), before);
+      } finally {
+        try {
+          await host.dispose();
+          cleaned = true;
+        } finally {
+          if (cleaned) await base.delete(recursive: true);
+        }
+      }
+    },
+    skip:
+        !Platform.isMacOS ||
+            !const bool.fromEnvironment('ASG_GIT_REMOTE_NATIVE')
+        ? 'Explicit owned linked Mac packaged-reader validation only.'
+        : false,
+  );
+
+  test(
     'packaged declared remotes reader inspects only owned Mac configuration fixture',
     () async {
       const python =
@@ -249,6 +344,97 @@ void main() {
     await fixture.clean();
   });
 
+  test('linked private/common temp injection refuses without modifying reviewed roots', () async {
+    final common = await Directory(path.join(fixture.base.path, 'common'))
+        .create();
+    final private = await Directory(path.join(common.path, 'worktrees/one'))
+        .create(recursive: true);
+    final request = GitRemoteReadRequest.linked(
+      root: fixture.root.path,
+      python: fixture.python,
+      metadataRoot: private.path,
+      commonRoot: common.path,
+    );
+    for (final parent in [common, private]) {
+      final injected = await parent.createTemp('retain-');
+      final host = NativeGitRemoteHost(
+        platformSupported: true,
+        loadAsset: () async => '# trusted',
+        createTemp: () async => injected,
+      );
+      await expectLater(host.inspect(request), throwsStateError);
+      expect(await injected.exists(), isTrue);
+      expect(await injected.list().isEmpty, isTrue);
+      await host.dispose();
+    }
+  });
+  test('linked fixed arguments and bound response use only separately reviewed roots', () async {
+    final common = await Directory(path.join(fixture.base.path, 'common'))
+        .create();
+    final private = await Directory(path.join(common.path, 'worktrees/one'))
+        .create(recursive: true);
+    final request = GitRemoteReadRequest.linked(
+      root: fixture.root.path,
+      python: fixture.python,
+      metadataRoot: private.path,
+      commonRoot: common.path,
+    );
+    fixture.respond = (p) {
+      p.output.add(utf8.encode(jsonEncode(wire.linkedReply(request))));
+      p.finish();
+    };
+    final host = fixture.host();
+    final result = await host.inspect(request);
+    expect(result.requestDigest, request.digest);
+    expect(fixture.arguments!.sublist(6), [
+      '--metadata-root',
+      private.path,
+      '--common-root',
+      common.path,
+      '--reviewed-python',
+      fixture.python,
+    ]);
+    expect(await fixture.temps.single.exists(), isFalse);
+    await host.dispose();
+  });
+  test(
+    'linked response mismatch refuses privately after owned cleanup',
+    () async {
+      final common = await Directory(path.join(fixture.base.path, 'common'))
+          .create();
+      final private = await Directory(path.join(common.path, 'worktrees/one'))
+          .create(recursive: true);
+      final request = GitRemoteReadRequest.linked(
+        root: fixture.root.path,
+        python: fixture.python,
+        metadataRoot: private.path,
+        commonRoot: common.path,
+      );
+      fixture.respond = (p) {
+        p.output.add(
+          utf8.encode(
+            jsonEncode(
+              wire.linkedReply(request)..['request_sha256'] = 'PRIVATE_CANARY',
+            ),
+          ),
+        );
+        p.finish();
+      };
+      final host = fixture.host();
+      await expectLater(
+        host.inspect(request),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.toString(),
+            'private',
+            isNot(contains('PRIVATE')),
+          ),
+        ),
+      );
+      expect(await fixture.temps.single.exists(), isFalse);
+      await host.dispose();
+    },
+  );
   test(
     'fixed isolated launch and successful EOF cleanup precede publication',
     () async {

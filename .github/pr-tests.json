@@ -10,7 +10,8 @@
     "asg/test/imported_git_metadata_controller_test.dart",
     "asg/test/imported_git_metadata_retirement_test.dart",
     "asg/test/git_metadata_host_test.dart",
-    "asg/test/git_metadata_panel_test.dart"
+    "asg/test/git_metadata_panel_test.dart",
+    "asg/test/imported_linked_index_intent_test.dart"
   ],
   "browser": [],
   "python": [
