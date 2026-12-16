@@ -8,6 +8,36 @@ import 'base_controller.dart';
 class ImportedAdvisoryHistoryController extends BaseController {
   ImportedAdvisoryHistoryController({required this.root, required this.store});
 
+  bool _retired = false, _notifierDisposed = false;
+  int _notificationDepth = 0;
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_retired || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
+  @override
+  // ignore: must_call_super
+  void dispose() {
+    if (isDisposed) return;
+    _retired = true;
+    _disposeNotifier();
+  }
+
   final String root;
   final ImportedAdvisoryStore store;
   ImportedAdvisoryRecord? _saved;

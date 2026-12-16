@@ -26,6 +26,28 @@ class ImportedAdvisoryController extends BaseController {
              maxTokens: config.chatOutputTokens,
              totalTimeout: requestLimit,
            ));
+  bool _retired = false, _notifierDisposed = false;
+  int _notificationDepth = 0;
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_retired || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
   final ProjectInspection inspection;
   final ImportedRepositoryContext context;
   final ImportedAdvisoryStore store;
@@ -269,7 +291,10 @@ class ImportedAdvisoryController extends BaseController {
   }
 
   @override
+  // ignore: must_call_super
   void dispose() {
+    if (isDisposed) return;
+    _retired = true;
     _stopped = true;
     if (_done?.isCompleted == false) _done!.complete();
     // A pending dialog has no app connection; stale consent cannot dispatch.
@@ -282,6 +307,6 @@ class ImportedAdvisoryController extends BaseController {
         }),
       );
     }
-    super.dispose();
+    _disposeNotifier();
   }
 }

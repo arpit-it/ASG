@@ -2,12 +2,11 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/imported_git_metadata_retirement_test.dart",
-    "asg/test/imported_git_metadata_controller_test.dart",
-    "asg/test/git_metadata_panel_test.dart",
-    "asg/test/project_inspection_retirement_test.dart",
-    "asg/test/project_inspection_controller_test.dart",
-    "asg/test/project_metadata_import_test.dart"
+    "asg/test/imported_advisory_controller_retirement_test.dart",
+    "asg/test/imported_advisory_save_recovery_test.dart",
+    "asg/test/imported_advisory_history_retirement_test.dart",
+    "asg/test/imported_advisory_history_controller_test.dart",
+    "asg/test/imported_advisory_history_screen_test.dart"
   ],
   "browser": [],
   "python": []
