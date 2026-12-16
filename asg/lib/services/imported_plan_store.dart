@@ -4,6 +4,8 @@
 import 'dart:convert';
 
 import '../models/imported_plan.dart';
+import '../models/advisory_plan_draft_selection.dart';
+import 'imported_advisory_store.dart';
 import '../models/structured_proposal_json.dart';
 import '../models/imported_commit_context.dart';
 import '../models/imported_linked_commit_context.dart';
@@ -132,6 +134,7 @@ class ImportedPlanStore {
     String text, {
     required bool approved,
     void Function()? authorize,
+    AdvisoryPlanDraftSelection? advisoryDraft,
   }) async {
     final writers = _writers[records] ??= <String>{};
     if (!writers.add(inspection.root)) {
@@ -150,6 +153,32 @@ class ImportedPlanStore {
       }
       ImportedPlan.validateText(text);
       final reads = _PlanReads(records);
+      if (advisoryDraft case final selected?) {
+        if (approved ||
+            text != selected.text ||
+            capturedLinkedCommit?.recordJson != selected.source.recordJson ||
+            inspection.root != selected.inspection.root) {
+          throw StateError(
+            'Review this exact advisory draft and original source again.',
+          );
+        }
+        final root = inspection.root;
+        final expectedInputs = {
+          ImportedAdvisoryStore.key(root): selected.answerRaw,
+          ImportedLinkedCommitSourceStore.key(root): selected.sourceHistoryRaw,
+          ImportedLinkedCommitSourceStore.runtimeKey: selected.runtimeRaw,
+          InspectedFolderStore.key: selected.foldersRaw,
+          RequirementsStore.key(InspectedFolderStore.workspaceId(root)):
+              selected.requirementsRaw,
+          key(root): selected.previousPlanRaw,
+        };
+        for (final entry in expectedInputs.entries) {
+          if (reads.getString(entry.key) != entry.value) {
+            throw StateError('Advisory draft inputs changed. Reopen review.');
+          }
+        }
+      }
+
       void check() {
         authorize?.call();
         if (sourceLease != null) source!.requireLease(sourceLease);
