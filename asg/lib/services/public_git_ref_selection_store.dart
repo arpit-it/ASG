@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+import '../models/public_git_ref.dart';
+import 'inspected_folder_store.dart';
+import 'record_storage.dart';
+
+final class _FolderSnapshot implements RecordStorage {
+  _FolderSnapshot(this.raw);
+  final String? raw;
+  @override
+  String? getString(String key) => key == InspectedFolderStore.key ? raw : null;
+  @override
+  Future<bool> setString(String key, String value) =>
+      throw StateError('Read-only folder snapshot.');
+}
+
+final class PublicGitRefSaveSnapshot {
+  PublicGitRefSaveSnapshot._(this.owner, this.prior, this.folders);
+  final PublicGitRefSelectionStore owner;
+  final String? prior, folders;
+}
+
+class PublicGitRefSelectionStore {
+  PublicGitRefSelectionStore(
+    this.records,
+    this.root, {
+    DateTime Function()? now,
+  }) : _now = now ?? DateTime.now;
+  final RecordStorage records;
+  final String root;
+  final DateTime Function() _now;
+  static const prefix = 'studio.publicGitRef.v1.';
+  static String key(String root) =>
+      '$prefix${InspectedFolderStore.workspaceId(root)}';
+  PublicGitRefSelection? load() => _decode(records.getString(key(root)));
+  PublicGitRefSelection? _decode(String? raw) {
+    if (raw == null) return null;
+    final v = PublicGitRefSelection.decode(raw);
+    if (v.workspaceId != InspectedFolderStore.workspaceId(root)) {
+      throw const FormatException('Public branch workspace mismatch.');
+    }
+    return v;
+  }
+
+  PublicGitRefSaveSnapshot capture() {
+    final prior = records.getString(key(root)),
+        folders = records.getString(InspectedFolderStore.key);
+    _decode(prior);
+    if (!InspectedFolderStore(_FolderSnapshot(folders)).load().contains(root)) {
+      throw StateError(
+        'Save this workspace reference before reviewing a public branch.',
+      );
+    }
+    return PublicGitRefSaveSnapshot._(this, prior, folders);
+  }
+
+  void verify(PublicGitRefSaveSnapshot snapshot) {
+    if (!identical(snapshot.owner, this) ||
+        records.getString(key(root)) != snapshot.prior ||
+        records.getString(InspectedFolderStore.key) != snapshot.folders ||
+        !InspectedFolderStore(_FolderSnapshot(snapshot.folders))
+            .load()
+            .contains(root)) {
+      throw StateError('Saved workspace changed. Reopen public branch review.');
+    }
+  }
+
+  Future<PublicGitRefSelection> save(
+    PublicGitRefObservation observation,
+    PublicGitRefSaveSnapshot snapshot, {
+    required void Function() authorize,
+  }) async {
+    final storage = records;
+    if (storage is! ConditionalRecordStorage ||
+        !identical(snapshot.owner, this)) {
+      throw StateError('Atomic public branch storage is unavailable.');
+    }
+    void check() {
+      authorize();
+      verify(snapshot);
+    }
+
+    check();
+    final result = PublicGitRefSelection(
+      workspaceId: InspectedFolderStore.workspaceId(root),
+      observation: observation,
+      selectedAt: _now(),
+    );
+    final encoded = result.encode();
+    await storage.commitRecords(
+      expected: {
+        key(root): snapshot.prior,
+        InspectedFolderStore.key: snapshot.folders,
+      },
+      updates: {key(root): encoded},
+      authorize: check,
+    );
+    authorize();
+    if (records.getString(key(root)) != encoded ||
+        records.getString(InspectedFolderStore.key) != snapshot.folders ||
+        !InspectedFolderStore(_FolderSnapshot(snapshot.folders))
+            .load()
+            .contains(root)) {
+      throw StateError(
+        'Saved selection changed before completion. Reopen review.',
+      );
+    }
+    return result;
+  }
+}
