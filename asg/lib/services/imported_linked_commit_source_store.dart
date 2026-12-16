@@ -2,6 +2,9 @@
 // Copyright 2026 Arpit Sinha
 import 'dart:convert';
 
+import '../models/public_git_ref_local_source_selection.dart';
+import 'public_git_ref_selection_store.dart';
+
 import '../models/imported_head_index_observation.dart';
 import '../models/imported_linked_commit_context.dart';
 import '../models/project_inspection.dart';
@@ -18,8 +21,10 @@ final class ImportedLinkedCommitSourceSnapshot {
   ImportedLinkedCommitSourceSnapshot._(
     this.request,
     Map<String, String?> inputs,
+    this.publicTarget,
   ) : inputs = Map.unmodifiable(inputs);
   final ImportedLinkedCommitSourceIntent request;
+  final PublicGitRefLocalSourceSelection? publicTarget;
   final Map<String, String?> inputs;
 }
 
@@ -59,6 +64,13 @@ class ImportedLinkedCommitSourceStore {
     return value;
   }
 
+  PublicGitRefLocalSourceSelection capturePublicTarget(String root) =>
+      PublicGitRefSelectionStore(records, root).captureLocalSource();
+  void requirePublicTarget(
+    String root,
+    PublicGitRefLocalSourceSelection target,
+  ) => PublicGitRefSelectionStore(records, root).requireLocalSource(target);
+
   ImportedLinkedCommitSourceSnapshot read({
     required String root,
     required ImportedHeadIndexRequest headRequest,
@@ -66,12 +78,20 @@ class ImportedLinkedCommitSourceStore {
     required String commit,
     required List<String> paths,
     required String readId,
+    PublicGitRefLocalSourceSelection? publicTarget,
   }) {
     final inputs = {
       runtimeKey: records.getString(runtimeKey),
       InspectedFolderStore.key: records.getString(InspectedFolderStore.key),
       key(root): records.getString(key(root)),
     };
+    if (publicTarget != null) {
+      requirePublicTarget(root, publicTarget);
+      if (publicTarget.commit != commit) {
+        throw StateError('Public commit target changed.');
+      }
+      inputs[PublicGitRefSelectionStore.key(root)] = publicTarget.recordJson;
+    }
     history(root); // Corrupt prior evidence must not be overwritten silently.
     if (headRequest.root != root ||
         !InspectedFolderStore(records).load().contains(root) ||
@@ -86,7 +106,7 @@ class ImportedLinkedCommitSourceStore {
       readId: readId,
     );
     requireInputs(inputs);
-    return ImportedLinkedCommitSourceSnapshot._(request, inputs);
+    return ImportedLinkedCommitSourceSnapshot._(request, inputs, publicTarget);
   }
 
   Future<void> verify(
@@ -101,6 +121,7 @@ class ImportedLinkedCommitSourceStore {
       commit: r.commit,
       paths: r.selectedPaths,
       readId: r.readId,
+      publicTarget: selected.publicTarget,
     );
     if (rebuilt.request.digest != r.digest) {
       throw StateError('Source inputs changed.');
