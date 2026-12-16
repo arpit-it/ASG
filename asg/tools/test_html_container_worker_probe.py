@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright 2026 Arpit Sinha
 import json
+import io
 import subprocess
 import sys
 import unittest
@@ -84,6 +85,45 @@ class Daemon:
                 return ID if self.prior_probe else ''
             return ID if self.removal_unconfirmed else ''
         raise AssertionError('Unexpected Docker operation')
+
+
+class DaemonJsonDepthTests(unittest.TestCase):
+    raw = '[' * 30000 + '0' + ']' * 30000
+
+    def test_bounded_deep_json_refuses_privately_and_valid_retry_decodes(self):
+        self.assertLess(len(self.raw.encode()), 65536)
+        with self.assertRaisesRegex(p.Refused, '^invalid-daemon-json$'):
+            p.decoded(self.raw)
+        self.assertEqual(p.decoded('{"Version":"valid"}'), {'Version': 'valid'})
+
+    def test_deep_version_refuses_before_create_and_valid_retry_preflights(self):
+        daemon = Daemon()
+        def run(argv):
+            if 'version' in argv:
+                daemon.calls.append(['version'])
+                return self.raw
+            return daemon(argv)
+        with self.assertRaisesRegex(p.Refused, '^invalid-daemon-json$'):
+            p.Probe('/fixture-docker', run=run).preflight()
+        self.assertFalse(any(x[0] == 'create' for x in daemon.calls))
+        self.assertTrue(p.Probe('/fixture-docker', run=Daemon()).preflight()['eligible'])
+
+    def test_cli_deep_version_has_structured_private_refusal(self):
+        daemon = Daemon()
+        original = p.Probe
+        def run(argv):
+            if 'version' in argv:
+                return self.raw
+            return daemon(argv)
+        with patch.object(p.shutil, 'which', return_value='/fixture-docker'), \
+                patch.object(p, 'Probe', side_effect=lambda docker: original(docker, run=run)), \
+                patch('sys.stdout', new_callable=io.StringIO) as output:
+            self.assertEqual(p.main([]), 1)
+        value = json.loads(output.getvalue())
+        self.assertEqual(value['failure'], 'preflight-refused')
+        self.assertFalse(value['executed'])
+        self.assertNotIn(self.raw, output.getvalue())
+        self.assertFalse(any(x[0] == 'create' for x in daemon.calls))
 
 
 class ProbeTests(unittest.TestCase):

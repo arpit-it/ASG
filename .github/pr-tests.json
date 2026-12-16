@@ -1,10 +1,15 @@
 {
   "version": 1,
-  "flutter": [
-    "asg/test/architecture_test.dart",
-    "asg/test/html_fixed_restore_identity_test.dart",
-    "asg/test/html_project_registration_test.dart"
-  ],
+  "flutter": [],
   "browser": [],
-  "python": []
+  "python": [
+    "asg/tools/test_html_container_worker_probe.py",
+    "asg/tools/test_html_container_ipc_probe.py",
+    "asg/tools/test_html_container_memory_probe.py",
+    "asg/tools/test_html_container_pid_probe.py",
+    "asg/tools/test_html_container_tmpfs_probe.py",
+    "asg/tools/test_html_container_browser_probe.py",
+    "asg/tools/test_html_container_recorded_probe.py",
+    "asg/tools/test_html_container_owner_inspect.py"
+  ]
 }
