@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright 2026 Arpit Sinha
 import json
+import shutil
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -34,6 +36,33 @@ class MemoryProbeTests(unittest.TestCase):
     def execute(self, daemon):
         with patch.object(worker.secrets, 'token_hex', return_value=NONCE):
             return memory.MemoryProbe('/docker', run=daemon).execute()
+
+    @unittest.skipUnless(shutil.which('node'), 'Installed Node required for exact authored-script fixture')
+    def test_exact_script_reports_allocation_child_and_refuses_missing_identity(self):
+        # Execute the actual script with inert replacements: no allocation,
+        # container, child dispatch, filesystem access or running timers.
+        harness = r"""const vm=require('node:vm');
+const source=JSON.parse(process.argv[1]);
+const results=[];
+for(const pid of [47,undefined,0,-1,true,1.5]) {
+ let phase=0,output=[];
+ const child={pid,once:(event,cb)=>{if(event==='close'){phase=1;cb(null,'SIGKILL');}}};
+ const fs={readFileSync:p=>p.endsWith('memory.max')?'268435456':
+ p.endsWith('memory.swap.max')?'0':p.endsWith('memory.oom.group')?'0':
+ phase?'max 2\noom 1\noom_kill 1':'max 0\noom 0\noom_kill 0'};
+ vm.runInNewContext(source,{require:n=>n==='node:fs'?fs:{spawn:()=>child},
+ process:{pid:13,exit:()=>{}},setTimeout:()=>{},setInterval:()=>{},
+ console:{log:x=>output.push(JSON.parse(x))}});
+ results.push(output);
+}
+console.log(JSON.stringify(results));"""
+        result = subprocess.run([shutil.which('node'), '-e', harness, json.dumps(memory.SCRIPT)],
+                                check=True, capture_output=True, text=True, timeout=5)
+        observations = json.loads(result.stdout)
+        self.assertEqual(observations[0][0]['child'], 47)
+        self.assertTrue(memory.observed(observations[0][0]))
+        for output in observations[1:]:
+            self.assertEqual(output, [{'kind': 'ASG_MEMORY_QUOTA_REFUSED'}])
 
     def test_all_kernel_events_and_child_termination_required(self):
         self.assertTrue(memory.observed(evidence()))

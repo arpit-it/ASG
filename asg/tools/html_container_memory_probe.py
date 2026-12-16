@@ -37,7 +37,9 @@ try {
 """ + json.dumps(CHILD) + r"""],{env:{PATH:'/usr/bin:/bin'},stdio:'ignore'});
  child.once('error',refused);
  child.once('close',(code,signal)=>{
-  try {console.log(JSON.stringify({kind:'ASG_MEMORY_RESULT',child:process.pid,
+  try {
+   if(!Number.isSafeInteger(child.pid)||child.pid<=0||child.pid>2147483647)throw Error('child-identity');
+   console.log(JSON.stringify({kind:'ASG_MEMORY_RESULT',child:child.pid,
    signal,limits:{memory:268435456,swap:0,group:0},before,after:counters()}));}
   catch(e) {refused();}
  });
