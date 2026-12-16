@@ -4,6 +4,7 @@
 import 'dart:convert';
 
 import '../models/build_history_entry.dart';
+import '../models/structured_proposal_json.dart';
 import '../models/source_generation.dart';
 import '../models/generation_save_failure.dart';
 import 'record_storage.dart';
@@ -15,9 +16,10 @@ class SourceGenerationStore {
 
   Map<String, dynamic>? _record(String id) {
     final raw = records.getString('$prefix$id');
-    return raw == null
-        ? null
-        : Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    if (raw == null) return null;
+    final value = jsonDecode(raw);
+    rejectDuplicateJsonMembers(raw);
+    return Map<String, dynamic>.from(value as Map);
   }
 
   GeneratedProject? load(String id) {
