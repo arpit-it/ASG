@@ -98,7 +98,7 @@ def decoded(raw):
                 value[key] = item
             return value
         return json.loads(raw, object_pairs_hook=unique)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         raise Refused('invalid-daemon-json') from None
 
 
