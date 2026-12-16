@@ -2,9 +2,12 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/conversation_duplicate_json_test.dart",
-    "asg/test/chat_controller_test.dart",
-    "asg/test/project_chat_selection_retirement_test.dart"
+    "asg/test/historical_model_observation_retirement_test.dart",
+    "asg/test/historical_model_observation_test.dart",
+    "asg/test/model_profile_comparison_test.dart",
+    "asg/test/model_catalog_controller_retirement_test.dart",
+    "asg/test/model_catalog_test.dart",
+    "asg/test/model_catalog_transport_test.dart"
   ],
   "browser": [],
   "python": []
