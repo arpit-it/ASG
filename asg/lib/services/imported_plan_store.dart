@@ -4,6 +4,7 @@
 import 'dart:convert';
 
 import '../models/imported_plan.dart';
+import '../models/structured_proposal_json.dart';
 import '../models/imported_commit_context.dart';
 import '../models/imported_linked_commit_context.dart';
 import 'imported_linked_commit_source_store.dart';
@@ -119,9 +120,10 @@ class ImportedPlanStore {
 
   ImportedPlan? load(String root) {
     final raw = records.getString(key(root));
-    return raw == null
-        ? null
-        : ImportedPlan.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    if (raw == null) return null;
+    final decoded = jsonDecode(raw);
+    rejectDuplicateJsonMembers(raw);
+    return ImportedPlan.fromJson(decoded as Map<String, dynamic>);
   }
 
   Future<ImportedPlan> save(
