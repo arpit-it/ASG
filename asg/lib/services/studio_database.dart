@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'public_git_ref_selection_store.dart';
+import '../models/public_git_ref.dart';
 import '../models/imported_index_read_journal.dart';
 import '../models/imported_workfile_read_journal.dart';
 import '../models/imported_head_index_read_journal.dart';
@@ -185,6 +187,7 @@ class StudioDatabase implements ModelSettingsRecoveryStorage {
             !record.key.startsWith('studio.requirements.v1.') &&
             !record.key.startsWith('studio.manualChecks.v1.') &&
             !record.key.startsWith('studio.namedChecks.v1.') &&
+            !record.key.startsWith(PublicGitRefSelectionStore.prefix) &&
             !record.key.startsWith('studio.importedPlan.v1.') &&
             !record.key.startsWith(ImportedAdvisoryStore.prefix) &&
             !record.key.startsWith(SavedDartObservationStore.prefix) &&
@@ -487,6 +490,11 @@ class StudioDatabase implements ModelSettingsRecoveryStorage {
         throw const FormatException(
           'Saved linked observation storage identity changed.',
         );
+      }
+    } else if (key.startsWith(PublicGitRefSelectionStore.prefix)) {
+      final record = PublicGitRefSelection.decode(value);
+      if (key != '${PublicGitRefSelectionStore.prefix}${record.workspaceId}') {
+        throw const FormatException('Public branch storage identity changed.');
       }
     } else if (key.startsWith('studio.importedPlan.v1.')) {
       ImportedPlan.fromJson(decoded as Map<String, dynamic>);

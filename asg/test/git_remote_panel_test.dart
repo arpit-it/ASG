@@ -9,12 +9,80 @@ import 'git_remote_observation_test.dart' as wire;
 import 'package:asg/models/git_remote_observation.dart';
 import 'package:asg/controllers/imported_git_remote_controller.dart';
 import 'package:asg/views/git_remote_panel.dart';
+import 'package:asg/views/public_git_ref_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'imported_git_remote_controller_test.dart';
 
 void main() {
+  testWidgets(
+    'public branch entry opens a separate screen without metadata read',
+    (tester) async {
+      final host = MetadataHostFixture(), setup = SetupFixture();
+      final controller = controllerFixture(host, setup);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListView(
+              children: [
+                GitRemotePanel(
+                  root: controller.root,
+                  records: NoWriteRecords(),
+                  controller: controller,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.ensureVisible(find.text('Review a public GitHub branch'));
+      await tester.tap(find.text('Review a public GitHub branch'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PublicGitRefScreen), findsOneWidget);
+      expect(host.requests, isEmpty);
+      expect(setup.loads, 0);
+      expect(controller.isDisposed, isFalse);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(PublicGitRefScreen), findsNothing);
+      expect(controller.isDisposed, isFalse);
+      expect(host.requests, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('metadata confirmation blocks public branch navigation', (
+    tester,
+  ) async {
+    final host = MetadataHostFixture();
+    final controller = controllerFixture(host, SetupFixture());
+    final request = controller.prepare()!;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: GitRemotePanel(
+            root: controller.root,
+            records: NoWriteRecords(),
+            controller: controller,
+          ),
+        ),
+      ),
+    );
+    final button = find.widgetWithText(
+      OutlinedButton,
+      'Review a public GitHub branch',
+    );
+    expect(tester.widget<OutlinedButton>(button).onPressed, isNull);
+    expect(host.requests, isEmpty);
+    await controller.inspect(request, confirmed: false);
+    await tester.pump();
+    expect(tester.widget<OutlinedButton>(button).onPressed, isNotNull);
+    expect(find.byType(PublicGitRefScreen), findsNothing);
+    expect(host.requests, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'linked roots form is data only and separate three-folder consent gates read',
     (tester) async {

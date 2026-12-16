@@ -8,6 +8,7 @@ import '../models/git_remote_observation.dart';
 import '../services/git_remote_host_factory.dart';
 import '../services/record_storage.dart';
 import '../services/runtime_setup_store.dart';
+import 'public_git_ref_screen.dart';
 
 class GitRemotePanel extends StatefulWidget {
   const GitRemotePanel({
@@ -179,6 +180,26 @@ class _GitRemotePanelState extends State<GitRemotePanel> {
                       ? null
                       : () => _request(linked: true),
                   child: const Text('Review linked-worktree remotes'),
+                ),
+                OutlinedButton(
+                  onPressed:
+                      controller.busy ||
+                          controller.confirming ||
+                          controller.cleanupUncertain
+                      ? null
+                      : () {
+                          final root = widget.root;
+                          final records = widget.records;
+                          Navigator.of(context).push<void>(
+                            MaterialPageRoute<void>(
+                              builder: (_) => PublicGitRefScreen(
+                                root: root,
+                                records: records,
+                              ),
+                            ),
+                          );
+                        },
+                  child: const Text('Review a public GitHub branch'),
                 ),
                 if (controller.busy)
                   OutlinedButton(
