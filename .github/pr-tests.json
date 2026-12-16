@@ -2,7 +2,9 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/initial_source_edit_fixture_test.dart"
+    "asg/test/check_observation_duplicate_json_test.dart",
+    "asg/test/manual_check_observation_test.dart",
+    "asg/test/named_check_observation_test.dart"
   ],
   "browser": [],
   "python": []

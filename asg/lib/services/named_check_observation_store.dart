@@ -4,6 +4,7 @@
 import 'dart:convert';
 
 import '../models/named_check_observation.dart';
+import '../models/structured_proposal_json.dart';
 import 'record_storage.dart';
 
 /// Latest direct named-test outcome per authored check; no command output.
@@ -13,6 +14,7 @@ class NamedCheckObservationStore {
   static String key(String projectId) => 'studio.namedChecks.v1.$projectId';
   static List<NamedCheckObservation> decode(String raw) {
     final json = jsonDecode(raw);
+    rejectDuplicateJsonMembers(raw);
     if (json is! Map<String, dynamic> ||
         json.length != 2 ||
         json['version'] != 1 ||
