@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 
 import '../controllers/imported_plan_controller.dart';
+import '../models/saved_linked_source_document_context.dart';
 
 class ImportedPlanScreen extends StatefulWidget {
   const ImportedPlanScreen({
@@ -138,7 +139,39 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
                 ],
               ),
             ],
+            if (controller.capturedContext
+                case final SavedLinkedSourceDocumentContext joint) ...[
+              const Text(
+                'This plan combines historical committed source with separately captured repository documents. Documents are not verified as committed files. Approval is review consent only; no sharing, source changes or execution is authorized. Reopening saved history does not restore document read consent.',
+              ),
+              SelectableText('Historical commit: ${joint.source.commit}'),
+              SelectableText('Joint context SHA-256: ${joint.digest}'),
+              ExpansionTile(
+                title: const Text('Review historical committed source'),
+                children: [
+                  for (final file in joint.source.capturedFiles)
+                    ListTile(
+                      title: SelectableText(file.path),
+                      subtitle: SelectableText('${file.digest}\n${file.text}'),
+                    ),
+                ],
+              ),
+              ExpansionTile(
+                title: const Text(
+                  'Review separately captured repository documents',
+                ),
+                children: [
+                  for (final file in joint.documents.capturedFiles)
+                    ListTile(
+                      title: SelectableText(file.path),
+                      subtitle: SelectableText('${file.digest}\n${file.text}'),
+                    ),
+                ],
+              ),
+            ],
             if (controller.capturedContext != null &&
+                controller.capturedContext
+                    is! SavedLinkedSourceDocumentContext &&
                 controller.capturedLinkedCommit == null) ...[
               Text(
                 controller.capturedContext!.includesSource

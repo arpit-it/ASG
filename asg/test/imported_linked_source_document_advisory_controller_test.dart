@@ -62,6 +62,32 @@ void closeJoint(ImportedLinkedSourceDocumentAdvisoryController c) {
 }
 
 void main() {
+  test(
+    'joint plan factory needs original documents and dispatches no provider',
+    () async {
+      var providers = 0;
+      final (_, _, docs, host, c) = await jointControllerFixture(
+        readDocuments: false,
+        createProvider: (_) {
+          providers++;
+          return AdvisoryProvider();
+        },
+      );
+      expect(c.preparePlan(), isNull);
+      await docs.read(['AGENTS.md'], confirm: (_) async => true);
+      final reads = host.reads, plan = c.preparePlan()!;
+      await plan.load();
+      await plan.saveDraft('Joint approved plan');
+      await plan.decide(true);
+      expect(plan.approved, true);
+      expect(providers, 0);
+      expect(host.reads, reads);
+      expect(plan.canReviewCommittedProposal, false);
+      expect(plan.canReviewLinkedProposal, false);
+      plan.dispose();
+      closeJoint(c);
+    },
+  );
   test('joint factory needs separate document capture and dispatches nothing itself', () async {
     final (_, source, docs, host, c) = await jointControllerFixture(
       readDocuments: false,

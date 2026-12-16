@@ -32,6 +32,35 @@ Future<void> settleJoint(
 
 void main() {
   testWidgets(
+    'explicit joint plan entry opens nonexecuting review without new reads',
+    (tester) async {
+      final (r, source, _, host, c) = await jointControllerFixture();
+      final reads = host.reads;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ImportedLinkedSourceDocumentAdvisoryScreen(
+            source: source,
+            inspection: sourceInspection,
+            records: r,
+            controller: c,
+          ),
+        ),
+      );
+      await tester.ensureVisible(find.text('Review joint change plan'));
+      await tester.tap(find.text('Review joint change plan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Imported project plan'), findsOneWidget);
+      expect(
+        find.text('Review separately captured repository documents'),
+        findsOneWidget,
+      );
+      expect(find.text('Review committed-source change'), findsNothing);
+      expect(find.text('Review linked-source comparison'), findsNothing);
+      expect(host.reads, reads);
+      await settleJoint(tester, c, source);
+    },
+  );
+  testWidgets(
     'production source entry opens joint review without reading documents or sending',
     (tester) async {
       final (r, source, _, host, c) = await jointControllerFixture(

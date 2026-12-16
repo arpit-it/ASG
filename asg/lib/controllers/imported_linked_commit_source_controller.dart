@@ -14,6 +14,7 @@ import '../services/model_provider.dart';
 import '../models/public_git_ref_local_source_selection.dart';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 
 import '../models/imported_commit_source_observation.dart';
 import '../models/imported_linked_commit_context.dart';
@@ -97,6 +98,10 @@ class ImportedLinkedCommitSourceController extends BaseController {
   int _generation = 0;
   bool _busy = false, _working = false, _stopped = false, _valid = false;
   String? _error;
+  final _retirement = ValueNotifier<bool>(false);
+
+  /// Final lifecycle signal only; it grants no source or planning authority.
+  ValueListenable<bool> get retirement => _retirement;
   bool _retired = false, _applicationPending = false;
   bool _cancelPending = false, _disposePending = false, _cleanupFailed = false;
   int _notificationDepth = 0;
@@ -645,26 +650,38 @@ class ImportedLinkedCommitSourceController extends BaseController {
   void dispose() {
     if (isDisposed) return;
     _retired = true;
-    head.removeListener(_headChanged);
-    _generation++;
-    _stopped = true;
-    _confirmation = null;
-    _publicConfirmation = null;
-    _planningConfirmation = null;
-    _planningSelected = null;
-    _disposePending = true;
-    final pending = Future<void>.sync(() async {
+    var delivered = false;
+    try {
       try {
-        await host.dispose();
-      } catch (_) {
-        _cleanupFailed = true;
+        _retirement.value = true;
+        delivered = true;
       } finally {
-        _disposePending = false;
-        _releaseIfSafe();
+        // An aborted dispatch leaves this one-way signal quarantined. Never
+        // dispose a notifier whose internal dispatch may not have unwound.
+        if (delivered) _retirement.dispose();
       }
-    });
-    _disposeFuture = pending;
-    unawaited(pending);
-    _disposeNotifier();
+    } finally {
+      head.removeListener(_headChanged);
+      _generation++;
+      _stopped = true;
+      _confirmation = null;
+      _publicConfirmation = null;
+      _planningConfirmation = null;
+      _planningSelected = null;
+      _disposePending = true;
+      final pending = Future<void>.sync(() async {
+        try {
+          await host.dispose();
+        } catch (_) {
+          _cleanupFailed = true;
+        } finally {
+          _disposePending = false;
+          _releaseIfSafe();
+        }
+      });
+      _disposeFuture = pending;
+      unawaited(pending);
+      _disposeNotifier();
+    }
   }
 }
