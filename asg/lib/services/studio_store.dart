@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'record_storage.dart';
 
 import '../models/project.dart';
+import '../models/structured_proposal_json.dart';
 
 class StudioStore {
   StudioStore(this.records);
@@ -17,7 +18,9 @@ class StudioStore {
   List<StudioProject> load() {
     final raw = records.getString('studio.projects.v1');
     if (raw == null) return [];
-    return (jsonDecode(raw) as List)
+    final value = jsonDecode(raw);
+    rejectDuplicateJsonMembers(raw);
+    return (value as List)
         .map((e) => StudioProject.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList();
   }
