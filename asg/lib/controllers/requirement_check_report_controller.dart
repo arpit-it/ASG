@@ -23,6 +23,40 @@ class RequirementCheckReportController extends BaseController {
          store,
          createSession: createNamedTestSession,
        );
+  bool _retired = false, _notifierDisposed = false;
+  int _notificationDepth = 0;
+
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_retired || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
+  // Retire immediately; super.dispose runs once after active notifications.
+  @override
+  // ignore: must_call_super
+  void dispose() {
+    if (isDisposed) return;
+    _retired = true;
+    _revision++;
+    _disposeNotifier();
+  }
+
   final RequirementNamedTestRunner _namedTestRunner;
   bool _runningTest = false;
   bool get runningTest => _runningTest;
@@ -54,7 +88,9 @@ class RequirementCheckReportController extends BaseController {
       );
       if (!isDisposed && revision == _revision) {
         load();
-        _testNotice = 'Named-test result saved. Review the selected check below; acceptance remains unverified.';
+        if (!isDisposed) {
+          _testNotice = 'Named-test result saved. Review the selected check below; acceptance remains unverified.';
+        }
       }
     } on UnsupportedError {
       if (!isDisposed && revision == _revision) {
