@@ -14,6 +14,28 @@ class ModelCatalogController extends BaseController {
        _probe = probe ?? probeModelHardware;
   final Future<RunningCatalogModel?> Function()? inspectRunning;
   RunningCatalogModel? _running;
+  bool _retired = false, _notifierDisposed = false;
+  int _notificationDepth = 0;
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_retired || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
   final ModelCatalogService service;
   final Future<ModelHardware> Function() _probe;
   ModelHardware _hardware = const ModelHardware(
@@ -187,6 +209,7 @@ class ModelCatalogController extends BaseController {
     _errors.remove(entry.repository);
     update();
     try {
+      if (isDisposed) return;
       final result = await service.check(entry);
       if (!isDisposed) _metadata[entry.repository] = result;
     } catch (failure) {
@@ -218,6 +241,7 @@ class ModelCatalogController extends BaseController {
     _searchError = null;
     update();
     try {
+      if (isDisposed) return;
       final found = await service.search(_query.isEmpty ? 'coder' : _query);
       if (isDisposed) return;
       for (final entry in found) {
@@ -247,10 +271,12 @@ class ModelCatalogController extends BaseController {
   }
 
   @override
+  // ignore: must_call_super
   void dispose() {
     if (isDisposed) return;
+    _retired = true;
     try {
-      super.dispose();
+      _disposeNotifier();
     } finally {
       // External client cleanup can reenter this controller. Revoke first.
       service.close();
