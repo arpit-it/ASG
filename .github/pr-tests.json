@@ -2,9 +2,12 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/application_provenance_duplicate_json_test.dart",
-    "asg/test/workspace_request_admission_test.dart",
-    "asg/test/model_request_provenance_test.dart"
+    "asg/test/imported_git_metadata_retirement_test.dart",
+    "asg/test/imported_git_metadata_controller_test.dart",
+    "asg/test/git_metadata_panel_test.dart",
+    "asg/test/project_inspection_retirement_test.dart",
+    "asg/test/project_inspection_controller_test.dart",
+    "asg/test/project_metadata_import_test.dart"
   ],
   "browser": [],
   "python": []

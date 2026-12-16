@@ -16,6 +16,28 @@ class ImportedGitMetadataController extends BaseController {
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
 
+  bool _retired = false, _notifierDisposed = false;
+  int _notificationDepth = 0;
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_retired || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
   final String root;
   final GitMetadataHost host;
   final RuntimeSetupStore setupStore;
@@ -128,11 +150,16 @@ class ImportedGitMetadataController extends BaseController {
   }
 
   @override
+  // ignore: must_call_super
   void dispose() {
     if (isDisposed) return;
+    _retired = true;
     _confirmation = null;
     _stopRequested = true;
-    super.dispose();
-    unawaited(Future<void>.sync(host.dispose).catchError((Object _) {}));
+    try {
+      _disposeNotifier();
+    } finally {
+      unawaited(Future<void>.sync(host.dispose).catchError((Object _) {}));
+    }
   }
 }

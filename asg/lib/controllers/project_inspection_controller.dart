@@ -37,6 +37,28 @@ class ProjectInspectionController extends BaseController {
     }
   }
 
+  bool _retired = false, _notifierDisposed = false;
+  int _notificationDepth = 0;
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      _disposeNotifier();
+    }
+  }
+
+  void _disposeNotifier() {
+    if (!_retired || _notificationDepth != 0 || _notifierDisposed) return;
+    _notifierDisposed = true;
+    super.dispose();
+  }
+
   final InspectedFolderStore? store;
   final FolderPicker _picker;
   final Future<ProjectInspection> Function(String)? _injectedInspect;
@@ -247,10 +269,17 @@ class ProjectInspectionController extends BaseController {
   }
 
   @override
+  // ignore: must_call_super
   void dispose() {
     if (isDisposed) return;
+    _retired = true;
     _stopRequested = true;
-    super.dispose();
-    unawaited(Future<void>.sync(_inspector.dispose).catchError((Object _) {}));
+    try {
+      _disposeNotifier();
+    } finally {
+      unawaited(
+        Future<void>.sync(_inspector.dispose).catchError((Object _) {}),
+      );
+    }
   }
 }
