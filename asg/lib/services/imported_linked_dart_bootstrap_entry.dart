@@ -1719,3 +1719,188 @@ const _jointCapturedSdkReadReply =
 ''';
 const importedJointDartCapturedSdkReadPrecheck =
     '$_originalParentCapturePrefix$_jointCapturedParentStop$_jointParentPurpose$_originalParentCaptureBody$_jointCapturedModulesLoad$_jointReadonlyCapsuleAcquireBind$_jointCapturedSdkRead$_jointReadonlyCapsuleClose$_jointCapturedModulesRestore$_jointCapturedSdkReadReply$_originalParentCaptureTail$_jointCapturedPrecheckFinish$_importedLinkedDartStagingDrain';
+
+const _jointOriginalInputCustody = r'''   _joint_input_origin_created=False
+   def _make_joint_input_origin():
+       """Private fixed-entry object; no caller FD/fence/profile or escaping handle."""
+       global _joint_input_origin_created
+       if _joint_input_origin_created:
+           raise ValueError('input_origin_repeated')
+       _joint_input_origin_created = True
+       key = object()
+       instance = [None]
+       state = dict(constructed=False, attempted=False, borrowed=False,
+                    retirement_attempted=False, retired=False, invalidated=False)
+       originals, ledger, sources, modules, context = _original, _fds, _sources, _modules, c
+       context_text, full_text, nested_text = raw, _sources['request.json'], _nested
+       module_names = ('imported_linked_dart_diagnostics', 'imported_linked_commit_edit_comparison',
+                       'imported_linked_commit_copy_recheck', 'prepare_self_candidate')
+       module_objects = tuple(modules[name] for name in module_names)
+       owner, sdk, owner_state = _owner, _selected_sdk, _owner_state
+       sdk_class, owner_profile = diagnostic.SdkAcquisition, diagnostic._JointReadonlyAcquisitionProfile
+       parser_bindings = diagnostic._joint_readonly_module_bindings(comparison, reader)
+       parser_guard, bind_method, stop_method = diagnostic._require_joint_readonly_module_bindings, diagnostic._bind_captured_sdk_owner, candidate.check_stop
+       original_stamps = tuple(originals[fd] for fd in (90, 91, 92))
+       fence, retire_fd = _snapshot_fence, _retire
+       borrowed, epochs, quarantine = [], {}, []
+
+       def binding():
+           if (_original is not originals or _fds is not ledger or _sources is not sources
+                   or _modules is not modules or c is not context or raw != context_text
+                   or _nested != nested_text or sources['request.json'] != full_text
+                   or json.dumps(context, ensure_ascii=False, separators=(',', ':')) != context_text
+                   or hashlib.sha256(full_text.encode('utf-8')).hexdigest() != context['request_sha256']
+                   or tuple(originals[fd] for fd in (90, 91, 92)) != original_stamps
+                   or tuple(modules[name] for name in module_names) != module_objects
+                   or (diagnostic, comparison, reader, candidate) != module_objects
+                   or _snapshot_fence is not fence or _retire is not retire_fd):
+               raise ValueError('input_origin_binding')
+           if (diagnostic.SdkAcquisition is not sdk_class
+                   or diagnostic._JointReadonlyAcquisitionProfile is not owner_profile
+                   or diagnostic._bind_captured_sdk_owner is not bind_method
+                   or diagnostic._require_joint_readonly_module_bindings is not parser_guard
+                   or candidate.check_stop is not stop_method
+                   or bind_method.__globals__ is not diagnostic.__dict__
+                   or parser_guard.__globals__ is not diagnostic.__dict__
+                   or stop_method.__globals__ is not candidate.__dict__):
+               raise ValueError('input_origin_globals')
+           parser_guard(comparison, reader, parser_bindings)
+           for name, module in zip(module_names, module_objects):
+               if sys.modules.get('asg_snapshot_' + name) is not module:
+                   raise ValueError('input_origin_module')
+
+       def quarantine_slot(fd, epoch, stamp):
+           global _uncertain
+           _uncertain = True
+           state['invalidated'] = True
+           record = dict(slot=fd, expected_stamp=stamp, ledger_binding=ledger.get(fd),
+                         epoch_matches=epochs.get(fd) is epoch)
+           quarantine.append((record, epoch))  # Retain opaque lifetime plus exact evidence.
+           ledger.pop(fd, None)  # Unknown slot must never reach automatic drain.
+           try:
+               value = dict(scope='asg-joint-input-custody-quarantine',
+                            request_sha256=context['request_sha256'], **record)
+               payload = json.dumps(value, separators=(',', ':')) + '\n'
+               if len(payload.encode('utf-8')) <= 1024:
+                   sys.stderr.write(payload)
+                   sys.stderr.flush()
+           except BaseException:
+               _uncertain = True
+
+       class Origin:
+           def __init__(self, supplied):
+               if supplied is not key or state['constructed']:
+                   raise ValueError('input_origin_constructor')
+               state['constructed'] = True
+
+           def current(self):
+               if self is not instance[0] or state['invalidated'] or state['retired']:
+                   raise ValueError('input_origin_inactive')
+               binding()
+               candidate.check_stop()
+               if (_sdk_verified is not True or owner is None or sdk is None
+                       or _owner is not owner or _selected_sdk is not sdk
+                       or _owner_state is not owner_state
+                       or owner_state.get('sdk_owner') is not owner
+                       or owner_state.get('sdk_invalidated')
+                       or not owner._copies_matching or owner._closed or owner.uncertain
+                       or not isinstance(owner, owner_profile) or type(sdk) is not sdk_class
+                       or sdk.owner is not owner):
+                   raise ValueError('input_origin_phase')
+               fence()
+               owner.check()
+               owner.fence(sdk)
+               binding()
+               candidate.check_stop()
+
+           def borrow(self):
+               global _uncertain
+               if self is not instance[0] or state['attempted'] or state['retirement_attempted']:
+                   state['invalidated'] = True
+                   raise ValueError('input_origin_borrow_repeated')
+               state['attempted'] = True
+               try:
+                   self.current()
+                   if diagnostic.BASELINE_FDS + len(owner.fds) + len(owner.scans) + 2 > diagnostic.DESCRIPTORS:
+                       raise reader.Refusal('descriptor_limit')
+                   owner.sdk_budget.metadata(2048)
+                   for parent in (90, 91):
+                       self.current()
+                       info = os.fstat(parent)
+                       if (_sig(info) != originals[parent] or os.get_inheritable(parent)
+                               or fcntl.fcntl(parent, fcntl.F_GETFL) & os.O_ACCMODE != os.O_RDONLY):
+                           raise ValueError('input_parent_changed')
+                       try:
+                           fd = os.open('.', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+                                        | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=parent)
+                       except BaseException:
+                           _uncertain = True
+                           raise
+                       if type(fd) is not int or fd < 3 or fd in ledger:
+                           _uncertain = True
+                           raise ValueError('input_borrow_unknown')
+                       epoch = object()
+                       ledger[fd] = None
+                       epochs[fd] = epoch
+                       record = [fd, epoch, None]
+                       borrowed.append(record)  # Retain before first observation.
+                       stamp = _sig(os.fstat(fd))
+                       ledger[fd] = stamp[:2]
+                       record[2] = stamp
+                       if (stamp != originals[parent] or os.get_inheritable(fd)
+                               or fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_ACCMODE != os.O_RDONLY
+                               or not fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_NONBLOCK):
+                           raise ValueError('input_borrow_changed')
+                       self.current()
+                   state['borrowed'] = True
+               except BaseException:
+                   state['invalidated'] = True
+                   raise
+
+           def retire(self):
+               global _uncertain
+               if self is not instance[0] or state['retirement_attempted']:
+                   _uncertain = True
+                   state['invalidated'] = True
+                   raise ValueError('input_retirement_repeated')
+               state['retirement_attempted'] = True
+               for fd, epoch, stamp in reversed(borrowed):
+                   # Epoch/ledger identity BEFORE any descriptor observation.
+                   if (epochs.get(fd) is not epoch or stamp is None
+                           or ledger.get(fd) != stamp[:2]):
+                       quarantine_slot(fd, epoch, stamp)
+                       continue
+                   try:
+                       if (_sig(os.fstat(fd)) != stamp or os.get_inheritable(fd)
+                               or fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_ACCMODE != os.O_RDONLY):
+                           raise ValueError('input_retirement_changed')
+                       retire_fd(fd)  # Existing original close/EBADF proof, no copy.
+                       epochs.pop(fd, None)
+                   except BaseException:
+                       quarantine_slot(fd, epoch, stamp)
+               if quarantine or epochs:
+                   raise ValueError('input_cleanup_uncertain')
+               state['retired'] = True
+
+           def verify_retired(self):
+               if (self is not instance[0] or state['invalidated'] or not state['borrowed']
+                       or not state['retired'] or len(borrowed) != 2 or quarantine or epochs):
+                   raise ValueError('input_retirement_unproven')
+               binding()
+               fence()
+               candidate.check_stop()
+               return True
+
+       instance[0] = Origin(key)
+       return instance[0]
+   _input_origin=_make_joint_input_origin()
+   try:_input_origin.borrow()
+   finally:_input_origin.retire()
+   _input_retired=_input_origin.verify_retired()
+''';
+const _jointOriginalInputCustodyReply = r''' if _input_retired is not True:raise ValueError('input_retirement_unproven')
+ if not _sdk_verified:raise ValueError('sdk_unverified')
+ reply=json.dumps(dict(version=1,scope='asg-joint-original-input-custody-precheck',pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),request_sha256=c['request_sha256'],transport=list(_original[90]),workspace=list(_original[91]),staging=list(_original[92]),captured_files=5,prechecked_modules=4,owner_matched=True,owner_closed=True,sdk_identity_matched=True,input_parent_count=2,input_retired=True,sdk_identity_sha256=hashlib.sha256(_data['sdk_identity'].encode('utf-8')).hexdigest(),nested_request_sha256=hashlib.sha256(_nested.encode('utf-8')).hexdigest()),separators=(',',':'))+'\n'
+''';
+const importedJointDartOriginalInputCustodyPrecheck =
+    '$_originalParentCapturePrefix$_jointCapturedParentStop$_jointParentPurpose$_originalParentCaptureBody$_jointCapturedModulesLoad$_jointReadonlyCapsuleAcquireBind$_jointCapturedSdkRead$_jointOriginalInputCustody$_jointReadonlyCapsuleClose$_jointCapturedModulesRestore$_jointOriginalInputCustodyReply$_originalParentCaptureTail$_jointCapturedPrecheckFinish$_importedLinkedDartStagingDrain';
