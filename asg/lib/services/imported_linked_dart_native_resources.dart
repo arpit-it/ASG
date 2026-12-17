@@ -1857,6 +1857,7 @@ os.close(90);os.close(91)
 ''';
 
 enum _NativeFixedProgram {
+  jointOriginalInputCustodyPrecheck,
   jointCapturedSdkReadPrecheck,
   jointReadonlyCapsulePrecheck,
   jointCapturedSnapshotPrecheck,
@@ -2491,6 +2492,18 @@ final class _NativeFixedCall {
     setup,
     verify,
   );
+  factory _NativeFixedCall.jointOriginalInputCustodyPrecheck(
+    String python,
+    String context,
+    ImportedLinkedDartSpawnSetup setup,
+    void Function() verify,
+  ) => _NativeFixedCall._create(
+    _NativeFixedProgram.jointOriginalInputCustodyPrecheck,
+    python,
+    context,
+    setup,
+    verify,
+  );
   factory _NativeFixedCall.jointCapturedSdkReadPrecheck(
     String python,
     String context,
@@ -2573,6 +2586,8 @@ final class _NativeFixedCall {
     // Only enum-selected app constants may use the larger program allowance.
     // Neither source nor this bound comes from a request/history/config field.
     final source = switch (program) {
+      _NativeFixedProgram.jointOriginalInputCustodyPrecheck =>
+        importedJointDartOriginalInputCustodyPrecheck,
       _NativeFixedProgram.jointCapturedSdkReadPrecheck =>
         importedJointDartCapturedSdkReadPrecheck,
       _NativeFixedProgram.jointReadonlyCapsulePrecheck =>
@@ -2691,6 +2706,7 @@ final class _NativeFixedCall {
         _program == _NativeFixedProgram.stagingPublisherReview ||
         _program == _NativeFixedProgram.stagingAnalyzerHandshake ||
         _program == _NativeFixedProgram.stagingSelectedFileDiagnostics ||
+        _program == _NativeFixedProgram.jointOriginalInputCustodyPrecheck ||
         _program == _NativeFixedProgram.jointCapturedSdkReadPrecheck ||
         _program == _NativeFixedProgram.jointReadonlyCapsulePrecheck ||
         _program == _NativeFixedProgram.jointCapturedSnapshotPrecheck ||
@@ -5266,6 +5282,7 @@ final class _NativeFixedProducerProbe {
 // Minted only from the current native stage creator and its sealed six-role plan.
 // No constructor/restore path is exposed through request or historical data.
 enum _JointOriginalPrecheckPurpose {
+  inputCustody,
   sdkRead,
   readonlyCapsule,
   parentOnly,
@@ -5309,7 +5326,9 @@ void _requireOriginalParentPurpose(
               handshakesAnalyzer) ||
       program !=
           (request._isJoint
-              ? (jointPurpose == _JointOriginalPrecheckPurpose.sdkRead
+              ? (jointPurpose == _JointOriginalPrecheckPurpose.inputCustody
+                    ? _NativeFixedProgram.jointOriginalInputCustodyPrecheck
+                    : jointPurpose == _JointOriginalPrecheckPurpose.sdkRead
                     ? _NativeFixedProgram.jointCapturedSdkReadPrecheck
                     : jointPurpose ==
                           _JointOriginalPrecheckPurpose.readonlyCapsule
@@ -5474,7 +5493,9 @@ String _jointCapturedPrecheckFrame(
   final intent = jsonDecode(request.requestJson) as Map<String, dynamic>;
   return '${jsonEncode({
     'version': 1,
-    'scope': purpose == _JointOriginalPrecheckPurpose.sdkRead
+    'scope': purpose == _JointOriginalPrecheckPurpose.inputCustody
+        ? 'asg-joint-original-input-custody-precheck'
+        : purpose == _JointOriginalPrecheckPurpose.sdkRead
         ? 'asg-joint-original-sdk-read-precheck'
         : purpose == _JointOriginalPrecheckPurpose.readonlyCapsule
         ? 'asg-joint-original-readonly-capsule'
@@ -5488,8 +5509,12 @@ String _jointCapturedPrecheckFrame(
     'staging': staging,
     'captured_files': 5,
     'prechecked_modules': 4,
-    if (purpose == _JointOriginalPrecheckPurpose.readonlyCapsule || purpose == _JointOriginalPrecheckPurpose.sdkRead) ...{'owner_matched': true, 'owner_closed': true},
-    if (purpose == _JointOriginalPrecheckPurpose.sdkRead) ...{'sdk_identity_matched': true, 'sdk_identity_sha256': sha256.convert(utf8.encode(intent['sdk_identity'] as String)).toString()},
+    if (purpose == _JointOriginalPrecheckPurpose.readonlyCapsule || purpose == _JointOriginalPrecheckPurpose.sdkRead || purpose == _JointOriginalPrecheckPurpose.inputCustody) ...{'owner_matched': true, 'owner_closed': true},
+    if (purpose == _JointOriginalPrecheckPurpose.sdkRead || purpose == _JointOriginalPrecheckPurpose.inputCustody) ...{
+      'sdk_identity_matched': true,
+      if (purpose == _JointOriginalPrecheckPurpose.inputCustody) ...{'input_parent_count': 2, 'input_retired': true},
+      'sdk_identity_sha256': sha256.convert(utf8.encode(intent['sdk_identity'] as String)).toString(),
+    },
     'nested_request_sha256': sha256.convert(utf8.encode(intent['sdk_review_request'] as String)).toString(),
   })}\n';
 }
