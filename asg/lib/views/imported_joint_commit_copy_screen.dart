@@ -9,6 +9,10 @@ import '../controllers/imported_joint_commit_copy_recheck_controller.dart';
 import '../services/imported_joint_commit_copy_recheck_store.dart';
 import '../services/imported_joint_commit_copy_recheck_host_factory.dart';
 import 'imported_joint_commit_copy_recheck_screen.dart';
+import 'imported_joint_commit_edit_screen.dart';
+import '../controllers/imported_joint_commit_edit_controller.dart';
+import '../services/imported_joint_commit_edit_store.dart';
+import '../services/imported_joint_commit_edit_host_factory.dart';
 import '../models/imported_joint_commit_copy_request.dart';
 
 class ImportedJointCommitCopyScreen extends StatefulWidget {
@@ -207,6 +211,43 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
                 onPressed: !c.busy && !c.cleanupUncertain ? _acknowledge : null,
                 child: const Text('Review manual recovery acknowledgement'),
               ),
+
+            OutlinedButton(
+              onPressed: ImportedJointCommitEditController.canOpenFromCopy(c)
+                  ? () {
+                      final controller =
+                          ImportedJointCommitEditController.fromOriginalCopy(c);
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => ImportedJointCommitEditScreen(
+                            controller: controller,
+                          ),
+                        ),
+                      );
+                    }
+                  : null,
+              child: const Text('Review separate proposed copy'),
+            ),
+            OutlinedButton(
+              onPressed: c.busy
+                  ? null
+                  : () {
+                      final controller = ImportedJointCommitEditController(
+                        root: c.root,
+                        store: ImportedJointCommitEditStore(c.store.records),
+                        host: createImportedJointCommitEditHost(),
+                        reader: createImportedJointCommitCopyRecheckHost(),
+                      );
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => ImportedJointCommitEditScreen(
+                            controller: controller,
+                          ),
+                        ),
+                      );
+                    },
+              child: const Text('Open joint proposed-copy history'),
+            ),
           ],
           const Text(
             'Saved receipts describe historical observations, not current disk integrity. Existing outputs are retained. New edits, checks, copying from output and execution require separate supported review; this screen grants none.',

@@ -66,13 +66,27 @@
     "asg/test/imported_linked_commit_copy_recheck_store_test.dart",
     "asg/test/imported_linked_commit_copy_recheck_controller_test.dart",
     "asg/test/imported_linked_commit_copy_recheck_screen_test.dart",
-    "asg/test/imported_linked_commit_copy_recheck_host_test.dart"
+    "asg/test/imported_linked_commit_copy_recheck_host_test.dart",
+    "asg/test/imported_joint_commit_edit_wire_test.dart",
+    "asg/test/imported_joint_commit_edit_store_test.dart",
+    "asg/test/imported_joint_commit_edit_controller_test.dart",
+    "asg/test/imported_joint_commit_edit_host_native_test.dart",
+    "asg/test/imported_joint_commit_edit_screen_test.dart",
+    "asg/test/imported_linked_commit_edit_request_test.dart",
+    "asg/test/imported_linked_commit_edit_observation_test.dart",
+    "asg/test/imported_linked_commit_edit_record_test.dart",
+    "asg/test/imported_linked_commit_edit_store_test.dart",
+    "asg/test/imported_linked_commit_edit_controller_test.dart",
+    "asg/test/imported_linked_commit_edit_host_test.dart",
+    "asg/test/imported_linked_commit_edit_screen_test.dart"
   ],
   "browser": [],
   "python": [
     "asg/tools/test_imported_joint_commit_copy.py",
     "asg/tools/test_imported_linked_commit_copy.py",
     "asg/tools/test_imported_joint_commit_copy_recheck.py",
-    "asg/tools/test_imported_linked_commit_copy_recheck.py"
+    "asg/tools/test_imported_linked_commit_copy_recheck.py",
+    "asg/tools/test_imported_joint_commit_edit.py",
+    "asg/tools/test_imported_linked_commit_edit.py"
   ]
 }
