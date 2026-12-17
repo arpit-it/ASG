@@ -50,14 +50,65 @@ class Tests(unittest.TestCase):
             v=h.review_sdk(raw,SimpleNamespace(_stop_requested=False))
         self.assertEqual(v['reason'],'stopped');self.assertEqual(v['request_sha256'],hashlib.sha256(raw.encode()).hexdigest())
         self.assertIsNone(v['sdk_identity'])
-    def test_nested_owner_validator_and_forbidden_state(self):
-        o=object.__new__(h.JointSdkOwner);o.check=lambda:None;o._copies_matching=True;o.candidate=object();o.intent=intent()
-        o._workspace_manager=o._bootstrap_grant=o._bootstrap_transport=o._sdk_parent_retirement=None;o._job_scratch=[]
+    def test_restricted_owner_original_graph_and_role_blocks(self):
+        self.assertIs(h._OWNER_COMPARISON,h.pair.base)
+        self.assertIs(h._OWNER_READER,h.pair.joint_reader.base)
+        self.assertIs(h.Reader.Refusal,h._OWNER_READER.Refusal)
+        self.assertIs(h.JointSdkOwner.__init__.__globals__,h.kernel.__dict__)
+        self.assertTrue(issubclass(h.JointSdkOwner,h.kernel._JointReadonlyAcquisitionProfile))
+        # Negative state only. No matching flag, FD, grant or acquisition positive.
+        o=object.__new__(h.JointSdkOwner)
+        o.uncertain=False;o._closed=False;o.deadline=10**30
+        o._copies_matching=False;o.fds={};o.sdk_reader=h._OWNER_READER
+        o.candidate=SimpleNamespace(_stop_requested=False,check_stop=lambda:None)
+        def forbidden(*a,**kw):raise AssertionError('Physical role forbidden')
+        with patch.object(os,'open',forbidden),patch.object(os,'dup',forbidden),patch.object(os,'fstat',forbidden):
+            for call in (lambda:o._open_parent_directory(123,forbidden),lambda:o._open_parent_directories((123,456),forbidden),lambda:o._retain_parent_retirement((123,456),forbidden,forbidden),lambda:o.acquire_captured_support('{}',object()),lambda:o.open('/foreign',os.O_WRONLY),lambda:o.dup(123),lambda:o.acquired(123),lambda:h.kernel.OwnedJobBootstrapGrant(o,held_fd=123,path='/foreign',expected_identity=(1,2))):
+                with self.assertRaises(h.Reader.Refusal) as error:call()
+                self.assertEqual(error.exception.reason,'invalid_output')
+        with self.assertRaises(ValueError):h.kernel.joint_readonly_acquisition_owner_class(h.Comparison,h.Reader)
+    def test_consumer_validator_receives_original_modules_before_SDK_access(self):
+        calls=[]
+        class StoppedSpy:
+            # Method wiring only: never claims original ownership or matching.
+            def __init__(self,compared,candidate):
+                self.uncertain=False;self.deadline=10**30
+                self._workspace_manager=self._bootstrap_grant=self._bootstrap_transport=self._sdk_parent_retirement=None;self._job_scratch=[]
+            def acquire_copies_readonly(self):calls.append('attempted_read')
+            def _validate_sdk_request(self,raw,candidate,comparison,reader):
+                calls.append((comparison,reader));raise h.Reader.Refusal('stopped')
+            def finish_cleanup(self):calls.append('cleanup')
+        with patch.object(h,'JointSdkOwner',StoppedSpy),patch.object(h.kernel,'SdkAcquisition',side_effect=AssertionError('SDK access forbidden')):
+            value=h.review_sdk(h.Reader.canonical(data()),SimpleNamespace(_stop_requested=False))
+        self.assertEqual(calls,['attempted_read',(h._OWNER_COMPARISON,h._OWNER_READER),'cleanup'])
+        self.assertEqual(value['reason'],'stopped');self.assertIsNone(value['sdk_identity'])
+    def test_forbidden_owner_role_refuses_before_SDK_constructor(self):
+        cleaned=[]
+        class ForbiddenRole:
+            def __init__(self,compared,candidate):
+                self.uncertain=False;self.deadline=10**30
+                self._workspace_manager=object();self._bootstrap_grant=self._bootstrap_transport=self._sdk_parent_retirement=None;self._job_scratch=[]
+            def acquire_copies_readonly(self):pass # Negative call wiring only.
+            def _validate_sdk_request(self,raw,candidate,comparison,reader):return data()
+            def finish_cleanup(self):cleaned.append(1)
+        with patch.object(h,'JointSdkOwner',ForbiddenRole),patch.object(h.kernel,'SdkAcquisition',side_effect=AssertionError('SDK access forbidden')):
+            value=h.review_sdk(h.Reader.canonical(data()),SimpleNamespace(_stop_requested=False))
+        self.assertEqual(cleaned,[1]);self.assertEqual(value['reason'],'cleanup_uncertain');self.assertIsNone(value['sdk_identity'])
+    def test_inner_original_parser_preserves_outer_canonical_wire(self):
         raw=h.Reader.canonical(data())
-        self.assertEqual(o._validate_sdk_request(raw,o.candidate,h.Comparison,h.Reader)['sdk_root'],'/sdk')
-        with self.assertRaises(h.Reader.Refusal):o._validate_sdk_request(raw,object(),h.Comparison,h.Reader)
-        o._workspace_manager=object()
-        with self.assertRaises(h.Reader.Refusal):h.readonly(o)
+        self.assertEqual(h.sdk_review_request(raw,h.Comparison,h.Reader),h.kernel.joint_sdk_review_request(raw,h._OWNER_COMPARISON,h._OWNER_READER))
+        for update in ({'review_profile':'legacy'},{'execution_authorized':True}):
+            bad=h.Reader.canonical({**data(),**update})
+            with self.assertRaises(ValueError):h.kernel.joint_sdk_review_request(bad,h._OWNER_COMPARISON,h._OWNER_READER)
+    def test_existing_request_and_every_refusal_canonical_golden(self):
+        expected={'request_sha256': 'c38376536a1afd606c815d9cb99e2882ee3ef541853d64e0a7c8a4df3ced73b6', 'refusals': {'cleanup_uncertain': 'd45ccd159c32b2d67b774865b04ecbd7ce1605aad2e3501a34f1c3f9acd38a49', 'deadline': 'e2dcf87ef2056d268334738738cc81ceb54e133e09ae04afcef88ea9a9c55d47', 'descriptor_limit': '224ca87a903c5e2af05e0eb33f8806d0f86f2e826aefbd6f2a537e531e544a04', 'input_changed': '4ed9bedbd47bc176690c42d401259ba60fd5c7d5407757dbe966fa4bedb673f6', 'invalid_output': '9666351926c2607a6ff4fcc904a20e568913b0f8fac3bea8cb2bec113fd1e8a2', 'output_limit': 'cdef2f298af77872c90ca21311c8d0b510f5f3a6b44cf3b5a791b718e65dbc95', 'pending_copy': 'bda7552adf15386d0f3669a5af366dba800cb0594b5a7689321aea74b8ca5d20', 'protocol': 'c11ff552cedbfbaea6dbd7abe0d3fead4723ff628aa7951d43239aefeeee4e57', 'stopped': '399434ef603dcb3933ac6e31c560b0a0f0a8dfd0a3ce88e6d08da5adf5210a65', 'unavailable': 'e624be4ee8bfba0c0e7b438eb2c75c335770c282c67f1fa36d1c342592530c5c', 'unsupported_host': '4a9e359e1754169fd3b4ae1856eeeca562aac29eeb000c0cc603a4397d587fac', 'unsupported_sdk': '446f0ddcc9bf4ffe202e9d579795c11cd503b640a8aaf4dc84f51e413f4ec565'}}
+        raw=h.Reader.canonical(data());digest=hashlib.sha256(raw.encode()).hexdigest()
+        self.assertEqual(digest,expected['request_sha256'])
+        d,p=h.sdk_review_request(raw,h.Comparison,h.Reader)
+        with patch.object(h.Reader,'timestamp',staticmethod(lambda:'2026-12-17T00:00:00.000Z')):
+            for reason,wanted in expected['refusals'].items():
+                value=h.sdk_review_response(d,p,digest,h.Reader,reason=reason)
+                self.assertEqual(hashlib.sha256(h.Reader.canonical(value).encode()).hexdigest(),wanted)
     def test_constructor_refusal_clears_facts_without_unbound_cleanup(self):
         raw=h.Reader.canonical(data())
         with patch.object(h,'JointSdkOwner',side_effect=h.Reader.Refusal('input_changed')):

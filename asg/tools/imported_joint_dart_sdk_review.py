@@ -74,14 +74,11 @@ def _final_sdk_review(value, data, compared, digest, reader, candidate, deadline
     raise ValueError('SDK response could not be finalized within its bound.')
 
 
-class JointSdkOwner(kernel.acquisition_owner_class(Comparison,Reader)):
-    def _validate_sdk_request(self,raw,candidate,comparison_module,reader_module):
-        self.check()
-        if (not self._copies_matching or candidate is not self.candidate or comparison_module is not Comparison or reader_module is not Reader):
-            raise Reader.Refusal('invalid_output')
-        data,compared=sdk_review_request(raw,Comparison,Reader)
-        if compared!=self.intent:raise Reader.Refusal('input_changed')
-        readonly(self);self.check();return data
+# Actual original modules from this fixed helper's own loaded graph. These are
+# trusted internal bindings, not caller decoders, DTO authority or restored consent.
+_OWNER_COMPARISON=pair.base
+_OWNER_READER=pair.joint_reader.base
+JointSdkOwner=kernel.joint_readonly_acquisition_owner_class(_OWNER_COMPARISON,_OWNER_READER)
 
 def readonly(owner):
     if (owner._workspace_manager is not None or owner._bootstrap_grant is not None or owner._bootstrap_transport is not None or owner._job_scratch or owner._sdk_parent_retirement is not None):
@@ -105,7 +102,8 @@ def _review_sdk(raw, candidate, *, deadline=None):
         if deadline is not None:
             owner.deadline = min(owner.deadline, deadline)
         owner.acquire_copies_readonly()
-        owner._validate_sdk_request(raw, candidate, comparison, reader)
+        owner._validate_sdk_request(raw, candidate, _OWNER_COMPARISON, _OWNER_READER)
+        readonly(owner) # Preserve the old validator's pre-SDK role fence.
         # Pin SDK directory identity for full root separation, but reject stale
         # transport BEFORE any SDK runtime/snapshot/library payload acquisition.
         sdk = kernel.SdkAcquisition(owner, data['sdk_root'])
