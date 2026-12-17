@@ -5,6 +5,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../controllers/imported_joint_commit_edit_comparison_controller.dart';
+import '../controllers/imported_joint_dart_sdk_review_controller.dart';
+import '../services/imported_joint_dart_sdk_review_store.dart';
+import '../services/imported_joint_dart_sdk_review_host_factory.dart';
+import 'imported_joint_dart_sdk_review_screen.dart';
 import '../models/imported_joint_commit_edit_comparison_request.dart';
 import '../models/imported_joint_commit_edit_comparison_observation.dart';
 
@@ -154,6 +158,60 @@ class _ImportedJointCommitEditComparisonScreenState
     }
   }
 
+  Future<void> _openSdk() async {
+    final owner = c, request = c.resultRequest, result = c.result;
+    if (owner.isDisposed ||
+        owner.busy ||
+        owner.cleanupUncertain ||
+        !owner.resultCurrent ||
+        request == null ||
+        result == null ||
+        result.status != ImportedJointCommitEditComparisonStatus.matching) {
+      return;
+    }
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Open separate SDK review?'),
+        content: const Text(
+          'Open a new review of this exact matching pair. SDK reading will require a separate confirmation. No consent is inherited from this comparison.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Open SDK review'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted ||
+        !identical(owner, c) ||
+        owner.isDisposed ||
+        owner.busy ||
+        owner.cleanupUncertain ||
+        !owner.resultCurrent ||
+        !identical(request, owner.resultRequest) ||
+        !identical(result, owner.result) ||
+        yes != true) {
+      return;
+    }
+    final next = ImportedJointDartSdkReviewController(
+      compared: request,
+      observation: result,
+      store: ImportedJointDartSdkReviewStore(owner.store.records),
+      host: createImportedJointDartSdkReviewHost(),
+    );
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ImportedJointDartSdkReviewScreen(controller: next),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: c,
@@ -214,6 +272,17 @@ class _ImportedJointCommitEditComparisonScreenState
           if (c.lastObserved case final previous?)
             if (!identical(previous, c.result))
               ..._observation(previous, current: false),
+          OutlinedButton(
+            onPressed:
+                c.resultCurrent &&
+                    !c.busy &&
+                    !c.cleanupUncertain &&
+                    c.result?.status ==
+                        ImportedJointCommitEditComparisonStatus.matching
+                ? _openSdk
+                : null,
+            child: const Text('Open separate SDK identity review'),
+          ),
           const Text(
             'Original copies, proposed outputs, saved journals and last working output are preserved. This read does not authorize another operation.',
           ),

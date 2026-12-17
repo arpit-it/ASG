@@ -84,7 +84,17 @@
     "asg/test/imported_joint_commit_edit_comparison_store_test.dart",
     "asg/test/imported_joint_commit_edit_comparison_controller_test.dart",
     "asg/test/imported_joint_commit_edit_comparison_screen_test.dart",
-    "asg/test/imported_joint_commit_edit_comparison_host_test.dart"
+    "asg/test/imported_joint_commit_edit_comparison_host_test.dart",
+    "asg/test/imported_joint_dart_sdk_review_controller_test.dart",
+    "asg/test/imported_joint_dart_sdk_review_host_test.dart",
+    "asg/test/imported_joint_dart_sdk_review_screen_test.dart",
+    "asg/test/imported_joint_dart_sdk_review_store_test.dart",
+    "asg/test/imported_joint_dart_sdk_review_wire_test.dart",
+    "asg/test/imported_linked_dart_diagnostics_test.dart",
+    "asg/test/imported_linked_dart_diagnostics_store_test.dart",
+    "asg/test/imported_linked_dart_diagnostics_controller_test.dart",
+    "asg/test/imported_linked_dart_diagnostics_host_test.dart",
+    "asg/test/imported_linked_dart_diagnostics_screen_test.dart"
   ],
   "browser": [],
   "python": [
@@ -95,6 +105,8 @@
     "asg/tools/test_imported_joint_commit_edit.py",
     "asg/tools/test_imported_linked_commit_edit.py",
     "asg/tools/test_imported_joint_commit_edit_comparison.py",
-    "asg/tools/test_imported_linked_commit_edit_comparison.py"
+    "asg/tools/test_imported_linked_commit_edit_comparison.py",
+    "asg/tools/test_imported_joint_dart_sdk_review.py",
+    "asg/tools/test_imported_linked_dart_diagnostics.py"
   ]
 }
