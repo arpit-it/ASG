@@ -434,4 +434,13 @@ def main(argv):
         print('Linked-copy comparison unavailable.',file=sys.stderr);return 2
 
 
+def joint_observer_class(reader):
+    """Closed seven-label physical base only; no legacy DTO or receipt cast."""
+    class JointOriginalComparison(observer_class(reader)):
+        def read_facade(self,d):
+            return dict(root=d['root'],metadata_root=d['metadata_root'],common_root=d['common_root'],python=d['python'],destination=d['original_destination'],run_name=d['original_run'],copy_path=d['original_copy'])
+        def response(self,reason=None,facts=None,matching=False):
+            return joint_response(self.intent,self.digest,reader,reason,facts,matching)
+    return JointOriginalComparison
+
 if __name__=='__main__':raise SystemExit(main(sys.argv[1:]))
