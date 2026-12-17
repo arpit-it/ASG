@@ -230,106 +230,112 @@ void main() {
       'asg-joint-recheck-native-',
     );
     final base = Directory(await created.resolveSymbolicLinks());
-    final root = await Directory('${base.path}/source').create();
-    final output = await Directory('${base.path}/output').create();
-    await Directory('${base.path}/common/worktrees/owned')
-        .create(recursive: true);
-    await File('${root.path}/canary')
-        .writeAsString('PROTECTED SOURCE BODY MUST NOT CHANGE');
-    final intent = forRoot(root.path, python, 'a');
-    final sourceData = linkedSourceData(intent);
-    final body = utf8.encode(
-          (sourceData['files'] as List).single['text'] as String,
-        ),
-        readme = utf8.encode('original baseline\n');
-    List<int> object(String kind, List<int> bytes) => sha1.convert([
-      ...utf8.encode('$kind ${bytes.length}\u0000'),
-      ...bytes,
-    ]).bytes;
-    final mainBlob = object('blob', body), readmeBlob = object('blob', readme);
-    final libTree = object('tree', [
-      ...utf8.encode('100644 main.dart\u0000'),
-      ...mainBlob,
-    ]);
-    final tree = sha1.convert([
-      ...utf8.encode(
-        'tree ${utf8.encode('100644 README.md\u0000').length + 20 + utf8.encode('40000 lib\u0000').length + 20}\u0000',
-      ),
-      ...utf8.encode('100644 README.md\u0000'),
-      ...readmeBlob,
-      ...utf8.encode('40000 lib\u0000'),
-      ...libTree,
-    ]).toString();
-    sourceData['tree'] = tree;
-    final source = ImportedLinkedCommitSourceRecord.capture(
-      intent,
-      ImportedLinkedCommitSourceObservation.fromJson(
-        jsonEncode(sourceData),
-        request: intent,
-      ),
-    );
-    final copy = ImportedJointCommitCopyRequest.create(
-      saved: jointComparisonForSource(
-        source,
-        planningInspection(root: root.path),
-      ),
-      sourceRecord: source,
-      destination: output.path,
-      attemptId: 'a' * 32,
-    );
-    final run = await Directory('${output.path}/asg-self-candidate-1234abcd')
-        .create();
-    await Process.run('/bin/chmod', ['0700', run.path]);
-    final target = await Directory('${run.path}/source-${copy.commit}')
-        .create();
-    await Directory('${target.path}/lib').create();
-    await File('${target.path}/README.md').writeAsBytes(readme);
-    await File('${target.path}/lib/main.dart').writeAsBytes(body);
-    final fingerprint = sha256.convert([
-      ...utf8.encode('ASG candidate tree v1\u0000FREADME.md\u0000'),
-      ...sha256.convert(readme).bytes,
-      ...utf8.encode('Dlib\u0000Flib/main.dart\u0000'),
-      ...sha256.convert(body).bytes,
-    ]).toString();
-    final receiptData = jointCopyReceiptData(copy)
-      ..['tree'] = tree
-      ..['fingerprint'] = fingerprint
-      ..['bytes'] = body.length + readme.length;
-    final receipt = ImportedJointCommitCopyObservation.fromJson(
-      jsonEncode(receiptData),
-      request: copy,
-    );
-    final at = DateTime.utc(2026);
-    final history = ImportedJointCommitCopyRecord.empty(root.path)
-        .begin(copy, at)
-        .settle(copy, receipt, at);
-    final request = ImportedJointCommitCopyRecheckRequest.create(
-      history: history,
-      python: python,
-      recheckId: 'b' * 32,
-    );
-    Future<Map<String, String>> snapshot() async {
-      final result = <String, String>{};
-      for (final entity in [
-        base,
-        ...await base.list(recursive: true, followLinks: false).toList(),
-      ]) {
-        final info = await entity.stat();
-        result[entity.path] =
-            '${info.type}:${info.mode & 0xfff}:${info.type == FileSystemEntityType.file ? info.size : "directory"}:${entity is File ? sha256.convert(await entity.readAsBytes()) : ""}';
-      }
-      return result;
-    }
-
-    final before = await snapshot();
-    final host = NativeImportedJointCommitCopyRecheckHost();
+    final hosts = <NativeImportedJointCommitCopyRecheckHost>[];
     try {
+      final root = await Directory('${base.path}/source').create();
+      final output = await Directory('${base.path}/output').create();
+      await Directory('${base.path}/common/worktrees/owned')
+          .create(recursive: true);
+      await File('${root.path}/canary')
+          .writeAsString('PROTECTED SOURCE BODY MUST NOT CHANGE');
+      final intent = forRoot(root.path, python, 'a');
+      final sourceData = linkedSourceData(intent);
+      final body = base64Decode(
+            (sourceData['files'] as List).single['content_base64'] as String,
+          ),
+          readme = utf8.encode('original baseline\n');
+      List<int> object(String kind, List<int> bytes) => sha1.convert([
+        ...utf8.encode('$kind ${bytes.length}\u0000'),
+        ...bytes,
+      ]).bytes;
+      final mainBlob = object('blob', body),
+          readmeBlob = object('blob', readme);
+      final libTree = object('tree', [
+        ...utf8.encode('100644 main.dart\u0000'),
+        ...mainBlob,
+      ]);
+      final tree = sha1.convert([
+        ...utf8.encode(
+          'tree ${utf8.encode('100644 README.md\u0000').length + 20 + utf8.encode('40000 lib\u0000').length + 20}\u0000',
+        ),
+        ...utf8.encode('100644 README.md\u0000'),
+        ...readmeBlob,
+        ...utf8.encode('40000 lib\u0000'),
+        ...libTree,
+      ]).toString();
+      sourceData['tree'] = tree;
+      final source = ImportedLinkedCommitSourceRecord.capture(
+        intent,
+        ImportedLinkedCommitSourceObservation.fromJson(
+          jsonEncode(sourceData),
+          request: intent,
+        ),
+      );
+      final copy = ImportedJointCommitCopyRequest.create(
+        saved: jointComparisonForSource(
+          source,
+          planningInspection(root: root.path),
+        ),
+        sourceRecord: source,
+        destination: output.path,
+        attemptId: 'a' * 32,
+      );
+      final run = await Directory('${output.path}/asg-self-candidate-1234abcd')
+          .create();
+      await Process.run('/bin/chmod', ['0700', run.path]);
+      final target = await Directory('${run.path}/source-${copy.commit}')
+          .create();
+      await Directory('${target.path}/lib').create();
+      await File('${target.path}/README.md').writeAsBytes(readme);
+      await File('${target.path}/lib/main.dart').writeAsBytes(body);
+      final fingerprint = sha256.convert([
+        ...utf8.encode('ASG candidate tree v1\u0000FREADME.md\u0000'),
+        ...sha256.convert(readme).bytes,
+        ...utf8.encode('Dlib\u0000Flib/main.dart\u0000'),
+        ...sha256.convert(body).bytes,
+      ]).toString();
+      final receiptData = jointCopyReceiptData(copy)
+        ..['tree'] = tree
+        ..['fingerprint'] = fingerprint
+        ..['bytes'] = body.length + readme.length
+        ..['run_name'] = 'asg-self-candidate-1234abcd'
+        ..['copy_path'] = target.path;
+      final receipt = ImportedJointCommitCopyObservation.fromJson(
+        jsonEncode(receiptData),
+        request: copy,
+      );
+      final at = DateTime.utc(2026);
+      final history = ImportedJointCommitCopyRecord.empty(root.path)
+          .begin(copy, at)
+          .settle(copy, receipt, at);
+      final request = ImportedJointCommitCopyRecheckRequest.create(
+        history: history,
+        python: python,
+        recheckId: 'b' * 32,
+      );
+      Future<Map<String, String>> snapshot() async {
+        final result = <String, String>{};
+        for (final entity in [
+          base,
+          ...await base.list(recursive: true, followLinks: false).toList(),
+        ]) {
+          final info = await entity.stat();
+          result[entity.path] =
+              '${info.type}:${info.mode & 0xfff}:${info.type == FileSystemEntityType.file ? info.size : "directory"}:${entity is File ? sha256.convert(await entity.readAsBytes()) : ""}';
+        }
+        return result;
+      }
+
+      final before = await snapshot();
+      final host = NativeImportedJointCommitCopyRecheckHost();
+      hosts.add(host);
       final matching = await host.recheck(request);
       expect(matching.status, ImportedJointCommitCopyRecheckStatus.matching);
       expect(matching.requestDigest, request.digest);
       expect(host.cleanupConfirmed, isTrue);
       expect(await snapshot(), before);
       final stopHost = NativeImportedJointCommitCopyRecheckHost();
+      hosts.add(stopHost);
       final stopped = expectLater(stopHost.recheck(request), throwsStateError);
       await stopHost.cancel();
       await stopped;
@@ -351,8 +357,23 @@ void main() {
       expect(await snapshot(), pendingBefore);
       expect(host.cleanupConfirmed, isTrue);
     } finally {
-      await host.dispose();
-      if (host.cleanupConfirmed) await base.delete(recursive: true);
+      var cleanupConfirmed = true;
+      for (final host in hosts) {
+        try {
+          await host.dispose();
+        } catch (_) {
+          cleanupConfirmed = false;
+        }
+        cleanupConfirmed = cleanupConfirmed && host.cleanupConfirmed;
+      }
+      if (cleanupConfirmed && await base.exists()) {
+        await base.delete(recursive: true);
+      }
+      expect(
+        cleanupConfirmed,
+        isTrue,
+        reason: 'Owned native cleanup must settle.',
+      );
     }
   }, skip: !const bool.fromEnvironment('ASG_JOINT_RECHECK_NATIVE'));
   test('never-settling borrowed stream cancellation fails bounded and retains ownership', () async {
