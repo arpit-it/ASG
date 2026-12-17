@@ -155,8 +155,14 @@ def expected_facts(files, directories):
 
 def attempt_class(reader):
     class Attempt(reader.Observer):
+        def original_read_request(self,d):
+            return read_request(d,reader)
+
+        def emit_edit_response(self,reason=None,run=None,facts=None):
+            return response(self.intent,self.digest,reader,reason=reason,run=run,facts=facts)
+
         def __init__(self,d,candidate):
-            super().__init__(read_request(d,reader),candidate)
+            super().__init__(self.original_read_request(d),candidate)
             self.intent,self.reader=d,reader
             self.digest=hashlib.sha256(canonical(d).encode()).hexdigest()
             self.groups=[];self.output_run=self.output_run_fd=None
@@ -424,7 +430,7 @@ def attempt_class(reader):
         def refuse(self,reason):
             if self.marker_removed:self.restore_marker()
             if self.uncertain:reason='cleanup_uncertain'
-            value=response(self.intent,self.digest,reader,reason,self.output_run.name if self.output_run else None)
+            value=self.emit_edit_response(reason,self.output_run.name if self.output_run else None)
             self.payload=canonical(value);return value
 
         def run_operation(self):
@@ -436,7 +442,7 @@ def attempt_class(reader):
                 facts=dict(copy_path=self.output['path'],fingerprint=self.expected['observed_fingerprint'],tree=self.expected['observed_tree'],
                     files=self.expected['files'],directories=self.expected['directories'],bytes=self.expected['bytes'],
                     changed_files=1,added_files=0,removed_files=0,executable_changes=0,descriptor_peak=self.peak)
-                value=response(self.intent,self.digest,reader,run=self.output_run.name,facts=facts)
+                value=self.emit_edit_response(run=self.output_run.name,facts=facts)
                 self.payload=canonical(value)
                 if len(self.payload.encode('utf-8'))>RESPONSE_LIMIT:raise reader.Refusal('output_limit')
                 self.validate_all()
