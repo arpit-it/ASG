@@ -377,23 +377,32 @@ void main() {
     }
   }, skip: !const bool.fromEnvironment('ASG_JOINT_RECHECK_NATIVE'));
   test('never-settling borrowed stream cancellation fails bounded and retains ownership', () async {
+    void Function()? fireDeadline;
+    final listening = Completer<void>();
     final host = f.host(
       grace: const Duration(milliseconds: 30),
-      deadline: const Duration(milliseconds: 60),
+      createTimer: (_, fire) {
+        fireDeadline = fire;
+        return Timer(const Duration(days: 1), () {});
+      },
     );
     f.respond = (p) {
+      p.output.onListen = listening.complete;
       p.output.onCancel = () => Completer<void>().future;
       p.output.add(
         utf8.encode(
           jsonEncode(copyObservationData(f.request, prepared: false)),
         ),
       );
-      p.finish();
+      p.exited.complete(2); // Borrowed streams deliberately remain open.
     };
-    await expectLater(
-      host.recheck(f.request).timeout(const Duration(seconds: 2)),
-      throwsStateError,
-    );
+    final checked = expectLater(host.recheck(f.request), throwsStateError);
+    // Trigger the deadline only after stream ownership is established. Slow
+    // filesystem startup must not accidentally test pre-dispatch cancellation.
+    await listening.future.timeout(const Duration(seconds: 10));
+    expect(f.starts, 1);
+    fireDeadline!();
+    await checked.timeout(const Duration(seconds: 2));
     expect(host.cleanupConfirmed, isFalse);
     expect(f.temps.single.existsSync(), isTrue);
     expect(f.children.single.exited.isCompleted, isTrue);
