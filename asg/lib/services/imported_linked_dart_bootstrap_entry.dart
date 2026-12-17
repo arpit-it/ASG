@@ -552,7 +552,7 @@ const importedLinkedDartWorkspaceSdkReview =
 
 /// Fixed v3 input-only preflight requiring original native-stage admission.
 /// Captures only sealed app/request data, never imports or executes captured source.
-const _importedLinkedDartStagingCapture =
+const _originalParentCapturePrefix =
     r'''import os,sys,stat,json,hashlib,time,signal,errno,types,re
 _started=time.monotonic();_deadline=_started+5
 _stopped=False;_uncertain=False;_fds={};_original={};_captured={};_sources={};_code=2
@@ -639,10 +639,12 @@ try:
  keys=('version','scope','root','device','inode','nonce','request_sha256','request_byte_length','assets','budget_ms','workspace_root','workspace_device','workspace_inode','staging_root','staging_device','staging_inode')
  if (type(c) is not dict or tuple(c)!=keys or json.dumps(c,ensure_ascii=False,separators=(',',':'))!=raw
      or type(c['version']) is not int):raise ValueError('context')
- _source_only_mode=globals().get('_staging_source_only_diagnostics',False)
+''';
+const _legacyParentPurpose = r''' _source_only_mode=globals().get('_staging_source_only_diagnostics',False)
  if type(_source_only_mode) is not bool:raise ValueError('fixed_purpose')
  if (c['version'],c['scope'])!=((4,'imported-linked-dart-source-only-staging-launch') if _source_only_mode else (3,'imported-linked-dart-staging-launch')):raise ValueError('context')
- for name in ('device','inode','workspace_device','workspace_inode','staging_device','staging_inode','request_byte_length','budget_ms'):
+''';
+const _originalParentCaptureBody = r''' for name in ('device','inode','workspace_device','workspace_inode','staging_device','staging_inode','request_byte_length','budget_ms'):
   if type(c[name]) is not int:raise ValueError('context')
  if (min(c['device'],c['workspace_device'],c['staging_device'])<0 or min(c['inode'],c['workspace_inode'],c['staging_inode'])<=0
      or c['staging_device']!=c['workspace_device'] or not 0<=c['request_byte_length']<=65536
@@ -680,8 +682,18 @@ try:
  _capture('request.json',c['request_byte_length'],c['request_sha256'])
  for row in c['assets']:_capture(row['name'],row['byte_length'],row['sha256'])
  _captured=types.MappingProxyType(_captured);_sources=types.MappingProxyType(_sources);_verify()
- reply=json.dumps(dict(version=1,scope='asg-linked-staging-parent-preflight',pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),request_sha256=c['request_sha256'],transport=list(_original[90]),workspace=list(_original[91]),staging=list(_original[92]),captured_files=5),separators=(',',':'))+'\n'
- if len(reply.encode('utf-8'))>2048:raise ValueError('response')
+''';
+const _legacyParentReply = r''' reply=json.dumps(dict(version=1,scope='asg-linked-staging-parent-preflight',pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),request_sha256=c['request_sha256'],transport=list(_original[90]),workspace=list(_original[91]),staging=list(_original[92]),captured_files=5),separators=(',',':'))+'\n'
+''';
+const _originalParentCaptureTail =
+    r''' if len(reply.encode('utf-8'))>2048:raise ValueError('response')
+''';
+const _importedLinkedDartStagingCapture =
+    '$_originalParentCapturePrefix$_legacyParentPurpose$_originalParentCaptureBody$_legacyParentReply$_originalParentCaptureTail';
+const _jointParentPurpose = r''' _source_only_mode=True
+ if (c['version'],c['scope'])!=(5,'imported-joint-dart-source-only-staging-launch'):raise ValueError('context')
+''';
+const _jointParentReply = r''' reply=json.dumps(dict(version=1,scope='asg-joint-original-parent-preflight',pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),request_sha256=c['request_sha256'],transport=list(_original[90]),workspace=list(_original[91]),staging=list(_original[92]),captured_files=5),separators=(',',':'))+'\n'
 ''';
 
 const _importedLinkedDartStagingPreflightFinish =
@@ -1605,3 +1617,7 @@ except BaseException:_code=2
 if _code:sys.stderr.write('Linked catalog observation unavailable.\n')
 raise SystemExit(_code)
 ''';
+
+// Closed app-selected Joint parent observation only. No captured module runs.
+const importedJointDartOriginalParentPreflight =
+    '$_originalParentCapturePrefix$_jointParentPurpose$_originalParentCaptureBody$_jointParentReply$_originalParentCaptureTail$_importedLinkedDartStagingPreflightFinish$_importedLinkedDartStagingDrain';
