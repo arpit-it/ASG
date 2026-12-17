@@ -103,8 +103,13 @@ class ActualJointEditTests(unittest.TestCase):
         for p in self.f.copy.rglob('*'):
             target=ready/p.relative_to(self.f.copy)
             if p.is_dir():self.assertTrue(target.is_dir())
-            elif p.relative_to(self.f.copy).as_posix()!=d['path']:
-                self.assertEqual(target.read_bytes(),p.read_bytes());self.assertEqual(target.stat().st_mode&0o777,p.stat().st_mode&0o777)
+            else:
+                # Isolated outputs intentionally keep only owner read/write and
+                # the captured executable bit; original permission bytes stay
+                # protected by the full before/after snapshot below.
+                self.assertEqual(target.stat().st_mode&0o777,0o700 if p.stat().st_mode&0o100 else 0o600)
+                if p.relative_to(self.f.copy).as_posix()!=d['path']:
+                    self.assertEqual(target.read_bytes(),p.read_bytes())
         after={str(p.relative_to(self.f.base)):(p.read_bytes(),p.stat().st_mode) for base in (self.f.source,self.f.copy) for p in base.rglob('*') if p.is_file()}
         self.assertEqual(before,after);self.assertEqual((self.destination/'prior').read_bytes(),b'keep earlier output')
 
