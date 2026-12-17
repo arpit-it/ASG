@@ -6,6 +6,9 @@ import '../controllers/project_source_controller.dart';
 import '../controllers/imported_advisory_history_controller.dart';
 import '../services/imported_advisory_store.dart';
 import 'imported_advisory_history_screen.dart';
+import 'imported_joint_commit_proposal_screen.dart';
+import '../controllers/imported_joint_commit_proposal_controller.dart';
+import '../services/imported_joint_commit_proposal_store.dart';
 import '../models/project_source_observation.dart';
 import '../models/imported_source_context.dart';
 import '../models/project_inspection.dart';
@@ -113,6 +116,20 @@ class _ProjectSourcePanelState extends State<ProjectSourcePanel> {
         identical(owner, _controller) &&
         !owner.isDisposed &&
         approved == true;
+  }
+
+  void _jointHistory() {
+    final root = widget.root, records = widget.records;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ImportedJointCommitProposalScreen(
+          controller: ImportedJointCommitProposalController.history(
+            root: root,
+            store: ImportedJointCommitProposalStore(records),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _plan() async {
@@ -280,6 +297,10 @@ class _ProjectSourcePanelState extends State<ProjectSourcePanel> {
                 OutlinedButton(
                   onPressed: _history,
                   child: const Text('View saved advisory answer'),
+                ),
+                OutlinedButton(
+                  onPressed: _jointHistory,
+                  child: const Text('View saved joint comparison'),
                 ),
                 if (widget.inspection != null && widget.onAdvisory != null)
                   OutlinedButton(

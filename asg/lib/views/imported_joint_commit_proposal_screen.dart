@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../controllers/imported_joint_commit_proposal_controller.dart';
+import '../models/imported_joint_commit_proposal.dart';
+import 'source_diff_view.dart';
+
+class ImportedJointCommitProposalScreen extends StatefulWidget {
+  const ImportedJointCommitProposalScreen({
+    super.key,
+    required this.controller,
+  });
+  final ImportedJointCommitProposalController controller;
+  @override
+  State<ImportedJointCommitProposalScreen> createState() => _ComparisonState();
+}
+
+class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
+  final replacement = TextEditingController();
+  String? _path;
+  bool _edited = false;
+  final _drafts = <String, TextEditingValue>{};
+  ImportedJointCommitProposalController get c => widget.controller;
+  Future<void> _load() async {
+    final owner = c;
+    await owner.load();
+    if (!mounted || !identical(owner, c) || owner.error != null || _edited) {
+      return;
+    }
+    final files = owner.selection?.context.source.capturedFiles;
+    if (files != null && files.isNotEmpty) {
+      setState(() {
+        _path = files.first.path;
+        replacement.text = files.first.text;
+      });
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  @override
+  void didUpdateWidget(covariant ImportedJointCommitProposalScreen old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.controller, c)) {
+      old.controller.dispose();
+      _path = null;
+      _drafts.clear();
+      _edited = false;
+      replacement.clear();
+      unawaited(_load());
+    }
+  }
+
+  @override
+  void dispose() {
+    replacement.dispose();
+    c.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final owner = c, proposal = c.proposal;
+    if (proposal == null || !owner.canSave) return;
+    final agreed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Save joint comparison locally?'),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ..._identities(proposal),
+            const Text(
+              'Save this historical changed-text comparison in ASG application storage only. Captured repository documents remain untrusted data. No source files, copies, Git branches, model requests, edits, builds or execution are authorized.',
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Save comparison'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || !identical(owner, c) || agreed != true) return;
+    await owner.save(proposal);
+  }
+
+  List<Widget> _identities(ImportedJointCommitProposal p) => [
+    SelectableText('Commit: ${p.context.commit}'),
+    SelectableText('Joint context SHA-256: ${p.context.digest}'),
+    SelectableText('Exact plan record SHA-256: ${p.planDigest}'),
+    SelectableText(
+      'Declared historical source record SHA-256: ${p.context.sourceRecordDigest}',
+    ),
+    SelectableText(
+      'Reconstructed document context SHA-256: ${p.context.documentContextDigest}',
+    ),
+    for (final d in p.context.documentFiles)
+      SelectableText('Repository document: ${d.path} · ${d.digest}'),
+    SelectableText('Target: ${p.source.path}'),
+    SelectableText('Before SHA-256: ${p.source.digest}'),
+    SelectableText('After SHA-256: ${p.afterHash}'),
+  ];
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(
+        c.historyOnly
+            ? 'Saved joint comparison history'
+            : 'Review joint source comparison',
+      ),
+    ),
+    body: ListenableBuilder(
+      listenable: c,
+      builder: (context, _) => ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          const Text(
+            'Historical manual text comparison only. Source/document identities do not authenticate the repository or grant copy, edit, model, export or execution permission.',
+          ),
+          if (c.busy) const LinearProgressIndicator(),
+          if (c.error case final error?) SelectableText(error),
+          if (!c.historyOnly) ...[
+            if (c.selection case final selection?)
+              DropdownButton<String>(
+                value: _path,
+                items: [
+                  for (final file in selection.context.source.capturedFiles)
+                    DropdownMenuItem(value: file.path, child: Text(file.path)),
+                ],
+                onChanged: c.busy
+                    ? null
+                    : (path) {
+                        if (path == null) return;
+                        final file = selection.context.source.capturedFiles
+                            .singleWhere((f) => f.path == path);
+                        setState(() {
+                          if (_path != null) {
+                            _drafts[_path!] = replacement.value;
+                          }
+                          _path = path;
+                          replacement.value =
+                              _drafts[path] ??
+                              TextEditingValue(text: file.text);
+                          _edited = true;
+                        });
+                        c.invalidateDraft();
+                      },
+              ),
+            TextField(
+              controller: replacement,
+              maxLines: 10,
+              enabled: !c.busy,
+              decoration: const InputDecoration(
+                labelText: 'Manual replacement text',
+              ),
+              onChanged: (_) {
+                _edited = true;
+                c.invalidateDraft();
+              },
+            ),
+            FilledButton(
+              onPressed: c.canPreview && _path != null
+                  ? () => c.preview(_path!, replacement.text)
+                  : null,
+              child: const Text('Preview joint comparison'),
+            ),
+            if (c.proposal case final proposal?) ...[
+              ..._identities(proposal),
+              if (c.stale)
+                const Text(
+                  'Draft preview is stale; review current inputs and preview again.',
+                ),
+              SourceDiffView(diff: proposal.diff),
+            ],
+            OutlinedButton(
+              onPressed: c.canSave ? _save : null,
+              child: const Text('Review comparison save'),
+            ),
+            if (c.canStop)
+              TextButton(
+                onPressed: c.stop,
+                child: const Text('Stop comparison'),
+              ),
+          ],
+          TextButton(
+            onPressed: c.busy ? null : _load,
+            child: const Text('Reload comparison history'),
+          ),
+          if (c.saved case final saved?) ...[
+            const Divider(),
+            const Text('Previously saved joint comparison — historical only'),
+            Text('Saved at ${saved.recordedAt.toIso8601String()}'),
+            ..._identities(saved.proposal),
+            SourceDiffView(diff: saved.proposal.diff),
+            const Text(
+              'Reopening history never restores plan consent, a live review owner, or copy/edit/run authority.',
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+}

@@ -3,6 +3,10 @@
 
 import 'dart:io';
 
+import 'package:asg/services/imported_joint_commit_proposal_store.dart';
+
+import 'imported_joint_commit_proposal_test.dart' show comparisonRecord;
+
 import 'package:asg/models/imported_head_index_read_journal.dart';
 import 'package:asg/services/imported_head_index_read_journal_store.dart';
 
@@ -18,6 +22,7 @@ import 'package:asg/services/imported_index_read_journal_store.dart';
 import 'dart:convert';
 
 import 'package:asg/services/model_settings_store.dart';
+import 'package:asg/models/local_model_config.dart';
 
 import 'package:asg/models/session_proposal_request.dart';
 import 'package:asg/services/session_proposal_request_store.dart';
@@ -34,6 +39,68 @@ import 'session_proposal_request_test.dart' show requestMetadata;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('joint comparison registry binds exact root and leaves legacy prefixes strict', () {
+    final record = comparisonRecord(),
+        key = ImportedJointCommitProposalStore.key(comparisonRecord().root);
+    expect(
+      () => StudioDatabase.validate(key, record.encode()),
+      returnsNormally,
+    );
+    expect(
+      () => StudioDatabase.validate(
+        ImportedJointCommitProposalStore.key('/other'),
+        record.encode(),
+      ),
+      throwsFormatException,
+    );
+    expect(
+      () => StudioDatabase.validate(
+        key.replaceFirst('.v1.', '.v2.'),
+        record.encode(),
+      ),
+      throwsFormatException,
+    );
+    expect(
+      () => StudioDatabase.validate(
+        key.replaceFirst(
+          'importedJointCommitProposal',
+          'importedLinkedCommitProposal',
+        ),
+        record.encode(),
+      ),
+      throwsFormatException,
+    );
+  });
+  test('corrupt optional joint comparison survives migration without blocking unrelated records', () async {
+    final dir = await Directory.systemTemp.createTemp('asg-joint-registry-');
+    final database = await databaseFactoryIo.openDatabase(
+      '${dir.path}/records.db',
+    );
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final key = ImportedJointCommitProposalStore.key(comparisonRecord().root);
+    try {
+      var records = await StudioDatabase.migrate(database, prefs);
+      await ModelSettingsStore(records).save(const LocalModelConfig());
+      await StoreRef<String, String>('records')
+          .record(key)
+          .put(database, 'corrupt joint record');
+      records = await StudioDatabase.migrate(database, prefs);
+      expect(() => records.getString(key), throwsFormatException);
+      expect(
+        ModelSettingsStore(records).load().model,
+        LocalModelConfig.defaultModel,
+      );
+      expect(
+        await StoreRef<String, String>('records').record(key).get(database),
+        'corrupt joint record',
+      );
+    } finally {
+      await database.close();
+      await dir.delete(recursive: true);
+    }
+  });
+
   test('declared-object history registry binds exact workspace key and strict schema', () {
     final key = ImportedHeadIndexReadJournalStore.key('/project');
     final raw = ImportedHeadIndexReadJournal.empty(

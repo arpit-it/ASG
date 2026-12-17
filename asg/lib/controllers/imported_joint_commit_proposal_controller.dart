@@ -1,0 +1,288 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+import 'base_controller.dart';
+import 'imported_linked_source_document_plan_controller.dart';
+import '../models/imported_joint_commit_proposal.dart';
+import '../models/imported_joint_commit_proposal_record.dart';
+import '../services/imported_joint_commit_proposal_store.dart';
+import '../services/saved_linked_source_document_plan_store.dart';
+
+class ImportedJointCommitProposalController extends BaseController {
+  ImportedJointCommitProposalController({
+    required ImportedLinkedSourceDocumentPlanController parent,
+    required this.store,
+  }) : parent = parent,
+       root = parent.root {
+    if (parent.isDisposed ||
+        !identical(parent.store, store.planStore) ||
+        !identical(parent, store.owner) ||
+        !identical(parent.store.records, store.records)) {
+      throw StateError('Original joint plan owner is required.');
+    }
+    parent.addListener(_parentChanged);
+    parent.retirement.addListener(_parentChanged);
+  }
+  ImportedJointCommitProposalController.history({
+    required this.root,
+    required this.store,
+  }) : parent = null;
+  factory ImportedJointCommitProposalController.fromPlan(
+    ImportedLinkedSourceDocumentPlanController parent,
+  ) {
+    final plans = parent.store;
+    if (plans is! SavedLinkedSourceDocumentPlanStore) {
+      throw StateError('Joint plan store unavailable.');
+    }
+    return ImportedJointCommitProposalController(
+      parent: parent,
+      store: ImportedJointCommitProposalStore(
+        plans.records,
+        planStore: plans,
+        owner: parent,
+      ),
+    );
+  }
+  final ImportedLinkedSourceDocumentPlanController? parent;
+  final ImportedJointCommitProposalStore store;
+  final String root;
+  bool _retired = false,
+      _disposePending = false,
+      _busy = false,
+      _ready = false,
+      _stale = false,
+      _stopped = false,
+      _consumed = false;
+  int _depth = 0, _generation = 0;
+  Object? _lease;
+  JointComparisonSelection? _selected;
+  ImportedJointCommitProposal? _proposal;
+  ImportedJointCommitProposalRecord? _saved;
+  String? _error;
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+  @override
+  void update() {
+    if (isDisposed) return;
+    _depth++;
+    try {
+      super.update();
+    } finally {
+      _depth--;
+      if (_depth == 0 && _disposePending) {
+        _disposePending = false;
+        super.dispose();
+      }
+    }
+  }
+
+  bool get historyOnly => parent == null;
+  bool get busy => _busy;
+  bool get _parentReady =>
+      parent != null && !parent!.isDisposed && parent!.canReviewJointComparison;
+  bool get canPreview =>
+      !isDisposed &&
+      !historyOnly &&
+      !busy &&
+      _ready &&
+      _parentReady &&
+      !store.readBusy &&
+      _inputsCurrent;
+  bool get _inputsCurrent {
+    try {
+      if (_selected == null) return false;
+      store.requireSelection(_selected!);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  bool get stale =>
+      _stale ||
+      (_selected != null && !_inputsCurrent) ||
+      (!historyOnly && !_parentReady);
+  bool get canSave =>
+      canPreview &&
+      !_consumed &&
+      !stale &&
+      _proposal != null &&
+      !(_saved?.proposal.matches(_proposal!) ?? false);
+  bool get canStop => !isDisposed && _busy && !_stopped;
+  ImportedJointCommitProposal? get proposal => _proposal;
+  ImportedJointCommitProposalRecord? get saved => _saved;
+  JointComparisonSelection? get selection => _selected;
+  String? get error => _error;
+  void _parentChanged() {
+    if (isDisposed) return;
+    if (!_parentReady) {
+      _ready = false;
+      _stale = true;
+      _generation++;
+    }
+    update();
+  }
+
+  void invalidateDraft() {
+    if (isDisposed || busy) return;
+    _stale = _proposal != null;
+    update();
+  }
+
+  void stop() {
+    if (!canStop) return;
+    _generation++;
+    _stopped = true;
+    _ready = false;
+    _stale = true;
+    update();
+  }
+
+  void _alive(int generation) {
+    if (isDisposed ||
+        _stopped ||
+        generation != _generation ||
+        (!historyOnly && !_parentReady)) {
+      throw StateError('Joint comparison review changed or stopped.');
+    }
+    if (_lease != null) store.requireLease(_lease!);
+  }
+
+  Future<void> load() async {
+    if (isDisposed || busy) return;
+    final generation = ++_generation;
+    _busy = true;
+    _ready = false;
+    _stopped = false;
+    _error = null;
+    _stale = _proposal != null;
+    update();
+    try {
+      _alive(generation);
+      _lease = store.acquire();
+      final prior = store.history(root);
+      await store.verifyHistory(
+        prior,
+        () => _alive(generation),
+        lease: _lease!,
+      );
+      _alive(generation);
+      _saved = prior.record;
+      if (!historyOnly) {
+        final selected = store.read();
+        if (selected.inputs[ImportedJointCommitProposalStore.key(root)] !=
+            prior.raw) {
+          throw StateError('History changed.');
+        }
+        await store.verify(selected, () => _alive(generation), lease: _lease!);
+        _alive(generation);
+        _selected = selected;
+        _ready = true;
+      }
+    } catch (_) {
+      if (!isDisposed) _error = 'Joint comparison could not be loaded. Previous history is retained; review the original approved joint plan and reload.';
+    } finally {
+      _release();
+      _busy = false;
+      update();
+    }
+  }
+
+  Future<void> preview(String path, String replacement) async {
+    if (!canPreview) return;
+    final generation = ++_generation;
+    _busy = true;
+    _stopped = false;
+    _error = null;
+    _stale = _proposal != null;
+    update();
+    try {
+      _alive(generation);
+      _lease = store.acquire();
+      await store.verify(_selected!, () => _alive(generation), lease: _lease!);
+      _alive(generation);
+      final value = ImportedJointCommitProposal.create(
+        context: _selected!.context,
+        planRaw: _selected!.planRaw,
+        path: path,
+        replacement: replacement,
+      );
+      store.requireSelection(_selected!);
+      _alive(generation);
+      _proposal = value;
+      _stale = false;
+      _consumed = false;
+    } catch (_) {
+      if (!isDisposed) _error = 'Joint comparison cannot be previewed. Use one captured source path, changed text within16KiB/500lines and the exact current approved joint plan.';
+    } finally {
+      _release();
+      _busy = false;
+      update();
+    }
+  }
+
+  Future<void> save(ImportedJointCommitProposal expected) async {
+    if (!canSave || !identical(expected, _proposal)) return;
+    final generation = ++_generation;
+    _busy = true;
+    _stopped = false;
+    _consumed = true;
+    _error = null;
+    update();
+    try {
+      _alive(generation);
+      _lease = store.acquire();
+      final record = ImportedJointCommitProposalRecord.create(
+        proposal: expected,
+        recordedAt: DateTime.now().toUtc(),
+      );
+      await store.save(
+        record,
+        _selected!,
+        () => _alive(generation),
+        lease: _lease!,
+      );
+      _alive(generation);
+      final selected = store.read();
+      store.requireSelection(selected);
+      if (selected.inputs[ImportedJointCommitProposalStore.key(root)] !=
+          record.encode()) {
+        throw StateError('Saved comparison changed.');
+      }
+      _selected = selected;
+      _saved = record;
+      _stale = false;
+    } catch (_) {
+      if (!isDisposed) {
+        _error = 'Joint comparison save could not be confirmed. Draft and previous displayed history remain; reload before fresh save review.';
+        _stale = true;
+        _ready = false;
+      }
+    } finally {
+      _release();
+      _busy = false;
+      update();
+    }
+  }
+
+  void _release() {
+    final lease = _lease;
+    if (lease != null) {
+      store.release(lease);
+      _lease = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    if (isDisposed) return;
+    _retired = true;
+    _generation++;
+    parent?.removeListener(_parentChanged);
+    parent?.retirement.removeListener(_parentChanged);
+    if (_depth == 0) {
+      super.dispose();
+    } else {
+      _disposePending = true;
+    }
+  }
+}

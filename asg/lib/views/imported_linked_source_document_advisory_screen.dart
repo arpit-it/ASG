@@ -11,6 +11,8 @@ import '../services/runtime_setup_store.dart';
 import 'project_instruction_panel.dart';
 import 'imported_advisory_screen.dart';
 import 'imported_plan_screen.dart';
+import 'imported_joint_commit_proposal_screen.dart';
+import '../controllers/imported_joint_commit_proposal_controller.dart';
 
 class ImportedLinkedSourceDocumentAdvisoryScreen extends StatefulWidget {
   const ImportedLinkedSourceDocumentAdvisoryScreen({
@@ -95,7 +97,20 @@ class _JointState extends State<ImportedLinkedSourceDocumentAdvisoryScreen> {
     if (plan == null) return;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ImportedPlanScreen(controller: plan),
+        builder: (_) => ImportedPlanScreen(
+          controller: plan,
+          onJointProposal: () {
+            final comparison = ImportedJointCommitProposalController.fromPlan(
+              plan,
+            );
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    ImportedJointCommitProposalScreen(controller: comparison),
+              ),
+            );
+          },
+        ),
       ),
     );
   }
