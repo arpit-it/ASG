@@ -411,4 +411,26 @@ class Tests(unittest.TestCase):
 
 
 
+class ResponseCompatibilityTests(unittest.TestCase):
+    def test_default_observer_response_is_byte_identical_without_io(self):
+        data = dict(recheck_id='1'*32, root='/source', metadata_root='/common/worktrees/owned',
+                    common_root='/common', python='/trusted/python', copy_path='/output/run/source',
+                    copy_history_sha256='2'*64, copy_request_sha256='3'*64,
+                    copy_receipt_sha256='4'*64, copy_attempt_id='5'*32, commit='6'*40,
+                    tree='7'*40, expected_fingerprint='8'*64, manifest_files=1,
+                    manifest_directories=2, expected_bytes=3)
+        observer = h.Observer(data, object())
+        facts = dict(observed_tree=data['tree'], observed_fingerprint=data['expected_fingerprint'],
+                     files=1, directories=2, bytes=3, descriptor_peak=4)
+        for reason, observed in [('stopped', None), ('cleanup_uncertain', None),
+                                 (None, facts), (None, {**facts, 'observed_fingerprint':'9'*64})]:
+            with self.subTest(reason=reason, facts=observed), patch.object(h, 'timestamp', return_value='fixed'):
+                expected = h.response(data, observer.digest, reason=reason, facts=observed)
+                actual = observer.response(reason=reason, facts=observed)
+                self.assertEqual(h.canonical(actual).encode(), h.canonical(expected).encode())
+                self.assertEqual(actual['recheck_profile'], h.PROFILE)
+        self.assertEqual(observer.fds, {})
+        self.assertEqual(observer.scans, set())
+
+
 if __name__=='__main__':unittest.main()
