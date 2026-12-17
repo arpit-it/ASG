@@ -2437,6 +2437,69 @@ def sdk_review_request(raw, comparison, reader):
     return data, compared
 
 
+
+# Pure JOINT SDK wire protocol; caller retains its own module/consent checks.
+JOINT_SDK_PROFILE='explicit-joint-isolated-sdk-review-v1'
+
+
+JOINT_SDK_KEYS=('version','scope','review_profile','comparison_request','comparison_receipt_sha256','sdk_root','review_id','source_verified','mutation_authorized','execution_authorized')
+
+
+JOINT_SDK_LINEAGE=('root','metadata_root','common_root','python','original_copy','proposed_copy','copy_history_sha256','edit_history_sha256','copy_attempt_id','edit_attempt_id','copy_request_sha256','copy_receipt_sha256','edit_request_sha256','edit_receipt_sha256','source_request_sha256','source_record_sha256','joint_context_sha256','document_context_sha256','joint_plan_sha256','joint_proposal_sha256','joint_history_sha256','fresh_read_request_sha256','fresh_read_receipt_sha256')
+
+
+def joint_sdk_review_binding(data,compared,digest):
+    return dict(version=1,scope='imported-joint-dart-sdk-review',review_profile=JOINT_SDK_PROFILE,request_sha256=digest,review_id=data['review_id'],comparison_request_sha256=hashlib.sha256(data['comparison_request'].encode()).hexdigest(),comparison_receipt_sha256=data['comparison_receipt_sha256'],**{k:compared[k] for k in JOINT_SDK_LINEAGE},sdk_root=data['sdk_root'])
+
+
+def joint_sdk_review_response(data, compared, digest, reader, *, reason=None, sdk=None, counts=None):
+    if reason is not None and reason not in REFUSAL_REASONS:
+        raise ValueError('Invalid SDK refusal reason.')
+    result = joint_sdk_review_binding(data, compared, digest)
+    result.update(status='refused' if reason else 'reviewed', reason=reason,
+        sdk_identity=None if reason else sdk,
+        descriptor_peak=None if reason else counts['descriptor_peak'],
+        read_bytes=None if reason else counts['read_bytes'],
+        metadata_bytes=None if reason else counts['metadata_bytes'],
+        source_verified=False, project_verified=False, mutation_authorized=False,
+        execution_authorized=False, recorded_at=reader.timestamp())
+    return result
+
+
+def joint_sdk_review_request(raw, comparison, reader):
+    """Strict supplied-data preflight. It never creates ownership or read consent."""
+    if not isinstance(raw, str) or len(raw.encode('utf-8')) > REQUEST_LIMIT:
+        raise ValueError('Invalid SDK review request.')
+    data = json.loads(raw, object_pairs_hook=reader.unique)
+    if (not isinstance(data, dict) or set(data) != set(JOINT_SDK_KEYS)
+            or type(data['version']) is not int or data['version'] != 1
+            or data['scope'] != 'imported-joint-dart-sdk-review-request'
+            or data['review_profile'] != JOINT_SDK_PROFILE
+            or not isinstance(data['comparison_request'], str)
+            or not reader.label(data['comparison_receipt_sha256'], 64)
+            or not reader.label(data['review_id'], 32, True)
+            or not _sdk_path(data['sdk_root'], reader)
+            or any(data[key] is not False for key in ('source_verified', 'mutation_authorized', 'execution_authorized'))):
+        raise ValueError('Invalid SDK review request.')
+    compared = comparison.joint_request(data['comparison_request'], reader)
+    protected = [compared[key] for key in ('root', 'metadata_root', 'common_root', 'python',
+        'original_destination', 'original_copy', 'proposed_destination', 'proposed_copy')]
+    protected.extend((compared['original_destination'] + '/' + compared['original_run'],
+        compared['proposed_destination'] + '/' + compared['proposed_run'],
+        os.path.dirname(compared['python'])))
+    if any(reader.overlaps(data['sdk_root'], value) for value in protected):
+        raise ValueError('Invalid SDK review geometry.')
+    canonical = reader.canonical({key: data[key] for key in JOINT_SDK_KEYS})
+    if canonical != raw:
+        raise ValueError('Noncanonical SDK review request.')
+    digest = hashlib.sha256(raw.encode('utf-8')).hexdigest()
+    worst = joint_sdk_review_response(data, compared, digest, reader, reason='cleanup_uncertain')
+    worst['recorded_at'] = '9999-12-31T23:59:59.123456Z'
+    if _canonical_capacity(worst) > RECEIPT_LIMIT:
+        raise ValueError('Insufficient SDK refusal capacity.')
+    return data, compared
+
+
 def _sdk_identity_json(sample, root, reader):
     if (not isinstance(sample, dict) or set(sample) != set(SDK_IDENTITY_KEYS)
             or sample['root'] != root or not isinstance(sample['version'], str)
