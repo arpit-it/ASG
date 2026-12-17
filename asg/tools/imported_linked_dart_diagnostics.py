@@ -16,7 +16,7 @@ import re
 import stat
 import sys
 import time
-from types import MappingProxyType
+from types import MappingProxyType, ModuleType, FunctionType
 from typing import Callable, Protocol
 
 
@@ -117,17 +117,63 @@ def _runtime_descriptors():
     return max(0, count - 1)
 
 
+class _JointReadonlyAcquisitionProfile:
+    """Closed class marker, never a DTO permission or grant."""
+
+_JOINT_READONLY_ACQUISITION = object()
+
+def _joint_readonly_module_bindings(comparison, reader):
+    # Closed trusted-module consistency, NOT proof of captured original origin.
+    if type(comparison) is not ModuleType or type(reader) is not ModuleType:
+        raise ValueError('Invalid joint readonly module graph.')
+    names = (('canonical','request','joint_request','observer_class','joint_observer_class','joint_response'),
+             ('canonical','signature','timestamp','unique','path','label','overlaps'))
+    groups = []
+    for module, selected in zip((comparison, reader), names):
+        values = tuple(module.__dict__.get(name) for name in selected)
+        if any(type(value) is not FunctionType or value.__globals__ is not module.__dict__ for value in values):
+            raise ValueError('Invalid joint readonly module graph.')
+        groups.append(values)
+    for name in ('Observer','Refusal'):
+        value = reader.__dict__.get(name)
+        if (type(value) is not type or type(value.__init__) is not FunctionType
+                or value.__init__.__globals__ is not reader.__dict__):
+            raise ValueError('Invalid joint readonly module graph.')
+    return tuple(groups) + (reader.Observer, reader.Refusal, reader.COMPONENT, reader.FACTS)
+
+def _require_joint_readonly_module_bindings(comparison, reader, expected):
+    actual = _joint_readonly_module_bindings(comparison, reader)
+    if (any(any(left is not right for left, right in zip(a,b)) for a,b in zip(actual[:2],expected[:2]))
+            or any(left is not right for left,right in zip(actual[2:],expected[2:]))):
+        raise ValueError('Joint readonly module graph changed.')
+
 def acquisition_owner_class(comparison, reader):
     """Extend a live comparison's ownership; never execute run_comparison here."""
-    class AcquisitionOwner(comparison.observer_class(reader)):
+    return _acquisition_owner_class(comparison,reader)
+
+def joint_readonly_acquisition_owner_class(comparison, reader):
+    return _acquisition_owner_class(comparison,reader,_JOINT_READONLY_ACQUISITION)
+
+def _acquisition_owner_class(comparison,reader,profile=None):
+    if profile is not None and profile is not _JOINT_READONLY_ACQUISITION:
+        raise ValueError('Invalid closed acquisition profile.')
+    joint = profile is _JOINT_READONLY_ACQUISITION
+    bindings = _joint_readonly_module_bindings(comparison, reader) if joint else None
+    class AcquisitionOwner(comparison.joint_observer_class(reader) if joint else comparison.observer_class(reader)):
         def __init__(self, data, candidate):
             if sys.platform != 'darwin':
                 raise reader.Refusal('unsupported_host')
+            if joint:
+                _require_joint_readonly_module_bindings(comparison, reader, bindings)
             try:
-                data = comparison.request(comparison.canonical(data), reader)
+                data = (comparison.joint_request if joint else comparison.request)(comparison.canonical(data), reader)
             except (ValueError, TypeError, UnicodeError):
                 raise reader.Refusal('invalid_output') from None
+            if joint:
+                _require_joint_readonly_module_bindings(comparison, reader, bindings)
             super().__init__(data, candidate)
+            if joint:
+                _require_joint_readonly_module_bindings(comparison, reader, bindings)
             if _runtime_descriptors() > BASELINE_FDS:
                 raise reader.Refusal('descriptor_limit')
             self.sdk_budget = AcquisitionBudget(reader.Refusal)
@@ -158,6 +204,78 @@ def acquisition_owner_class(comparison, reader):
                 raise reader.Refusal('invalid_output')
             super().check()
 
+        def acquired(self, fd):
+            if joint:
+                self.check()
+                raise reader.Refusal('invalid_output') # No external FD registration.
+            return super().acquired(fd)
+
+        def open(self, name, flags, parent=None):
+            if not joint:
+                return super().open(name, flags, parent)
+            self.check()
+            allowed = (os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY,
+                       os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                       os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_DIRECTORY)
+            if type(flags) is not int or flags not in allowed:
+                raise reader.Refusal('invalid_output')
+            if parent is None:
+                if type(name) is not str or name != '/':
+                    raise reader.Refusal('invalid_output')
+            else:
+                if (type(parent) is not int or parent not in self.fds
+                        or type(name) not in (str, bytes)
+                        or name in ('', '.', '..', b'', b'.', b'..')
+                        or ('/' in name or '\0' in name if type(name) is str else b'/' in name or b'\0' in name)):
+                    raise reader.Refusal('invalid_output')
+                import fcntl
+                info = os.fstat(parent)
+                if (reader.signature(info)[:2] != self.fds[parent]
+                        or fcntl.fcntl(parent, fcntl.F_GETFL) & os.O_ACCMODE != os.O_RDONLY):
+                    raise reader.Refusal('input_changed')
+            self.reserve()
+            return super().acquired(os.open(name, flags, dir_fd=parent))
+
+        def dup(self, fd):
+            if not joint:
+                return super().dup(fd)
+            self.check()
+            if type(fd) is not int or fd not in self.fds:
+                raise reader.Refusal('invalid_output')
+            import fcntl
+            info = os.fstat(fd)
+            if (reader.signature(info)[:2] != self.fds[fd]
+                    or fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_ACCMODE != os.O_RDONLY):
+                raise reader.Refusal('input_changed')
+            self.reserve()
+            value = super().acquired(os.dup(fd))
+            if (self.fds[value] != self.fds[fd]
+                    or fcntl.fcntl(value, fcntl.F_GETFL) & os.O_ACCMODE != os.O_RDONLY):
+                raise reader.Refusal('input_changed')
+            return value
+
+        def ancestry(self, fd):
+            if not joint:
+                return super().ancestry(fd)
+            # Same original bounded containment walk. Raw open cannot request
+            # traversal; only this literal readonly ancestor primitive may do so.
+            values = set()
+            current = self.dup(fd)
+            try:
+                for _ in range(2049):
+                    before = reader.signature(os.fstat(current))[:2]
+                    values.add(before)
+                    self.reserve()
+                    parent = super().acquired(os.open('..', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=current))
+                    after = reader.signature(os.fstat(parent))[:2]
+                    self.close(current); current = parent
+                    if before == after:
+                        return values
+                raise reader.Refusal('output_limit')
+            finally:
+                if current in self.fds:
+                    self.close(current)
+
         def reserve(self):
             self.check()
             used = BASELINE_FDS + len(self.fds) + len(self.scans)
@@ -166,6 +284,9 @@ def acquisition_owner_class(comparison, reader):
             self.peak = max(self.peak, used + 1)
 
         def _retain_parent_retirement(self, parents, current, retire):
+            if joint:
+                self.check()
+                raise reader.Refusal('invalid_output')
             # Internal deferred cleanup, not original consent. Capture actual
             # epoch objects here; caller-supplied numbers alone never suffice.
             self.check()
@@ -190,13 +311,20 @@ def acquisition_owner_class(comparison, reader):
             if (not self._copies_matching or candidate is not self.candidate
                     or comparison_module is not comparison or reader_module is not reader):
                 raise reader.Refusal('invalid_output')
-            data, compared = sdk_review_request(raw, comparison, reader)
+            if joint:
+                _require_joint_readonly_module_bindings(comparison, reader, bindings)
+            data, compared = (joint_sdk_review_request if joint else sdk_review_request)(raw, comparison, reader)
+            if joint:
+                _require_joint_readonly_module_bindings(comparison, reader, bindings)
             if compared != self.intent:
                 raise reader.Refusal('input_changed')
             self.check()
             return data
 
         def _open_parent_directory(self, parent, check_original):
+            if joint:
+                self.check()
+                raise reader.Refusal('invalid_output')
             # Native acquisition primitive only, NOT original-producer consent,
             # SDK trust or a workspace grant. The private transport must bind
             # actual original objects before supplying this current-parent fence.
@@ -282,6 +410,9 @@ def acquisition_owner_class(comparison, reader):
                 self._sdk_parent_borrowing = False
 
         def _open_parent_directories(self, parents, check_original):
+            if joint:
+                self.check()
+                raise reader.Refusal('invalid_output')
             import fcntl
             # All-or-refuse acquisition only; the original transport still owns
             # authentication, current-parent fences and the shared deadline.
@@ -428,6 +559,9 @@ def acquisition_owner_class(comparison, reader):
             must equal both previously acquired copy catalogs. No output is
             created and neither saved metadata nor these bytes admit execution.
             """
+            if joint:
+                self.check()
+                raise reader.Refusal('invalid_output')
             manifest = support_manifest(raw_manifest, self.intent,
                                         self.intent['after_byte_length'], reader)
             if (not isinstance(original_sdk, SdkAcquisition)
@@ -594,6 +728,10 @@ def acquisition_owner_class(comparison, reader):
             if self.uncertain or self.fds or self.scans:
                 raise reader.Refusal('cleanup_uncertain')
 
+    if joint:
+        class JointReadonlyAcquisitionOwner(AcquisitionOwner, _JointReadonlyAcquisitionProfile):
+            pass
+        return JointReadonlyAcquisitionOwner
     return AcquisitionOwner
 
 
@@ -945,6 +1083,8 @@ class OwnedJobScratchGrant:
 
     def __init__(self, owner, *, held_fd, path, expected_identity):
         owner.check()
+        if isinstance(owner, _JointReadonlyAcquisitionProfile):
+            raise owner.sdk_reader.Refusal('invalid_output')
         # One output role per owner keeps the existing original+clone pair
         # bounded. Failed preparations cannot obtain a reset/replacement grant.
         if (self._role == 'sdk' and owner._job_scratch
