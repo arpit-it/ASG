@@ -7,6 +7,8 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as path;
 
 import 'imported_linked_dart_diagnostics.dart';
+import 'imported_joint_dart_diagnostics.dart';
+import 'original_dart_staging_request.dart';
 
 /// Continuity labels supplied by the trusted current native launch, not consent,
 /// transferable creator provenance or a capability restored from request JSON.
@@ -182,17 +184,73 @@ final class ImportedLinkedDartWorkspaceLaunch {
     required ImportedLinkedDartDiagnosticsRequest request,
     required Map<String, String> assets,
     required int budgetMilliseconds,
+  }) => ImportedLinkedDartWorkspaceLaunch._sourceOnlyOriginal(
+    transportRoot: transportRoot,
+    transportDevice: transportDevice,
+    transportInode: transportInode,
+    workspaceRoot: workspaceRoot,
+    workspaceDevice: workspaceDevice,
+    workspaceInode: workspaceInode,
+    stagingDevice: stagingDevice,
+    stagingInode: stagingInode,
+    nonce: nonce,
+    request: OriginalDartStagingRequest.linked(request),
+    assets: assets,
+    budgetMilliseconds: budgetMilliseconds,
+  );
+  factory ImportedLinkedDartWorkspaceLaunch.createJointSourceOnlyStaging({
+    required String transportRoot,
+    required int transportDevice,
+    required int transportInode,
+    required String workspaceRoot,
+    required int workspaceDevice,
+    required int workspaceInode,
+    required int stagingDevice,
+    required int stagingInode,
+    required String nonce,
+    required ImportedJointDartDiagnosticsRequest request,
+    required Map<String, String> assets,
+    required int budgetMilliseconds,
+  }) => ImportedLinkedDartWorkspaceLaunch._sourceOnlyOriginal(
+    transportRoot: transportRoot,
+    transportDevice: transportDevice,
+    transportInode: transportInode,
+    workspaceRoot: workspaceRoot,
+    workspaceDevice: workspaceDevice,
+    workspaceInode: workspaceInode,
+    stagingDevice: stagingDevice,
+    stagingInode: stagingInode,
+    nonce: nonce,
+    request: OriginalDartStagingRequest.joint(request),
+    assets: assets,
+    budgetMilliseconds: budgetMilliseconds,
+  );
+  factory ImportedLinkedDartWorkspaceLaunch._sourceOnlyOriginal({
+    required String transportRoot,
+    required int transportDevice,
+    required int transportInode,
+    required String workspaceRoot,
+    required int workspaceDevice,
+    required int workspaceInode,
+    required int stagingDevice,
+    required int stagingInode,
+    required String nonce,
+    required OriginalDartStagingRequest request,
+    required Map<String, String> assets,
+    required int budgetMilliseconds,
   }) {
-    if (request.supportManifest != null ||
+    if (request.hasCapturedSupport ||
         request.diagnosticsProfile !=
-            ImportedLinkedDartDiagnosticsRequest.profile ||
+            (request.domain == OriginalDartStagingDomain.jointSourceOnly
+                ? ImportedJointDartDiagnosticsRequest.profile
+                : ImportedLinkedDartDiagnosticsRequest.profile) ||
         stagingDevice != workspaceDevice ||
         stagingInode <= 0 ||
         stagingInode == workspaceInode ||
         (stagingDevice == transportDevice && stagingInode == transportInode)) {
       throw const FormatException('Invalid fixed staging parent labels.');
     }
-    final legacy = ImportedLinkedDartWorkspaceLaunch.create(
+    final legacy = ImportedLinkedDartWorkspaceLaunch._createOriginal(
       transportRoot: transportRoot,
       transportDevice: transportDevice,
       transportInode: transportInode,
@@ -209,8 +267,11 @@ final class ImportedLinkedDartWorkspaceLaunch {
       throw const FormatException('Staging parent label exceeds its bound.');
     }
     final data = jsonDecode(legacy.contextJson) as Map<String, dynamic>;
-    data['version'] = 4;
-    data['scope'] = 'imported-linked-dart-source-only-staging-launch';
+    data['version'] =
+        request.domain == OriginalDartStagingDomain.jointSourceOnly ? 5 : 4;
+    data['scope'] = request.domain == OriginalDartStagingDomain.jointSourceOnly
+        ? 'imported-joint-dart-source-only-staging-launch'
+        : 'imported-linked-dart-source-only-staging-launch';
     data['staging_root'] = stageRoot;
     data['staging_device'] = stagingDevice;
     data['staging_inode'] = stagingInode;
@@ -234,6 +295,29 @@ final class ImportedLinkedDartWorkspaceLaunch {
     required int workspaceInode,
     required String nonce,
     required ImportedLinkedDartDiagnosticsRequest request,
+    required Map<String, String> assets,
+    required int budgetMilliseconds,
+  }) => ImportedLinkedDartWorkspaceLaunch._createOriginal(
+    transportRoot: transportRoot,
+    transportDevice: transportDevice,
+    transportInode: transportInode,
+    workspaceRoot: workspaceRoot,
+    workspaceDevice: workspaceDevice,
+    workspaceInode: workspaceInode,
+    nonce: nonce,
+    request: OriginalDartStagingRequest.linked(request),
+    assets: assets,
+    budgetMilliseconds: budgetMilliseconds,
+  );
+  factory ImportedLinkedDartWorkspaceLaunch._createOriginal({
+    required String transportRoot,
+    required int transportDevice,
+    required int transportInode,
+    required String workspaceRoot,
+    required int workspaceDevice,
+    required int workspaceInode,
+    required String nonce,
+    required OriginalDartStagingRequest request,
     required Map<String, String> assets,
     required int budgetMilliseconds,
   }) {
@@ -271,13 +355,13 @@ final class ImportedLinkedDartWorkspaceLaunch {
           (workspaceDevice != transportDevice ||
               workspaceInode != transportInode),
     );
-    final compared = request.comparison;
+    final compared = request.scope;
     for (final protected in [
       transportRoot,
       ...compared.protectedRoots,
       compared.originalDestination,
       compared.proposedDestination,
-      request.sdkReviewRequest.sdkRoot,
+      request.scope.sdkRoot,
       path.posix.dirname(request.python),
     ]) {
       final left = workspaceRoot.toLowerCase(), right = protected.toLowerCase();
@@ -328,6 +412,24 @@ final class ImportedLinkedDartTransportPayload {
     required ImportedLinkedDartWorkspaceLaunch launch,
     required ImportedLinkedDartDiagnosticsRequest request,
     required Map<String, String> assets,
+  }) => ImportedLinkedDartTransportPayload._captureOriginal(
+    launch: launch,
+    request: OriginalDartStagingRequest.linked(request),
+    assets: assets,
+  );
+  factory ImportedLinkedDartTransportPayload.captureJoint({
+    required ImportedLinkedDartWorkspaceLaunch launch,
+    required ImportedJointDartDiagnosticsRequest request,
+    required Map<String, String> assets,
+  }) => ImportedLinkedDartTransportPayload._captureOriginal(
+    launch: launch,
+    request: OriginalDartStagingRequest.joint(request),
+    assets: assets,
+  );
+  factory ImportedLinkedDartTransportPayload._captureOriginal({
+    required ImportedLinkedDartWorkspaceLaunch launch,
+    required OriginalDartStagingRequest request,
+    required Map<String, String> assets,
   }) {
     void require(bool value) {
       if (!value) throw const FormatException('Fixed transport bytes changed.');
@@ -336,6 +438,13 @@ final class ImportedLinkedDartTransportPayload {
     final names = ImportedLinkedDartBootstrapLaunch.names;
     require(assets.length == names.length && names.every(assets.containsKey));
     final context = jsonDecode(launch.contextJson) as Map<String, dynamic>;
+    if (request.domain == OriginalDartStagingDomain.jointSourceOnly) {
+      require(
+        context['version'] == 5 &&
+            context['scope'] ==
+                'imported-joint-dart-source-only-staging-launch',
+      );
+    }
     final manifest = context['assets'] as List<dynamic>;
     require(request.digest == launch.requestDigest);
     final result = <ImportedLinkedDartTransportFile>[];
