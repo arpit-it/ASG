@@ -1,0 +1,345 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+import 'dart:async';
+import 'dart:math';
+
+import '../models/imported_joint_dart_sdk_review.dart';
+import '../models/imported_joint_commit_edit_comparison_request.dart';
+import '../models/imported_joint_commit_edit_comparison_observation.dart';
+import '../services/imported_joint_dart_sdk_review_host.dart';
+import '../services/imported_joint_dart_sdk_review_store.dart';
+import 'base_controller.dart';
+
+class ImportedJointDartSdkReviewController extends BaseController {
+  ImportedJointDartSdkReviewController({
+    required this.compared,
+    required this.observation,
+    required this.store,
+    required this.host,
+    String Function()? comparisonId,
+  }) : _comparisonId = comparisonId ?? _nonce;
+  final ImportedJointCommitEditComparisonRequest compared;
+  final ImportedJointCommitEditComparisonObservation observation;
+  String get root => compared.root;
+  final ImportedJointDartSdkReviewStore store;
+  final ImportedJointDartSdkReviewHost host;
+  final String Function() _comparisonId;
+  ImportedJointDartSdkReviewSelection? _selected;
+  ImportedJointDartSdkReviewRequest? _request;
+  ImportedJointDartSdkReviewRequest? _resultRequest, _lastObservedRequest;
+  ImportedJointDartSdkReviewObservation? _result, _lastObserved;
+  Map<String, String?>? _resultInputs;
+  Object? _lease;
+  int _generation = 0, _notificationDepth = 0;
+  bool _retired = false, _notifierDisposePending = false;
+  @override
+  bool get isDisposed => _retired || super.isDisposed;
+
+  @override
+  void update() {
+    if (isDisposed) return;
+    _notificationDepth++;
+    try {
+      super.update();
+    } finally {
+      _notificationDepth--;
+      if (_notificationDepth == 0 && _notifierDisposePending) {
+        _notifierDisposePending = false;
+        super.dispose();
+      }
+    }
+  }
+
+  bool _busy = false,
+      _checking = false,
+      _stopped = false,
+      _ready = false,
+      _resultValid = false,
+      _cleanupBlocked = false,
+      _inFlight = false;
+  bool _cancelPending = false, _disposePending = false;
+  Future<void>? _cancelFuture, _disposeFuture;
+  Future<void>? get cleanupFuture => _disposeFuture ?? _cancelFuture;
+  String? _error;
+  ImportedJointDartSdkReviewRequest? get request => _request;
+  ImportedJointDartSdkReviewRequest? get resultRequest => _resultRequest;
+  ImportedJointDartSdkReviewObservation? get result => _result;
+  ImportedJointDartSdkReviewObservation? get lastObserved => _lastObserved;
+  ImportedJointDartSdkReviewRequest? get lastObservedRequest =>
+      _lastObservedRequest;
+  String? get error => _error;
+  bool get busy => _busy || _inFlight || _cancelPending || _disposePending;
+  bool get cleanupUncertain => _cleanupBlocked || !host.cleanupConfirmed;
+  bool get workerBlocked => store.readBusy && _lease == null;
+  bool get canStop =>
+      !isDisposed && _busy && _checking && _lease != null && !_stopped;
+  bool get canReview =>
+      !isDisposed &&
+      !busy &&
+      _ready &&
+      host.supported &&
+      !cleanupUncertain &&
+      !store.readBusy &&
+      !stale &&
+      !isDisposed &&
+      !busy &&
+      _ready &&
+      !cleanupUncertain;
+  bool get stale {
+    try {
+      final selected = _selected;
+      if (isDisposed || selected == null) return true;
+      store.requireInputs(selected.inputs);
+      return isDisposed || !identical(_selected, selected);
+    } catch (_) {
+      return true;
+    }
+  }
+
+  bool get resultCurrent {
+    final selected = _selected,
+        result = _result,
+        resultRequest = _resultRequest,
+        inputs = _resultInputs;
+    if (isDisposed ||
+        !_resultValid ||
+        _result == null ||
+        _stopped ||
+        _resultRequest?.digest != request?.digest ||
+        _resultInputs == null) {
+      return false;
+    }
+    try {
+      store.requireInputs(inputs!);
+      return !isDisposed &&
+          !_stopped &&
+          _resultValid &&
+          identical(_selected, selected) &&
+          identical(_result, result) &&
+          identical(_resultRequest, resultRequest) &&
+          identical(_resultInputs, inputs);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static String _nonce() {
+    final random = Random.secure();
+    return List.generate(
+      16,
+      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+  }
+
+  void _alive(int generation) {
+    if (isDisposed || generation != _generation) {
+      throw StateError('SDK review closed.');
+    }
+    if (_lease != null) store.requireLease(_lease!);
+  }
+
+  void _success(int generation) {
+    _alive(generation);
+    if (_stopped) throw StateError('SDK review stopped.');
+  }
+
+  Future<void> load(String sdkRoot) async {
+    if (isDisposed || busy || cleanupUncertain) return;
+    final generation = ++_generation;
+    _busy = true;
+    _ready = false;
+    _selected = null;
+    _resultValid = false;
+    _stopped = false;
+    _error = null;
+    update();
+    try {
+      _success(generation);
+      _lease = store.acquire();
+      final selected = await store.select(
+        compared,
+        observation,
+        lease: _lease!,
+        alive: () => _success(generation),
+      );
+      await store.verify(selected, () => _success(generation), lease: _lease!);
+      _success(generation);
+      final prepared = await store.sdkReviewRequest(
+        selected,
+        sdkRoot: sdkRoot,
+        reviewId: _comparisonId(),
+        lease: _lease!,
+        alive: () => _success(generation),
+      );
+      _success(generation);
+      _selected = selected;
+      _request = prepared;
+      _ready = true;
+    } catch (_) {
+      if (!isDisposed) {
+        _error = 'Saved joint SDK review inputs cannot be read. Resolve pending recovery and check the current trusted Python configuration, then reopen history.';
+      }
+    } finally {
+      _releaseIfSafe();
+      _busy = false;
+      update();
+    }
+  }
+
+  Future<void> reviewSdk(ImportedJointDartSdkReviewRequest expected) async {
+    if (isDisposed || busy) return;
+    if (!canReview || !identical(expected, request)) {
+      _error =
+          'Selected copy review changed. Reload before reviewing SDK identity.';
+      update();
+      return;
+    }
+    try {
+      _lease = store.acquire();
+    } catch (_) {
+      _error =
+          'Another source worker owns cleanup. Wait for confirmed cleanup.';
+      update();
+      return;
+    }
+    final generation = ++_generation;
+    _busy = true;
+    _checking = true;
+    _inFlight = true;
+    _ready = false;
+    _resultValid = false;
+    _stopped = false;
+    _error = null;
+    update();
+    try {
+      _success(generation);
+      final selected = _selected!;
+      await store.verify(selected, () => _success(generation), lease: _lease!);
+      _success(generation);
+      final value = await host.reviewSdk(expected);
+      _observeCleanup(value);
+      _success(generation);
+      if (value.requestDigest != expected.digest || cleanupUncertain) {
+        throw StateError('SDK identity review unconfirmed.');
+      }
+      await store.verify(selected, () => _success(generation), lease: _lease!);
+      _success(generation);
+      if (value.status != ImportedJointDartSdkReviewStatus.refused) {
+        _lastObserved = value;
+        _lastObservedRequest = expected;
+      }
+      _result = value;
+      _resultValid = true;
+      _resultRequest = expected;
+      _resultInputs = selected.inputs;
+      if (value.status == ImportedJointDartSdkReviewStatus.refused) {
+        _error = 'No current SDK identity observation was confirmed. Reopen history after checking pending recovery.';
+      }
+    } catch (_) {
+      _observeCleanup(host.lastObservation);
+      if (!isDisposed) {
+        _error = !cleanupUncertain
+            ? 'SDK identity review stopped, changed inputs or could not be confirmed. Any previous result is historical; saved copy history and outputs are unchanged.'
+            : 'SDK review cleanup is unconfirmed. Shared ownership is retained; reconcile the worker before reopening.';
+      }
+    } finally {
+      if (_cancelPending) {
+        await _cancelFuture;
+      } else if (!host.cleanupConfirmed) {
+        await _cancelOwned();
+      }
+      _observeCleanup(host.lastObservation);
+      _inFlight = false;
+      _releaseIfSafe();
+      _busy = false;
+      _checking = false;
+      update();
+    }
+  }
+
+  Future<void> stop() async {
+    if (!canStop) return;
+    _stopped = true;
+    await _cancelOwned(notify: true);
+  }
+
+  Future<void> _cancelOwned({bool notify = false}) {
+    if (_cancelPending) {
+      if (notify) update();
+      return _cancelFuture!;
+    }
+    _cancelPending = true;
+    // Register the original cleanup future before callbacks or notifications.
+    final future = Future<void>.microtask(_settleCancellation);
+    _cancelFuture = future;
+    if (notify) update();
+    return future;
+  }
+
+  Future<void> _settleCancellation() async {
+    try {
+      await host.cancel();
+    } catch (_) {
+      _cleanupBlocked = true;
+      if (!isDisposed) {
+        _error = 'SDK review cleanup is unconfirmed. New work remains blocked.';
+      }
+    } finally {
+      _observeCleanup(host.lastObservation);
+      _cancelPending = false;
+      _releaseIfSafe();
+      update();
+    }
+  }
+
+  void _observeCleanup(ImportedJointDartSdkReviewObservation? value) {
+    if (value?.cleanupUncertain == true) _cleanupBlocked = true;
+  }
+
+  void _releaseIfSafe() {
+    final lease = _lease;
+    if (_inFlight ||
+        _cancelPending ||
+        _disposePending ||
+        cleanupUncertain ||
+        lease == null) {
+      return;
+    }
+    try {
+      store.requireLease(lease);
+      store.release(lease);
+      _lease = null;
+    } catch (_) {
+      _cleanupBlocked = true;
+    }
+  }
+
+  @override
+  void dispose() {
+    if (isDisposed) return;
+    _retired = true;
+    _generation++;
+    _stopped = true;
+    _disposePending = true;
+    // Retire immediately. Only notifier teardown waits for notification unwind.
+    if (_notificationDepth == 0) {
+      super.dispose();
+    } else {
+      _notifierDisposePending = true;
+    }
+    _disposeFuture = _settleDisposal();
+  }
+
+  Future<void> _settleDisposal() async {
+    try {
+      await host.dispose();
+    } catch (_) {
+      _cleanupBlocked = true;
+    } finally {
+      _observeCleanup(host.lastObservation);
+      _disposePending = false;
+      // The original app/codec frame still owns settlement and its lease.
+      if (!_busy) _releaseIfSafe();
+    }
+  }
+}
