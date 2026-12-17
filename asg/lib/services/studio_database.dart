@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import '../models/imported_joint_commit_copy_record.dart';
+import 'imported_joint_commit_copy_store.dart';
 import '../models/imported_joint_commit_proposal_record.dart';
 import 'imported_joint_commit_proposal_store.dart';
 
@@ -200,6 +202,7 @@ class StudioDatabase implements ModelSettingsRecoveryStorage {
             !record.key.startsWith(ImportedJointCommitProposalStore.prefix) &&
             !record.key.startsWith(ImportedCommitCopyStore.prefix) &&
             !record.key.startsWith(ImportedLinkedCommitCopyStore.prefix) &&
+            !record.key.startsWith(ImportedJointCommitCopyStore.prefix) &&
             !record.key.startsWith(ImportedCommitEditStore.prefix) &&
             !record.key.startsWith(ImportedLinkedCommitEditStore.prefix) &&
             !record.key.startsWith(ImportedLinkedCommitSourceStore.prefix) &&
@@ -349,6 +352,15 @@ class StudioDatabase implements ModelSettingsRecoveryStorage {
       final record = ImportedCommitEditRecord.decode(value);
       if (key != ImportedCommitEditStore.key(record.root)) {
         throw const FormatException('Proposed-copy history identity changed.');
+      }
+      return;
+    }
+    if (key.startsWith(ImportedJointCommitCopyStore.prefix)) {
+      final record = ImportedJointCommitCopyRecord.decode(value);
+      if (key != ImportedJointCommitCopyStore.key(record.root)) {
+        throw const FormatException(
+          'Joint original-copy history root does not match its key.',
+        );
       }
       return;
     }

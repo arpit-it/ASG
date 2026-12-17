@@ -3,9 +3,15 @@
 
 import 'dart:io';
 
+import 'package:asg/models/imported_joint_commit_copy_record.dart';
+import 'package:asg/models/imported_linked_commit_copy_record.dart';
+import 'package:asg/services/imported_joint_commit_copy_store.dart';
+import 'package:asg/services/imported_linked_commit_copy_store.dart';
+
 import 'package:asg/services/imported_joint_commit_proposal_store.dart';
 
 import 'imported_joint_commit_proposal_test.dart' show comparisonRecord;
+import 'imported_joint_commit_copy_wire_test.dart' show jointCopyRequest;
 
 import 'package:asg/models/imported_head_index_read_journal.dart';
 import 'package:asg/services/imported_head_index_read_journal_store.dart';
@@ -39,6 +45,119 @@ import 'session_proposal_request_test.dart' show requestMetadata;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('joint copy journal binds root and refuses cross-profile records', () {
+    const root = '/joint-copy-project';
+    final raw = ImportedJointCommitCopyRecord.empty(root).recordJson;
+    final key = ImportedJointCommitCopyStore.key(root);
+    expect(() => StudioDatabase.validate(key, raw), returnsNormally);
+    expect(
+      () => StudioDatabase.validate(
+        ImportedJointCommitCopyStore.key('/other'),
+        raw,
+      ),
+      throwsFormatException,
+    );
+    expect(
+      () => StudioDatabase.validate(key.replaceFirst('.v1.', '.v2.'), raw),
+      throwsFormatException,
+    );
+    final legacyRaw = ImportedLinkedCommitCopyRecord.empty(root).recordJson;
+    final legacyKey = ImportedLinkedCommitCopyStore.key(root);
+    expect(
+      () => StudioDatabase.validate(key, legacyRaw),
+      throwsFormatException,
+    );
+    expect(
+      () => StudioDatabase.validate(legacyKey, raw),
+      throwsFormatException,
+    );
+    expect(
+      () => StudioDatabase.validate(legacyKey, legacyRaw),
+      returnsNormally,
+    );
+    final fields = jsonDecode(raw) as Map<String, dynamic>;
+    expect(
+      () =>
+          StudioDatabase.validate(key, jsonEncode({...fields, 'version': 1.0})),
+      throwsFormatException,
+    );
+    expect(
+      () => StudioDatabase.validate(
+        key,
+        jsonEncode({...fields, 'authorizes_copy': true}),
+      ),
+      throwsFormatException,
+    );
+  });
+
+  test(
+    'joint copy history real reopen retains rows and isolates corruption',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'asg-joint-copy-db-',
+      );
+      final databasePath = '${directory.path}/records.db';
+      final request = jointCopyRequest();
+      final key = ImportedJointCommitCopyStore.key(request.root);
+      final pending = ImportedJointCommitCopyRecord.empty(request.root)
+          .begin(request, DateTime.utc(2026, 12, 17));
+      final raw = pending.recordJson;
+      final legacyKey = ImportedLinkedCommitCopyStore.key(request.root);
+      final legacyRaw = ImportedLinkedCommitCopyRecord.empty(request.root)
+          .recordJson;
+      final rows = StoreRef<String, String>('records');
+      var database = await databaseFactoryIo.openDatabase(databasePath);
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      try {
+        var records = await StudioDatabase.migrate(database, preferences);
+        await ModelSettingsStore(records).save(const LocalModelConfig());
+        await records.setString(key, raw);
+        await records.setString(legacyKey, legacyRaw);
+        final before = {
+          for (final row in await rows.find(database)) row.key: row.value,
+        };
+        await database.close();
+        database = await databaseFactoryIo.openDatabase(databasePath);
+        records = await StudioDatabase.migrate(database, preferences);
+        expect(records.getString(key), raw);
+        expect(records.getString(legacyKey), legacyRaw);
+        final restored = ImportedJointCommitCopyRecord.decode(
+          records.getString(key)!,
+        );
+        expect(restored.needsRecovery, true);
+        expect(restored.latest!.request.requestJson, request.requestJson);
+        expect(
+          restored.latest!.request.sourceRecord.data,
+          request.sourceRecord.data,
+        );
+        expect(restored.latest!.request.saved.encode(), request.saved.encode());
+        expect(restored.latest!.request.authorizesCopy, false);
+
+        expect({
+          for (final row in await rows.find(database)) row.key: row.value,
+        }, before);
+        await rows.record(key).put(database, 'corrupt joint copy journal');
+        await database.close();
+        database = await databaseFactoryIo.openDatabase(databasePath);
+        records = await StudioDatabase.migrate(database, preferences);
+        expect(() => records.getString(key), throwsFormatException);
+        expect(
+          await rows.record(key).get(database),
+          'corrupt joint copy journal',
+        );
+        expect(records.getString(legacyKey), legacyRaw);
+        expect(
+          ModelSettingsStore(records).load().model,
+          LocalModelConfig.defaultModel,
+        );
+      } finally {
+        await database.close();
+        await directory.delete(recursive: true);
+      }
+    },
+  );
+
   test('joint comparison registry binds exact root and leaves legacy prefixes strict', () {
     final record = comparisonRecord(),
         key = ImportedJointCommitProposalStore.key(comparisonRecord().root);

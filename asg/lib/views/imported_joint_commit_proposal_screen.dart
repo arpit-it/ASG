@@ -7,6 +7,10 @@ import 'package:flutter/material.dart';
 import '../controllers/imported_joint_commit_proposal_controller.dart';
 import '../models/imported_joint_commit_proposal.dart';
 import 'source_diff_view.dart';
+import 'imported_joint_commit_copy_screen.dart';
+import '../controllers/imported_joint_commit_copy_controller.dart';
+import '../services/imported_joint_commit_copy_store.dart';
+import '../services/imported_joint_commit_copy_host_factory.dart';
 
 class ImportedJointCommitProposalScreen extends StatefulWidget {
   const ImportedJointCommitProposalScreen({
@@ -115,6 +119,23 @@ class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
     SelectableText('Before SHA-256: ${p.source.digest}'),
     SelectableText('After SHA-256: ${p.afterHash}'),
   ];
+  void _openCopy({bool historyOnly = false}) {
+    final capture = historyOnly ? null : c.captureOriginalCopy();
+    if (!historyOnly && capture == null) return;
+    final controller = ImportedJointCommitCopyController(
+      root: c.root,
+      parent: historyOnly ? null : c,
+      inspection: capture?.plans.selection.inspection,
+      store: ImportedJointCommitCopyStore(c.store.records, original: capture),
+      host: createImportedJointCommitCopyHost(),
+    );
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ImportedJointCommitCopyScreen(controller: controller),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
@@ -211,6 +232,15 @@ class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
               'Reopening history never restores plan consent, a live review owner, or copy/edit/run authority.',
             ),
           ],
+          if (!c.historyOnly)
+            OutlinedButton(
+              onPressed: c.canReviewOriginalCopy ? _openCopy : null,
+              child: const Text('Review separate original-only copy'),
+            ),
+          OutlinedButton(
+            onPressed: c.busy ? null : () => _openCopy(historyOnly: true),
+            child: const Text('Open joint original-copy history'),
+          ),
         ],
       ),
     ),

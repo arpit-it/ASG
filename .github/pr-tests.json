@@ -47,8 +47,18 @@
     "asg/test/imported_linked_commit_copy_observation_test.dart",
     "asg/test/imported_linked_commit_copy_state_test.dart",
     "asg/test/imported_linked_commit_copy_ui_test.dart",
-    "asg/test/project_source_panel_test.dart"
+    "asg/test/project_source_panel_test.dart",
+    "asg/test/imported_joint_commit_copy_wire_test.dart",
+    "asg/test/imported_joint_commit_copy_store_test.dart",
+    "asg/test/imported_joint_commit_copy_controller_test.dart",
+    "asg/test/imported_joint_commit_copy_host_native_test.dart",
+    "asg/test/imported_joint_commit_copy_screen_test.dart",
+    "asg/test/imported_linked_commit_copy_controller_test.dart",
+    "asg/test/imported_linked_commit_copy_host_test.dart"
   ],
   "browser": [],
-  "python": []
+  "python": [
+    "asg/tools/test_imported_joint_commit_copy.py",
+    "asg/tools/test_imported_linked_commit_copy.py"
+  ]
 }

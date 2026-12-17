@@ -1,11 +1,37 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 import 'base_controller.dart';
+
+import 'package:flutter/foundation.dart';
+
+import '../services/imported_joint_commit_copy_store.dart';
 import 'imported_linked_source_document_plan_controller.dart';
 import '../models/imported_joint_commit_proposal.dart';
 import '../models/imported_joint_commit_proposal_record.dart';
 import '../services/imported_joint_commit_proposal_store.dart';
 import '../services/saved_linked_source_document_plan_store.dart';
+
+final class _OriginalJointCopyCapture implements JointOriginalCopyCapture {
+  _OriginalJointCopyCapture(
+    this.owner,
+    this.selected,
+    this.comparison,
+    this.proposal,
+    this.generation,
+  );
+  final ImportedJointCommitProposalController owner;
+  final JointComparisonSelection selected;
+  @override
+  final ImportedJointCommitProposalRecord comparison;
+  final ImportedJointCommitProposal proposal;
+  final int generation;
+  @override
+  SavedLinkedSourceDocumentPlanStore get plans => owner.store.planStore!;
+  @override
+  bool ownsComparison(Object value) => identical(owner, value);
+  @override
+  void requireCurrent() => owner._requireOriginalCopy(this);
+}
 
 class ImportedJointCommitProposalController extends BaseController {
   ImportedJointCommitProposalController({
@@ -72,6 +98,61 @@ class ImportedJointCommitProposalController extends BaseController {
         _disposePending = false;
         super.dispose();
       }
+    }
+  }
+
+  final _retirement = ValueNotifier<bool>(false);
+
+  /// Final lifecycle signal only; never restores or grants copy consent.
+  ValueListenable<bool> get retirement => _retirement;
+  bool get canReviewOriginalCopy =>
+      canPreview &&
+      !_stopped &&
+      !stale &&
+      _saved != null &&
+      _proposal != null &&
+      _saved!.proposal.matches(_proposal!);
+  JointOriginalCopyCapture? captureOriginalCopy() {
+    if (!canReviewOriginalCopy) return null;
+    final capture = _OriginalJointCopyCapture(
+      this,
+      _selected!,
+      _saved!,
+      _proposal!,
+      _generation,
+    );
+    try {
+      capture.requireCurrent();
+      return capture;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _requireOriginalCopy(_OriginalJointCopyCapture capture) {
+    // Deliberately no global idle check: the copy worker owns the source lease.
+    if (isDisposed ||
+        historyOnly ||
+        busy ||
+        !_ready ||
+        _stopped ||
+        _stale ||
+        !_parentReady ||
+        !identical(capture.owner, this) ||
+        capture.generation != _generation ||
+        !identical(capture.selected, _selected) ||
+        !identical(capture.comparison, _saved) ||
+        !identical(capture.proposal, _proposal) ||
+        !_saved!.proposal.matches(_proposal!)) {
+      throw StateError('Original saved joint comparison changed.');
+    }
+    store.requireSelection(capture.selected);
+    if (store.history(root).raw != capture.comparison.encode()) {
+      throw StateError('Saved joint comparison replaced.');
+    }
+    _alive(capture.generation);
+    if (!identical(_saved, capture.comparison) || _stale || !_ready) {
+      throw StateError('Original review changed.');
     }
   }
 
@@ -276,13 +357,23 @@ class ImportedJointCommitProposalController extends BaseController {
   void dispose() {
     if (isDisposed) return;
     _retired = true;
-    _generation++;
-    parent?.removeListener(_parentChanged);
-    parent?.retirement.removeListener(_parentChanged);
-    if (_depth == 0) {
-      super.dispose();
-    } else {
-      _disposePending = true;
+    var delivered = false;
+    try {
+      try {
+        _retirement.value = true;
+        delivered = true;
+      } finally {
+        if (delivered) _retirement.dispose();
+      }
+    } finally {
+      _generation++;
+      parent?.removeListener(_parentChanged);
+      parent?.retirement.removeListener(_parentChanged);
+      if (_depth == 0) {
+        super.dispose();
+      } else {
+        _disposePending = true;
+      }
     }
   }
 }
