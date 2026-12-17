@@ -494,12 +494,15 @@ class Attempt:
                 except Refusal: budget.uncertain = True
             budget.ignore_cancel = False
 
+    def emit_response(self, reason, run=None):
+        return response(self.data, self.digest, self.head, reason, run)
+
     def refuse(self, reason):
         if self.marker_removed:
             self.restore_pending()
         if self.budget is not None and self.budget.uncertain:
             reason = 'cleanup_uncertain'
-        return response(self.data, self.digest, self.head, reason, self.run.name if self.run else None)
+        return self.emit_response(reason, self.run.name if self.run else None)
 
     def prepare(self):
         value, reason = None, None
@@ -511,7 +514,7 @@ class Attempt:
                 raise Refusal('unsupported_host')
             self.acquire()
             self.write()
-            value = response(self.data, self.digest, self.head, None, self.run.name)
+            value = self.emit_response(None, self.run.name)
             value.update(copy_path=str(self.ready), fingerprint=self.fingerprint, files=len(self.files),
                          directories=len(self.directories), bytes=self.total,
                          index_sha256=self.parent['index_sha256'], index_byte_length=self.parent['index_byte_length'],
