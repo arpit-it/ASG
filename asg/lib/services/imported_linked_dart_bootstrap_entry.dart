@@ -1671,7 +1671,7 @@ const _jointCapturedPrecheckFinish = r''' _verify();_check();sys.stdout.write(re
 const importedJointDartCapturedSnapshotPrecheck =
     '$_originalParentCapturePrefix$_jointCapturedParentStop$_jointParentPurpose$_originalParentCaptureBody$_jointCapturedModulesPrecheck$_originalParentCaptureTail$_jointCapturedPrecheckFinish$_importedLinkedDartStagingDrain';
 
-const _jointReadonlyCapsuleBody = r'''  _owner=None;_owner_state={}
+const _jointReadonlyCapsuleAcquireBind = r'''  _owner=None;_owner_state={}
   def _revoke_owner():
    _owner_state['sdk_invalidated']=True
   try:
@@ -1687,7 +1687,8 @@ const _jointReadonlyCapsuleBody = r'''  _owner=None;_owner_state={}
    diagnostic._bind_captured_sdk_owner(_snapshot,_owner_state,_owner,_nested,candidate,comparison,reader,_snapshot_fence,_revoke_owner)
    _snapshot_fence();candidate.check_stop();_owner.check()
    if _owner_state.get('sdk_owner') is not _owner or _owner_state.get('sdk_invalidated'):raise ValueError('owner_revoked')
-  finally:
+''';
+const _jointReadonlyCapsuleClose = r'''  finally:
    try:
     if _owner is not None:_owner.finish_cleanup()
    finally:
@@ -1695,7 +1696,26 @@ const _jointReadonlyCapsuleBody = r'''  _owner=None;_owner_state={}
   if _owner is None or not _owner._closed or _owner.uncertain or _owner.fds:raise ValueError('owner_cleanup_uncertain')
   _snapshot_fence();candidate.check_stop()
 ''';
+const _jointReadonlyCapsuleBody =
+    '$_jointReadonlyCapsuleAcquireBind$_jointReadonlyCapsuleClose';
 const _jointReadonlyCapsuleReply = r''' reply=json.dumps(dict(version=1,scope='asg-joint-original-readonly-capsule',pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),request_sha256=c['request_sha256'],transport=list(_original[90]),workspace=list(_original[91]),staging=list(_original[92]),captured_files=5,prechecked_modules=4,owner_matched=True,owner_closed=True,nested_request_sha256=hashlib.sha256(_nested.encode('utf-8')).hexdigest()),separators=(',',':'))+'\n'
 ''';
 const importedJointDartReadonlyCapsulePrecheck =
     '$_originalParentCapturePrefix$_jointCapturedParentStop$_jointParentPurpose$_originalParentCaptureBody$_jointCapturedModulesLoad$_jointReadonlyCapsuleBody$_jointCapturedModulesRestore$_jointReadonlyCapsuleReply$_originalParentCaptureTail$_jointCapturedPrecheckFinish$_importedLinkedDartStagingDrain';
+
+const _jointCapturedSdkRead = r'''   _sdk_verified=False;_sdk_sample=None
+   _snapshot_fence();candidate.check_stop();_owner.check()
+   _selected_sdk=diagnostic.SdkAcquisition(_owner,_reviewed['sdk_root'])
+   _sdk_sample=_selected_sdk.acquire_readonly()
+   _owner.fence(_selected_sdk)
+   _observed_sdk=diagnostic._sdk_identity_json(_sdk_sample,_selected_sdk.root,reader)
+   if _observed_sdk!=_data['sdk_identity']:raise reader.Refusal('input_changed')
+   _snapshot_fence();candidate.check_stop();_owner.fence(_selected_sdk)
+   _sdk_verified=True
+''';
+const _jointCapturedSdkReadReply =
+    r''' if not _sdk_verified:raise ValueError('sdk_unverified')
+ reply=json.dumps(dict(version=1,scope='asg-joint-original-sdk-read-precheck',pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),request_sha256=c['request_sha256'],transport=list(_original[90]),workspace=list(_original[91]),staging=list(_original[92]),captured_files=5,prechecked_modules=4,owner_matched=True,owner_closed=True,sdk_identity_matched=True,sdk_identity_sha256=hashlib.sha256(_data['sdk_identity'].encode('utf-8')).hexdigest(),nested_request_sha256=hashlib.sha256(_nested.encode('utf-8')).hexdigest()),separators=(',',':'))+'\n'
+''';
+const importedJointDartCapturedSdkReadPrecheck =
+    '$_originalParentCapturePrefix$_jointCapturedParentStop$_jointParentPurpose$_originalParentCaptureBody$_jointCapturedModulesLoad$_jointReadonlyCapsuleAcquireBind$_jointCapturedSdkRead$_jointReadonlyCapsuleClose$_jointCapturedModulesRestore$_jointCapturedSdkReadReply$_originalParentCaptureTail$_jointCapturedPrecheckFinish$_importedLinkedDartStagingDrain';

@@ -2,7 +2,16 @@
 # Copyright 2026 Arpit Sinha
 """Opt-in owned-pair fragment lifecycle; not ORIGINAL native parent custody."""
 from pathlib import Path
-import hashlib,json,os,sys,time,types,tempfile,shutil,textwrap,subprocess,unittest
+import hashlib,json,os,sys,time,types,tempfile,shutil,textwrap,subprocess,unittest,re
+
+def _capsule_fragment_literal(source_text,name):
+    if name not in ('_jointReadonlyCapsuleBody','_jointReadonlyCapsuleAcquireBind','_jointReadonlyCapsuleClose','_jointCapturedModulesLoad','_jointCapturedModulesRestore','_jointReadonlyCapsuleReply'):raise ValueError('Unknown fixed fragment')
+    if name=='_jointReadonlyCapsuleBody':
+        parts=('_jointReadonlyCapsuleAcquireBind','_jointReadonlyCapsuleClose')
+        declaration=re.search(r"const _jointReadonlyCapsuleBody\s*=\s*'([^']*)';",source_text)
+        assert declaration is not None and declaration.group(1)==''.join('$'+part for part in parts)
+        return ''.join(_capsule_fragment_literal(source_text,part) for part in parts)
+    return source_text.split('const '+name+" = r'''",1)[1].split("''';",1)[0]
 
 def run_owned_capsule_review(asg_root, source_text, mode):
     # Caller must review pinned text/tool hashes before invoking this body.
@@ -52,8 +61,7 @@ def run_owned_capsule_review(asg_root, source_text, mode):
                 elif mode=='Stop-after-bind' and state.get('_owner_state',{}).get('sdk_owner') is owner:
                     triggered=True;state['_stopped']=True;owner.candidate.request_stop(None,None)
             if state.get('_stopped'):raise ValueError('stopped')
-        def literal(name):return source_text.split('const '+name+" = r'''",1)[1].split("''';",1)[0]
-        body=''.join(literal(name) for name in ('_jointCapturedModulesLoad','_jointReadonlyCapsuleBody','_jointCapturedModulesRestore','_jointReadonlyCapsuleReply'))
+        body=''.join(_capsule_fragment_literal(source_text,name) for name in ('_jointCapturedModulesLoad','_jointReadonlyCapsuleBody','_jointCapturedModulesRestore','_jointReadonlyCapsuleReply'))
         state.update(dict(types=types,os=os,sys=sys,json=json,hashlib=hashlib,_names=names,_sources=types.MappingProxyType(sources),_stopped=False,
             _deadline=deadline,_verify=verify,_check=check,c={'nonce':'a'*32,'request_sha256':hashlib.sha256(raw.encode()).hexdigest()},raw='supplied-context',_original={90:(1,)*9,91:(2,)*9,92:(3,)*9}))
         from unittest.mock import patch
@@ -94,6 +102,15 @@ def run_owned_capsule_review(asg_root, source_text, mode):
         if okay:shutil.rmtree(base)
         else:print('PRESERVED unrun/review fixture:',base)
 
+
+class CapsuleLiteralCompatibilityTests(unittest.TestCase):
+    def test_exact_old_capsule_body_golden_and_closed_resolver(self):
+        text=(Path(__file__).parents[1]/'lib/services/imported_linked_dart_bootstrap_entry.dart').read_text()
+        body=_capsule_fragment_literal(text,'_jointReadonlyCapsuleBody')
+        self.assertEqual(hashlib.sha256(body.encode()).hexdigest(),'0e37f84612c3634b37af9dd515043de0440f33b9447185a97ca693549c55f6cf')
+        with self.assertRaises(ValueError):_capsule_fragment_literal(text,'unknown_permission')
+        composed=''.join(_capsule_fragment_literal(text,name) for name in ('_jointCapturedModulesLoad','_jointReadonlyCapsuleBody','_jointCapturedModulesRestore','_jointReadonlyCapsuleReply'))
+        compile(textwrap.dedent(composed),'<fixed-old-capsule-fragment>','exec')
 
 @unittest.skipUnless(sys.platform=='darwin' and os.environ.get('ASG_RUN_JOINT_CAPSULE_LIFECYCLE')=='1',
     'Explicit owned-pair lifecycle assignment required; no SDK/native producer evidence.')
