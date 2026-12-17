@@ -400,9 +400,12 @@ class Observer:
         if os.fstat(self.run).st_mode & 0o077: raise Refusal('input_changed')
         self.markers(); self.check()
 
+    def response(self, reason=None, facts=None):
+        return response(self.data, self.digest, reason=reason, facts=facts)
+
     def refusal(self, reason):
         if self.uncertain: reason = 'cleanup_uncertain'
-        value = response(self.data, self.digest, reason)
+        value = self.response(reason)
         self.payload = canonical(value)
         return value
 
@@ -421,7 +424,7 @@ class Observer:
                     or first['directories'] != self.data['manifest_directories'] or first['bytes'] != self.data['expected_bytes']):
                 raise Refusal('input_changed')
             first['descriptor_peak'] = self.peak
-            value = response(self.data, self.digest, facts=first)
+            value = self.response(facts=first)
             self.payload = canonical(value)
             if len(self.payload.encode('utf-8')) > LIMIT: raise Refusal('output_limit')
             self.validate()

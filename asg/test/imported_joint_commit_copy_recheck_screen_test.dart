@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:asg/views/imported_joint_commit_copy_recheck_screen.dart';
+import 'package:asg/views/imported_joint_commit_copy_screen.dart';
+import 'package:asg/controllers/imported_joint_commit_copy_controller.dart';
+import 'package:asg/services/imported_joint_commit_copy_store.dart';
+
+import 'imported_joint_commit_copy_store_test.dart' show JointCopyHost;
+
+import 'package:asg/views/imported_joint_commit_copy_recheck_screen.dart'
+    as view;
+
+import 'imported_joint_commit_copy_recheck_controller_test.dart' as fixture;
+import 'imported_joint_commit_copy_recheck_store_test.dart'
+    show jointRecheckRecords;
+import 'imported_commit_copy_screen_test.dart' show reveal;
+
+void main() {
+  testWidgets(
+    'review opens with zero effects; explicit read publishes dated result only',
+    (tester) async {
+      final r = await jointRecheckRecords(), h = fixture.JointRecheckHost();
+      final c = fixture.jointRecheckController(r, h);
+      await tester.pumpWidget(
+        MaterialApp(home: ImportedJointCommitCopyRecheckScreen(controller: c)),
+      );
+      await tester.pumpAndSettle();
+      expect(h.calls, 0);
+      expect(find.textContaining('32 KiB per file'), findsOneWidget);
+      await reveal(tester, find.text('Read all copy contents once'));
+      await tester.tap(find.text('Read all copy contents once'));
+      await tester.pumpAndSettle();
+      expect(h.calls, 0);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(h.calls, 0);
+      await reveal(tester, find.text('Read all copy contents once'));
+      await tester.tap(find.text('Read all copy contents once'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Confirm read-only check'));
+      await tester.pumpAndSettle();
+      await reveal(tester, find.text('Copy observation: matching'));
+      expect(find.text('Copy observation: matching'), findsOneWidget);
+      expect(h.calls, 1);
+      expect(r.updatesSeen.every((v) => v.isEmpty), true);
+    },
+  );
+  testWidgets('busy read exposes Stop and retains historical observation', (
+    tester,
+  ) async {
+    final r = await jointRecheckRecords(), h = fixture.JointRecheckHost();
+    final c = fixture.jointRecheckController(r, h);
+    await tester.pumpWidget(
+      MaterialApp(home: ImportedJointCommitCopyRecheckScreen(controller: c)),
+    );
+    await tester.pumpAndSettle();
+    await c.recheck(c.request!);
+    await c.load();
+    h.gate = Completer();
+    final pending = c.recheck(c.request!);
+    await tester.pump();
+    await tester.scrollUntilVisible(
+      find.text('Stop recheck'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Stop recheck'));
+    h.gate!.complete(h.value(h.received!));
+    await pending;
+    await tester.pumpAndSettle();
+    await reveal(tester, find.text('Previous observation — historical'));
+    expect(h.calls, 2);
+  });
+  testWidgets('narrow enlarged read-only disclosure remains scrollable', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final r = await jointRecheckRecords(), h = fixture.JointRecheckHost();
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: ImportedJointCommitCopyRecheckScreen(
+          controller: fixture.jointRecheckController(r, h),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await reveal(tester, find.text('Read all copy contents once'));
+    expect(tester.takeException(), isNull);
+    expect(h.calls, 0);
+  });
+  testWidgets(
+    'workspace saved-copy history opens pinned recheck without dispatch',
+    (tester) async {
+      final r = await jointRecheckRecords();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ImportedJointCommitCopyScreen(
+            controller: ImportedJointCommitCopyController(
+              root: '/project',
+              store: ImportedJointCommitCopyStore(r),
+              host: JointCopyHost(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.pumpAndSettle();
+      await reveal(tester, find.text('Review read-only joint copy recheck'));
+      await tester.tap(find.text('Review read-only joint copy recheck'));
+      await tester.pumpAndSettle();
+      final screen = tester.widget<view.ImportedJointCommitCopyRecheckScreen>(
+        find.byType(view.ImportedJointCommitCopyRecheckScreen),
+      );
+      final pinned = screen.controller;
+      tester.view.physicalSize = const Size(1100, 850);
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<view.ImportedJointCommitCopyRecheckScreen>(
+              find.byType(view.ImportedJointCommitCopyRecheckScreen),
+            )
+            .controller,
+        same(pinned),
+      );
+      expect(screen.controller.expectedHistoryDigest, isNotNull);
+      expect(screen.controller.result, isNull);
+      expect(r.updatesSeen.every((v) => v.isEmpty), true);
+    },
+  );
+}

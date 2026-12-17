@@ -5,6 +5,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../controllers/imported_joint_commit_copy_controller.dart';
+import '../controllers/imported_joint_commit_copy_recheck_controller.dart';
+import '../services/imported_joint_commit_copy_recheck_store.dart';
+import '../services/imported_joint_commit_copy_recheck_host_factory.dart';
+import 'imported_joint_commit_copy_recheck_screen.dart';
 import '../models/imported_joint_commit_copy_request.dart';
 
 class ImportedJointCommitCopyScreen extends StatefulWidget {
@@ -160,6 +164,33 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
           OutlinedButton(
             onPressed: !c.busy && !c.cleanupUncertain ? c.load : null,
             child: const Text('Reload saved history'),
+          ),
+          OutlinedButton(
+            onPressed:
+                !c.busy &&
+                    !c.cleanupUncertain &&
+                    c.history?.lastPrepared != null &&
+                    c.history?.needsRecovery == false
+                ? () {
+                    final owner = c, selectedHistory = c.history!;
+                    final controller = ImportedJointCommitCopyRecheckController(
+                      root: owner.root,
+                      host: createImportedJointCommitCopyRecheckHost(),
+                      expectedHistoryDigest: selectedHistory.digest,
+                      store: ImportedJointCommitCopyRecheckStore(
+                        owner.store.records,
+                      ),
+                    );
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ImportedJointCommitCopyRecheckScreen(
+                          controller: controller,
+                        ),
+                      ),
+                    );
+                  }
+                : null,
+            child: const Text('Review read-only joint copy recheck'),
           ),
           if (c.history case final history?) ...[
             Text('Retained attempts: ${history.attempts.length}'),
