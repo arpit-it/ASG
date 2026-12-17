@@ -164,7 +164,7 @@ final class ImportedLinkedDartSpawnPublication {
     Duration Function()? clockForTesting,
     Future<void> Function(Duration)? delayForTesting,
   }) => ImportedLinkedDartSpawnPublication._(
-    request,
+    OriginalDartStagingRequest.linked(request),
     issuer,
     checkOwner,
     nativeSpawn,
@@ -175,8 +175,9 @@ final class ImportedLinkedDartSpawnPublication {
     clockForTesting,
     delayForTesting,
   );
+
   ImportedLinkedDartSpawnPublication._(
-    ImportedLinkedDartDiagnosticsRequest request,
+    OriginalDartStagingRequest request,
     Object issuer,
     void Function() checkOwner,
     this._spawn,
@@ -187,7 +188,7 @@ final class ImportedLinkedDartSpawnPublication {
     Duration Function()? clock,
     Future<void> Function(Duration)? delay,
   ) {
-    _attempt = ImportedLinkedDartSpawnAttempt(
+    _attempt = ImportedLinkedDartSpawnAttempt._parentOriginal(
       request: request,
       issuer: issuer,
       checkOwner: checkOwner,
@@ -222,15 +223,25 @@ final class ImportedLinkedDartSpawnPublication {
   void start({
     required ImportedLinkedDartDiagnosticsRequest request,
     required Object issuer,
+  }) => _parentStart(
+    request: OriginalDartStagingRequest.linked(request),
+    issuer: issuer,
+  );
+  void _parentStart({
+    required OriginalDartStagingRequest request,
+    required Object issuer,
   }) {
-    _attempt.checkActive(request: request, issuer: issuer);
+    _attempt._parentCheckActive(request: request, issuer: issuer);
     if (_started) throw StateError('Native publication already attempted.');
     _started = true;
     final slot = _Stamp._allocate(4).cast<Int32>();
     if (slot.address == 0) throw StateError('Native PID slot unavailable.');
     slot.value = 0; // Never reuse old caller/history memory for native output.
     try {
-      _attempt.begin(request: request, issuer: issuer); // BEFORE native call.
+      _attempt._parentBegin(
+        request: request,
+        issuer: issuer,
+      ); // BEFORE native call.
       _inFlight = true;
       var returned = false;
       try {
@@ -248,7 +259,7 @@ final class ImportedLinkedDartSpawnPublication {
           _errno,
         );
         _afterPublication?.call();
-        _attempt.checkActive(request: request, issuer: issuer);
+        _attempt._parentCheckActive(request: request, issuer: issuer);
       } catch (_) {
         if (!returned) _publicationUnknown = true;
         rethrow;
@@ -272,6 +283,25 @@ final class ImportedLinkedDartSpawnPublication {
 final class ImportedLinkedDartSpawnAttempt {
   factory ImportedLinkedDartSpawnAttempt({
     required ImportedLinkedDartDiagnosticsRequest request,
+    required Object issuer,
+    required void Function() checkOwner,
+    required int? Function(int) pollExit,
+    required void Function(int, int) signalChild,
+    int budgetMilliseconds = 30000,
+    Duration Function()? clockForTesting,
+    Future<void> Function(Duration)? delayForTesting,
+  }) => ImportedLinkedDartSpawnAttempt._parentOriginal(
+    request: OriginalDartStagingRequest.linked(request),
+    issuer: issuer,
+    checkOwner: checkOwner,
+    pollExit: pollExit,
+    signalChild: signalChild,
+    budgetMilliseconds: budgetMilliseconds,
+    clockForTesting: clockForTesting,
+    delayForTesting: delayForTesting,
+  );
+  factory ImportedLinkedDartSpawnAttempt._parentOriginal({
+    required OriginalDartStagingRequest request,
     required Object issuer,
     required void Function() checkOwner,
     required int? Function(int) pollExit,
@@ -333,6 +363,13 @@ final class ImportedLinkedDartSpawnAttempt {
   void checkActive({
     required ImportedLinkedDartDiagnosticsRequest request,
     required Object issuer,
+  }) => _parentCheckActive(
+    request: OriginalDartStagingRequest.linked(request),
+    issuer: issuer,
+  );
+  void _parentCheckActive({
+    required OriginalDartStagingRequest request,
+    required Object issuer,
   }) {
     void validate() {
       void requireCurrent() {
@@ -370,8 +407,15 @@ final class ImportedLinkedDartSpawnAttempt {
   void begin({
     required ImportedLinkedDartDiagnosticsRequest request,
     required Object issuer,
+  }) => _parentBegin(
+    request: OriginalDartStagingRequest.linked(request),
+    issuer: issuer,
+  );
+  void _parentBegin({
+    required OriginalDartStagingRequest request,
+    required Object issuer,
   }) {
-    checkActive(request: request, issuer: issuer);
+    _parentCheckActive(request: request, issuer: issuer);
     if (_begun) throw StateError('Native spawn already attempted.');
     _begun = true;
   }
@@ -490,6 +534,23 @@ final class ImportedLinkedDartOwnedPipes {
     void Function(String, List<int>)? afterPipeForTesting,
     void Function(String)? beforeWitnessForTesting,
     void Function(String, int)? afterCloseForTesting,
+  }) => ImportedLinkedDartOwnedPipes._parentOriginal(
+    request: OriginalDartStagingRequest.linked(request),
+    issuer: issuer,
+    checkOwner: checkOwner,
+    pipeForTesting: pipeForTesting,
+    afterPipeForTesting: afterPipeForTesting,
+    beforeWitnessForTesting: beforeWitnessForTesting,
+    afterCloseForTesting: afterCloseForTesting,
+  );
+  factory ImportedLinkedDartOwnedPipes._parentOriginal({
+    required OriginalDartStagingRequest request,
+    required Object issuer,
+    required void Function() checkOwner,
+    int Function(Pointer<Int32>)? pipeForTesting,
+    void Function(String, List<int>)? afterPipeForTesting,
+    void Function(String)? beforeWitnessForTesting,
+    void Function(String, int)? afterCloseForTesting,
   }) => ImportedLinkedDartOwnedPipes._(
     request.digest,
     issuer,
@@ -541,14 +602,14 @@ final class ImportedLinkedDartOwnedPipes {
     if (_retiring || _closed) throw StateError('Pipe lifetime retired.');
   }
 
-  void _validate(ImportedLinkedDartDiagnosticsRequest request, Object issuer) {
+  void _validate(OriginalDartStagingRequest request, Object issuer) {
     _physical();
     if (_stopped || request.digest != _digest || !identical(issuer, _issuer)) {
       throw StateError('Pipe admission inactive.');
     }
   }
 
-  void _check(ImportedLinkedDartDiagnosticsRequest request, Object issuer) {
+  void _check(OriginalDartStagingRequest request, Object issuer) {
     _validate(request, issuer);
     if (_checking) {
       stop(); // Swallowed callback reentry must revoke the outer operation.
@@ -565,6 +626,13 @@ final class ImportedLinkedDartOwnedPipes {
 
   void prepare({
     required ImportedLinkedDartDiagnosticsRequest request,
+    required Object issuer,
+  }) => _parentPrepare(
+    request: OriginalDartStagingRequest.linked(request),
+    issuer: issuer,
+  );
+  void _parentPrepare({
+    required OriginalDartStagingRequest request,
     required Object issuer,
   }) {
     if (!_Stamp.supported) throw StateError('Native pipe ABI unavailable.');
@@ -890,6 +958,19 @@ final class ImportedLinkedDartSpawnSetup {
     required void Function() checkOwner,
     int? Function(String)? failureForTesting,
     void Function(String)? beforeOperationForTesting,
+  }) => ImportedLinkedDartSpawnSetup._parentOriginal(
+    request: OriginalDartStagingRequest.linked(request),
+    issuer: issuer,
+    checkOwner: checkOwner,
+    failureForTesting: failureForTesting,
+    beforeOperationForTesting: beforeOperationForTesting,
+  );
+  factory ImportedLinkedDartSpawnSetup._parentOriginal({
+    required OriginalDartStagingRequest request,
+    required Object issuer,
+    required void Function() checkOwner,
+    int? Function(String)? failureForTesting,
+    void Function(String)? beforeOperationForTesting,
   }) => ImportedLinkedDartSpawnSetup._(
     request.digest,
     issuer,
@@ -931,10 +1012,7 @@ final class ImportedLinkedDartSpawnSetup {
     _prepared = false;
   }
 
-  void _validateState(
-    ImportedLinkedDartDiagnosticsRequest request,
-    Object issuer,
-  ) {
+  void _validateState(OriginalDartStagingRequest request, Object issuer) {
     if (_stopped ||
         _closed ||
         _retirementAttempted ||
@@ -944,7 +1022,7 @@ final class ImportedLinkedDartSpawnSetup {
     }
   }
 
-  void _check(ImportedLinkedDartDiagnosticsRequest request, Object issuer) {
+  void _check(OriginalDartStagingRequest request, Object issuer) {
     _validateState(request, issuer);
     if (_checkingOwner) {
       stop(); // Swallowed reentry cannot revive the outer native setup.
@@ -972,6 +1050,13 @@ final class ImportedLinkedDartSpawnSetup {
 
   void prepare({
     required ImportedLinkedDartDiagnosticsRequest request,
+    required Object issuer,
+  }) => _parentPrepare(
+    request: OriginalDartStagingRequest.linked(request),
+    issuer: issuer,
+  );
+  void _parentPrepare({
+    required OriginalDartStagingRequest request,
     required Object issuer,
   }) {
     if (!_Stamp.supported) throw StateError('Native spawn ABI unavailable.');
@@ -1062,6 +1147,15 @@ final class ImportedLinkedDartSpawnSetup {
   /// is launched. A failed partial action list is never reusable for execution.
   void installDescriptors({
     required ImportedLinkedDartDiagnosticsRequest request,
+    required Object issuer,
+    required ImportedLinkedDartSpawnDescriptorPlan plan,
+  }) => _parentInstallDescriptors(
+    request: OriginalDartStagingRequest.linked(request),
+    issuer: issuer,
+    plan: plan,
+  );
+  void _parentInstallDescriptors({
+    required OriginalDartStagingRequest request,
     required Object issuer,
     required ImportedLinkedDartSpawnDescriptorPlan plan,
   }) {
@@ -1338,7 +1432,10 @@ final class ImportedLinkedDartObserverResources {
   void _roleFence() {
     _check();
     _verifyPipes();
-    _setup!._validateState(_request, _issuer);
+    _setup!._validateState(
+      OriginalDartStagingRequest.linked(_request),
+      _issuer,
+    );
   }
 
   void _installPlan(ImportedLinkedDartSpawnDescriptorPlan plan) {
@@ -1760,6 +1857,7 @@ os.close(90);os.close(91)
 ''';
 
 enum _NativeFixedProgram {
+  jointParentPreflight,
   metadata,
   workspacePreflight,
   workspacePublicationProbe,
@@ -2390,6 +2488,18 @@ final class _NativeFixedCall {
     setup,
     verify,
   );
+  factory _NativeFixedCall.jointParentPreflight(
+    String python,
+    String context,
+    ImportedLinkedDartSpawnSetup setup,
+    void Function() verify,
+  ) => _NativeFixedCall._create(
+    _NativeFixedProgram.jointParentPreflight,
+    python,
+    context,
+    setup,
+    verify,
+  );
   factory _NativeFixedCall.sourceOnlyStagingPreflight(
     String python,
     String context,
@@ -2424,6 +2534,8 @@ final class _NativeFixedCall {
     // Only enum-selected app constants may use the larger program allowance.
     // Neither source nor this bound comes from a request/history/config field.
     final source = switch (program) {
+      _NativeFixedProgram.jointParentPreflight =>
+        importedJointDartOriginalParentPreflight,
       _NativeFixedProgram.metadata => _fixedNativeMetadataChild,
       _NativeFixedProgram.workspacePreflight =>
         importedLinkedDartWorkspaceBootstrapPreflight,
@@ -2454,6 +2566,7 @@ final class _NativeFixedCall {
       _NativeFixedProgram.catalogObserver => importedLinkedDartCatalogObserver,
     };
     final programLimit = switch (program) {
+      _NativeFixedProgram.jointParentPreflight ||
       _NativeFixedProgram.metadata ||
       _NativeFixedProgram.stagingPreflight ||
       _NativeFixedProgram.sourceOnlyStagingPreflight ||
@@ -2533,6 +2646,7 @@ final class _NativeFixedCall {
         _program == _NativeFixedProgram.stagingPublisherReview ||
         _program == _NativeFixedProgram.stagingAnalyzerHandshake ||
         _program == _NativeFixedProgram.stagingSelectedFileDiagnostics ||
+        _program == _NativeFixedProgram.jointParentPreflight ||
         _program == _NativeFixedProgram.sourceOnlyStagingPreflight ||
         _program == _NativeFixedProgram.sourceOnlyDiagnostics) {
       final admission = _stagingAdmission;
@@ -3521,7 +3635,7 @@ final class _NativeFixedMetadataProbe {
       final call = createCall();
       _call = call;
       final publication = ImportedLinkedDartSpawnPublication._(
-        request,
+        OriginalDartStagingRequest.linked(request),
         issuer,
         _check,
         call.invoke,
@@ -3533,7 +3647,10 @@ final class _NativeFixedMetadataProbe {
         null,
       );
       _publication = publication; // BEFORE entering the kernel.
-      publication.start(request: request, issuer: issuer);
+      publication._parentStart(
+        request: OriginalDartStagingRequest.linked(request),
+        issuer: issuer,
+      );
       _check();
       final child = publication._publishedPid!;
       publication._attempt.observeGroup(
@@ -4144,7 +4261,7 @@ final class _NativeFixedObserverProbe {
       // misclassified as an unknown kernel return with an adoptable PID label.
       call._requireInvocationAdmission();
       final publication = ImportedLinkedDartSpawnPublication._(
-        request,
+        OriginalDartStagingRequest.linked(request),
         issuer,
         _check,
         call.invoke,
@@ -4156,7 +4273,10 @@ final class _NativeFixedObserverProbe {
         null,
       );
       _publication = publication; // Before entering the kernel.
-      publication.start(request: request, issuer: issuer);
+      publication._parentStart(
+        request: OriginalDartStagingRequest.linked(request),
+        issuer: issuer,
+      );
       _check();
       final child = publication._publishedPid!;
       publication._attempt.observeGroup(
@@ -4932,7 +5052,7 @@ final class _NativeFixedProducerProbe {
       call.verifyArguments();
       call._requireInvocationAdmission(); // Default denied without original-owner continuity.
       final publication = ImportedLinkedDartSpawnPublication._(
-        request,
+        OriginalDartStagingRequest.linked(request),
         issuer,
         _check,
         call.invoke,
@@ -4944,7 +5064,10 @@ final class _NativeFixedProducerProbe {
         null,
       );
       _publication = publication;
-      publication.start(request: request, issuer: issuer);
+      publication._parentStart(
+        request: OriginalDartStagingRequest.linked(request),
+        issuer: issuer,
+      );
       _check();
       final child = publication._publishedPid!;
       publication._attempt.observeGroup(
@@ -5094,6 +5217,59 @@ final class _NativeFixedProducerProbe {
 
 // Minted only from the current native stage creator and its sealed six-role plan.
 // No constructor/restore path is exposed through request or historical data.
+void _requireOriginalParentPurpose(
+  OriginalDartStagingRequest request,
+  _NativeFixedProgram program, {
+  required bool sourceOnly,
+  required bool preparesWorkspace,
+  required bool preparesAnalyzerInputs,
+  required bool reviewsPublishers,
+  required bool handshakesAnalyzer,
+  required bool diagnosesSelectedFile,
+}) {
+  if (request._isJoint &&
+          (!sourceOnly ||
+              preparesWorkspace ||
+              preparesAnalyzerInputs ||
+              reviewsPublishers ||
+              handshakesAnalyzer ||
+              diagnosesSelectedFile) ||
+      sourceOnly &&
+          (preparesAnalyzerInputs ||
+              reviewsPublishers ||
+              handshakesAnalyzer ||
+              preparesWorkspace && !diagnosesSelectedFile) ||
+      preparesAnalyzerInputs && !preparesWorkspace ||
+      reviewsPublishers && (!preparesWorkspace || preparesAnalyzerInputs) ||
+      handshakesAnalyzer &&
+          (!preparesWorkspace || preparesAnalyzerInputs || reviewsPublishers) ||
+      diagnosesSelectedFile &&
+          (!preparesWorkspace ||
+              preparesAnalyzerInputs ||
+              reviewsPublishers ||
+              handshakesAnalyzer) ||
+      program !=
+          (request._isJoint
+              ? _NativeFixedProgram.jointParentPreflight
+              : diagnosesSelectedFile
+              ? (sourceOnly
+                    ? _NativeFixedProgram.sourceOnlyDiagnostics
+                    : _NativeFixedProgram.stagingSelectedFileDiagnostics)
+              : handshakesAnalyzer
+              ? _NativeFixedProgram.stagingAnalyzerHandshake
+              : reviewsPublishers
+              ? _NativeFixedProgram.stagingPublisherReview
+              : preparesAnalyzerInputs
+              ? _NativeFixedProgram.stagingAnalyzerInputs
+              : preparesWorkspace
+              ? _NativeFixedProgram.stagingPrepare
+              : (sourceOnly
+                    ? _NativeFixedProgram.sourceOnlyStagingPreflight
+                    : _NativeFixedProgram.stagingPreflight))) {
+    throw StateError('Original parent purpose unavailable.');
+  }
+}
+
 final class _NativeStagingCallAdmission {
   _NativeStagingCallAdmission(
     this.request,
@@ -5110,7 +5286,7 @@ final class _NativeStagingCallAdmission {
     this.diagnosesSelectedFile = false,
     this.sourceOnly = false,
   });
-  final ImportedLinkedDartDiagnosticsRequest request;
+  final OriginalDartStagingRequest request;
   final Object issuer;
   final ImportedLinkedDartWorkspaceLaunch launch;
   final ImportedLinkedDartSpawnSetup setup;
@@ -5137,42 +5313,20 @@ final class _NativeStagingCallAdmission {
 
   void verify(_NativeFixedCall call) {
     try {
+      _requireOriginalParentPurpose(
+        request,
+        call._program,
+        sourceOnly: sourceOnly,
+        preparesWorkspace: preparesWorkspace,
+        preparesAnalyzerInputs: preparesAnalyzerInputs,
+        reviewsPublishers: reviewsPublishers,
+        handshakesAnalyzer: handshakesAnalyzer,
+        diagnosesSelectedFile: diagnosesSelectedFile,
+      );
       if (_failed ||
-          sourceOnly &&
-              (preparesAnalyzerInputs ||
-                  reviewsPublishers ||
-                  handshakesAnalyzer ||
-                  preparesWorkspace && !diagnosesSelectedFile) ||
-          preparesAnalyzerInputs && !preparesWorkspace ||
-          reviewsPublishers && (!preparesWorkspace || preparesAnalyzerInputs) ||
-          handshakesAnalyzer &&
-              (!preparesWorkspace ||
-                  preparesAnalyzerInputs ||
-                  reviewsPublishers) ||
-          diagnosesSelectedFile &&
-              (!preparesWorkspace ||
-                  preparesAnalyzerInputs ||
-                  reviewsPublishers ||
-                  handshakesAnalyzer) ||
           !identical(_call, call) ||
           call.entered ||
           call._disposed ||
-          call._program !=
-              (diagnosesSelectedFile
-                  ? (sourceOnly
-                        ? _NativeFixedProgram.sourceOnlyDiagnostics
-                        : _NativeFixedProgram.stagingSelectedFileDiagnostics)
-                  : handshakesAnalyzer
-                  ? _NativeFixedProgram.stagingAnalyzerHandshake
-                  : reviewsPublishers
-                  ? _NativeFixedProgram.stagingPublisherReview
-                  : preparesAnalyzerInputs
-                  ? _NativeFixedProgram.stagingAnalyzerInputs
-                  : preparesWorkspace
-                  ? _NativeFixedProgram.stagingPrepare
-                  : (sourceOnly
-                        ? _NativeFixedProgram.sourceOnlyStagingPreflight
-                        : _NativeFixedProgram.stagingPreflight)) ||
           !identical(call._setup, setup) ||
           call._context != launch.contextJson ||
           request.digest != launch.requestDigest ||
@@ -5189,9 +5343,16 @@ final class _NativeStagingCallAdmission {
       final context = jsonDecode(launch.contextJson) as Map<String, dynamic>;
       final source = plan._sources.singleWhere((source) => source.target == 92);
       if (context['version'] is! int ||
-          context['version'] != (sourceOnly ? 4 : 3) ||
+          context['version'] !=
+              (request._isJoint
+                  ? 5
+                  : sourceOnly
+                  ? 4
+                  : 3) ||
           context['scope'] !=
-              (sourceOnly
+              (request._isJoint
+                  ? 'imported-joint-dart-source-only-staging-launch'
+                  : sourceOnly
                   ? 'imported-linked-dart-source-only-staging-launch'
                   : 'imported-linked-dart-staging-launch') ||
           context['staging_device'] != stage.original.device ||
@@ -5244,7 +5405,7 @@ final class _NativeStagingPreflightProbe {
       _result.future.then<void>((_) {}, onError: (Object _, StackTrace _) {}),
     );
   }
-  final ImportedLinkedDartDiagnosticsRequest request;
+  final OriginalDartStagingRequest request;
   final Object issuer;
   final ImportedLinkedDartOwnedPipes pipes;
   final ImportedLinkedDartWorkspaceLaunch launch;
@@ -5346,7 +5507,7 @@ final class _NativeStagingPreflightProbe {
         null,
       );
       _publication = publication;
-      publication.start(request: request, issuer: issuer);
+      publication._parentStart(request: request, issuer: issuer);
       _check();
       final child = publication._publishedPid!;
       publication._attempt.observeGroup(
@@ -5356,7 +5517,7 @@ final class _NativeStagingPreflightProbe {
       afterGroup?.call();
       _check();
       final frame = ImportedLinkedDartNativeMetadataFrame._(
-        '${jsonEncode({'version': 1, 'scope': 'asg-linked-staging-parent-preflight', 'pid': child, 'nonce': launch.nonce, 'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(), 'request_sha256': request.digest, 'transport': transport, 'workspace': workspace, 'staging': staging, 'captured_files': 5})}\n',
+        '${jsonEncode({'version': 1, 'scope': request._isJoint ? 'asg-joint-original-parent-preflight' : 'asg-linked-staging-parent-preflight', 'pid': child, 'nonce': launch.nonce, 'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(), 'request_sha256': request.digest, 'transport': transport, 'workspace': workspace, 'staging': staging, 'captured_files': 5})}\n',
         2048,
       );
       buffer = _Stamp._allocate(2049).cast<Uint8>();
@@ -5422,7 +5583,7 @@ final class _NativeStagingPreflightProbe {
         if (!writer.succeeded) throw StateError('Staging release incomplete.');
         if (admission.diagnosesSelectedFile) {
           final result = ImportedLinkedDartNativeDiagnosticsResultFrame._(
-            request,
+            request._linkedOnly,
             launch,
             child,
             sourceOnly: admission.sourceOnly,

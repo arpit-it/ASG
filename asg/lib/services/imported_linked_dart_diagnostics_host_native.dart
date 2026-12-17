@@ -13,7 +13,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as path;
 
+import '../models/imported_dart_support_manifest.dart';
+import '../models/imported_joint_dart_diagnostics.dart';
 import '../models/imported_linked_dart_diagnostics.dart';
+import '../models/original_dart_staging_request.dart';
 import '../models/structured_proposal_json.dart'
     show rejectDuplicateJsonMembers;
 import '../models/imported_linked_dart_bootstrap_launch.dart';
@@ -24,19 +27,163 @@ part 'imported_linked_dart_native_resources.dart';
 
 // Shared pre-creation scope admission. The returned labels are current native
 // continuity only; the diagnostic guard separately binds its owner/request.
+
+extension _ParentCarrier on OriginalDartStagingRequest {
+  bool get _isJoint => this is JointDartStagingRequest;
+  ImportedLinkedDartDiagnosticsRequest get _linkedOnly => switch (this) {
+    LinkedDartStagingRequest(:final request) => request,
+    JointDartStagingRequest() => throw StateError('Joint parent-only purpose'),
+  };
+  ImportedDartSupportManifest? get supportManifest => switch (this) {
+    LinkedDartStagingRequest(:final request) => request.supportManifest,
+    JointDartStagingRequest() => null,
+  };
+}
+
+ImportedLinkedDartTransportPayload _parentCapturePayload({
+  required ImportedLinkedDartWorkspaceLaunch launch,
+  required OriginalDartStagingRequest request,
+  required Map<String, String> assets,
+}) => switch (request) {
+  LinkedDartStagingRequest(:final request) =>
+    ImportedLinkedDartTransportPayload.capture(
+      launch: launch,
+      request: request,
+      assets: assets,
+    ),
+  JointDartStagingRequest(:final request) =>
+    ImportedLinkedDartTransportPayload.captureJoint(
+      launch: launch,
+      request: request,
+      assets: assets,
+    ),
+};
+
+void _requireOriginalParentPreparation(
+  OriginalDartStagingRequest request,
+  _NativeSealedHandoffInput? sealed,
+  String? nonce,
+  bool sourceOnly,
+) {
+  if (request._isJoint) {
+    if (!sourceOnly ||
+        sealed == null ||
+        nonce == null ||
+        sealed.nonce != nonce ||
+        sealed.budget <= 0 ||
+        sealed.budget > 30000) {
+      throw const FormatException(
+        'Joint original parent preparation unavailable.',
+      );
+    }
+    final names = ImportedLinkedDartBootstrapLaunch.names;
+    if (sealed.assets.length != names.length ||
+        !names.every(sealed.assets.containsKey)) {
+      throw const FormatException('Joint original assets unavailable.');
+    }
+    var total = 0;
+    for (final text in sealed.assets.values) {
+      if (text.length > 1048576) {
+        throw const FormatException('Joint original asset bound.');
+      }
+      final bytes = utf8.encode(text);
+      if (bytes.isEmpty ||
+          bytes.length > 1048576 ||
+          utf8.decode(bytes) != text) {
+        throw const FormatException('Joint original asset bound.');
+      }
+      total += bytes.length;
+    }
+    if (total > 4194304) {
+      throw const FormatException('Joint original asset aggregate.');
+    }
+  }
+  if (sourceOnly && nonce == null) throw const FormatException();
+  if (nonce != null &&
+      ((sourceOnly
+              ? request.supportManifest != null
+              : request.supportManifest == null) ||
+          !RegExp(r'^[a-f0-9]{32}$').hasMatch(nonce) ||
+          nonce == '0' * 32)) {
+    throw const FormatException('Invalid original staging preparation.');
+  }
+}
+
+@visibleForTesting
+abstract final class ImportedDartOriginalParentPolicy {
+  static List<String> get programs =>
+      List.unmodifiable(_NativeFixedProgram.values.map((v) => v.name));
+  static void requirePurpose({
+    required OriginalDartStagingRequest request,
+    required String program,
+    required bool sourceOnly,
+    bool preparesWorkspace = false,
+    bool preparesAnalyzerInputs = false,
+    bool reviewsPublishers = false,
+    bool handshakesAnalyzer = false,
+    bool diagnosesSelectedFile = false,
+  }) {
+    final selected = _NativeFixedProgram.values.singleWhere(
+      (v) => v.name == program,
+    );
+    _requireOriginalParentPurpose(
+      request,
+      selected,
+      sourceOnly: sourceOnly,
+      preparesWorkspace: preparesWorkspace,
+      preparesAnalyzerInputs: preparesAnalyzerInputs,
+      reviewsPublishers: reviewsPublishers,
+      handshakesAnalyzer: handshakesAnalyzer,
+      diagnosesSelectedFile: diagnosesSelectedFile,
+    );
+  }
+
+  static void requirePreparation({
+    required OriginalDartStagingRequest request,
+    required bool hasSealed,
+    required String? nonce,
+    required bool sourceOnly,
+    required Map<String, String> assets,
+    int budgetMilliseconds = 1000,
+  }) => _requireOriginalParentPreparation(
+    request,
+    hasSealed
+        ? _NativeSealedHandoffInput(nonce ?? '', assets, budgetMilliseconds)
+        : null,
+    nonce,
+    sourceOnly,
+  );
+}
+
 Future<(Directory, _Stamp, void Function())> _admitNativeTempParent(
   ImportedLinkedDartSdkReviewRequest request,
+  String python,
+  void Function() check,
+) => _admitOriginalParentScope(
+  OriginalDartStagingScope(
+    protectedRoots: request.comparison.protectedRoots,
+    originalDestination: request.comparison.originalDestination,
+    proposedDestination: request.comparison.proposedDestination,
+    sdkRoot: request.sdkRoot,
+  ),
+  request.python,
+  python,
+  check,
+);
+Future<(Directory, _Stamp, void Function())> _admitOriginalParentScope(
+  OriginalDartStagingScope scope,
+  String configuredPython,
   String python,
   void Function() check,
 ) async {
   check();
   final protectedLabels = {
-    ...request.comparison.protectedRoots,
-    request.comparison.originalDestination,
-    request.comparison.proposedDestination,
-    request.sdkRoot,
+    ...scope.protectedRoots,
+    scope.originalDestination,
+    scope.proposedDestination,
+    scope.sdkRoot,
     path.dirname(python),
-    path.dirname(request.python),
+    path.dirname(configuredPython),
   };
   final protected = <String, (String, _Stamp)>{};
   for (final label in protectedLabels) {
@@ -779,7 +926,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
 
   Future<void> prepare({
     required ImportedLinkedDartDiagnosticsRequest request,
-  }) => _prepare(request, null);
+  }) => _prepare(OriginalDartStagingRequest.linked(request), null);
 
   /// Empty-preparation physical handoff test seam. Never supplies a grant from
   /// JSON, and revokes the borrow before closing ORIGINAL creation descriptors.
@@ -787,7 +934,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
   Future<void> prepareWithOriginalHandoffForTesting({
     required ImportedLinkedDartDiagnosticsRequest request,
     required Future<void> Function(ImportedLinkedDartOriginalHandoff) handoff,
-  }) => _prepare(request, handoff);
+  }) => _prepare(OriginalDartStagingRequest.linked(request), handoff);
 
   /// Sealed output-stage physical handoff only, still no process execution.
   @visibleForTesting
@@ -798,7 +945,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
     required int budgetMilliseconds,
     required Future<void> Function(ImportedLinkedDartOriginalHandoff) handoff,
   }) => _prepare(
-    request,
+    OriginalDartStagingRequest.linked(request),
     handoff,
     _NativeSealedHandoffInput(nonce, assets, budgetMilliseconds),
   );
@@ -809,7 +956,12 @@ final class ImportedLinkedDartWorkspaceDirectories {
     required ImportedLinkedDartDiagnosticsRequest request,
     required String nonce,
     required Future<void> Function() prepared,
-  }) => _prepare(request, (_) => prepared(), null, nonce);
+  }) => _prepare(
+    OriginalDartStagingRequest.linked(request),
+    (_) => prepared(),
+    null,
+    nonce,
+  );
 
   /// Distinct original source-only scope; never inferred from a saved request.
   @visibleForTesting
@@ -820,7 +972,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
     required int budgetMilliseconds,
     required Future<void> Function(ImportedLinkedDartOriginalHandoff) handoff,
   }) => _prepare(
-    request,
+    OriginalDartStagingRequest.linked(request),
     handoff,
     _NativeSealedHandoffInput(nonce, assets, budgetMilliseconds),
     nonce,
@@ -838,31 +990,54 @@ final class ImportedLinkedDartWorkspaceDirectories {
     required int budgetMilliseconds,
     required Future<void> Function(ImportedLinkedDartOriginalHandoff) handoff,
   }) => _prepare(
-    request,
+    OriginalDartStagingRequest.linked(request),
     handoff,
     _NativeSealedHandoffInput(nonce, assets, budgetMilliseconds),
     nonce,
   );
 
+  @visibleForTesting
+  Future<void> prepareJointParentOnlyForTesting({
+    required ImportedJointDartDiagnosticsRequest request,
+    required String nonce,
+    required Map<String, String> assets,
+    required int budgetMilliseconds,
+  }) => _prepare(
+    OriginalDartStagingRequest.joint(request),
+    (borrow) async {
+      borrow.installFixedActions();
+      await borrow.runFixedStagingPreflightForTesting();
+    },
+    _NativeSealedHandoffInput(nonce, assets, budgetMilliseconds),
+    nonce,
+    true,
+  );
   Future<void> _prepare(
-    ImportedLinkedDartDiagnosticsRequest request,
+    OriginalDartStagingRequest request,
     Future<void> Function(ImportedLinkedDartOriginalHandoff)? handoff, [
     _NativeSealedHandoffInput? sealed,
     String? stagingNonce,
     bool sourceOnly = false,
   ]) async {
+    if (request._isJoint) {
+      _requireOriginalParentPreparation(
+        request,
+        sealed,
+        stagingNonce,
+        sourceOnly,
+      );
+    }
     if (_started || _closed || !_Stamp.supported) {
       throw StateError('Parents unavailable.');
     }
     _checkActive();
-    if (sourceOnly && stagingNonce == null) throw const FormatException();
-    if (stagingNonce != null &&
-        ((sourceOnly
-                ? request.supportManifest != null
-                : request.supportManifest == null) ||
-            !RegExp(r'^[a-f0-9]{32}$').hasMatch(stagingNonce) ||
-            stagingNonce == '0' * 32)) {
-      throw const FormatException('Invalid original staging preparation.');
+    if (!request._isJoint) {
+      _requireOriginalParentPreparation(
+        request,
+        sealed,
+        stagingNonce,
+        sourceOnly,
+      );
     }
     _sourceOnlyStaging = sourceOnly;
     _preparedDigest = request.digest;
@@ -878,8 +1053,9 @@ final class ImportedLinkedDartWorkspaceDirectories {
       }
       _preparedPython = python;
       _preparedPythonStamp = pythonStamp;
-      final scope = await _admitNativeTempParent(
-        request.sdkReviewRequest,
+      final scope = await _admitOriginalParentScope(
+        request.scope,
+        request.python,
         python,
         _checkActive,
       );
@@ -935,7 +1111,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
       }
       _NativeSealedHandoffWitness? witness;
       if (sealed != null) {
-        await populateTransport(
+        await _parentPopulateTransport(
           request: request,
           nonce: sealed.nonce,
           assets: sealed.assets,
@@ -994,10 +1170,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
     }
   }
 
-  void _verifyOriginalOwner(
-    ImportedLinkedDartDiagnosticsRequest request,
-    Object epoch,
-  ) {
+  void _verifyOriginalOwner(OriginalDartStagingRequest request, Object epoch) {
     if (!identical(_handoffEpoch, epoch) ||
         !_ready ||
         _closed ||
@@ -1016,7 +1189,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
   }
 
   void _verifyOriginalHandoff(
-    ImportedLinkedDartDiagnosticsRequest request,
+    OriginalDartStagingRequest request,
     Object epoch,
     _NativeSealedHandoffWitness? sealed, {
     bool catalog = true,
@@ -1030,7 +1203,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
   }
 
   Future<void> _withOriginalHandoff(
-    ImportedLinkedDartDiagnosticsRequest request,
+    OriginalDartStagingRequest request,
     Future<void> Function(ImportedLinkedDartOriginalHandoff) callback,
     _NativeSealedHandoffWitness? sealed,
   ) async {
@@ -1077,13 +1250,13 @@ final class ImportedLinkedDartWorkspaceDirectories {
       }
     }
 
-    final pipes = ImportedLinkedDartOwnedPipes(
+    final pipes = ImportedLinkedDartOwnedPipes._parentOriginal(
       request: request,
       issuer: _admissionOwner,
       checkOwner: baseCheck,
     );
     _ownedPipes = pipes; // Retain before the first native pipe return.
-    pipes.prepare(request: request, issuer: _admissionOwner);
+    pipes._parentPrepare(request: request, issuer: _admissionOwner);
     void lifetimeCheck() {
       baseCheck();
       if (!pipes.prepared) throw StateError('Original pipe borrow inactive.');
@@ -1126,13 +1299,13 @@ final class ImportedLinkedDartWorkspaceDirectories {
       _stageParentHandle != null,
     );
     plan._verify();
-    final setup = ImportedLinkedDartSpawnSetup(
+    final setup = ImportedLinkedDartSpawnSetup._parentOriginal(
       request: request,
       issuer: _admissionOwner,
       checkOwner: lifetimeCheck,
     );
     _spawnSetup = setup; // Retain before opaque init/partial failure.
-    setup.prepare(request: request, issuer: _admissionOwner);
+    setup._parentPrepare(request: request, issuer: _admissionOwner);
     var consumed = false;
     var sessionAttempted = false, sessionInvalidated = false;
     void privateVerify() {
@@ -1188,6 +1361,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
     }
 
     Future<void> runProbe() {
+      if (request._isJoint) throw StateError('Joint parent-only purpose');
       verify();
       if (sealed == null ||
           !setup.descriptorsInstalled ||
@@ -1197,7 +1371,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
       consumed =
           true; // No replay, even if allocation/native publication fails.
       final probe = _NativeFixedMetadataProbe(
-        request,
+        request._linkedOnly,
         _admissionOwner,
         setup,
         pipes,
@@ -1220,6 +1394,14 @@ final class ImportedLinkedDartWorkspaceDirectories {
       bool handshakeAnalyzer = false,
       bool diagnoseSelectedFile = false,
     }) {
+      if (request._isJoint &&
+          (prepareWorkspace ||
+              prepareAnalyzerInputs ||
+              reviewPublishers ||
+              handshakeAnalyzer ||
+              diagnoseSelectedFile)) {
+        throw StateError('Joint parent-only purpose');
+      }
       verify();
       if (_sourceOnlyStaging &&
               (prepareAnalyzerInputs ||
@@ -1277,7 +1459,14 @@ final class ImportedLinkedDartWorkspaceDirectories {
         (handshakeAnalyzer || diagnoseSelectedFile)
             ? handshakeBudget!
             : _observerStartup!,
-        () => _sourceOnlyStaging
+        () => request._isJoint
+            ? _NativeFixedCall.jointParentPreflight(
+                _preparedPython!,
+                launch.contextJson,
+                setup,
+                checkCall,
+              )
+            : _sourceOnlyStaging
             ? (diagnoseSelectedFile
                   ? _NativeFixedCall.sourceOnlyDiagnostics(
                       _preparedPython!,
@@ -1468,6 +1657,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
     }
 
     Future<void> runObserverProbe() {
+      if (request._isJoint) throw StateError('Joint parent-only purpose');
       verify();
       if (sealed == null ||
           !setup.descriptorsInstalled ||
@@ -1478,7 +1668,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
       final launch = createObserverLaunch();
       consumed = true;
       final probe = _NativeFixedObserverProbe(
-        request,
+        request._linkedOnly,
         _admissionOwner,
         pipes,
         launch,
@@ -1542,6 +1732,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
     }
 
     Future<void> runProducerProbe([_NativeFixedInvocationSession? continuity]) {
+      if (request._isJoint) throw StateError('Joint parent-only purpose');
       if (consumed) {
         _producerProbe?.stop();
         throw StateError('Producer handoff already consumed.');
@@ -1562,7 +1753,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
       }
       consumed = true;
       final probe = _NativeFixedProducerProbe(
-        request,
+        request._linkedOnly,
         _admissionOwner,
         pipes,
         sealed.population.payload.launch,
@@ -1628,7 +1819,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
               throw StateError('Output observer resources already retained.');
             }
             final resources = ImportedLinkedDartObserverResources._(
-              request,
+              request._linkedOnly,
               _admissionOwner,
               () => producer.verifySession(
                 readback,
@@ -1697,6 +1888,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
       _NativeFixedProgram purpose =
           _NativeFixedProgram.workspacePublicationProbe,
     ]) {
+      if (request._isJoint) throw StateError('Joint parent-only purpose');
       verify();
       if (sealed == null) {
         throw StateError('Original sealed lifecycle unavailable.');
@@ -1717,7 +1909,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
       verify,
       () {
         verify();
-        setup.installDescriptors(
+        setup._parentInstallDescriptors(
           request: request,
           issuer: _admissionOwner,
           plan: plan,
@@ -1858,7 +2050,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
   }
 
   void _verifySealedWitnessActive(
-    ImportedLinkedDartDiagnosticsRequest request,
+    OriginalDartStagingRequest request,
     _NativeSealedHandoffWitness witness,
   ) {
     if (!identical(_population, witness.population) ||
@@ -1878,7 +2070,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
   // A prerequisite for controlled output phases, NOT a publication admission.
   // Observe only the five immutable entries through their original parent FD.
   void _verifyImmutableInputs(
-    ImportedLinkedDartDiagnosticsRequest request,
+    OriginalDartStagingRequest request,
     Object epoch,
     _NativeSealedHandoffWitness witness,
   ) {
@@ -1935,7 +2127,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
   // Only this original admitted staging purpose may change the retained stage
   // parent's output metadata. Both input parents and all five files stay frozen.
   void _verifyStagingInputs(
-    ImportedLinkedDartDiagnosticsRequest request,
+    OriginalDartStagingRequest request,
     Object epoch,
     _NativeSealedHandoffWitness witness,
   ) {
@@ -2011,7 +2203,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
   }
 
   void _confirmStagingRetirement(
-    ImportedLinkedDartDiagnosticsRequest request,
+    OriginalDartStagingRequest request,
     Object epoch,
     _NativeSealedHandoffWitness witness,
   ) {
@@ -2050,7 +2242,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
   }
 
   void _verifySealedHandoff(
-    ImportedLinkedDartDiagnosticsRequest request,
+    OriginalDartStagingRequest request,
     _NativeSealedHandoffWitness witness, {
     bool catalog = true,
   }) {
@@ -2353,6 +2545,17 @@ final class ImportedLinkedDartWorkspaceDirectories {
     required String nonce,
     required Map<String, String> assets,
     required int budgetMilliseconds,
+  }) => _parentLaunch(
+    request: OriginalDartStagingRequest.linked(request),
+    nonce: nonce,
+    assets: assets,
+    budgetMilliseconds: budgetMilliseconds,
+  );
+  ImportedLinkedDartWorkspaceLaunch _parentLaunch({
+    required OriginalDartStagingRequest request,
+    required String nonce,
+    required Map<String, String> assets,
+    required int budgetMilliseconds,
   }) {
     _checkActive();
     if (_preparedDigest != request.digest ||
@@ -2366,8 +2569,9 @@ final class ImportedLinkedDartWorkspaceDirectories {
       if (_stageRetired || _stageNonce != nonce) {
         throw StateError('Original stage context no longer available.');
       }
-      if (_sourceOnlyStaging) {
-        return ImportedLinkedDartWorkspaceLaunch.createSourceOnlyStaging(
+      if (request case JointDartStagingRequest(:final request)
+          when _sourceOnlyStaging) {
+        return ImportedLinkedDartWorkspaceLaunch.createJointSourceOnlyStaging(
           transportRoot: transport.path,
           transportDevice: _transportStamp!.device,
           transportInode: _transportStamp!.inode,
@@ -2382,6 +2586,22 @@ final class ImportedLinkedDartWorkspaceDirectories {
           budgetMilliseconds: budgetMilliseconds,
         );
       }
+      if (_sourceOnlyStaging) {
+        return ImportedLinkedDartWorkspaceLaunch.createSourceOnlyStaging(
+          transportRoot: transport.path,
+          transportDevice: _transportStamp!.device,
+          transportInode: _transportStamp!.inode,
+          workspaceRoot: workspace.path,
+          workspaceDevice: _workspaceStamp!.device,
+          workspaceInode: _workspaceStamp!.inode,
+          stagingDevice: _stageParentStamp!.device,
+          stagingInode: _stageParentStamp!.inode,
+          nonce: nonce,
+          request: request._linkedOnly,
+          assets: assets,
+          budgetMilliseconds: budgetMilliseconds,
+        );
+      }
       return ImportedLinkedDartWorkspaceLaunch.createStaging(
         transportRoot: transport.path,
         transportDevice: _transportStamp!.device,
@@ -2392,7 +2612,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
         stagingDevice: _stageParentStamp!.device,
         stagingInode: _stageParentStamp!.inode,
         nonce: nonce,
-        request: request,
+        request: request._linkedOnly,
         assets: assets,
         budgetMilliseconds: budgetMilliseconds,
       );
@@ -2405,7 +2625,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
       workspaceDevice: _workspaceStamp!.device,
       workspaceInode: _workspaceStamp!.inode,
       nonce: nonce,
-      request: request,
+      request: request._linkedOnly,
       assets: assets,
       budgetMilliseconds: budgetMilliseconds,
     );
@@ -2416,25 +2636,54 @@ final class ImportedLinkedDartWorkspaceDirectories {
     required String nonce,
     required Map<String, String> assets,
     required int budgetMilliseconds,
+  }) => _parentTransportPayload(
+    request: OriginalDartStagingRequest.linked(request),
+    nonce: nonce,
+    assets: assets,
+    budgetMilliseconds: budgetMilliseconds,
+  );
+  ImportedLinkedDartTransportPayload _parentTransportPayload({
+    required OriginalDartStagingRequest request,
+    required String nonce,
+    required Map<String, String> assets,
+    required int budgetMilliseconds,
   }) {
     // Snapshot the provider before any future writer/async handoff. Launch and
     // payload hashes must refer to these same current native-memory strings.
     final snapshot = Map<String, String>.of(assets);
-    final context = launch(
+    final context = _parentLaunch(
       request: request,
       nonce: nonce,
       assets: snapshot,
       budgetMilliseconds: budgetMilliseconds,
     );
+    if (request case JointDartStagingRequest(:final request)) {
+      return ImportedLinkedDartTransportPayload.captureJoint(
+        launch: context,
+        request: request,
+        assets: snapshot,
+      );
+    }
     return ImportedLinkedDartTransportPayload.capture(
       launch: context,
-      request: request,
+      request: request._linkedOnly,
       assets: snapshot,
     );
   }
 
   Future<ImportedLinkedDartWorkspaceLaunch> populateTransport({
     required ImportedLinkedDartDiagnosticsRequest request,
+    required String nonce,
+    required Map<String, String> assets,
+    required int budgetMilliseconds,
+  }) => _parentPopulateTransport(
+    request: OriginalDartStagingRequest.linked(request),
+    nonce: nonce,
+    assets: assets,
+    budgetMilliseconds: budgetMilliseconds,
+  );
+  Future<ImportedLinkedDartWorkspaceLaunch> _parentPopulateTransport({
+    required OriginalDartStagingRequest request,
     required String nonce,
     required Map<String, String> assets,
     required int budgetMilliseconds,
@@ -2447,7 +2696,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
             _stopAfterPopulationBytes > 4 * 1024 * 1024 + 65536)) {
       throw ArgumentError('Invalid trusted population test boundary.');
     }
-    final payload = transportPayload(
+    final payload = _parentTransportPayload(
       request: request,
       nonce: nonce,
       assets: assets,
@@ -2496,13 +2745,13 @@ final class ImportedLinkedDartWorkspaceDirectories {
     required String nonce,
     required Map<String, String> assets,
   }) => _verifyPopulatedTransport(
-    request: request,
+    request: OriginalDartStagingRequest.linked(request),
     nonce: nonce,
     assets: assets,
   ).then<void>((_) {});
 
   Future<_NativeSealedHandoffWitness> _verifyPopulatedTransport({
-    required ImportedLinkedDartDiagnosticsRequest request,
+    required OriginalDartStagingRequest request,
     required String nonce,
     required Map<String, String> assets,
   }) async {
@@ -2519,7 +2768,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
       throw StateError('Current sealed transport unavailable.');
     }
     // Pure current-memory bindings precede any new output read.
-    ImportedLinkedDartTransportPayload.capture(
+    _parentCapturePayload(
       launch: population.payload.launch,
       request: request,
       assets: Map<String, String>.of(assets),
@@ -3140,7 +3389,7 @@ class NativeImportedLinkedDartDiagnosticsHost
         (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
       ).join();
       await owner._prepare(
-        request,
+        OriginalDartStagingRequest.linked(request),
         (borrow) async {
           job.check();
           borrow.installFixedActions();
