@@ -10,7 +10,10 @@ sys.path.insert(0,str(ROOT/'tools'))
 from test_imported_joint_dart_diagnostics_protocol import W
 text=(ROOT/'lib/services/imported_linked_dart_bootstrap_entry.dart').read_text()
 marker="const _jointCapturedModulesPrecheck = r'''"
-fragment=text.split(marker,1)[1].split("''';",1)[0]
+_parts=('_jointCapturedModulesLoad','_jointCapturedModulesRestore','_jointCapturedModulesReply')
+_composition=re.search(r"const _jointCapturedModulesPrecheck\s*=\s*'([^']*)';",text)
+assert _composition is not None and _composition.group(1)==''.join('$'+part for part in _parts)
+fragment=''.join(text.split("const "+part+" = r'''",1)[1].split("''';",1)[0] for part in _parts)
 names=('imported_linked_dart_diagnostics.py','imported_linked_commit_edit_comparison.py','imported_linked_commit_copy_recheck.py','prepare_self_candidate.py')
 sources={name:(ROOT/'tools'/name).read_text() for name in names}
 sources['request.json']=W['request']
@@ -83,7 +86,7 @@ class JointCapturedPrecheckTests(unittest.TestCase):
         declaration=re.search(r"const importedJointDartCapturedSnapshotPrecheck\s*=\s*'([^']*)';",text)
         self.assertIsNotNone(declaration)
         self.assertEqual(declaration.group(1),expected)
-        program=''.join(bootstrap_entry_source(part) for part in parts)
+        program=''.join(fragment if part=='_jointCapturedModulesPrecheck' else bootstrap_entry_source(part) for part in parts)
         self.assertLessEqual(len(program.encode('utf-8')),32768)
         compile(program,'<fixed-joint-captured-precheck>','exec')
         tree=ast.parse(program)

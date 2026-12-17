@@ -1857,6 +1857,7 @@ os.close(90);os.close(91)
 ''';
 
 enum _NativeFixedProgram {
+  jointReadonlyCapsulePrecheck,
   jointCapturedSnapshotPrecheck,
   jointParentPreflight,
   metadata,
@@ -2489,6 +2490,18 @@ final class _NativeFixedCall {
     setup,
     verify,
   );
+  factory _NativeFixedCall.jointReadonlyCapsulePrecheck(
+    String python,
+    String context,
+    ImportedLinkedDartSpawnSetup setup,
+    void Function() verify,
+  ) => _NativeFixedCall._create(
+    _NativeFixedProgram.jointReadonlyCapsulePrecheck,
+    python,
+    context,
+    setup,
+    verify,
+  );
   factory _NativeFixedCall.jointCapturedSnapshotPrecheck(
     String python,
     String context,
@@ -2547,6 +2560,8 @@ final class _NativeFixedCall {
     // Only enum-selected app constants may use the larger program allowance.
     // Neither source nor this bound comes from a request/history/config field.
     final source = switch (program) {
+      _NativeFixedProgram.jointReadonlyCapsulePrecheck =>
+        importedJointDartReadonlyCapsulePrecheck,
       _NativeFixedProgram.jointCapturedSnapshotPrecheck =>
         importedJointDartCapturedSnapshotPrecheck,
       _NativeFixedProgram.jointParentPreflight =>
@@ -2661,6 +2676,7 @@ final class _NativeFixedCall {
         _program == _NativeFixedProgram.stagingPublisherReview ||
         _program == _NativeFixedProgram.stagingAnalyzerHandshake ||
         _program == _NativeFixedProgram.stagingSelectedFileDiagnostics ||
+        _program == _NativeFixedProgram.jointReadonlyCapsulePrecheck ||
         _program == _NativeFixedProgram.jointCapturedSnapshotPrecheck ||
         _program == _NativeFixedProgram.jointParentPreflight ||
         _program == _NativeFixedProgram.sourceOnlyStagingPreflight ||
@@ -5233,7 +5249,11 @@ final class _NativeFixedProducerProbe {
 
 // Minted only from the current native stage creator and its sealed six-role plan.
 // No constructor/restore path is exposed through request or historical data.
-enum _JointOriginalPrecheckPurpose { parentOnly, capturedSnapshot }
+enum _JointOriginalPrecheckPurpose {
+  readonlyCapsule,
+  parentOnly,
+  capturedSnapshot,
+}
 
 void _requireOriginalParentPurpose(
   OriginalDartStagingRequest request,
@@ -5247,7 +5267,7 @@ void _requireOriginalParentPurpose(
   required bool handshakesAnalyzer,
   required bool diagnosesSelectedFile,
 }) {
-  if (jointPurpose == _JointOriginalPrecheckPurpose.capturedSnapshot &&
+  if (jointPurpose != _JointOriginalPrecheckPurpose.parentOnly &&
           !request._isJoint ||
       request._isJoint &&
           (!sourceOnly ||
@@ -5272,7 +5292,10 @@ void _requireOriginalParentPurpose(
               handshakesAnalyzer) ||
       program !=
           (request._isJoint
-              ? (jointPurpose == _JointOriginalPrecheckPurpose.capturedSnapshot
+              ? (jointPurpose == _JointOriginalPrecheckPurpose.readonlyCapsule
+                    ? _NativeFixedProgram.jointReadonlyCapsulePrecheck
+                    : jointPurpose ==
+                          _JointOriginalPrecheckPurpose.capturedSnapshot
                     ? _NativeFixedProgram.jointCapturedSnapshotPrecheck
                     : _NativeFixedProgram.jointParentPreflight)
               : diagnosesSelectedFile
@@ -5417,8 +5440,10 @@ String _jointCapturedPrecheckFrame(
   String nonce,
   List<int> transport,
   List<int> workspace,
-  List<int> staging,
-) {
+  List<int> staging, [
+  _JointOriginalPrecheckPurpose purpose =
+      _JointOriginalPrecheckPurpose.capturedSnapshot,
+]) {
   if (!request._isJoint ||
       child <= 1 ||
       transport.length != 9 ||
@@ -5427,7 +5452,21 @@ String _jointCapturedPrecheckFrame(
     throw StateError('Joint captured precheck frame unavailable.');
   }
   final intent = jsonDecode(request.requestJson) as Map<String, dynamic>;
-  return '${jsonEncode({'version': 1, 'scope': 'asg-joint-original-captured-precheck', 'pid': child, 'nonce': nonce, 'context_sha256': sha256.convert(utf8.encode(context)).toString(), 'request_sha256': request.digest, 'transport': transport, 'workspace': workspace, 'staging': staging, 'captured_files': 5, 'prechecked_modules': 4, 'nested_request_sha256': sha256.convert(utf8.encode(intent['sdk_review_request'] as String)).toString()})}\n';
+  return '${jsonEncode({
+    'version': 1,
+    'scope': purpose == _JointOriginalPrecheckPurpose.readonlyCapsule ? 'asg-joint-original-readonly-capsule' : 'asg-joint-original-captured-precheck',
+    'pid': child,
+    'nonce': nonce,
+    'context_sha256': sha256.convert(utf8.encode(context)).toString(),
+    'request_sha256': request.digest,
+    'transport': transport,
+    'workspace': workspace,
+    'staging': staging,
+    'captured_files': 5,
+    'prechecked_modules': 4,
+    if (purpose == _JointOriginalPrecheckPurpose.readonlyCapsule) ...{'owner_matched': true, 'owner_closed': true},
+    'nested_request_sha256': sha256.convert(utf8.encode(intent['sdk_review_request'] as String)).toString(),
+  })}\n';
 }
 
 final class _NativeStagingPreflightProbe {
@@ -5564,7 +5603,7 @@ final class _NativeStagingPreflightProbe {
       afterGroup?.call();
       _check();
       final frame = ImportedLinkedDartNativeMetadataFrame._(
-        admission.jointPurpose == _JointOriginalPrecheckPurpose.capturedSnapshot
+        admission.jointPurpose != _JointOriginalPrecheckPurpose.parentOnly
             ? _jointCapturedPrecheckFrame(
                 request,
                 launch.contextJson,
@@ -5573,6 +5612,7 @@ final class _NativeStagingPreflightProbe {
                 transport,
                 workspace,
                 staging,
+                admission.jointPurpose,
               )
             : '${jsonEncode({'version': 1, 'scope': request._isJoint ? 'asg-joint-original-parent-preflight' : 'asg-linked-staging-parent-preflight', 'pid': child, 'nonce': launch.nonce, 'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(), 'request_sha256': request.digest, 'transport': transport, 'workspace': workspace, 'staging': staging, 'captured_files': 5})}\n',
         2048,
