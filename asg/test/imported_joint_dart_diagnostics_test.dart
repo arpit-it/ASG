@@ -1,0 +1,255 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+// Supplied immutable data only; no SDK, native owner, producer or grant.
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:asg/models/imported_dart_diagnostics.dart';
+import 'package:asg/models/imported_joint_dart_sdk_review.dart';
+import 'package:asg/models/imported_joint_dart_diagnostics.dart';
+
+import 'imported_joint_dart_sdk_review_wire_test.dart' show sdkRequest;
+
+ImportedJointDartDiagnosticsRequest suppliedRequest() {
+  final review = sdkRequest(), compared = review.comparison;
+  final identity = ImportedDartSdkIdentity.create(
+    root: review.sdkRoot,
+    version: '3.12.0',
+    runtimeHash: '1' * 64,
+    analyzerHash: '2' * 64,
+    libraryHash: '3' * 64,
+    libraryFiles: 1,
+    libraryBytes: 0,
+  );
+  final observation = ImportedJointDartSdkReviewObservation.fromJson(
+    jsonEncode({
+      ...review.responseBinding,
+      'status': 'reviewed',
+      'reason': null,
+      'sdk_identity': identity.recordJson,
+      'descriptor_peak': 16,
+      'read_bytes': 0,
+      'metadata_bytes': 0,
+      'source_verified': false,
+      'project_verified': false,
+      'mutation_authorized': false,
+      'execution_authorized': false,
+      'recorded_at': '2026-12-17T00:00:00.000Z',
+    }),
+    request: review,
+  );
+  return ImportedJointDartDiagnosticsRequest.create(
+    copyHistory: compared.copyHistory,
+    editHistory: compared.editHistory,
+    compared: compared,
+    observation: review.comparisonObservation,
+    python: compared.python,
+    sdkReviewRequest: review,
+    sdkReviewObservation: observation,
+    runId: 'a' * 32,
+  );
+}
+
+ImportedJointDartDiagnosticsRequest restore(
+  String raw,
+  ImportedJointDartDiagnosticsRequest r,
+) {
+  final c = r.comparison;
+  return ImportedJointDartDiagnosticsRequest.restore(
+    raw,
+    copyHistory: c.copyHistory,
+    editHistory: c.editHistory,
+    compared: c,
+    observation: r.sdkReviewRequest.comparisonObservation,
+    python: c.python,
+    sdkReviewRequest: r.sdkReviewRequest,
+    sdkReviewObservation: r.sdkReviewObservation,
+  );
+}
+
+Map<String, Object?> suppliedResult(ImportedJointDartDiagnosticsRequest r) => {
+  ...r.responseBinding,
+  'status': 'clean',
+  'reason': null,
+  'protocol_version': '1.40.1',
+  'diagnostics': [],
+  'source_verified': false,
+  'project_verified': false,
+  'mutation_authorized': false,
+  'execution_authorized': false,
+  'recorded_at': '2026-12-17T00:00:00.000Z',
+};
+void main() {
+  test('strict source-only v1 retains joint provenance without authority', () {
+    final r = suppliedRequest(),
+        data =
+            jsonDecode(suppliedRequest().requestJson) as Map<String, dynamic>;
+    expect(data['version'], 1);
+    expect(data.containsKey('support_manifest'), false);
+    expect(r.diagnosticsProfile, 'explicit-joint-source-only-diagnostics-v1');
+    expect(r.responseBinding['document_context_sha256'], isNotNull);
+    expect(r.responseBinding['fresh_read_receipt_sha256'], isNotNull);
+    expect(restore(r.requestJson, r).requestJson, r.requestJson);
+    expect(r.authorizesRead, false);
+    expect(r.authorizesExecution, false);
+    expect(r.authorizesMutation, false);
+    expect(r.verifiesProject, false);
+  });
+  test('support version or manifest is rejected before restoration', () {
+    final r = suppliedRequest(),
+        d = jsonDecode(suppliedRequest().requestJson) as Map<String, dynamic>;
+    for (final change in [
+      {'version': 2},
+      {'version': 2, 'support_manifest': '{}'},
+      {'support_manifest': '{}'},
+      {'version': 1.0},
+      {'version': true},
+    ]) {
+      expect(
+        () => restore(jsonEncode({...d, ...change}), r),
+        throwsFormatException,
+      );
+    }
+  });
+  test('legacy and SDK-only scopes cannot become joint source intent', () {
+    final r = suppliedRequest(),
+        d = jsonDecode(suppliedRequest().requestJson) as Map<String, dynamic>;
+    for (final change in [
+      {'scope': 'imported-linked-dart-diagnostics-request'},
+      {'scope': 'imported-joint-dart-sdk-review-request'},
+      {'diagnostics_profile': 'explicit-linked-isolated-dart-diagnostics-v1'},
+      {'sdk_review_request': '{}'},
+      {'extra_authority': true},
+      {'execution_authorized': true},
+    ]) {
+      expect(
+        () => restore(jsonEncode({...d, ...change}), r),
+        throwsFormatException,
+      );
+    }
+  });
+  test('duplicate keys changed source and nonce cannot restore', () {
+    final r = suppliedRequest(),
+        d = jsonDecode(suppliedRequest().requestJson) as Map<String, dynamic>;
+    expect(
+      () => restore(
+        '${r.requestJson.substring(0, r.requestJson.length - 1)},"version":1}',
+        r,
+      ),
+      throwsFormatException,
+    );
+    for (final change in [
+      {'replacement': 'different unapproved bytes'},
+      {'run_id': '0' * 32},
+    ]) {
+      expect(
+        () => restore(jsonEncode({...d, ...change}), r),
+        throwsFormatException,
+      );
+    }
+  });
+  test('legacy result and changed joint identity never decode', () {
+    final r = suppliedRequest(), data = suppliedResult(suppliedRequest());
+    expect(
+      ImportedJointDartDiagnosticsObservation.fromJson(
+        jsonEncode(data),
+        request: r,
+      ).completed,
+      true,
+    );
+    for (final change in [
+      {'scope': 'imported-linked-dart-diagnostics'},
+      {'document_context_sha256': '0' * 64},
+      {'request_sha256': '0' * 64},
+      {'execution_authorized': true},
+    ]) {
+      expect(
+        () => ImportedJointDartDiagnosticsObservation.fromJson(
+          jsonEncode({...data, ...change}),
+          request: r,
+        ),
+        throwsFormatException,
+      );
+    }
+  });
+  test('every result identity and authority flag remains bound', () {
+    final r = suppliedRequest();
+    final data = suppliedResult(r);
+    for (final entry in r.responseBinding.entries) {
+      final changed = entry.value is int ? 999 : 'different-bound-value';
+      expect(
+        () => ImportedJointDartDiagnosticsObservation.fromJson(
+          jsonEncode({...data, entry.key: changed}),
+          request: r,
+        ),
+        throwsFormatException,
+        reason: entry.key,
+      );
+    }
+    for (final flag in [
+      'source_verified',
+      'project_verified',
+      'mutation_authorized',
+      'execution_authorized',
+    ]) {
+      expect(
+        () => ImportedJointDartDiagnosticsObservation.fromJson(
+          jsonEncode({...data, flag: true}),
+          request: r,
+        ),
+        throwsFormatException,
+        reason: flag,
+      );
+    }
+  });
+  test('finding count and UTF16 ranges are bounded supplied data', () {
+    final r = suppliedRequest(), data = suppliedResult(suppliedRequest());
+    final row = {
+      'severity': 'ERROR',
+      'type': 'COMPILE_TIME_ERROR',
+      'code': 'undefined_identifier',
+      'message': 'fixed supplied finding',
+      'offset': 0,
+      'length': 0,
+      'line': 1,
+      'column': 1,
+    };
+    final valid = {
+      ...data,
+      'status': 'issues',
+      'diagnostics': [row],
+    };
+    expect(
+      ImportedJointDartDiagnosticsObservation.fromJson(
+        jsonEncode(valid),
+        request: r,
+      ).diagnostics.length,
+      1,
+    );
+    expect(
+      () => ImportedJointDartDiagnosticsObservation.fromJson(
+        jsonEncode({...valid, 'diagnostics': List.filled(101, row)}),
+        request: r,
+      ),
+      throwsFormatException,
+    );
+    for (final change in [
+      {'offset': r.replacement.length + 1},
+      {'line': 0},
+      {'severity': 'error'},
+    ]) {
+      expect(
+        () => ImportedJointDartDiagnosticsObservation.fromJson(
+          jsonEncode({
+            ...valid,
+            'diagnostics': [
+              {...row, ...change},
+            ],
+          }),
+          request: r,
+        ),
+        throwsFormatException,
+      );
+    }
+  });
+}
