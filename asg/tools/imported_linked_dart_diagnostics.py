@@ -3294,6 +3294,28 @@ def _precheck_captured_request(raw, digest, candidate, comparison, reader, fence
     return data['sdk_review_request'] # Exact canonical nested bytes, never SDK consent.
 
 
+def _precheck_joint_captured_request(raw, digest, candidate, comparison, reader, fence):
+    """Pure Joint snapshot consistency only; never ownership or SDK consent."""
+    if (type(candidate) is not ModuleType
+            or type(candidate.__dict__.get('check_stop')) is not FunctionType
+            or candidate.check_stop.__globals__ is not candidate.__dict__):
+        raise ValueError('snapshot_joint_candidate')
+    stop = candidate.check_stop
+    bindings = _joint_readonly_module_bindings(comparison, reader)
+    stop()
+    fence()
+    data, _, _, _ = joint_diagnostics_request(raw, comparison, reader)
+    if hashlib.sha256(raw.encode('utf-8')).hexdigest() != digest:
+        raise ValueError('snapshot_joint_scope')
+    stop()
+    fence()
+    _require_joint_readonly_module_bindings(comparison, reader, bindings)
+    if candidate.check_stop is not stop:
+        raise ValueError('snapshot_joint_candidate_changed')
+    stop()
+    return data['sdk_review_request']
+
+
 def refuse_unadmitted_diagnostics(raw, comparison, reader):
     """Explicit fail-closed placeholder until separate native admission is proved."""
     data, reviewed, compared, _ = diagnostics_request(raw, comparison, reader)
