@@ -5,6 +5,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../controllers/imported_joint_commit_edit_controller.dart';
+import '../controllers/imported_joint_commit_edit_comparison_controller.dart';
+import '../services/imported_joint_commit_edit_comparison_store.dart';
+import '../services/imported_joint_commit_edit_comparison_host_factory.dart';
+import 'imported_joint_commit_edit_comparison_screen.dart';
 import '../models/imported_joint_commit_edit_record.dart';
 import '../models/imported_joint_commit_edit_request.dart';
 import 'source_diff_view.dart';
@@ -218,6 +222,29 @@ class _ImportedJointCommitEditScreenState
     }
   }
 
+  void _openComparison(ImportedJointCommitEditRecord history) {
+    final selected = history.lastPrepared;
+    if (selected == null ||
+        history.needsRecovery ||
+        c.busy ||
+        c.cleanupUncertain) {
+      return;
+    }
+    final controller = ImportedJointCommitEditComparisonController(
+      root: c.root,
+      selectedAttemptId: selected.request.attemptId,
+      expectedEditHistoryDigest: history.digest,
+      store: ImportedJointCommitEditComparisonStore(c.store.records),
+      host: createImportedJointCommitEditComparisonHost(),
+    );
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            ImportedJointCommitEditComparisonScreen(controller: controller),
+      ),
+    );
+  }
+
   List<Widget> _history(ImportedJointCommitEditRecord history) => [
     Text(
       'Retained copy attempts: ${history.attempts.length} / ${ImportedJointCommitEditRecord.attemptLimit}',
@@ -225,6 +252,12 @@ class _ImportedJointCommitEditScreenState
     if (history.attempts.isEmpty)
       const Text('No saved proposed-copy attempts for this folder.'),
     if (history.lastPrepared case final saved?) ...[
+      OutlinedButton(
+        onPressed: !c.busy && !c.cleanupUncertain && !history.needsRecovery
+            ? () => _openComparison(history)
+            : null,
+        child: const Text('Review joint original and proposed copies'),
+      ),
       const Divider(),
       const Text('Last durably confirmed proposed copy — historical'),
       const Text(

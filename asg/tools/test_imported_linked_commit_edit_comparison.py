@@ -79,6 +79,39 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual((v['status'],v['reason']),('refused',reason),v)
         self.assertTrue(all(v[k] is None for k in comparison.FACTS),v)
 
+    def test_default_facade_and_response_hooks_preserve_legacy_bytes(self):
+        d=self.data();observer=comparison.observer_class(reader)(d,self.c)
+        self.assertEqual(observer.fds,{})
+        self.assertEqual(comparison.canonical(observer.read_facade(d)),comparison.canonical(comparison.facade(d,reader)))
+        self.assertEqual(observer.digest,hashlib.sha256(comparison.canonical(d).encode()).hexdigest())
+        with patch.object(reader,'timestamp',return_value='fixed'):
+            for matching in (False,True):
+                facts={key:None for key in comparison.FACTS}
+                expected=comparison.response(d,observer.digest,reader,facts=facts,matching=matching)
+                actual=observer.response(facts=facts,matching=matching)
+                self.assertEqual(comparison.canonical(actual).encode(),comparison.canonical(expected).encode())
+            expected=comparison.response(d,observer.digest,reader,reason='stopped')
+            actual=observer.response(reason='stopped')
+            self.assertEqual(comparison.canonical(actual).encode(),comparison.canonical(expected).encode())
+
+    def test_explicit_adapter_keeps_full_intent_digest_before_IO(self):
+        d={**self.data(),'comparison_profile':'explicit-joint-proposed-copy-comparison-v1',
+           'document_context_sha256':'e'*64}
+        physical={k:d[k] for k in ('root','metadata_root','common_root','python')}
+        physical.update(destination=d['original_destination'],run_name=d['original_run'],copy_path=d['original_copy'])
+        class ExplicitComparison(comparison.observer_class(reader)):
+            def read_facade(self,value):
+                return physical
+            def response(self,reason=None,facts=None,matching=False):
+                return dict(request_sha256=self.digest,document_context_sha256=self.intent['document_context_sha256'],reason=reason)
+        with patch.object(comparison,'facade',side_effect=AssertionError('No legacy facade')):
+            observer=ExplicitComparison(d,self.c)
+        self.assertEqual(observer.data,physical)
+        self.assertEqual(observer.fds,{})
+        self.assertEqual(observer.digest,hashlib.sha256(comparison.canonical(d).encode()).hexdigest())
+        self.assertNotEqual(observer.digest,hashlib.sha256(comparison.canonical(physical).encode()).hexdigest())
+        self.assertEqual(observer.response('stopped'),dict(request_sha256=observer.digest,document_context_sha256='e'*64,reason='stopped'))
+
     def test_strict_request_and_nonMac_beforeIO(self):
         d=self.data();raw=comparison.canonical(d);self.assertEqual(comparison.request(raw,reader),d)
         for change in ({'version':True},{'extra':None},{'original_files':True},{'after_byte_length':-1},
