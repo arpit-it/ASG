@@ -1857,6 +1857,7 @@ os.close(90);os.close(91)
 ''';
 
 enum _NativeFixedProgram {
+  jointCapturedSnapshotPrecheck,
   jointParentPreflight,
   metadata,
   workspacePreflight,
@@ -2488,6 +2489,18 @@ final class _NativeFixedCall {
     setup,
     verify,
   );
+  factory _NativeFixedCall.jointCapturedSnapshotPrecheck(
+    String python,
+    String context,
+    ImportedLinkedDartSpawnSetup setup,
+    void Function() verify,
+  ) => _NativeFixedCall._create(
+    _NativeFixedProgram.jointCapturedSnapshotPrecheck,
+    python,
+    context,
+    setup,
+    verify,
+  );
   factory _NativeFixedCall.jointParentPreflight(
     String python,
     String context,
@@ -2534,6 +2547,8 @@ final class _NativeFixedCall {
     // Only enum-selected app constants may use the larger program allowance.
     // Neither source nor this bound comes from a request/history/config field.
     final source = switch (program) {
+      _NativeFixedProgram.jointCapturedSnapshotPrecheck =>
+        importedJointDartCapturedSnapshotPrecheck,
       _NativeFixedProgram.jointParentPreflight =>
         importedJointDartOriginalParentPreflight,
       _NativeFixedProgram.metadata => _fixedNativeMetadataChild,
@@ -2646,6 +2661,7 @@ final class _NativeFixedCall {
         _program == _NativeFixedProgram.stagingPublisherReview ||
         _program == _NativeFixedProgram.stagingAnalyzerHandshake ||
         _program == _NativeFixedProgram.stagingSelectedFileDiagnostics ||
+        _program == _NativeFixedProgram.jointCapturedSnapshotPrecheck ||
         _program == _NativeFixedProgram.jointParentPreflight ||
         _program == _NativeFixedProgram.sourceOnlyStagingPreflight ||
         _program == _NativeFixedProgram.sourceOnlyDiagnostics) {
@@ -5217,9 +5233,13 @@ final class _NativeFixedProducerProbe {
 
 // Minted only from the current native stage creator and its sealed six-role plan.
 // No constructor/restore path is exposed through request or historical data.
+enum _JointOriginalPrecheckPurpose { parentOnly, capturedSnapshot }
+
 void _requireOriginalParentPurpose(
   OriginalDartStagingRequest request,
   _NativeFixedProgram program, {
+  _JointOriginalPrecheckPurpose jointPurpose =
+      _JointOriginalPrecheckPurpose.parentOnly,
   required bool sourceOnly,
   required bool preparesWorkspace,
   required bool preparesAnalyzerInputs,
@@ -5227,7 +5247,9 @@ void _requireOriginalParentPurpose(
   required bool handshakesAnalyzer,
   required bool diagnosesSelectedFile,
 }) {
-  if (request._isJoint &&
+  if (jointPurpose == _JointOriginalPrecheckPurpose.capturedSnapshot &&
+          !request._isJoint ||
+      request._isJoint &&
           (!sourceOnly ||
               preparesWorkspace ||
               preparesAnalyzerInputs ||
@@ -5250,7 +5272,9 @@ void _requireOriginalParentPurpose(
               handshakesAnalyzer) ||
       program !=
           (request._isJoint
-              ? _NativeFixedProgram.jointParentPreflight
+              ? (jointPurpose == _JointOriginalPrecheckPurpose.capturedSnapshot
+                    ? _NativeFixedProgram.jointCapturedSnapshotPrecheck
+                    : _NativeFixedProgram.jointParentPreflight)
               : diagnosesSelectedFile
               ? (sourceOnly
                     ? _NativeFixedProgram.sourceOnlyDiagnostics
@@ -5285,7 +5309,9 @@ final class _NativeStagingCallAdmission {
     this.handshakesAnalyzer = false,
     this.diagnosesSelectedFile = false,
     this.sourceOnly = false,
+    this.jointPurpose = _JointOriginalPrecheckPurpose.parentOnly,
   });
+  final _JointOriginalPrecheckPurpose jointPurpose;
   final OriginalDartStagingRequest request;
   final Object issuer;
   final ImportedLinkedDartWorkspaceLaunch launch;
@@ -5316,6 +5342,7 @@ final class _NativeStagingCallAdmission {
       _requireOriginalParentPurpose(
         request,
         call._program,
+        jointPurpose: jointPurpose,
         sourceOnly: sourceOnly,
         preparesWorkspace: preparesWorkspace,
         preparesAnalyzerInputs: preparesAnalyzerInputs,
@@ -5383,6 +5410,26 @@ final class _NativeStagingCallAdmission {
 
 // Fixed v3 purposes. Input-only by default; staging requires an original
 // one-way output-phase callback before its one-use release can be written.
+String _jointCapturedPrecheckFrame(
+  OriginalDartStagingRequest request,
+  String context,
+  int child,
+  String nonce,
+  List<int> transport,
+  List<int> workspace,
+  List<int> staging,
+) {
+  if (!request._isJoint ||
+      child <= 1 ||
+      transport.length != 9 ||
+      workspace.length != 9 ||
+      staging.length != 9) {
+    throw StateError('Joint captured precheck frame unavailable.');
+  }
+  final intent = jsonDecode(request.requestJson) as Map<String, dynamic>;
+  return '${jsonEncode({'version': 1, 'scope': 'asg-joint-original-captured-precheck', 'pid': child, 'nonce': nonce, 'context_sha256': sha256.convert(utf8.encode(context)).toString(), 'request_sha256': request.digest, 'transport': transport, 'workspace': workspace, 'staging': staging, 'captured_files': 5, 'prechecked_modules': 4, 'nested_request_sha256': sha256.convert(utf8.encode(intent['sdk_review_request'] as String)).toString()})}\n';
+}
+
 final class _NativeStagingPreflightProbe {
   _NativeStagingPreflightProbe(
     this.request,
@@ -5517,7 +5564,17 @@ final class _NativeStagingPreflightProbe {
       afterGroup?.call();
       _check();
       final frame = ImportedLinkedDartNativeMetadataFrame._(
-        '${jsonEncode({'version': 1, 'scope': request._isJoint ? 'asg-joint-original-parent-preflight' : 'asg-linked-staging-parent-preflight', 'pid': child, 'nonce': launch.nonce, 'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(), 'request_sha256': request.digest, 'transport': transport, 'workspace': workspace, 'staging': staging, 'captured_files': 5})}\n',
+        admission.jointPurpose == _JointOriginalPrecheckPurpose.capturedSnapshot
+            ? _jointCapturedPrecheckFrame(
+                request,
+                launch.contextJson,
+                child,
+                launch.nonce,
+                transport,
+                workspace,
+                staging,
+              )
+            : '${jsonEncode({'version': 1, 'scope': request._isJoint ? 'asg-joint-original-parent-preflight' : 'asg-linked-staging-parent-preflight', 'pid': child, 'nonce': launch.nonce, 'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(), 'request_sha256': request.digest, 'transport': transport, 'workspace': workspace, 'staging': staging, 'captured_files': 5})}\n',
         2048,
       );
       buffer = _Stamp._allocate(2049).cast<Uint8>();

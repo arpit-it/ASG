@@ -1621,3 +1621,48 @@ raise SystemExit(_code)
 // Closed app-selected Joint parent observation only. No captured module runs.
 const importedJointDartOriginalParentPreflight =
     '$_originalParentCapturePrefix$_jointParentPurpose$_originalParentCaptureBody$_jointParentReply$_originalParentCaptureTail$_importedLinkedDartStagingPreflightFinish$_importedLinkedDartStagingDrain';
+
+const _jointCapturedParentStop = r''' _snapshot_candidate=None
+ def _stop(*args):
+  global _stopped
+  _stopped=True
+  if _snapshot_candidate is not None:_snapshot_candidate.request_stop(None,None)
+ signal.signal(signal.SIGTERM,_stop);signal.signal(signal.SIGINT,_stop)
+ _check()
+''';
+const _jointCapturedModulesPrecheck = r''' _snapshot_candidate=None
+ _missing=object();_previous={};_modules={}
+ _module_names=tuple(name[:-3] for name in _names)
+ try:
+  for name in _module_names:
+   key='asg_snapshot_'+name;_previous[key]=sys.modules.get(key,_missing)
+  for filename,name in zip(_names,_module_names):
+   _verify();_check()
+   module=types.ModuleType('asg_snapshot_'+name)
+   module.__file__='<asg-snapshot:'+name+'>'
+   sys.modules[module.__name__]=module
+   code=compile(_sources[filename],module.__file__,'exec',dont_inherit=True)
+   _verify();_check();exec(code,module.__dict__)
+   _modules[name]=module
+   if name=='prepare_self_candidate':
+    _snapshot_candidate=module
+    if _stopped:module.request_stop(None,None)
+   _verify();_check()
+  def _snapshot_fence():
+   _verify();_check()
+   for name,module in _modules.items():
+    if sys.modules.get('asg_snapshot_'+name) is not module:raise ValueError('snapshot_module_changed')
+  diagnostic,comparison,reader,candidate=tuple(_modules[name] for name in _module_names)
+  _nested=diagnostic._precheck_joint_captured_request(_sources['request.json'],c['request_sha256'],candidate,comparison,reader,_snapshot_fence)
+  _snapshot_fence();candidate.check_stop()
+ finally:
+  _snapshot_candidate=None
+  for key,value in _previous.items():
+   if value is _missing:sys.modules.pop(key,None)
+   else:sys.modules[key]=value
+ reply=json.dumps(dict(version=1,scope='asg-joint-original-captured-precheck',pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),request_sha256=c['request_sha256'],transport=list(_original[90]),workspace=list(_original[91]),staging=list(_original[92]),captured_files=5,prechecked_modules=4,nested_request_sha256=hashlib.sha256(_nested.encode('utf-8')).hexdigest()),separators=(',',':'))+'\n'
+''';
+const _jointCapturedPrecheckFinish = r''' _verify();_check();sys.stdout.write(reply);sys.stdout.flush();_verify();_code=0
+''';
+const importedJointDartCapturedSnapshotPrecheck =
+    '$_originalParentCapturePrefix$_jointCapturedParentStop$_jointParentPurpose$_originalParentCaptureBody$_jointCapturedModulesPrecheck$_originalParentCaptureTail$_jointCapturedPrecheckFinish$_importedLinkedDartStagingDrain';

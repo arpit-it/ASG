@@ -138,6 +138,55 @@ abstract final class ImportedDartOriginalParentPolicy {
     );
   }
 
+  static void requireCapturedPurpose({
+    required OriginalDartStagingRequest request,
+    required String program,
+    required bool sourceOnly,
+    bool preparesWorkspace = false,
+    bool preparesAnalyzerInputs = false,
+    bool reviewsPublishers = false,
+    bool handshakesAnalyzer = false,
+    bool diagnosesSelectedFile = false,
+  }) {
+    _requireOriginalParentPurpose(
+      request,
+      _NativeFixedProgram.values.singleWhere((v) => v.name == program),
+      jointPurpose: _JointOriginalPrecheckPurpose.capturedSnapshot,
+      sourceOnly: sourceOnly,
+      preparesWorkspace: preparesWorkspace,
+      preparesAnalyzerInputs: preparesAnalyzerInputs,
+      reviewsPublishers: reviewsPublishers,
+      handshakesAnalyzer: handshakesAnalyzer,
+      diagnosesSelectedFile: diagnosesSelectedFile,
+    );
+  }
+
+  static String capturedFrame({
+    required OriginalDartStagingRequest request,
+    required String context,
+    required int child,
+    required String nonce,
+    required List<int> transport,
+    required List<int> workspace,
+    required List<int> staging,
+  }) => _jointCapturedPrecheckFrame(
+    request,
+    context,
+    child,
+    nonce,
+    transport,
+    workspace,
+    staging,
+  );
+  static bool acceptCapturedFrame({
+    required String expected,
+    required String actual,
+  }) {
+    final frame = ImportedLinkedDartNativeMetadataFrame._(expected, 2048);
+    frame.add(Uint8List.fromList(utf8.encode(actual)));
+    return frame.complete;
+  }
+
   static void requirePreparation({
     required OriginalDartStagingRequest request,
     required bool hasSealed,
@@ -1012,12 +1061,31 @@ final class ImportedLinkedDartWorkspaceDirectories {
     nonce,
     true,
   );
+  @visibleForTesting
+  Future<void> prepareJointCapturedSnapshotOnlyForTesting({
+    required ImportedJointDartDiagnosticsRequest request,
+    required String nonce,
+    required Map<String, String> assets,
+    required int budgetMilliseconds,
+  }) => _prepare(
+    OriginalDartStagingRequest.joint(request),
+    (borrow) async {
+      borrow.installFixedActions();
+      await borrow.runFixedStagingPreflightForTesting();
+    },
+    _NativeSealedHandoffInput(nonce, assets, budgetMilliseconds),
+    nonce,
+    true,
+    _JointOriginalPrecheckPurpose.capturedSnapshot,
+  );
   Future<void> _prepare(
     OriginalDartStagingRequest request,
     Future<void> Function(ImportedLinkedDartOriginalHandoff)? handoff, [
     _NativeSealedHandoffInput? sealed,
     String? stagingNonce,
     bool sourceOnly = false,
+    _JointOriginalPrecheckPurpose jointPurpose =
+        _JointOriginalPrecheckPurpose.parentOnly,
   ]) async {
     if (request._isJoint) {
       _requireOriginalParentPreparation(
@@ -1124,7 +1192,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
         );
       }
       if (handoff != null) {
-        await _withOriginalHandoff(request, handoff, witness);
+        await _withOriginalHandoff(request, handoff, witness, jointPurpose);
       }
     } catch (_) {
       _unknown = true;
@@ -1206,6 +1274,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
     OriginalDartStagingRequest request,
     Future<void> Function(ImportedLinkedDartOriginalHandoff) callback,
     _NativeSealedHandoffWitness? sealed,
+    _JointOriginalPrecheckPurpose jointPurpose,
   ) async {
     // Start before the first native pipe/setup action. Observer preparation may
     // consume this budget but never starts a new stopwatch at factory invocation.
@@ -1447,6 +1516,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
         handshakesAnalyzer: handshakeAnalyzer,
         diagnosesSelectedFile: diagnoseSelectedFile,
         sourceOnly: _sourceOnlyStaging,
+        jointPurpose: jointPurpose,
       );
       final probe = _NativeStagingPreflightProbe(
         request,
@@ -1459,7 +1529,16 @@ final class ImportedLinkedDartWorkspaceDirectories {
         (handshakeAnalyzer || diagnoseSelectedFile)
             ? handshakeBudget!
             : _observerStartup!,
-        () => request._isJoint
+        () =>
+            request._isJoint &&
+                jointPurpose == _JointOriginalPrecheckPurpose.capturedSnapshot
+            ? _NativeFixedCall.jointCapturedSnapshotPrecheck(
+                _preparedPython!,
+                launch.contextJson,
+                setup,
+                checkCall,
+              )
+            : request._isJoint
             ? _NativeFixedCall.jointParentPreflight(
                 _preparedPython!,
                 launch.contextJson,
