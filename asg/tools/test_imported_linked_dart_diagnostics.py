@@ -27,6 +27,26 @@ import test_imported_linked_commit_edit_comparison as owned_comparison_fixture
 def bootstrap_entry_source(name):
     import re
     text = (Path(__file__).parents[1] / 'lib/services/imported_linked_dart_bootstrap_entry.dart').read_text()
+    # Only these literal app compositions are accepted; no Dart/Python evaluation.
+    factored = {
+        '_importedLinkedDartStagingCapture': (
+            '_originalParentCapturePrefix', '_legacyParentPurpose',
+            '_originalParentCaptureBody', '_legacyParentReply',
+            '_originalParentCaptureTail'),
+        'importedJointDartOriginalParentPreflight': (
+            '_originalParentCapturePrefix', '_jointParentPurpose',
+            '_originalParentCaptureBody', '_jointParentReply',
+            '_originalParentCaptureTail', '_importedLinkedDartStagingPreflightFinish',
+            '_importedLinkedDartStagingDrain'),
+    }
+    if name in factored:
+        parts = factored[name]
+        literal = ''.join('$' + part for part in parts)
+        composition = re.search(r"\bconst\s+" + re.escape(name) +
+            r"\s*=\s*'" + re.escape(literal) + r"';", text)
+        if composition is None:
+            raise AssertionError('Fixed capture composition differs: ' + name)
+        return ''.join(bootstrap_entry_source(part) for part in parts)
     if name == 'importedLinkedDartStagingAnalyzerInputs':
         variant = re.search(r"\bconst\s+" + re.escape(name) +
             r"\s*=\s*'_staging_analyzer_inputs=True\\n\$importedLinkedDartStagingWorkspacePrepare';", text)
@@ -77,6 +97,23 @@ def bootstrap_entry_source(name):
 
 
 class FixedWorkspaceProgramBoundsTests(unittest.TestCase):
+    def test_factored_legacy_capture_preserves_original_bytes(self):
+        # Golden from the original unfactored app constants; static data only.
+        for name, digest in (
+                ('_importedLinkedDartStagingCapture',
+                 'e6ea68f5f0f8276ded333e33b1af6a96d518c108d356a982da8bed90c7837e83'),
+                ('importedLinkedDartStagingBootstrapPreflight',
+                 '9d566db6da984d7df1483cf85e21b8fe15c5d95622ac611787ebdaafcdf3d155')):
+            with self.subTest(name=name):
+                self.assertEqual(hashlib.sha256(
+                    bootstrap_entry_source(name).encode('utf-8')).hexdigest(), digest)
+
+    def test_joint_parent_program_is_bounded_compilable_fixed_data(self):
+        source = bootstrap_entry_source('importedJointDartOriginalParentPreflight')
+        self.assertLessEqual(len(source.encode('utf-8')), 8192)
+        self.assertNotIn('\x00', source)
+        compile(source, '<joint-parent-compile-only>', 'exec', dont_inherit=True)
+
     def test_all_fixed_workspace_purposes_fit_native_utf8_argument_bound(self):
         # These are actual interpolated app constants, not request source or a
         # byte count of only the common body. Native admission remains separate.
