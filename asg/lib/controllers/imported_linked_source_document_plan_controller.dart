@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'package:flutter/foundation.dart';
+
 import 'imported_plan_controller.dart';
 import 'imported_linked_commit_source_controller.dart';
 import 'project_instruction_controller.dart';
 import '../models/project_inspection.dart';
 import '../services/saved_linked_source_document_plan_store.dart';
+import '../services/imported_joint_commit_proposal_store.dart';
 
 /// Owns only listeners on the original source/document review owners.
 class ImportedLinkedSourceDocumentPlanController extends ImportedPlanController
-    implements JointSourceDocumentPlanOwner {
+    implements JointSourceDocumentPlanOwner, JointComparisonPlanOwner {
   ImportedLinkedSourceDocumentPlanController({
     required this.source,
     required this.documents,
@@ -47,6 +50,33 @@ class ImportedLinkedSourceDocumentPlanController extends ImportedPlanController
   final ImportedLinkedCommitSourceController source;
   final ProjectInstructionController documents;
   final Object? _request, _observation;
+  final _retirement = ValueNotifier<bool>(false);
+  ValueListenable<bool> get retirement => _retirement;
+  bool get canReviewJointComparison {
+    final frozen = plan;
+    if (isDisposed || busy || frozen == null || !frozen.approved) return false;
+    if (!current || !identical(plan, frozen)) return false;
+    try {
+      requireJointPlanOwnership();
+      return !isDisposed &&
+          !busy &&
+          identical(plan, frozen) &&
+          !source.isDisposed &&
+          !documents.isDisposed &&
+          !documents.confirming &&
+          documents.error == null;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  void requireJointComparisonOwnership() {
+    if (!canReviewJointComparison) {
+      throw StateError('Original joint plan approval was withdrawn.');
+    }
+  }
+
   void _changed() {
     if (!isDisposed) update();
   }
@@ -74,5 +104,12 @@ class ImportedLinkedSourceDocumentPlanController extends ImportedPlanController
     source.retirement.removeListener(_changed);
     documents.retirement.removeListener(_changed);
     super.dispose();
+    var delivered = false;
+    try {
+      _retirement.value = true;
+      delivered = true;
+    } finally {
+      if (delivered) _retirement.dispose();
+    }
   }
 }

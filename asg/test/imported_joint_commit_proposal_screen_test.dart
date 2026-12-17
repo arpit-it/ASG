@@ -1,0 +1,308 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+import 'dart:io';
+import 'dart:async';
+
+import 'package:asg/services/record_storage.dart';
+import 'package:asg/services/imported_linked_commit_source_store.dart';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sembast/sembast_io.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:asg/controllers/imported_joint_commit_proposal_controller.dart';
+import 'package:asg/controllers/project_source_controller.dart';
+import 'package:asg/services/imported_joint_commit_proposal_store.dart';
+import 'package:asg/services/studio_database.dart';
+import 'package:asg/services/runtime_setup_store.dart';
+import 'package:asg/views/imported_joint_commit_proposal_screen.dart';
+import 'package:asg/views/imported_linked_source_document_advisory_screen.dart';
+import 'package:asg/views/project_source_panel.dart';
+
+import 'imported_joint_commit_proposal_store_test.dart'
+    show comparisonStoreFixture, closeComparisonFixture;
+import 'imported_joint_commit_proposal_test.dart' show comparisonRecord;
+import 'project_source_controller_test.dart' as working;
+
+/// Test scheduling only: every guarded read is a real database transaction.
+class WidgetDatabaseRecords implements ConditionalRecordStorage {
+  WidgetDatabaseRecords(this.actual);
+  final StudioDatabase actual;
+  Future<void> Function()? _queued;
+  int realCommits = 0;
+  @override
+  String? getString(String key) => actual.getString(key);
+  @override
+  Future<bool> setString(String key, String value) =>
+      throw StateError('History must not write records.');
+  @override
+  Future<void> commitRecords({
+    required Map<String, String?> expected,
+    required Map<String, String> updates,
+    required void Function() authorize,
+  }) {
+    expect(updates, isEmpty);
+    if (_queued != null) {
+      throw StateError('Unexpected overlapping history transactions.');
+    }
+    final done = Completer<void>();
+    _queued = () async {
+      try {
+        realCommits++;
+        await actual.commitRecords(
+          expected: expected,
+          updates: updates,
+          authorize: authorize,
+        );
+        done.complete();
+      } catch (e, st) {
+        done.completeError(e, st);
+      }
+    };
+    return done.future;
+  }
+
+  Future<void> drainInsideRealAsync() async {
+    final operation = _queued;
+    if (operation == null) {
+      throw StateError('Expected real history transaction.');
+    }
+    _queued = null;
+    await operation();
+  }
+}
+
+Future<void> reveal(WidgetTester tester, String text) async {
+  await tester.scrollUntilVisible(
+    find.text(text),
+    400,
+    scrollable: find.byType(Scrollable).first,
+  );
+}
+
+void main() {
+  testWidgets(
+    'production approved joint plan opens explicit manual diff and Cancel preserves history',
+    (tester) async {
+      final (r, joint, plan, _) = await comparisonStoreFixture();
+      final sourceCalls = joint.source.host.lastObservation,
+          documentFindings = joint.documents.findings;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ImportedLinkedSourceDocumentAdvisoryScreen(
+            source: joint.source,
+            inspection: joint.inspection,
+            records: r,
+            controller: joint,
+          ),
+        ),
+      );
+      await tester.ensureVisible(find.text('Review joint change plan'));
+      await tester.tap(find.text('Review joint change plan'));
+      await tester.pumpAndSettle();
+      await reveal(tester, 'Review joint source comparison');
+      await tester.tap(find.text('Review joint source comparison'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ImportedJointCommitProposalScreen), findsOneWidget);
+      expect(find.text('Review committed source proposal'), findsNothing);
+      await tester.enterText(
+        find.byType(TextField),
+        "String greeting() => 'Manual reviewed';\n",
+      );
+      await reveal(tester, 'Preview joint comparison');
+      await tester.tap(find.text('Preview joint comparison'));
+      await tester.pumpAndSettle();
+      await reveal(tester, 'Review comparison save');
+      await tester.tap(find.text('Review comparison save'));
+      await tester.pumpAndSettle();
+      expect(find.text('Save joint comparison locally?'), findsOneWidget);
+      expect(
+        find.textContaining('Reconstructed document context SHA-256:'),
+        findsWidgets,
+      );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(r.values[ImportedJointCommitProposalStore.key(plan.root)], isNull);
+      await reveal(tester, 'Review comparison save');
+      await tester.tap(find.text('Review comparison save'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save comparison'));
+      await tester.pumpAndSettle();
+      expect(
+        r.values[ImportedJointCommitProposalStore.key(plan.root)],
+        isNotNull,
+      );
+      expect(joint.documents.findings, same(documentFindings));
+      expect(joint.source.host.lastObservation, same(sourceCalls));
+      await tester.pumpWidget(const SizedBox());
+      closeComparisonFixture(joint, plan);
+      await tester.pump();
+    },
+  );
+  testWidgets('switching selected source files preserves each manual draft', (
+    tester,
+  ) async {
+    final (_, joint, plan, store) = await comparisonStoreFixture(
+      twoFiles: true,
+    );
+    final c = ImportedJointCommitProposalController(parent: plan, store: store);
+    await tester.pumpWidget(
+      MaterialApp(home: ImportedJointCommitProposalScreen(controller: c)),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'First unsaved draft');
+    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('lib/other.dart').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Second unsaved draft');
+    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('lib/main.dart').last);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      'First unsaved draft',
+    );
+    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('lib/other.dart').last);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      'Second unsaved draft',
+    );
+    await tester.pumpWidget(const SizedBox());
+    closeComparisonFixture(joint, plan);
+    await tester.pump();
+  });
+  testWidgets(
+    'owner-first parent retirement visibly marks retained preview stale',
+    (tester) async {
+      final (_, joint, plan, store) = await comparisonStoreFixture();
+      final c = ImportedJointCommitProposalController(
+        parent: plan,
+        store: store,
+      );
+      await tester.pumpWidget(
+        MaterialApp(home: ImportedJointCommitProposalScreen(controller: c)),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Retained draft');
+      await reveal(tester, 'Preview joint comparison');
+      await tester.tap(find.text('Preview joint comparison'));
+      await tester.pumpAndSettle();
+      final old = c.proposal;
+      expect(old, isNotNull);
+      plan.dispose();
+      await tester.pump();
+      expect(c.proposal, same(old));
+      expect(c.canSave, false);
+      await reveal(
+        tester,
+        'Draft preview is stale; review current inputs and preview again.',
+      );
+      expect(
+        find.text(
+          'Draft preview is stale; review current inputs and preview again.',
+        ),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+      closeComparisonFixture(joint, plan);
+      await tester.pump();
+    },
+  );
+  testWidgets(
+    'cold reopened source-panel history has no current plan or mutation controls',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final prepared = (await tester.runAsync(() async {
+        final dir = await Directory.systemTemp.createTemp(
+          'asg-joint-comparison-ui-',
+        );
+        final path = '${dir.path}/records.db';
+        var database = await databaseFactoryIo.openDatabase(path);
+        var records = await StudioDatabase.migrate(database, prefs);
+        final saved = comparisonRecord();
+        await records.setString(
+          ImportedJointCommitProposalStore.key(saved.root),
+          saved.encode(),
+        );
+        await database.close();
+        database = await databaseFactoryIo.openDatabase(path);
+        records = await StudioDatabase.migrate(database, prefs);
+        final before = {
+          for (final row in await StoreRef<String, String>(
+            'records',
+          ).find(database))
+            row.key: row.value,
+        };
+        return (dir, database, records, saved, before);
+      }))!;
+      final (dir, database, actual, saved, before) = prepared;
+      final records = WidgetDatabaseRecords(actual);
+      try {
+        final host = working.SourceHost(),
+            source = ProjectSourceController(
+              root: saved.root,
+              setupStore: RuntimeSetupStore(records),
+              host: host,
+            );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: ProjectSourcePanel(
+                  root: saved.root,
+                  records: records,
+                  controller: source,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.ensureVisible(find.text('View saved joint comparison'));
+        await tester.tap(find.text('View saved joint comparison'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 20));
+        final screen = tester.widget<ImportedJointCommitProposalScreen>(
+          find.byType(ImportedJointCommitProposalScreen),
+        );
+        await tester.runAsync(records.drainInsideRealAsync);
+        await tester.pump();
+        expect(screen.controller.busy, false);
+        expect(screen.controller.error, isNull);
+        await tester.pumpAndSettle();
+        expect(host.reads, 0);
+        expect(records.realCommits, 1);
+        final after = await tester.runAsync(
+          () async => {
+            for (final row in await StoreRef<String, String>(
+              'records',
+            ).find(database))
+              row.key: row.value,
+          },
+        );
+        expect(after, before);
+        expect(
+          records.getString(ImportedLinkedCommitSourceStore.key(saved.root)),
+          isNull,
+        );
+        expect(find.text('Saved joint comparison history'), findsOneWidget);
+        expect(find.byType(TextField), findsNothing);
+        expect(find.text('Preview joint comparison'), findsNothing);
+        expect(find.text('Review comparison save'), findsNothing);
+        expect(screen.controller.saved!.encode(), saved.encode());
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+      } finally {
+        await tester.runAsync(() async {
+          await database.close();
+          await dir.delete(recursive: true);
+        });
+      }
+    },
+  );
+}

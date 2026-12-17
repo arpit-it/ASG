@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 
 import '../controllers/imported_plan_controller.dart';
+import '../controllers/imported_linked_source_document_plan_controller.dart';
 import '../models/saved_linked_source_document_context.dart';
 
 class ImportedPlanScreen extends StatefulWidget {
@@ -12,10 +13,12 @@ class ImportedPlanScreen extends StatefulWidget {
     required this.controller,
     this.onCommittedProposal,
     this.onLinkedProposal,
+    this.onJointProposal,
   });
   final ImportedPlanController controller;
   final VoidCallback? onCommittedProposal;
   final VoidCallback? onLinkedProposal;
+  final VoidCallback? onJointProposal;
   @override
   State<ImportedPlanScreen> createState() => _ImportedPlanScreenState();
 }
@@ -237,6 +240,16 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
                   : () => controller.saveDraft(text.text),
               child: const Text('Save draft'),
             ),
+            if (widget.onJointProposal != null &&
+                controller is ImportedLinkedSourceDocumentPlanController)
+              OutlinedButton(
+                onPressed:
+                    (controller as ImportedLinkedSourceDocumentPlanController)
+                        .canReviewJointComparison
+                    ? widget.onJointProposal
+                    : null,
+                child: const Text('Review joint source comparison'),
+              ),
             if (widget.onLinkedProposal != null &&
                 controller.capturedLinkedCommit != null)
               OutlinedButton(
