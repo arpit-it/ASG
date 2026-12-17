@@ -120,8 +120,14 @@ def facade(d,reader):
 
 def observer_class(reader):
     class Comparison(reader.Observer):
+        def read_facade(self,d):
+            return facade(d,reader)
+
+        def response(self,reason=None,facts=None,matching=False):
+            return response(self.intent,self.digest,reader,reason=reason,facts=facts,matching=matching)
+
         def __init__(self,d,candidate):
-            super().__init__(facade(d,reader),candidate)
+            super().__init__(self.read_facade(d),candidate)
             self.intent=d;self.digest=hashlib.sha256(canonical(d).encode()).hexdigest()
             self.groups=[];self.runs=[];self.protected_ids=set();self.logical_bytes=0
             self.deadline=time.monotonic()+30
@@ -271,7 +277,7 @@ def observer_class(reader):
 
         def refusal(self,reason):
             if self.uncertain:reason='cleanup_uncertain'
-            value=response(self.intent,self.digest,reader,reason)
+            value=self.response(reason)
             self.payload=canonical(value);return value
 
         def run_comparison(self):
@@ -286,7 +292,7 @@ def observer_class(reader):
                 for before,after in zip(actual,second):
                     if any(before[k]!=after[k] for k in reader.FACTS if k!='descriptor_peak'):raise reader.Refusal('input_changed')
                 facts,matching=self.classify(actual,[v[1] for v in captures],[v[0] for v in captures])
-                value=response(self.intent,self.digest,reader,facts=facts,matching=matching);self.payload=canonical(value)
+                value=self.response(facts=facts,matching=matching);self.payload=canonical(value)
                 if len(self.payload.encode('utf-8'))>LIMIT:raise reader.Refusal('output_limit')
                 self.validate_all()
             except reader.Refusal as error:reason=error.reason
