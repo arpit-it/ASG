@@ -161,6 +161,29 @@ abstract final class ImportedDartOriginalParentPolicy {
     );
   }
 
+  static void requireReadonlyCapsulePurpose({
+    required OriginalDartStagingRequest request,
+    required String program,
+    required bool sourceOnly,
+    bool preparesWorkspace = false,
+    bool preparesAnalyzerInputs = false,
+    bool reviewsPublishers = false,
+    bool handshakesAnalyzer = false,
+    bool diagnosesSelectedFile = false,
+  }) {
+    _requireOriginalParentPurpose(
+      request,
+      _NativeFixedProgram.values.singleWhere((v) => v.name == program),
+      jointPurpose: _JointOriginalPrecheckPurpose.readonlyCapsule,
+      sourceOnly: sourceOnly,
+      preparesWorkspace: preparesWorkspace,
+      preparesAnalyzerInputs: preparesAnalyzerInputs,
+      reviewsPublishers: reviewsPublishers,
+      handshakesAnalyzer: handshakesAnalyzer,
+      diagnosesSelectedFile: diagnosesSelectedFile,
+    );
+  }
+
   static String capturedFrame({
     required OriginalDartStagingRequest request,
     required String context,
@@ -177,6 +200,24 @@ abstract final class ImportedDartOriginalParentPolicy {
     transport,
     workspace,
     staging,
+  );
+  static String readonlyCapsuleFrame({
+    required OriginalDartStagingRequest request,
+    required String context,
+    required int child,
+    required String nonce,
+    required List<int> transport,
+    required List<int> workspace,
+    required List<int> staging,
+  }) => _jointCapturedPrecheckFrame(
+    request,
+    context,
+    child,
+    nonce,
+    transport,
+    workspace,
+    staging,
+    _JointOriginalPrecheckPurpose.readonlyCapsule,
   );
   static bool acceptCapturedFrame({
     required String expected,
@@ -1078,6 +1119,23 @@ final class ImportedLinkedDartWorkspaceDirectories {
     true,
     _JointOriginalPrecheckPurpose.capturedSnapshot,
   );
+  @visibleForTesting
+  Future<void> prepareJointReadonlyCapsuleOnlyForTesting({
+    required ImportedJointDartDiagnosticsRequest request,
+    required String nonce,
+    required Map<String, String> assets,
+    required int budgetMilliseconds,
+  }) => _prepare(
+    OriginalDartStagingRequest.joint(request),
+    (borrow) async {
+      borrow.installFixedActions();
+      await borrow.runFixedStagingPreflightForTesting();
+    },
+    _NativeSealedHandoffInput(nonce, assets, budgetMilliseconds),
+    nonce,
+    true,
+    _JointOriginalPrecheckPurpose.readonlyCapsule,
+  );
   Future<void> _prepare(
     OriginalDartStagingRequest request,
     Future<void> Function(ImportedLinkedDartOriginalHandoff)? handoff, [
@@ -1531,7 +1589,15 @@ final class ImportedLinkedDartWorkspaceDirectories {
             : _observerStartup!,
         () =>
             request._isJoint &&
-                jointPurpose == _JointOriginalPrecheckPurpose.capturedSnapshot
+                jointPurpose == _JointOriginalPrecheckPurpose.readonlyCapsule
+            ? _NativeFixedCall.jointReadonlyCapsulePrecheck(
+                _preparedPython!,
+                launch.contextJson,
+                setup,
+                checkCall,
+              )
+            : request._isJoint &&
+                  jointPurpose == _JointOriginalPrecheckPurpose.capturedSnapshot
             ? _NativeFixedCall.jointCapturedSnapshotPrecheck(
                 _preparedPython!,
                 launch.contextJson,
