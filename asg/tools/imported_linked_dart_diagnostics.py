@@ -1758,6 +1758,18 @@ def linked_analyzer_findings(errors, selected_path, text, reader):
     return result
 
 
+def _workspace_source_layout(selected_path, source, support=()):
+    """Plan already validated bytes without acquiring files or staging authority."""
+    sources = dict(support)
+    sources[selected_path] = source
+    directories = {b'source'}
+    for path in sources:
+        parts = ('source/' + path).encode('ascii').split(b'/')[:-1]
+        directories.update(b'/'.join(parts[:count]) for count in range(1, len(parts) + 1))
+    ordered = tuple(sorted(directories, key=lambda path: (path.count(b'/'), path)))
+    return MappingProxyType(sources), ordered
+
+
 class NonexecutingJobWorkspace:
     """One-use SDK/source preparation with an explicit fixed SDK-tool consumer.
 
@@ -1792,14 +1804,9 @@ class NonexecutingJobWorkspace:
         self._source = data['replacement'].encode('utf-8')
         self._support = data['version'] == 2
         self._selected_path = compared['path'] if self._support else 'lib/main.dart'
-        self._sources = dict(owner.acquire_captured_support(data['support_manifest'], original_sdk)) if self._support else {}
-        self._sources[self._selected_path] = self._source
-        self._sources = MappingProxyType(self._sources)
-        directories = {b'source'}
-        for path in self._sources:
-            parts = ('source/' + path).encode('ascii').split(b'/')[:-1]
-            directories.update(b'/'.join(parts[:count]) for count in range(1, len(parts) + 1))
-        self._source_directories = tuple(sorted(directories, key=lambda path:(path.count(b'/'), path)))
+        support = owner.acquire_captured_support(data['support_manifest'], original_sdk) if self._support else ()
+        self._sources, self._source_directories = _workspace_source_layout(
+            self._selected_path, self._source, support)
         self._expected_sdk = data['sdk_identity']
         self._sdk_grant = self.clone = None
         self._analyzer_inputs = False
@@ -3311,9 +3318,23 @@ def _precheck_joint_captured_request(raw, digest, candidate, comparison, reader,
     bindings = _joint_readonly_module_bindings(comparison, reader)
     stop()
     fence()
-    data, _, _, _ = joint_diagnostics_request(raw, comparison, reader)
+    data, _, compared, _ = joint_diagnostics_request(raw, comparison, reader)
     if hashlib.sha256(raw.encode('utf-8')).hexdigest() != digest:
         raise ValueError('snapshot_joint_scope')
+    # Joint v1 keeps the selected path even without support files. Check the
+    # one-file layout and its complete retirement order before returning labels.
+    path = compared['path']
+    sources, directories = _workspace_source_layout(path, data['replacement'].encode('utf-8'))
+    if (tuple(sources) != (path,)
+            or hashlib.sha256(sources[path]).hexdigest() != compared['after_sha256']):
+        raise ValueError('snapshot_joint_layout')
+    entry = b'source/' + path.encode('ascii')
+    for parent in reversed(directories):
+        entry = entry.rpartition(b'/')[0]
+        if parent != entry:
+            raise ValueError('snapshot_joint_layout')
+    if entry != b'source':
+        raise ValueError('snapshot_joint_layout')
     stop()
     fence()
     _require_joint_readonly_module_bindings(comparison, reader, bindings)

@@ -8,6 +8,7 @@ import imported_linked_dart_diagnostics as k
 import imported_linked_commit_edit_comparison as c
 import imported_linked_commit_copy_recheck as r
 import prepare_self_candidate as candidate
+import test_original_joint_captured_precheck as captured
 from test_imported_joint_dart_diagnostics_protocol import W
 from test_joint_diagnostics_protocol_compatibility import LEGACY
 
@@ -25,6 +26,98 @@ class Tests(unittest.TestCase):
  def run_request(self,raw=None,digest=None,fence=None,**kw):
   raw=W['request'] if raw is None else raw
   return k._precheck_joint_captured_request(raw,hashlib.sha256(raw.encode()).hexdigest() if digest is None else digest,kw.get('candidate',candidate),kw.get('comparison',c),kw.get('reader',r),fence or self.fence)
+
+ def joint_wire(self, path, body=None):
+  data=json.loads(W['request'])
+  review=json.loads(data['sdk_review_request'])
+  compared=json.loads(review['comparison_request'])
+  compared['path']=path
+  if body is not None:
+   data['replacement']=body
+   selected=body.encode('utf-8')
+   compared['after_byte_length']=len(selected)
+   compared['after_sha256']=hashlib.sha256(selected).hexdigest()
+   compared['after_git_blob']=hashlib.sha1(b'blob '+str(len(selected)).encode()+b'\0'+selected).hexdigest()
+   compared['proposed_bytes']=compared['original_bytes']-compared['before_byte_length']+len(selected)
+  review['comparison_request']=r.canonical(compared)
+  data['sdk_review_request']=r.canonical(review)
+  return r.canonical(data)
+
+ def nested_layouts(self):
+  deepest='lib/'+'d/'*14+'leaf.dart'
+  longest='test/'+'/'.join(['a'*124]*4)+'/xx.dart'
+  self.assertEqual(len(longest),512)
+  return [('test/unit/value_test.dart','// café 😀\r\n'),
+                    ('lib/src/value.dart',''),(deepest,'x'*16384),(longest,'// x')]
+
+ def test_captured_precheck_restores_modules_for_nested_layouts(self):
+  for path,body in self.nested_layouts():
+   raw=self.joint_wire(path,body)
+   # Replace only supplied request data. Keep the four captured modules intact.
+   with patch.object(captured,'W',{**captured.W,'request':raw}), \
+        patch.object(captured,'sources',{**captured.sources,'request.json':raw}):
+    for mode in ('success','candidate-stop','post-load-revocation'):
+     with self.subTest(path=path,mode=mode):
+      result=captured.run_case(mode)
+      self.assertTrue(result['previous_keys_restored'])
+      self.assertEqual(result['effects'],0)
+
+ def test_nested_source_only_layout_keeps_bytes_path_and_parent_order(self):
+  for path,body in self.nested_layouts():
+   with self.subTest(path=path):
+    raw=self.joint_wire(path,body)
+    data,reviewed,compared,_=k.joint_diagnostics_request(raw,c,r)
+    binding=k.joint_diagnostics_binding(data,reviewed,compared,hashlib.sha256(raw.encode()).hexdigest())
+    self.assertEqual(binding['selected_path'],path)
+    self.assertEqual(self.run_request(raw),data['sdk_review_request'])
+    files,dirs=k._workspace_source_layout(path,body.encode('utf-8'))
+    self.assertEqual(files,{path:body.encode('utf-8')})
+    self.assertEqual(hashlib.sha256(files[path]).hexdigest(),binding['source_sha256'])
+    with self.assertRaises(TypeError):files[path]=b'replaced'
+    expected=[b'source']
+    for part in path.split('/')[:-1]:expected.append(expected[-1]+b'/'+part.encode('ascii'))
+    self.assertEqual(dirs,tuple(expected))
+
+ def test_joint_snapshot_refuses_changed_or_legacy_layout_before_effects(self):
+  raw=self.joint_wire('test/unit/selected.dart')
+  text=json.loads(raw)['replacement'].encode('utf-8')
+  expected={'test/unit/selected.dart':text}
+  dirs=(b'source',b'source/test',b'source/test/unit')
+  for files,parents in [({'lib/main.dart':text},(b'source',b'source/lib')),
+                        ({**expected,'test/peer.dart':b''},dirs),
+                        ({'test/unit/selected.dart':text+b'x'},dirs),
+                        (expected,dirs[1:]),(expected,dirs[::-1]),
+                        (expected,(dirs[0],b'source/lib',dirs[2]))]:
+   with self.subTest(paths=tuple(files),parents=parents),patch.object(
+        k,'_workspace_source_layout',return_value=(files,parents)):
+    with self.assertRaisesRegex(ValueError,'snapshot_joint_layout'):self.run_request(raw)
+
+ def test_joint_selection_limits_and_outer_digest_precede_layout(self):
+  with patch.object(k,'_workspace_source_layout',side_effect=AssertionError('premature layout')):
+   for path in ('lib/../else.dart','lib//else.dart','test/data.txt','bin/a.dart',
+                'lib/'+'d/'*15+'a.dart','test/'+'x'*124+'.dart',
+                'test/'+'/'.join(['a'*124]*4)+'/xxx.dart'):
+    with self.subTest(path=path),self.assertRaises(ValueError):self.run_request(self.joint_wire(path))
+   with self.assertRaises(ValueError):self.run_request(self.joint_wire('lib/a.dart','x'*16385))
+   changed=self.joint_wire('lib/src/other.dart')
+   with self.assertRaisesRegex(ValueError,'snapshot_joint_scope'):
+    self.run_request(changed,digest=hashlib.sha256(W['request'].encode()).hexdigest())
+
+ def test_legacy_support_order_and_default_source_are_preserved(self):
+  for raw in LEGACY:
+   data,_,compared,_=k.diagnostics_request(raw,c,r)
+   selected=data['replacement'].encode('utf-8')
+   support={}
+   path='lib/main.dart'
+   if data['version']==2:
+    path=compared['path']
+    support={'lib/peer.dart':b''}
+   files,dirs=k._workspace_source_layout(path,selected,support)
+   expected=(*support.items(),(path,selected))
+   support.clear()
+   self.assertEqual(tuple(files.items()),expected)
+   self.assertEqual(dirs,(b'source',b'source/lib'))
+
  def test_exact_original_globals_nested_bytes_only(self):
   self.assertIs(k._precheck_joint_captured_request.__globals__,k.__dict__)
   self.assertEqual(self.run_request(),json.loads(W['request'])['sdk_review_request']);self.assertEqual(self.fences,2)
