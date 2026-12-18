@@ -94,19 +94,31 @@ void main() {
     final receipt = request.sdkReviewRequest.comparisonObservation.recordJson;
     final pair = jsonDecode(receipt) as Map<String, dynamic>;
     final original = request.comparison.copyHistory.lastPrepared!.request;
-    final before = original.selectedFiles
-        .singleWhere((file) => file.source.path == 'lib/main.dart')
-        .source
-        .text;
-    final after = request.replacement;
+    final selected = original.selectedFiles.singleWhere(
+      (file) => file.source.path == 'lib/main.dart',
+    );
+    final before = selected.source.text;
+    final edit = request.comparison.editHistory.lastPrepared!.request;
+    final after = edit.replacement;
+    final bytes = utf8.encode(after);
+    final proposedBlob = sha1.convert([
+      ...ascii.encode('blob ${bytes.length}'),
+      0,
+      ...bytes,
+    ]).toString();
     JointDiagnosticsFileDetails expected(String requestDigest) => (
       commit: original.commit,
       diagnosticsProfile: 'explicit-joint-source-only-diagnostics-v1',
+      python: pair['python'] as String,
       selectedPath: 'lib/main.dart',
       originalCopy: pair['original_copy'] as String,
       proposedCopy: pair['proposed_copy'] as String,
+      beforeGitBlob: selected.gitBlob,
+      afterGitBlob: proposedBlob,
+      beforeMode: selected.mode,
+      afterMode: edit.mode,
       beforeByteLength: utf8.encode(before).length,
-      afterByteLength: utf8.encode(after).length,
+      afterByteLength: bytes.length,
       beforeSha256: digest(before),
       afterSha256: digest(after),
       comparedAt: DateTime.utc(2026, 11, 22),
@@ -127,9 +139,21 @@ void main() {
       restored.digest,
       '77414362e9f0ec82e1804f57cbe34bc9ad82a40184032162392d6602260ece45',
     );
-    final next = suppliedRequest(runId: 'b' * 32);
+    final next = suppliedRequest(runId: '0123456789abcdef' * 2);
     expect(next.fileDetails.requestDigest, isNot(details.requestDigest));
     expect(next.fileDetails, expected(digest(next.requestJson)));
+    final display = next.fileDetails.toString();
+    for (final hidden in [
+      before,
+      after,
+      edit.saved.proposal.plan.text,
+      '/PRIVATE_LITERAL/document',
+      next.runId,
+      next.requestJson,
+      next.sdkReviewRequest.requestJson,
+    ]) {
+      expect(display, isNot(contains(hidden)));
+    }
   });
 
   test('the selected text limit counts UTF-8 bytes', () {
