@@ -201,6 +201,10 @@ class ImportedJointDartSdkReviewController extends BaseController {
         alive: () => _success(generation),
       );
       _success(generation);
+      // A second session can change the durable pair while the SDK request
+      // is being built. Confirm it again before offering the read for consent.
+      await store.verify(selected, () => _success(generation), lease: _lease!);
+      _success(generation);
       _selected = selected;
       _request = prepared;
       _ready = true;

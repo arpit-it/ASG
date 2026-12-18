@@ -657,6 +657,18 @@ Future<(Directory, _Stamp, void Function())> _admitOriginalParentScope(
   return (parent, identity, verify);
 }
 
+// A failed close may already have freed the number for another owner. Only an
+// acknowledged close permits observers and the final EBADF check.
+bool _confirmDescriptorClosure(
+  int fd,
+  int code, [
+  void Function(int)? afterClose,
+]) {
+  if (code != 0) return false;
+  afterClose?.call(fd);
+  return _Stamp.tryDescriptor(fd) == null;
+}
+
 // A native handle is registered before its first metadata read. An ambiguous
 // close is terminal: the integer may already belong to another open operation.
 final class _NativeWorkspaceParentHandle {
@@ -692,13 +704,10 @@ final class _NativeWorkspaceParentHandle {
     verify();
     closeAttempted = true;
     final code = _TransportNative.close(fd);
-    afterClose?.call(fd);
-    // tryDescriptor returns null only for EBADF; all other errors throw.
-    final after = _Stamp.tryDescriptor(fd);
-    if (after == null) closed = true;
-    if (code != 0 || !closed) {
+    if (!_confirmDescriptorClosure(fd, code, afterClose)) {
       throw const FileSystemException('Workspace parent closure unconfirmed.');
     }
+    closed = true;
   }
 }
 
@@ -2980,19 +2989,15 @@ final class ImportedLinkedDartWorkspaceDirectories {
     }
     _transportCloseAttempted = true;
     final code = _TransportNative.close(fd);
-    _afterTransportClose?.call(fd);
-    final after = _Stamp.tryDescriptor(fd);
-    if (after == null) {
-      _transportDescriptor = null;
-      _transportDescriptorIdentity = null;
-      _transportCloseAttempted = false;
-    }
-    if (code != 0 || after != null) {
+    if (!_confirmDescriptorClosure(fd, code, _afterTransportClose)) {
       _unknown = true;
       throw const FileSystemException(
         'Transport descriptor closure unconfirmed.',
       );
     }
+    _transportDescriptor = null;
+    _transportDescriptorIdentity = null;
+    _transportCloseAttempted = false;
   }
 
   void _verifyHeldEmptyTransport() {
@@ -4855,10 +4860,10 @@ final class _NativeTransportFD {
     }
     closeAttempted = true;
     final code = _TransportNative.close(fd);
-    if (_Stamp.tryDescriptor(fd) == null) closed = true;
-    if (code != 0 || !closed) {
+    if (!_confirmDescriptorClosure(fd, code)) {
       throw StateError('Descriptor closure unconfirmed.');
     }
+    closed = true;
   }
 }
 
