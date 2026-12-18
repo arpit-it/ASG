@@ -6909,11 +6909,14 @@ final class _NativeStagingPreflightProbe {
       } finally {
         final markerPurpose =
             admission.jointPurpose == _JointOriginalPrecheckPurpose.markerProbe;
+        // Only the marker returns from inside the try. Other probes still
+        // have a fallible clock and ownership check after cleanup.
         succeeded =
+            markerPurpose &&
+            markerFinalized &&
             collected &&
             processSettled &&
-            !_stopped &&
-            (!markerPurpose || markerFinalized);
+            !_stopped;
         if (buffer != null && buffer.address != 0) _Stamp._free(buffer.cast());
         _call?.dispose();
         // Marker success returns from the try body. A later Stop must also
@@ -6925,6 +6928,7 @@ final class _NativeStagingPreflightProbe {
       }
     }
     _check();
+    succeeded = collected && processSettled;
     if (!succeeded) throw StateError('Staging preflight did not settle.');
   }
 }

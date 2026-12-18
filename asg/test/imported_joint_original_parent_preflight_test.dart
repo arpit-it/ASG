@@ -371,6 +371,7 @@ void _registerOriginalJointParentNative() {
 
   for (final mode in [
     'baseline',
+    'deadline after settlement',
     'Stop before',
     'Stop stage witness',
     'Stop group',
@@ -443,7 +444,24 @@ void _registerOriginalJointParentNative() {
             }
           }
 
+          final expiresAfterSettlement = mode == 'deadline after settlement';
+          bool? successAtDeadline;
+          Duration settlementClock() {
+            // An unstarted child also counts as settled. Wait for both facts
+            // so the five-second budget expires only on the final check.
+            if (!current.stagingPreflightEnteredForTesting ||
+                !current.stagingPreflightSettledForTesting) {
+              return Duration.zero;
+            }
+            triggered = true;
+            successAtDeadline ??= current.stagingPreflightSucceededForTesting;
+            return const Duration(seconds: 5);
+          }
+
           current = ImportedLinkedDartWorkspaceDirectories(
+            observerClockForTesting: expiresAfterSettlement
+                ? settlementClock
+                : null,
             afterDirectoryWitnessForTesting: (path) async {
               createdPaths.add(path);
               if (path.split('/').last.startsWith('stage-parent-') &&
@@ -481,6 +499,20 @@ void _registerOriginalJointParentNative() {
           );
           if (mode == 'baseline') {
             await pending;
+            await current.stagingPreflightResultForTesting;
+          } else if (expiresAfterSettlement) {
+            final expired = throwsA(
+              isA<StateError>().having(
+                (error) => error.message,
+                'reason',
+                'Observer startup budget expired.',
+              ),
+            );
+            await expectLater(pending, expired);
+            await expectLater(
+              current.stagingPreflightResultForTesting,
+              expired,
+            );
           } else {
             await expectLater(
               pending,
@@ -489,12 +521,11 @@ void _registerOriginalJointParentNative() {
           }
           expect(current.producerNativeEnteredForTesting, false);
           expect(current.outputObserverNativeEnteredForTesting, false);
-          if (mode != 'baseline') {
-            expect(triggered, true);
-            expect(current.stagingPreflightSucceededForTesting, false);
-          }
+          if (mode != 'baseline') expect(triggered, true);
+          final succeeded = current.stagingPreflightSucceededForTesting;
           final entered =
               mode == 'baseline' ||
+              expiresAfterSettlement ||
               mode == 'Stop group' ||
               mode == 'Stop frame' ||
               mode == 'foreign stage';
@@ -517,8 +548,7 @@ void _registerOriginalJointParentNative() {
               expect((await dir.stat()).mode & 0x3f, 0);
             }
           }
-          if (mode == 'baseline') {
-            expect(current.stagingPreflightSucceededForTesting, true);
+          if (mode == 'baseline' || expiresAfterSettlement) {
             expect(await current.stagingParentForTesting.list().isEmpty, true);
             final files = await current.transport
                 .list(followLinks: false)
@@ -571,6 +601,18 @@ void _registerOriginalJointParentNative() {
             }
           }
           expect(await _parentNativeSnapshot(base), before);
+          if (expiresAfterSettlement) {
+            expect(
+              successAtDeadline,
+              isFalse,
+              reason: 'The final clock must not observe premature success.',
+            );
+          }
+          expect(
+            succeeded,
+            mode == 'baseline',
+            reason: 'The settled success flag must agree with the result.',
+          );
           completed = true;
           // This is actual owned-fixture observation, not a staging/SDK/CI capability.
           stdout.writeln(
