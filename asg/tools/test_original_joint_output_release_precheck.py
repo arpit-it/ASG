@@ -429,4 +429,562 @@ class RoleTests(unittest.TestCase):
   self.assertFalse(names & {'open','exec','eval','compile','mkdir','unlink','rmdir','Popen'})
 
 
+
+# Candidate-only factoring tests. These execute definitions/pure consistency,
+# not the fixed program or a captured namespace/physical parent acquisition.
+def factored_raw(name):
+ if name not in ('_jointFactoredOutputInputPrelude','_jointFactoredOutputReleaseConsumer'):
+  raise AssertionError('Unknown factored raw fragment')
+ rows=re.findall(r"\bconst\s+"+re.escape(name)+r"\s*=\s*r'''([\s\S]*?)''';",TEXT)
+ if len(rows)!=1:raise AssertionError('Missing closed factored fragment')
+ return textwrap.dedent(rows[0])
+FACTORED_CONSUMER=factored_raw('_jointFactoredOutputReleaseConsumer')
+FACTORED_NODE=next(n for n in ast.parse(FACTORED_CONSUMER).body if isinstance(n,ast.FunctionDef) and n.name=='_make_joint_output_release_origin')
+FACTORED_ORIGIN=ast.get_source_segment(FACTORED_CONSUMER,FACTORED_NODE)
+class FactoredOriginNegativeTests(OriginNegativeTests):
+ def setUp(self):
+  with patch.dict(globals(),{'ORIGIN_DEFINITION':FACTORED_ORIGIN}):
+   super().setUp()
+
+class FactoredByteParityTests(unittest.TestCase):
+ def test_real_original_kernel_EOF_matches_delivered_inline_for_every_split(self):
+  for cls in (ExactReleaseEOF,diagnostic._JointOutputExactReleaseEOF):
+   for split in range(8):
+    value=cls(b'packet\n')
+    if split:value.feed(b'packet\n'[:split])
+    if split<7:value.feed(b'packet\n'[split:])
+    self.assertFalse(value.complete);value.eof();self.assertTrue(value.complete)
+   for suffix in (b'x',b'\n'):
+    value=cls(b'packet\n');value.feed(b'packet\n')
+    with self.assertRaises(ValueError):value.feed(suffix)
+   value=cls(b'packet\n');value.feed(b'packet\n');value.cancel()
+   with self.assertRaises(ValueError):value.eof()
+ def test_helper_shape_and_foreign_namespace_refuse_without_IO(self):
+  def forbidden(*a,**kw):raise AssertionError('No physical effect')
+  with patch.object(os,'fstat',forbidden),patch.object(os,'open',forbidden):
+   for ns,cap in (({},()),(None,()),({},[None]*24)):
+    with self.assertRaises(ValueError):diagnostic._joint_output_original_bindings_current(ns,cap)
+   foreign=types.FunctionType(diagnostic._joint_output_original_bindings_current.__code__,{})
+   cap=[None]*24;cap[9]=(diagnostic,comparison,reader,candidate)
+   with self.assertRaisesRegex(ValueError,'binding'):foreign({},tuple(cap))
+ def test_new_candidate_compiles_but_has_no_route_or_enum(self):
+  parts=('_jointOutputCarrierUnwrap','_originalParentCapturePrefix','_jointCapturedParentStop','_jointFactoredOutputInputPrelude',
+    '_jointParentPurpose','_originalParentCaptureBody','_jointCapturedModulesLoad','_jointReadonlyCapsuleAcquireBind',
+    '_jointCapturedSdkRead','_jointFactoredOutputReleaseConsumer','_jointReadonlyCapsuleClose','_jointCapturedModulesRestore',
+    '_jointOutputReleaseReply','_originalParentCaptureTail','_jointCapturedPrecheckFinish','_importedLinkedDartStagingDrain')
+  literal=''.join('$'+n for n in parts)
+  self.assertRegex(TEXT,r"const importedJointDartFactoredOutputReleasePrecheck\s*=\s*'"+re.escape(literal)+"';")
+  values=[]
+  for n in parts:
+   rows=re.findall(r"\bconst\s+"+re.escape(n)+r"\s*=\s*r'''([\s\S]*?)''';",TEXT)
+   self.assertEqual(len(rows),1);values.append(rows[0])
+  source=''.join(values);compile(source,'<candidate-COMPILE-ONLY>','exec')
+  self.assertLessEqual(len(source.encode()),32768)
+  self.assertNotIn('class ExactReleaseEOF:',factored_raw('_jointFactoredOutputInputPrelude'))
+
+class PendingWriteCleanupPolicyTests(unittest.TestCase):
+ def test_pendingwrite_Stop_is_sticky_unknown_not_cleanup_authority(self):
+  p=policy();written=lifecycle(p,'written')
+  # Separate fresh policy at actual pending phase, with DATA-only owned-shape row.
+  pending=policy();created=lifecycle(pending,'created')
+  pending.begin_marker(created)
+  child=replace(created.child,signature=signature(200,size=128,clock=120))
+  marker=Held((1,201,stat.S_IFREG|0o600,1,0,120,121,501,20),child.path+'/marker')
+  live=replace(created,child=child,child_entry=child.signature,child_catalog=('marker',),marker=marker,marker_entry=marker.signature)
+  pending.ack_marker(live);pending.begin_write(live);pending.stop()
+  self.assertTrue(pending.uncertain)
+  with self.assertRaises(Refusal):pending.begin_unlink(written)
+  with self.assertRaises(Refusal):pending.ack_written(written)
+  self.assertTrue(pending.uncertain)
+ def test_knownwritten_Stop_allows_only_retirement_not_newwrite_or_acceptance(self):
+  p=policy();written=lifecycle(p,'written');p.stop();self.assertFalse(p.uncertain)
+  p.begin_unlink(written)
+  child=replace(written.child,signature=signature(200,size=96,clock=140))
+  unlinked=replace(written,child=child,child_entry=child.signature,child_catalog=(),marker=None,marker_entry=None)
+  p.ack_unlinked(unlinked);p.begin_remove(unlinked)
+  end=replace(stage(p.original,signature(12,size=96,clock=150)),stage_catalog=(),child=None,child_entry=None)
+  p.ack_removed(end);self.assertTrue(p.retirement_compatible(end));self.assertFalse(p.accepted(end))
+  with self.assertRaises(Refusal):p.begin_create(end)
+
+
+# Distinct marker DATA fixtures; never relabel/cast a delivered no-output policy.
+def marker_packet():return diagnostic._joint_marker_release_packet(pid=111,nonce=NONCE,context_sha256='b'*64,request_sha256='c'*64,staging_identity=(1,12))
+def marker_policy():return diagnostic._joint_marker_new_policy(original(),marker_packet())
+def marker_lifecycle(p,halt=None):
+ o=p.original;p.accept_release(marker_packet());p.begin_create(o)
+ child=Held(signature(200),o.parents[2].path+'/'+p.child_name)
+ created=replace(stage(o,signature(12,size=128,clock=110)),stage_catalog=(p.child_name,),child=child,child_entry=child.signature)
+ p.ack_created(created)
+ if halt=='created':return created
+ p.begin_marker(created)
+ marker=Held((1,201,stat.S_IFREG|0o600,1,0,120,121,501,20),child.path+'/marker')
+ child2=replace(child,signature=signature(200,size=128,clock=120))
+ live=replace(created,child=child2,child_entry=child2.signature,child_catalog=('marker',),marker=marker,marker_entry=marker.signature)
+ p.ack_marker(live);p.begin_write(live)
+ marker2=replace(marker,signature=(1,201,stat.S_IFREG|0o600,1,len(p.body),130,131,501,20))
+ written=replace(live,marker=marker2,marker_entry=marker2.signature)
+ p.ack_written(written)
+ if halt=='written':return written
+ p.readback(written,p.body);p.begin_unlink(written)
+ child3=replace(child2,signature=signature(200,size=96,clock=140))
+ unlinked=replace(written,child=child3,child_entry=child3.signature,child_catalog=(),marker=None,marker_entry=None)
+ p.ack_unlinked(unlinked);p.begin_remove(unlinked)
+ removed=replace(stage(o,signature(12,size=96,clock=150)),stage_catalog=(),child=None,child_entry=None)
+ p.ack_removed(removed)
+ return created,live,written,unlinked,removed
+
+# Actual FULL candidate methods below: negative only, NEVER original FD/owner positive.
+def marker_raw(name):
+ if name not in ('_jointMarkerCarrierUnwrap','_jointMarkerProbeConsumer','_jointMarkerSnapshotBridge'):
+  raise AssertionError('Unknown marker raw fragment')
+ rows=re.findall(r"\bconst\s+"+re.escape(name)+r"\s*=\s*r'''([\s\S]*?)''';",TEXT)
+ if len(rows)!=1:raise AssertionError('Missing marker literal')
+ return textwrap.dedent(rows[0])
+MARKER_SOURCE=marker_raw('_jointMarkerProbeConsumer')
+MARKER_NODE=next(n for n in ast.parse(MARKER_SOURCE).body if isinstance(n,ast.FunctionDef) and n.name=='_make_joint_output_release_origin')
+MARKER_DEFINITION="_joint_marker_strict_fence=_snapshot_fence\n_previous={}\n_missing=object()\n"+ast.get_source_segment(MARKER_SOURCE,MARKER_NODE)
+class FullMarkerOriginNegativeTests(OriginNegativeTests):
+ def setUp(self):
+  closed_data = "_owner=diagnostic._JointReadonlyAcquisitionProfile()\n_owner._closed=True\n_owner.uncertain=False\n_owner._copies_matching=False\n_owner.fds={}\n_owner.scans=set()\n_owner.check=_snapshot_fence\n_owner.fence=_snapshot_fence\n"
+  with patch.dict(globals(),{'ORIGIN_DEFINITION':closed_data+MARKER_DEFINITION}):
+   super().setUp()
+  self.ns['_joint_marker_origin']=self.origin
+ def test_unprepared_read_and_write_gate_never_touch_stdin_or_write(self):
+  with self.assertRaisesRegex(ValueError,'release_phase'):self.origin.read_release_once()
+  with self.assertRaisesRegex(ValueError,'write_gate'):self.origin.before_first_write()
+  with self.assertRaises(KeyError):self.origin.terminal_report()
+ def cleanup_cells(self):
+  fn=self.origin.run_marker.__func__
+  return dict(zip(fn.__code__.co_freevars,(c.cell_contents for c in fn.__closure__)))
+ def test_actual_cleanup_private_method_refuses_unprepared_without_metadata(self):
+  cells=self.cleanup_cells()
+  with self.assertRaisesRegex(ValueError,'cleanup_unprepared'):cells['cleanup_marker']()
+ def test_actual_cleanup_refuses_unwitnessed_epoch_before_any_metadata_or_close(self):
+  cells=self.cleanup_cells();state=cells['state'];state['creation_attempted']=True
+  state['policy']=marker_policy();state['child']=(3,object())
+  with self.assertRaisesRegex(ValueError,'close_epoch'):cells['cleanup_marker']()
+  self.assertTrue(state['policy'].uncertain)
+ def test_each_helper_rebind_refuses_before_foreign_function_is_invoked(self):
+  cap=diagnostic._joint_marker_capture_bindings(self.ns)
+  checked=diagnostic._joint_marker_bindings_current
+  def foreign(*a,**kw):raise AssertionError('Foreign helper was called')
+  for fn in cap[24]:
+   with patch.object(diagnostic,fn.__name__,foreign):
+    with self.assertRaisesRegex(ValueError,'helper_changed'):
+     checked(self.ns,cap)
+ def test_restored_binding_checks_actual_expected_slots_not_live_cached_modules(self):
+  # Pure data/current-functions consistency only; no owner is made live.
+  cap=diagnostic._joint_marker_capture_bindings(self.ns)
+  previous=self.ns['_previous'];missing=self.ns['_missing']
+  for name in cap[8]:previous['asg_snapshot_'+name]=missing
+  with self.assertRaisesRegex(ValueError,'restore_slots'):
+   diagnostic._joint_marker_restored_bindings_current(self.ns,cap,(previous,missing))
+  for name in cap[8]:sys.modules.pop('asg_snapshot_'+name,None)
+  diagnostic._joint_marker_restored_bindings_current(self.ns,cap,(previous,missing))
+  with self.assertRaisesRegex(ValueError,'restore_binding'):
+   diagnostic._joint_marker_restored_bindings_current(self.ns,cap,(dict(previous),missing))
+
+ def test_private_gate_attempt_retains_before_fallible_scope(self):
+  method=self.origin.before_first_write.__func__
+  cells=dict(zip(method.__code__.co_freevars,(c.cell_contents for c in method.__closure__)))
+  state=cells['state'];state['received']=True
+  with self.assertRaisesRegex(ValueError,'phase'):self.origin.before_first_write()
+  self.assertTrue(state['gate_attempted']);self.assertTrue(state['invalidated'])
+  self.assertNotIn('gate_used',state) # Dead no-output-only state is not authority.
+  with self.assertRaisesRegex(ValueError,'write_gate'):self.origin.before_first_write()
+ def test_foreign_global_origin_refuses_before_bridge_callback(self):
+  class Foreign:
+   def role_fence(self):raise AssertionError('Foreign bridge callback invoked')
+  self.ns['_joint_marker_origin']=Foreign()
+  with self.assertRaisesRegex(ValueError,'marker_invalidated'):self.origin.prepare()
+ def private_function(self,name):
+  # Inspect actual private closures only; do not restore or fabricate a grant.
+  seen=set();pending=[self.origin.run_marker.__func__]
+  while pending:
+   fn=pending.pop()
+   if id(fn) in seen:continue
+   seen.add(id(fn))
+   if fn.__name__==name:return fn
+   if fn.__closure__:
+    pending.extend(c.cell_contents for c in fn.__closure__ if isinstance(c.cell_contents,types.FunctionType))
+  raise AssertionError(name)
+ def actual_retire_definition(self):
+  rows=re.findall(r"\bconst\s+_originalParentCapturePrefix\s*=\s*r'''([\s\S]*?)''';",TEXT)
+  tree=ast.parse(rows[0]+' pass\nexcept BaseException:pass\n')
+  nodes=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('_sig','_retire')]
+  self.ns['errno']=diagnostic.errno
+  self.ns.setdefault('_uncertain',False)
+  exec(compile(ast.Module(body=nodes,type_ignores=[]),'<actual-original-retire-definitions-only>','exec'),self.ns)
+ def test_actual_retain_records_None_and_epoch_BEFORE_first_sampling_failure(self):
+  cells=self.cleanup_cells();state=cells['state'];state['policy']=marker_policy()
+  calls=[]
+  def sample(fd):
+   self.assertEqual(fd,3);self.assertIsNone(self.ns['_fds'][3])
+   self.assertEqual(state['child'][0],3)
+   calls.append(fd);raise OSError('symbolic first sample refused')
+  with patch.object(os,'fstat',sample),patch.object(os,'close',self.forbidden):
+   with self.assertRaises(OSError):self.private_function('retain_private')('child',3)
+  self.assertEqual(calls,[3]);self.assertIsNone(self.ns['_fds'][3])
+ def test_actual_retain_Stop_retains_None_then_original_drain_never_probes_unknown(self):
+  cells=self.cleanup_cells();state=cells['state'];state['policy']=marker_policy()
+  candidate.request_stop(None,None)
+  with self.assertRaisesRegex(ValueError,'stopped'):self.private_function('retain_private')('child',3)
+  self.assertIsNone(self.ns['_fds'][3]);self.assertEqual(state['child'][0],3)
+  self.actual_retire_definition()
+  with patch.object(os,'close',self.forbidden):
+   with self.assertRaisesRegex(ValueError,'closure'):self.ns['_retire'](3)
+   with self.assertRaises(KeyError):self.ns['_retire'](3)
+  self.assertTrue(self.ns['_uncertain']);self.assertEqual(state['child'][0],3)
+ def test_actual_output_epoch_and_birth_ledger_refuse_BEFORE_sampling(self):
+  cells=self.cleanup_cells();state=cells['state'];state['policy']=marker_policy()
+  close=self.private_function('close_private')
+  capture=dict(zip(close.__code__.co_freevars,(c.cell_contents for c in close.__closure__)))
+  witness=capture['output_witness'];w=dict(zip(witness.__code__.co_freevars,(c.cell_contents for c in witness.__closure__)))
+  epochs=w['private_epochs'];birth=(1,999);epoch=object()
+  state['child']=(3,epoch);epochs[3]=(object(),birth);self.ns['_fds'][3]=birth
+  with self.assertRaisesRegex(ValueError,'close_epoch'):witness('child')
+  state['policy']=marker_policy();epochs[3]=(epoch,birth);self.ns['_fds'][3]=tuple(list(birth))
+  with self.assertRaisesRegex(ValueError,'close_epoch'):witness('child')
+  self.assertTrue(state['policy'].uncertain)
+ def test_actual_uncertain_retire_cannot_retry_through_cleanup_or_final_drain(self):
+  try:
+   p,state,current,events,epochs=self.symbolic_cleanup_rows()
+   closed=[]
+   original_close=os.close
+   def close_fault(fd):
+    if fd==3:closed.append(fd);raise OSError('symbolic child close acknowledgement unknown')
+    return original_close(fd)
+   self.stack.enter_context(patch.object(os,'close',close_fault))
+   with self.assertRaises(OSError):self.private_function('cleanup_marker')()
+   self.assertNotIn(3,self.ns['_fds']);self.assertTrue(self.ns['_uncertain'])
+   before=len(events)
+   with self.assertRaisesRegex(ValueError,'close_epoch'):self.private_function('cleanup_marker')()
+   with self.assertRaises(KeyError):self.ns['_retire'](3)
+   self.assertEqual(len(events),before);self.assertEqual(closed,[3]);self.assertTrue(p.uncertain)
+  finally:self.stack.close()
+
+ def symbolic_cleanup_rows(self, readback=False, fail_scan_close=False, stopped=True):
+  """CONTROL FLOW only: no physical fd/owner; all metadata/syscalls are fakes.
+  The closed profile datum has copiesMatching FALSE and SDK remains None, so it
+  cannot pass normal scope/create/write. Never infer genuine ownership here.
+  """
+  p=marker_policy();written=marker_lifecycle(p,'written')
+  if readback:p.readback(written,p.body)
+  if stopped:p.stop()
+  cells=self.cleanup_cells();state=cells['state']
+  state.update(policy=p,creation_attempted=True,marker_attempted=True,written=len(p.body))
+  witness=self.private_function('output_witness')
+  wc=dict(zip(witness.__code__.co_freevars,(c.cell_contents for c in witness.__closure__)))
+  for name,fd,row in [('child',3,written.child),('marker',4,written.marker)]:
+   epoch=object();birth=row.signature[:2]
+   self.ns['_fds'][fd]=birth;wc['private_epochs'][fd]=(epoch,birth);state[name]=(fd,epoch)
+  self.ns['_captured']=dict(written.source_entries)
+  self.ns['_names']=FILES[:-1];self.ns['_stage_name']=STAGE
+  self.actual_retire_definition()
+  current={'row':written};events=[];closed=set();removed={}
+  def info(sig):return types.SimpleNamespace(**dict(zip(('st_dev','st_ino','st_mode','st_nlink','st_size','st_mtime_ns','st_ctime_ns','st_uid','st_gid'),sig)))
+  def fstat(fd):
+   if fd in closed:raise OSError(9,'symbolic closed descriptor')
+   o=current['row']
+   if fd in (90,91,92):return info(o.parents[fd-90].signature)
+   if fd in removed:return info(removed[fd])
+   return info((o.child if fd==3 else o.marker).signature)
+  def stat_row(name,*,dir_fd,follow_symlinks):
+   o=current['row']
+   if dir_fd==90:return info(dict(o.source_entries)[name])
+   if dir_fd==91:return info(o.stage_entry)
+   if dir_fd==92:
+    if o.child_entry is None:raise FileNotFoundError(2,'symbolic absent child entry')
+    return info(o.child_entry)
+   if dir_fd==3:return info(o.marker_entry)
+   raise AssertionError('Unknown symbolic stat')
+  def path(fd):
+   o=current['row']
+   return o.parents[fd-90].path if fd in (90,91,92) else (o.child if fd==3 else o.marker).path
+  class ScanRows:
+   def __init__(self,rows):self.rows=rows
+   def __iter__(self):return iter(types.SimpleNamespace(name=n) for n in self.rows)
+   def close(self):
+    events.append('scan-close')
+    if fail_scan_close:raise OSError('symbolic scanner close unknown')
+  def scan(fd):
+   o=current['row'];events.append(('scan',fd))
+   return ScanRows(o.transport_catalog if fd==90 else o.workspace_catalog if fd==91 else o.stage_catalog if fd==92 else o.child_catalog)
+  def unlink(name,*,dir_fd):
+   self.assertEqual((name,dir_fd),('marker',3));events.append('unlink')
+   o=current['row'];sig=list(o.marker.signature);sig[3]=0;removed[4]=tuple(sig)
+   child=replace(o.child,signature=signature(200,size=96,clock=140))
+   current['row']=replace(o,child=child,child_entry=child.signature,child_catalog=(),marker=None,marker_entry=None)
+  def rmdir(name,*,dir_fd):
+   self.assertEqual((name,dir_fd),(p.child_name,92));events.append('rmdir')
+   o=current['row'];sig=list(o.child.signature);removed[3]=tuple(sig) # Darwin removed directory retains links2
+   current['row']=replace(stage(o,signature(12,size=96,clock=150)),stage_catalog=(),child=None,child_entry=None)
+  def close(fd):events.append(('close',fd));closed.add(fd)
+  for name,fn in [('fstat',fstat),('stat',stat_row),('scandir',scan),('get_inheritable',lambda fd:False),('unlink',unlink),('rmdir',rmdir),('close',close)]:
+   self.stack.enter_context(patch.object(os,name,fn))
+  self.ns['_path']=path
+  return p,state,current,events,wc['private_epochs']
+ def test_actual_knownwritten_Stop_cleanup_has_no_live_or_newwrite_path(self):
+  try:
+   p,state,current,events,epochs=self.symbolic_cleanup_rows()
+   candidate.request_stop(None,None)
+   self.private_function('cleanup_marker')()
+   self.assertEqual(p.phase,'retired');self.assertFalse(p.uncertain)
+   self.assertFalse(p.accepted(current['row']));self.assertEqual(epochs,{})
+   self.assertEqual([e for e in events if e in ('unlink','rmdir')],['unlink','rmdir'])
+   self.assertEqual([e for e in events if isinstance(e,tuple) and e[0]=='close'],[('close',4),('close',3)])
+   self.assertEqual(self.effects,[]) # open/mkdir/write/_check/liveowner are forbidden.
+  finally:self.stack.close()
+ def test_actual_knownreadback_Stop_cleanup_has_no_live_or_newwrite_path(self):
+  try:
+   p,state,current,events,epochs=self.symbolic_cleanup_rows(readback=True)
+   candidate.request_stop(None,None);self.private_function('cleanup_marker')()
+   self.assertEqual(p.phase,'retired');self.assertFalse(p.uncertain)
+   self.assertFalse(p.accepted(current['row']));self.assertEqual(epochs,{})
+   self.assertEqual(self.effects,[])
+  finally:self.stack.close()
+ def test_actual_scanner_close_failure_is_sticky_before_any_cleanup_mutation(self):
+  try:
+   p,state,current,events,epochs=self.symbolic_cleanup_rows(fail_scan_close=True)
+   with self.assertRaisesRegex(ValueError,'scan_close'):self.private_function('cleanup_marker')()
+   self.assertTrue(p.uncertain);self.assertTrue(p.invalidated)
+   self.assertNotIn('unlink',events);self.assertNotIn('rmdir',events)
+   before=len(events)
+   with self.assertRaisesRegex(ValueError,'cleanup_unknown'):self.private_function('cleanup_marker')()
+   self.assertEqual(len(events),before);self.assertFalse(state['finished'])
+   with self.assertRaises(KeyError):self.origin.terminal_report()
+  finally:self.stack.close()
+ def test_actual_marker_close_unknown_blocks_rmdir_and_retry_after_unlink(self):
+  try:
+   p,state,current,events,epochs=self.symbolic_cleanup_rows()
+   failures=[]
+   def close_fault(fd):failures.append(fd);raise OSError('symbolic marker close unknown')
+   self.stack.enter_context(patch.object(os,'close',close_fault))
+   with self.assertRaises(OSError):self.private_function('cleanup_marker')()
+   self.assertTrue(self.ns['_uncertain']);self.assertTrue(state['unlinked'])
+   self.assertNotIn('rmdir',events);before=len(events)
+   with self.assertRaisesRegex(ValueError,'cleanup_unknown'):self.private_function('cleanup_marker')()
+   self.assertEqual(len(events),before);self.assertEqual(failures,[4])
+   self.assertNotIn(4,self.ns['_fds']);self.assertFalse(state['finished'])
+  finally:self.stack.close()
+ def test_actual_restored_final_role_does_not_call_liveowner_or_scope(self):
+  try:
+   p,state,current,events,epochs=self.symbolic_cleanup_rows(stopped=False)
+   # Non-stopped fake rows: DATA consistency only, never ownership.
+   self.private_function('cleanup_marker')();state['finished']=True
+   previous=self.ns['_previous'];missing=self.ns['_missing']
+   for name in self.ns['_modules']:
+    key='asg_snapshot_'+name;previous[key]=missing;sys.modules.pop(key,None)
+   self.ns['_check']=lambda:None # Pure final clock/Stop check, no live scope.
+   candidate.request_stop(None,None) # A live candidate call would now refuse.
+   self.assertTrue(self.origin.terminal_report()['cleanup_known'])
+   self.assertEqual(self.effects,[])
+  finally:self.stack.close()
+
+ def test_actual_removed_child_parent_entry_present_refuses_and_stays_unknown(self):
+  try:
+   p,state,current,events,epochs=self.symbolic_cleanup_rows()
+   original_stat=os.stat
+   def present(name,*,dir_fd,follow_symlinks):
+    if dir_fd==92 and current['row'].child is None:return object()
+    return original_stat(name,dir_fd=dir_fd,follow_symlinks=follow_symlinks)
+   self.stack.enter_context(patch.object(os,'stat',present))
+   with self.assertRaisesRegex(ValueError,'child_absence'):self.private_function('cleanup_marker')()
+   self.assertTrue(p.uncertain);self.assertTrue(state['removed']);self.assertNotIn(('close',3),events)
+   before=len(events)
+   with self.assertRaisesRegex(ValueError,'directory_unwitnessed'):self.private_function('close_private')('child')
+   self.assertEqual(len(events),before)
+  finally:self.stack.close()
+ def test_actual_removed_child_foreign_held_identity_refuses_before_retire(self):
+  try:
+   p,state,current,events,epochs=self.symbolic_cleanup_rows()
+   original_fstat=os.fstat
+   def foreign(fd):
+    value=original_fstat(fd)
+    if fd==3 and current['row'].child is None:
+     value=types.SimpleNamespace(**vars(value));value.st_ino+=1
+    return value
+   self.stack.enter_context(patch.object(os,'fstat',foreign))
+   with self.assertRaisesRegex(ValueError,'directory_identity'):self.private_function('cleanup_marker')()
+   self.assertTrue(p.uncertain);self.assertNotIn(('close',3),events)
+  finally:self.stack.close()
+ def test_actual_unlinked_regular_marker_still_requires_zero_links(self):
+  try:
+   p,state,current,events,epochs=self.symbolic_cleanup_rows()
+   original_fstat=os.fstat
+   def linked(fd):
+    value=original_fstat(fd)
+    if fd==4 and state['unlinked']:
+     value=types.SimpleNamespace(**vars(value));value.st_nlink=1
+    return value
+   self.stack.enter_context(patch.object(os,'fstat',linked))
+   with self.assertRaisesRegex(ValueError,'not_removed'):self.private_function('cleanup_marker')()
+   self.assertTrue(p.uncertain);self.assertNotIn(('close',4),events);self.assertNotIn('rmdir',events)
+  finally:self.stack.close()
+ def test_actual_unknown_child_retirement_refuses_before_any_sampling(self):
+  try:
+   p,state,current,events,epochs=self.symbolic_cleanup_rows()
+   p.phase='retired';p.unknown();state['removed']=True
+   sampled=[]
+   def forbidden(*args,**kwargs):sampled.append(True);raise AssertionError('unknown slot sampled')
+   with patch.object(os,'stat',forbidden),patch.object(os,'fstat',forbidden):
+    with self.assertRaisesRegex(ValueError,'directory_unwitnessed'):self.private_function('close_private')('child')
+   self.assertEqual(sampled,[])
+  finally:self.stack.close()
+
+class FullMarkerPureHelperTests(unittest.TestCase):
+ def test_marker_carrier_refuses_delivered_handshake_domain_before_IO(self):
+  source=marker_raw('_jointMarkerCarrierUnwrap')
+  data=dict(version=1,scope='asg-joint-original-output-input-carrier',context='reviewed raw',stdin=[0,'2',4528,0,501,20,0,True,True])
+  with patch.object(sys,'argv',['-c',json.dumps(data,separators=(',',':'))]),patch.object(sys,'stderr',io.StringIO()):
+   with self.assertRaises(SystemExit):exec(compile(source,'<marker-pure-domain-negative>','exec'),{})
+ def test_released_compatibility_equals_original_pure_phase_not_permission(self):
+  p=marker_policy();o=p.original
+  with self.assertRaises(ValueError):diagnostic._joint_marker_released_observation_compatible(p,o)
+  p.accept_release(marker_packet());diagnostic._joint_marker_released_observation_compatible(p,o)
+  p.stop()
+  with self.assertRaises(ValueError):diagnostic._joint_marker_released_observation_compatible(p,o)
+  with self.assertRaises(ValueError):diagnostic._joint_marker_released_observation_compatible(object(),o)
+ def test_packet_derivation_matches_delivered_canonical_bytes(self):
+  c={'nonce':NONCE,'request_sha256':'c'*64};raw='fixed raw context';originals={92:(1,12)}
+  actual=diagnostic._joint_marker_packet_from_context(111,c,raw,originals)
+  self.assertEqual(actual,diagnostic._joint_marker_release_packet(pid=111,nonce=NONCE,context_sha256=hashlib.sha256(raw.encode()).hexdigest(),request_sha256='c'*64,staging_identity=(1,12)))
+ def live(self):
+  p=marker_policy();created=marker_lifecycle(p,'created');p.begin_marker(created)
+  child=replace(created.child,signature=signature(200,size=128,clock=120))
+  marker=Held((1,201,stat.S_IFREG|0o600,1,0,120,121,501,20),child.path+'/marker')
+  live=replace(created,child=child,child_entry=child.signature,child_catalog=('marker',),marker=marker,marker_entry=marker.signature)
+  p.ack_marker(live);p.begin_write(live)
+  return p,live
+ def test_pending_write_requires_exact_private_shape_and_count_then_Stop_is_unknown(self):
+  p,live=self.live();diagnostic._joint_marker_pending_write_compatible(p,live,0)
+  sig=list(live.marker.signature);sig[4]=1;sig[5]+=1;sig[6]+=1
+  marker=replace(live.marker,signature=tuple(sig));partial=replace(live,marker=marker,marker_entry=marker.signature)
+  diagnostic._joint_marker_pending_write_compatible(p,partial,1)
+  p.stop();self.assertTrue(p.uncertain)
+  with self.assertRaises(ValueError):diagnostic._joint_marker_pending_write_compatible(p,partial,1)
+  with self.assertRaises(Refusal):p.ack_written(partial)
+ def test_each_pending_marker_or_child_identity_count_path_catalog_mutation_refuses(self):
+  for field in ('childpath','markerpath','count','stagecatalog','childcatalog','inherit','identity'):
+   p,o=self.live()
+   if field=='childpath':o=replace(o,child=replace(o.child,path='/foreign'),marker=replace(o.marker,path='/foreign/marker'))
+   elif field=='markerpath':o=replace(o,marker=replace(o.marker,path=o.marker.path+'foreign'))
+   elif field=='count':
+    sig=list(o.marker.signature);sig[4]=1;marker=replace(o.marker,signature=tuple(sig));o=replace(o,marker=marker,marker_entry=marker.signature)
+   elif field=='stagecatalog':o=replace(o,stage_catalog=(p.child_name,'foreign'))
+   elif field=='childcatalog':o=replace(o,child_catalog=('marker','foreign'))
+   elif field=='inherit':o=replace(o,marker=replace(o.marker,inheritable=True))
+   else:
+    sig=list(o.marker.signature);sig[1]+=1;marker=replace(o.marker,signature=tuple(sig));o=replace(o,marker=marker,marker_entry=marker.signature)
+   with self.assertRaises(ValueError,msg=field):diagnostic._joint_marker_pending_write_compatible(p,o,0)
+   self.assertTrue(p.uncertain,field)
+ def test_new_marker_helpers_foreign_function_globals_are_rejected(self):
+  expected=diagnostic._joint_marker_helper_bindings()
+  diagnostic._require_joint_marker_helper_bindings(expected)
+  fn=diagnostic._joint_marker_pending_write_compatible
+  foreign=types.FunctionType(fn.__code__,{})
+  with patch.object(diagnostic,'_joint_marker_pending_write_compatible',foreign):
+   with self.assertRaisesRegex(ValueError,'helper_changed'):diagnostic._require_joint_marker_helper_bindings(expected)
+ def test_output_and_scan_slots_keep_existing_descriptor_limit(self):
+  diagnostic._joint_marker_descriptor_headroom(110,0,1)
+  for row in ((111,0,1),(110,1,1),(109,0,3),(-1,0,0),(True,0,0)):
+   with self.assertRaises(ValueError):diagnostic._joint_marker_descriptor_headroom(*row)
+ def test_all_new_kernel_helpers_are_PURE_no_IO_or_execution_calls(self):
+  tree=ast.parse(Path(diagnostic.__file__).read_text())
+  selected=[n for n in tree.body if isinstance(n,ast.FunctionDef) and (n.name.startswith('_joint_marker') or n.name.startswith('_require_joint_marker'))]
+  self.assertTrue(selected)
+  for node in selected:
+   for call in ast.walk(node):
+    if isinstance(call,ast.Call):
+     self.assertNotIn(getattr(call.func,'id',''),{'open','exec','eval','compile','__import__'})
+     if isinstance(call.func,ast.Attribute) and isinstance(call.func.value,ast.Name):
+      self.assertNotIn(call.func.value.id,{'os','subprocess','fcntl','socket'})
+ def test_full_newmarker_program_compiles_once_and_uses_original_retire(self):
+  names=('_jointMarkerCarrierUnwrap','_originalParentCapturePrefix','_jointCapturedParentStop','_jointFactoredOutputInputPrelude',
+   '_jointParentPurpose','_originalParentCaptureBody','_jointCapturedModulesLoad','_jointMarkerSnapshotBridge',
+   '_jointReadonlyCapsuleAcquireBind','_jointCapturedSdkRead','_jointMarkerProbeConsumer','_jointReadonlyCapsuleClose',
+   '_jointCapturedModulesRestore','_jointMarkerTerminalFinish','_jointMarkerTerminalDrain')
+  literal=''.join('$'+n for n in names)
+  self.assertRegex(TEXT,r"const importedJointDartSourceFreeMarkerProbe\s*=\s*'"+re.escape(literal)+"';")
+  parts=[]
+  for name in names:
+   rows=re.findall(r"\bconst\s+"+re.escape(name)+r"\s*=\s*r'''([\s\S]*?)''';",TEXT)
+   self.assertEqual(len(rows),1);parts.append(rows[0])
+  source=''.join(parts);tree=ast.parse(source);compile(tree,'<FULL-marker-COMPILEONLY>','exec')
+  self.assertLessEqual(len(source.encode()),32768)
+  for name in ('_capture','_parents','_retire','_catalog','_sig','_path'):
+   self.assertEqual(sum(isinstance(n,ast.FunctionDef) and n.name==name for n in ast.walk(tree)),1,name)
+  self.assertNotRegex(MARKER_SOURCE,r'_original\[[^]]+\]\s*=')
+
+class MarkerTerminalProtocolTests(unittest.TestCase):
+ def args(self):
+  c={'nonce':'a'*32,'request_sha256':'b'*64};sig=[1,2,0o40700,2,96,1,2,501,20]
+  return c,42,{90:sig,91:[1,3,*sig[2:]],92:[1,4,*sig[2:]]},{'sdk_identity':'fixed inert SDK'},'fixed nested','fixed raw'
+ def report(self,status='complete'):
+  return dict(status=status,reason=None if status=='complete' else 'stopped' if status=='stopped' else 'cleanup_uncertain',phase='retired' if status!='unknown' else 'writing',owner_closed=True,marker_verified=status!='unknown',marker_retired=status!='unknown',cleanup_known=status!='unknown',uncertain=status=='unknown',unknown_slots=[])
+ def value(self,status='complete',**flags):
+  return json.loads(diagnostic._joint_marker_terminal_packet(*self.args(),self.report(status),flags.get('failed',[]),flags.get('uncertain',False),flags.get('stopped',False)))
+ def test_distinct_packet_and_policy_domains_reject_relabel(self):
+  kw=dict(pid=42,nonce='a'*32,context_sha256='b'*64,request_sha256='c'*64,staging_identity=(1,4))
+  old=diagnostic._joint_output_release_packet(**kw);new=diagnostic._joint_marker_release_packet(**kw)
+  self.assertNotEqual(old,new);self.assertEqual(json.loads(new)['action'],'source-free-marker-and-retire')
+  with self.assertRaises(ValueError):diagnostic._joint_marker_release_labels(old)
+  with self.assertRaises(ValueError):diagnostic._joint_output_release_labels(new)
+  diagnostic._joint_marker_release_labels(new);diagnostic._joint_output_release_labels(old)
+ def test_complete_stopped_unknown_roundtrip_and_unknown_dominates(self):
+  for status in ('complete','stopped','unknown'):diagnostic._joint_marker_terminal_validate(self.value(status))
+  for flags in ({'uncertain':True},{'failed':[92]},{'uncertain':True,'stopped':True}):
+   value=self.value('complete',**flags);self.assertEqual(value['status'],'unknown');self.assertFalse(value['cleanup_known']);self.assertTrue(value['uncertain'])
+  value=self.value('complete',stopped=True);self.assertEqual(value['status'],'stopped');self.assertTrue(value['cleanup_known'])
+ def test_each_false_authority_flag_and_binding_fact_refuses(self):
+  for key in ('writable_grant','execution_authorized','mutation_authorized','source_verified','project_verified'):
+   v=self.value();v[key]=True
+   with self.assertRaises(ValueError):diagnostic._joint_marker_terminal_validate(v)
+  for key,bad in [('owner_matched',False),('sdk_identity_matched',False),('owner_closed',False),('marker_retired',False),('cleanup_known',False),('uncertain',True),('pid',True),('prechecked_modules',True),('phase','writing'),('reason','stopped')]:
+   v=self.value();v[key]=bad
+   with self.assertRaises(ValueError):diagnostic._joint_marker_terminal_validate(v)
+ def test_complete_AND_stopped_static_ownership_facts_cannot_be_false(self):
+  for status in ('complete','stopped'):
+   for key in ('owner_matched','sdk_identity_matched'):
+    v=self.value(status);v[key]=False
+    with self.assertRaises(ValueError):diagnostic._joint_marker_terminal_validate(v)
+ def test_unknown_cannot_claim_retired_and_stopped_requires_known_record(self):
+  for key,bad in [('marker_retired',True),('marker_verified',True),('cleanup_known',True),('uncertain',False)]:
+   v=self.value('unknown');v[key]=bad
+   with self.assertRaises(ValueError):diagnostic._joint_marker_terminal_validate(v)
+  for key,bad in [('cleanup_known',False),('phase','writing'),('owner_closed',False),('uncertain',True)]:
+   v=self.value('stopped');v[key]=bad
+   with self.assertRaises(ValueError):diagnostic._joint_marker_terminal_validate(v)
+ def test_slots_bounded_exact_diagnostics_only_and_no_binding_override(self):
+  v=self.value('unknown');v['unknown_slots']=[dict(role='marker',fd=3,state='pending')];diagnostic._joint_marker_terminal_validate(v)
+  for rows in ([dict(role='marker',fd=True,state='pending')],[dict(role='marker',fd=None,state='pending')],[dict(role='evil',fd=3,state='pending')],v['unknown_slots']*6):
+   changed=dict(v);changed['unknown_slots']=rows
+   with self.assertRaises(ValueError):diagnostic._joint_marker_terminal_validate(changed)
+  report=self.report();report['pid']=123
+  with self.assertRaises(ValueError):diagnostic._joint_marker_terminal_packet(*self.args(),report,[],False,False)
+
+class RemovedDirectoryDataRegressionTests(unittest.TestCase):
+ def data(self):
+  p=marker_policy();created,live,written,unlinked,removed=marker_lifecycle(p)
+  return dict(policy=p,removed=True,child_retirement=unlinked.child.signature),removed
+ def test_owned_Mac_fact_removed_directory_retains_links2_without_weakening_file_zero(self):
+  # Fixed DATA from separately observed owner experiment, NOT ownership proof.
+  # Before2/after2 at same dev+ino on this Mac; other systems may report zero.
+  for links in (0,2):
+   state,observed=self.data();before=state['child_retirement'];after=list(before);after[3]=links
+   diagnostic._joint_marker_removed_directory(state,tuple(after),observed)
+  for field in (0,1,2,7,8):
+   state,observed=self.data();after=list(state['child_retirement']);after[field]+=1
+   with self.assertRaises(ValueError):diagnostic._joint_marker_removed_directory(state,tuple(after),observed)
+  state,observed=self.data();after=list(state['child_retirement']);after[3]=3
+  with self.assertRaises(ValueError):diagnostic._joint_marker_removed_directory(state,tuple(after),observed)
+ def test_removed_directory_requires_exact_empty_parent_and_absent_child_role(self):
+  for field in ('catalog','child','unwitnessed','unknown'):
+   state,observed=self.data()
+   if field=='catalog':observed=replace(observed,stage_catalog=('foreign',))
+   elif field=='child':observed=replace(observed,child_entry=state['child_retirement'])
+   elif field=='unwitnessed':state['removed']=False
+   else:state['policy'].unknown()
+   with self.assertRaises(ValueError):diagnostic._joint_marker_removed_directory(state,state['child_retirement'],observed)
+
 if __name__=='__main__':unittest.main()

@@ -3585,14 +3585,7 @@ class _JointOutputRoleCompatibility:
     """
     def __init__(self, original, packet):
         if type(original) is not _JointOutputRoleSnapshot:raise _JointOutputPolicyRefusal('original shape')
-        if type(packet) is not bytes or not 0<len(packet)<=1024:raise _JointOutputPolicyRefusal('packet bound')
-        try:
-            labels=json.loads(packet)
-            if type(labels) is not dict:raise _JointOutputPolicyRefusal('packet shape')
-        except (TypeError,ValueError,RecursionError) as error:raise _JointOutputPolicyRefusal('packet shape') from error
-        try:expected=_joint_output_release_packet(pid=labels['pid'],nonce=labels['nonce'],context_sha256=labels['context_sha256'],request_sha256=labels['request_sha256'],staging_identity=tuple(labels['staging_identity']))
-        except (KeyError,TypeError,ValueError) as error:raise _JointOutputPolicyRefusal('packet fields') from error
-        if type(packet) is not bytes or packet!=expected:raise _JointOutputPolicyRefusal('noncanonical release')
+        labels=self._release_labels(packet)
         _joint_output_sources(original.source_entries)
         self.original=original;self.packet=packet;self.matcher=_JointOutputReleaseMatcher(packet)
         self.nonce=labels['nonce'];self.child_name='output-probe-'+self.nonce;self.marker_name='marker'
@@ -3603,6 +3596,9 @@ class _JointOutputRoleCompatibility:
         self.stage_stamp=original.parents[2].signature;self.child_stamp=None;self.marker_stamp=None
         if any(not stat.S_ISDIR(p.signature[2]) or p.signature[2]&0o077 or p.inheritable for p in original.parents):raise _JointOutputPolicyRefusal('private original')
         self.verify_original(original)
+    @staticmethod
+    def _release_labels(packet):
+        return _joint_output_release_labels(packet)
     def fail(self,reason):
         self.invalidated=True
         if self.phase not in ('sealed','released'):self.uncertain=True
@@ -3715,6 +3711,424 @@ class _JointOutputRoleCompatibility:
         self.current(o)
         return True
     def accepted(self,o):return not self.stopped and not self.matcher.failed and not self.matcher.stopped and self.matcher.complete and self.retirement_compatible(o)
+
+def _joint_output_original_binding_data(namespace, binding):
+    """Pure identity consistency only; never FD ownership or an output grant.
+
+    Private fixed entry passes its actual namespace by reference, never a clone.
+    Stop is checked by normal scope; cleanup gets no fresh-write permission here.
+    """
+    if type(namespace) is not dict or type(binding) is not tuple or len(binding) != 24:
+        raise ValueError('output_binding_shape')
+    (originals, ledger, sources, modules, context, context_text, full_text,
+     nested_text, names, module_objects, parent_epochs, parent_stamps, fence,
+     policy_class, held_class, snapshot_class, packet_function, matcher_class,
+     sdk_class, owner_profile, parser_bindings, parser_guard, stop_method,
+     input_guard) = binding
+    diagnostic, comparison, reader, candidate = module_objects
+    if (diagnostic.__dict__ is not globals()
+            or namespace.get('_require_joint_output_input_seal') is not input_guard
+            or namespace.get('_original') is not originals
+            or namespace.get('_fds') is not ledger
+            or namespace.get('_sources') is not sources
+            or namespace.get('_modules') is not modules
+            or namespace.get('c') is not context
+            or namespace.get('raw') != context_text
+            or namespace.get('_nested') != nested_text
+            or sources['request.json'] != full_text
+            or json.dumps(context, ensure_ascii=False, separators=(',', ':')) != context_text
+            or hashlib.sha256(full_text.encode('utf-8')).hexdigest() != context['request_sha256']
+            or tuple(originals[fd] for fd in (90, 91, 92)) != parent_stamps
+            or tuple(modules[name] for name in names) != module_objects
+            or tuple(namespace.get(name) for name in ('diagnostic','comparison','reader','candidate')) != module_objects
+            or namespace.get('_snapshot_fence') is not fence
+            or any(epoch is None or ledger.get(fd) is not epoch
+                   for fd, epoch in zip((90, 91, 92), parent_epochs))):
+        raise ValueError('output_origin_binding')
+    if (diagnostic._JointOutputRoleCompatibility is not policy_class
+            or diagnostic._JointOutputHeldObservation is not held_class
+            or diagnostic._JointOutputRoleSnapshot is not snapshot_class
+            or diagnostic._joint_output_release_packet is not packet_function
+            or diagnostic._JointOutputReleaseMatcher is not matcher_class
+            or policy_class.__init__.__globals__ is not diagnostic.__dict__
+            or packet_function.__globals__ is not diagnostic.__dict__
+            or diagnostic.SdkAcquisition is not sdk_class
+            or diagnostic._JointReadonlyAcquisitionProfile is not owner_profile
+            or diagnostic._require_joint_readonly_module_bindings is not parser_guard
+            or candidate.check_stop is not stop_method
+            or stop_method.__globals__ is not candidate.__dict__):
+        raise ValueError('output_origin_globals')
+    parser_guard(comparison, reader, parser_bindings)
+def _joint_output_original_bindings_current(namespace, binding):
+    if type(binding) is not tuple or len(binding) != 24 or binding[9][0].__dict__ is not globals():
+        raise ValueError('output_origin_binding')
+    _joint_output_original_binding_data(namespace, binding)
+    for name, module in zip(binding[8], binding[9]):
+        if sys.modules.get('asg_snapshot_' + name) is not module:
+            raise ValueError('output_origin_module')
+
+def _joint_marker_restored_bindings_current(namespace, binding, restoration):
+    if type(binding) is not tuple or len(binding) != 25:
+        raise ValueError('marker_binding_shape')
+    expected = binding[24]
+    if (type(expected) is not tuple or len(expected) != 26
+            or any(type(fn) is not FunctionType or fn.__globals__ is not globals()
+                   or globals().get(fn.__name__) is not fn for fn in expected)):
+        raise ValueError('marker_helper_changed')
+    _joint_output_original_binding_data(namespace, binding[:24])
+    previous, missing = restoration
+    if namespace.get('_previous') is not previous or namespace.get('_missing') is not missing:
+        raise ValueError('marker_restore_binding')
+    for name in binding[8]:
+        key = 'asg_snapshot_' + name
+        if sys.modules.get(key, missing) is not previous[key]:
+            raise ValueError('marker_restore_slots')
+
+
+class _JointOutputExactReleaseEOF:
+    def __init__(self, expected):
+        if type(expected) is not bytes or not expected or len(expected)>1024:
+            raise ValueError('release_expected')
+        self.expected,self.buffer,self.complete,self.failed=expected,b'',False,False
+    def feed(self, chunk):
+        if self.failed or self.complete or type(chunk) is not bytes or not chunk:
+            self.failed=True;raise ValueError('release_chunk_phase')
+        if len(chunk)>len(self.expected)-len(self.buffer):
+            self.failed=True;raise ValueError('release_trailing')
+        self.buffer+=chunk
+        if not self.expected.startswith(self.buffer):
+            self.failed=True;raise ValueError('release_prefix')
+    def eof(self):
+        if self.failed or self.complete or self.buffer!=self.expected:
+            self.failed=True;raise ValueError('release_eof')
+        self.complete=True
+    def cancel(self):
+        self.failed=True
+
+def _joint_marker_pending_write_compatible(policy, observed, written):
+    """Pure pending-write shape, never permission to write or ignore Stop."""
+    if (type(policy) is not _JointMarkerRoleCompatibility or policy.phase != 'writing'
+            or policy.stopped or not policy.matcher.complete or policy.matcher.failed
+            or policy.matcher.stopped or type(written) is not int or not 0 <= written <= len(policy.body)):
+        raise ValueError('marker_pending_phase')
+    policy.inputs(observed)
+    if (observed.parents[2].signature != policy.stage_stamp
+            or observed.child is None or observed.child.signature != policy.child_stamp
+            or observed.child_entry != policy.child_stamp or observed.child.inheritable
+            or observed.child.path != policy.original.parents[2].path + '/' + policy.child_name
+            or observed.marker is None or observed.marker_entry != observed.marker.signature
+            or not _joint_output_same_identity(observed.marker.signature, policy.marker_stamp)
+            or observed.marker.signature[3] != 1 or observed.marker.signature[4] != written
+            or observed.marker.inheritable
+            or observed.marker.path != observed.child.path + '/' + policy.marker_name
+            or not _joint_output_catalog(observed.stage_catalog, (policy.child_name,))
+            or not _joint_output_catalog(observed.child_catalog, (policy.marker_name,))):
+        policy.unknown()
+        raise ValueError('marker_pending_witness')
+
+def _joint_marker_ready_json(context, pid, original, intent, nested, raw):
+    return _joint_marker_frame(context, pid, original, intent, nested, raw, 'ready')
+
+def _joint_marker_retired_json(context, pid, original, intent, nested, raw):
+    return _joint_marker_frame(context, pid, original, intent, nested, raw, 'retired')
+
+def _joint_marker_frame(context, pid, original, intent, nested, raw, phase):
+    # PURE encoding only. Fixed entry separately owns every phase/epoch/fence.
+    if phase not in ('ready', 'retired') or type(pid) is not int or pid <= 1:
+        raise ValueError('marker_frame_phase')
+    value = dict(version=1, scope='asg-joint-original-marker-' + phase,
+        pid=pid, nonce=context['nonce'],
+        context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),
+        request_sha256=context['request_sha256'], transport=list(original[90]),
+        workspace=list(original[91]), staging=list(original[92]), captured_files=5,
+        prechecked_modules=4, owner_matched=True, owner_closed=phase == 'retired',
+        sdk_identity_matched=True,
+        sdk_identity_sha256=hashlib.sha256(intent['sdk_identity'].encode('utf-8')).hexdigest(),
+        nested_request_sha256=hashlib.sha256(nested.encode('utf-8')).hexdigest())
+    if phase == 'retired':
+        value.update(marker_verified=True, marker_retired=True, writable_grant=False)
+    result = json.dumps(value, separators=(',', ':')) + '\n'
+    if len(result.encode('utf-8')) > 2048:
+        raise ValueError('marker_frame_bound')
+    return result
+
+def _joint_marker_released_observation_compatible(policy, observed):
+    """Pure compatibility only; private original scope separately owns the gate."""
+    if (type(policy) is not _JointMarkerRoleCompatibility or policy.phase != 'released'
+            or not policy.matcher.complete or policy.matcher.failed or policy.matcher.stopped or policy.stopped):
+        raise ValueError('output_release_unproven')
+    policy.current(observed)
+
+def _joint_marker_packet_from_context(pid, context, raw, original):
+    """Pure existing packet encoding; never caller consent or a native issuer."""
+    return _joint_marker_release_packet(pid=pid, nonce=context['nonce'],
+        context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),
+        request_sha256=context['request_sha256'], staging_identity=original[92][:2])
+
+def _joint_marker_capture_bindings(namespace):
+    """Snapshot PURE references by identity, not permission or restored consent."""
+    if type(namespace) is not dict:
+        raise ValueError('marker_namespace_shape')
+    diagnostic, comparison, reader, candidate = (namespace[n] for n in
+        ('diagnostic', 'comparison', 'reader', 'candidate'))
+    if (any(type(m) is not ModuleType for m in (diagnostic,comparison,reader,candidate))
+            or diagnostic.__dict__ is not globals()):
+        raise ValueError('marker_original_globals')
+    names = ('imported_linked_dart_diagnostics', 'imported_linked_commit_edit_comparison',
+             'imported_linked_commit_copy_recheck', 'prepare_self_candidate')
+    originals, ledger, sources, modules, context = (namespace[n] for n in
+        ('_original', '_fds', '_sources', '_modules', 'c'))
+    binding = (originals, ledger, sources, modules, context, namespace['raw'],
+        sources['request.json'], namespace['_nested'], names,
+        tuple(modules[n] for n in names), tuple(ledger.get(fd) for fd in (90,91,92)),
+        tuple(originals[fd] for fd in (90,91,92)), namespace['_snapshot_fence'],
+        diagnostic._JointOutputRoleCompatibility, diagnostic._JointOutputHeldObservation,
+        diagnostic._JointOutputRoleSnapshot, diagnostic._joint_output_release_packet,
+        diagnostic._JointOutputReleaseMatcher, diagnostic.SdkAcquisition,
+        diagnostic._JointReadonlyAcquisitionProfile,
+        diagnostic._joint_readonly_module_bindings(comparison, reader),
+        diagnostic._require_joint_readonly_module_bindings, candidate.check_stop,
+        namespace['_require_joint_output_input_seal'])
+    if type(_joint_marker_helper_bindings) is not FunctionType or _joint_marker_helper_bindings.__globals__ is not globals():
+        raise ValueError('marker_helper_globals')
+    return binding + (_joint_marker_helper_bindings(),)
+
+def _joint_marker_helper_bindings():
+    names = ('_joint_marker_pending_write_compatible', '_joint_marker_ready_json',
+        '_joint_marker_retired_json', '_joint_marker_frame',
+        '_joint_marker_released_observation_compatible', '_joint_marker_packet_from_context',
+        '_joint_marker_capture_bindings', '_joint_marker_bindings_current',
+        '_joint_marker_restored_bindings_current', '_joint_marker_helper_bindings',
+        '_require_joint_marker_helper_bindings', '_joint_marker_descriptor_headroom',
+        '_joint_output_original_bindings_current', '_joint_output_original_binding_data',
+        '_joint_marker_scan_refusal', '_joint_marker_retired_state',
+        '_joint_marker_new_policy', '_joint_marker_release_packet', '_joint_marker_release_labels',
+        '_joint_marker_terminal_report', '_joint_marker_terminal_packet', '_joint_marker_terminal_validate',
+        '_joint_marker_removed_directory', '_joint_marker_begin_remove', '_joint_marker_removal_ready',
+        '_joint_marker_absence_refusal')
+    values = tuple(globals()[name] for name in names)
+    if any(type(fn) is not FunctionType or fn.__globals__ is not globals() for fn in values):
+        raise ValueError('marker_helper_globals')
+    return values
+
+def _require_joint_marker_helper_bindings(expected):
+    if (type(expected) is not tuple or len(expected) != 26
+            or any(type(fn) is not FunctionType or fn.__globals__ is not globals()
+                   or globals().get(fn.__name__) is not fn for fn in expected)):
+        raise ValueError('marker_helper_changed')
+
+
+def _joint_marker_bindings_current(namespace, binding):
+    if type(binding) is not tuple or len(binding) != 25:
+        raise ValueError('marker_binding_shape')
+    expected = binding[24]
+    if (type(expected) is not tuple or len(expected) != 26
+            or any(type(fn) is not FunctionType or fn.__globals__ is not globals()
+                   or globals().get(fn.__name__) is not fn for fn in expected)):
+        raise ValueError('marker_helper_changed')
+    _joint_output_original_bindings_current(namespace, binding[:24])
+
+def _joint_marker_descriptor_headroom(fds, scans, held):
+    """Pure count bound; caller still owns every descriptor and operation."""
+    if (any(type(n) is not int or n < 0 for n in (fds,scans,held))
+            or held > 2 or BASELINE_FDS + fds + scans + held >= DESCRIPTORS):
+        raise ValueError('marker_descriptor_limit')
+
+def _joint_marker_scan_refusal(policy):
+    """Pure sticky uncertainty; the fixed observer alone owns scan close."""
+    if type(policy) is _JointMarkerRoleCompatibility:
+        policy.unknown()
+    return ValueError('marker_scan_close')
+
+def _joint_marker_retired_state(state, epochs, owner):
+    """Pure state refusal, not a native absence acknowledgement."""
+    if (type(state) is not dict or state['invalidated'] or not state['finished']
+            or type(epochs) is not dict or epochs
+            or not isinstance(owner, _JointReadonlyAcquisitionProfile)
+            or not owner._closed or owner.uncertain or owner.fds):
+        raise ValueError('marker_retirement_unproven')
+
+def _joint_output_release_labels(packet):
+    if type(packet) is not bytes or not 0<len(packet)<=1024:raise _JointOutputPolicyRefusal('packet bound')
+    try:
+        labels=json.loads(packet)
+        if type(labels) is not dict:raise _JointOutputPolicyRefusal('packet shape')
+    except (TypeError,ValueError,RecursionError) as error:raise _JointOutputPolicyRefusal('packet shape') from error
+    try:expected=_joint_output_release_packet(pid=labels['pid'],nonce=labels['nonce'],context_sha256=labels['context_sha256'],request_sha256=labels['request_sha256'],staging_identity=tuple(labels['staging_identity']))
+    except (KeyError,TypeError,ValueError) as error:raise _JointOutputPolicyRefusal('packet fields') from error
+    if type(packet) is not bytes or packet!=expected:raise _JointOutputPolicyRefusal('noncanonical release')
+    return labels
+
+def _joint_marker_release_packet(*,pid,nonce,context_sha256,request_sha256,staging_identity):
+    if (type(pid) is not int or not 1<pid<=2147483647 or type(nonce) is not str
+            or re.fullmatch(r'[a-f0-9]{32}',nonce) is None or nonce=='0'*32
+            or any(type(v) is not str or re.fullmatch(r'[a-f0-9]{64}',v) is None for v in (context_sha256,request_sha256))
+            or type(staging_identity) is not tuple or len(staging_identity)!=2
+            or any(type(v) is not int or not 0<=v<=18446744073709551615 for v in staging_identity) or staging_identity[1]==0):raise _JointOutputPolicyRefusal('release labels')
+    value=dict(version=1,scope='asg-joint-original-marker-release',pid=pid,nonce=nonce,
+        context_sha256=context_sha256,request_sha256=request_sha256,staging_identity=list(staging_identity),action='source-free-marker-and-retire')
+    payload=(json.dumps(value,separators=(',',':'))+'\n').encode()
+    if len(payload)>1024:raise _JointOutputPolicyRefusal('release bound')
+    return payload
+
+def _joint_marker_release_labels(packet):
+    if type(packet) is not bytes or not 0<len(packet)<=1024:raise _JointOutputPolicyRefusal('packet bound')
+    try:
+        labels=json.loads(packet)
+        if type(labels) is not dict:raise _JointOutputPolicyRefusal('packet shape')
+    except (TypeError,ValueError,RecursionError) as error:raise _JointOutputPolicyRefusal('packet shape') from error
+    try:expected=_joint_marker_release_packet(pid=labels['pid'],nonce=labels['nonce'],context_sha256=labels['context_sha256'],request_sha256=labels['request_sha256'],staging_identity=tuple(labels['staging_identity']))
+    except (KeyError,TypeError,ValueError) as error:raise _JointOutputPolicyRefusal('packet fields') from error
+    if type(packet) is not bytes or packet!=expected:raise _JointOutputPolicyRefusal('noncanonical release')
+    return labels
+
+class _JointMarkerRoleCompatibility(_JointOutputRoleCompatibility):
+    """Closed PURE marker packet domain, never an Original native grant."""
+    @staticmethod
+    def _release_labels(packet):
+        return _joint_marker_release_labels(packet)
+
+def _joint_marker_new_policy(original, packet):
+    return _JointMarkerRoleCompatibility(original, packet)
+
+_MARKER_TERMINAL_STATUSES=('complete','stopped','unknown')
+_MARKER_TERMINAL_PHASES=('unverified','sealed','released','creating','created','marker-creating','marker-live','writing','written','verified','unlinking','removing','retired')
+
+def _joint_marker_absence_refusal(state):
+    state['policy'].unknown()
+    return ValueError('marker_child_absence')
+
+def _joint_marker_begin_remove(state, observed):
+    policy=state['policy']
+    if type(policy) is not _JointMarkerRoleCompatibility:raise ValueError('marker_remove_policy')
+    policy.begin_remove(observed)
+    state['child_retirement']=policy.child_stamp
+
+def _joint_marker_removal_ready(state):
+    policy=state['policy']
+    if (type(policy) is not _JointMarkerRoleCompatibility or state['removed'] is not True
+            or policy.phase!='retired' or policy.uncertain or policy.invalidated):
+        raise ValueError('marker_directory_unwitnessed')
+    _joint_output_signature(state['child_retirement'])
+
+def _joint_marker_removed_directory(state, after, observed):
+    """Pure consistency only; caller supplies actual held/private removal facts."""
+    _joint_marker_removal_ready(state)
+    policy=state['policy'];before=state['child_retirement']
+    _joint_output_signature(before);_joint_output_signature(after)
+    if (before[2] != stat.S_IFDIR | 0o700 or before[3] < 1
+            or not _joint_output_same_identity(before, after)
+            or after[3] not in (0, before[3])):
+        policy.unknown()
+        raise ValueError('marker_directory_identity')
+    # Includes all immutable parents/files and exact empty92/absent child role.
+    policy.retirement_compatible(observed)
+
+def _joint_marker_terminal_report(state, policy, owner, ledger):
+    # Pure diagnostics only. Unknown never turns into known from empty metadata.
+    known=(state['finished'] and type(policy) is _JointMarkerRoleCompatibility
+        and policy.phase=='retired' and not policy.uncertain and not policy.invalidated
+        and owner is not None and owner._closed and not owner.uncertain and not owner.fds)
+    slots=[]
+    for role,attempted,removed in (('child',state['creation_attempted'],state['removed']),
+                                   ('marker',bool(policy and policy.marker_attempted),state['unlinked'])):
+        row=state[role]
+        if row is not None:
+            fd=row[0]
+            slots.append(dict(role=role,fd=fd,state='pending' if ledger.get(fd) is None else 'retained'))
+        elif attempted and not removed:
+            slots.append(dict(role=role,fd=None,state='unwitnessed'))
+    status='stopped' if known and policy.stopped else 'complete' if known else 'unknown'
+    return dict(status=status,reason='stopped' if status=='stopped' else None if known else 'cleanup_uncertain',
+        phase=policy.phase if policy is not None else 'unverified',
+        owner_closed=bool(owner is not None and owner._closed and not owner.uncertain and not owner.fds),
+        marker_verified=bool(state.get('verified',False) and known),marker_retired=bool(known),
+        cleanup_known=bool(known),uncertain=not known,unknown_slots=slots)
+
+def _joint_marker_terminal_packet(context,pid,original,intent,nested,raw,report,drain_failed,uncertain,stopped):
+    if (type(report) is not dict or tuple(report)!=('status','reason','phase','owner_closed','marker_verified','marker_retired','cleanup_known','uncertain','unknown_slots')
+            or report.get('status') not in _MARKER_TERMINAL_STATUSES
+            or type(report['unknown_slots']) is not list or any(type(row) is not dict for row in report['unknown_slots'])
+            or type(drain_failed) is not list or len(drain_failed)>5 or len(set(drain_failed))!=len(drain_failed)
+            or any(type(fd) is not int or not 3<=fd<=2147483647 for fd in drain_failed)
+            or type(uncertain) is not bool or type(stopped) is not bool):
+        raise ValueError('marker_terminal_shape')
+    value=json.loads(_joint_marker_frame(context,pid,original,intent,nested,raw,'retired'))
+    value['scope']='asg-joint-original-marker-terminal'
+    value.update(report)
+    if uncertain or drain_failed or report['uncertain'] or report['status']=='unknown':
+        value.update(status='unknown',reason='cleanup_uncertain',marker_verified=False,
+                     marker_retired=False,cleanup_known=False,uncertain=True)
+    elif stopped:
+        value.update(status='stopped',reason='stopped')
+    value.update(writable_grant=False,execution_authorized=False,source_verified=False,
+                 project_verified=False,mutation_authorized=False)
+    slots=[dict(row) for row in value['unknown_slots']]
+    for fd in drain_failed:
+        found=next((row for row in slots if row['fd']==fd),None)
+        if found is None:
+            roles={90:'transport',91:'workspace',92:'staging'}
+            slots.append(dict(role=roles.get(fd,'unassigned'),fd=fd,state='drain_failed'))
+        else:found['state']='drain_failed'
+    value['unknown_slots']=slots
+    payload=json.dumps(value,separators=(',',':'))+'\n'
+    _joint_marker_terminal_validate(value)
+    if len(payload.encode('utf-8'))>2048:raise ValueError('marker_terminal_bound')
+    return payload
+
+def _joint_marker_terminal_validate(value):
+    expected=('version','scope','pid','nonce','context_sha256','request_sha256','transport','workspace','staging',
+        'captured_files','prechecked_modules','owner_matched','owner_closed','sdk_identity_matched',
+        'sdk_identity_sha256','nested_request_sha256','marker_verified','marker_retired','writable_grant',
+        'status','reason','phase','cleanup_known','uncertain','unknown_slots',
+        'execution_authorized','source_verified','project_verified','mutation_authorized')
+    if type(value) is not dict or tuple(value)!=expected or value['scope']!='asg-joint-original-marker-terminal':
+        raise ValueError('marker_terminal_keys')
+    if (type(value['version']) is not int or value['version']!=1
+            or type(value['pid']) is not int or not 1<value['pid']<=2147483647
+            or type(value['nonce']) is not str or re.fullmatch('[a-f0-9]{32}',value['nonce']) is None
+            or value['nonce']=='0'*32 or type(value['captured_files']) is not int or value['captured_files']!=5
+            or type(value['prechecked_modules']) is not int or value['prechecked_modules']!=4
+            or value['owner_matched'] is not True or value['sdk_identity_matched'] is not True):
+        raise ValueError('marker_terminal_binding')
+    for key in ('context_sha256','request_sha256','sdk_identity_sha256','nested_request_sha256'):
+        if type(value[key]) is not str or re.fullmatch('[a-f0-9]{64}',value[key]) is None:
+            raise ValueError('marker_terminal_digest')
+    for key in ('transport','workspace','staging'):
+        if type(value[key]) is not list:raise ValueError('marker_terminal_parent')
+        signature=_joint_output_signature(tuple(value[key]))
+        if signature[2]!=(stat.S_IFDIR|0o700):raise ValueError('marker_terminal_parent')
+    if value['status'] not in _MARKER_TERMINAL_STATUSES or value['phase'] not in _MARKER_TERMINAL_PHASES:
+        raise ValueError('marker_terminal_domain')
+    for key in ('owner_matched','owner_closed','sdk_identity_matched','marker_verified','marker_retired',
+                'writable_grant','cleanup_known','uncertain','execution_authorized','source_verified','project_verified','mutation_authorized'):
+        if type(value[key]) is not bool:raise ValueError('marker_terminal_boolean')
+    if any(value[k] for k in ('writable_grant','execution_authorized','source_verified','project_verified','mutation_authorized')):
+        raise ValueError('marker_terminal_authority')
+    slots=value['unknown_slots']
+    if type(slots) is not list or len(slots)>5:raise ValueError('marker_terminal_slots')
+    seen=set();seen_fds=set();seen_roles=set()
+    for row in slots:
+        if (type(row) is not dict or tuple(row)!=('role','fd','state')
+                or row['role'] not in ('child','marker','transport','workspace','staging','unassigned')
+                or row['state'] not in ('pending','retained','unwitnessed','drain_failed')
+                or row['fd'] is not None and (type(row['fd']) is not int or not 3<=row['fd']<=2147483647)
+                or row['fd'] is None and row['state']!='unwitnessed'
+                or (row['role'],row['fd']) in seen or row['role'] in seen_roles
+                or row['fd'] is not None and row['fd'] in seen_fds):raise ValueError('marker_terminal_slot')
+        seen.add((row['role'],row['fd']));seen_roles.add(row['role'])
+        if row['fd'] is not None:seen_fds.add(row['fd'])
+    if value['status']=='complete':
+        if (value['reason'] is not None or value['phase']!='retired' or not value['owner_closed']
+                or not value['marker_verified'] or not value['marker_retired'] or not value['cleanup_known']
+                or value['uncertain'] or slots):raise ValueError('marker_terminal_complete')
+    elif value['status']=='stopped':
+        if (value['reason'] not in ('stopped','deadline') or value['phase']!='retired' or not value['owner_closed']
+                or not value['marker_retired'] or not value['cleanup_known'] or value['uncertain'] or slots):
+            raise ValueError('marker_terminal_stopped')
+    elif (value['reason']!='cleanup_uncertain' or value['marker_verified'] or value['marker_retired']
+            or value['cleanup_known'] or not value['uncertain']):raise ValueError('marker_terminal_unknown')
+    return value
 
 if __name__ == '__main__':
     raise SystemExit(main(sys.argv[1:]))

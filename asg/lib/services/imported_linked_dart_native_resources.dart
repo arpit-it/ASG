@@ -1863,6 +1863,7 @@ os.close(90);os.close(91)
 ''';
 
 enum _NativeFixedProgram {
+  jointSourceFreeMarkerProbe,
   jointOutputReleasePrecheck,
   jointOriginalInputCustodyPrecheck,
   jointCapturedSdkReadPrecheck,
@@ -2499,6 +2500,18 @@ final class _NativeFixedCall {
     setup,
     verify,
   );
+  factory _NativeFixedCall.jointSourceFreeMarkerProbe(
+    String python,
+    String context,
+    ImportedLinkedDartSpawnSetup setup,
+    void Function() verify,
+  ) => _NativeFixedCall._create(
+    _NativeFixedProgram.jointSourceFreeMarkerProbe,
+    python,
+    context,
+    setup,
+    verify,
+  );
   factory _NativeFixedCall.jointOutputReleasePrecheck(
     String python,
     String context,
@@ -2605,6 +2618,8 @@ final class _NativeFixedCall {
     // Only enum-selected app constants may use the larger program allowance.
     // Neither source nor this bound comes from a request/history/config field.
     final source = switch (program) {
+      _NativeFixedProgram.jointSourceFreeMarkerProbe =>
+        importedJointDartSourceFreeMarkerProbe,
       _NativeFixedProgram.jointOutputReleasePrecheck =>
         importedJointDartOutputReleasePrecheck,
       _NativeFixedProgram.jointOriginalInputCustodyPrecheck =>
@@ -2668,7 +2683,8 @@ final class _NativeFixedCall {
           '-B',
           '-c',
           source,
-          program == _NativeFixedProgram.jointOutputReleasePrecheck
+          (program == _NativeFixedProgram.jointOutputReleasePrecheck ||
+                  program == _NativeFixedProgram.jointSourceFreeMarkerProbe)
               ? setup._jointOutputSeal!.carrier(context, setup)
               : context,
         ],
@@ -2731,7 +2747,8 @@ final class _NativeFixedCall {
 
   void _requireInvocationAdmission() {
     if (_program == _NativeFixedProgram.metadata) return;
-    if (_program == _NativeFixedProgram.jointOutputReleasePrecheck ||
+    if (_program == _NativeFixedProgram.jointSourceFreeMarkerProbe ||
+        _program == _NativeFixedProgram.jointOutputReleasePrecheck ||
         _program == _NativeFixedProgram.stagingPreflight ||
         _program == _NativeFixedProgram.stagingPrepare ||
         _program == _NativeFixedProgram.stagingAnalyzerInputs ||
@@ -5313,7 +5330,514 @@ final class _NativeFixedProducerProbe {
 
 // Minted only from the current native stage creator and its sealed six-role plan.
 // No constructor/restore path is exposed through request or historical data.
+// Pure wire collector only. It cannot mint retirement/FD/execution authority.
+// This capability is minted from one ACTIVE original epoch before release byte 0.
+// It never authorizes work after Stop: only exact settled-child retirement reads.
+void _requireMarkerFinalStamp(
+  _Stamp creator,
+  _Stamp before,
+  _Stamp after,
+  _Stamp finalHeld,
+) {
+  for (final value in [before, after, finalHeld]) {
+    if (!creator.sameIdentity(value) ||
+        !creator.sameOwner(value) ||
+        creator.mode != value.mode) {
+      throw StateError('Marker creator identity or mode changed.');
+    }
+  }
+  if (!before.sameFile(after) || !after.sameFile(finalHeld)) {
+    throw StateError('Marker final held stamp changed.');
+  }
+}
+
+final class _NativeMarkerEntryLatch {
+  bool entered = false;
+  void enter(_Stamp creator, _Stamp current, List<String> names) {
+    if (entered || !creator.sameFile(current) || names.isNotEmpty) {
+      throw StateError('Marker original output is not unchanged and empty.');
+    }
+    entered = true;
+  }
+}
+
+final class _NativeMarkerRetirementAck {
+  _NativeMarkerRetirementAck._(this.guard, this.handle, this.finalStamp);
+  final _NativeMarkerRetirementGuard guard;
+  final _NativeWorkspaceParentHandle handle;
+  final _Stamp finalStamp;
+}
+
+// Pure identity tuple only. It cannot create an owner, release or retirement ACK.
+final class _NativeMarkerOriginBindings {
+  const _NativeMarkerOriginBindings(
+    this.guard,
+    this.owner,
+    this.handle,
+    this.issuer,
+    this.epoch,
+    this.probe,
+    this.digest,
+  );
+  final Object guard, owner, handle, issuer, epoch, probe;
+  final String digest;
+  void requireExact(
+    Object currentGuard,
+    Object currentOwner,
+    Object? currentHandle,
+    Object currentIssuer,
+    Object? currentEpoch,
+    Object? currentProbe,
+    String? currentDigest,
+  ) {
+    if (!identical(guard, currentGuard) ||
+        !identical(owner, currentOwner) ||
+        !identical(handle, currentHandle) ||
+        !identical(issuer, currentIssuer) ||
+        currentEpoch != null && !identical(epoch, currentEpoch) ||
+        !identical(probe, currentProbe) ||
+        digest != currentDigest) {
+      throw StateError('Marker original retirement binding differs.');
+    }
+  }
+}
+
+final class _NativeMarkerRetirementGuard {
+  _NativeMarkerRetirementGuard._(
+    this.owner,
+    this.request,
+    this.epoch,
+    this.witness,
+    this.handle,
+    this.seal,
+    this.probe,
+  ) {
+    owner._verifyOriginalOwner(request, epoch);
+    owner._verifySealedWitnessActive(request, witness);
+    if (!request._isJoint ||
+        seal.purpose != _JointPrivateReleasePurpose.marker ||
+        !identical(seal.originalOwner, owner) ||
+        !identical(seal.epoch, epoch) ||
+        !identical(owner._stageParentHandle, handle) ||
+        !identical(owner._stagingPreflightProbe, probe)) {
+      throw StateError('Original marker retirement origin differs.');
+    }
+    _bindings = _NativeMarkerOriginBindings(
+      this,
+      owner,
+      handle,
+      seal.issuer,
+      epoch,
+      probe,
+      request.digest,
+    );
+  }
+  late final _NativeMarkerOriginBindings _bindings;
+  final ImportedLinkedDartWorkspaceDirectories owner;
+  final OriginalDartStagingRequest request;
+  final Object epoch;
+  final _NativeSealedHandoffWitness witness;
+  final _NativeWorkspaceParentHandle handle;
+  final _JointOutputInputSeal seal;
+  final _NativeStagingPreflightProbe probe;
+  final _entry = _NativeMarkerEntryLatch();
+  bool get entered => _entry.entered;
+  _NativeMarkerRetirementAck? ack;
+  void beforeByteZero() {
+    if (entered || ack != null) {
+      throw StateError('Marker release already entered.');
+    }
+    owner._verifyOriginalOwner(request, epoch);
+    seal.verify();
+    if (!identical(owner._markerRetirement, this)) {
+      throw StateError('Marker release owner differs.');
+    }
+    // Full original92 stamp/catalog must pass BEFORE the mutable-phase latch.
+    owner._verifyOriginalHandoff(request, epoch, witness);
+    final current = _Stamp.tryDescriptor(handle.fd);
+    if (current == null) {
+      throw StateError('Original marker parent unavailable.');
+    }
+    final names = owner._stageParent!
+        .listSync(followLinks: false)
+        .map((value) => path.basename(value.path))
+        .toList();
+    owner._verifyOriginalHandoff(request, epoch, witness);
+    _entry.enter(handle.original, current, names);
+    owner._verifyStagingInputs(request, epoch, witness);
+  }
+
+  void _verifyBindings() => _bindings.requireExact(
+    owner._markerRetirement!,
+    owner,
+    owner._stageParentHandle,
+    owner._admissionOwner,
+    owner._handoffEpoch,
+    owner._stagingPreflightProbe,
+    owner._preparedDigest,
+  );
+  void verifyAckIdentity() {
+    _verifyBindings();
+    final value = ack;
+    if (!entered ||
+        value == null ||
+        !identical(value.guard, this) ||
+        !identical(value.handle, handle) ||
+        !identical(owner._markerRetirement, this) ||
+        !identical(owner._stageParentHandle, handle) ||
+        !identical(owner._stagingPreflightProbe, probe) ||
+        owner._preparedDigest != request.digest ||
+        !identical(owner._admissionOwner, seal.issuer) ||
+        owner._handoffEpoch != null && !identical(owner._handoffEpoch, epoch) ||
+        !probe.processSettled ||
+        probe._markerExchange?.terminal?.knownRetired != true ||
+        !handle.original.sameIdentity(value.finalStamp) ||
+        !handle.original.sameOwner(value.finalStamp) ||
+        handle.original.mode != value.finalStamp.mode) {
+      throw StateError('Marker retirement ACK identity differs.');
+    }
+  }
+
+  void verifyAckCurrent() {
+    verifyAckIdentity();
+    if (owner._stageRetired || owner._stageParent == null) {
+      throw StateError('Marker parent already retired.');
+    }
+    final expected = ack!.finalStamp;
+    if (!expected.sameFile(_Stamp.read(owner._stageParent!.path)) ||
+        !handle.closed &&
+            !expected.sameFile(_Stamp.tryDescriptor(handle.fd)!)) {
+      throw StateError('Marker retirement ACK final stamp changed.');
+    }
+  }
+
+  void verifySettledRead() {
+    _verifyBindings();
+    if (owner._closed ||
+        !identical(owner._markerRetirement, this) ||
+        !identical(owner._stagingPreflightProbe, probe) ||
+        !identical(owner._ownedPipes, seal.pipes) ||
+        !identical(owner._admissionOwner, seal.issuer) ||
+        owner._preparedDigest != request.digest ||
+        owner._handoffEpoch != null && !identical(owner._handoffEpoch, epoch) ||
+        !probe.nativeEntered ||
+        !probe.processSettled ||
+        !identical(owner._stageParentHandle, handle)) {
+      throw StateError('Original settled marker reader unavailable.');
+    }
+  }
+
+  void verifyRetirement() {
+    verifySettledRead();
+    final terminal = probe._markerExchange?.terminal;
+    if (!entered ||
+        ack != null ||
+        owner._closed ||
+        owner._stageRetired ||
+        !identical(owner._markerRetirement, this) ||
+        !identical(owner._stageParentHandle, handle) ||
+        !identical(owner._stagingPreflightProbe, probe) ||
+        !identical(owner._ownedPipes, seal.pipes) ||
+        !identical(owner._admissionOwner, seal.issuer) ||
+        owner._preparedDigest != request.digest ||
+        owner._handoffEpoch != null && !identical(owner._handoffEpoch, epoch) ||
+        !probe.nativeEntered ||
+        !probe.processSettled ||
+        terminal == null ||
+        !terminal.knownRetired ||
+        probe._markerExchange?.writeComplete != true ||
+        probe._markerExchange?.eofClosed != true ||
+        !seal._eofClosed ||
+        !seal._closeAttempted ||
+        !seal.writer.closed ||
+        !seal.writer.closeAttempted ||
+        !identical(seal.writer.original, seal.writerStamp)) {
+      throw StateError('Original settled marker retirement unavailable.');
+    }
+    // Scope is retirement-only; the revoked active epoch is never restored.
+    owner._verifySealedWitnessActive(request, witness);
+    handle.verify();
+    owner._transportCreationHandle!.verify();
+    owner._workspaceCreationHandle!.verify();
+  }
+}
+
+sealed class _NativeStageMetadataRole {
+  const _NativeStageMetadataRole();
+  void verify();
+}
+
+final class _NativeActiveStageMetadataRole extends _NativeStageMetadataRole {
+  const _NativeActiveStageMetadataRole(this.owner, this.request, this.epoch);
+  final ImportedLinkedDartWorkspaceDirectories owner;
+  final OriginalDartStagingRequest request;
+  final Object epoch;
+  @override
+  void verify() => owner._verifyOriginalOwner(request, epoch);
+}
+
+final class _NativeMarkerRetirementMetadataRole
+    extends _NativeStageMetadataRole {
+  const _NativeMarkerRetirementMetadataRole(this.guard);
+  final _NativeMarkerRetirementGuard guard;
+  @override
+  void verify() => guard.verifyRetirement();
+}
+
+final class _NativeMarkerTerminal {
+  _NativeMarkerTerminal._(this.data);
+  final Map<String, dynamic> data;
+  String get status => data['status'] as String;
+  bool get knownRetired => status != 'unknown' && data['cleanup_known'] == true;
+  bool get complete => status == 'complete';
+}
+
+final class _NativeMarkerExchange {
+  _NativeMarkerExchange._(String ready)
+    : _ready = ready,
+      _base = jsonDecode(ready) as Map<String, dynamic> {
+    if (_base['scope'] != 'asg-joint-original-marker-ready') {
+      throw const FormatException('Invalid marker ready binding.');
+    }
+  }
+  final String _ready;
+  final Map<String, dynamic> _base;
+  final _bytes = <int>[];
+  int _total = 0;
+  bool _failed = false, ready = false, releaseAttempted = false;
+  bool writeComplete = false, eofClosed = false;
+  _NativeMarkerTerminal? terminal;
+  void beginRelease() {
+    if (_failed || !ready || releaseAttempted || terminal != null) _reject();
+    releaseAttempted = true;
+  }
+
+  void noteWriteComplete() {
+    if (_failed || !releaseAttempted || writeComplete) _reject();
+    writeComplete = true;
+  }
+
+  void noteEOFClosed() {
+    if (_failed || !releaseAttempted || !writeComplete || eofClosed) _reject();
+    eofClosed = true;
+  }
+
+  void add(List<int> bytes) {
+    _total += bytes.length;
+    if (_total > 4096) _reject();
+    if (_failed || bytes.isEmpty) _reject();
+    try {
+      for (final byte in bytes) {
+        if (byte < 0 ||
+            byte > 255 ||
+            terminal != null ||
+            _bytes.length >= 2048) {
+          _reject();
+        }
+        _bytes.add(byte);
+        if (byte == 10) {
+          final text = utf8.decode(_bytes, allowMalformed: false);
+          _bytes.clear();
+          if (text == _ready) {
+            if (ready || releaseAttempted) _reject();
+            ready = true;
+          } else {
+            terminal = _parse(text);
+            // A known-retired packet cannot manufacture native release/EOF facts.
+            if (terminal!.knownRetired &&
+                (!ready || !releaseAttempted || !writeComplete || !eofClosed)) {
+              _reject();
+            }
+          }
+        }
+      }
+    } catch (_) {
+      _failed = true;
+      rethrow;
+    }
+  }
+
+  void finish() {
+    if (_failed || _bytes.isNotEmpty || terminal == null) _reject();
+  }
+
+  _NativeMarkerTerminal _parse(String text) {
+    final decoded = jsonDecode(text);
+    if (decoded is! Map<String, dynamic> ||
+        '${jsonEncode(decoded)}\n' != text) {
+      _reject();
+    }
+    final value = decoded;
+    const keys = [
+      'version',
+      'scope',
+      'pid',
+      'nonce',
+      'context_sha256',
+      'request_sha256',
+      'transport',
+      'workspace',
+      'staging',
+      'captured_files',
+      'prechecked_modules',
+      'owner_matched',
+      'owner_closed',
+      'sdk_identity_matched',
+      'sdk_identity_sha256',
+      'nested_request_sha256',
+      'marker_verified',
+      'marker_retired',
+      'writable_grant',
+      'status',
+      'reason',
+      'phase',
+      'cleanup_known',
+      'uncertain',
+      'unknown_slots',
+      'execution_authorized',
+      'source_verified',
+      'project_verified',
+      'mutation_authorized',
+    ];
+    if (value.keys.join('|') != keys.join('|') ||
+        value['scope'] != 'asg-joint-original-marker-terminal') {
+      _reject();
+    }
+    for (final key in [
+      'version',
+      'pid',
+      'nonce',
+      'context_sha256',
+      'request_sha256',
+      'transport',
+      'workspace',
+      'staging',
+      'captured_files',
+      'prechecked_modules',
+      'owner_matched',
+      'sdk_identity_matched',
+      'sdk_identity_sha256',
+      'nested_request_sha256',
+    ]) {
+      if (jsonEncode(value[key]) != jsonEncode(_base[key])) _reject();
+    }
+    for (final key in [
+      'owner_matched',
+      'owner_closed',
+      'sdk_identity_matched',
+      'marker_verified',
+      'marker_retired',
+      'writable_grant',
+      'cleanup_known',
+      'uncertain',
+      'execution_authorized',
+      'source_verified',
+      'project_verified',
+      'mutation_authorized',
+    ]) {
+      if (value[key] is! bool) _reject();
+    }
+    if (value['owner_matched'] != true ||
+        value['sdk_identity_matched'] != true) {
+      _reject();
+    }
+    for (final key in [
+      'writable_grant',
+      'execution_authorized',
+      'source_verified',
+      'project_verified',
+      'mutation_authorized',
+    ]) {
+      if (value[key] != false) _reject();
+    }
+    const phases = [
+      'unverified',
+      'sealed',
+      'released',
+      'creating',
+      'created',
+      'marker-creating',
+      'marker-live',
+      'writing',
+      'written',
+      'verified',
+      'unlinking',
+      'removing',
+      'retired',
+    ];
+    if (!phases.contains(value['phase'])) _reject();
+    final slots = value['unknown_slots'];
+    if (slots is! List || slots.length > 5) _reject();
+    final roles = <String>{}, fds = <int>{};
+    for (final row in slots) {
+      if (row is! Map<String, dynamic> ||
+          row.keys.join('|') != 'role|fd|state' ||
+          ![
+            'child',
+            'marker',
+            'transport',
+            'workspace',
+            'staging',
+            'unassigned',
+          ].contains(row['role']) ||
+          ![
+            'pending',
+            'retained',
+            'unwitnessed',
+            'drain_failed',
+          ].contains(row['state']) ||
+          !roles.add(row['role'] as String)) {
+        _reject();
+      }
+      final fd = row['fd'];
+      if (fd == null) {
+        if (row['state'] != 'unwitnessed') _reject();
+      } else if (fd is! int || fd < 3 || fd > 0x7fffffff || !fds.add(fd)) {
+        _reject();
+      }
+    }
+    final status = value['status'];
+    if (status == 'unknown') {
+      if (value['reason'] != 'cleanup_uncertain' ||
+          value['marker_verified'] != false ||
+          value['marker_retired'] != false ||
+          value['cleanup_known'] != false ||
+          value['uncertain'] != true) {
+        _reject();
+      }
+    } else if (status == 'complete' || status == 'stopped') {
+      if (value['phase'] != 'retired' ||
+          value['owner_closed'] != true ||
+          value['marker_retired'] != true ||
+          value['cleanup_known'] != true ||
+          value['uncertain'] != false ||
+          slots.isNotEmpty) {
+        _reject();
+      }
+      if (status == 'complete' &&
+          (value['reason'] != null || value['marker_verified'] != true)) {
+        _reject();
+      }
+      if (status == 'stopped' &&
+          !['stopped', 'deadline'].contains(value['reason'])) {
+        _reject();
+      }
+    } else {
+      _reject();
+    }
+    return _NativeMarkerTerminal._(Map.unmodifiable(value));
+  }
+
+  Never _reject() {
+    _failed = true;
+    throw const FormatException(
+      'Marker terminal wire differs or is incomplete.',
+    );
+  }
+}
+
 enum _JointOriginalPrecheckPurpose {
+  markerProbe,
   outputRelease,
   inputCustody,
   sdkRead,
@@ -5359,7 +5883,10 @@ void _requireOriginalParentPurpose(
               handshakesAnalyzer) ||
       program !=
           (request._isJoint
-              ? (jointPurpose == _JointOriginalPrecheckPurpose.outputRelease
+              ? (jointPurpose == _JointOriginalPrecheckPurpose.markerProbe
+                    ? _NativeFixedProgram.jointSourceFreeMarkerProbe
+                    : jointPurpose ==
+                          _JointOriginalPrecheckPurpose.outputRelease
                     ? _NativeFixedProgram.jointOutputReleasePrecheck
                     : jointPurpose == _JointOriginalPrecheckPurpose.inputCustody
                     ? _NativeFixedProgram.jointOriginalInputCustodyPrecheck
@@ -5396,6 +5923,8 @@ void _requireOriginalParentPurpose(
 String _jointOutputNativePipeInode(int native) =>
     BigInt.from(native).toUnsigned(64).toString();
 
+enum _JointPrivateReleasePurpose { noOutput, marker }
+
 final class _JointOutputInputSeal {
   static _JointOutputInputSeal _mint(
     OriginalDartStagingRequest request,
@@ -5403,6 +5932,37 @@ final class _JointOutputInputSeal {
     ImportedLinkedDartOwnedPipes pipes,
     ImportedLinkedDartWorkspaceDirectories owner,
     Object epoch,
+  ) => _mintFor(
+    request,
+    issuer,
+    pipes,
+    owner,
+    epoch,
+    _JointPrivateReleasePurpose.noOutput,
+  );
+
+  static _JointOutputInputSeal _mintMarker(
+    OriginalDartStagingRequest request,
+    Object issuer,
+    ImportedLinkedDartOwnedPipes pipes,
+    ImportedLinkedDartWorkspaceDirectories owner,
+    Object epoch,
+  ) => _mintFor(
+    request,
+    issuer,
+    pipes,
+    owner,
+    epoch,
+    _JointPrivateReleasePurpose.marker,
+  );
+
+  static _JointOutputInputSeal _mintFor(
+    OriginalDartStagingRequest request,
+    Object issuer,
+    ImportedLinkedDartOwnedPipes pipes,
+    ImportedLinkedDartWorkspaceDirectories owner,
+    Object epoch,
+    _JointPrivateReleasePurpose purpose,
   ) {
     if (!request._isJoint ||
         !pipes.prepared ||
@@ -5416,7 +5976,14 @@ final class _JointOutputInputSeal {
         !identical(owner._handoffEpoch, epoch)) {
       throw StateError('Joint output seal origin unavailable.');
     }
-    return _JointOutputInputSeal._(request, issuer, pipes, owner, epoch);
+    return _JointOutputInputSeal._(
+      request,
+      issuer,
+      pipes,
+      owner,
+      epoch,
+      purpose,
+    );
   }
 
   _JointOutputInputSeal._(
@@ -5425,6 +5992,7 @@ final class _JointOutputInputSeal {
     this.pipes,
     this.originalOwner,
     this.epoch,
+    this.purpose,
   ) : input = pipes._endpoints[0],
       writer = pipes._endpoints[1],
       inputStamp = pipes._endpoints[0].original!,
@@ -5452,6 +6020,7 @@ final class _JointOutputInputSeal {
   }
   final OriginalDartStagingRequest request;
   final Object issuer, epoch;
+  final _JointPrivateReleasePurpose purpose;
   final ImportedLinkedDartWorkspaceDirectories originalOwner;
   final ImportedLinkedDartOwnedPipes pipes;
   final _NativePipeEndpoint input, writer;
@@ -5544,7 +6113,9 @@ final class _JointOutputInputSeal {
     }
     final value = jsonEncode({
       'version': 1,
-      'scope': 'asg-joint-original-output-input-carrier',
+      'scope': purpose == _JointPrivateReleasePurpose.marker
+          ? 'asg-joint-original-marker-input-carrier'
+          : 'asg-joint-original-output-input-carrier',
       'context': context,
       'stdin': _facts,
     });
@@ -5571,13 +6142,13 @@ final class _JointOutputInputSeal {
     _pid = child;
     return '${jsonEncode({
       'version': 1,
-      'scope': 'asg-joint-original-output-custody-release',
+      'scope': purpose == _JointPrivateReleasePurpose.marker ? 'asg-joint-original-marker-release' : 'asg-joint-original-output-custody-release',
       'pid': child,
       'nonce': launch.nonce,
       'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(),
       'request_sha256': request.digest,
       'staging_identity': [jsonDecode(launch.contextJson)['staging_device'], jsonDecode(launch.contextJson)['staging_inode']],
-      'action': 'probe-owned-output-and-retire',
+      'action': purpose == _JointPrivateReleasePurpose.marker ? 'source-free-marker-and-retire' : 'probe-owned-output-and-retire',
     })}\n';
   }
 
@@ -5704,12 +6275,17 @@ final class _NativeStagingCallAdmission {
           !source.original!.sameFile(stage.original)) {
         throw StateError('Original staging creator differs.');
       }
-      if (jointPurpose == _JointOriginalPrecheckPurpose.outputRelease) {
+      if (jointPurpose == _JointOriginalPrecheckPurpose.outputRelease ||
+          jointPurpose == _JointOriginalPrecheckPurpose.markerProbe) {
         final seal = setup._jointOutputSeal;
         if (seal == null ||
             !identical(plan._jointOutputSeal, seal) ||
             !identical(seal.request, request) ||
-            !identical(seal.issuer, issuer)) {
+            !identical(seal.issuer, issuer) ||
+            seal.purpose !=
+                (jointPurpose == _JointOriginalPrecheckPurpose.markerProbe
+                    ? _JointPrivateReleasePurpose.marker
+                    : _JointPrivateReleasePurpose.noOutput)) {
           throw StateError('Joint output invocation seal differs.');
         }
         seal.verify();
@@ -5745,6 +6321,7 @@ String _jointOutputReleaseFrame(
   List<int> workspace,
   List<int> staging, {
   required bool ready,
+  bool marker = false,
 }) {
   if (!request._isJoint ||
       child <= 1 ||
@@ -5756,7 +6333,11 @@ String _jointOutputReleaseFrame(
   final intent = jsonDecode(request.requestJson) as Map<String, dynamic>;
   return '${jsonEncode({
     'version': 1,
-    'scope': ready ? 'asg-joint-original-output-release-ready' : 'asg-joint-original-output-release-precheck',
+    'scope': marker
+        ? 'asg-joint-original-marker-ready'
+        : ready
+        ? 'asg-joint-original-output-release-ready'
+        : 'asg-joint-original-output-release-precheck',
     'pid': child,
     'nonce': nonce,
     'context_sha256': sha256.convert(utf8.encode(context)).toString(),
@@ -5855,6 +6436,8 @@ final class _NativeStagingPreflightProbe {
   final void Function() checkOwner;
   final void Function()? afterGroup, afterFrame, beginOutput, afterResult;
   ImportedLinkedDartBoundedReleaseWrite? _releaseWriter;
+  _NativeMarkerExchange? _markerExchange;
+  bool _markerAckBoundaryObserved = false;
   final _result = Completer<void>(), _done = Completer<void>();
   _NativeFixedCall? _call;
   ImportedLinkedDartSpawnPublication? _publication;
@@ -5900,7 +6483,13 @@ final class _NativeStagingPreflightProbe {
       }
       if (count == -1 && error == 35) return null;
       if (count == -1 && error == 4) continue;
+      if (admission.jointPurpose == _JointOriginalPrecheckPurpose.markerProbe) {
+        _markerExchange?._failed = true;
+      }
       throw StateError('Staging preflight pipe closed or failed.');
+    }
+    if (admission.jointPurpose == _JointOriginalPrecheckPurpose.markerProbe) {
+      _markerExchange?._failed = true;
     }
     throw StateError('Staging preflight interruption bound exceeded.');
   }
@@ -5923,9 +6512,185 @@ final class _NativeStagingPreflightProbe {
     return result;
   }
 
+  final _markerErrors = <int>[];
+  void _markerStderr(List<int> bytes) {
+    _markerErrors.addAll(bytes);
+    const expected = 'Joint marker terminal refused or stopped.\n';
+    final encoded = ascii.encode(expected);
+    if (_markerErrors.length > encoded.length ||
+        !_markerErrors.asMap().entries.every(
+          (e) => encoded[e.key] == e.value,
+        )) {
+      _markerExchange?._failed = true;
+      throw StateError('Unexpected marker stderr.');
+    }
+  }
+
+  Future<void> _runMarker(int child, Pointer<Uint8> buffer) async {
+    if (beginOutput != null ||
+        afterResult != null ||
+        admission.preparesWorkspace) {
+      throw StateError('Marker purpose cannot enter a legacy output route.');
+    }
+    final seal = admission.setup._jointOutputSeal!;
+    final guard = seal.originalOwner._markerRetirement;
+    if (guard == null || !identical(guard.probe, this)) {
+      throw StateError('Marker retirement guard unavailable.');
+    }
+    final exchange = _NativeMarkerExchange._(
+      _jointOutputReleaseFrame(
+        request,
+        launch.contextJson,
+        child,
+        launch.nonce,
+        transport,
+        workspace,
+        staging,
+        ready: true,
+        marker: true,
+      ),
+    );
+    _markerExchange = exchange;
+    while (!exchange.ready && exchange.terminal == null) {
+      final out = _read(2, buffer);
+      if (out != null) exchange.add(out);
+      final err = _read(4, buffer);
+      if (err != null) _markerStderr(err);
+      if (!exchange.ready && exchange.terminal == null) await _pause();
+    }
+    if (exchange.terminal != null) {
+      throw StateError('Marker refused before release.');
+    }
+    afterFrame?.call();
+    _check();
+    final release = utf8.encode(seal.takeRelease(child, launch));
+    if (release.isEmpty || release.length > 1024) {
+      throw const FormatException('Marker release exceeds bound.');
+    }
+    buffer.asTypedList(release.length).setAll(0, release);
+    exchange.beginRelease();
+    guard.beforeByteZero();
+    final writer = ImportedLinkedDartBoundedReleaseWrite._(
+      release.length,
+      (offset, remaining) {
+        _check();
+        seal.verify();
+        if (!identical(pipes._endpoints[1], seal.writer)) {
+          throw StateError('Marker release writer differs.');
+        }
+        seal.writer.verify(configured: true);
+        final count = _TransportNative.write(
+          seal.writer.fd,
+          buffer + offset,
+          remaining,
+        );
+        return (count, count < 0 ? _Stamp._errno().value : 0);
+      },
+      _check,
+      _pause,
+    );
+    _releaseWriter = writer;
+    await writer.run();
+    if (!writer.succeeded) throw StateError('Marker release incomplete.');
+    exchange.noteWriteComplete();
+    seal.closeForEOF(child);
+    exchange.noteEOFClosed();
+    _check();
+    while (exchange.terminal == null) {
+      final out = _read(2, buffer);
+      if (out != null) exchange.add(out);
+      final err = _read(4, buffer);
+      if (err != null) _markerStderr(err);
+      if (exchange.terminal == null) await _pause();
+    }
+    exchange.finish();
+    int? status;
+    while ((status = _publication!._ops!.pollExit(child)) == null) {
+      final trailing = _read(2, buffer);
+      if (trailing != null) exchange.add(trailing);
+      final err = _read(4, buffer);
+      if (err != null) _markerStderr(err);
+      await _pause();
+    }
+    _check();
+    if (status != 0 ||
+        !exchange.terminal!.complete ||
+        _markerErrors.isNotEmpty) {
+      throw StateError('Marker did not complete.');
+    }
+  }
+
+  // Called ONLY after this original child/group has settled. No active epoch is
+  // restored; exact retained endpoint identities permit bounded cleanup reads.
+  void _collectSettledMarker(Pointer<Uint8> buffer) {
+    final seal = admission.setup._jointOutputSeal!;
+    final guard = seal.originalOwner._markerRetirement!;
+    guard.verifySettledRead();
+    final exchange = _markerExchange;
+    if (exchange == null) return;
+    // A Stop thrown after native close may precede its active-epoch verify.
+    // These concrete close facts are cleanup evidence, never a new write grant.
+    if (exchange.writeComplete &&
+        !exchange.eofClosed &&
+        seal._eofClosed &&
+        seal._closeAttempted &&
+        seal.writer.closed &&
+        seal.writer.closeAttempted) {
+      exchange.noteEOFClosed();
+    }
+    for (final index in [2, 4]) {
+      var drained = false;
+      for (var attempt = 0; attempt < 8; attempt++) {
+        guard.verifySettledRead();
+        final endpoint = pipes._endpoints[index];
+        endpoint.verify(configured: true);
+        final count = _TransportNative.read(endpoint.fd, buffer, 2049);
+        final error = count < 0 ? _Stamp._errno().value : 0;
+        guard.verifySettledRead();
+        if (count > 0 && count <= 2049) {
+          final bytes = Uint8List.fromList(buffer.asTypedList(count));
+          if (index == 2) {
+            exchange.add(bytes);
+          } else {
+            _markerStderr(bytes);
+          }
+          continue;
+        }
+        if (count == -1 && error == 4) continue;
+        if (count == 0 || count == -1 && error == 35) {
+          drained = true;
+          break;
+        }
+        throw StateError('Settled marker pipe unavailable.');
+      }
+      if (!drained) {
+        throw StateError('Settled marker read interruption bound exceeded.');
+      }
+    }
+    exchange.finish();
+    if (exchange.terminal!.complete && _markerErrors.isNotEmpty ||
+        _markerErrors.isNotEmpty &&
+            ascii.decode(_markerErrors) !=
+                'Joint marker terminal refused or stopped.\n') {
+      throw StateError('Marker terminal diagnostics differ.');
+    }
+    if (exchange.terminal!.knownRetired && guard.entered) {
+      // Test-only no-argument boundary AFTER original child/group settlement and
+      // exact known record, BEFORE every independent native ACK metadata fence.
+      if (_markerAckBoundaryObserved) {
+        throw StateError('Marker ACK boundary already observed.');
+      }
+      _markerAckBoundaryObserved = true;
+      seal.originalOwner._beforeJointMarkerAck?.call();
+      guard.verifySettledRead();
+      seal.originalOwner._confirmMarkerRetirement(guard);
+    }
+  }
+
   Future<void> _execute() async {
     Pointer<Uint8>? buffer;
     var collected = false;
+    var markerFinalized = false;
     try {
       _check();
       final call = createCall();
@@ -5955,6 +6720,13 @@ final class _NativeStagingPreflightProbe {
       );
       afterGroup?.call();
       _check();
+      if (admission.jointPurpose == _JointOriginalPrecheckPurpose.markerProbe) {
+        buffer = _Stamp._allocate(2049).cast<Uint8>();
+        if (buffer.address == 0) throw StateError('Marker buffer unavailable.');
+        await _runMarker(child, buffer);
+        collected = true;
+        return;
+      }
       final frame = ImportedLinkedDartNativeMetadataFrame._(
         admission.jointPurpose == _JointOriginalPrecheckPurpose.outputRelease
             ? _jointOutputReleaseFrame(
@@ -6168,10 +6940,30 @@ final class _NativeStagingPreflightProbe {
     } finally {
       try {
         await _publication?.settle();
+        if (admission.jointPurpose ==
+                _JointOriginalPrecheckPurpose.markerProbe &&
+            nativeEntered &&
+            buffer != null &&
+            buffer.address != 0) {
+          _collectSettledMarker(buffer);
+          markerFinalized = true;
+        }
       } finally {
-        succeeded = collected && processSettled && !_stopped;
+        final markerPurpose =
+            admission.jointPurpose == _JointOriginalPrecheckPurpose.markerProbe;
+        succeeded =
+            collected &&
+            processSettled &&
+            !_stopped &&
+            (!markerPurpose || markerFinalized);
         if (buffer != null && buffer.address != 0) _Stamp._free(buffer.cast());
         _call?.dispose();
+        // Marker success returns from the try body. A later Stop must also
+        // refuse that pending return, after all original resources settle.
+        // Preserve original collector exceptions when finalization itself fails.
+        if (markerPurpose && collected && markerFinalized && !succeeded) {
+          throw StateError('Marker stopped during settled retirement.');
+        }
       }
     }
     _check();
