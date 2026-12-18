@@ -1720,6 +1720,23 @@ final class ImportedLinkedDartWorkspaceDirectories {
         _settled.complete();
       }
     }
+    // A joint precheck can be stopped while its final parent closes. Check
+    // only the success path so a failed cleanup retains its original error.
+    if (request._isJoint) {
+      _checkActive();
+      final marker = _markerRetirement;
+      if (marker != null) {
+        // Parent close can invalidate a previously successful child. The
+        // retirement check uses the saved path once the descriptor is closed.
+        try {
+          marker.verifyAckCurrent();
+        } catch (_) {
+          marker.probe.succeeded = false;
+          _unknown = true;
+          rethrow;
+        }
+      }
+    }
   }
 
   void _verifyOriginalOwner(OriginalDartStagingRequest request, Object epoch) {

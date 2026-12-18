@@ -6571,12 +6571,12 @@ final class _NativeStagingPreflightProbe {
 
   // Called ONLY after this original child/group has settled. No active epoch is
   // restored; exact retained endpoint identities permit bounded cleanup reads.
-  void _collectSettledMarker(Pointer<Uint8> buffer) {
+  _NativeMarkerRetirementGuard _collectSettledMarker(Pointer<Uint8> buffer) {
     final seal = admission.setup._jointOutputSeal!;
     final guard = seal.originalOwner._markerRetirement!;
     guard.verifySettledRead();
     final exchange = _markerExchange;
-    if (exchange == null) return;
+    if (exchange == null) return guard;
     // A Stop thrown after native close may precede its active-epoch verify.
     // These concrete close facts are cleanup evidence, never a new write grant.
     if (exchange.writeComplete &&
@@ -6634,6 +6634,7 @@ final class _NativeStagingPreflightProbe {
       guard.verifySettledRead();
       seal.originalOwner._confirmMarkerRetirement(guard);
     }
+    return guard;
   }
 
   Future<void> _execute() async {
@@ -6894,7 +6895,15 @@ final class _NativeStagingPreflightProbe {
             nativeEntered &&
             buffer != null &&
             buffer.address != 0) {
-          _collectSettledMarker(buffer);
+          final guard = _collectSettledMarker(buffer);
+          // The marker's early return skips the common final check. Recheck
+          // only a pending success, after independent retirement can finish.
+          if (collected && !_stopped) {
+            _check();
+            // The final clock and owner callbacks run after the retirement
+            // observation. Require the same directory stamp before success.
+            guard.verifyAckCurrent();
+          }
           markerFinalized = true;
         }
       } finally {

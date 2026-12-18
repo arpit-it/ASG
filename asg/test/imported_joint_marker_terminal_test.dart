@@ -320,6 +320,15 @@ void main() {
           throwsStateError,
           reason: 'binding $field',
         );
+        if (field == 4) continue; // Stop clears only the work epoch.
+        expect(
+          () => ImportedDartOriginalParentPolicy.markerOriginBindingsForTesting(
+            field,
+            retiredEpoch: true,
+          ),
+          throwsStateError,
+          reason: 'binding $field after Stop',
+        );
       }
       // A revoked work epoch permits only this pure retirement binding check.
       // No original owner, descriptor, work grant or native ACK exists here.
