@@ -3465,6 +3465,10 @@ def joint_diagnostics_request(raw,comparison,reader):
     if _sdk_identity_json(sdk,reviewed['sdk_root'],reader)!=d['sdk_identity']:raise ValueError('identity canonical')
     selected=d['replacement'].encode('utf-8')
     if len(selected)>16384 or len(selected)!=compared['after_byte_length'] or _joint_diagnostics_sha(d['replacement'])!=compared['after_sha256']:raise ValueError('selected bytes')
+    # The SDK review carries only labels. Here we have the exact proposed bytes.
+    header = b'blob ' + str(len(selected)).encode('ascii') + b'\0'
+    if hashlib.sha1(header + selected).hexdigest() != compared['after_git_blob']:
+        raise ValueError('selected git blob')
     if reader.canonical(d)!=raw:raise ValueError('canonical')
     worst=joint_diagnostics_refusal(d,reviewed,compared,_joint_diagnostics_sha(raw),reader,'cleanup_uncertain');worst['recorded_at']='9999-12-31T23:59:59.123456Z'
     if _canonical_capacity(worst)>32768:raise ValueError('capacity')
