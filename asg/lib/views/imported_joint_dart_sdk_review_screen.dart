@@ -91,6 +91,57 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
     await owner.reviewSdk(request);
   }
 
+  Future<void> _checkSavedInputs(JointDiagnosticsFinalReview displayed) async {
+    final owner = c;
+    bool current() =>
+        mounted &&
+        identical(c, owner) &&
+        identical(displayed, _expandedReview) &&
+        owner.checkFinalReviewAction(displayed);
+    if (!current()) return;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Check saved inputs?'),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Compare this request with the nine saved inputs once. '
+              'This will not reread the copies or SDK, change any files, '
+              'or authorize staging or analysis.',
+            ),
+            const SizedBox(height: 16),
+            SelectableText('File: ${displayed.preview.selectedPath}'),
+            SelectableText('Request SHA-256: ${displayed.preview.digest}'),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Check once'),
+          ),
+        ],
+      ),
+    );
+    // Cancellation can also be the first witness to a changed selection.
+    if (!current() || yes != true) return;
+    final matched = await owner.verifyFinalReview(displayed);
+    if (mounted &&
+        identical(owner, c) &&
+        identical(displayed, _expandedReview) &&
+        matched != null &&
+        owner.checkFinalReviewAction(matched)) {
+      setState(() => _expandedReview = matched);
+    }
+  }
+
   void _checkExpandedReview(bool expanded) {
     // The tile rebuilds independently of the screen. A tap may be the first
     // time the controller observes a change to the saved inputs.
@@ -114,6 +165,12 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
           },
           child: const Text('Collapse review'),
         ),
+        OutlinedButton(
+          onPressed: () => _checkSavedInputs(expanded),
+          child: const Text('Check saved inputs'),
+        ),
+        if (expanded.savedInputsMatched)
+          const Text('Saved inputs matched this review at the last check.'),
         ..._sdkFields(expanded.details),
         _ComparedFileDetails(
           expanded.file,
