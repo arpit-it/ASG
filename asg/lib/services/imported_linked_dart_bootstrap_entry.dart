@@ -1904,3 +1904,307 @@ const _jointOriginalInputCustodyReply = r''' if _input_retired is not True:raise
 ''';
 const importedJointDartOriginalInputCustodyPrecheck =
     '$_originalParentCapturePrefix$_jointCapturedParentStop$_jointParentPurpose$_originalParentCaptureBody$_jointCapturedModulesLoad$_jointReadonlyCapsuleAcquireBind$_jointCapturedSdkRead$_jointOriginalInputCustody$_jointReadonlyCapsuleClose$_jointCapturedModulesRestore$_jointOriginalInputCustodyReply$_originalParentCaptureTail$_jointCapturedPrecheckFinish$_importedLinkedDartStagingDrain';
+
+const _jointOutputInputPrelude = r''' class ExactReleaseEOF:
+     def __init__(self, expected):
+         if type(expected) is not bytes or not expected or len(expected)>1024:
+             raise ValueError('release_expected')
+         self.expected,self.buffer,self.complete,self.failed=expected,b'',False,False
+     def feed(self, chunk):
+         if self.failed or self.complete or type(chunk) is not bytes or not chunk:
+             self.failed=True;raise ValueError('release_chunk_phase')
+         if len(chunk)>len(self.expected)-len(self.buffer):
+             self.failed=True;raise ValueError('release_trailing')
+         self.buffer+=chunk
+         if not self.expected.startswith(self.buffer):
+             self.failed=True;raise ValueError('release_prefix')
+     def eof(self):
+         if self.failed or self.complete or self.buffer!=self.expected:
+             self.failed=True;raise ValueError('release_eof')
+         self.complete=True
+     def cancel(self):
+         self.failed=True
+
+ class SealedInputMetadata:
+     """Pure metadata equality only. Native origin/epoch must be checked separately."""
+     @staticmethod
+     def from_native(value):
+         if type(value) is not list or len(value)!=9:
+             raise ValueError('input_pipe_wire')
+         inode=value[1]
+         if (type(inode) is not str or not 1<=len(inode)<=20
+             or any(c not in '0123456789' for c in inode)
+             or len(inode)>1 and inode[0]=='0'):
+             raise ValueError('input_pipe_inode_wire')
+         number=int(inode)
+         if not 0<number<=18446744073709551615:
+             raise ValueError('input_pipe_inode_range')
+         return SealedInputMetadata((value[0],number,*value[2:]))
+     def __init__(self, expected):
+         # dev, ino, mode, nlink, uid, gid, accessmode, nonblocking, inheritable.
+         if (type(expected) is not tuple or len(expected)!=9
+             or any(type(x) is not int or x<0 for x in expected[:7])
+             or expected[1]==0 or expected[2]&0o170000!=0o010000
+             or expected[3]!=0 or expected[6]!=0
+             or expected[7] is not True or expected[8] is not True):
+             raise ValueError('input_pipe_seal')
+         self.expected=expected
+     def check(self, observed):
+         if (type(observed) is not tuple or len(observed)!=9
+             or any(type(x) is not int for x in observed[:7])
+             or any(type(x) is not bool for x in observed[7:])
+             or observed!=self.expected):
+             raise ValueError('input_pipe_changed')
+ _joint_output_input_epoch=object()
+ _joint_output_input_metadata=SealedInputMetadata.from_native(_joint_output_carrier['stdin'])
+ _joint_output_input_expected=_joint_output_input_metadata.expected
+ _joint_output_input_seal_key=object()
+ _joint_output_input_seal_instance=[None]
+ _joint_output_input_capture_attempted=False
+ def _joint_output_input_observation():
+  _check()
+  info=os.fstat(0);status=fcntl.fcntl(0,fcntl.F_GETFL)
+  value=(info.st_dev,info.st_ino,info.st_mode,info.st_nlink,info.st_uid,info.st_gid,
+    status&os.O_ACCMODE,bool(status&os.O_NONBLOCK),os.get_inheritable(0))
+  _joint_output_input_metadata.check(value)
+  _check()
+  return value
+ class _JointOutputInputSeal:
+  def __init__(self,key):
+   global _joint_output_input_capture_attempted
+   if key is not _joint_output_input_seal_key or _joint_output_input_capture_attempted:raise ValueError('output_input_constructor')
+   _joint_output_input_capture_attempted=True
+   _joint_output_input_observation()
+  def require_current(self):
+   if (self is not _joint_output_input_seal_instance[0]
+       or _joint_output_input_epoch is not _joint_output_original_input_epoch
+       or sys.argv[1]!=_joint_output_carrier['context']):raise ValueError('output_input_lifetime')
+   _joint_output_input_observation()
+ _joint_output_original_input_epoch=_joint_output_input_epoch
+ _joint_output_input_seal=_JointOutputInputSeal(_joint_output_input_seal_key)
+ _joint_output_input_seal_instance[0]=_joint_output_input_seal
+ _joint_output_original_input_seal=_joint_output_input_seal
+ sys.argv[1]=_joint_output_carrier['context']
+ def _require_joint_output_input_seal(seal,epoch):
+  if (seal is not _joint_output_original_input_seal or epoch is not _joint_output_original_input_epoch
+      or _joint_output_input_seal is not seal or _joint_output_input_epoch is not epoch):raise ValueError('output_input_epoch')
+  seal.require_current()
+ _require_joint_output_input_seal(_joint_output_input_seal,_joint_output_input_epoch)
+''';
+const _jointOutputReleaseConsumer = r'''   _joint_output_origin_created=False
+   def _make_joint_output_release_origin():
+       """Private fixed-entry release consumer. No callback, FD or restore arguments.
+       This precheck performs NO mkdir/write and cannot mint a writable grant.
+       """
+       global _joint_output_origin_created
+       if _joint_output_origin_created:
+           raise ValueError('output_origin_repeated')
+       _joint_output_origin_created = True
+       key, instance = object(), [None]
+       state = dict(constructed=False, prepare_attempted=False, prepared=False,
+                    read_attempted=False, received=False, gate_attempted=False, gate_used=False, invalidated=False,
+                    policy=None, original_observation=None, expected=None)
+       originals, ledger, sources, modules, context = _original, _fds, _sources, _modules, c
+       context_text, full_text, nested_text = raw, _sources['request.json'], _nested
+       names = ('imported_linked_dart_diagnostics', 'imported_linked_commit_edit_comparison',
+                'imported_linked_commit_copy_recheck', 'prepare_self_candidate')
+       module_objects = tuple(modules[name] for name in names)
+       owner, sdk, owner_state = _owner, _selected_sdk, _owner_state
+       parent_epochs = tuple(ledger.get(fd) for fd in (90, 91, 92))
+       parent_stamps = tuple(originals[fd] for fd in (90, 91, 92))
+       fence = _snapshot_fence
+       policy_class = diagnostic._JointOutputRoleCompatibility
+       held_class, snapshot_class = diagnostic._JointOutputHeldObservation, diagnostic._JointOutputRoleSnapshot
+       packet_function, matcher_class = diagnostic._joint_output_release_packet, diagnostic._JointOutputReleaseMatcher
+       # Native-only new-purpose bootstrap must install this private seal first.
+       input_seal = globals().get('_joint_output_input_seal')
+       input_epoch = globals().get('_joint_output_input_epoch')
+       input_guard = _require_joint_output_input_seal
+       sdk_class, owner_profile = diagnostic.SdkAcquisition, diagnostic._JointReadonlyAcquisitionProfile
+       parser_bindings = diagnostic._joint_readonly_module_bindings(comparison, reader)
+       parser_guard, stop_method = diagnostic._require_joint_readonly_module_bindings, candidate.check_stop
+
+       def fail(reason):
+           state['invalidated'] = True
+           raise ValueError(reason)
+
+       def binding():
+           if (_require_joint_output_input_seal is not input_guard
+                   or state['invalidated'] or _original is not originals or _fds is not ledger
+                   or _sources is not sources or _modules is not modules or c is not context
+                   or raw != context_text or _nested != nested_text or sources['request.json'] != full_text
+                   or json.dumps(context, ensure_ascii=False, separators=(',', ':')) != context_text
+                   or hashlib.sha256(full_text.encode('utf-8')).hexdigest() != context['request_sha256']
+                   or tuple(originals[fd] for fd in (90, 91, 92)) != parent_stamps
+                   or tuple(modules[name] for name in names) != module_objects
+                   or (diagnostic, comparison, reader, candidate) != module_objects
+                   or _snapshot_fence is not fence
+                   or any(epoch is None or ledger.get(fd) is not epoch for fd,epoch in zip((90,91,92),parent_epochs))):
+               fail('output_origin_binding')
+           for name, module in zip(names, module_objects):
+               if sys.modules.get('asg_snapshot_' + name) is not module:
+                   fail('output_origin_module')
+           if (diagnostic._JointOutputRoleCompatibility is not policy_class
+                   or diagnostic._JointOutputHeldObservation is not held_class
+                   or diagnostic._JointOutputRoleSnapshot is not snapshot_class
+                   or diagnostic._joint_output_release_packet is not packet_function
+                   or diagnostic._JointOutputReleaseMatcher is not matcher_class
+                   or policy_class.__init__.__globals__ is not diagnostic.__dict__
+                   or packet_function.__globals__ is not diagnostic.__dict__
+                   or diagnostic.SdkAcquisition is not sdk_class
+                   or diagnostic._JointReadonlyAcquisitionProfile is not owner_profile
+                   or diagnostic._require_joint_readonly_module_bindings is not parser_guard
+                   or candidate.check_stop is not stop_method
+                   or stop_method.__globals__ is not candidate.__dict__):
+               fail('output_origin_globals')
+           parser_guard(comparison, reader, parser_bindings)
+           candidate.check_stop()
+
+       def scope():
+           binding()
+           if (_sdk_verified is not True
+                   or owner is None or sdk is None or _owner is not owner or _selected_sdk is not sdk
+                   or _owner_state is not owner_state or owner_state.get('sdk_owner') is not owner
+                   or owner_state.get('sdk_invalidated') or not owner._copies_matching
+                   or owner._closed or owner.uncertain or not isinstance(owner, owner_profile)
+                   or type(sdk) is not sdk_class or sdk.owner is not owner):
+               fail('output_origin_phase')
+           fence()
+           owner.check()
+           owner.fence(sdk)
+           binding()
+
+       def observe_sealed_role():
+           # Deliberately EMPTY-role only. A mutable-role observer/writer is not
+           # implemented or admitted by this release precheck.
+           scope()
+           policy = state['policy']
+           if policy is not None and policy.phase not in ('sealed', 'released'):
+               fail('output_observation_phase')
+           _catalog(90, set(_names) | {'request.json'})
+           _catalog(91, {_stage_name})
+           _catalog(92, set())
+           parents = tuple(held_class(_sig(os.fstat(fd)), _path(fd), os.get_inheritable(fd)) for fd in (90, 91, 92))
+           stage_entry = _sig(os.stat(_stage_name, dir_fd=91, follow_symlinks=False))
+           entries = tuple((name, _sig(os.stat(name, dir_fd=90, follow_symlinks=False))) for name in sorted(_captured))
+           result = snapshot_class(parents, stage_entry, entries, tuple(_names) + ('request.json',), (_stage_name,), ())
+           scope()
+           return result
+
+       class Origin:
+           def __init__(self, supplied):
+               if supplied is not key or state['constructed']:
+                   fail('output_origin_constructor')
+               state['constructed'] = True
+           def prepare(self):
+               if self is not instance[0] or state['prepare_attempted']:
+                   fail('output_prepare_repeated')
+               state['prepare_attempted'] = True  # Before any fallible original fence.
+               scope()
+               original = observe_sealed_role()
+               pid = os.getpid()
+               expected = packet_function(pid=pid, nonce=context['nonce'],
+                   context_sha256=hashlib.sha256(context_text.encode('utf-8')).hexdigest(),
+                   request_sha256=context['request_sha256'], staging_identity=originals[92][:2])
+               policy = policy_class(original, expected)
+               scope()
+               state['original_observation'], state['expected'], state['policy'] = original, expected, policy
+               state['prepared'] = True
+           def read_release_once(self):
+               if self is not instance[0] or not state['prepared'] or state['read_attempted']:
+                   fail('output_release_phase')
+               state['read_attempted'] = True
+               try:
+                   scope()
+                   if input_seal is None or input_epoch is None:
+                       fail('output_input_unsealed')
+                   # Explicit native setup is NOT implemented by this prototype.
+                   # Fail closed rather than change flags on an unproved endpoint.
+                   _require_joint_output_input_seal(input_seal, input_epoch)
+                   codec = ExactReleaseEOF(state['expected'])
+                   while not codec.complete:
+                       _check()
+                       binding()
+                       _require_joint_output_input_seal(input_seal, input_epoch)
+                       remaining = len(codec.expected) - len(codec.buffer)
+                       try: chunk = os.read(0, min(256, remaining) if remaining else 1)
+                       except BlockingIOError:
+                           time.sleep(0.005)
+                           continue
+                       if not chunk:
+                           codec.eof()
+                           break
+                       codec.feed(chunk)
+                   _check()
+                   _require_joint_output_input_seal(input_seal, input_epoch)
+                   scope()
+                   state['policy'].accept_release(codec.buffer)
+                   state['policy'].current(observe_sealed_role())
+                   state['received'] = True
+               except BaseException:
+                   state['invalidated'] = True
+                   raise
+           def before_first_write(self):
+               if self is not instance[0] or not state['received'] or state['gate_attempted']:
+                   fail('output_write_gate')
+               state['gate_attempted'] = True
+               try:
+                   scope()
+                   policy = state['policy']
+                   if policy.phase != 'released' or not policy.matcher.complete or policy.matcher.failed or policy.stopped:
+                       fail('output_release_unproven')
+                   policy.current(observe_sealed_role())
+                   state['gate_used'] = True
+               except BaseException:
+                   state['invalidated'] = True
+                   raise
+               # No write callback, descriptor, policy object or grant is returned.
+           def verify_no_output(self):
+               if self is not instance[0] or not state['gate_used']:
+                   fail('output_no_output_phase')
+               scope()
+               observed = observe_sealed_role()
+               state['policy'].current(observed)
+               if observed != state['original_observation']:
+                   fail('output_unexpected_mutation')
+               return True
+       instance[0] = Origin(key)
+       return instance[0]
+   _output_release_origin=_make_joint_output_release_origin()
+   _output_release_origin.prepare()
+   _ready=json.dumps(dict(version=1,scope='asg-joint-original-output-release-ready',pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),request_sha256=c['request_sha256'],transport=list(_original[90]),workspace=list(_original[91]),staging=list(_original[92]),captured_files=5,prechecked_modules=4,owner_matched=True,owner_closed=False,sdk_identity_matched=True,sdk_identity_sha256=hashlib.sha256(_data['sdk_identity'].encode('utf-8')).hexdigest(),nested_request_sha256=hashlib.sha256(_nested.encode('utf-8')).hexdigest()),separators=(',',':'))+'\n'
+   if len(_ready.encode('utf-8'))>2048:raise ValueError('output_ready_bound')
+   _check();_require_joint_output_input_seal(_joint_output_input_seal,_joint_output_input_epoch)
+   sys.stdout.write(_ready);sys.stdout.flush()
+   _output_release_origin.read_release_once()
+   _output_release_origin.before_first_write()
+   _output_release_bound=_output_release_origin.verify_no_output()
+''';
+const _jointOutputReleaseReply = r''' if _output_release_bound is not True:raise ValueError('output_release_unbound')
+ if not _sdk_verified:raise ValueError('sdk_unverified')
+ reply=json.dumps(dict(version=1,scope='asg-joint-original-output-release-precheck',pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),request_sha256=c['request_sha256'],transport=list(_original[90]),workspace=list(_original[91]),staging=list(_original[92]),captured_files=5,prechecked_modules=4,owner_matched=True,owner_closed=True,sdk_identity_matched=True,sdk_identity_sha256=hashlib.sha256(_data['sdk_identity'].encode('utf-8')).hexdigest(),nested_request_sha256=hashlib.sha256(_nested.encode('utf-8')).hexdigest(),release_bound=True,output_created=False,writable_grant=False),separators=(',',':'))+'\n'
+''';
+const _jointOutputCarrierUnwrap = r'''import sys,json
+try:
+ _joint_output_carrier_text=sys.argv[1]
+ def _joint_output_unique(pairs):
+  value={}
+  for key,item in pairs:
+   if key in value:raise ValueError('output_input_duplicate')
+   value[key]=item
+  return value
+ if type(_joint_output_carrier_text) is not str or len(_joint_output_carrier_text.encode('utf-8'))>8192:raise ValueError('output_input_carrier_bound')
+ _joint_output_carrier=json.loads(_joint_output_carrier_text,object_pairs_hook=_joint_output_unique)
+ if (type(_joint_output_carrier) is not dict or tuple(_joint_output_carrier)!=('version','scope','context','stdin')
+     or type(_joint_output_carrier['version']) is not int or _joint_output_carrier['version']!=1
+     or _joint_output_carrier['scope']!='asg-joint-original-output-input-carrier'
+     or json.dumps(_joint_output_carrier,ensure_ascii=False,separators=(',',':'))!=_joint_output_carrier_text
+     or type(_joint_output_carrier['context']) is not str
+     or not 0<len(_joint_output_carrier['context'].encode('utf-8'))<=8192
+     or type(_joint_output_carrier['stdin']) is not list):raise ValueError('output_input_carrier')
+ sys.argv[1]=_joint_output_carrier['context']
+except BaseException:
+ sys.stderr.write('Joint output input carrier unavailable.\n');sys.exit(2)
+''';
+const importedJointDartOutputReleasePrecheck =
+    '$_jointOutputCarrierUnwrap$_originalParentCapturePrefix$_jointCapturedParentStop$_jointOutputInputPrelude$_jointParentPurpose$_originalParentCaptureBody$_jointCapturedModulesLoad$_jointReadonlyCapsuleAcquireBind$_jointCapturedSdkRead$_jointOutputReleaseConsumer$_jointReadonlyCapsuleClose$_jointCapturedModulesRestore$_jointOutputReleaseReply$_originalParentCaptureTail$_jointCapturedPrecheckFinish$_importedLinkedDartStagingDrain';

@@ -765,6 +765,7 @@ final class ImportedLinkedDartOwnedPipes {
 }
 
 final class _NativePipeEndpoint {
+  _JointOutputInputSeal? _jointOutputInput;
   _NativePipeEndpoint(this.fd, this.role, this.access, this.child);
   final int fd, access;
   final String role;
@@ -801,7 +802,9 @@ final class _NativePipeEndpoint {
         status < 0 ||
         status & 3 != access ||
         flags < 0 ||
-        configured && (flags & 1 == 0 || (status & 4 != 0) == child)) {
+        configured &&
+            (flags & 1 == 0 ||
+                (status & 4 != 0) != (_jointOutputInput != null || !child))) {
       throw StateError('Native pipe identity or flags changed.');
     }
   }
@@ -900,6 +903,7 @@ final class ImportedLinkedDartSpawnDescriptorPlan {
   final List<_NativeSpawnSource> _sources;
   bool get authorizesExecution => false;
   final bool _staging;
+  _JointOutputInputSeal? _jointOutputSeal;
   Set<int> get childTargets =>
       _staging ? const {0, 1, 2, 90, 91, 92} : const {0, 1, 2, 90, 91};
   void _verify() {
@@ -930,7 +934,8 @@ final class ImportedLinkedDartSpawnDescriptorPlan {
           descriptorFlags & 1 == 0 ||
           statusFlags < 0 ||
           statusFlags & 3 != source.access ||
-          statusFlags & 4 != 0 ||
+          statusFlags & 4 != 0 &&
+              !(_jointOutputSeal?._ownsSource(source) ?? false) ||
           current.mode & 0xf000 != (source.directory ? 0x4000 : 0x1000) ||
           source.directory && current.mode & 0x3f != 0) {
         throw StateError('Native descriptor role changed.');
@@ -952,6 +957,7 @@ final class _NativeSpawnSource {
 /// admitted here. Test faults emulate nonzero native returns, never success.
 @visibleForTesting
 final class ImportedLinkedDartSpawnSetup {
+  _JointOutputInputSeal? _jointOutputSeal;
   factory ImportedLinkedDartSpawnSetup({
     required ImportedLinkedDartDiagnosticsRequest request,
     required Object issuer,
@@ -1857,6 +1863,7 @@ os.close(90);os.close(91)
 ''';
 
 enum _NativeFixedProgram {
+  jointOutputReleasePrecheck,
   jointOriginalInputCustodyPrecheck,
   jointCapturedSdkReadPrecheck,
   jointReadonlyCapsulePrecheck,
@@ -2492,6 +2499,18 @@ final class _NativeFixedCall {
     setup,
     verify,
   );
+  factory _NativeFixedCall.jointOutputReleasePrecheck(
+    String python,
+    String context,
+    ImportedLinkedDartSpawnSetup setup,
+    void Function() verify,
+  ) => _NativeFixedCall._create(
+    _NativeFixedProgram.jointOutputReleasePrecheck,
+    python,
+    context,
+    setup,
+    verify,
+  );
   factory _NativeFixedCall.jointOriginalInputCustodyPrecheck(
     String python,
     String context,
@@ -2586,6 +2605,8 @@ final class _NativeFixedCall {
     // Only enum-selected app constants may use the larger program allowance.
     // Neither source nor this bound comes from a request/history/config field.
     final source = switch (program) {
+      _NativeFixedProgram.jointOutputReleasePrecheck =>
+        importedJointDartOutputReleasePrecheck,
       _NativeFixedProgram.jointOriginalInputCustodyPrecheck =>
         importedJointDartOriginalInputCustodyPrecheck,
       _NativeFixedProgram.jointCapturedSdkReadPrecheck =>
@@ -2640,7 +2661,17 @@ final class _NativeFixedCall {
     try {
       owner._python = owner._string(python, 1023);
       owner._argv = owner._strings(
-        [python, '-I', '-S', '-B', '-c', source, context],
+        [
+          python,
+          '-I',
+          '-S',
+          '-B',
+          '-c',
+          source,
+          program == _NativeFixedProgram.jointOutputReleasePrecheck
+              ? setup._jointOutputSeal!.carrier(context, setup)
+              : context,
+        ],
         [1023, 2, 2, 2, 2, programLimit, contextLimit],
       );
       owner._environment = owner._strings(
@@ -2700,7 +2731,8 @@ final class _NativeFixedCall {
 
   void _requireInvocationAdmission() {
     if (_program == _NativeFixedProgram.metadata) return;
-    if (_program == _NativeFixedProgram.stagingPreflight ||
+    if (_program == _NativeFixedProgram.jointOutputReleasePrecheck ||
+        _program == _NativeFixedProgram.stagingPreflight ||
         _program == _NativeFixedProgram.stagingPrepare ||
         _program == _NativeFixedProgram.stagingAnalyzerInputs ||
         _program == _NativeFixedProgram.stagingPublisherReview ||
@@ -5282,6 +5314,7 @@ final class _NativeFixedProducerProbe {
 // Minted only from the current native stage creator and its sealed six-role plan.
 // No constructor/restore path is exposed through request or historical data.
 enum _JointOriginalPrecheckPurpose {
+  outputRelease,
   inputCustody,
   sdkRead,
   readonlyCapsule,
@@ -5326,7 +5359,9 @@ void _requireOriginalParentPurpose(
               handshakesAnalyzer) ||
       program !=
           (request._isJoint
-              ? (jointPurpose == _JointOriginalPrecheckPurpose.inputCustody
+              ? (jointPurpose == _JointOriginalPrecheckPurpose.outputRelease
+                    ? _NativeFixedProgram.jointOutputReleasePrecheck
+                    : jointPurpose == _JointOriginalPrecheckPurpose.inputCustody
                     ? _NativeFixedProgram.jointOriginalInputCustodyPrecheck
                     : jointPurpose == _JointOriginalPrecheckPurpose.sdkRead
                     ? _NativeFixedProgram.jointCapturedSdkReadPrecheck
@@ -5354,6 +5389,225 @@ void _requireOriginalParentPurpose(
                     : _NativeFixedProgram.stagingPreflight))) {
     throw StateError('Original parent purpose unavailable.');
   }
+}
+
+// Scratch-only private native seal. Minted only by closed original new-purpose
+// path; serialized metadata never restores this issuer/endpoint/epoch identity.
+String _jointOutputNativePipeInode(int native) =>
+    BigInt.from(native).toUnsigned(64).toString();
+
+final class _JointOutputInputSeal {
+  static _JointOutputInputSeal _mint(
+    OriginalDartStagingRequest request,
+    Object issuer,
+    ImportedLinkedDartOwnedPipes pipes,
+    ImportedLinkedDartWorkspaceDirectories owner,
+    Object epoch,
+  ) {
+    if (!request._isJoint ||
+        !pipes.prepared ||
+        pipes._endpoints.length != 6 ||
+        pipes._endpoints[0].original == null ||
+        pipes._endpoints[1].original == null ||
+        owner._closed ||
+        owner._stopped ||
+        !identical(owner._ownedPipes, pipes) ||
+        !identical(owner._admissionOwner, issuer) ||
+        !identical(owner._handoffEpoch, epoch)) {
+      throw StateError('Joint output seal origin unavailable.');
+    }
+    return _JointOutputInputSeal._(request, issuer, pipes, owner, epoch);
+  }
+
+  _JointOutputInputSeal._(
+    this.request,
+    this.issuer,
+    this.pipes,
+    this.originalOwner,
+    this.epoch,
+  ) : input = pipes._endpoints[0],
+      writer = pipes._endpoints[1],
+      inputStamp = pipes._endpoints[0].original!,
+      writerStamp = pipes._endpoints[1].original! {
+    if (!request._isJoint ||
+        !pipes.prepared ||
+        input.access != 0 ||
+        writer.access != 1 ||
+        !input.child ||
+        writer.child) {
+      throw StateError('Joint output input seal unavailable.');
+    }
+    verify();
+    // Retain intent before native flag mutation; any failure is irreversible.
+    _configureAttempted = true;
+    input.verify(configured: true);
+    final flags = _SpawnNative.statusFlags(input.fd, 3);
+    if (flags < 0 || _PipeNative.set(input.fd, 4, flags | 4) != 0) {
+      _failed = true;
+      throw StateError('Joint output input configuration failed.');
+    }
+    input._jointOutputInput = this;
+    input.verify(configured: true);
+    verify();
+  }
+  final OriginalDartStagingRequest request;
+  final Object issuer, epoch;
+  final ImportedLinkedDartWorkspaceDirectories originalOwner;
+  final ImportedLinkedDartOwnedPipes pipes;
+  final _NativePipeEndpoint input, writer;
+  final _Stamp inputStamp, writerStamp;
+  ImportedLinkedDartSpawnDescriptorPlan? _plan;
+  ImportedLinkedDartSpawnSetup? _setup;
+  String? _context;
+  int? _pid;
+  bool _configureAttempted = false, _failed = false;
+  bool _releaseAttempted = false, _closeAttempted = false, _eofClosed = false;
+  void verify() {
+    if (_failed ||
+        !request._isJoint ||
+        !pipes.prepared ||
+        originalOwner._closed ||
+        originalOwner._stopped ||
+        !identical(originalOwner._handoffEpoch, epoch) ||
+        !identical(originalOwner._ownedPipes, pipes) ||
+        !identical(originalOwner._admissionOwner, issuer) ||
+        !identical(pipes._issuer, issuer) ||
+        pipes._digest != request.digest ||
+        !identical(pipes._endpoints[0], input) ||
+        !identical(pipes._endpoints[1], writer) ||
+        !identical(input.original, inputStamp) ||
+        !identical(writer.original, writerStamp) ||
+        input.closed ||
+        input.closeAttempted ||
+        _closeAttempted && !_eofClosed ||
+        _plan != null &&
+            (!identical(_plan!._jointOutputSeal, this) ||
+                !identical(_setup?._jointOutputSeal, this) ||
+                _plan!._digest != request.digest ||
+                !identical(_plan!._issuer, issuer))) {
+      throw StateError('Joint output input seal retired.');
+    }
+    input.verify(configured: true);
+    if (!_eofClosed) {
+      writer.verify(configured: true);
+    } else if (!writer.closed || !writer.closeAttempted) {
+      throw StateError('Joint output EOF closure differs.');
+    }
+  }
+
+  bool _ownsSource(_NativeSpawnSource source) =>
+      !_failed &&
+      _configureAttempted &&
+      source.target == 0 &&
+      source.fd == input.fd &&
+      identical(source.original, inputStamp) &&
+      identical(input._jointOutputInput, this);
+  void bind(
+    ImportedLinkedDartSpawnDescriptorPlan plan,
+    ImportedLinkedDartSpawnSetup setup,
+    String context,
+  ) {
+    if (_plan != null ||
+        _setup != null ||
+        _context != null ||
+        plan._digest != request.digest ||
+        !identical(plan._issuer, issuer) ||
+        !identical(plan._jointOutputSeal, this) ||
+        !identical(setup._jointOutputSeal, this)) {
+      _failed = true;
+      throw StateError('Joint output seal binding differs.');
+    }
+    verify();
+    _plan = plan;
+    _setup = setup;
+    _context = context;
+  }
+
+  List<Object> get _facts => [
+    inputStamp.device,
+    _jointOutputNativePipeInode(inputStamp.inode),
+    inputStamp.mode,
+    inputStamp.links,
+    inputStamp.uid,
+    inputStamp.gid,
+    0,
+    true,
+    true,
+  ];
+  String carrier(String context, ImportedLinkedDartSpawnSetup setup) {
+    verify();
+    if (!setup.descriptorsInstalled ||
+        !identical(setup, _setup) ||
+        context != _context ||
+        !identical(_plan?._jointOutputSeal, this)) {
+      throw StateError('Joint output carrier unavailable.');
+    }
+    final value = jsonEncode({
+      'version': 1,
+      'scope': 'asg-joint-original-output-input-carrier',
+      'context': context,
+      'stdin': _facts,
+    });
+    if (utf8.encode(value).length > 8192) {
+      throw const FormatException('Joint output input carrier exceeds bound.');
+    }
+    return value;
+  }
+
+  String takeRelease(int child, ImportedLinkedDartWorkspaceLaunch launch) {
+    if (_releaseAttempted) {
+      throw StateError('Joint output release already attempted.');
+    }
+    _releaseAttempted = true;
+    verify();
+    if (_setup?.descriptorsInstalled != true ||
+        _plan == null ||
+        child <= 1 ||
+        launch.contextJson != _context ||
+        launch.requestDigest != request.digest) {
+      _failed = true;
+      throw StateError('Joint output release binding differs.');
+    }
+    _pid = child;
+    return '${jsonEncode({
+      'version': 1,
+      'scope': 'asg-joint-original-output-custody-release',
+      'pid': child,
+      'nonce': launch.nonce,
+      'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(),
+      'request_sha256': request.digest,
+      'staging_identity': [jsonDecode(launch.contextJson)['staging_device'], jsonDecode(launch.contextJson)['staging_inode']],
+      'action': 'probe-owned-output-and-retire',
+    })}\n';
+  }
+
+  void closeForEOF(int child) {
+    if (!_releaseAttempted || _pid != child || _closeAttempted) {
+      _failed = true;
+      throw StateError('Joint output EOF close unavailable.');
+    }
+    verify();
+    _closeAttempted = true;
+    try {
+      writer.close((_, _) {
+        // Trusted no-argument fault seam AFTER native close, BEFORE ack only.
+        // Existing endpoint close retains attempted state before this callback.
+        originalOwner._afterJointReleaseClose?.call();
+      });
+      _eofClosed = true;
+      verify();
+    } catch (_) {
+      _failed = true;
+      rethrow;
+    }
+  }
+
+  bool _permitsClosedWriter(_NativePipeEndpoint endpoint) =>
+      !_failed &&
+      _eofClosed &&
+      identical(endpoint, writer) &&
+      endpoint.closed &&
+      endpoint.closeAttempted;
 }
 
 final class _NativeStagingCallAdmission {
@@ -5450,6 +5704,16 @@ final class _NativeStagingCallAdmission {
           !source.original!.sameFile(stage.original)) {
         throw StateError('Original staging creator differs.');
       }
+      if (jointPurpose == _JointOriginalPrecheckPurpose.outputRelease) {
+        final seal = setup._jointOutputSeal;
+        if (seal == null ||
+            !identical(plan._jointOutputSeal, seal) ||
+            !identical(seal.request, request) ||
+            !identical(seal.issuer, issuer)) {
+          throw StateError('Joint output invocation seal differs.');
+        }
+        seal.verify();
+      }
       stage.verify();
       plan._verify(); // Final actual source metadata fence, no callbacks after it.
       if (_failed ||
@@ -5472,6 +5736,45 @@ final class _NativeStagingCallAdmission {
 
 // Fixed v3 purposes. Input-only by default; staging requires an original
 // one-way output-phase callback before its one-use release can be written.
+String _jointOutputReleaseFrame(
+  OriginalDartStagingRequest request,
+  String context,
+  int child,
+  String nonce,
+  List<int> transport,
+  List<int> workspace,
+  List<int> staging, {
+  required bool ready,
+}) {
+  if (!request._isJoint ||
+      child <= 1 ||
+      transport.length != 9 ||
+      workspace.length != 9 ||
+      staging.length != 9) {
+    throw StateError('Joint output release frame unavailable.');
+  }
+  final intent = jsonDecode(request.requestJson) as Map<String, dynamic>;
+  return '${jsonEncode({
+    'version': 1,
+    'scope': ready ? 'asg-joint-original-output-release-ready' : 'asg-joint-original-output-release-precheck',
+    'pid': child,
+    'nonce': nonce,
+    'context_sha256': sha256.convert(utf8.encode(context)).toString(),
+    'request_sha256': request.digest,
+    'transport': transport,
+    'workspace': workspace,
+    'staging': staging,
+    'captured_files': 5,
+    'prechecked_modules': 4,
+    'owner_matched': true,
+    'owner_closed': !ready,
+    'sdk_identity_matched': true,
+    'sdk_identity_sha256': sha256.convert(utf8.encode(intent['sdk_identity'] as String)).toString(),
+    'nested_request_sha256': sha256.convert(utf8.encode(intent['sdk_review_request'] as String)).toString(),
+    if (!ready) ...{'release_bound': true, 'output_created': false, 'writable_grant': false},
+  })}\n';
+}
+
 String _jointCapturedPrecheckFrame(
   OriginalDartStagingRequest request,
   String context,
@@ -5653,7 +5956,18 @@ final class _NativeStagingPreflightProbe {
       afterGroup?.call();
       _check();
       final frame = ImportedLinkedDartNativeMetadataFrame._(
-        admission.jointPurpose != _JointOriginalPrecheckPurpose.parentOnly
+        admission.jointPurpose == _JointOriginalPrecheckPurpose.outputRelease
+            ? _jointOutputReleaseFrame(
+                request,
+                launch.contextJson,
+                child,
+                launch.nonce,
+                transport,
+                workspace,
+                staging,
+                ready: true,
+              )
+            : admission.jointPurpose != _JointOriginalPrecheckPurpose.parentOnly
             ? _jointCapturedPrecheckFrame(
                 request,
                 launch.contextJson,
@@ -5680,7 +5994,71 @@ final class _NativeStagingPreflightProbe {
       frame.finish();
       afterFrame?.call();
       _check();
-      if (beginOutput != null) {
+      if (admission.jointPurpose ==
+          _JointOriginalPrecheckPurpose.outputRelease) {
+        if (beginOutput != null ||
+            afterResult != null ||
+            admission.preparesWorkspace) {
+          throw StateError('Joint release precheck cannot enter output.');
+        }
+        final seal = admission.setup._jointOutputSeal!;
+        seal.verify();
+        final release = utf8.encode(seal.takeRelease(child, launch));
+        if (release.isEmpty || release.length > 1024) {
+          throw const FormatException('Joint release exceeds bound.');
+        }
+        buffer.asTypedList(release.length).setAll(0, release);
+        final writer = ImportedLinkedDartBoundedReleaseWrite._(
+          release.length,
+          (offset, remaining) {
+            _check();
+            seal.verify();
+            final input = pipes._endpoints[1];
+            if (!identical(input, seal.writer)) {
+              throw StateError('Joint release writer differs.');
+            }
+            input.verify(configured: true);
+            final count = _TransportNative.write(
+              input.fd,
+              buffer! + offset,
+              remaining,
+            );
+            return (count, count < 0 ? _Stamp._errno().value : 0);
+          },
+          _check,
+          _pause,
+        );
+        _releaseWriter = writer;
+        await writer.run();
+        _check();
+        seal.verify();
+        if (!writer.succeeded) throw StateError('Joint release incomplete.');
+        // EOF is required by child; close original native writer, never a caller fd.
+        seal.closeForEOF(child);
+        _check();
+        final completion = ImportedLinkedDartNativeMetadataFrame._(
+          _jointOutputReleaseFrame(
+            request,
+            launch.contextJson,
+            child,
+            launch.nonce,
+            transport,
+            workspace,
+            staging,
+            ready: false,
+          ),
+          2048,
+        );
+        while (!completion.complete) {
+          final bytes = _read(2, buffer);
+          if (bytes != null) completion.add(bytes);
+          _stderr(buffer);
+          if (!completion.complete) await _pause();
+        }
+        completion.finish();
+        _check();
+        seal.verify();
+      } else if (beginOutput != null) {
         if (!admission.preparesWorkspace ||
             (admission.sourceOnly
                 ? request.supportManifest != null
