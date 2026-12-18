@@ -42747,3 +42747,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F20-JO1 / #404 combined review and retry delivered by PR #1353 on signed main `05d9f1ce`. Fresh review 6418647434 and required GitHub Actions run 50396145917 covered `c2edbec3`.
 
   - **F20-JV1 and F20-JS1 / #404, withdraw an outdated Python interpreter on comparison actions** — Started. A silent runtime change before a comparison or SDK entry tap, or while either dialog is open, must remove the old interpreter and current request. Validate both confirm and cancel. Preserve previous observations as history, retire stale controls through byte restoration, and allow a fresh reload. Do not perform a read, take a lease, write records or navigate to SDK review on a stale action.
+
+  - F20-JV1 and F20-JS1 / #404 stale comparison withdrawal delivered by PR #1354 on signed main `6bbbd66c`. Fresh review 6418745623 and required GitHub Actions run 50397495348 covered `2c35d371`.
+
+  - **F20-JC1 and F20-JE1 / #404, retire stale original and proposed copy reviews** — Started. A queued destination edit before the proposed-copy read must prevent that read. During review it must retire the old destination even if the text is restored. A late picker cannot overwrite the typed path. For both copies a witnessed journal conflict must keep Prepare disabled after byte restoration until a fresh review. Keep rendering silent and preserve Stop, recovery receipts, active ownership and prior outputs.

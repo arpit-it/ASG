@@ -119,12 +119,16 @@ class ImportedJointCommitCopyController extends BaseController {
       !store.readBusy &&
       (_history?.canBegin ?? false);
   bool get stale {
-    if (_stale) return true;
-    if (_draft == null) return false;
+    if (_stale || isDisposed) return true;
+    final draft = _draft;
+    if (draft == null) return false;
     try {
       store.requireInputs(_selected!.inputs);
-      return false;
+      return isDisposed || _stale || !identical(draft, _draft);
     } catch (_) {
+      // Restoring a record cannot renew a review that witnessed a conflict.
+      // Leave any replacement alone and keep this build-time check silent.
+      if (!isDisposed && identical(draft, _draft)) _stale = true;
       return true;
     }
   }

@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/controllers/imported_joint_commit_copy_controller.dart';
 import 'package:asg/services/folder_picker.dart';
+import 'package:asg/services/imported_joint_commit_copy_store.dart';
 import 'package:asg/models/imported_joint_commit_copy_observation.dart';
 
 import 'imported_joint_commit_copy_store_test.dart'
@@ -19,6 +20,60 @@ class _DelayedPicker implements FolderPicker {
 }
 
 void main() {
+  for (final witness in ['stale', 'canPrepare']) {
+    test(
+      'restoring a changed journal cannot revive an original destination ($witness)',
+      () async {
+        final (records, joint, plan, parent, store) = await jointCopyFixture();
+        final host = JointCopyHost(), c = activeJointCopy(store, parent, host);
+        addTearDown(() async {
+          c.dispose();
+          await c.cleanupFuture;
+          closeJointCopy(joint, plan, parent);
+        });
+        await c.load();
+        if (witness == 'canPrepare') {
+          await c.review('/previous');
+          await c.prepare(c.draft!);
+          await c.load();
+          expect(c.history!.lastPrepared, isNotNull);
+        }
+        await c.review('/output');
+        final old = c.draft!, calls = host.calls;
+        final key = ImportedJointCommitCopyStore.key(parent.root);
+        final before = Map.of(records.values), saved = records.values[key];
+        records.updatesSeen.clear();
+        var notifications = 0;
+        c.addListener(() => notifications++);
+        records.values[key] = 'changed';
+        if (witness == 'stale') {
+          expect(c.stale, isTrue);
+        } else {
+          expect(c.canPrepare, isFalse);
+        }
+        if (saved == null) {
+          records.values.remove(key);
+        } else {
+          records.values[key] = saved;
+        }
+        expect(c.canPrepare, isFalse);
+        expect(notifications, 0);
+        await c.prepare(old);
+        expect(host.calls, calls);
+        expect(store.readBusy, isFalse);
+        expect(records.updatesSeen, isEmpty);
+        expect(records.values, before);
+
+        await c.review('/output');
+        expect(c.draft, isNot(same(old)));
+        await c.prepare(old);
+        expect(c.canPrepare, isTrue);
+        expect(host.calls, calls);
+        expect(records.updatesSeen, everyElement(isEmpty));
+      },
+    );
+  }
+
   for (final edits in [1, 2]) {
     test(
       'a pending review cannot publish after destination edits (count $edits)',

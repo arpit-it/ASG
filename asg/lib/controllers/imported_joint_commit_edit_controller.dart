@@ -144,6 +144,7 @@ class ImportedJointCommitEditController extends BaseController {
   ImportedJointCommitEditObservation? _reported;
   Object? _lease;
   int _generation = 0, _notificationDepth = 0;
+  int _destinationRevision = 0;
   bool _retired = false, _notifierDisposePending = false;
   @override
   bool get isDisposed => _retired || super.isDisposed;
@@ -200,12 +201,16 @@ class ImportedJointCommitEditController extends BaseController {
       !store.readBusy &&
       (_history?.canBegin ?? false);
   bool get stale {
-    if (_stale) return true;
-    if (_draft == null) return false;
+    if (_stale || isDisposed) return true;
+    final draft = _draft;
+    if (draft == null) return false;
     try {
       store.requireInputs(_selected!.inputs);
-      return false;
+      return isDisposed || _stale || !identical(draft, _draft);
     } catch (_) {
+      // Restoring a record cannot renew a review that witnessed a conflict.
+      // Leave any replacement alone and keep this build-time check silent.
+      if (!isDisposed && identical(draft, _draft)) _stale = true;
       return true;
     }
   }
@@ -241,9 +246,12 @@ class ImportedJointCommitEditController extends BaseController {
   }
 
   void invalidateDraft() {
-    if (isDisposed || busy) return;
+    if (isDisposed) return;
+    // A queued edit can arrive after the field is disabled. Retire its
+    // review without interrupting a writer or losing its recovery details.
+    _destinationRevision++;
     _stale = _draft != null;
-    update();
+    if (!busy) update();
   }
 
   Future<void> load() async {
@@ -305,6 +313,7 @@ class ImportedJointCommitEditController extends BaseController {
 
   Future<String?> pickDestination() async {
     if (!canPick) return null;
+    final revision = _destinationRevision;
     final generation = ++_generation;
     _busy = true;
     _stopped = false;
@@ -317,14 +326,17 @@ class ImportedJointCommitEditController extends BaseController {
       _success(generation);
       if (picked != null) _stale = _draft != null;
     } catch (_) {
-      if (!isDisposed) {
+      if (!isDisposed && revision == _destinationRevision) {
         _error = 'Destination selection failed. Your typed path is retained.';
       }
     } finally {
       _busy = false;
       update();
     }
-    return !isDisposed && generation == _generation && !_stopped
+    return !isDisposed &&
+            generation == _generation &&
+            !_stopped &&
+            revision == _destinationRevision
         ? picked
         : null;
   }
@@ -334,6 +346,7 @@ class ImportedJointCommitEditController extends BaseController {
     required bool readAuthorized,
     required ImportedJointCommitEditSelection? expectedReview,
   }) async {
+    final revision = _destinationRevision;
     if (!readAuthorized ||
         !canReview ||
         expectedReview == null ||
@@ -376,6 +389,7 @@ class ImportedJointCommitEditController extends BaseController {
         lease: _lease!,
       );
       _success(generation);
+      if (revision != _destinationRevision) return;
       final reviewed = ImportedJointCommitCopyRecheckRequest.create(
         history: selected.copyHistory,
         python: selected.python,
@@ -395,6 +409,7 @@ class ImportedJointCommitEditController extends BaseController {
         lease: _lease!,
       );
       _success(generation);
+      if (revision != _destinationRevision) return;
       final request = ImportedJointCommitEditRequest.create(
         copyHistory: selected.copyHistory,
         saved: selected.saved,
@@ -407,6 +422,7 @@ class ImportedJointCommitEditController extends BaseController {
       );
       store.requireInputs(selected.inputs);
       _success(generation);
+      if (revision != _destinationRevision) return;
       _selected = selected;
       _history = selected.history;
       _draft = request;
