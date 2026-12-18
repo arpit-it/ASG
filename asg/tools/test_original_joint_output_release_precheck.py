@@ -688,19 +688,20 @@ class FullMarkerOriginNegativeTests(OriginNegativeTests):
    self.assertEqual(len(events),before);self.assertEqual(closed,[3]);self.assertTrue(p.uncertain)
   finally:self.stack.close()
 
- def symbolic_cleanup_rows(self, readback=False, fail_scan_close=False, stopped=True):
+ def symbolic_cleanup_rows(self, readback=False, fail_scan_close=False, stopped=True, created=False):
   """CONTROL FLOW only: no physical fd/owner; all metadata/syscalls are fakes.
   The closed profile datum has copiesMatching FALSE and SDK remains None, so it
   cannot pass normal scope/create/write. Never infer genuine ownership here.
   """
-  p=marker_policy();written=marker_lifecycle(p,'written')
+  p=marker_policy();written=marker_lifecycle(p,'created' if created else 'written')
   if readback:p.readback(written,p.body)
   if stopped:p.stop()
   cells=self.cleanup_cells();state=cells['state']
-  state.update(policy=p,creation_attempted=True,marker_attempted=True,written=len(p.body))
+  state.update(policy=p,creation_attempted=True,marker_attempted=not created,written=0 if created else len(p.body))
   witness=self.private_function('output_witness')
   wc=dict(zip(witness.__code__.co_freevars,(c.cell_contents for c in witness.__closure__)))
   for name,fd,row in [('child',3,written.child),('marker',4,written.marker)]:
+   if row is None:continue
    epoch=object();birth=row.signature[:2]
    self.ns['_fds'][fd]=birth;wc['private_epochs'][fd]=(epoch,birth);state[name]=(fd,epoch)
   self.ns['_captured']=dict(written.source_entries)
@@ -749,6 +750,38 @@ class FullMarkerOriginNegativeTests(OriginNegativeTests):
    self.stack.enter_context(patch.object(os,name,fn))
   self.ns['_path']=path
   return p,state,current,events,wc['private_epochs']
+ def test_actual_knowncreated_Stop_cleanup_never_creates_or_unlinks_marker(self):
+  # Actual private cleanup branch with supplied rows, NOT native ownership.
+  try:
+   p,state,current,events,epochs=self.symbolic_cleanup_rows(created=True)
+   candidate.request_stop(0,0)
+   self.assertTrue(candidate._stop_requested)
+   self.private_function('cleanup_marker')()
+   self.assertEqual(p.phase,'retired');self.assertFalse(p.uncertain)
+   self.assertNotIn('unlink',events);self.assertEqual(events.count('rmdir'),1)
+   self.assertIn(('close',3),events);self.assertNotIn(('close',4),events)
+   self.assertFalse(p.accepted(current['row']));self.assertEqual(epochs,{})
+   self.assertEqual(self.effects,[])
+  finally:self.stack.close()
+ def test_actual_marker_close_return_then_ACK_fault_never_retries_or_removes_child(self):
+  # Mock syscall-side close completion then lost ACK; never a real FD claim.
+  try:
+   p,state,current,events,epochs=self.symbolic_cleanup_rows()
+   original_close=os.close;attempts=[]
+   def close_then_fault(fd):
+    attempts.append(fd);original_close(fd)
+    raise OSError('symbolic close returned but acknowledgement lost')
+   self.stack.enter_context(patch.object(os,'close',close_then_fault))
+   with self.assertRaises(OSError):self.private_function('cleanup_marker')()
+   self.assertEqual(attempts,[4]);self.assertIn(('close',4),events)
+   self.assertNotIn('rmdir',events);self.assertNotIn(4,self.ns['_fds'])
+   self.assertTrue(self.ns['_uncertain']);self.assertTrue(state['unlinked'])
+   before=len(events)
+   with self.assertRaisesRegex(ValueError,'cleanup_unknown'):self.private_function('cleanup_marker')()
+   with self.assertRaises(KeyError):self.ns['_retire'](4)
+   self.assertEqual(attempts,[4]);self.assertEqual(len(events),before)
+   self.assertFalse(state['finished']);self.assertEqual(self.effects,[])
+  finally:self.stack.close()
  def test_actual_knownwritten_Stop_cleanup_has_no_live_or_newwrite_path(self):
   try:
    p,state,current,events,epochs=self.symbolic_cleanup_rows()
