@@ -150,18 +150,50 @@ class Tests(unittest.TestCase):
   d=json.loads(W['request'])
   for changes in ({'version':2},{'support_manifest':'{}'},{'scope':'imported-linked-dart-diagnostics-request'}):
    with self.assertRaises(ValueError):self.run_request(r.canonical({**d,**changes}))
- def test_stop_before_and_after_actual_parse(self):
-  candidate._stop_requested=True
-  with self.assertRaisesRegex(ValueError,'Snapshot preparation stopped'):self.run_request()
-  self.assertEqual(self.fences,0);candidate._stop_requested=False
-  def stop_after_fence():self.fences+=1;candidate.request_stop(None,None)
-  with self.assertRaisesRegex(ValueError,'Snapshot preparation stopped'):self.run_request(fence=stop_after_fence)
-  self.assertEqual(self.fences,1);candidate._stop_requested=False;self.fences=0
+
+ def test_stop_before_first_fence(self):
+  candidate._stop_requested = True
+  with self.assertRaisesRegex(ValueError, 'Snapshot preparation stopped'):
+   self.run_request()
+  self.assertEqual(self.fences, 0)
+
+ def test_stop_at_first_fence_skips_parser_and_layout(self):
+  def stop_at_fence():
+   self.fence()
+   candidate.request_stop(None, None)
+
+  with patch.object(k, 'joint_diagnostics_request', wraps=k.joint_diagnostics_request) as parse, \
+       patch.object(k, '_workspace_source_layout', wraps=k._workspace_source_layout) as layout:
+   with self.assertRaisesRegex(ValueError, 'Snapshot preparation stopped'):
+    self.run_request(fence=stop_at_fence)
+   self.assertEqual((parse.call_count, layout.call_count), (0, 0))
+  self.assertEqual(self.fences, 1)
+
+ def test_stop_during_request_parse_skips_layout(self):
+  parse = k.joint_diagnostics_request
+
+  def parse_then_stop(raw, comparison, reader):
+   parsed = parse(raw, comparison, reader)
+   candidate.request_stop(None, None)
+   return parsed
+
+  with patch.object(k, 'joint_diagnostics_request', parse_then_stop), \
+       patch.object(k, '_workspace_source_layout', wraps=k._workspace_source_layout) as layout:
+   with self.assertRaisesRegex(ValueError, 'Snapshot preparation stopped'):
+    self.run_request()
+   self.assertEqual(layout.call_count, 0)
+  self.assertEqual(self.fences, 1)
+
+ def test_stop_at_final_fence_withholds_result(self):
   def stop_on_last_fence():
-   self.fences+=1
-   if self.fences==2:candidate.request_stop(None,None)
-  with self.assertRaisesRegex(ValueError,'Snapshot preparation stopped'):self.run_request(fence=stop_on_last_fence)
-  self.assertEqual(self.fences,2)
+   self.fence()
+   if self.fences == 2:
+    candidate.request_stop(None, None)
+
+  with self.assertRaisesRegex(ValueError, 'Snapshot preparation stopped'):
+   self.run_request(fence=stop_on_last_fence)
+  self.assertEqual(self.fences, 2)
+
  def test_foreign_modules_and_foreign_function_globals(self):
   for kw in ({'candidate':ModuleType('foreign')},{'comparison':ModuleType('foreign')},{'reader':ModuleType('foreign')}):
    with self.assertRaises(ValueError):self.run_request(**kw)
