@@ -176,6 +176,10 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
                       : () => c.recheckDiagnostics(value, preview),
                   child: const Text('Recheck this request'),
                 ),
+                if (c.workerBlocked)
+                  const Text(
+                    'Another source worker is active. Try again after it finishes.',
+                  ),
                 if (details case final checked?) ...[
                   const Text(
                     'The request matched the saved inputs at the last check.',
@@ -184,10 +188,6 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
                   if (c.fileReview case final file?)
                     _ComparedFileDetails(file)
                   else ...[
-                    if (c.workerBlocked)
-                      const Text(
-                        'Another source worker is active. Try again after it finishes.',
-                      ),
                     OutlinedButton(
                       onPressed: c.busy
                           ? null

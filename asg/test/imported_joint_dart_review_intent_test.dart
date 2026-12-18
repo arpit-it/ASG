@@ -16,6 +16,8 @@ import 'imported_joint_dart_sdk_review_controller_test.dart'
 import 'imported_joint_commit_edit_comparison_store_test.dart'
     show Records, ready;
 import 'imported_joint_commit_edit_comparison_request_test.dart' show intent;
+import 'imported_joint_commit_edit_comparison_observation_test.dart'
+    as comparison;
 import 'imported_joint_commit_edit_comparison_controller_test.dart'
     show observed;
 
@@ -277,6 +279,103 @@ void main() {
     });
   }
 
+  test(
+    'joint diagnostics intent with original selection and lineage',
+    () async {
+      final records = ready(), host = SdkHost()..reviewed = true;
+      var codecCalls = 0;
+      final owner = previewOwner(
+        records,
+        host,
+        runner: (job) async {
+          codecCalls++;
+          return runJointDiagnosticsIntentJob(job);
+        },
+      );
+      addTearDown(() async {
+        owner.dispose();
+        await owner.cleanupFuture;
+      });
+      await owner.load('/sdk');
+      await owner.reviewSdk(owner.request!);
+      final store = owner.store;
+      Future<ImportedJointDartSdkReviewSelection> capture(
+        ImportedJointDartSdkReviewStore source, {
+        bool otherPair = false,
+        bool otherReceipt = false,
+      }) async {
+        final pair = otherPair ? intent(id: 'd') : owner.compared;
+        final observation = otherReceipt
+            ? comparison.parse({
+                ...comparison.receipt(pair),
+                'recorded_at': '2026-11-23T00:00:00.000Z',
+              }, pair)
+            : observed(pair);
+        final lease = source.acquire();
+        try {
+          return await source.select(
+            pair,
+            observation,
+            lease: lease,
+            alive: () {},
+          );
+        } finally {
+          source.release(lease);
+        }
+      }
+
+      Future<ImportedJointDartDiagnosticsRequest> prepare(
+        ImportedJointDartSdkReviewSelection selected,
+      ) => store.prepareDiagnosticsIntent(
+        selected: selected,
+        review: owner.request!,
+        receipt: owner.result!,
+        runId: 'b' * 32,
+        // Exercise the store's checks independently of the owner's live checks.
+        requireCurrent: () {},
+      );
+
+      final selected = await capture(store);
+      final commits = records.writes.length;
+      Future<void> expectRefused(
+        ImportedJointDartSdkReviewSelection candidate,
+      ) async {
+        await expectLater(
+          prepare(candidate),
+          throwsA(isA<JointSdkSelectionUnconfirmed>()),
+        );
+        expect(codecCalls, 0);
+        expect(records.writes, hasLength(commits));
+        expect(store.readBusy, isFalse);
+      }
+
+      final foreign = await capture(ImportedJointDartSdkReviewStore(records));
+      expect(foreign.inputs, selected.inputs);
+      await expectRefused(foreign);
+      await expectRefused(await capture(store, otherPair: true));
+      await expectRefused(await capture(store, otherReceipt: true));
+
+      // These saved records are frozen even though they are not encoded in
+      // the comparison request. A fresh selection would hide a prior change.
+      final optional = selected.inputs.keys.where(
+        (key) => selected.inputs[key] == null,
+      );
+      expect(optional, hasLength(5));
+      for (final key in optional) {
+        records.values[key] = 'changed';
+        await expectRefused(selected);
+        records.values.remove(key);
+      }
+      final result = await prepare(selected);
+      expect(result.sdkReviewObservation.recordJson, owner.result!.recordJson);
+      expect(codecCalls, 1);
+      expect(records.writes, hasLength(commits + 2));
+      expect(records.writes, everyElement(isEmpty));
+      expect(store.readBusy, isFalse);
+      expect(host.calls, 1);
+    },
+  );
+
   for (final mode in [
     'current',
     'withdraw before codec',
@@ -305,12 +404,13 @@ void main() {
 
       if (mode == 'mismatched receipt') await owner.load('/another-sdk');
       final selectionLease = store.acquire();
-      final inputs = (await store.select(
+      final selected = await store.select(
         owner.compared,
         owner.observation,
         lease: selectionLease,
         alive: () {},
-      )).inputs;
+      );
+      final inputs = selected.inputs;
       store.release(selectionLease);
       expect(inputs, hasLength(9));
       final other = mode == 'foreign lease' ? store.acquire() : null;
@@ -331,6 +431,7 @@ void main() {
         }
       };
       final pending = store.prepareDiagnosticsIntent(
+        selected: selected,
         review: mode == 'mismatched receipt' ? owner.request! : request,
         receipt: receipt,
         runId: mode == 'invalid run' ? '0' * 32 : 'b' * 32,

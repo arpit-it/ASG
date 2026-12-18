@@ -117,6 +117,55 @@ void main() {
     await owner.cleanupFuture;
   });
 
+  testWidgets('blocked recheck keeps the reviewed file available for retry', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(360, 800);
+    addTearDown(t.view.resetDevicePixelRatio);
+    addTearDown(t.view.resetPhysicalSize);
+    final records = ready(), host = SdkHost()..reviewed = true;
+    final owner = previewOwner(records, host);
+    await owner.load('/sdk');
+    await owner.reviewSdk(owner.request!);
+    final receipt = owner.result!;
+    await owner.previewDiagnostics(receipt);
+    final preview = owner.diagnosticsPreview!;
+    await owner.recheckDiagnostics(receipt, preview);
+    await owner.reviewFileChanges(receipt, preview);
+    final file = owner.fileReview!;
+    final writes = records.writes.length;
+    await t.pumpWidget(
+      MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: owner)),
+    );
+    final check = find.text('Recheck this request');
+    final hint = find.textContaining('Another source worker');
+    await reveal(t, check);
+    final lease = owner.store.acquire();
+    try {
+      await t.tap(check);
+      await t.pumpAndSettle();
+      expect(hint.hitTestable(), findsOneWidget);
+      expect(owner.fileReview, file);
+      expect(owner.diagnosticsPreview, preview);
+      expect(records.writes, hasLength(writes));
+      owner.store.requireLease(lease);
+    } finally {
+      owner.store.release(lease);
+    }
+    await t.tap(check);
+    await t.pumpAndSettle();
+    expect(hint, findsNothing);
+    expect(owner.diagnosticsPreview, preview);
+    expect(owner.fileReview, isNull);
+    await reveal(t, find.text('Review file changes'));
+    expect(host.calls, 1);
+    expect(records.writes, everyElement(isEmpty));
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+    await owner.cleanupFuture;
+  });
+
   testWidgets('discard clears only the current request and keeps SDK review', (
     t,
   ) async {
