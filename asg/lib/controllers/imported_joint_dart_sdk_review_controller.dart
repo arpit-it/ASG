@@ -98,12 +98,25 @@ class ImportedJointDartSdkReviewController extends BaseController {
       _ready &&
       !cleanupUncertain;
   bool get stale {
+    final selected = _selected, generation = _generation;
+    if (isDisposed || selected == null) return true;
+    bool current() =>
+        !isDisposed &&
+        generation == _generation &&
+        identical(_selected, selected);
     try {
-      final selected = _selected;
-      if (isDisposed || selected == null) return true;
       store.requireInputs(selected.inputs);
-      return isDisposed || !identical(_selected, selected);
+      return !current();
     } catch (_) {
+      // A rebuild can be the only witness to a change while consent is open.
+      // Withdraw this preparation silently, leaving any newer one untouched.
+      if (current()) {
+        _generation++;
+        _clearPreparation();
+        if (!cleanupUncertain) {
+          _error = 'Saved inputs changed. Prepare the SDK review again.';
+        }
+      }
       return true;
     }
   }

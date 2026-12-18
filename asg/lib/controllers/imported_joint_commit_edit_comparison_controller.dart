@@ -54,6 +54,7 @@ class ImportedJointCommitEditComparisonController extends BaseController {
       _verifyingHandoff = false,
       _stopped = false,
       _ready = false,
+      _selectionChanged = false,
       _resultValid = false,
       _cleanupBlocked = false,
       _inFlight = false;
@@ -102,12 +103,19 @@ class ImportedJointCommitEditComparisonController extends BaseController {
       _ready &&
       !cleanupUncertain;
   bool get stale {
+    final selected = _selected;
+    if (isDisposed || selected == null || _selectionChanged) return true;
     try {
-      final selected = _selected;
-      if (isDisposed || selected == null) return true;
       store.requireInputs(selected.inputs);
-      return isDisposed || !identical(_selected, selected);
+      return isDisposed || _selectionChanged || !identical(_selected, selected);
     } catch (_) {
+      // A restored snapshot cannot renew consent. A storage callback may have
+      // already started a fresh selection, so only retire the one we checked.
+      if (!isDisposed && identical(_selected, selected)) {
+        _selectionChanged = true;
+        _ready = false;
+        _resultValid = false;
+      }
       return true;
     }
   }
@@ -115,28 +123,21 @@ class ImportedJointCommitEditComparisonController extends BaseController {
   bool get resultCurrent {
     final selected = _selected,
         result = _result,
-        resultRequest = _resultRequest,
-        inputs = _resultInputs;
+        resultRequest = _resultRequest;
     if (isDisposed ||
         !_resultValid ||
-        _result == null ||
+        result == null ||
         _stopped ||
-        _resultRequest?.digest != request?.digest ||
-        _resultInputs == null) {
+        selected == null ||
+        !identical(resultRequest, selected.request) ||
+        !identical(_resultInputs, selected.inputs)) {
       return false;
     }
-    try {
-      store.requireInputs(inputs!);
-      return !isDisposed &&
-          !_stopped &&
-          _resultValid &&
-          identical(_selected, selected) &&
-          identical(_result, result) &&
-          identical(_resultRequest, resultRequest) &&
-          identical(_resultInputs, inputs);
-    } catch (_) {
-      return false;
-    }
+    return !stale &&
+        !_stopped &&
+        _resultValid &&
+        identical(_result, result) &&
+        identical(_resultRequest, resultRequest);
   }
 
   static String _nonce() {
@@ -157,6 +158,7 @@ class ImportedJointCommitEditComparisonController extends BaseController {
   void _success(int generation) {
     _alive(generation);
     if (_stopped) throw StateError('Comparison stopped.');
+    if (_selectionChanged) throw StateError('Comparison inputs changed.');
   }
 
   Future<void> load() async {
@@ -165,6 +167,7 @@ class ImportedJointCommitEditComparisonController extends BaseController {
     _busy = true;
     _ready = false;
     _selected = null;
+    _selectionChanged = false;
     _resultValid = false;
     _stopped = false;
     _error = null;

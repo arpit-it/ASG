@@ -232,7 +232,6 @@ class NativeImportedJointCommitEditComparisonHost
     _lastObservation = null;
     final job = _CopyJob();
     _job = job;
-    job.timer = _createTimer(deadline, job.interrupt);
     unawaited(_execute(job, request));
     return job.result.future;
   }
@@ -333,6 +332,8 @@ class NativeImportedJointCommitEditComparisonHost
     Object? failure;
     var cleaned = false;
     try {
+      // Timer setup may throw or trigger Stop while this job owns cleanup.
+      job.timer = _createTimer(deadline, job.interrupt);
       job.check();
       final python = await _inputs(request);
       job.check();

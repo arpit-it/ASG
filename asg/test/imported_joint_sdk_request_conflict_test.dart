@@ -44,6 +44,116 @@ class _DelayedConfirmation extends Records {
 }
 
 void main() {
+  testWidgets('an observed conflict revokes the open SDK read dialog', (
+    tester,
+  ) async {
+    final records = ready(), host = SdkHost()..reviewed = true;
+    final owner = controller(records, host);
+    await owner.load('/sdk');
+    final old = owner.request!;
+    await tester.pumpWidget(
+      MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: owner)),
+    );
+    final review = find.widgetWithText(FilledButton, 'Review SDK identity');
+    await tester.tap(review);
+    await tester.pumpAndSettle();
+    expect(find.text('Read SDK identity?'), findsOneWidget);
+    final before = records.writes.length;
+    const key = InspectedFolderStore.key;
+    final original = records.values[key]!;
+    for (final value in ['[]', original]) {
+      records.values[key] = value;
+      owner.update();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+    await tester.tap(find.text('Read SDK identity'));
+    await tester.pumpAndSettle();
+    expect(host.calls, 0);
+    expect(records.writes, hasLength(before));
+    expect(tester.widget<FilledButton>(review).onPressed, isNull);
+    expect(owner.store.readBusy, isFalse);
+    expect(owner.request, isNull);
+
+    await owner.load('/sdk');
+    await tester.pumpAndSettle();
+    expect(owner.request!.digest, old.digest);
+    expect(owner.request, isNot(same(old)));
+    await owner.reviewSdk(old);
+    expect(host.calls, 0);
+    await tester.pumpAndSettle();
+    await tester.tap(review);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Read SDK identity'));
+    await tester.pumpAndSettle();
+    expect(host.calls, 1);
+    expect(owner.resultCurrent, isTrue);
+    expect(records.writes, everyElement(isEmpty));
+    await tester.pumpWidget(const SizedBox());
+    await owner.cleanupFuture;
+  });
+
+  test(
+    'an observed conflict cannot retire a reentrant SDK preparation',
+    () async {
+      final records = ready(), host = SdkHost();
+      final owner = controller(records, host);
+      addTearDown(() async {
+        owner.dispose();
+        await owner.cleanupFuture;
+      });
+      await owner.load('/sdk');
+      const key = InspectedFolderStore.key;
+      final original = records.values[key]!;
+      records.values[key] = '[]';
+      late Future<void> refresh;
+      records.trigger = key;
+      records.onGet = () {
+        records.values[key] = original;
+        refresh = owner.load('/other');
+      };
+      expect(owner.canReview, isFalse);
+      await refresh;
+      expect(owner.canReview, isTrue);
+      expect(owner.request!.sdkRoot, '/other');
+      expect(owner.error, isNull);
+      expect(host.calls, 0);
+      expect(owner.store.readBusy, isFalse);
+    },
+  );
+
+  test(
+    'an observed conflict keeps the previous SDK result historical',
+    () async {
+      final records = ready(), host = SdkHost()..reviewed = true;
+      final owner = controller(records, host);
+      addTearDown(() async {
+        owner.dispose();
+        await owner.cleanupFuture;
+      });
+      await owner.load('/sdk');
+      await owner.reviewSdk(owner.request!);
+      final previous = owner.result!;
+      await owner.load('/other');
+      final pending = owner.request!;
+      var notifications = 0;
+      owner.addListener(() => notifications++);
+      const key = InspectedFolderStore.key;
+      final original = records.values[key]!;
+      records.values[key] = '[]';
+      expect(owner.stale, isTrue);
+      records.values[key] = original;
+      expect(owner.canReview, isFalse);
+      expect(notifications, 0);
+      expect(owner.result, same(previous));
+      expect(owner.lastObserved, same(previous));
+      expect(owner.resultCurrent, isFalse);
+      await owner.reviewSdk(pending);
+      expect(host.calls, 1);
+      expect(records.writes, everyElement(isEmpty));
+    },
+  );
+
   test('retrying a rejected request needs fresh consent even with identical inputs', () async {
     final records = ready(), host = SdkHost()..reviewed = true;
     final owner = controller(records, host);
