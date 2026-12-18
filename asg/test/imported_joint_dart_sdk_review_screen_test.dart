@@ -12,6 +12,76 @@ import 'imported_joint_dart_sdk_review_controller_test.dart'
 import 'imported_joint_commit_edit_comparison_store_test.dart' show ready;
 
 void main() {
+  testWidgets('a withdrawn SDK preview cannot be confirmed by a late dialog', (
+    t,
+  ) async {
+    final host = SdkHost(), c = controller(ready(), host);
+    await t.pumpWidget(
+      MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: c)),
+    );
+    await t.enterText(find.byType(TextField), '/sdk');
+    await t.tap(find.text('Prepare SDK identity review'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Review SDK identity'));
+    await t.pumpAndSettle();
+    expect(find.text('Read SDK identity?'), findsOneWidget);
+    c.sdkFolderEdited();
+    await t.tap(find.text('Read SDK identity'));
+    await t.pumpAndSettle();
+    expect(host.calls, 0);
+    expect(c.request, isNull);
+    expect(c.canReview, isFalse);
+    await t.pumpWidget(const SizedBox());
+    await c.cleanupFuture;
+  });
+
+  testWidgets(
+    'editing the folder withdraws the prepared read until a fresh preview',
+    (t) async {
+      final host = SdkHost(), c = controller(ready(), host);
+      await t.pumpWidget(
+        MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: c)),
+      );
+      final folder = find.byType(TextField);
+      final prepare = find.text('Prepare SDK identity review');
+      final review = find.widgetWithText(FilledButton, 'Review SDK identity');
+      await t.enterText(folder, '/sdk');
+      await t.tap(prepare);
+      await t.pumpAndSettle();
+      expect(t.widget<FilledButton>(review).onPressed, isNotNull);
+      expect(find.text('SDK: /sdk'), findsOneWidget);
+      final prior = c.request!;
+      for (final text in ['/other', '/sdk', '/new-sdk']) {
+        await t.enterText(folder, text);
+        await t.pumpAndSettle();
+        expect(t.widget<FilledButton>(review).onPressed, isNull);
+        expect(find.text('SDK: /sdk'), findsNothing);
+        expect(c.request, isNull);
+      }
+      await c.reviewSdk(prior);
+      expect(host.calls, 0);
+      await t.tap(prepare);
+      await t.pumpAndSettle();
+      expect(c.request!.sdkRoot, '/new-sdk');
+      await t.tap(find.text('Review SDK identity'));
+      await t.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.textContaining('SDK: /new-sdk'),
+        ),
+        findsOneWidget,
+      );
+      expect(host.calls, 0);
+      await t.tap(find.text('Read SDK identity'));
+      await t.pumpAndSettle();
+      expect(host.calls, 1);
+      expect(c.resultRequest!.sdkRoot, '/new-sdk');
+      await t.pumpWidget(const SizedBox());
+      await c.cleanupFuture;
+    },
+  );
+
   testWidgets(
     'new SDK screen requires folder preview and separate read consent',
     (t) async {
