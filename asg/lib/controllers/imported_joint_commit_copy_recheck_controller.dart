@@ -138,6 +138,11 @@ class ImportedJointCommitCopyRecheckController extends BaseController {
 
   Future<void> load() async {
     if (isDisposed || busy) return;
+    // Keep the dated observations, but withdraw the old read request even
+    // when cleanup or a competing worker prevents verification.
+    _selected = null;
+    _ready = false;
+    _resultValid = false;
     if (_lease != null || cleanupUncertain) {
       _error = 'Worker cleanup is unconfirmed. Reconcile it before reloading.';
       update();
@@ -145,8 +150,6 @@ class ImportedJointCommitCopyRecheckController extends BaseController {
     }
     final generation = ++_generation;
     _busy = true;
-    _ready = false;
-    _resultValid = false;
     _stopped = false;
     _error = null;
     _operationPending = true;
