@@ -2,6 +2,7 @@
 // Copyright 2026 Arpit Sinha
 import 'package:flutter/foundation.dart';
 
+import '../models/imported_joint_dart_diagnostics.dart';
 import '../models/imported_joint_dart_sdk_review.dart';
 import '../models/imported_joint_commit_edit_comparison_request.dart';
 import '../models/imported_joint_commit_edit_comparison_observation.dart';
@@ -37,6 +38,34 @@ Future<ImportedJointDartSdkReviewRequest> _computeSdkRequest(
   JointSdkRequestJob job,
 ) => compute(runJointSdkRequestJob, job);
 
+// Only immutable data crosses the isolate boundary. The caller and its lease
+// stay on the original isolate, and review receipts never confer permission.
+typedef JointDiagnosticsIntentJob = ({
+  ImportedJointDartSdkReviewRequest review,
+  ImportedJointDartSdkReviewObservation receipt,
+  String runId,
+});
+
+ImportedJointDartDiagnosticsRequest runJointDiagnosticsIntentJob(
+  JointDiagnosticsIntentJob input,
+) {
+  final pair = input.review.comparison;
+  return ImportedJointDartDiagnosticsRequest.create(
+    copyHistory: pair.copyHistory,
+    editHistory: pair.editHistory,
+    compared: pair,
+    observation: input.review.comparisonObservation,
+    python: pair.python,
+    sdkReviewRequest: input.review,
+    sdkReviewObservation: input.receipt,
+    runId: input.runId,
+  );
+}
+
+Future<ImportedJointDartDiagnosticsRequest> _computeDiagnosticsIntent(
+  JointDiagnosticsIntentJob job,
+) => compute(runJointDiagnosticsIntentJob, job);
+
 /// One current, immutable nine-input selection. It carries no worker consent.
 final class ImportedJointDartSdkReviewSelection {
   ImportedJointDartSdkReviewSelection._(
@@ -62,7 +91,12 @@ class ImportedJointDartSdkReviewStore {
     selectionRunner,
     Future<ImportedJointDartSdkReviewRequest> Function(JointSdkRequestJob)?
     sdkRequestRunner,
+    Future<ImportedJointDartDiagnosticsRequest> Function(
+      JointDiagnosticsIntentJob,
+    )?
+    diagnosticsRunner,
   }) : _sdkRequest = sdkRequestRunner ?? _computeSdkRequest,
+       _diagnostics = diagnosticsRunner ?? _computeDiagnosticsIntent,
        comparisonStore = ImportedJointCommitEditComparisonStore(
          records,
          selectionRunner: selectionRunner,
@@ -70,6 +104,10 @@ class ImportedJointDartSdkReviewStore {
   final ImportedJointCommitEditComparisonStore comparisonStore;
   final Future<ImportedJointDartSdkReviewRequest> Function(JointSdkRequestJob)
   _sdkRequest;
+  final Future<ImportedJointDartDiagnosticsRequest> Function(
+    JointDiagnosticsIntentJob,
+  )
+  _diagnostics;
   RecordStorage get records => comparisonStore.records;
   bool get readBusy => comparisonStore.readBusy;
   Object acquire() => comparisonStore.acquire();
@@ -172,5 +210,51 @@ class ImportedJointDartSdkReviewStore {
       throw StateError('SDK request codec inputs changed. Reopen the review.');
     }
     return result;
+  }
+
+  /// Prepares request data only. The live review owner must reject withdrawal
+  /// or replacement in [requireCurrent] at every asynchronous boundary.
+  Future<ImportedJointDartDiagnosticsRequest> prepareDiagnosticsIntent({
+    required ImportedJointDartSdkReviewRequest review,
+    required ImportedJointDartSdkReviewObservation receipt,
+    required String runId,
+    required void Function() requireCurrent,
+  }) async {
+    if (!receipt.reviewed || !receipt.request.matches(review)) {
+      throw StateError('A matching SDK identity review is required.');
+    }
+    requireCurrent();
+    final lease = acquire();
+    try {
+      final selected = await select(
+        review.comparison,
+        review.comparisonObservation,
+        lease: lease,
+        alive: requireCurrent,
+      );
+      await verify(selected, requireCurrent, lease: lease);
+      requireCurrent();
+      requireLease(lease);
+      final intent = await _diagnostics((
+        review: review,
+        receipt: receipt,
+        runId: runId,
+      ));
+      requireCurrent();
+      requireLease(lease);
+      if (intent.runId != runId ||
+          !intent.sdkReviewRequest.matches(review) ||
+          intent.sdkReviewObservation.recordJson != receipt.recordJson) {
+        throw StateError(
+          'The diagnostics preview does not match the SDK review.',
+        );
+      }
+      await verify(selected, requireCurrent, lease: lease);
+      requireCurrent();
+      requireLease(lease);
+      return intent;
+    } finally {
+      release(lease);
+    }
   }
 }

@@ -10,8 +10,48 @@ import 'imported_joint_commit_edit_comparison_screen_test.dart' show reveal;
 import 'imported_joint_dart_sdk_review_controller_test.dart'
     show controller, SdkHost;
 import 'imported_joint_commit_edit_comparison_store_test.dart' show ready;
+import 'imported_joint_dart_review_intent_test.dart' show previewOwner;
 
 void main() {
+  testWidgets(
+    'a diagnostics preview needs a current SDK review and never runs analysis',
+    (t) async {
+      final records = ready(), host = SdkHost()..reviewed = true;
+      final c = previewOwner(records, host);
+      await t.pumpWidget(
+        MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: c)),
+      );
+      final preview = find.text('Preview diagnostics request');
+      await t.enterText(find.byType(TextField), '/sdk');
+      await t.tap(find.text('Prepare SDK identity review'));
+      await t.pumpAndSettle();
+      expect(preview, findsNothing);
+      await t.tap(find.text('Review SDK identity'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Read SDK identity'));
+      await t.pumpAndSettle();
+      expect(c.resultCurrent, isTrue);
+      await reveal(t, preview);
+      expect(find.textContaining('Request SHA-256:'), findsNothing);
+      await t.tap(preview);
+      await t.pumpAndSettle();
+      await reveal(t, find.textContaining('Request SHA-256:'));
+      expect(
+        find.text('Selected file: ${c.compared.selectedPath}'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('No analysis ran'), findsOneWidget);
+      expect(host.calls, 1);
+      expect(records.writes.every((m) => m.isEmpty), isTrue);
+      c.sdkFolderEdited();
+      await t.pumpAndSettle();
+      expect(find.textContaining('Request SHA-256:'), findsNothing);
+      expect(preview, findsNothing);
+      await t.pumpWidget(const SizedBox());
+      await c.cleanupFuture;
+    },
+  );
+
   testWidgets('a withdrawn SDK preview cannot be confirmed by a late dialog', (
     t,
   ) async {

@@ -114,6 +114,19 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
             ),
             SelectableText('Recorded: ${value.recordedAt.toIso8601String()}'),
             if (value.sdk case final sdk?) SelectableText(sdk.recordJson),
+            if (value.reviewed && c.resultCurrent && !c.cleanupUncertain) ...[
+              OutlinedButton(
+                onPressed: c.busy ? null : () => c.previewDiagnostics(value),
+                child: const Text('Preview diagnostics request'),
+              ),
+              if (c.diagnosticsPreview case final preview?) ...[
+                SelectableText('Selected file: ${preview.selectedPath}'),
+                SelectableText('Request SHA-256: ${preview.digest}'),
+                const Text(
+                  'Preview only. No analysis ran and no files changed.',
+                ),
+              ],
+            ],
             if (value.reason case final reason?)
               Text('SDK identity not confirmed: $reason'),
           ],

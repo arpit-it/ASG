@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+import 'dart:async';
+
+import 'package:asg/controllers/imported_joint_dart_sdk_review_controller.dart';
+import 'package:asg/models/imported_joint_dart_diagnostics.dart';
+import 'package:asg/models/original_dart_staging_request.dart';
+import 'package:asg/services/imported_joint_commit_edit_comparison_store.dart';
+import 'package:asg/services/imported_joint_dart_sdk_review_store.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'imported_joint_dart_sdk_review_controller_test.dart'
+    show controller, SdkHost;
+import 'imported_joint_commit_edit_comparison_store_test.dart'
+    show Records, ready;
+import 'imported_joint_commit_edit_comparison_request_test.dart' show intent;
+import 'imported_joint_commit_edit_comparison_controller_test.dart'
+    show observed;
+
+ImportedJointDartSdkReviewController previewOwner(
+  Records records,
+  SdkHost host, {
+  Future<ImportedJointDartDiagnosticsRequest> Function(
+    JointDiagnosticsIntentJob,
+  )?
+  runner,
+}) {
+  final comparison = intent();
+  return ImportedJointDartSdkReviewController(
+    compared: comparison,
+    observation: observed(comparison),
+    host: host,
+    comparisonId: () => 'a' * 32,
+    store: ImportedJointDartSdkReviewStore(
+      records,
+      selectionRunner: (job) async => runJointComparisonSelectionJob(job),
+      sdkRequestRunner: (job) async => runJointSdkRequestJob(job),
+      diagnosticsRunner:
+          runner ?? (job) async => runJointDiagnosticsIntentJob(job),
+    ),
+  );
+}
+
+void main() {
+  test(
+    'same bytes after another review cannot replay the old preview action',
+    () async {
+      final records = ready(), host = SdkHost()..reviewed = true;
+      final c = controller(records, host);
+      addTearDown(() async {
+        c.dispose();
+        await c.cleanupFuture;
+      });
+      await c.load('/sdk');
+      await c.reviewSdk(c.request!);
+      final old = c.result!;
+      await c.previewDiagnostics(old);
+      final first = c.diagnosticsPreview!;
+      expect(first.selectedPath, c.compared.selectedPath);
+      await c.load('/sdk');
+      expect(c.diagnosticsPreview, isNull);
+      await c.reviewSdk(c.request!);
+      expect(old.request.requestJson, c.request!.requestJson);
+      expect(old, isNot(same(c.result)));
+      final writes = records.writes.length;
+      await c.previewDiagnostics(old);
+      expect(records.writes, hasLength(writes));
+      expect(c.diagnosticsPreview, isNull);
+      await c.previewDiagnostics(c.result!);
+      expect(c.diagnosticsPreview!.digest, isNot(first.digest));
+      expect(host.calls, 2);
+      records.values.clear();
+      expect(c.diagnosticsPreview, isNull);
+      await c.previewDiagnostics(c.result!);
+      expect(c.diagnosticsPreview, isNull);
+      expect(records.writes, hasLength(writes + 2));
+    },
+  );
+
+  for (final mode in [
+    'folder edit',
+    'dispose',
+    'wrong run',
+    'late commit',
+    'changed records',
+    'success',
+  ]) {
+    test('pending diagnostics preview with $mode', () async {
+      final records = ready(), host = SdkHost()..reviewed = true;
+      final started = Completer<JointDiagnosticsIntentJob>();
+      final pending = Completer<ImportedJointDartDiagnosticsRequest>();
+      final c = previewOwner(
+        records,
+        host,
+        runner: (job) {
+          started.complete(job);
+          return pending.future;
+        },
+      );
+      addTearDown(() async {
+        if (!c.isDisposed) c.dispose();
+        await c.cleanupFuture;
+      });
+      await c.load('/sdk');
+      await c.reviewSdk(c.request!);
+      final receipt = c.result!;
+      final future = c.previewDiagnostics(receipt);
+      final job = await started.future;
+      expect(c.busy, isTrue);
+      expect(c.canStop, isFalse);
+      await c.previewDiagnostics(receipt);
+      await c.load('/other');
+      expect(c.request, same(job.review));
+      expect(c.diagnosticsPreview, isNull);
+      if (mode == 'dispose') c.dispose();
+      if (mode == 'folder edit') c.sdkFolderEdited();
+      if (mode == 'late commit') records.beforeCommit = c.sdkFolderEdited;
+      if (mode == 'changed records') records.values.clear();
+      expect(c.store.acquire, throwsStateError);
+      pending.complete(
+        runJointDiagnosticsIntentJob(
+          mode == 'wrong run'
+              ? (receipt: job.receipt, review: job.review, runId: 'c' * 32)
+              : job,
+        ),
+      );
+      await future;
+      expect(c.store.readBusy, isFalse);
+      expect(c.busy, isFalse);
+      expect(host.calls, 1);
+      expect(host.cancels, 0);
+      expect(records.writes.every((m) => m.isEmpty), isTrue);
+      if (mode == 'success') {
+        expect(
+          c.diagnosticsPreview!.digest,
+          runJointDiagnosticsIntentJob(job).digest,
+        );
+      } else {
+        expect(c.diagnosticsPreview, isNull);
+      }
+      if (mode == 'wrong run' || mode == 'changed records') {
+        expect(c.error, contains('Could not prepare'));
+      } else {
+        expect(c.error, isNull);
+      }
+    });
+  }
+
+  for (final mode in [
+    'current',
+    'withdraw before codec',
+    'withdraw after codec',
+    'dispose after codec',
+    'foreign lease',
+    'refused receipt',
+    'mismatched receipt',
+    'invalid run',
+    for (var i = 0; i < 9; i++) 'changed input $i',
+  ]) {
+    test('joint diagnostics intent with $mode', () async {
+      final records = ready(),
+          host = SdkHost()..reviewed = mode != 'refused receipt';
+      final owner = controller(records, host);
+      addTearDown(() async {
+        if (!owner.isDisposed) owner.dispose();
+        await owner.cleanupFuture;
+      });
+      await owner.load('/sdk');
+      final request = owner.request!;
+      await owner.reviewSdk(request);
+      final receipt = owner.result!;
+      final store = owner.store;
+      expect(store.readBusy, isFalse);
+
+      if (mode == 'mismatched receipt') await owner.load('/another-sdk');
+      final selectionLease = store.acquire();
+      final inputs = (await store.select(
+        owner.compared,
+        owner.observation,
+        lease: selectionLease,
+        alive: () {},
+      )).inputs;
+      store.release(selectionLease);
+      expect(inputs, hasLength(9));
+      final other = mode == 'foreign lease' ? store.acquire() : null;
+      var commits = 0, currentChecks = 0;
+      records.beforeCommit = () {
+        commits++;
+        expect(store.readBusy, isTrue);
+        expect(store.acquire, throwsStateError);
+        if (mode == 'withdraw before codec' && commits == 1) {
+          owner.sdkFolderEdited();
+        }
+        if (commits != 2) return;
+        if (mode == 'withdraw after codec') owner.sdkFolderEdited();
+        if (mode == 'dispose after codec') owner.dispose();
+        if (mode.startsWith('changed input ')) {
+          final key = inputs.keys.elementAt(int.parse(mode.split(' ').last));
+          records.values[key] = 'changed';
+        }
+      };
+      final pending = store.prepareDiagnosticsIntent(
+        review: mode == 'mismatched receipt' ? owner.request! : request,
+        receipt: receipt,
+        runId: mode == 'invalid run' ? '0' * 32 : 'b' * 32,
+        requireCurrent: () {
+          currentChecks++;
+          // For raw changes the store must detect the mismatch itself.
+          if (mode.startsWith('changed input ')) return;
+          if (owner.isDisposed ||
+              owner.busy ||
+              owner.cleanupUncertain ||
+              !identical(owner.request, request) ||
+              !identical(owner.result, receipt) ||
+              !owner.resultCurrent) {
+            throw StateError('SDK review withdrawn.');
+          }
+        },
+      );
+      if (mode == 'current') {
+        final data = await pending;
+        final packet = OriginalDartStagingRequest.joint(data);
+        expect(data.runId, 'b' * 32);
+        expect(data.sdkReviewRequest.requestJson, request.requestJson);
+        expect(data.sdkReviewObservation.recordJson, receipt.recordJson);
+        expect(data.selectedPath, owner.compared.selectedPath);
+        expect(data.authorizesMutation, isFalse);
+        expect(packet.authorizesRead, isFalse);
+        expect(packet.authorizesExecution, isFalse);
+        expect(packet.establishesOwnership, isFalse);
+        expect(commits, 2);
+      } else {
+        await expectLater(
+          pending,
+          mode == 'invalid run' ? throwsFormatException : throwsStateError,
+        );
+        if (mode == 'mismatched receipt' ||
+            mode == 'refused receipt' ||
+            other != null) {
+          expect(commits, 0);
+          if (other == null) expect(currentChecks, 0);
+        }
+        if (mode == 'withdraw before codec' || mode == 'invalid run') {
+          expect(commits, 1);
+        }
+        if (mode.endsWith('after codec') || mode.startsWith('changed input ')) {
+          expect(commits, 2);
+        }
+      }
+      if (other != null) {
+        store.requireLease(other);
+        store.release(other);
+      }
+      expect(store.readBusy, isFalse);
+      expect(host.calls, 1);
+      expect(records.writes.every((m) => m.isEmpty), isTrue);
+    });
+  }
+}

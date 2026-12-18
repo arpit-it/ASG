@@ -96,6 +96,12 @@ class ImportedJointDartSdkReviewController extends BaseController {
     }
   }
 
+  ({String selectedPath, String digest})? _diagnosticsPreview;
+  ({String selectedPath, String digest})? get diagnosticsPreview =>
+      _diagnosticsPreview != null && !cleanupUncertain && resultCurrent
+      ? _diagnosticsPreview
+      : null;
+
   bool get resultCurrent {
     final selected = _selected,
         result = _result,
@@ -144,6 +150,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
   }
 
   void _clearPreparation() {
+    _diagnosticsPreview = null;
     _ready = false;
     _selected = null;
     _request = null;
@@ -268,6 +275,62 @@ class ImportedJointDartSdkReviewController extends BaseController {
       _releaseIfSafe();
       _busy = false;
       _checking = false;
+      update();
+    }
+  }
+
+  /// Rebuilds a summary from saved records. A preview never carries the
+  /// selected source, SDK read permission or authority to run an analyzer.
+  Future<void> previewDiagnostics(
+    ImportedJointDartSdkReviewObservation expected,
+  ) async {
+    final review = _request;
+    if (isDisposed ||
+        busy ||
+        review == null ||
+        !expected.reviewed ||
+        !identical(expected, _result) ||
+        !identical(review, _resultRequest) ||
+        cleanupUncertain ||
+        !resultCurrent ||
+        busy) {
+      return;
+    }
+    final generation = ++_generation;
+    void requireCurrent() {
+      _success(generation);
+      if (!identical(review, _request) ||
+          !identical(expected, _result) ||
+          cleanupUncertain ||
+          !resultCurrent) {
+        throw StateError('The SDK observation changed.');
+      }
+      _success(generation);
+    }
+
+    _busy = true;
+    _error = null;
+    _diagnosticsPreview = null;
+    update();
+    try {
+      requireCurrent();
+      final data = await store.prepareDiagnosticsIntent(
+        review: review,
+        receipt: expected,
+        runId: _nonce(),
+        requireCurrent: requireCurrent,
+      );
+      requireCurrent();
+      _diagnosticsPreview = (
+        selectedPath: data.selectedPath,
+        digest: data.digest,
+      );
+    } catch (_) {
+      if (!isDisposed && generation == _generation) {
+        _error = 'Could not prepare the diagnostics preview. Check the current SDK review and saved copies, then try again.';
+      }
+    } finally {
+      _busy = false;
       update();
     }
   }
