@@ -101,7 +101,14 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
             child: const Text('Review SDK identity'),
           ),
           if (c.canStop)
-            FilledButton(onPressed: c.stop, child: const Text('Stop SDK read')),
+            FilledButton(
+              onPressed: c.stop,
+              child: Text(
+                c.canStopPreparation ? 'Stop preparation' : 'Stop SDK read',
+              ),
+            ),
+          if (c.preparationStopped)
+            Text(c.busy ? 'Stopping preparation…' : 'Preparation stopped.'),
           if (c.busy) const LinearProgressIndicator(),
           if (c.error case final e?) SelectableText(e),
           if (c.cleanupUncertain)

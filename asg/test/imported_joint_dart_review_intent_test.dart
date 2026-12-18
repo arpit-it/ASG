@@ -77,10 +77,50 @@ void main() {
     },
   );
 
+  test(
+    'Stop at the preparation notification prevents storage or SDK work',
+    () async {
+      final records = ready(), host = SdkHost()..reviewed = true;
+      final c = previewOwner(records, host);
+      addTearDown(() async {
+        c.dispose();
+        await c.cleanupFuture;
+      });
+      void stopWhenReady() {
+        if (c.canStopPreparation) unawaited(c.stop());
+      }
+
+      c.addListener(stopWhenReady);
+      await c.load('/sdk');
+      expect(c.request, isNull);
+      expect(c.preparationStopped, isTrue);
+      expect(records.writes, isEmpty);
+      expect(c.store.readBusy, isFalse);
+      c.removeListener(stopWhenReady);
+      await c.load('/sdk');
+      await c.reviewSdk(c.request!);
+      final current = c.result!;
+      final count = records.writes.length;
+      c.addListener(stopWhenReady);
+      await c.previewDiagnostics(current);
+      expect(records.writes, hasLength(count));
+      expect(c.diagnosticsPreview, isNull);
+      expect(c.preparationStopped, isTrue);
+      c.removeListener(stopWhenReady);
+      await c.previewDiagnostics(current);
+      expect(c.preparationStopped, isFalse);
+      expect(c.diagnosticsPreview, isNotNull);
+      expect(host.calls, 1);
+      expect(host.cancels, 0);
+    },
+  );
+
   for (final mode in [
     'folder edit',
     'dispose',
     'wrong run',
+    'Stop during preview',
+    'Stop at final check',
     'late commit',
     'changed records',
     'success',
@@ -107,11 +147,24 @@ void main() {
       final future = c.previewDiagnostics(receipt);
       final job = await started.future;
       expect(c.busy, isTrue);
-      expect(c.canStop, isFalse);
+      expect(c.canStop, isTrue);
+      expect(c.canStopPreparation, isTrue);
       await c.previewDiagnostics(receipt);
       await c.load('/other');
       expect(c.request, same(job.review));
       expect(c.diagnosticsPreview, isNull);
+      if (mode == 'Stop during preview') {
+        await c.stop();
+        await c.stop();
+        expect(c.canStop, isFalse);
+        expect(c.busy, isTrue);
+      }
+      if (mode == 'Stop at final check') {
+        records.beforeCommit = () {
+          unawaited(c.stop());
+          expect(c.store.acquire, throwsStateError);
+        };
+      }
       if (mode == 'dispose') c.dispose();
       if (mode == 'folder edit') c.sdkFolderEdited();
       if (mode == 'late commit') records.beforeCommit = c.sdkFolderEdited;
@@ -125,6 +178,12 @@ void main() {
         ),
       );
       await future;
+      if (mode.startsWith('Stop ')) {
+        expect(c.preparationStopped, isTrue);
+        expect(c.resultCurrent, isTrue);
+        expect(c.result, same(receipt));
+      }
+      expect(c.canStop, isFalse);
       expect(c.store.readBusy, isFalse);
       expect(c.busy, isFalse);
       expect(host.calls, 1);

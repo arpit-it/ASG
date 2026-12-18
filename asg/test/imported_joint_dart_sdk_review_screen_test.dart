@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'dart:async';
+
+import 'package:asg/services/imported_joint_dart_sdk_review_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/views/imported_joint_dart_sdk_review_screen.dart';
@@ -47,6 +50,57 @@ void main() {
       await t.pumpAndSettle();
       expect(find.textContaining('Request SHA-256:'), findsNothing);
       expect(preview, findsNothing);
+      await t.pumpWidget(const SizedBox());
+      await c.cleanupFuture;
+    },
+  );
+
+  testWidgets(
+    'Stop preparation keeps the SDK review and rejects a late preview',
+    (t) async {
+      final host = SdkHost()..reviewed = true;
+      final held = Completer<void>();
+      var attempts = 0;
+      final c = previewOwner(
+        ready(),
+        host,
+        runner: (job) async {
+          attempts++;
+          await held.future;
+          return runJointDiagnosticsIntentJob(job);
+        },
+      );
+      await c.load('/sdk');
+      await c.reviewSdk(c.request!);
+      await t.pumpWidget(
+        MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: c)),
+      );
+      final preview = find.text('Preview diagnostics request');
+      await reveal(t, preview);
+      await t.tap(preview);
+      await t.pump();
+      await t.pump();
+      expect(attempts, 1);
+      final stop = find.text('Stop preparation');
+      await t.ensureVisible(stop);
+      await t.pump();
+      await t.tap(stop);
+      await t.pump();
+      expect(c.store.readBusy, isTrue);
+      expect(c.canStop, isFalse);
+      expect(host.cancels, 0);
+      held.complete();
+      await t.pumpAndSettle();
+      expect(find.text('Preparation stopped.'), findsOneWidget);
+      expect(c.store.readBusy, isFalse);
+      expect(c.diagnosticsPreview, isNull);
+      expect(c.resultCurrent, isTrue);
+      await reveal(t, preview);
+      await t.tap(preview);
+      await t.pumpAndSettle();
+      expect(c.diagnosticsPreview, isNotNull);
+      expect(attempts, 2);
+      expect(host.calls, 1);
       await t.pumpWidget(const SizedBox());
       await c.cleanupFuture;
     },

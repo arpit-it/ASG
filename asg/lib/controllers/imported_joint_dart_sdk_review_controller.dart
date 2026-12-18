@@ -52,6 +52,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
 
   bool _busy = false,
       _checking = false,
+      _preparationStopped = false,
       _stopped = false,
       _ready = false,
       _resultValid = false,
@@ -71,8 +72,12 @@ class ImportedJointDartSdkReviewController extends BaseController {
   bool get busy => _busy || _inFlight || _cancelPending || _disposePending;
   bool get cleanupUncertain => _cleanupBlocked || !host.cleanupConfirmed;
   bool get workerBlocked => store.readBusy && _lease == null;
+  bool get canStopPreparation =>
+      !isDisposed && _busy && !_checking && !_preparationStopped;
   bool get canStop =>
-      !isDisposed && _busy && _checking && _lease != null && !_stopped;
+      canStopPreparation ||
+      (!isDisposed && _busy && _checking && _lease != null && !_stopped);
+  bool get preparationStopped => _preparationStopped;
   bool get canReview =>
       !isDisposed &&
       !busy &&
@@ -162,6 +167,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
     // A queued edit can arrive before the disabled field rebuilds. Ignore
     // late results but let the original operation settle its own lease.
     _generation++;
+    _preparationStopped = false;
     _clearPreparation();
     if (!cleanupUncertain) _error = null;
     update();
@@ -170,6 +176,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
   Future<void> load(String sdkRoot) async {
     if (isDisposed || busy || cleanupUncertain) return;
     final generation = ++_generation;
+    _preparationStopped = false;
     _busy = true;
     _clearPreparation();
     _stopped = false;
@@ -225,6 +232,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
       return;
     }
     final generation = ++_generation;
+    _preparationStopped = false;
     _busy = true;
     _checking = true;
     _inFlight = true;
@@ -308,6 +316,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
       _success(generation);
     }
 
+    _preparationStopped = false;
     _busy = true;
     _error = null;
     _diagnosticsPreview = null;
@@ -337,6 +346,14 @@ class ImportedJointDartSdkReviewController extends BaseController {
 
   Future<void> stop() async {
     if (!canStop) return;
+    if (canStopPreparation) {
+      // Revoke this preparation only. The active frame retains its lease
+      // until the pending record check or background job settles.
+      _preparationStopped = true;
+      _generation++;
+      update();
+      return;
+    }
     _stopped = true;
     await _cancelOwned(notify: true);
   }
