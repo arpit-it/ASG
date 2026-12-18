@@ -814,11 +814,10 @@ final class _NativePipeEndpoint {
     verify();
     closeAttempted = true;
     final code = _TransportNative.close(fd);
-    after?.call(role, fd);
-    if (_Stamp.tryDescriptor(fd) == null) closed = true;
-    if (code != 0 || !closed) {
+    if (!_confirmDescriptorClosure(fd, code, (fd) => after?.call(role, fd))) {
       throw StateError('Native pipe close unconfirmed.');
     }
+    closed = true;
   }
 }
 
@@ -3560,11 +3559,10 @@ final class _NativeCatalogHandleAcquisition {
       // Never close the transferred integer directly or retry a freed DIR.
       source.closeAttempted = true;
       final code = _closeStream!(_stream!);
-      final absent = _Stamp.tryDescriptor(source.fd) == null;
-      if (code == 0 && absent) source.closed = true;
-      if (!source.closed) {
+      if (!_confirmDescriptorClosure(source.fd, code)) {
         throw StateError('Catalog stream retirement unknown.');
       }
+      source.closed = true;
     } else {
       source.closeKnown();
     }
@@ -5433,6 +5431,11 @@ final class _NativeMarkerRetirementGuard {
 
   void verifyAckCurrent() {
     verifyAckIdentity();
+    // Recovery may run after a failed parent close. The old descriptor
+    // number can already refer to another file, even if the path still matches.
+    if (handle.closeAttempted && !handle.closed) {
+      throw StateError('Marker parent closure unconfirmed.');
+    }
     if (owner._stageRetired || owner._stageParent == null) {
       throw StateError('Marker parent already retired.');
     }

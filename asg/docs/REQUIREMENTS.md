@@ -42653,3 +42653,15 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - **F20-JO1 / #404, preserve the selected file path** — Started. Validate the original joint precheck with a single nested Dart file under lib or test. Keep the selected UTF-8 bytes and every parent directory in the required creation and reverse cleanup order. Reject a different path, source, support file or missing directory. Preserve the linked v1 default and v2 support layout. No new authority to read or stage a project, inspect an SDK or run an analyzer.
 
   - **F20-JO1-CQ1 / #404, cleanup regression coverage** — Six existing Mac assertions still expected unwitnessed handles to close. Require exact quarantine after the first identity or close acknowledgement fails. On a second cleanup, assert no descriptor inspection or close. Keep consumer limits and normal cleanup intact. Only fixture-owned handles with independent identity evidence may be released by the test.
+
+  - F20-JO1 and CQ1 selected path and cleanup coverage delivered in PR #1334 on signed main `6a0868d6` after fresh review 6411569259 and required run 50308202719 on `53561ccb`. Issue #404 remains open.
+
+  - **F20-JS1 / JO1, #404, confirm the SDK request before displaying it** — Started. The saved folders can change while a request is being prepared. Verify the saved pair and all nine inputs again under the original lease before enabling Review SDK identity. Stop, editing the folder, disposal and a conflicting selection must withdraw the action without reading the SDK or mutating history. A retry needs a new request and separate consent even with identical input bytes.
+
+  - **F20-JO1-CQ1 / #404, native close failures** — Started. When closing a file or directory stream reports failure, retain its identity and mark ownership unknown. Do not invoke a callback after the failure, inspect the descriptor again or retry the close. Confirm that a successful close still requires evidence of a closed descriptor and preserves Stop, cleanup and reuse safeguards. Cover parent, transport, file, pipe and directory cases using deterministic fixtures.
+
+    - Include marker recovery after a failed parent close. Repeated recovery must refuse the earlier acknowledgement without reading the path or reusing the old descriptor. Keep checks for held and confirmed-closed parents.
+
+  - **F20-JC1 / #404, copy destination changes** — Started. Editing a destination during review must withdraw the pending draft, even if the text is restored. An earlier dialog must never authorize a replacement. Preserve the last successful copy, explicit consent, Stop and recovery. Test delayed replies, edits, cancellation and an unchanged control with deterministic fixtures.
+
+  - **F20-JR1 / #404, stale copy recheck after reload** — After the verified JR1 merge `459e5fb2`, a failed reload can still show the previous request as current. Withdraw it at reload and preserve historical observations. A late dialog must leave any replacement review usable, even when the request bytes are identical. Verify failed and delayed reloads, replacement and fresh consent with zero unapproved reads or stored updates.
