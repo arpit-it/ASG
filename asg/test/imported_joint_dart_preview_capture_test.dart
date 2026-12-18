@@ -5,7 +5,10 @@ import 'dart:convert';
 import 'package:asg/controllers/imported_joint_dart_sdk_review_controller.dart';
 import 'package:asg/models/imported_joint_dart_diagnostics.dart';
 import 'package:asg/models/imported_linked_dart_bootstrap_launch.dart';
+import 'package:asg/models/original_dart_staging_request.dart';
 import 'package:asg/services/imported_joint_dart_sdk_review_store.dart';
+import 'package:asg/services/imported_linked_dart_diagnostics_host_native.dart'
+    show ImportedDartOriginalParentPolicy;
 import 'package:asg/services/inspected_folder_store.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -92,6 +95,105 @@ void main() {
       expect(launch.authorizesRead, isFalse);
       expect(payload.authorizesExecution, isFalse);
       expect(payload.authorizesRead, isFalse);
+    },
+  );
+
+  test(
+    'supplied release frames bind the rechecked preview and its SDK review',
+    () async {
+      String digest(String raw) => sha256.convert(utf8.encode(raw)).toString();
+
+      Future<({String ready, String done})> checkedFrames() async {
+        final preview = owner.diagnosticsPreview!;
+        final previewed = latest;
+        await owner.recheckDiagnostics(original.receipt, preview);
+        expect(owner.diagnosticsReview, (preview: preview, rechecked: true));
+        expect(latest.requestJson, previewed.requestJson);
+        expect(preview.digest, digest(previewed.requestJson));
+        final launch = jointLaunch(latest);
+        expect(launch.nonce, 'a' * 32);
+        final request = OriginalDartStagingRequest.joint(latest);
+        expect(request.establishesOwnership, isFalse);
+        expect(request.authorizesRead, isFalse);
+        expect(request.authorizesExecution, isFalse);
+
+        // Identical supplied process and directory labels for every frame.
+        // No native owner is acquired or closed by these checks.
+        String frame({required bool ready}) {
+          final raw = ImportedDartOriginalParentPolicy.outputReleaseFrame(
+            request: request,
+            context: launch.contextJson,
+            child: 42,
+            nonce: launch.nonce,
+            transport: List.filled(9, 1),
+            workspace: List.filled(9, 2),
+            staging: List.filled(9, 3),
+            ready: ready,
+          );
+          final data = jsonDecode(raw) as Map<String, dynamic>;
+          expect(
+            data['scope'],
+            ready
+                ? 'asg-joint-original-output-release-ready'
+                : 'asg-joint-original-output-release-precheck',
+          );
+          expect(data['request_sha256'], preview.digest);
+          expect(data['context_sha256'], digest(launch.contextJson));
+          expect(
+            data['sdk_identity_sha256'],
+            digest(original.receipt.sdk!.recordJson),
+          );
+          expect(
+            data['nested_request_sha256'],
+            digest(original.review.requestJson),
+          );
+          expect(data['owner_matched'], isTrue);
+          expect(data['owner_closed'], !ready);
+          expect(data['sdk_identity_matched'], isTrue);
+          if (ready) {
+            expect(data.containsKey('release_bound'), isFalse);
+            expect(data.containsKey('writable_grant'), isFalse);
+          } else {
+            expect(data['release_bound'], isTrue);
+            expect(data['output_created'], isFalse);
+            expect(data['writable_grant'], isFalse);
+          }
+          return raw;
+        }
+
+        return (ready: frame(ready: true), done: frame(ready: false));
+      }
+
+      final earlier = await checkedFrames();
+      await owner.previewDiagnostics(original.receipt);
+      expect(latest.selectedPath, first.selectedPath);
+      expect(latest.replacement, first.replacement);
+      expect(latest.sdkReviewReceiptDigest, first.sdkReviewReceiptDigest);
+      expect(latest.runId, isNot(first.runId));
+      final current = await checkedFrames();
+      final frames = {
+        'earlier ready': earlier.ready,
+        'earlier final': earlier.done,
+        'current ready': current.ready,
+        'current final': current.done,
+      };
+      for (final expected in frames.entries) {
+        for (final actual in frames.entries) {
+          bool accept() => ImportedDartOriginalParentPolicy.acceptCapturedFrame(
+            expected: expected.value,
+            actual: actual.value,
+          );
+          if (expected.key == actual.key) {
+            expect(accept(), isTrue);
+          } else {
+            expect(
+              accept,
+              throwsFormatException,
+              reason: '${actual.key} cannot substitute for ${expected.key}',
+            );
+          }
+        }
+      }
     },
   );
 

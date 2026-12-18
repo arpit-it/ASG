@@ -16,6 +16,13 @@ import 'imported_joint_commit_edit_comparison_store_test.dart' show ready;
 import 'imported_joint_dart_review_intent_test.dart' show previewOwner;
 
 void main() {
+  const privateContent = [
+    'String greeting()',
+    'literal untrusted source',
+    '/PRIVATE_LITERAL/document',
+    'Review greeting only',
+  ];
+
   testWidgets(
     'a diagnostics preview needs a current SDK review and never runs analysis',
     (t) async {
@@ -77,12 +84,7 @@ void main() {
       expect(matched, findsOneWidget);
       expect(c.diagnosticsPreview, initial);
       expect(find.text('Request SHA-256: ${initial.digest}'), findsOneWidget);
-      for (final body in [
-        'String greeting()',
-        'literal untrusted source',
-        '/PRIVATE_LITERAL/document',
-        'Review greeting only',
-      ]) {
+      for (final body in privateContent) {
         expect(
           find.textContaining(body, findRichText: true, skipOffstage: false),
           findsNothing,
@@ -227,29 +229,110 @@ void main() {
   );
 
   testWidgets(
-    'new SDK screen requires folder preview and separate read consent',
+    'a narrow dialog identifies the complete read before separate consent',
     (t) async {
-      final host = SdkHost(), c = controller(ready(), SdkHost());
-      c.dispose();
-      await c.cleanupFuture;
-      final active = controller(ready(), host);
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(360, 640);
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final host = SdkHost()..reviewed = true;
+      final records = ready(), active = controller(records, host);
       await t.pumpWidget(
         MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: active)),
       );
       await t.enterText(find.byType(TextField), '/sdk');
       await t.tap(find.text('Prepare SDK identity review'));
       await t.pumpAndSettle();
+      final request = active.request!;
       expect(host.calls, 0);
-      await t.tap(find.text('Review SDK identity'));
+      final review = find.text('Review SDK identity');
+      await reveal(t, review);
+      await t.tap(review);
       await t.pumpAndSettle();
       expect(find.text('Read SDK identity?'), findsOneWidget);
+      final dialog = find.byType(AlertDialog);
+      for (final limit in [
+        'both complete copies',
+        'within size limits',
+        'No project or SDK code runs',
+        'does not authorize diagnostics',
+      ]) {
+        expect(
+          find.descendant(of: dialog, matching: find.textContaining(limit)),
+          findsOneWidget,
+        );
+      }
+      for (final detail in [
+        'Original copy: ${request.originalCopy}',
+        'Proposed copy: ${request.proposedCopy}',
+        'Selected file: ${request.comparison.selectedPath}',
+        'SDK: ${request.sdkRoot}',
+        'Python interpreter: ${request.python}',
+        'Pair SHA-256: ${request.comparison.digest}',
+        'Receipt SHA-256: ${request.comparisonReceiptDigest}',
+        'Review SHA-256: ${request.digest}',
+      ]) {
+        final field = find.descendant(of: dialog, matching: find.text(detail));
+        expect(field, findsOneWidget);
+        await t.ensureVisible(field);
+        await t.pumpAndSettle();
+        expect(field.hitTestable(), findsOneWidget);
+      }
+      for (final hidden in [
+        ...privateContent,
+        request.root,
+        request.comparison.metadataRoot,
+        request.comparison.commonRoot,
+      ]) {
+        expect(
+          find.descendant(
+            of: dialog,
+            matching: find.textContaining(hidden, findRichText: true),
+          ),
+          findsNothing,
+        );
+      }
+      expect(t.takeException(), isNull);
+      expect(host.calls, 0);
       await t.tap(find.text('Cancel'));
       await t.pumpAndSettle();
       expect(host.calls, 0);
+      await t.tap(review);
+      await t.pumpAndSettle();
+      expect(host.calls, 0);
+      await t.tap(find.text('Read SDK identity'));
+      await t.pumpAndSettle();
+      expect(host.calls, 1);
+      expect(active.resultRequest, same(request));
+      expect(records.writes, everyElement(isEmpty));
       await t.pumpWidget(const SizedBox());
       await active.cleanupFuture;
     },
   );
+
+  testWidgets('a replacement request needs consent even for identical bytes', (
+    t,
+  ) async {
+    final host = SdkHost(), c = controller(ready(), host);
+    await c.load('/sdk');
+    final original = c.request!;
+    await t.pumpWidget(
+      MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: c)),
+    );
+    await t.tap(find.text('Review SDK identity'));
+    await t.pumpAndSettle();
+    await c.load('/sdk');
+    expect(c.request, isNot(same(original)));
+    expect(c.request!.digest, original.digest);
+    expect(c.canReview, isTrue);
+    await t.tap(find.text('Read SDK identity'));
+    await t.pumpAndSettle();
+    expect(host.calls, 0);
+    expect(c.result, isNull);
+    await t.pumpWidget(const SizedBox());
+    await c.cleanupFuture;
+  });
+
   testWidgets(
     'pair owner disposal during entry dialog cannot construct SDK route',
     (t) async {

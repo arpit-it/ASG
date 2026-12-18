@@ -42693,3 +42693,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F20-JO1 / #404 exact request recheck and launch path checks delivered in PR #1340 on signed main `90a0b563`. Fresh review 6414277653 and GitHub Actions 50340830200 covered `1c296076`. Original staging still requires independent consent and ownership evidence.
 
   - **F20-JO1 and F20-JS1 / #404, Stop and SDK review cleanup** — Started. Stop during the first saved-request check must skip parsing and layout. A Stop during parsing must skip layout. Failure to create the SDK review timer must settle the request and any pending Stop or disposal before acquiring resources. Preserve retries only when cleanup is confirmed and the host remains open.
+
+  - F20-JO1 and F20-JS1 / #404 Stop and SDK review cleanup delivered by PR #1341 on signed main `b32e6c5f`. Fresh review 6414472506 and GitHub Actions 50342895062 covered `05aef940`. Both Stop boundaries and SDK timer failure recovery passed.
+
+  - **F20-JS1 and F20-JO1 / #404, identify SDK read inputs and verify the reviewed request** — Started. The scrollable confirmation must name the original and proposed copies, selected file, SDK and interpreter, show all three digests and keep private content hidden. Cancel or replacement must prevent the read. Verify the displayed preview, launch context, SDK identity and nested review digests for both supplied release frames. Refuse substitutions across phases or successive previews of the same file. This must confer no ownership, execution or write permission.
