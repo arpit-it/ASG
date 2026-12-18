@@ -3,14 +3,226 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:asg/controllers/imported_joint_commit_edit_controller.dart';
+import 'package:asg/services/folder_picker.dart';
+import 'package:asg/services/imported_joint_commit_edit_store.dart';
 import 'package:asg/models/imported_joint_commit_edit_observation.dart';
 
+import 'imported_joint_commit_edit_wire_test.dart' show jointEditReceipt;
 import 'imported_joint_commit_edit_store_test.dart'
     show jointEditFixture, JointEditHost, activeJointEdit, closeEditFixture;
 import 'imported_joint_commit_copy_recheck_controller_test.dart'
     show JointRecheckHost;
 
+class _DelayedPicker implements FolderPicker {
+  final result = Completer<String?>();
+  @override
+  bool get supported => true;
+  @override
+  Future<String?> pick() => result.future;
+}
+
 void main() {
+  test(
+    'restoring a changed journal cannot revive a proposed destination',
+    () async {
+      final (records, joint, plan, parent, copy, store) =
+          await jointEditFixture();
+      final host = JointEditHost(), reader = JointRecheckHost();
+      final active = activeJointEdit(store, parent, host, reader);
+      addTearDown(() async {
+        active.dispose();
+        await active.cleanupFuture;
+        await closeEditFixture(joint, plan, parent, copy);
+      });
+      await active.load();
+      Future<void> review() => active.review(
+        '/proposed',
+        readAuthorized: true,
+        expectedReview: active.readReview,
+      );
+      await review();
+      final old = active.draft!;
+      final key = ImportedJointCommitEditStore.key(parent.root);
+      final before = Map.of(records.values);
+      final saved = records.values[key];
+      records.updatesSeen.clear();
+      var notifications = 0;
+      active.addListener(() => notifications++);
+      records.values[key] = 'changed';
+      expect(active.stale, isTrue);
+      if (saved == null) {
+        records.values.remove(key);
+      } else {
+        records.values[key] = saved;
+      }
+      expect(active.canPrepare, isFalse);
+      expect(notifications, 0);
+      await active.prepare(old);
+      expect(host.calls, 0);
+      expect(store.readBusy, isFalse);
+      expect(records.updatesSeen, everyElement(isEmpty));
+      expect(records.values, before);
+      await review();
+      expect(active.canPrepare, isTrue);
+      expect(active.draft, isNot(same(old)));
+      expect(reader.calls, 2);
+    },
+  );
+
+  for (final phase in [
+    'before read',
+    'during read',
+    'edit and restore',
+    'after review',
+  ]) {
+    test('destination change withdraws proposed copy ($phase)', () async {
+      final (records, joint, plan, parent, copy, store) =
+          await jointEditFixture();
+      final host = JointEditHost(), reader = JointRecheckHost();
+      final active = activeJointEdit(store, parent, host, reader);
+      addTearDown(() async {
+        active.dispose();
+        await active.cleanupFuture;
+        await closeEditFixture(joint, plan, parent, copy);
+      });
+      await active.load();
+      final before = Map.of(records.values), history = active.history!;
+      records.updatesSeen.clear();
+      void queuedEdit() {
+        if (!active.reviewing) return;
+        active.removeListener(queuedEdit);
+        active.invalidateDraft();
+        if (phase == 'edit and restore') active.invalidateDraft();
+      }
+
+      if (phase == 'before read') {
+        active.addListener(queuedEdit);
+      } else if (phase != 'after review') {
+        reader.onRead = queuedEdit;
+      }
+      Future<void> review() => active.review(
+        '/proposed',
+        readAuthorized: true,
+        expectedReview: active.readReview,
+      );
+      await review();
+      if (phase == 'after review') {
+        final draft = active.draft!;
+        active.invalidateDraft();
+        await active.prepare(draft);
+      }
+      expect(active.canPrepare, isFalse);
+      expect(reader.calls, phase == 'before read' ? 0 : 1);
+      expect(host.calls, 0);
+      expect(store.readBusy, isFalse);
+      expect(active.history!.recordJson, history.recordJson);
+      expect(records.updatesSeen, everyElement(isEmpty));
+      expect(records.values, before);
+
+      reader.onRead = null;
+      await review();
+      expect(active.canPrepare, isTrue);
+      await active.prepare(active.draft!);
+      expect(host.calls, 1);
+      expect(active.history!.lastPrepared!.request.destination, '/proposed');
+    });
+  }
+
+  test(
+    'a late folder pick cannot replace a typed proposed destination',
+    () async {
+      final (records, joint, plan, parent, copy, store) =
+          await jointEditFixture();
+      final picker = _DelayedPicker(), host = JointEditHost();
+      final active = ImportedJointCommitEditController(
+        root: parent.root,
+        parent: parent,
+        inspection: store.original!.plans.selection.inspection,
+        store: store,
+        host: host,
+        reader: JointRecheckHost(),
+        picker: picker,
+      );
+      addTearDown(() async {
+        active.dispose();
+        await active.cleanupFuture;
+        await closeEditFixture(joint, plan, parent, copy);
+      });
+      await active.load();
+      await active.review(
+        '/proposed',
+        readAuthorized: true,
+        expectedReview: active.readReview,
+      );
+      final before = Map.of(records.values);
+      final pending = active.pickDestination();
+      active.invalidateDraft();
+      picker.result.complete('/old-choice');
+      expect(await pending, isNull);
+      expect(active.canPrepare, isFalse);
+      expect(active.canReview, isTrue);
+      expect(records.values, before);
+      expect(host.calls, 0);
+    },
+  );
+
+  test(
+    'a queued edit preserves Stop, late evidence and the last working copy',
+    () async {
+      final (_, joint, plan, parent, copy, store) = await jointEditFixture();
+      final host = JointEditHost();
+      final active = activeJointEdit(store, parent, host, JointRecheckHost());
+      addTearDown(() async {
+        active.dispose();
+        await active.cleanupFuture;
+        await closeEditFixture(joint, plan, parent, copy);
+      });
+      await active.load();
+      await active.review(
+        '/proposed',
+        readAuthorized: true,
+        expectedReview: active.readReview,
+      );
+      await active.prepare(active.draft!);
+      final first = active.history!.lastPrepared!;
+      await active.load();
+      await active.review(
+        '/next',
+        readAuthorized: true,
+        expectedReview: active.readReview,
+      );
+      final draft = active.draft!;
+      final entered = Completer<void>();
+      host.onPrepare = (_) => entered.complete();
+      host.gate = Completer<ImportedJointCommitEditObservation>();
+      final pending = active.prepare(draft);
+      await entered.future;
+      active.invalidateDraft();
+      expect(active.canStop, isTrue);
+      await active.stop();
+      expect(store.acquire, throwsStateError);
+      final late = jointEditReceipt(draft);
+      host.gate!.complete(late);
+      await pending;
+      expect(active.draft, same(draft));
+      expect(active.reported, same(late));
+      expect(active.canPrepare, isFalse);
+      expect(active.history!.needsRecovery, isTrue);
+      expect(active.history!.latest!.observation!.requestDigest, draft.digest);
+      expect(
+        active.history!.lastPrepared!.request.digest,
+        first.request.digest,
+      );
+      expect(
+        active.history!.lastPrepared!.observation!.copyPath,
+        first.observation!.copyPath,
+      );
+      expect(store.readBusy, isFalse);
+      expect(host.calls, 2);
+    },
+  );
+
   test('original parent retirement consumes proposed-copy consent and preserves shared owner', () async {
     final (_, joint, plan, parent, copy, store) = await jointEditFixture();
     final host = JointEditHost(),
