@@ -1074,6 +1074,28 @@ class FullMarkerOriginNegativeTests(OriginNegativeTests):
   finally:self.stack.close()
 
 class FullMarkerPureHelperTests(unittest.TestCase):
+ def test_complete_marker_path_must_fit_before_release(self):
+  base=original()
+  for component in ('a'*222,'Ω'*111):
+   for extra in ('','x'):
+    with self.subTest(multibyte=not component.isascii(),extra=extra):
+     prefix=('/'+component)*4+extra
+     parents=tuple(replace(row,path=prefix+row.path) for row in base.parents)
+     snapshot=replace(base,parents=parents)
+     staging=parents[2].path
+     self.assertEqual(len(staging.encode('utf-8')),971 if extra else 970)
+     self.assertTrue(all(len(part.encode('utf-8'))<=255 for part in staging.split('/')))
+     # The no-output precheck never needs space for a child or its marker.
+     self.assertEqual(OutputRolePolicy(snapshot,packet()).phase,'sealed')
+     if extra:
+      with self.assertRaisesRegex(Refusal,'path bound'):
+       diagnostic._joint_marker_new_policy(snapshot,marker_packet())
+     else:
+      policy=diagnostic._joint_marker_new_policy(snapshot,marker_packet())
+      self.assertEqual(policy.phase,'sealed')
+      _,live,_,_,retired=marker_lifecycle(policy)
+      self.assertEqual(len(live.marker.path.encode('utf-8')),1023)
+      self.assertTrue(policy.accepted(retired))
  def test_marker_carrier_refuses_delivered_handshake_domain_before_IO(self):
   source=marker_raw('_jointMarkerCarrierUnwrap')
   data=dict(version=1,scope='asg-joint-original-output-input-carrier',context='reviewed raw',stdin=[0,'2',4528,0,501,20,0,True,True])

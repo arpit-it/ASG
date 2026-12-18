@@ -4043,6 +4043,13 @@ def _joint_marker_release_labels(packet):
 
 class _JointMarkerRoleCompatibility(_JointOutputRoleCompatibility):
     """Closed PURE marker packet domain, never an Original native grant."""
+    def __init__(self, original, packet):
+        super().__init__(original, packet)
+        # The held marker must fit F_GETPATH before we signal readiness.
+        marker_path = '/'.join((self.original.parents[2].path, self.child_name, self.marker_name))
+        if len(marker_path.encode('utf-8')) > 1023:
+            raise _JointOutputPolicyRefusal('marker path bound')
+
     @staticmethod
     def _release_labels(packet):
         return _joint_marker_release_labels(packet)

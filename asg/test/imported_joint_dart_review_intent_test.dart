@@ -86,11 +86,16 @@ void main() {
       expect(second.proposedByteLength, first.proposedByteLength);
       expect(second.proposedSha256, first.proposedSha256);
       expect(host.calls, 2);
+      await c.recheckDiagnostics(c.result!, second);
+      final checked = c.diagnosticsReview!;
+      expect(await c.prepareOriginalRequest(old, second), isNull);
+      expect(await c.prepareOriginalRequest(c.result!, first), isNull);
+      expect(c.diagnosticsReview, checked);
       records.values.clear();
       expect(c.diagnosticsPreview, isNull);
       await c.previewDiagnostics(c.result!);
       expect(c.diagnosticsPreview, isNull);
-      expect(records.writes, hasLength(writes + 2));
+      expect(records.writes, hasLength(writes + 4));
     },
   );
 
@@ -150,11 +155,11 @@ void main() {
     'success',
   ];
   for (final (action, mode) in [
-    for (final action in ['preview', 'recheck'])
+    for (final action in ['preview', 'recheck', 'original'])
       for (final mode in interruptions) (action, mode),
   ]) {
     test('pending diagnostics $action with $mode', () async {
-      var preparingInitialPreview = action == 'recheck';
+      var preparingInitialPreview = action != 'preview';
       final records = ready(), host = SdkHost()..reviewed = true;
       final started = Completer<JointDiagnosticsIntentJob>();
       final pending = Completer<ImportedJointDartDiagnosticsRequest>();
@@ -178,12 +183,25 @@ void main() {
       final receipt = c.result!;
       if (preparingInitialPreview) {
         await c.previewDiagnostics(receipt);
+        if (action == 'original') {
+          await c.recheckDiagnostics(receipt, c.diagnosticsPreview!);
+        }
         preparingInitialPreview = false;
       }
       final shown = c.diagnosticsPreview;
-      final future = action == 'recheck'
-          ? c.recheckDiagnostics(receipt, shown!)
-          : c.previewDiagnostics(receipt);
+      Future<JointDartStagingRequest?> prepare() async {
+        if (action == 'original') {
+          return c.prepareOriginalRequest(receipt, shown!);
+        }
+        if (action == 'recheck') {
+          await c.recheckDiagnostics(receipt, shown!);
+        } else {
+          await c.previewDiagnostics(receipt);
+        }
+        return null;
+      }
+
+      final future = prepare();
       final job = await started.future;
       expect(c.busy, isTrue);
       expect(c.canStop, isTrue);
@@ -224,7 +242,8 @@ void main() {
               : job,
         ),
       );
-      await future;
+      final packet = await future;
+      if (action != 'original' || mode != 'success') expect(packet, isNull);
       if (mode.startsWith('Stop ')) {
         expect(c.preparationStopped, isTrue);
         expect(c.resultCurrent, isTrue);
@@ -240,8 +259,11 @@ void main() {
         final prepared = runJointDiagnosticsIntentJob(job);
         expect(
           c.diagnosticsReview!.details,
-          action == 'recheck' ? prepared.reviewDetails : null,
+          action == 'preview' ? null : prepared.reviewDetails,
         );
+        if (action == 'original') {
+          expect(packet!.requestJson, prepared.requestJson);
+        }
         if (shown != null) expect(c.diagnosticsPreview, shown);
         expect(c.diagnosticsPreview!.digest, prepared.digest);
       } else {
