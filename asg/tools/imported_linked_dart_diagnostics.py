@@ -3487,5 +3487,234 @@ def joint_diagnostics_completed(d,reviewed,compared,digest,reader,*,status,diagn
     return value
 
 
+
+
+# Pure output-role compatibility only; never native ownership or a writable grant.
+from dataclasses import dataclass as _joint_output_dataclass
+
+_JOINT_OUTPUT_CAPTURED_FILES=('imported_linked_dart_diagnostics.py','imported_linked_commit_edit_comparison.py','imported_linked_commit_copy_recheck.py','prepare_self_candidate.py','request.json')
+_JOINT_OUTPUT_STABLE_FIELDS=(0,1,2,7,8)
+class _JointOutputPolicyRefusal(ValueError):pass
+
+def _joint_output_signature(value):
+    if type(value) is not tuple or len(value)!=9 or any(type(v) is not int or not 0<=v<=18446744073709551615 for v in value):raise _JointOutputPolicyRefusal('signature shape')
+    return value
+
+def _joint_output_catalog(actual, expected):
+    return type(actual) is tuple and len(actual)==len(expected) and all(type(v) is str for v in actual) and set(actual)==set(expected)
+
+def _joint_output_same_identity(a,b):return all(a[i]==b[i] for i in _JOINT_OUTPUT_STABLE_FIELDS)
+
+def _joint_output_sources(rows):
+    value=dict(rows)
+    if len(rows)!=len(_JOINT_OUTPUT_CAPTURED_FILES) or len(value)!=len(rows) or set(value)!=set(_JOINT_OUTPUT_CAPTURED_FILES):raise _JointOutputPolicyRefusal('source set')
+    return value
+
+@_joint_output_dataclass(frozen=True)
+class _JointOutputHeldObservation:
+    signature: tuple
+    path: str
+    inheritable: bool=False
+    def __post_init__(self):
+        _joint_output_signature(self.signature)
+        if type(self.path) is not str or not 0<len(self.path)<=1023 or '\0' in self.path or type(self.inheritable) is not bool:raise _JointOutputPolicyRefusal('held shape')
+        try:
+            if len(self.path.encode('utf-8'))>1023:raise _JointOutputPolicyRefusal('path bound')
+        except UnicodeError as error:raise _JointOutputPolicyRefusal('path encoding') from error
+
+@_joint_output_dataclass(frozen=True)
+class _JointOutputRoleSnapshot:
+    parents: tuple
+    stage_entry: tuple
+    source_entries: tuple
+    transport_catalog: tuple
+    workspace_catalog: tuple
+    stage_catalog: tuple
+    child: object=None
+    child_entry: object=None
+    child_catalog: tuple=()
+    marker: object=None
+    marker_entry: object=None
+    def __post_init__(self):
+        if type(self.parents) is not tuple or len(self.parents)!=3 or any(type(v) is not _JointOutputHeldObservation for v in self.parents):raise _JointOutputPolicyRefusal('parent shape')
+        _joint_output_signature(self.stage_entry)
+        if type(self.source_entries) is not tuple or len(self.source_entries)!=len(_JOINT_OUTPUT_CAPTURED_FILES) or any(type(v) is not tuple or len(v)!=2 or type(v[0]) is not str for v in self.source_entries):raise _JointOutputPolicyRefusal('source shape')
+        for _,signature in self.source_entries:_joint_output_signature(signature)
+        for catalog in (self.transport_catalog,self.workspace_catalog,self.stage_catalog,self.child_catalog):
+            if type(catalog) is not tuple or len(catalog)>6 or any(type(v) is not str or len(v)>128 or '\0' in v for v in catalog):raise _JointOutputPolicyRefusal('catalog shape')
+        for child,entry in ((self.child,self.child_entry),(self.marker,self.marker_entry)):
+            if child is not None and type(child) is not _JointOutputHeldObservation:raise _JointOutputPolicyRefusal('child shape')
+            if entry is not None:_joint_output_signature(entry)
+
+
+def _joint_output_release_packet(*,pid,nonce,context_sha256,request_sha256,staging_identity):
+    if (type(pid) is not int or not 1<pid<=2147483647 or type(nonce) is not str
+            or re.fullmatch(r'[a-f0-9]{32}',nonce) is None or nonce=='0'*32
+            or any(type(v) is not str or re.fullmatch(r'[a-f0-9]{64}',v) is None for v in (context_sha256,request_sha256))
+            or type(staging_identity) is not tuple or len(staging_identity)!=2
+            or any(type(v) is not int or not 0<=v<=18446744073709551615 for v in staging_identity) or staging_identity[1]==0):raise _JointOutputPolicyRefusal('release labels')
+    value=dict(version=1,scope='asg-joint-original-output-custody-release',pid=pid,nonce=nonce,
+        context_sha256=context_sha256,request_sha256=request_sha256,staging_identity=list(staging_identity),action='probe-owned-output-and-retire')
+    payload=(json.dumps(value,separators=(',',':'))+'\n').encode()
+    if len(payload)>1024:raise _JointOutputPolicyRefusal('release bound')
+    return payload
+
+class _JointOutputReleaseMatcher:
+    """One-use byte consistency. A match is NOT consent or a writable grant."""
+    def __init__(self,expected):
+        if type(expected) is not bytes or not 0<len(expected)<=1024 or not expected.endswith(b'\n'):raise _JointOutputPolicyRefusal('expected packet')
+        self.expected=expected;self.buffer=b'';self.complete=False;self.failed=False;self.stopped=False
+    def feed(self,chunk):
+        if self.complete or self.failed or self.stopped or type(chunk) is not bytes or not chunk:
+            self.failed=True;self.complete=False;raise _JointOutputPolicyRefusal('release inactive')
+        if len(chunk)>len(self.expected)-len(self.buffer):
+            self.failed=True;self.complete=False;raise _JointOutputPolicyRefusal('release bound')
+        self.buffer+=chunk
+        if len(self.buffer)>len(self.expected) or self.buffer!=self.expected[:len(self.buffer)]:
+            self.failed=True;self.complete=False;raise _JointOutputPolicyRefusal('release mismatch')
+        self.complete=self.buffer==self.expected
+        return self.complete
+    def eof(self):
+        if not self.complete:self.failed=True;raise _JointOutputPolicyRefusal('release eof')
+    def stop(self):self.stopped=True
+
+class _JointOutputRoleCompatibility:
+    """Pure state/observation compatibility, never original ownership evidence.
+    A private producer must bind every observation to actual held descriptor and
+    creation epochs before using this policy; supplied observations cannot grant IO.
+    """
+    def __init__(self, original, packet):
+        if type(original) is not _JointOutputRoleSnapshot:raise _JointOutputPolicyRefusal('original shape')
+        if type(packet) is not bytes or not 0<len(packet)<=1024:raise _JointOutputPolicyRefusal('packet bound')
+        try:
+            labels=json.loads(packet)
+            if type(labels) is not dict:raise _JointOutputPolicyRefusal('packet shape')
+        except (TypeError,ValueError,RecursionError) as error:raise _JointOutputPolicyRefusal('packet shape') from error
+        try:expected=_joint_output_release_packet(pid=labels['pid'],nonce=labels['nonce'],context_sha256=labels['context_sha256'],request_sha256=labels['request_sha256'],staging_identity=tuple(labels['staging_identity']))
+        except (KeyError,TypeError,ValueError) as error:raise _JointOutputPolicyRefusal('packet fields') from error
+        if type(packet) is not bytes or packet!=expected:raise _JointOutputPolicyRefusal('noncanonical release')
+        _joint_output_sources(original.source_entries)
+        self.original=original;self.packet=packet;self.matcher=_JointOutputReleaseMatcher(packet)
+        self.nonce=labels['nonce'];self.child_name='output-probe-'+self.nonce;self.marker_name='marker'
+        self.stage_name='stage-parent-'+self.nonce
+        self.body=f"{labels['pid']}:{self.nonce}:{labels['context_sha256']}".encode()
+        if len(self.body)>128 or labels['staging_identity']!=list(original.parents[2].signature[:2]):raise _JointOutputPolicyRefusal('stage binding')
+        self.phase='sealed';self.stopped=False;self.invalidated=False;self.uncertain=False;self.marker_attempted=False
+        self.stage_stamp=original.parents[2].signature;self.child_stamp=None;self.marker_stamp=None
+        if any(not stat.S_ISDIR(p.signature[2]) or p.signature[2]&0o077 or p.inheritable for p in original.parents):raise _JointOutputPolicyRefusal('private original')
+        self.verify_original(original)
+    def fail(self,reason):
+        self.invalidated=True
+        if self.phase not in ('sealed','released'):self.uncertain=True
+        raise _JointOutputPolicyRefusal(reason)
+    def inputs(self,o):
+        if type(o) is not _JointOutputRoleSnapshot or self.invalidated or self.uncertain:self.fail('inactive role')
+        if (o.parents[:2]!=self.original.parents[:2]
+                or _joint_output_sources(o.source_entries)!=_joint_output_sources(self.original.source_entries)
+                or not _joint_output_catalog(o.transport_catalog,_JOINT_OUTPUT_CAPTURED_FILES)
+                or not _joint_output_catalog(o.workspace_catalog,(self.stage_name,))
+                or o.parents[2].path!=self.original.parents[2].path or o.parents[2].inheritable
+                or not _joint_output_same_identity(o.parents[2].signature,self.original.parents[2].signature)
+                or o.stage_entry!=o.parents[2].signature):self.fail('immutable input or stage identity')
+    def current(self,o):
+        self.inputs(o)
+        if o.parents[2].signature!=self.stage_stamp:self.fail('unacknowledged stage metadata')
+        if self.child_stamp is None:
+            if o.stage_catalog or o.child is not None or o.child_entry is not None or o.child_catalog or o.marker is not None or o.marker_entry is not None:self.fail('unexpected output')
+        else:
+            if (not _joint_output_catalog(o.stage_catalog,(self.child_name,)) or o.child is None
+                    or o.child.signature!=self.child_stamp or o.child_entry!=self.child_stamp
+                    or o.child.path!=self.original.parents[2].path+'/'+self.child_name or o.child.inheritable):self.fail('child binding')
+            want=() if self.marker_stamp is None else (self.marker_name,)
+            if not _joint_output_catalog(o.child_catalog,want):self.fail('child catalog')
+            if self.marker_stamp is None:
+                if o.marker is not None or o.marker_entry is not None:self.fail('unexpected marker')
+            elif (o.marker is None or o.marker.signature!=self.marker_stamp or o.marker_entry!=self.marker_stamp
+                    or o.marker.path!=o.child.path+'/'+self.marker_name or o.marker.inheritable):self.fail('marker binding')
+    def verify_original(self,o):
+        self.current(o)
+        if self.phase!='sealed':self.fail('not original phase')
+    def accept_release(self,data):
+        if self.phase!='sealed' or self.stopped:self.fail('release phase')
+        try:self.matcher.feed(data)
+        except _JointOutputPolicyRefusal:self.fail('release refused')
+        if not self.matcher.complete:self.fail('release incomplete')
+        self.phase='released'
+    def begin_create(self,o):
+        if self.phase!='released' or self.stopped or not self.matcher.complete or self.matcher.failed or self.matcher.stopped:self.fail('create phase')
+        self.current(o);self.phase='creating'
+    def ack_created(self,o):
+        if self.phase!='creating' or self.stopped:self.fail('creation unresolved')
+        self.inputs(o)
+        child=o.child
+        if (not _joint_output_catalog(o.stage_catalog,(self.child_name,)) or child is None or o.child_entry!=child.signature
+                or child.path!=self.original.parents[2].path+'/'+self.child_name or child.inheritable
+                or not stat.S_ISDIR(child.signature[2]) or child.signature[2]&0o077
+                or child.signature[7:]!=self.original.parents[2].signature[7:]
+                or o.child_catalog or o.marker is not None or o.marker_entry is not None):self.fail('child witness')
+        self.stage_stamp=o.parents[2].signature;self.child_stamp=child.signature;self.phase='created'
+    def begin_marker(self,o):
+        if self.phase!='created' or self.marker_attempted or self.stopped or self.matcher.failed:self.fail('marker phase')
+        self.current(o);self.marker_attempted=True;self.phase='marker-creating'
+    def ack_marker(self,o):
+        if self.phase!='marker-creating' or self.stopped:self.fail('marker unresolved')
+        self.inputs(o)
+        marker=o.marker
+        if (o.parents[2].signature!=self.stage_stamp or not _joint_output_catalog(o.stage_catalog,(self.child_name,))
+                or o.child is None or o.child.inheritable or o.child.path!=self.original.parents[2].path+'/'+self.child_name or not _joint_output_same_identity(o.child.signature,self.child_stamp)
+                or o.child_entry!=o.child.signature or not _joint_output_catalog(o.child_catalog,(self.marker_name,))
+                or marker is None or o.marker_entry!=marker.signature or marker.inheritable
+                or marker.path!=self.original.parents[2].path+'/'+self.child_name+'/'+self.marker_name
+                or marker.signature[2]!=(stat.S_IFREG|0o600)
+                or marker.signature[3]!=1 or marker.signature[4]!=0
+                or marker.signature[7:]!=self.original.parents[2].signature[7:]):self.fail('marker witness')
+        self.child_stamp=o.child.signature;self.marker_stamp=marker.signature;self.phase='marker-live'
+    def begin_write(self,o):
+        if self.phase!='marker-live' or self.stopped or self.matcher.failed:self.fail('write phase')
+        self.current(o);self.phase='writing'
+    def ack_written(self,o):
+        if self.phase!='writing' or self.stopped:self.fail('write unresolved')
+        self.inputs(o)
+        if (o.parents[2].signature!=self.stage_stamp or o.child is None or o.child.inheritable or o.child.path!=self.original.parents[2].path+'/'+self.child_name or o.child.signature!=self.child_stamp
+                or o.child_entry!=self.child_stamp or not _joint_output_catalog(o.stage_catalog,(self.child_name,))
+                or not _joint_output_catalog(o.child_catalog,(self.marker_name,)) or o.marker is None
+                or o.marker_entry!=o.marker.signature or o.marker.inheritable or o.marker.path!=self.original.parents[2].path+'/'+self.child_name+'/'+self.marker_name or not _joint_output_same_identity(o.marker.signature,self.marker_stamp)
+                or o.marker.signature[3]!=1 or o.marker.signature[4]!=len(self.body)):self.fail('write witness')
+        self.marker_stamp=o.marker.signature;self.phase='written'
+    def readback(self,o,body):
+        if self.phase!='written' or self.stopped:self.fail('readback phase')
+        self.current(o)
+        if type(body) is not bytes or body!=self.body:self.fail('readback bytes')
+        self.phase='verified'
+    def begin_unlink(self,o):
+        if self.phase not in ('marker-live','written','verified'):self.fail('unlink phase')
+        self.current(o);self.phase='unlinking'
+    def ack_unlinked(self,o):
+        if self.phase!='unlinking':self.fail('unlink unresolved')
+        self.inputs(o)
+        if (o.parents[2].signature!=self.stage_stamp or not _joint_output_catalog(o.stage_catalog,(self.child_name,))
+                or o.child is None or o.child.inheritable or o.child.path!=self.original.parents[2].path+'/'+self.child_name or not _joint_output_same_identity(o.child.signature,self.child_stamp)
+                or o.child_entry!=o.child.signature or o.child_catalog or o.marker is not None or o.marker_entry is not None):self.fail('unlink witness')
+        self.child_stamp=o.child.signature;self.marker_stamp=None;self.phase='created'
+    def begin_remove(self,o):
+        if self.phase!='created':self.fail('remove phase')
+        self.current(o)
+        if o.child_catalog:self.fail('nonempty child')
+        self.phase='removing'
+    def ack_removed(self,o):
+        if self.phase!='removing':self.fail('remove unresolved')
+        self.inputs(o)
+        if o.stage_catalog or o.child is not None or o.child_entry is not None or o.child_catalog or o.marker is not None or o.marker_entry is not None:self.fail('remove witness')
+        self.stage_stamp=o.parents[2].signature;self.child_stamp=None;self.marker_stamp=None;self.phase='retired'
+    def stop(self):
+        self.stopped=True;self.matcher.stop()
+        if self.phase in ('creating','marker-creating','writing','unlinking','removing'):self.uncertain=True
+    def unknown(self):self.uncertain=True;self.invalidated=True
+    def retirement_compatible(self,o):
+        if self.phase!='retired' or self.uncertain or self.invalidated:raise _JointOutputPolicyRefusal('retirement unproven')
+        self.current(o)
+        return True
+    def accepted(self,o):return not self.stopped and not self.matcher.failed and not self.matcher.stopped and self.matcher.complete and self.retirement_compatible(o)
+
 if __name__ == '__main__':
     raise SystemExit(main(sys.argv[1:]))

@@ -111,6 +111,8 @@ void _requireOriginalParentPreparation(
 
 @visibleForTesting
 abstract final class ImportedDartOriginalParentPolicy {
+  static String pipeInodeForTesting(int native) =>
+      _jointOutputNativePipeInode(native);
   static List<String> get programs =>
       List.unmodifiable(_NativeFixedProgram.values.map((v) => v.name));
   static void requirePurpose({
@@ -137,6 +139,59 @@ abstract final class ImportedDartOriginalParentPolicy {
       diagnosesSelectedFile: diagnosesSelectedFile,
     );
   }
+
+  static void requireOutputReleasePurpose({
+    required OriginalDartStagingRequest request,
+    required String program,
+    required bool sourceOnly,
+    bool preparesWorkspace = false,
+    bool preparesAnalyzerInputs = false,
+    bool reviewsPublishers = false,
+    bool handshakesAnalyzer = false,
+    bool diagnosesSelectedFile = false,
+  }) => _requireOriginalParentPurpose(
+    request,
+    _NativeFixedProgram.values.singleWhere((v) => v.name == program),
+    jointPurpose: _JointOriginalPrecheckPurpose.outputRelease,
+    sourceOnly: sourceOnly,
+    preparesWorkspace: preparesWorkspace,
+    preparesAnalyzerInputs: preparesAnalyzerInputs,
+    reviewsPublishers: reviewsPublishers,
+    handshakesAnalyzer: handshakesAnalyzer,
+    diagnosesSelectedFile: diagnosesSelectedFile,
+  );
+  static void attemptUnpreparedOutputSeal(OriginalDartStagingRequest request) {
+    final owner = ImportedLinkedDartWorkspaceDirectories();
+    final issuer = Object();
+    final pipes = ImportedLinkedDartOwnedPipes._parentOriginal(
+      request: request,
+      issuer: issuer,
+      checkOwner: () {
+        throw StateError('No native/effect callback may run.');
+      },
+    );
+    _JointOutputInputSeal._mint(request, issuer, pipes, owner, Object());
+  }
+
+  static String outputReleaseFrame({
+    required OriginalDartStagingRequest request,
+    required String context,
+    required int child,
+    required String nonce,
+    required List<int> transport,
+    required List<int> workspace,
+    required List<int> staging,
+    required bool ready,
+  }) => _jointOutputReleaseFrame(
+    request,
+    context,
+    child,
+    nonce,
+    transport,
+    workspace,
+    staging,
+    ready: ready,
+  );
 
   static void requireCapturedPurpose({
     required OriginalDartStagingRequest request,
@@ -683,6 +738,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
     void Function()? afterMetadataFrameForTesting,
     void Function()? afterStagingOutputForTesting,
     void Function()? afterStagingResultForTesting,
+    void Function()? afterJointReleaseCloseForTesting,
     Duration Function()? metadataClockForTesting,
     Duration Function()? observerClockForTesting,
     void Function()? afterCatalogWitnessForTesting,
@@ -709,6 +765,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
        _afterMetadataFrame = afterMetadataFrameForTesting,
        _afterStagingOutput = afterStagingOutputForTesting,
        _afterStagingResult = afterStagingResultForTesting,
+       _afterJointReleaseClose = afterJointReleaseCloseForTesting,
        _metadataClock = metadataClockForTesting,
        _afterTransportClose = afterTransportCloseForTesting,
        _beforePopulationWorker = beforePopulationWorkerForTesting,
@@ -731,6 +788,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
   _NativeFixedMetadataProbe? _metadataProbe;
   _NativeStagingPreflightProbe? _stagingPreflightProbe;
   final void Function()? _afterStagingOutput, _afterStagingResult;
+  final void Function()? _afterJointReleaseClose;
   bool _stageOutputEntered = false, _stageOutputConfirmed = false;
   _Stamp? _stageFinalStamp;
   _NativeFixedObserverProbe? _observerProbe;
@@ -832,6 +890,12 @@ final class ImportedLinkedDartWorkspaceDirectories {
     final anchor = _publishedOutput?._anchor;
     if (anchor == null) throw StateError('Published anchor unavailable.');
     anchor.close();
+  }
+
+  // Fault observation only: no descriptor, permission or retry route escapes.
+  bool get jointOutputEOFUncertainForTesting {
+    final seal = _spawnSetup?._jointOutputSeal;
+    return seal != null && seal._closeAttempted && !seal._eofClosed;
   }
 
   bool get publishedDirectoryAnchorRetiredForTesting =>
@@ -1236,6 +1300,23 @@ final class ImportedLinkedDartWorkspaceDirectories {
     _JointOriginalPrecheckPurpose.sdkRead,
   );
   @visibleForTesting
+  Future<void> prepareJointOutputReleaseOnlyForTesting({
+    required ImportedJointDartDiagnosticsRequest request,
+    required String nonce,
+    required Map<String, String> assets,
+    required int budgetMilliseconds,
+  }) => _prepare(
+    OriginalDartStagingRequest.joint(request),
+    (borrow) async {
+      borrow.installFixedActions();
+      await borrow.runFixedStagingPreflightForTesting();
+    },
+    _NativeSealedHandoffInput(nonce, assets, budgetMilliseconds),
+    nonce,
+    true,
+    _JointOriginalPrecheckPurpose.outputRelease,
+  );
+  @visibleForTesting
   Future<void> prepareJointOriginalInputCustodyOnlyForTesting({
     required ImportedJointDartDiagnosticsRequest request,
     required String nonce,
@@ -1500,12 +1581,25 @@ final class ImportedLinkedDartWorkspaceDirectories {
     );
     _ownedPipes = pipes; // Retain before the first native pipe return.
     pipes._parentPrepare(request: request, issuer: _admissionOwner);
+    final outputSeal =
+        jointPurpose == _JointOriginalPrecheckPurpose.outputRelease
+        ? _JointOutputInputSeal._mint(
+            request,
+            _admissionOwner,
+            pipes,
+            this,
+            epoch,
+          )
+        : null;
     void lifetimeCheck() {
       baseCheck();
       if (!pipes.prepared) throw StateError('Original pipe borrow inactive.');
       for (final endpoint in pipes._endpoints) {
-        endpoint.verify(configured: true);
+        if (outputSeal?._permitsClosedWriter(endpoint) != true) {
+          endpoint.verify(configured: true);
+        }
       }
+      outputSeal?.verify();
     }
 
     lifetimeCheck();
@@ -1541,12 +1635,21 @@ final class ImportedLinkedDartWorkspaceDirectories {
       List.unmodifiable(sources),
       _stageParentHandle != null,
     );
+    plan._jointOutputSeal = outputSeal;
     plan._verify();
     final setup = ImportedLinkedDartSpawnSetup._parentOriginal(
       request: request,
       issuer: _admissionOwner,
       checkOwner: lifetimeCheck,
     );
+    setup._jointOutputSeal = outputSeal;
+    if (outputSeal != null) {
+      outputSeal.bind(
+        plan,
+        setup,
+        sealed!.population.payload.launch.contextJson,
+      );
+    }
     _spawnSetup = setup; // Retain before opaque init/partial failure.
     setup._parentPrepare(request: request, issuer: _admissionOwner);
     var consumed = false;
@@ -1705,7 +1808,15 @@ final class ImportedLinkedDartWorkspaceDirectories {
             : _observerStartup!,
         () =>
             request._isJoint &&
-                jointPurpose == _JointOriginalPrecheckPurpose.inputCustody
+                jointPurpose == _JointOriginalPrecheckPurpose.outputRelease
+            ? _NativeFixedCall.jointOutputReleasePrecheck(
+                _preparedPython!,
+                launch.contextJson,
+                setup,
+                checkCall,
+              )
+            : request._isJoint &&
+                  jointPurpose == _JointOriginalPrecheckPurpose.inputCustody
             ? _NativeFixedCall.jointOriginalInputCustodyPrecheck(
                 _preparedPython!,
                 launch.contextJson,
