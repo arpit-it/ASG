@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../controllers/imported_joint_dart_sdk_review_controller.dart';
 import '../models/imported_joint_dart_diagnostics.dart'
-    show JointDiagnosticsReviewDetails;
+    show JointDiagnosticsFileDetails, JointDiagnosticsReviewDetails;
 
 class ImportedJointDartSdkReviewScreen extends StatefulWidget {
   const ImportedJointDartSdkReviewScreen({super.key, required this.controller});
@@ -179,6 +179,20 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
                     'The request matched the saved inputs at the last check.',
                   ),
                   _RecheckedSdkDetails(checked),
+                  if (c.fileReview case final file?)
+                    _ComparedFileDetails(file)
+                  else ...[
+                    if (c.workerBlocked)
+                      const Text(
+                        'Another source worker is active. Try again after it finishes.',
+                      ),
+                    OutlinedButton(
+                      onPressed: c.busy
+                          ? null
+                          : () => c.reviewFileChanges(value, preview),
+                      child: const Text('Review file changes'),
+                    ),
+                  ],
                 ],
                 const Text(
                   'Preview only. No analysis ran and no files changed.',
@@ -196,6 +210,46 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
             ],
           const Text(
             'SDK hashes identify bytes, not trusted tools. This observation authorizes no execution, mutation, model sharing or subsequent operation.',
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _ComparedFileDetails extends StatelessWidget {
+  const _ComparedFileDetails(this.file);
+
+  final JointDiagnosticsFileDetails file;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SelectableText(
+            'Compared file: ${file.selectedPath}',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 12),
+          SelectableText('Original copy: ${file.originalCopy}'),
+          SelectableText('Original size: ${file.beforeByteLength} UTF-8 bytes'),
+          SelectableText('Original SHA-256: ${file.beforeSha256}'),
+          const Divider(height: 24),
+          SelectableText('Proposed copy: ${file.proposedCopy}'),
+          SelectableText('Proposed size: ${file.afterByteLength} UTF-8 bytes'),
+          SelectableText('Proposed SHA-256: ${file.afterSha256}'),
+          const Divider(height: 24),
+          SelectableText('Compared: ${file.comparedAt.toIso8601String()}'),
+          SelectableText(
+            'Comparison receipt SHA-256: ${file.comparisonReceiptDigest}',
+          ),
+          SelectableText('Reviewed request SHA-256: ${file.requestDigest}'),
+          const SizedBox(height: 12),
+          const Text(
+            'This review did not modify either copy or authorize staging or analysis.',
           ),
         ],
       ),

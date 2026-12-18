@@ -4,7 +4,7 @@ import 'dart:async';
 import 'dart:math';
 
 import '../models/imported_joint_dart_diagnostics.dart'
-    show JointDiagnosticsReviewDetails;
+    show JointDiagnosticsFileDetails, JointDiagnosticsReviewDetails;
 import '../models/imported_joint_dart_sdk_review.dart';
 import '../models/imported_joint_commit_edit_comparison_request.dart';
 import '../models/imported_joint_commit_edit_comparison_observation.dart';
@@ -135,6 +135,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
     JointDiagnosticsPreview preview,
     String runId,
     JointDiagnosticsReviewDetails? details,
+    JointDiagnosticsFileDetails? file,
   })?
   _diagnosticsPreview;
 
@@ -366,6 +367,57 @@ class ImportedJointDartSdkReviewController extends BaseController {
     JointDiagnosticsPreview displayed,
   ) => _preparePreview(expected, recheck: displayed, forOriginal: true);
 
+  JointDiagnosticsFileDetails? get fileReview =>
+      diagnosticsReview == null ? null : _diagnosticsPreview?.file;
+
+  /// Publish only the two file identities after the handoff survives the
+  /// completion notification. The full request stays out of display state.
+  Future<void> reviewFileChanges(
+    ImportedJointDartSdkReviewObservation expected,
+    JointDiagnosticsPreview displayed,
+  ) async {
+    if (isDisposed ||
+        busy ||
+        !identical(expected, _result) ||
+        _diagnosticsPreview?.preview != displayed ||
+        _diagnosticsPreview?.details == null) {
+      return;
+    }
+    // A tap may be the first witness to a saved-input conflict. Unlike a
+    // getter used during build, the action must refresh the obsolete screen.
+    final checked = diagnosticsReview;
+    if (checked == null) {
+      if (!isDisposed && identical(expected, _result) && !_resultValid) {
+        _error = 'Saved inputs changed. Prepare the SDK review again.';
+        update();
+      }
+      return;
+    }
+
+    final preparing = prepareOriginalRequest(expected, displayed);
+    final generation = _generation;
+    final packet = await preparing;
+    if (generation != _generation ||
+        busy ||
+        !identical(expected, _result) ||
+        diagnosticsReview != checked) {
+      return;
+    }
+    if (workerBlocked) {
+      update();
+      return;
+    }
+    final saved = _diagnosticsPreview;
+    if (packet == null || saved == null) return;
+    _diagnosticsPreview = (
+      preview: saved.preview,
+      runId: saved.runId,
+      details: saved.details,
+      file: packet.request.fileDetails,
+    );
+    update();
+  }
+
   Future<JointDartStagingRequest?> _preparePreview(
     ImportedJointDartSdkReviewObservation expected, {
     JointDiagnosticsPreview? recheck,
@@ -433,6 +485,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
         preview: preview,
         runId: data.runId,
         details: details,
+        file: null,
       );
       if (forOriginal) prepared = JointDartStagingRequest(data);
     } on JointSdkSelectionUnconfirmed {

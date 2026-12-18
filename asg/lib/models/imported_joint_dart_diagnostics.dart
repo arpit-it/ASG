@@ -147,6 +147,21 @@ typedef JointDiagnosticsReviewDetails = ({
   DateTime recordedAt,
 });
 
+/// Selected file identities from the dated comparison. These display fields
+/// carry no source text, private run ID or permission to access either copy.
+typedef JointDiagnosticsFileDetails = ({
+  String selectedPath,
+  String originalCopy,
+  String proposedCopy,
+  int beforeByteLength,
+  int afterByteLength,
+  String beforeSha256,
+  String afterSha256,
+  DateTime comparedAt,
+  String comparisonReceiptDigest,
+  String requestDigest,
+});
+
 /// Isolated selected-text intent; current labels and restored receipts confer no
 /// SDK trust, read consent, mutation or analyzer execution authority.
 final class ImportedJointDartDiagnosticsRequest {
@@ -177,6 +192,18 @@ final class ImportedJointDartDiagnosticsRequest {
     sdkReviewReceiptDigest: sdkReviewReceiptDigest,
     comparisonDigest: comparison.digest,
     recordedAt: sdkReviewObservation.recordedAt,
+  );
+  JointDiagnosticsFileDetails get fileDetails => (
+    selectedPath: selectedPath,
+    originalCopy: comparison.originalCopy,
+    proposedCopy: comparison.proposedCopy,
+    beforeByteLength: comparison.beforeByteLength,
+    afterByteLength: comparison.afterByteLength,
+    beforeSha256: comparison.beforeHash,
+    afterSha256: comparison.afterHash,
+    comparedAt: sdkReviewRequest.comparisonObservation.recordedAt,
+    comparisonReceiptDigest: sdkReviewRequest.comparisonReceiptDigest,
+    requestDigest: digest,
   );
   String get selectedPath => comparison.selectedPath;
   String get root => comparison.root;
