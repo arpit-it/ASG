@@ -452,13 +452,16 @@ class ImportedJointDartSdkReviewController extends BaseController {
     bool forOriginal = false,
   }) async {
     final review = _request;
+    final selected = _selected;
     final previousGeneration = _generation;
-    final saved = recheck == null ? null : _diagnosticsPreview;
+    final previous = _diagnosticsPreview;
+    final saved = recheck == null ? null : previous;
     if (recheck != null && saved?.preview != recheck) return null;
     if (forOriginal && (saved?.details == null || workerBlocked)) return null;
     if (isDisposed ||
         busy ||
         review == null ||
+        selected == null ||
         !expected.reviewed ||
         !identical(expected, _result) ||
         !identical(review, _resultRequest) ||
@@ -472,6 +475,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
     void requireCurrent() {
       _success(generation);
       if (!identical(review, _request) ||
+          !identical(selected, _selected) ||
           !identical(expected, _result) ||
           cleanupUncertain) {
         throw StateError('The SDK observation changed.');
@@ -492,6 +496,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
     try {
       requireCurrent();
       final data = await store.prepareDiagnosticsIntent(
+        selected: selected,
         review: review,
         receipt: expected,
         runId: saved?.runId ?? _nonce(),
@@ -516,6 +521,16 @@ class ImportedJointDartSdkReviewController extends BaseController {
         file: null,
       );
       if (forOriginal) prepared = JointDartStagingRequest(data);
+    } on JointSdkWorkerBusy {
+      // No saved records were checked under a lease. Only the same live
+      // observation may keep its earlier request for an explicit retry.
+      if (generation == _generation && resultCurrent) {
+        _diagnosticsPreview = previous;
+        if (previous == null) {
+          _error =
+              'Another source worker is active. Try again after it finishes.';
+        }
+      }
     } on JointSdkSelectionUnconfirmed {
       if (!isDisposed && generation == _generation) {
         _resultValid = false;

@@ -80,6 +80,11 @@ final class ImportedJointDartSdkReviewSelection {
   Map<String, String?> get inputs => compared.inputs;
 }
 
+/// A different worker owns the lease before verification can start.
+final class JointSdkWorkerBusy extends StateError {
+  JointSdkWorkerBusy() : super('Another source worker is active.');
+}
+
 /// A cached observation cannot stay current when its saved selection
 /// could not be rebuilt or verified against the durable records.
 final class JointSdkSelectionUnconfirmed extends StateError {
@@ -219,9 +224,11 @@ class ImportedJointDartSdkReviewStore {
     return result;
   }
 
-  /// Prepares request data only. The live review owner must reject withdrawal
+  /// Recheck the SDK review's original selection on both sides of the codec.
+  /// This prepares data only. The live owner must still reject withdrawal
   /// or replacement in [requireCurrent] at every asynchronous boundary.
   Future<ImportedJointDartDiagnosticsRequest> prepareDiagnosticsIntent({
+    required ImportedJointDartSdkReviewSelection selected,
     required ImportedJointDartSdkReviewRequest review,
     required ImportedJointDartSdkReviewObservation receipt,
     required String runId,
@@ -230,22 +237,19 @@ class ImportedJointDartSdkReviewStore {
     if (!receipt.reviewed || !receipt.request.matches(review)) {
       throw StateError('A matching SDK identity review is required.');
     }
+    if (!identical(selected._owner, this) ||
+        !selected.request.matches(review.comparison) ||
+        selected.observation.recordJson !=
+            review.comparisonObservation.recordJson) {
+      throw JointSdkSelectionUnconfirmed();
+    }
     requireCurrent();
+    // Distinguish contention before acquisition from losing an owned lease.
+    if (readBusy) throw JointSdkWorkerBusy();
     final lease = acquire();
-    Future<ImportedJointDartSdkReviewSelection> verifySelection([
-      ImportedJointDartSdkReviewSelection? original,
-    ]) async {
+    Future<void> verifySelection() async {
       try {
-        final selected =
-            original ??
-            await select(
-              review.comparison,
-              review.comparisonObservation,
-              lease: lease,
-              alive: requireCurrent,
-            );
         await verify(selected, requireCurrent, lease: lease);
-        return selected;
       } catch (_) {
         // Losing ownership or withdrawing the preview is independent of
         // whether this saved comparison is still valid.
@@ -256,7 +260,7 @@ class ImportedJointDartSdkReviewStore {
     }
 
     try {
-      final selected = await verifySelection();
+      await verifySelection();
       requireCurrent();
       requireLease(lease);
       final intent = await _diagnostics((
@@ -273,7 +277,7 @@ class ImportedJointDartSdkReviewStore {
           'The diagnostics preview does not match the SDK review.',
         );
       }
-      await verifySelection(selected);
+      await verifySelection();
       requireCurrent();
       requireLease(lease);
       return intent;

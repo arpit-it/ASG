@@ -466,6 +466,84 @@ void main() {
     },
   );
 
+  for (final phase in [
+    'before entry',
+    'busy notification',
+    'changed inputs',
+    'Stop',
+  ]) {
+    test('checked preview recheck with foreign worker at $phase', () async {
+      final records = ready(), host = SdkHost()..reviewed = true;
+      var runs = 0;
+      final owner = previewOwner(
+        records,
+        host,
+        runner: (job) async {
+          runs++;
+          return runJointDiagnosticsIntentJob(job);
+        },
+      );
+      addTearDown(() async {
+        owner.dispose();
+        await owner.cleanupFuture;
+      });
+      await owner.load('/sdk');
+      await owner.reviewSdk(owner.request!);
+      final receipt = owner.result!;
+      await owner.previewDiagnostics(receipt);
+      final shown = owner.diagnosticsPreview!;
+      await owner.recheckDiagnostics(receipt, shown);
+      await owner.reviewFileChanges(receipt, shown);
+      final checked = owner.diagnosticsReview!, file = owner.fileReview!;
+      final writes = records.writes.length, prepared = runs;
+      final folders = records.values[InspectedFolderStore.key]!;
+      late Object foreign;
+      void onBusy() {
+        if (!owner.busy) return;
+        owner.removeListener(onBusy);
+        foreign = owner.store.acquire();
+        if (phase == 'changed inputs') {
+          records.values[InspectedFolderStore.key] = '[]';
+        }
+        if (phase == 'Stop') unawaited(owner.stop());
+      }
+
+      if (phase == 'before entry') {
+        foreign = owner.store.acquire();
+      } else {
+        owner.addListener(onBusy);
+      }
+      try {
+        await owner.recheckDiagnostics(receipt, shown);
+        owner.store.requireLease(foreign);
+        expect(records.writes, hasLength(writes));
+        expect(runs, prepared);
+      } finally {
+        owner.store.release(foreign);
+      }
+      // Restoring bytes must not revive a conflict witnessed by the recheck.
+      records.values[InspectedFolderStore.key] = folders;
+      expect(owner.result, same(receipt));
+      expect(owner.resultCurrent, phase != 'changed inputs');
+      expect(owner.preparationStopped, phase == 'Stop');
+      if (phase == 'changed inputs' || phase == 'Stop') {
+        expect(owner.diagnosticsReview, isNull);
+        expect(owner.fileReview, isNull);
+      } else {
+        expect(owner.diagnosticsReview, checked);
+        expect(owner.fileReview, file);
+        await owner.recheckDiagnostics(receipt, shown);
+        expect(runs, prepared + 1);
+        expect(owner.diagnosticsReview, checked);
+        expect(owner.error, isNull);
+      }
+      expect(owner.store.readBusy, isFalse);
+      expect(host.calls, 1);
+      expect(host.cancels, 0);
+      expect(records.writes, everyElement(isEmpty));
+    });
+  }
+
   for (final mode in ['Stop', 'foreign lease', 'codec error', 'wrong run']) {
     test(
       'preview $mode preserves the current SDK observation and allows retry',
