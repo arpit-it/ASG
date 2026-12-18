@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/views/imported_joint_commit_edit_comparison_screen.dart';
+import 'package:asg/views/imported_joint_dart_sdk_review_screen.dart';
 import 'package:asg/controllers/imported_joint_commit_edit_controller.dart';
 import 'package:asg/services/imported_joint_commit_edit_store.dart';
 
@@ -27,6 +28,64 @@ Future<void> reveal(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
+  for (final mode in [
+    'current',
+    'cancel',
+    'conflict',
+    'retire',
+    'foreign lease',
+  ]) {
+    testWidgets('SDK entry checks the saved pair at confirmation with $mode', (
+      t,
+    ) async {
+      final records = ready(), host = f.Host();
+      final c = f.controller(records, host);
+      await t.pumpWidget(
+        MaterialApp(
+          home: ImportedJointCommitEditComparisonScreen(controller: c),
+        ),
+      );
+      await t.pumpAndSettle();
+      await reveal(t, find.text('Compare current copies'));
+      await t.tap(find.text('Compare current copies'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Allow one comparison read'));
+      await t.pumpAndSettle();
+      await reveal(t, find.text('Open separate SDK identity review'));
+      await t.tap(find.text('Open separate SDK identity review'));
+      await t.pumpAndSettle();
+      final other = mode == 'foreign lease' ? c.store.acquire() : null;
+      var checks = 0;
+      records.beforeCommit = () {
+        checks++;
+        expect(c.store.acquire, throwsStateError);
+        if (mode == 'conflict') throw StateError('private record conflict');
+        if (mode == 'retire') c.dispose();
+      };
+      await t.tap(find.text(mode == 'cancel' ? 'Cancel' : 'Open SDK review'));
+      await t.pumpAndSettle();
+      expect(
+        find.byType(ImportedJointDartSdkReviewScreen),
+        mode == 'current' ? findsOneWidget : findsNothing,
+      );
+      expect(checks, mode == 'cancel' || other != null ? 0 : 1);
+      if (other != null) {
+        c.store.requireLease(other);
+        c.store.release(other);
+      }
+      expect(host.calls, 1);
+      expect(c.store.readBusy, isFalse);
+      expect(records.writes, everyElement(isEmpty));
+      if (mode == 'conflict') {
+        expect(c.resultCurrent, isFalse);
+        expect(c.error, isNot(contains('private')));
+      }
+      await t.pumpWidget(const SizedBox());
+      await c.cleanupFuture;
+      expect(t.takeException(), isNull);
+    });
+  }
+
   testWidgets(
     'opening and cancelling have zero host effects; exact one-use permission publishes dated result',
     (tester) async {

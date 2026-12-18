@@ -51,6 +51,7 @@ class ImportedJointCommitEditComparisonController extends BaseController {
 
   bool _busy = false,
       _checking = false,
+      _verifyingHandoff = false,
       _stopped = false,
       _ready = false,
       _resultValid = false,
@@ -71,8 +72,23 @@ class ImportedJointCommitEditComparisonController extends BaseController {
   bool get busy => _busy || _inFlight || _cancelPending || _disposePending;
   bool get cleanupUncertain => _cleanupBlocked || !host.cleanupConfirmed;
   bool get workerBlocked => store.readBusy && _lease == null;
+  bool get verifyingHandoff => _verifyingHandoff;
   bool get canStop =>
-      !isDisposed && _busy && _checking && _lease != null && !_stopped;
+      !isDisposed &&
+      _busy &&
+      (_checking || _verifyingHandoff) &&
+      _lease != null &&
+      !_stopped;
+  bool get canOpenSdk =>
+      !isDisposed &&
+      !busy &&
+      !cleanupUncertain &&
+      !store.readBusy &&
+      _result?.status == ImportedJointCommitEditComparisonStatus.matching &&
+      resultCurrent &&
+      !busy &&
+      !cleanupUncertain &&
+      !store.readBusy;
   bool get canCompare =>
       !isDisposed &&
       !busy &&
@@ -251,8 +267,77 @@ class ImportedJointCommitEditComparisonController extends BaseController {
     }
   }
 
+  /// A cached comparison can outlive changes to the durable records. Check the
+  /// exact pair under a fresh lease after confirmation. No SDK read is granted.
+  Future<bool> verifySdkHandoff(
+    ImportedJointCommitEditComparisonRequest expected,
+    ImportedJointCommitEditComparisonObservation observation,
+  ) async {
+    final selected = _selected;
+    if (selected == null ||
+        !identical(expected, selected.request) ||
+        !identical(expected, _resultRequest) ||
+        !identical(observation, _result) ||
+        !canOpenSdk) {
+      return false;
+    }
+    final Object lease;
+    try {
+      lease = store.acquire();
+    } catch (_) {
+      _error =
+          'Another source worker is active. Wait for cleanup and try again.';
+      update();
+      return false;
+    }
+    _lease = lease;
+    final generation = ++_generation;
+    _busy = true;
+    _verifyingHandoff = true;
+    _error = null;
+    update();
+    void check() {
+      _success(generation);
+      if (cleanupUncertain ||
+          !identical(selected, _selected) ||
+          !identical(observation, _result) ||
+          !_resultValid) {
+        throw StateError('Comparison changed.');
+      }
+    }
+
+    try {
+      check();
+      await store.verify(selected, check, lease: lease);
+      check();
+    } catch (_) {
+      if (!isDisposed && generation == _generation) {
+        _resultValid = false;
+        _error = 'The saved copies could not be confirmed. Reopen history and compare again.';
+      }
+      return false;
+    } finally {
+      _releaseIfSafe();
+      _verifyingHandoff = false;
+      _busy = false;
+      update();
+    }
+    return generation == _generation &&
+        canOpenSdk &&
+        identical(expected, _resultRequest) &&
+        identical(observation, _result);
+  }
+
   Future<void> stop() async {
     if (!canStop) return;
+    if (_verifyingHandoff) {
+      // The pending store frame releases its own lease once it settles.
+      _generation++;
+      _verifyingHandoff = false;
+      _error = 'SDK review opening cancelled.';
+      update();
+      return;
+    }
     _stopped = true;
     await _cancelOwned(notify: true);
   }
