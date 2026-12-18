@@ -42755,3 +42755,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F20-JC1 and F20-JE1 / #404 original and proposed copy review retirement delivered by PR #1355 on signed main `b7676ac8`. Fresh review 6418855857 and required GitHub Actions run 50399181027 covered `14fa177f`.
 
   - **F20-JO1 / #404, verify the displayed review against its saved inputs** — Started. Offer an explicit one-time check from the expanded file and SDK review. Show the path and digest, rebuild only for that owner and generation and match all nine saved records before and after preparation. Reject changed records, a replaced review with the same digest, a busy worker, Stop or discard. Confirm again after contention. Cancel and dismiss must make no durable call. Show a revocable result at 360 pixels without rereading the SDK or copies, writing records, staging or granting execution.
+
+  - F20-JO1 / #404 explicit verification of displayed saved inputs delivered by PR #1356 on signed main `d2f01098`. Fresh review 6419356797 and required GitHub Actions run 50405647920 covered `12cb245f`.
+
+  - **F20-JR1 / #404, retire an original-copy recheck after a saved input change** — Started. A witnessed selection conflict must keep the old confirmation and result retired after the bytes are restored. Withdraw stale paths on tap and every dialog return. Block late success during an active read. Preserve historical observations, Stop and lease ownership. A stale callback cannot retire a replacement with the same digest. Require reload and fresh consent.

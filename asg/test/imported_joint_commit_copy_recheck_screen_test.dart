@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:asg/views/imported_joint_commit_copy_recheck_screen.dart';
 import 'package:asg/views/imported_joint_commit_copy_screen.dart';
 import 'package:asg/controllers/imported_joint_commit_copy_controller.dart';
 import 'package:asg/controllers/imported_joint_commit_copy_recheck_controller.dart';
+import 'package:asg/models/runtime_setup.dart';
 import 'package:asg/services/imported_joint_commit_copy_recheck_store.dart';
 import 'package:asg/services/imported_joint_commit_copy_store.dart';
 
@@ -22,6 +24,83 @@ import 'imported_joint_commit_copy_recheck_store_test.dart'
 import 'imported_commit_copy_screen_test.dart' show reveal;
 
 void main() {
+  for (final action in ['tap', 'confirm', 'cancel', 'dismiss', 'restore']) {
+    testWidgets('silent runtime change retires original recheck on $action', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1000, 2400);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final records = await jointRecheckRecords(),
+          host = fixture.JointRecheckHost();
+      final c = fixture.jointRecheckController(records, host);
+      await tester.pumpWidget(
+        MaterialApp(home: ImportedJointCommitCopyRecheckScreen(controller: c)),
+      );
+      await tester.pumpAndSettle();
+      final request = c.request!, before = Map.of(records.values);
+      final checks = records.updatesSeen.length;
+      final read = find.text('Read all copy contents once');
+      final python = find.text('Current trusted Python: ${request.python}');
+      expect(python, findsOneWidget);
+      if (action != 'tap') {
+        await tester.tap(read);
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsOneWidget);
+      }
+      const key = ImportedJointCommitCopyRecheckStore.runtimeKey;
+      records.values[key] = jsonEncode(
+        RuntimeSetup(python: '/trusted/other').toJson(),
+      );
+      if (action == 'restore') {
+        expect(c.canRecheck, isFalse);
+        records.values.addAll(before);
+      }
+      if (action == 'dismiss') {
+        await tester.tapAt(const Offset(5, 5));
+      } else {
+        await tester.tap(switch (action) {
+          'tap' => read,
+          'cancel' => find.text('Cancel'),
+          _ => find.text('Confirm read-only check'),
+        });
+      }
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(host.calls, 0);
+      expect(records.updatesSeen, hasLength(checks));
+      expect(c.store.readBusy, isFalse);
+      expect(python, findsNothing);
+      expect(find.text('Recheck: ${request.recheckId}'), findsNothing);
+      expect(find.textContaining('Reviewed inputs changed.'), findsOneWidget);
+      expect(find.text('Saved original copy — historical'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Read all copy contents once'),
+            )
+            .onPressed,
+        isNull,
+      );
+      records.values.addAll(before);
+      c.update();
+      await tester.pumpAndSettle();
+      expect(c.canRecheck, isFalse);
+      expect(python, findsNothing);
+      await tester.tap(find.text('Reload copy review'));
+      await tester.pumpAndSettle();
+      expect(c.request, isNot(same(request)));
+      expect(c.canRecheck, isTrue);
+      expect(python, findsOneWidget);
+      expect(host.calls, 0);
+      expect(records.values, before);
+      expect(records.updatesSeen, everyElement(isEmpty));
+      await tester.pumpWidget(const SizedBox());
+      await c.cleanupFuture;
+    });
+  }
+
   testWidgets('failed reload removes active details and retains history', (
     tester,
   ) async {

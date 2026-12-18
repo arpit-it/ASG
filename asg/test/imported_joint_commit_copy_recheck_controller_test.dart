@@ -160,6 +160,122 @@ Future<void> waitFrameUntil(bool Function() condition) async {
 
 void main() {
   test(
+    'a stale dialog action leaves an identical replacement usable',
+    () async {
+      final records = await jointRecheckRecords(), host = JointRecheckHost();
+      final c = ImportedJointCommitCopyRecheckController(
+        root: '/project',
+        store: ImportedJointCommitCopyRecheckStore(records),
+        host: host,
+        recheckId: () => '1' * 32,
+      );
+      addTearDown(() async {
+        c.dispose();
+        await c.cleanupFuture;
+      });
+      await c.load();
+      final first = c.request!;
+      await c.load();
+      final replacement = c.request!, checks = records.updatesSeen.length;
+      expect(replacement, isNot(same(first)));
+      expect(replacement.requestJson, first.requestJson);
+      expect(c.checkRecheckAction(first), isFalse);
+      expect(host.calls, 0);
+      expect(records.updatesSeen, hasLength(checks));
+      expect(c.request, same(replacement));
+      expect(c.canRecheck, isTrue);
+      expect(c.error, isNull);
+      await c.recheck(replacement);
+      expect(host.calls, 1);
+      expect(host.received, same(replacement));
+      expect(c.resultCurrent, isTrue);
+      expect(records.updatesSeen, everyElement(isEmpty));
+    },
+  );
+
+  for (final witness in ['canRecheck', 'resultCurrent', 'stale']) {
+    test(
+      'witnessed conflict through $witness survives byte restoration',
+      () async {
+        final records = await jointRecheckRecords(), host = JointRecheckHost();
+        final c = jointRecheckController(records, host);
+        addTearDown(() async {
+          c.dispose();
+          await c.cleanupFuture;
+        });
+        await c.load();
+        final shown = c.request!, before = Map.of(records.values);
+        if (witness != 'canRecheck') await c.recheck(shown);
+        final observed = c.result, checks = records.updatesSeen.length;
+        var notifications = 0;
+        c.addListener(() => notifications++);
+        records.values[InspectedFolderStore.key] = 'changed';
+        expect(switch (witness) {
+          'canRecheck' => !c.canRecheck,
+          'resultCurrent' => !c.resultCurrent,
+          _ => c.stale,
+        }, isTrue);
+        records.values.addAll(before);
+        expect(c.stale, isTrue);
+        expect(c.canRecheck, isFalse);
+        expect(c.resultCurrent, isFalse);
+        expect(notifications, 0);
+        expect(c.result, same(observed));
+        expect(records.updatesSeen, hasLength(checks));
+        await c.load();
+        expect(c.request, isNot(same(shown)));
+        expect(c.canRecheck, isTrue);
+        expect(c.resultCurrent, isFalse);
+        await c.recheck(c.request!);
+        expect(c.resultCurrent, isTrue);
+        expect(host.calls, observed == null ? 1 : 2);
+        expect(records.values, before);
+        expect(records.updatesSeen, everyElement(isEmpty));
+      },
+    );
+  }
+
+  for (final phase in ['before dispatch', 'during read']) {
+    test('restoration $phase cannot revive a witnessed conflict', () async {
+      final records = await jointRecheckRecords(), host = JointRecheckHost();
+      final c = jointRecheckController(records, host);
+      addTearDown(() async {
+        c.dispose();
+        await c.cleanupFuture;
+      });
+      await c.load();
+      final before = Map.of(records.values), shown = c.request!;
+      var stale = false;
+      void change() {
+        records.values[InspectedFolderStore.key] = 'changed';
+        stale = c.stale;
+        records.values.addAll(before);
+      }
+
+      if (phase == 'before dispatch') {
+        records.beforeAuthorize = change;
+      } else {
+        host.onRead = change;
+      }
+      await c.recheck(shown);
+      expect(stale, isTrue);
+      expect(host.calls, phase == 'before dispatch' ? 0 : 1);
+      expect(c.result, isNull);
+      expect(c.resultCurrent, isFalse);
+      if (phase == 'during read') {
+        expect(c.lastObservedRequest, same(shown));
+        expect(c.lastObserved, isNotNull);
+      }
+      expect(c.store.readBusy, isFalse);
+      expect(c.canRecheck, isFalse);
+      expect(records.values, before);
+      expect(records.updatesSeen, everyElement(isEmpty));
+      await c.load();
+      expect(c.canRecheck, isTrue);
+    });
+  }
+
+  test(
     'reload withdraws the request immediately but retains dated evidence',
     () async {
       final records = await jointRecheckRecords(), host = JointRecheckHost();
