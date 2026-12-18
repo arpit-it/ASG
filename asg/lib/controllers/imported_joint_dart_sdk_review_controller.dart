@@ -10,6 +10,13 @@ import '../services/imported_joint_dart_sdk_review_host.dart';
 import '../services/imported_joint_dart_sdk_review_store.dart';
 import 'base_controller.dart';
 
+typedef JointDiagnosticsPreview = ({
+  String selectedPath,
+  int proposedByteLength,
+  String proposedSha256,
+  String digest,
+});
+
 class ImportedJointDartSdkReviewController extends BaseController {
   ImportedJointDartSdkReviewController({
     required this.compared,
@@ -101,8 +108,8 @@ class ImportedJointDartSdkReviewController extends BaseController {
     }
   }
 
-  ({String selectedPath, String digest})? _diagnosticsPreview;
-  ({String selectedPath, String digest})? get diagnosticsPreview =>
+  JointDiagnosticsPreview? _diagnosticsPreview;
+  JointDiagnosticsPreview? get diagnosticsPreview =>
       _diagnosticsPreview != null && !cleanupUncertain && resultCurrent
       ? _diagnosticsPreview
       : null;
@@ -349,6 +356,8 @@ class ImportedJointDartSdkReviewController extends BaseController {
       requireCurrent();
       _diagnosticsPreview = (
         selectedPath: data.selectedPath,
+        proposedByteLength: data.comparison.afterByteLength,
+        proposedSha256: data.comparison.afterHash,
         digest: data.digest,
       );
     } on JointSdkSelectionUnconfirmed {

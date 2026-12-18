@@ -34,7 +34,20 @@ void main() {
       await t.tap(find.text('Read SDK identity'));
       await t.pumpAndSettle();
       expect(c.resultCurrent, isTrue);
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(360, 800);
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      await t.pumpAndSettle();
       await reveal(t, preview);
+      final size = find.text(
+        'Proposed file size (UTF-8 bytes): ${c.compared.afterByteLength}',
+      );
+      final digest = find.text(
+        'Proposed file SHA-256: ${c.compared.afterHash}',
+      );
+      expect(size, findsNothing);
+      expect(digest, findsNothing);
       expect(find.textContaining('Request SHA-256:'), findsNothing);
       await t.tap(preview);
       await t.pumpAndSettle();
@@ -43,11 +56,31 @@ void main() {
         find.text('Selected file: ${c.compared.selectedPath}'),
         findsOneWidget,
       );
+      expect(size, findsOneWidget);
+      expect(digest, findsOneWidget);
+      expect(
+        find.text('Request SHA-256: ${c.diagnosticsPreview!.digest}'),
+        findsOneWidget,
+      );
+      for (final body in [
+        'String greeting()',
+        'literal untrusted source',
+        '/PRIVATE_LITERAL/document',
+        'Review greeting only',
+      ]) {
+        expect(
+          find.textContaining(body, findRichText: true, skipOffstage: false),
+          findsNothing,
+        );
+      }
+      expect(t.takeException(), isNull);
       expect(find.textContaining('No analysis ran'), findsOneWidget);
       expect(host.calls, 1);
       expect(records.writes.every((m) => m.isEmpty), isTrue);
       c.sdkFolderEdited();
       await t.pumpAndSettle();
+      expect(size, findsNothing);
+      expect(digest, findsNothing);
       expect(find.textContaining('Request SHA-256:'), findsNothing);
       expect(preview, findsNothing);
       await t.pumpWidget(const SizedBox());
