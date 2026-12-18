@@ -615,6 +615,31 @@ class FullMarkerOriginNegativeTests(OriginNegativeTests):
   self.ns['errno']=diagnostic.errno
   self.ns.setdefault('_uncertain',False)
   exec(compile(ast.Module(body=nodes,type_ignores=[]),'<actual-original-retire-definitions-only>','exec'),self.ns)
+ def test_actual_pending_descriptor_shape_and_parent_collision_refuse_before_IO(self):
+  # Returned-number DATA only: actual closure, no native owner or grant.
+  cells=self.cleanup_cells();state=cells['state'];retain=self.private_function('retain_private')
+  before=dict(self.ns['_fds'])
+  for returned in (None,True,False,-1,0,1,2,3.0,'3',90,91,92):
+   with self.subTest(returned=returned):
+    state['policy']=marker_policy()
+    with patch.object(os,'close',self.forbidden), self.assertRaisesRegex(ValueError,'marker_descriptor'):
+     retain('child',returned)
+    self.assertTrue(state['policy'].uncertain)
+    self.assertEqual(self.ns['_fds'],before)
+    self.assertIsNone(state['child'])
+    self.assertEqual(self.effects,[]) # fstat/close/write remain sentinel-only.
+ def test_actual_pending_descriptor_capacity_refuses_without_sampling_or_adoption(self):
+  cells=self.cleanup_cells();state=cells['state'];state['policy']=marker_policy()
+  retain=self.private_function('retain_private')
+  closure=dict(zip(retain.__code__.co_freevars,(c.cell_contents for c in retain.__closure__)))
+  epochs=closure['private_epochs'];first,second=object(),object()
+  epochs.update({7:(first,(1,7)),8:(second,(1,8))})
+  before=dict(self.ns['_fds']);retained=dict(epochs)
+  with patch.object(os,'close',self.forbidden), self.assertRaisesRegex(ValueError,'marker_descriptor'):
+   retain('marker',9)
+  self.assertTrue(state['policy'].uncertain)
+  self.assertEqual(self.ns['_fds'],before);self.assertEqual(epochs,retained)
+  self.assertIsNone(state['marker']);self.assertEqual(self.effects,[])
  def test_actual_retain_records_None_and_epoch_BEFORE_first_sampling_failure(self):
   cells=self.cleanup_cells();state=cells['state'];state['policy']=marker_policy()
   calls=[]
