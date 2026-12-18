@@ -259,9 +259,14 @@ void main() {
     'before preparation',
     'after preparation',
     'after display',
+    'before recheck',
+    'during recheck',
   ]) {
-    final changed =
+    final initialConflict =
         phase == 'before preparation' || phase == 'after preparation';
+    final recheckConflict =
+        phase == 'before recheck' || phase == 'during recheck';
+    final changed = initialConflict || recheckConflict;
     test(
       'SDK preview rechecks the reopened database with folder list $phase',
       () async {
@@ -306,7 +311,8 @@ void main() {
           diagnosticsRunner: (job) async {
             prepared++;
             final intent = runJointDiagnosticsIntentJob(job);
-            if (phase == 'after preparation') {
+            if (phase == 'after preparation' ||
+                (phase == 'during recheck' && prepared == 2)) {
               await replaceFolders();
             }
             return intent;
@@ -335,7 +341,23 @@ void main() {
         expect(owner.resultCurrent, isTrue);
 
         await owner.previewDiagnostics(observation);
-        expect(owner.diagnosticsPreview != null, !changed);
+        final shown = owner.diagnosticsPreview;
+        expect(shown != null, !initialConflict);
+        if (phase == 'unchanged' || recheckConflict) {
+          if (phase == 'before recheck') await replaceFolders();
+          expect(owner.diagnosticsReview, (preview: shown, rechecked: false));
+          await owner.recheckDiagnostics(observation, shown!);
+          if (recheckConflict) {
+            expect(owner.diagnosticsReview, isNull);
+          } else {
+            expect(owner.diagnosticsReview, (preview: shown, rechecked: true));
+          }
+        }
+        final expectedRuns = switch (phase) {
+          'before preparation' => 0,
+          'unchanged' || 'during recheck' => 2,
+          _ => 1,
+        };
         if (changed) {
           expect(owner.error, isNotNull);
         }
@@ -343,7 +365,7 @@ void main() {
         expect(store.readBusy, isFalse);
         expect(host.calls, 1);
         expect(await snapshot(), expected);
-        expect(prepared, phase == 'before preparation' ? 0 : 1);
+        expect(prepared, expectedRuns);
         expect(owner.lastObserved, same(observation));
         expect(
           owner.resultCurrent,
@@ -368,11 +390,15 @@ void main() {
           expect(await snapshot(), expected);
           expect(owner.diagnosticsPreview, isNull);
           expect(owner.resultCurrent, isFalse);
+          if (shown != null) {
+            await owner.recheckDiagnostics(observation, shown);
+            expect(owner.diagnosticsReview, isNull);
+          }
           await owner.previewDiagnostics(observation);
           expect(owner.diagnosticsPreview, isNull);
           expect(owner.resultCurrent, isFalse);
           expect(owner.lastObserved, same(observation));
-          expect(prepared, phase == 'before preparation' ? 0 : 1);
+          expect(prepared, expectedRuns);
           expect(host.calls, 1);
           expect(store.readBusy, isFalse);
         }

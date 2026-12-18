@@ -108,11 +108,24 @@ class ImportedJointDartSdkReviewController extends BaseController {
     }
   }
 
-  JointDiagnosticsPreview? _diagnosticsPreview;
-  JointDiagnosticsPreview? get diagnosticsPreview =>
-      _diagnosticsPreview != null && !cleanupUncertain && resultCurrent
-      ? _diagnosticsPreview
-      : null;
+  // Keep the ID only for the lifetime of the visible preview. Neither the
+  // replacement text nor the full request is needed to check it again.
+  ({JointDiagnosticsPreview preview, String runId, bool rechecked})?
+  _diagnosticsPreview;
+
+  ({JointDiagnosticsPreview preview, bool rechecked})? get diagnosticsReview {
+    final generation = _generation;
+    final saved = _diagnosticsPreview;
+    if (saved == null ||
+        cleanupUncertain ||
+        !resultCurrent ||
+        generation != _generation) {
+      return null;
+    }
+    return (preview: saved.preview, rechecked: saved.rechecked);
+  }
+
+  JointDiagnosticsPreview? get diagnosticsPreview => diagnosticsReview?.preview;
 
   bool get resultCurrent {
     final selected = _selected,
@@ -312,8 +325,22 @@ class ImportedJointDartSdkReviewController extends BaseController {
   /// selected source, SDK read permission or authority to run an analyzer.
   Future<void> previewDiagnostics(
     ImportedJointDartSdkReviewObservation expected,
-  ) async {
+  ) => _preparePreview(expected);
+
+  /// Recheck only the request the person saw, without authorizing diagnostics.
+  Future<void> recheckDiagnostics(
+    ImportedJointDartSdkReviewObservation expected,
+    JointDiagnosticsPreview displayed,
+  ) => _preparePreview(expected, recheck: displayed);
+
+  Future<void> _preparePreview(
+    ImportedJointDartSdkReviewObservation expected, {
+    JointDiagnosticsPreview? recheck,
+  }) async {
     final review = _request;
+    final previousGeneration = _generation;
+    final saved = recheck == null ? null : _diagnosticsPreview;
+    if (recheck != null && saved?.preview != recheck) return;
     if (isDisposed ||
         busy ||
         review == null ||
@@ -322,7 +349,8 @@ class ImportedJointDartSdkReviewController extends BaseController {
         !identical(review, _resultRequest) ||
         cleanupUncertain ||
         !_resultValid ||
-        _stopped) {
+        _stopped ||
+        previousGeneration != _generation) {
       return;
     }
     final generation = ++_generation;
@@ -350,15 +378,23 @@ class ImportedJointDartSdkReviewController extends BaseController {
       final data = await store.prepareDiagnosticsIntent(
         review: review,
         receipt: expected,
-        runId: _nonce(),
+        runId: saved?.runId ?? _nonce(),
         requireCurrent: requireCurrent,
       );
       requireCurrent();
-      _diagnosticsPreview = (
+      final preview = (
         selectedPath: data.selectedPath,
         proposedByteLength: data.comparison.afterByteLength,
         proposedSha256: data.comparison.afterHash,
         digest: data.digest,
+      );
+      if (recheck != null && preview != recheck) {
+        throw JointSdkSelectionUnconfirmed();
+      }
+      _diagnosticsPreview = (
+        preview: preview,
+        runId: data.runId,
+        rechecked: recheck != null,
       );
     } on JointSdkSelectionUnconfirmed {
       if (!isDisposed && generation == _generation) {
@@ -444,6 +480,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
   void dispose() {
     if (isDisposed) return;
     _retired = true;
+    _diagnosticsPreview = null;
     _generation++;
     _stopped = true;
     _disposePending = true;

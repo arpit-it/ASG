@@ -20,6 +20,7 @@ void main() {
   late Records records;
   late ImportedJointDartSdkReviewController owner;
   late JointDiagnosticsIntentJob original;
+  late JointDiagnosticsPreview displayed;
   late ImportedJointDartDiagnosticsRequest first;
   late ImportedJointDartDiagnosticsRequest latest;
 
@@ -49,28 +50,23 @@ void main() {
     await owner.previewDiagnostics(owner.result!);
     original = job;
     first = latest;
+    displayed = owner.diagnosticsPreview!;
     expect(owner.diagnosticsPreview!.digest, first.digest);
     expect(owner.store.readBusy, isFalse);
   });
 
-  Future<ImportedJointDartDiagnosticsRequest> rebuild() =>
-      owner.store.prepareDiagnosticsIntent(
-        review: original.review,
-        receipt: original.receipt,
-        runId: original.runId,
-        requireCurrent: () {
-          if (!identical(owner.result, original.receipt) ||
-              owner.diagnosticsPreview?.digest != first.digest) {
-            throw StateError('Preview withdrawn.');
-          }
-        },
-      );
+  Future<void> recheck() =>
+      owner.recheckDiagnostics(original.receipt, displayed);
 
   test(
     'a fresh selection check preserves the exact preview bytes in v5',
     () async {
       final before = records.writes.length;
-      final checked = await rebuild();
+      expect(owner.diagnosticsReview?.rechecked, isFalse);
+      await recheck();
+      expect(owner.diagnosticsReview?.rechecked, isTrue);
+      expect(owner.diagnosticsPreview, displayed);
+      final checked = latest;
       expect(checked, isNot(same(first)));
       expect(checked.requestJson, first.requestJson);
       expect(checked.authorizesMutation, isFalse);
@@ -102,6 +98,8 @@ void main() {
   test(
     'two valid runs on the same file cannot exchange launch payloads',
     () async {
+      await recheck();
+      expect(owner.diagnosticsReview?.rechecked, isTrue);
       await owner.previewDiagnostics(original.receipt);
       final second = latest;
       expect(owner.diagnosticsPreview!.digest, second.digest);
@@ -119,8 +117,28 @@ void main() {
           throwsFormatException,
         );
       }
-      await expectLater(rebuild(), throwsStateError);
+      final before = records.writes.length;
+      await recheck();
+      expect(records.writes, hasLength(before));
+      expect(latest, same(second));
+      expect(owner.diagnosticsReview?.rechecked, isFalse);
       expect(owner.diagnosticsPreview!.digest, second.digest);
+    },
+  );
+
+  test(
+    'a changed summary with the same digest cannot request a recheck',
+    () async {
+      final before = records.writes.length;
+      await owner.recheckDiagnostics(original.receipt, (
+        selectedPath: displayed.selectedPath,
+        proposedByteLength: displayed.proposedByteLength + 1,
+        proposedSha256: displayed.proposedSha256,
+        digest: displayed.digest,
+      ));
+      expect(records.writes, hasLength(before));
+      expect(latest, same(first));
+      expect(owner.diagnosticsReview, (preview: displayed, rechecked: false));
     },
   );
 
@@ -128,6 +146,7 @@ void main() {
     test(
       'final selection check refuses a ${edit ? 'withdrawn' : 'stale'} preview',
       () async {
+        final saved = records.values[InspectedFolderStore.key]!;
         var checks = 0;
         records.beforeCommit = () {
           if (++checks != 2) return;
@@ -137,7 +156,10 @@ void main() {
             records.values[InspectedFolderStore.key] = '[]';
           }
         };
-        await expectLater(rebuild(), throwsStateError);
+        await recheck();
+        records.values[InspectedFolderStore.key] = saved;
+        expect(owner.resultCurrent, isFalse);
+        expect(owner.result, same(original.receipt));
         expect(checks, 2);
         expect(owner.diagnosticsPreview, isNull);
         expect(owner.store.readBusy, isFalse);

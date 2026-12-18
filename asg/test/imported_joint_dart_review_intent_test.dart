@@ -80,6 +80,9 @@ void main() {
       await c.previewDiagnostics(c.result!);
       final second = c.diagnosticsPreview!;
       expect(second.digest, isNot(first.digest));
+      await c.recheckDiagnostics(old, second);
+      expect(c.diagnosticsReview, (preview: second, rechecked: false));
+      expect(records.writes, hasLength(writes + 2));
       expect(second.proposedByteLength, first.proposedByteLength);
       expect(second.proposedSha256, first.proposedSha256);
       expect(host.calls, 2);
@@ -123,13 +126,20 @@ void main() {
       c.removeListener(stopWhenReady);
       await c.previewDiagnostics(current);
       expect(c.preparationStopped, isFalse);
-      expect(c.diagnosticsPreview, isNotNull);
+      final shown = c.diagnosticsPreview!;
+      final before = records.writes.length;
+      c.addListener(stopWhenReady);
+      await c.recheckDiagnostics(current, shown);
+      expect(records.writes, hasLength(before));
+      expect(c.diagnosticsReview, isNull);
+      expect(c.preparationStopped, isTrue);
+      expect(c.resultCurrent, isTrue);
       expect(host.calls, 1);
       expect(host.cancels, 0);
     },
   );
 
-  for (final mode in [
+  const interruptions = [
     'folder edit',
     'dispose',
     'wrong run',
@@ -138,8 +148,13 @@ void main() {
     'late commit',
     'changed records',
     'success',
+  ];
+  for (final (action, mode) in [
+    for (final action in ['preview', 'recheck'])
+      for (final mode in interruptions) (action, mode),
   ]) {
-    test('pending diagnostics preview with $mode', () async {
+    test('pending diagnostics $action with $mode', () async {
+      var preparingInitialPreview = action == 'recheck';
       final records = ready(), host = SdkHost()..reviewed = true;
       final started = Completer<JointDiagnosticsIntentJob>();
       final pending = Completer<ImportedJointDartDiagnosticsRequest>();
@@ -147,6 +162,9 @@ void main() {
         records,
         host,
         runner: (job) {
+          if (preparingInitialPreview) {
+            return Future.value(runJointDiagnosticsIntentJob(job));
+          }
           started.complete(job);
           return pending.future;
         },
@@ -158,12 +176,23 @@ void main() {
       await c.load('/sdk');
       await c.reviewSdk(c.request!);
       final receipt = c.result!;
-      final future = c.previewDiagnostics(receipt);
+      if (preparingInitialPreview) {
+        await c.previewDiagnostics(receipt);
+        preparingInitialPreview = false;
+      }
+      final shown = c.diagnosticsPreview;
+      final future = action == 'recheck'
+          ? c.recheckDiagnostics(receipt, shown!)
+          : c.previewDiagnostics(receipt);
       final job = await started.future;
       expect(c.busy, isTrue);
       expect(c.canStop, isTrue);
       expect(c.canStopPreparation, isTrue);
       await c.previewDiagnostics(receipt);
+      if (shown != null) {
+        expect(c.diagnosticsReview, isNull);
+        await c.recheckDiagnostics(receipt, shown);
+      }
       await c.load('/other');
       expect(c.request, same(job.review));
       expect(c.diagnosticsPreview, isNull);
@@ -187,7 +216,11 @@ void main() {
       pending.complete(
         runJointDiagnosticsIntentJob(
           mode == 'wrong run'
-              ? (receipt: job.receipt, review: job.review, runId: 'c' * 32)
+              ? (
+                  receipt: job.receipt,
+                  review: job.review,
+                  runId: job.runId == 'c' * 32 ? 'd' * 32 : 'c' * 32,
+                )
               : job,
         ),
       );
@@ -204,6 +237,8 @@ void main() {
       expect(host.cancels, 0);
       expect(records.writes.every((m) => m.isEmpty), isTrue);
       if (mode == 'success') {
+        expect(c.diagnosticsReview?.rechecked, action == 'recheck');
+        if (shown != null) expect(c.diagnosticsPreview, shown);
         expect(
           c.diagnosticsPreview!.digest,
           runJointDiagnosticsIntentJob(job).digest,

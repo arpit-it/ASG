@@ -355,21 +355,27 @@ final class ImportedLinkedDartWorkspaceLaunch {
           (workspaceDevice != transportDevice ||
               workspaceInode != transportInode),
     );
-    final compared = request.scope;
-    for (final protected in [
-      transportRoot,
-      ...compared.protectedRoots,
-      compared.originalDestination,
-      compared.proposedDestination,
-      request.scope.sdkRoot,
-      path.posix.dirname(request.python),
-    ]) {
-      final left = workspaceRoot.toLowerCase(), right = protected.toLowerCase();
+
+    void requireDisjoint(String a, String b) {
+      final left = a.toLowerCase(), right = b.toLowerCase();
       require(
         left != right &&
             !path.posix.isWithin(left, right) &&
             !path.posix.isWithin(right, left),
       );
+    }
+
+    requireDisjoint(transportRoot, workspaceRoot);
+    final compared = request.scope;
+    for (final protected in [
+      ...compared.protectedRoots,
+      compared.originalDestination,
+      compared.proposedDestination,
+      compared.sdkRoot,
+      path.posix.dirname(request.python),
+    ]) {
+      requireDisjoint(transportRoot, protected);
+      requireDisjoint(workspaceRoot, protected);
     }
     final data = jsonDecode(legacy.contextJson) as Map<String, dynamic>;
     data['version'] = 2;
