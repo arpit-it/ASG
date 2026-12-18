@@ -24,6 +24,148 @@ import 'imported_joint_commit_edit_comparison_store_test.dart' show ready;
 import 'imported_joint_commit_edit_comparison_request_test.dart' show intent;
 
 void main() {
+  for (final getter in ['result', 'preview']) {
+    test(
+      'a conflict seen only through the $getter cannot revive after restoration',
+      () async {
+        final records = ready(), host = SdkHost()..reviewed = true;
+        final owner = previewOwner(records, host);
+        addTearDown(() async {
+          owner.dispose();
+          await owner.cleanupFuture;
+        });
+        await owner.load('/sdk');
+        final request = owner.request!;
+        await owner.reviewSdk(request);
+        final receipt = owner.result!;
+        await owner.previewDiagnostics(receipt);
+        final digest = owner.diagnosticsPreview!.digest;
+        final original = records.values[InspectedFolderStore.key]!;
+        final checked = records.writes.length;
+        var notifications = 0;
+        owner.addListener(() => notifications++);
+
+        records.values[InspectedFolderStore.key] = '[]';
+        if (getter == 'result') {
+          expect(owner.resultCurrent, isFalse);
+        } else {
+          expect(owner.diagnosticsPreview, isNull);
+        }
+        records.values[InspectedFolderStore.key] = original;
+        expect(owner.resultCurrent, isFalse);
+        expect(owner.diagnosticsPreview, isNull);
+        expect(owner.result, same(receipt));
+        expect(owner.resultRequest, same(request));
+        expect(owner.lastObserved, same(receipt));
+        expect(notifications, 0);
+        await owner.previewDiagnostics(receipt);
+        expect(records.writes, hasLength(checked));
+        expect(owner.diagnosticsPreview, isNull);
+        expect(owner.store.readBusy, isFalse);
+
+        await owner.load('/sdk');
+        expect(owner.request!.requestJson, request.requestJson);
+        expect(owner.resultCurrent, isFalse);
+        expect(host.calls, 1);
+        await owner.reviewSdk(owner.request!);
+        expect(owner.resultCurrent, isTrue);
+        expect(owner.diagnosticsPreview, isNull);
+        await owner.previewDiagnostics(owner.result!);
+        expect(owner.diagnosticsPreview!.digest, isNot(digest));
+        expect(host.calls, 2);
+        expect(records.writes, everyElement(isEmpty));
+      },
+    );
+  }
+
+  testWidgets(
+    'rebuilding after a saved folder conflict keeps only SDK history',
+    (tester) async {
+      tester.view.physicalSize = const Size(1200, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final records = ready(), host = SdkHost()..reviewed = true;
+      final owner = previewOwner(records, host);
+      await owner.load('/sdk');
+      await owner.reviewSdk(owner.request!);
+      final receipt = owner.result!;
+      await owner.previewDiagnostics(receipt);
+      final action = find.text('Preview diagnostics request');
+      final digest = find.text(
+        'Request SHA-256: ${owner.diagnosticsPreview!.digest}',
+      );
+      final historical = find.textContaining('Historical SDK observation');
+      final checked = records.writes.length;
+      var notifications = 0;
+      owner.addListener(() => notifications++);
+      Future<void> render() async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: ImportedJointDartSdkReviewScreen(controller: owner),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+
+      await render();
+      expect(digest, findsOneWidget);
+      final original = records.values[InspectedFolderStore.key]!;
+      for (final folders in ['[]', original]) {
+        records.values[InspectedFolderStore.key] = folders;
+        await render();
+        expect(historical, findsOneWidget);
+        expect(action, findsNothing);
+        expect(digest, findsNothing);
+      }
+      expect(notifications, 0);
+      expect(owner.result, same(receipt));
+      expect(host.calls, 1);
+      expect(records.writes, hasLength(checked));
+      await tester.pumpWidget(const SizedBox());
+      await owner.cleanupFuture;
+    },
+  );
+
+  for (final mode in ['Stop', 'new preview']) {
+    test('an interrupted input getter cannot retire a later $mode', () async {
+      final records = ready(), host = SdkHost()..reviewed = true;
+      final owner = previewOwner(records, host);
+      addTearDown(() async {
+        owner.dispose();
+        await owner.cleanupFuture;
+      });
+      await owner.load('/sdk');
+      await owner.reviewSdk(owner.request!);
+      final receipt = owner.result!;
+      late Future<void> later;
+      records.trigger = InspectedFolderStore.key;
+      records.onGet = () {
+        later = mode == 'Stop'
+            ? owner.stop()
+            : owner.previewDiagnostics(receipt);
+        throw StateError('private stale getter');
+      };
+      if (mode == 'Stop') {
+        await owner.previewDiagnostics(receipt);
+        expect(owner.preparationStopped, isTrue);
+        expect(owner.diagnosticsPreview, isNull);
+      } else {
+        expect(owner.resultCurrent, isFalse);
+      }
+      await later;
+      expect(owner.resultCurrent, isTrue);
+      expect(owner.error, isNull);
+      if (mode == 'Stop') await owner.previewDiagnostics(receipt);
+      expect(owner.diagnosticsPreview, isNotNull);
+      expect(owner.store.readBusy, isFalse);
+      expect(host.calls, 1);
+      expect(host.cancels, 0);
+      expect(records.writes, everyElement(isEmpty));
+    });
+  }
+
   for (final phase in ['entry', 'first check', 'preparation', 'last check']) {
     test(
       'restoring session inputs after conflict at $phase cannot revive a review',
@@ -116,8 +258,10 @@ void main() {
     'unchanged',
     'before preparation',
     'after preparation',
+    'after display',
   ]) {
-    final changed = phase != 'unchanged';
+    final changed =
+        phase == 'before preparation' || phase == 'after preparation';
     test(
       'SDK preview rechecks the reopened database with folder list $phase',
       () async {
@@ -210,11 +354,27 @@ void main() {
           // Even restoring the old bytes must not revive a withdrawn review.
           await other.setString(InspectedFolderStore.key, original);
           expected[InspectedFolderStore.key] = original;
+        } else if (phase == 'after display') {
+          // Only the displayed preview witnesses this session's folder change.
+          await current.setString(InspectedFolderStore.key, '[]');
+          expect(owner.diagnosticsPreview, isNull);
+          expect(await snapshot(), {
+            ...expected,
+            InspectedFolderStore.key: '[]',
+          });
+          await current.setString(InspectedFolderStore.key, original);
+        }
+        if (phase != 'unchanged') {
           expect(await snapshot(), expected);
+          expect(owner.diagnosticsPreview, isNull);
+          expect(owner.resultCurrent, isFalse);
           await owner.previewDiagnostics(observation);
           expect(owner.diagnosticsPreview, isNull);
           expect(owner.resultCurrent, isFalse);
+          expect(owner.lastObserved, same(observation));
+          expect(prepared, phase == 'before preparation' ? 0 : 1);
           expect(host.calls, 1);
+          expect(store.readBusy, isFalse);
         }
         owner.dispose();
         await owner.cleanupFuture;
