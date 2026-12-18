@@ -352,6 +352,104 @@ void _capturedPreviewTests() {
     return owner.finalReview!;
   }
 
+  test(
+    'one confirmation verifies exactly the displayed file and SDK',
+    () async {
+      final review = await reviewFile();
+      expect(review.savedInputsMatched, isFalse);
+      final writes = records.writes.length;
+      final initial = Map.of(records.values);
+      final checked = latest;
+      final checking = owner.verifyFinalReview(review);
+      expect(await owner.verifyFinalReview(review), isNull);
+      final result = (await checking)!;
+      expect(result.savedInputsMatched, isTrue);
+      expect(result.preview, review.preview);
+      expect(result.details, review.details);
+      expect(result.file, review.file);
+      expect(owner.isFinalReviewCurrent(result), isTrue);
+      expect(owner.isFinalReviewCurrent(review), isFalse);
+      expect(await owner.verifyFinalReview(review), isNull);
+      expect(records.writes, hasLength(writes + 2));
+      expect(records.values, initial);
+      expect(latest, isNot(same(checked)));
+      expect(latest.requestJson, first.requestJson);
+      expect(owner.finalReview!.savedInputsMatched, isTrue);
+      final next = await reviewFile();
+      expect(next.preview, review.preview);
+      expect(next.savedInputsMatched, isFalse);
+      final count = records.writes.length;
+      expect(await owner.verifyFinalReview(result), isNull);
+      expect(owner.isFinalReviewCurrent(next), isTrue);
+      expect(records.writes, hasLength(count));
+    },
+  );
+
+  for (final failure in [1, 2]) {
+    test(
+      'durable conflict at saved input check $failure retires the review',
+      () async {
+        final review = await reviewFile();
+        final initial = Map.of(records.values);
+        var checks = 0;
+        // The local cache is unchanged. Only the durable comparison fails.
+        records.beforeCommit = () {
+          if (++checks == failure) throw StateError('durable mismatch');
+        };
+        expect(await owner.verifyFinalReview(review), isNull);
+        expect(checks, failure);
+        expect(records.values, initial);
+        expect(owner.finalReview, isNull);
+        expect(owner.resultCurrent, isFalse);
+        expect(owner.result, same(original.receipt));
+        expect(owner.error, contains('could not be confirmed'));
+        expect(await owner.verifyFinalReview(review), isNull);
+        expect(checks, failure);
+      },
+    );
+  }
+
+  for (final action in ['Stop', 'discard', 'worker']) {
+    test(
+      '$action at the matched review notification prevents success',
+      () async {
+        final review = await reviewFile();
+        Object? lease;
+        Future<void>? stopping;
+        JointDiagnosticsFinalReview? witnessed;
+        void withdraw() {
+          final current = owner.finalReview;
+          if (current?.savedInputsMatched != true) return;
+          owner.removeListener(withdraw);
+          witnessed = current;
+          switch (action) {
+            case 'Stop':
+              stopping = owner.stop();
+            case 'discard':
+              owner.discardDiagnosticsRequest(original.receipt, displayed);
+            case 'worker':
+              lease = owner.store.acquire();
+          }
+        }
+
+        owner.addListener(withdraw);
+        try {
+          expect(await owner.verifyFinalReview(review), isNull);
+          await stopping;
+          expect(witnessed, isNotNull);
+          expect(owner.result, same(original.receipt));
+          expect(owner.finalReview, isNull);
+          expect(owner.preparationStopped, action == 'Stop');
+          if (action == 'worker') owner.store.requireLease(lease!);
+        } finally {
+          if (lease != null) owner.store.release(lease!);
+        }
+        expect(owner.finalReview?.savedInputsMatched, isNot(true));
+        expect(owner.isFinalReviewCurrent(witnessed!), isFalse);
+      },
+    );
+  }
+
   test('only the current reviewed file can supply a final summary', () async {
     expect(owner.finalReview, isNull);
     await recheck();
@@ -414,7 +512,10 @@ void _capturedPreviewTests() {
       await other.recheckDiagnostics(receipt, preview);
       await other.reviewFileChanges(receipt, preview);
       final own = other.finalReview!;
+      final writes = records.writes.length;
       expect(other.checkFinalReviewAction(review), isFalse);
+      expect(await other.verifyFinalReview(review), isNull);
+      expect(records.writes, hasLength(writes));
       expect(other.checkFinalReviewAction(own), isTrue);
     },
   );

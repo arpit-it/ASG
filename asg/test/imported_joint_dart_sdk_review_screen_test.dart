@@ -189,6 +189,134 @@ void main() {
     await owner.cleanupFuture;
   });
 
+  for (final action in [
+    'confirm',
+    'cancel',
+    'dismiss',
+    'replace',
+    'busy',
+    'changed',
+  ]) {
+    testWidgets('check full review against saved inputs: $action', (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(360, 800);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      final records = ready(), host = SdkHost()..reviewed = true;
+      final initial = Map.of(records.values);
+      final owner = previewOwner(records, host);
+      await owner.load('/sdk');
+      await owner.reviewSdk(owner.request!);
+      final receipt = owner.result!;
+      await owner.previewDiagnostics(receipt);
+      final shown = owner.diagnosticsPreview!;
+      await owner.recheckDiagnostics(receipt, shown);
+      await owner.reviewFileChanges(receipt, shown);
+      final review = owner.finalReview!;
+      final writes = records.writes.length;
+      await t.pumpWidget(
+        MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: owner)),
+      );
+      final open = find.text('Show full review');
+      final verify = find.text('Check saved inputs');
+      final confirm = find.text('Check once');
+      final matched = find.text(
+        'Saved inputs matched this review at the last check.',
+      );
+
+      Future<void> ask() async {
+        await reveal(t, open);
+        expect(verify, findsNothing);
+        await t.tap(open);
+        await t.pumpAndSettle();
+        await reveal(t, verify);
+        await t.tap(verify);
+        await t.pumpAndSettle();
+        final dialog = find.byType(AlertDialog);
+        expect(dialog, findsOneWidget);
+        for (final field in [shown.selectedPath, shown.digest]) {
+          expect(
+            find.descendant(of: dialog, matching: find.textContaining(field)),
+            findsOneWidget,
+          );
+        }
+        for (final secret in [
+          ...privateContent,
+          receipt.recordJson,
+          'run_id',
+        ]) {
+          expect(find.textContaining(secret, findRichText: true), findsNothing);
+        }
+        expect(records.writes, hasLength(writes));
+      }
+
+      await ask();
+      if (action == 'replace') {
+        await owner.reviewFileChanges(receipt, shown);
+        await t.pumpAndSettle();
+        expect(owner.finalReview!.preview, review.preview);
+        expect(owner.isFinalReviewCurrent(review), isFalse);
+      }
+      if (action == 'changed') records.values[InspectedFolderStore.key] = '[]';
+      if (action == 'busy') {
+        final lease = owner.store.acquire();
+        try {
+          await t.tap(confirm);
+          await t.pumpAndSettle();
+          expect(records.writes, hasLength(writes));
+          expect(matched, findsNothing);
+          expect(owner.fileReview, review.file);
+          await t.scrollUntilVisible(
+            find.textContaining('Another source worker'),
+            -300,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await t.pumpAndSettle();
+          owner.store.requireLease(lease);
+        } finally {
+          owner.store.release(lease);
+        }
+        await ask();
+      }
+      final before = records.writes.length;
+      if (action == 'dismiss') {
+        await t.tapAt(const Offset(5, 5));
+      } else {
+        await t.tap(action == 'cancel' ? find.text('Cancel') : confirm);
+      }
+      await t.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      if (action == 'confirm' || action == 'busy') {
+        await reveal(t, matched);
+        expect(matched.hitTestable(), findsOneWidget);
+        expect(owner.isFinalReviewCurrent(review), isFalse);
+        expect(owner.fileReview, review.file);
+        expect(records.writes, hasLength(before + 2));
+        await owner.reviewFileChanges(receipt, shown);
+        await t.pumpAndSettle();
+        expect(matched, findsNothing);
+      } else {
+        expect(matched, findsNothing);
+        expect(records.writes, hasLength(before));
+        if (action == 'changed') {
+          expect(owner.finalReview, isNull);
+          expect(owner.resultCurrent, isFalse);
+          records.values.addAll(initial);
+        } else {
+          expect(owner.fileReview, review.file);
+          expect(owner.isFinalReviewCurrent(review), action != 'replace');
+        }
+      }
+      expect(host.calls, 1);
+      expect(records.values, initial);
+      expect(records.writes, everyElement(isEmpty));
+      expect(owner.store.readBusy, isFalse);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+      await owner.cleanupFuture;
+    });
+  }
+
   testWidgets('full review can retry after another worker releases its lease', (
     t,
   ) async {

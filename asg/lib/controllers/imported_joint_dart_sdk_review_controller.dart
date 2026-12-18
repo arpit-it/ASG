@@ -30,6 +30,7 @@ final class JointDiagnosticsFinalReview {
     this.preview,
     this.details,
     this.file,
+    this.savedInputsMatched,
   );
 
   final Object _owner;
@@ -37,6 +38,9 @@ final class JointDiagnosticsFinalReview {
   final JointDiagnosticsPreview preview;
   final JointDiagnosticsReviewDetails details;
   final JointDiagnosticsFileDetails file;
+
+  /// A display result only. It grants no file or SDK access.
+  final bool savedInputsMatched;
 }
 
 class ImportedJointDartSdkReviewController extends BaseController {
@@ -417,6 +421,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
       diagnosticsReview == null ? null : _diagnosticsPreview?.file;
 
   final Object _reviewOwner = Object();
+  int? _matchedGeneration;
 
   /// Silent during build. The snapshot contains no request or permission.
   JointDiagnosticsFinalReview? get finalReview {
@@ -444,13 +449,16 @@ class ImportedJointDartSdkReviewController extends BaseController {
       checked.preview,
       details,
       file,
+      _matchedGeneration == _generation,
     );
   }
 
   bool _ownsReview(JointDiagnosticsFinalReview expected) =>
       !isDisposed &&
       identical(expected._owner, _reviewOwner) &&
-      expected._generation == _generation;
+      expected._generation == _generation &&
+      // A worker can interrupt publication without replacing the file.
+      expected.savedInputsMatched == (_matchedGeneration == _generation);
 
   /// Check a displayed summary without notifying listeners during a build.
   bool isFinalReviewCurrent(JointDiagnosticsFinalReview expected) =>
@@ -469,18 +477,34 @@ class ImportedJointDartSdkReviewController extends BaseController {
     return false;
   }
 
-  /// Publish only the two file identities after the handoff survives the
-  /// completion notification. The full request stays out of display state.
+  /// Check the expanded review once after confirmation. Take the receipt from
+  /// this owner, and never accept an earlier review of identical request bytes.
+  Future<JointDiagnosticsFinalReview?> verifyFinalReview(
+    JointDiagnosticsFinalReview confirmed,
+  ) async {
+    final receipt = _result;
+    if (receipt == null || !checkFinalReviewAction(confirmed)) return null;
+    return _rebuildFile(receipt, confirmed.preview, confirmed: confirmed);
+  }
+
   Future<void> reviewFileChanges(
     ImportedJointDartSdkReviewObservation expected,
     JointDiagnosticsPreview displayed,
-  ) async {
+  ) => _rebuildFile(expected, displayed);
+
+  /// Publish only the file identities after the handoff survives the
+  /// completion notification. The full request stays out of display state.
+  Future<JointDiagnosticsFinalReview?> _rebuildFile(
+    ImportedJointDartSdkReviewObservation expected,
+    JointDiagnosticsPreview displayed, {
+    JointDiagnosticsFinalReview? confirmed,
+  }) async {
     if (isDisposed ||
         busy ||
         !identical(expected, _result) ||
         _diagnosticsPreview?.preview != displayed ||
         _diagnosticsPreview?.details == null) {
-      return;
+      return null;
     }
     // A tap may be the first witness to a saved-input conflict. Unlike a
     // getter used during build, the action must refresh the obsolete screen.
@@ -490,8 +514,9 @@ class ImportedJointDartSdkReviewController extends BaseController {
         _error = 'Saved inputs changed. Prepare the SDK review again.';
         update();
       }
-      return;
+      return null;
     }
+    if (confirmed != null && !_ownsReview(confirmed)) return null;
 
     final preparing = prepareOriginalRequest(expected, displayed);
     final generation = _generation;
@@ -500,21 +525,48 @@ class ImportedJointDartSdkReviewController extends BaseController {
         busy ||
         !identical(expected, _result) ||
         diagnosticsReview != checked) {
-      return;
+      return null;
     }
     if (workerBlocked) {
       update();
-      return;
+      return null;
     }
     final saved = _diagnosticsPreview;
-    if (packet == null || saved == null) return;
+    if (packet == null || saved == null) return null;
+    final file = packet.request.fileDetails;
+    if (confirmed != null &&
+        (confirmed.details != saved.details ||
+            confirmed.file != file ||
+            confirmed.preview != saved.preview)) {
+      return null;
+    }
     _diagnosticsPreview = (
       preview: saved.preview,
       runId: saved.runId,
       details: saved.details,
-      file: packet.request.fileDetails,
+      file: file,
     );
-    update();
+    if (confirmed == null) {
+      update();
+      return null;
+    }
+    _matchedGeneration = generation;
+    _notifyHandoff(generation);
+    final matched = finalReview;
+    if (generation != _generation || matched == null) {
+      if (_matchedGeneration == generation) _matchedGeneration = null;
+      return null;
+    }
+    return matched;
+  }
+
+  void _notifyHandoff(int generation) {
+    _handoffGeneration = generation;
+    try {
+      update();
+    } finally {
+      if (_handoffGeneration == generation) _handoffGeneration = null;
+    }
   }
 
   Future<JointDartStagingRequest?> _preparePreview(
@@ -615,11 +667,10 @@ class ImportedJointDartSdkReviewController extends BaseController {
       _busy = false;
       // A completion listener may still stop this exact request or start a
       // replacement. Never keep the handoff cancellable after notification.
-      if (prepared != null) _handoffGeneration = generation;
-      try {
+      if (prepared == null) {
         update();
-      } finally {
-        if (_handoffGeneration == generation) _handoffGeneration = null;
+      } else {
+        _notifyHandoff(generation);
       }
     }
     // Completion listeners may withdraw or replace the review before return.
