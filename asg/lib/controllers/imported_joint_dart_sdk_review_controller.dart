@@ -117,19 +117,29 @@ class ImportedJointDartSdkReviewController extends BaseController {
         _result == null ||
         _stopped ||
         _resultRequest?.digest != request?.digest ||
-        _resultInputs == null) {
+        inputs == null) {
       return false;
     }
+    final generation = _generation;
+    bool sameReview() =>
+        !isDisposed &&
+        !_stopped &&
+        _resultValid &&
+        generation == _generation &&
+        identical(_selected, selected) &&
+        identical(_result, result) &&
+        identical(_resultRequest, resultRequest) &&
+        identical(_resultInputs, inputs);
     try {
-      store.requireInputs(inputs!);
-      return !isDisposed &&
-          !_stopped &&
-          _resultValid &&
-          identical(_selected, selected) &&
-          identical(_result, result) &&
-          identical(_resultRequest, resultRequest) &&
-          identical(_resultInputs, inputs);
+      store.requireInputs(inputs);
+      return sameReview();
     } catch (_) {
+      // A rebuild can be the only witness to a conflict. Retire just this
+      // observation without notifying listeners during build or erasing history.
+      if (sameReview()) {
+        _resultValid = false;
+        _diagnosticsPreview = null;
+      }
       return false;
     }
   }
