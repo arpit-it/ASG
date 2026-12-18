@@ -83,7 +83,7 @@ final class ImportedJointDartSdkReviewSelection {
 /// A cached observation cannot stay current when its saved selection
 /// could not be rebuilt or verified against the durable records.
 final class JointSdkSelectionUnconfirmed extends StateError {
-  JointSdkSelectionUnconfirmed._()
+  JointSdkSelectionUnconfirmed()
     : super('Saved SDK review inputs could not be confirmed.');
 }
 
@@ -251,7 +251,7 @@ class ImportedJointDartSdkReviewStore {
         // whether this saved comparison is still valid.
         requireLease(lease);
         requireCurrent();
-        throw JointSdkSelectionUnconfirmed._();
+        throw JointSdkSelectionUnconfirmed();
       }
     }
 

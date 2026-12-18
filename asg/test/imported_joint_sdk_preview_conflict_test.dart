@@ -24,6 +24,58 @@ import 'imported_joint_commit_edit_comparison_store_test.dart' show ready;
 import 'imported_joint_commit_edit_comparison_request_test.dart' show intent;
 
 void main() {
+  for (final phase in ['entry', 'first check', 'preparation', 'last check']) {
+    test(
+      'restoring session inputs after conflict at $phase cannot revive a review',
+      () async {
+        final records = ready(), host = SdkHost()..reviewed = true;
+        final original = records.values[InspectedFolderStore.key]!;
+        void changeFolders() => records.values[InspectedFolderStore.key] = '[]';
+        var conflict = false;
+        final owner = previewOwner(
+          records,
+          host,
+          runner: (job) async {
+            if (conflict && phase == 'preparation') changeFolders();
+            return runJointDiagnosticsIntentJob(job);
+          },
+        );
+        addTearDown(() async {
+          owner.dispose();
+          await owner.cleanupFuture;
+        });
+        await owner.load('/sdk');
+        await owner.reviewSdk(owner.request!);
+        final result = owner.result!;
+        await owner.previewDiagnostics(result);
+        expect(owner.diagnosticsPreview, isNotNull);
+        conflict = true;
+        var checks = 0;
+        if (phase == 'entry') changeFolders();
+        records.beforeCommit = () {
+          checks++;
+          if ((checks == 1 && phase == 'first check') ||
+              (checks == 2 && phase == 'last check')) {
+            changeFolders();
+          }
+        };
+        await owner.previewDiagnostics(result);
+        expect(owner.resultCurrent, isFalse);
+        expect(owner.diagnosticsPreview, isNull);
+        expect(owner.error, contains('could not be confirmed'));
+        records.beforeCommit = null;
+        records.values[InspectedFolderStore.key] = original;
+        expect(owner.resultCurrent, isFalse);
+        await owner.previewDiagnostics(result);
+        expect(owner.diagnosticsPreview, isNull);
+        expect(owner.lastObserved, same(result));
+        expect(host.calls, 1);
+        expect(owner.store.readBusy, isFalse);
+        expect(records.writes, everyElement(isEmpty));
+      },
+    );
+  }
+
   for (final failedCheck in [1, 2]) {
     testWidgets(
       'failed saved input check $failedCheck replaces preview action with history',
