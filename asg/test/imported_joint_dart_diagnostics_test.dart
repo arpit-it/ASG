@@ -10,8 +10,8 @@ import 'package:asg/models/imported_joint_dart_diagnostics.dart';
 
 import 'imported_joint_dart_sdk_review_wire_test.dart' show sdkRequest;
 
-ImportedJointDartDiagnosticsRequest suppliedRequest() {
-  final review = sdkRequest(), compared = review.comparison;
+ImportedJointDartDiagnosticsRequest suppliedRequest({String sdkRoot = '/sdk'}) {
+  final review = sdkRequest(sdk: sdkRoot), compared = review.comparison;
   final identity = ImportedDartSdkIdentity.create(
     root: review.sdkRoot,
     version: '3.12.0',

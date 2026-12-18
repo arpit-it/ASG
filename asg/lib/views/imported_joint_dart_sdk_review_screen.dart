@@ -126,7 +126,10 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
                 onPressed: c.busy ? null : () => c.previewDiagnostics(value),
                 child: const Text('Preview diagnostics request'),
               ),
-              if (c.diagnosticsPreview case final preview?) ...[
+              if (c.diagnosticsReview case (
+                :final preview,
+                :final rechecked,
+              )) ...[
                 SelectableText('Selected file: ${preview.selectedPath}'),
                 SelectableText(
                   'Proposed file size (UTF-8 bytes): ${preview.proposedByteLength}',
@@ -135,6 +138,16 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
                   'Proposed file SHA-256: ${preview.proposedSha256}',
                 ),
                 SelectableText('Request SHA-256: ${preview.digest}'),
+                OutlinedButton(
+                  onPressed: c.busy
+                      ? null
+                      : () => c.recheckDiagnostics(value, preview),
+                  child: const Text('Recheck this request'),
+                ),
+                if (rechecked)
+                  const Text(
+                    'The request matched the saved inputs at the last check.',
+                  ),
                 const Text(
                   'Preview only. No analysis ran and no files changed.',
                 ),

@@ -25,6 +25,10 @@ void main() {
         MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: c)),
       );
       final preview = find.text('Preview diagnostics request');
+      final recheck = find.text('Recheck this request');
+      final matched = find.text(
+        'The request matched the saved inputs at the last check.',
+      );
       await t.enterText(find.byType(TextField), '/sdk');
       await t.tap(find.text('Prepare SDK identity review'));
       await t.pumpAndSettle();
@@ -49,6 +53,8 @@ void main() {
       expect(size, findsNothing);
       expect(digest, findsNothing);
       expect(find.textContaining('Request SHA-256:'), findsNothing);
+      expect(recheck, findsNothing);
+      expect(matched, findsNothing);
       await t.tap(preview);
       await t.pumpAndSettle();
       await reveal(t, find.textContaining('Request SHA-256:'));
@@ -62,6 +68,15 @@ void main() {
         find.text('Request SHA-256: ${c.diagnosticsPreview!.digest}'),
         findsOneWidget,
       );
+      final initial = c.diagnosticsPreview!;
+      expect(recheck, findsOneWidget);
+      expect(matched, findsNothing);
+      await reveal(t, recheck);
+      await t.tap(recheck);
+      await t.pumpAndSettle();
+      expect(matched, findsOneWidget);
+      expect(c.diagnosticsPreview, initial);
+      expect(find.text('Request SHA-256: ${initial.digest}'), findsOneWidget);
       for (final body in [
         'String greeting()',
         'literal untrusted source',
@@ -79,6 +94,8 @@ void main() {
       expect(records.writes.every((m) => m.isEmpty), isTrue);
       c.sdkFolderEdited();
       await t.pumpAndSettle();
+      expect(recheck, findsNothing);
+      expect(matched, findsNothing);
       expect(size, findsNothing);
       expect(digest, findsNothing);
       expect(find.textContaining('Request SHA-256:'), findsNothing);

@@ -274,6 +274,19 @@ void main() {
       );
     },
   );
+  for (final label in ['transport-AAAAAA', 'workspace-parent-AAAAAA']) {
+    final root = '/private/tmp/owned/$label';
+    for (final sdk in [root, '$root/sdk', root.toLowerCase()]) {
+      test('joint launch refuses an overlapping SDK at $sdk', () {
+        final request = suppliedRequest(sdkRoot: sdk);
+        expect(() => jointLaunch(request), throwsFormatException);
+      });
+    }
+    test('joint launch allows a disjoint SDK sharing the $label prefix', () {
+      final request = suppliedRequest(sdkRoot: '$root-other');
+      expect(jointLaunch(request).requestDigest, request.digest);
+    });
+  }
   test('mutated asset bytes cannot match joint launch manifest', () {
     final r = suppliedRequest(), launch = jointLaunch(suppliedRequest());
     expect(

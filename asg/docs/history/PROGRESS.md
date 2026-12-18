@@ -40044,3 +40044,19 @@ The #1338 post-merge web build and independent generated project passed on `74ee
 The next F20-JO1 proof checks that the reviewed request can be reconstructed with the same run ID and compared with the launch data without retaining raw source in the preview. The test must distinguish two valid reviews of the same file and preserve the existing approval boundary.
 
 On the combined F20-JO1 changes against `74ee9b85`, all 403 Python, 27 Flutter and 109 CI policy tests passed. Analysis and formatting passed. The new fixture reconstructed the request under a fresh selection check, matched the v5 payload bytes, rejected swapped launches for the same file, and refused edited and stale selections. Only the fixture retained the run ID. The production preview still discards it. This establishes data compatibility only. GitHub checks and review remain pending.
+
+### 2026-12-18 | #404 | Proposed file and request consistency
+
+PR #1339 merged on signed main `8d3ecfc52ff14ccdd68ad7eb33308b4a61c8c133`. The merged tree `bd9b5c137fb39e5614ecf5630b6aa116cfab9e3a` matched reviewed revision `1d70669816a1207bab4237b4187fe519c50dafe8` against `74ee9b853d4a0ef52e79dd0d56cc93c2190325e3`. Fresh comment review 6413368571 found no blockers. Main ruleset 29267115 required updated checks and resolved conversations. No bypass was used. GitHub Actions run 50328625966 passed Flutter checks and web build 155252771386, Python runtime fixtures 155252771421, Classify and validate CI scope 155250074970, Focused implemented regressions 155250592212. The local committed revision passed 403 Python tests, 19 selected Flutter tests, analysis, formatting and 109 selection and policy tests.
+
+Mismatched proposed Git blob IDs are now refused before layout. The fixture confirmed that v5 request data matches the preview under a fresh saved-input check. The next step checks the same request from the screen. Original staging and separate consent remain open under #404.
+
+The separate post-merge builds on `8d3ecfc52ff14ccdd68ad7eb33308b4a61c8c133` passed. GitHub Actions run 50329596732, job 155253452365, built ASG for web and verified the independent generated Flutter project.
+
+### 2026-12-18 | #404 | Recheck a displayed diagnostics request
+
+The recheck uses the same private run ID, verifies the saved selection before and after rebuilding the request and compares all four displayed fields. A new preview clears the previous confirmation. The screen reports a match only for the last check. A second database session changed the saved folders before and during the recheck. Both changes retired the preview even after restoration, with the SDK observation kept as history. Reopening the database preserved the expected rows and metadata.
+
+The original launch data now checks both the transport and workspace paths against the protected inputs. Three cases previously accepted SDK paths equal to, nested under or differing only in case from the transport folder. The focused regressions reject all three and retain disjoint siblings with a shared prefix. The checks compare path labels only.
+
+Local validation against `8d3ecfc5` passed 148 Flutter tests across the eight selected suites and five related suites, 109 CI policy tests, formatting of all 11 selected files and Flutter analysis. No new SDK access, source writes, staging or analysis of an imported project. GitHub checks and fresh review of this change are pending.
