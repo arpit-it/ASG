@@ -111,6 +111,162 @@ void _requireOriginalParentPreparation(
 
 @visibleForTesting
 abstract final class ImportedDartOriginalParentPolicy {
+  // Data-only wire seams. No endpoint/process/epoch/retirement ACK is created.
+  static String markerWireForTesting(String expectedReady, String terminal) {
+    final wire = _NativeMarkerExchange._(expectedReady);
+    wire.add(utf8.encode(expectedReady));
+    wire.beginRelease();
+    wire.noteWriteComplete();
+    wire.noteEOFClosed();
+    wire.add(utf8.encode(terminal));
+    wire.finish();
+    return wire.terminal!.status;
+  }
+
+  static String markerUnreleasedWireForTesting(
+    String expectedReady,
+    String terminal,
+  ) {
+    final wire = _NativeMarkerExchange._(expectedReady);
+    wire.add(utf8.encode(terminal));
+    wire.finish();
+    return wire.terminal!.status;
+  }
+
+  static String markerWithoutEOFForTesting(
+    String expectedReady,
+    String terminal,
+  ) {
+    final wire = _NativeMarkerExchange._(expectedReady);
+    wire.add(utf8.encode(expectedReady));
+    wire.beginRelease();
+    wire.noteWriteComplete();
+    wire.add(utf8.encode(terminal));
+    wire.finish();
+    return wire.terminal!.status;
+  }
+
+  static void requireMarkerPurpose({
+    required OriginalDartStagingRequest request,
+    required String program,
+    required bool sourceOnly,
+    bool preparesWorkspace = false,
+    bool preparesAnalyzerInputs = false,
+    bool reviewsPublishers = false,
+    bool handshakesAnalyzer = false,
+    bool diagnosesSelectedFile = false,
+  }) => _requireOriginalParentPurpose(
+    request,
+    _NativeFixedProgram.values.singleWhere((v) => v.name == program),
+    jointPurpose: _JointOriginalPrecheckPurpose.markerProbe,
+    sourceOnly: sourceOnly,
+    preparesWorkspace: preparesWorkspace,
+    preparesAnalyzerInputs: preparesAnalyzerInputs,
+    reviewsPublishers: reviewsPublishers,
+    handshakesAnalyzer: handshakesAnalyzer,
+    diagnosesSelectedFile: diagnosesSelectedFile,
+  );
+
+  static void attemptUnpreparedMarkerSeal(OriginalDartStagingRequest request) {
+    final owner = ImportedLinkedDartWorkspaceDirectories();
+    final issuer = Object();
+    final pipes = ImportedLinkedDartOwnedPipes._parentOriginal(
+      request: request,
+      issuer: issuer,
+      checkOwner: () {
+        throw StateError('No native/effect callback may run.');
+      },
+    );
+    _JointOutputInputSeal._mintMarker(request, issuer, pipes, owner, Object());
+  }
+
+  // Pure metadata consistency only. Cannot mint a guard, handle or ACK.
+  static void markerFinalStampForTesting(
+    List<int> creator,
+    List<int> before,
+    List<int> after,
+    List<int> finalHeld,
+  ) {
+    _Stamp data(List<int> value) {
+      if (value.length != 9) throw const FormatException('Stamp geometry.');
+      return _Stamp(
+        value[0],
+        value[1],
+        value[3],
+        value[2],
+        value[4],
+        '${value[5]}:0',
+        '${value[6]}:0',
+        value[7],
+        value[8],
+      );
+    }
+
+    _requireMarkerFinalStamp(
+      data(creator),
+      data(before),
+      data(after),
+      data(finalHeld),
+    );
+  }
+
+  static bool markerEntryLatchForTesting(
+    List<int> creator,
+    List<int> current,
+    List<String> names,
+  ) {
+    _Stamp data(List<int> value) {
+      if (value.length != 9) throw const FormatException('Stamp geometry.');
+      return _Stamp(
+        value[0],
+        value[1],
+        value[3],
+        value[2],
+        value[4],
+        '${value[5]}:0',
+        '${value[6]}:0',
+        value[7],
+        value[8],
+      );
+    }
+
+    final latch = _NativeMarkerEntryLatch();
+    try {
+      latch.enter(data(creator), data(current), names);
+    } catch (_) {
+      if (latch.entered) throw StateError('Invalid entry latched.');
+      rethrow;
+    }
+    return latch.entered; // Pure DATA only; no guard/epoch/ACK is minted.
+  }
+
+  static void markerOriginBindingsForTesting(
+    int foreignField, {
+    bool retiredEpoch = false,
+  }) {
+    final original = List<Object>.generate(6, (_) => Object());
+    final current = [...original];
+    if (foreignField >= 0 && foreignField < 6) current[foreignField] = Object();
+    final binding = _NativeMarkerOriginBindings(
+      original[0],
+      original[1],
+      original[2],
+      original[3],
+      original[4],
+      original[5],
+      'fixed',
+    );
+    binding.requireExact(
+      current[0],
+      current[1],
+      current[2],
+      current[3],
+      retiredEpoch ? null : current[4],
+      current[5],
+      foreignField == 6 ? 'foreign' : 'fixed',
+    );
+  }
+
   static String pipeInodeForTesting(int native) =>
       _jointOutputNativePipeInode(native);
   static List<String> get programs =>
@@ -739,6 +895,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
     void Function()? afterStagingOutputForTesting,
     void Function()? afterStagingResultForTesting,
     void Function()? afterJointReleaseCloseForTesting,
+    void Function()? beforeJointMarkerAckForTesting,
     Duration Function()? metadataClockForTesting,
     Duration Function()? observerClockForTesting,
     void Function()? afterCatalogWitnessForTesting,
@@ -766,6 +923,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
        _afterStagingOutput = afterStagingOutputForTesting,
        _afterStagingResult = afterStagingResultForTesting,
        _afterJointReleaseClose = afterJointReleaseCloseForTesting,
+       _beforeJointMarkerAck = beforeJointMarkerAckForTesting,
        _metadataClock = metadataClockForTesting,
        _afterTransportClose = afterTransportCloseForTesting,
        _beforePopulationWorker = beforePopulationWorkerForTesting,
@@ -789,7 +947,9 @@ final class ImportedLinkedDartWorkspaceDirectories {
   _NativeStagingPreflightProbe? _stagingPreflightProbe;
   final void Function()? _afterStagingOutput, _afterStagingResult;
   final void Function()? _afterJointReleaseClose;
+  final void Function()? _beforeJointMarkerAck;
   bool _stageOutputEntered = false, _stageOutputConfirmed = false;
+  _NativeMarkerRetirementGuard? _markerRetirement;
   _Stamp? _stageFinalStamp;
   _NativeFixedObserverProbe? _observerProbe;
   _NativeFixedProducerProbe? _producerProbe;
@@ -1006,6 +1166,15 @@ final class ImportedLinkedDartWorkspaceDirectories {
   bool get stagingPreflightSettledForTesting =>
       _stagingPreflightProbe?.processSettled == true;
   @visibleForTesting
+  Future<void> get stagingPreflightResultForTesting {
+    final probe = _stagingPreflightProbe;
+    if (probe == null) {
+      throw StateError('Original staging probe has not started.');
+    }
+    return probe.result;
+  }
+
+  @visibleForTesting
   bool get stagingPreflightSucceededForTesting =>
       _stagingPreflightProbe?.succeeded == true;
 
@@ -1022,7 +1191,24 @@ final class ImportedLinkedDartWorkspaceDirectories {
       _transport ?? (throw StateError('Parents unavailable.'));
   Directory get workspace =>
       _workspace ?? (throw StateError('Parents unavailable.'));
-  bool get cleanupConfirmed => _closed && !_unknown;
+  bool get cleanupConfirmed {
+    if (!_closed || _unknown) return false;
+    final marker = _markerRetirement;
+    if (marker?.entered == true) {
+      try {
+        marker!.verifyAckIdentity();
+        if (!_stageRetired ||
+            _stageParent == null ||
+            FileSystemEntity.typeSync(_stageParent!.path, followLinks: false) !=
+                FileSystemEntityType.notFound) {
+          return false;
+        }
+      } catch (_) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   /// Immutable data only, after the original handoff and retirement complete.
   @visibleForTesting
@@ -1300,6 +1486,23 @@ final class ImportedLinkedDartWorkspaceDirectories {
     _JointOriginalPrecheckPurpose.sdkRead,
   );
   @visibleForTesting
+  Future<void> prepareJointSourceFreeMarkerOnlyForTesting({
+    required ImportedJointDartDiagnosticsRequest request,
+    required String nonce,
+    required Map<String, String> assets,
+    required int budgetMilliseconds,
+  }) => _prepare(
+    OriginalDartStagingRequest.joint(request),
+    (borrow) async {
+      borrow.installFixedActions();
+      await borrow.runFixedStagingPreflightForTesting();
+    },
+    _NativeSealedHandoffInput(nonce, assets, budgetMilliseconds),
+    nonce,
+    true,
+    _JointOriginalPrecheckPurpose.markerProbe,
+  );
+  @visibleForTesting
   Future<void> prepareJointOutputReleaseOnlyForTesting({
     required ImportedJointDartDiagnosticsRequest request,
     required String nonce,
@@ -1564,7 +1767,7 @@ final class ImportedLinkedDartWorkspaceDirectories {
     final epoch = Object();
     _handoffEpoch = epoch;
     void baseCheck() {
-      if (_stageOutputEntered) {
+      if (_stageOutputEntered || _markerRetirement?.entered == true) {
         if (sealed == null) {
           throw StateError('Original staging inputs missing.');
         }
@@ -1581,8 +1784,15 @@ final class ImportedLinkedDartWorkspaceDirectories {
     );
     _ownedPipes = pipes; // Retain before the first native pipe return.
     pipes._parentPrepare(request: request, issuer: _admissionOwner);
-    final outputSeal =
-        jointPurpose == _JointOriginalPrecheckPurpose.outputRelease
+    final outputSeal = jointPurpose == _JointOriginalPrecheckPurpose.markerProbe
+        ? _JointOutputInputSeal._mintMarker(
+            request,
+            _admissionOwner,
+            pipes,
+            this,
+            epoch,
+          )
+        : jointPurpose == _JointOriginalPrecheckPurpose.outputRelease
         ? _JointOutputInputSeal._mint(
             request,
             _admissionOwner,
@@ -1808,7 +2018,15 @@ final class ImportedLinkedDartWorkspaceDirectories {
             : _observerStartup!,
         () =>
             request._isJoint &&
-                jointPurpose == _JointOriginalPrecheckPurpose.outputRelease
+                jointPurpose == _JointOriginalPrecheckPurpose.markerProbe
+            ? _NativeFixedCall.jointSourceFreeMarkerProbe(
+                _preparedPython!,
+                launch.contextJson,
+                setup,
+                checkCall,
+              )
+            : request._isJoint &&
+                  jointPurpose == _JointOriginalPrecheckPurpose.outputRelease
             ? _NativeFixedCall.jointOutputReleasePrecheck(
                 _preparedPython!,
                 launch.contextJson,
@@ -1927,6 +2145,20 @@ final class ImportedLinkedDartWorkspaceDirectories {
         afterResult: prepareWorkspace ? _afterStagingResult : null,
       );
       _stagingPreflightProbe = probe; // Before any native publication.
+      if (jointPurpose == _JointOriginalPrecheckPurpose.markerProbe) {
+        if (_markerRetirement != null || outputSeal == null) {
+          throw StateError('Marker retirement already retained.');
+        }
+        _markerRetirement = _NativeMarkerRetirementGuard._(
+          this,
+          request,
+          epoch,
+          sealed,
+          stage,
+          outputSeal,
+          probe,
+        );
+      }
       return probe.run();
     }
 
@@ -2519,11 +2751,23 @@ final class ImportedLinkedDartWorkspaceDirectories {
     Object epoch,
     _NativeSealedHandoffWitness witness,
   ) {
-    _verifyOriginalOwner(request, epoch);
+    _verifyStageMetadata(
+      request,
+      witness,
+      _NativeActiveStageMetadataRole(this, request, epoch),
+    );
+  }
+
+  void _verifyStageMetadata(
+    OriginalDartStagingRequest request,
+    _NativeSealedHandoffWitness witness,
+    _NativeStageMetadataRole role,
+  ) {
+    role.verify();
     _verifySealedWitnessActive(request, witness);
     final stage = _stageParent!, handle = _stageParentHandle!;
     void fence() {
-      _verifyOriginalOwner(request, epoch);
+      role.verify();
       _checkContainerNames({transport.path, workspace.path});
       final held = _Stamp.tryDescriptor(handle.fd);
       final entry = _Stamp.atDescriptor(
@@ -2584,10 +2828,36 @@ final class ImportedLinkedDartWorkspaceDirectories {
         throw StateError('Original final staging source changed.');
       }
     }
-    _checkActive();
-    if (!identical(_handoffEpoch, epoch)) {
-      throw StateError('Original staging epoch expired.');
+    role.verify();
+  }
+
+  void _confirmMarkerRetirement(_NativeMarkerRetirementGuard guard) {
+    if (!identical(_markerRetirement, guard)) {
+      throw StateError('Marker retirement guard differs.');
     }
+    final role = _NativeMarkerRetirementMetadataRole(guard);
+    _verifyStageMetadata(guard.request, guard.witness, role);
+    final before = _Stamp.tryDescriptor(guard.handle.fd)!;
+    if (_stageParent!.listSync(followLinks: false).isNotEmpty) {
+      throw StateError('Marker output is not empty.');
+    }
+    _verifyStageMetadata(guard.request, guard.witness, role);
+    final after = _Stamp.tryDescriptor(guard.handle.fd)!;
+    if (!before.sameFile(after) ||
+        !after.sameFile(_Stamp.read(_stageParent!.path)) ||
+        _stageParent!.listSync(followLinks: false).isNotEmpty) {
+      throw StateError('Marker absence observation changed.');
+    }
+    _verifyStageMetadata(guard.request, guard.witness, role);
+    _requireMarkerFinalStamp(
+      guard.handle.original,
+      before,
+      after,
+      _Stamp.tryDescriptor(guard.handle.fd)!,
+    );
+    guard.verifyRetirement();
+    // Never overwrite the creator handle or the legacy staging final stamp.
+    guard.ack = _NativeMarkerRetirementAck._(guard, guard.handle, after);
   }
 
   void _confirmStagingRetirement(
@@ -2796,7 +3066,16 @@ final class ImportedLinkedDartWorkspaceDirectories {
                   FileSystemEntityType.notFound);
     }
     if (_stageOutputEntered && !_stageOutputConfirmed) return false;
-    final stamp = _stageFinalStamp ?? _stageParentStamp;
+    final marker = _markerRetirement;
+    if (marker?.entered == true) {
+      try {
+        marker!.verifyAckCurrent();
+      } catch (_) {
+        return false;
+      }
+    }
+    final stamp =
+        marker?.ack?.finalStamp ?? _stageFinalStamp ?? _stageParentStamp;
     return stamp != null &&
         entries.length == 1 &&
         entries.single.path == stage.path &&
@@ -3236,7 +3515,8 @@ final class ImportedLinkedDartWorkspaceDirectories {
   }
 
   Future<void> retireTransport() {
-    if (_stageOutputEntered && !_stageOutputConfirmed) {
+    if (_stageOutputEntered && !_stageOutputConfirmed ||
+        _markerRetirement?.entered == true && _markerRetirement?.ack == null) {
       // A successful child packet or empty pathname never substitutes for the
       // original settled parent-side proof. Preserve all sealed inputs too.
       return Future.error(
@@ -3249,6 +3529,13 @@ final class ImportedLinkedDartWorkspaceDirectories {
       return Future.error(
         StateError('Staging preflight still owns sealed inputs.'),
       );
+    }
+    if (_markerRetirement?.entered == true && _populationRetirement == null) {
+      try {
+        _markerRetirement!.verifyAckCurrent();
+      } catch (error) {
+        return Future.error(error);
+      }
     }
     return _populationRetirement ??= _retireTransport();
   }

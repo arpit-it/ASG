@@ -2208,3 +2208,618 @@ except BaseException:
 ''';
 const importedJointDartOutputReleasePrecheck =
     '$_jointOutputCarrierUnwrap$_originalParentCapturePrefix$_jointCapturedParentStop$_jointOutputInputPrelude$_jointParentPurpose$_originalParentCaptureBody$_jointCapturedModulesLoad$_jointReadonlyCapsuleAcquireBind$_jointCapturedSdkRead$_jointOutputReleaseConsumer$_jointReadonlyCapsuleClose$_jointCapturedModulesRestore$_jointOutputReleaseReply$_originalParentCaptureTail$_jointCapturedPrecheckFinish$_importedLinkedDartStagingDrain';
+
+const _jointFactoredOutputInputPrelude = r''' class SealedInputMetadata:
+     """Pure metadata equality only. Native origin/epoch must be checked separately."""
+     @staticmethod
+     def from_native(value):
+         if type(value) is not list or len(value)!=9:
+             raise ValueError('input_pipe_wire')
+         inode=value[1]
+         if (type(inode) is not str or not 1<=len(inode)<=20
+             or any(c not in '0123456789' for c in inode)
+             or len(inode)>1 and inode[0]=='0'):
+             raise ValueError('input_pipe_inode_wire')
+         number=int(inode)
+         if not 0<number<=18446744073709551615:
+             raise ValueError('input_pipe_inode_range')
+         return SealedInputMetadata((value[0],number,*value[2:]))
+     def __init__(self, expected):
+         # dev, ino, mode, nlink, uid, gid, accessmode, nonblocking, inheritable.
+         if (type(expected) is not tuple or len(expected)!=9
+             or any(type(x) is not int or x<0 for x in expected[:7])
+             or expected[1]==0 or expected[2]&0o170000!=0o010000
+             or expected[3]!=0 or expected[6]!=0
+             or expected[7] is not True or expected[8] is not True):
+             raise ValueError('input_pipe_seal')
+         self.expected=expected
+     def check(self, observed):
+         if (type(observed) is not tuple or len(observed)!=9
+             or any(type(x) is not int for x in observed[:7])
+             or any(type(x) is not bool for x in observed[7:])
+             or observed!=self.expected):
+             raise ValueError('input_pipe_changed')
+ _joint_output_input_epoch=object()
+ _joint_output_input_metadata=SealedInputMetadata.from_native(_joint_output_carrier['stdin'])
+ _joint_output_input_expected=_joint_output_input_metadata.expected
+ _joint_output_input_seal_key=object()
+ _joint_output_input_seal_instance=[None]
+ _joint_output_input_capture_attempted=False
+ def _joint_output_input_observation():
+  _check()
+  info=os.fstat(0);status=fcntl.fcntl(0,fcntl.F_GETFL)
+  value=(info.st_dev,info.st_ino,info.st_mode,info.st_nlink,info.st_uid,info.st_gid,
+    status&os.O_ACCMODE,bool(status&os.O_NONBLOCK),os.get_inheritable(0))
+  _joint_output_input_metadata.check(value)
+  _check()
+  return value
+ class _JointOutputInputSeal:
+  def __init__(self,key):
+   global _joint_output_input_capture_attempted
+   if key is not _joint_output_input_seal_key or _joint_output_input_capture_attempted:raise ValueError('output_input_constructor')
+   _joint_output_input_capture_attempted=True
+   _joint_output_input_observation()
+  def require_current(self):
+   if (self is not _joint_output_input_seal_instance[0]
+       or _joint_output_input_epoch is not _joint_output_original_input_epoch
+       or sys.argv[1]!=_joint_output_carrier['context']):raise ValueError('output_input_lifetime')
+   _joint_output_input_observation()
+ _joint_output_original_input_epoch=_joint_output_input_epoch
+ _joint_output_input_seal=_JointOutputInputSeal(_joint_output_input_seal_key)
+ _joint_output_input_seal_instance[0]=_joint_output_input_seal
+ _joint_output_original_input_seal=_joint_output_input_seal
+ sys.argv[1]=_joint_output_carrier['context']
+ def _require_joint_output_input_seal(seal,epoch):
+  if (seal is not _joint_output_original_input_seal or epoch is not _joint_output_original_input_epoch
+      or _joint_output_input_seal is not seal or _joint_output_input_epoch is not epoch):raise ValueError('output_input_epoch')
+  seal.require_current()
+ _require_joint_output_input_seal(_joint_output_input_seal,_joint_output_input_epoch)
+''';
+const _jointFactoredOutputReleaseConsumer =
+    r'''   _joint_output_origin_created=False
+   def _make_joint_output_release_origin():
+       """Private fixed-entry release consumer. No callback, FD or restore arguments.
+       This precheck performs NO mkdir/write and cannot mint a writable grant.
+       """
+       global _joint_output_origin_created
+       if _joint_output_origin_created:
+           raise ValueError('output_origin_repeated')
+       _joint_output_origin_created = True
+       key, instance = object(), [None]
+       state = dict(constructed=False, prepare_attempted=False, prepared=False,
+                    read_attempted=False, received=False, gate_attempted=False, gate_used=False, invalidated=False,
+                    policy=None, original_observation=None, expected=None)
+       originals, ledger, sources, modules, context = _original, _fds, _sources, _modules, c
+       context_text, full_text, nested_text = raw, _sources['request.json'], _nested
+       names = ('imported_linked_dart_diagnostics', 'imported_linked_commit_edit_comparison',
+                'imported_linked_commit_copy_recheck', 'prepare_self_candidate')
+       module_objects = tuple(modules[name] for name in names)
+       owner, sdk, owner_state = _owner, _selected_sdk, _owner_state
+       parent_epochs = tuple(ledger.get(fd) for fd in (90, 91, 92))
+       parent_stamps = tuple(originals[fd] for fd in (90, 91, 92))
+       fence = _snapshot_fence
+       policy_class = diagnostic._JointOutputRoleCompatibility
+       held_class, snapshot_class = diagnostic._JointOutputHeldObservation, diagnostic._JointOutputRoleSnapshot
+       packet_function, matcher_class = diagnostic._joint_output_release_packet, diagnostic._JointOutputReleaseMatcher
+       # Native-only new-purpose bootstrap must install this private seal first.
+       input_seal = globals().get('_joint_output_input_seal')
+       input_epoch = globals().get('_joint_output_input_epoch')
+       input_guard = _require_joint_output_input_seal
+       sdk_class, owner_profile = diagnostic.SdkAcquisition, diagnostic._JointReadonlyAcquisitionProfile
+       parser_bindings = diagnostic._joint_readonly_module_bindings(comparison, reader)
+       parser_guard, stop_method = diagnostic._require_joint_readonly_module_bindings, candidate.check_stop
+       binding_verifier = diagnostic._joint_output_original_bindings_current
+       eof_class = diagnostic._JointOutputExactReleaseEOF
+       binding_capsule = (originals, ledger, sources, modules, context, context_text,
+           full_text, nested_text, names, module_objects, parent_epochs, parent_stamps,
+           fence, policy_class, held_class, snapshot_class, packet_function, matcher_class,
+           sdk_class, owner_profile, parser_bindings, parser_guard, stop_method, input_guard)
+
+       def fail(reason):
+           state['invalidated'] = True
+           raise ValueError(reason)
+
+       def binding():
+               if (state['invalidated']
+                       or diagnostic._joint_output_original_bindings_current is not binding_verifier
+                       or diagnostic._JointOutputExactReleaseEOF is not eof_class
+                       or binding_verifier.__globals__ is not diagnostic.__dict__
+                       or eof_class.feed.__globals__ is not diagnostic.__dict__):
+                   fail('output_origin_globals')
+               try:
+                   binding_verifier(globals(), binding_capsule)
+                   candidate.check_stop()
+               except BaseException:
+                   state['invalidated'] = True
+                   raise
+
+       def scope():
+           binding()
+           if (_sdk_verified is not True
+                   or owner is None or sdk is None or _owner is not owner or _selected_sdk is not sdk
+                   or _owner_state is not owner_state or owner_state.get('sdk_owner') is not owner
+                   or owner_state.get('sdk_invalidated') or not owner._copies_matching
+                   or owner._closed or owner.uncertain or not isinstance(owner, owner_profile)
+                   or type(sdk) is not sdk_class or sdk.owner is not owner):
+               fail('output_origin_phase')
+           fence()
+           owner.check()
+           owner.fence(sdk)
+           binding()
+
+       def observe_sealed_role():
+           # Deliberately EMPTY-role only. A mutable-role observer/writer is not
+           # implemented or admitted by this release precheck.
+           scope()
+           policy = state['policy']
+           if policy is not None and policy.phase not in ('sealed', 'released'):
+               fail('output_observation_phase')
+           _catalog(90, set(_names) | {'request.json'})
+           _catalog(91, {_stage_name})
+           _catalog(92, set())
+           parents = tuple(held_class(_sig(os.fstat(fd)), _path(fd), os.get_inheritable(fd)) for fd in (90, 91, 92))
+           stage_entry = _sig(os.stat(_stage_name, dir_fd=91, follow_symlinks=False))
+           entries = tuple((name, _sig(os.stat(name, dir_fd=90, follow_symlinks=False))) for name in sorted(_captured))
+           result = snapshot_class(parents, stage_entry, entries, tuple(_names) + ('request.json',), (_stage_name,), ())
+           scope()
+           return result
+
+       class Origin:
+           def __init__(self, supplied):
+               if supplied is not key or state['constructed']:
+                   fail('output_origin_constructor')
+               state['constructed'] = True
+           def prepare(self):
+               if self is not instance[0] or state['prepare_attempted']:
+                   fail('output_prepare_repeated')
+               state['prepare_attempted'] = True  # Before any fallible original fence.
+               scope()
+               original = observe_sealed_role()
+               pid = os.getpid()
+               expected = packet_function(pid=pid, nonce=context['nonce'],
+                   context_sha256=hashlib.sha256(context_text.encode('utf-8')).hexdigest(),
+                   request_sha256=context['request_sha256'], staging_identity=originals[92][:2])
+               policy = policy_class(original, expected)
+               scope()
+               state['original_observation'], state['expected'], state['policy'] = original, expected, policy
+               state['prepared'] = True
+           def read_release_once(self):
+               if self is not instance[0] or not state['prepared'] or state['read_attempted']:
+                   fail('output_release_phase')
+               state['read_attempted'] = True
+               try:
+                   scope()
+                   if input_seal is None or input_epoch is None:
+                       fail('output_input_unsealed')
+                   # Explicit native setup is NOT implemented by this prototype.
+                   # Fail closed rather than change flags on an unproved endpoint.
+                   _require_joint_output_input_seal(input_seal, input_epoch)
+                   codec = eof_class(state['expected'])
+                   while not codec.complete:
+                       _check()
+                       binding()
+                       _require_joint_output_input_seal(input_seal, input_epoch)
+                       remaining = len(codec.expected) - len(codec.buffer)
+                       try: chunk = os.read(0, min(256, remaining) if remaining else 1)
+                       except BlockingIOError:
+                           time.sleep(0.005)
+                           continue
+                       if not chunk:
+                           codec.eof()
+                           break
+                       codec.feed(chunk)
+                   _check()
+                   _require_joint_output_input_seal(input_seal, input_epoch)
+                   scope()
+                   state['policy'].accept_release(codec.buffer)
+                   state['policy'].current(observe_sealed_role())
+                   state['received'] = True
+               except BaseException:
+                   state['invalidated'] = True
+                   raise
+           def before_first_write(self):
+               if self is not instance[0] or not state['received'] or state['gate_attempted']:
+                   fail('output_write_gate')
+               state['gate_attempted'] = True
+               try:
+                   scope()
+                   policy = state['policy']
+                   if policy.phase != 'released' or not policy.matcher.complete or policy.matcher.failed or policy.stopped:
+                       fail('output_release_unproven')
+                   policy.current(observe_sealed_role())
+                   state['gate_used'] = True
+               except BaseException:
+                   state['invalidated'] = True
+                   raise
+               # No write callback, descriptor, policy object or grant is returned.
+           def verify_no_output(self):
+               if self is not instance[0] or not state['gate_used']:
+                   fail('output_no_output_phase')
+               scope()
+               observed = observe_sealed_role()
+               state['policy'].current(observed)
+               if observed != state['original_observation']:
+                   fail('output_unexpected_mutation')
+               return True
+       instance[0] = Origin(key)
+       return instance[0]
+   _output_release_origin=_make_joint_output_release_origin()
+   _output_release_origin.prepare()
+   _ready=json.dumps(dict(version=1,scope='asg-joint-original-output-release-ready',pid=os.getpid(),nonce=c['nonce'],context_sha256=hashlib.sha256(raw.encode('utf-8')).hexdigest(),request_sha256=c['request_sha256'],transport=list(_original[90]),workspace=list(_original[91]),staging=list(_original[92]),captured_files=5,prechecked_modules=4,owner_matched=True,owner_closed=False,sdk_identity_matched=True,sdk_identity_sha256=hashlib.sha256(_data['sdk_identity'].encode('utf-8')).hexdigest(),nested_request_sha256=hashlib.sha256(_nested.encode('utf-8')).hexdigest()),separators=(',',':'))+'\n'
+   if len(_ready.encode('utf-8'))>2048:raise ValueError('output_ready_bound')
+   _check();_require_joint_output_input_seal(_joint_output_input_seal,_joint_output_input_epoch)
+   sys.stdout.write(_ready);sys.stdout.flush()
+   _output_release_origin.read_release_once()
+   _output_release_origin.before_first_write()
+   _output_release_bound=_output_release_origin.verify_no_output()
+''';
+const importedJointDartFactoredOutputReleasePrecheck =
+    '$_jointOutputCarrierUnwrap$_originalParentCapturePrefix$_jointCapturedParentStop$_jointFactoredOutputInputPrelude$_jointParentPurpose$_originalParentCaptureBody$_jointCapturedModulesLoad$_jointReadonlyCapsuleAcquireBind$_jointCapturedSdkRead$_jointFactoredOutputReleaseConsumer$_jointReadonlyCapsuleClose$_jointCapturedModulesRestore$_jointOutputReleaseReply$_originalParentCaptureTail$_jointCapturedPrecheckFinish$_importedLinkedDartStagingDrain';
+
+const _jointMarkerCarrierUnwrap = r'''import sys,json
+try:
+ _joint_output_carrier_text=sys.argv[1]
+ def _joint_output_unique(pairs):
+  value={}
+  for key,item in pairs:
+   if key in value:raise ValueError('output_input_duplicate')
+   value[key]=item
+  return value
+ if type(_joint_output_carrier_text) is not str or len(_joint_output_carrier_text.encode('utf-8'))>8192:raise ValueError('output_input_carrier_bound')
+ _joint_output_carrier=json.loads(_joint_output_carrier_text,object_pairs_hook=_joint_output_unique)
+ if (type(_joint_output_carrier) is not dict or tuple(_joint_output_carrier)!=('version','scope','context','stdin')
+     or type(_joint_output_carrier['version']) is not int or _joint_output_carrier['version']!=1
+     or _joint_output_carrier['scope']!='asg-joint-original-marker-input-carrier'
+     or json.dumps(_joint_output_carrier,ensure_ascii=False,separators=(',',':'))!=_joint_output_carrier_text
+     or type(_joint_output_carrier['context']) is not str
+     or not 0<len(_joint_output_carrier['context'].encode('utf-8'))<=8192
+     or type(_joint_output_carrier['stdin']) is not list):raise ValueError('output_input_carrier')
+ sys.argv[1]=_joint_output_carrier['context']
+except BaseException:
+ sys.stderr.write('Joint output input carrier unavailable.\n');sys.exit(2)
+''';
+const _jointMarkerSnapshotBridge = r'''  _joint_marker_origin=None
+  _joint_marker_strict_fence=_snapshot_fence
+  def _snapshot_fence():
+   if _joint_marker_origin is None:_joint_marker_strict_fence()
+   else:_joint_marker_origin.role_fence()
+''';
+// Marker attempts are retained before fallible original fences. Its private
+// gates return no descriptor, writer, policy object or grant. Native input seal
+// setup is implemented by the closed marker purpose; it is not a DTO capability.
+const _jointMarkerProbeConsumer = r'''   _joint_output_origin_created=False
+   def _make_joint_output_release_origin():
+       """Private fixed-entry release consumer. No callback, FD or restore arguments.
+       Only explicit release permits the fixed literal marker in original staging.
+       """
+       global _joint_output_origin_created
+       if _joint_output_origin_created:
+           raise ValueError('output_origin_repeated')
+       _joint_output_origin_created = True
+       key, instance = object(), [None]
+       state = dict(child=None, marker=None, removed=False, child_retirement=None, unlinked=False, creation_attempted=False, written=0, verified=False, finished=False, constructed=False, prepare_attempted=False, prepared=False,
+                    read_attempted=False, received=False, gate_attempted=False, invalidated=False,
+                    policy=None, original_observation=None, expected=None)
+       originals, ledger, context = _original, _fds, c
+       context_text = raw
+       owner, sdk, owner_state = _owner, _selected_sdk, _owner_state
+       fence = _snapshot_fence
+       policy_class = diagnostic._joint_marker_new_policy
+       held_class, snapshot_class = diagnostic._JointOutputHeldObservation, diagnostic._JointOutputRoleSnapshot
+       # Native-only new-purpose bootstrap must install this private seal first.
+       input_seal = globals().get('_joint_output_input_seal')
+       input_epoch = globals().get('_joint_output_input_epoch')
+       sdk_class, owner_profile = diagnostic.SdkAcquisition, diagnostic._JointReadonlyAcquisitionProfile
+       binding_verifier = diagnostic._joint_marker_bindings_current
+       eof_class = diagnostic._JointOutputExactReleaseEOF
+       binding_capsule = diagnostic._joint_marker_capture_bindings(globals())
+
+       def fail(reason):
+           state['invalidated'] = True
+           raise ValueError(reason)
+
+       def binding():
+           identity_current()
+           candidate.check_stop()
+
+       def scope():
+           binding()
+           if (_sdk_verified is not True
+                   or owner is None or sdk is None or _owner is not owner or _selected_sdk is not sdk
+                   or _owner_state is not owner_state or owner_state.get('sdk_owner') is not owner
+                   or owner_state.get('sdk_invalidated') or not owner._copies_matching
+                   or owner._closed or owner.uncertain or not isinstance(owner, owner_profile)
+                   or type(sdk) is not sdk_class or sdk.owner is not owner):
+               fail('output_origin_phase')
+           fence()
+           owner.check()
+           owner.fence(sdk)
+           binding()
+
+       def observe_role():
+           # Private fixed-entry method; no caller observation/FD/path arguments.
+           policy = state['policy']
+           def names(fd):
+               diagnostic._joint_marker_descriptor_headroom(len(owner.fds), len(owner.scans), len(private_epochs))
+               scan = os.scandir(fd)
+               try:
+                   values = []
+                   for entry in scan:
+                       if len(values) >= 6 or entry.name in values:
+                           raise ValueError('output_catalog_bound')
+                       values.append(entry.name)
+                   return tuple(values)
+               finally:
+                   try:
+                       scan.close()
+                   except BaseException:
+                       raise diagnostic._joint_marker_scan_refusal(policy)
+           parents = tuple(held_class(_sig(os.fstat(fd)), _path(fd),
+                                      os.get_inheritable(fd)) for fd in (90, 91, 92))
+           stage_entry = _sig(os.stat(_stage_name, dir_fd=91, follow_symlinks=False))
+           sources = tuple((name, _sig(os.stat(name, dir_fd=90, follow_symlinks=False)))
+                           for name in sorted(_captured))
+           child = child_entry = marker = marker_entry = None
+           child_catalog = ()
+           if state['child'] is not None and not state['removed']:
+               child_fd, child_epoch = state['child']
+               output_witness('child')
+               child = held_class(_sig(os.fstat(child_fd)), _path(child_fd),
+                                  os.get_inheritable(child_fd))
+               child_entry = _sig(os.stat(policy.child_name, dir_fd=92, follow_symlinks=False))
+               child_catalog = names(child_fd)
+               if state['marker'] is not None and not state['unlinked']:
+                   marker_fd, marker_epoch = state['marker']
+                   output_witness('marker')
+                   marker = held_class(_sig(os.fstat(marker_fd)), _path(marker_fd),
+                                       os.get_inheritable(marker_fd))
+                   marker_entry = _sig(os.stat(policy.marker_name, dir_fd=child_fd,
+                                              follow_symlinks=False))
+           observed = snapshot_class(parents, stage_entry, sources, names(90),
+                                     names(91), names(92), child, child_entry,
+                                     child_catalog, marker, marker_entry)
+           return observed
+
+       private_epochs = {}
+       strict_capture_fence = _joint_marker_strict_fence
+       restoration = (_previous, _missing)
+       def identity_current():
+           if (state['invalidated'] or _joint_marker_origin is not instance[0]
+                   or diagnostic._joint_marker_bindings_current is not binding_verifier
+                   or diagnostic._JointOutputExactReleaseEOF is not eof_class
+                   or binding_verifier.__globals__ is not diagnostic.__dict__
+                   or eof_class.feed.__globals__ is not diagnostic.__dict__):
+               raise ValueError('marker_invalidated')
+           binding_verifier(globals(), binding_capsule)
+       def retain_private(label, fd):
+           if type(fd) is not int or fd < 3 or fd in ledger or len(private_epochs) >= 2:
+               state['policy'].unknown()
+               raise ValueError('marker_descriptor')
+           ledger[fd] = None
+           epoch = object()
+           state[label] = (fd, epoch)
+           binding()
+           info = os.fstat(fd)
+           birth = (info.st_dev, info.st_ino)
+           ledger[fd] = birth
+           private_epochs[fd] = (epoch, birth)
+           if os.get_inheritable(fd):
+               state['policy'].unknown()
+               raise ValueError('marker_inheritable')
+       def output_witness(label):
+           fd, epoch = state[label]
+           record = private_epochs.get(fd)
+           if record is None or record[0] is not epoch or ledger.get(fd) is not record[1]:
+               state['policy'].unknown()
+               raise ValueError('marker_close_epoch')
+           return fd
+       def close_private(label):
+           fd = output_witness(label)
+           if label == 'child':
+               diagnostic._joint_marker_removal_ready(state)
+               try: os.stat(state['policy'].child_name, dir_fd=92, follow_symlinks=False)
+               except FileNotFoundError as error:
+                   if error.errno != errno.ENOENT: raise diagnostic._joint_marker_absence_refusal(state)
+               else: raise diagnostic._joint_marker_absence_refusal(state)
+               diagnostic._joint_marker_removed_directory(state, _sig(os.fstat(fd)), observe_role())
+           elif os.fstat(fd).st_nlink != 0:
+               state['policy'].unknown()
+               raise ValueError('marker_not_removed')
+           _retire(fd)
+           private_epochs.pop(fd)
+           state[label] = None
+       def cleanup_identity_current():
+           identity_current()
+           if _uncertain or state['policy'].uncertain or state['policy'].invalidated:
+               raise ValueError('marker_cleanup_unknown')
+           state['policy'].inputs(observe_role())
+           identity_current()
+       def pending_write_scope(written):
+           binding()
+           owner.check()
+           owner.fence(sdk)
+           diagnostic._joint_marker_pending_write_compatible(state['policy'], observe_role(), written)
+           binding()
+       def cleanup_marker():
+           policy = state['policy']
+           if policy is None or not state['creation_attempted'] or (state['child'] is None and not state['removed']):
+               raise ValueError('marker_cleanup_unprepared')
+           if state['child'] is not None:
+               output_witness('child')
+           cleanup_identity_current()
+           if state['marker'] is not None and not state['unlinked']:
+               policy.begin_unlink(observe_role())
+               os.unlink(policy.marker_name, dir_fd=state['child'][0])
+               state['unlinked'] = True
+               policy.ack_unlinked(observe_role())
+               close_private('marker')
+           if state['child'] is not None and not state['removed']:
+               cleanup_identity_current()
+               diagnostic._joint_marker_begin_remove(state, observe_role())
+               os.rmdir(policy.child_name, dir_fd=92)
+               state['removed'] = True
+               policy.ack_removed(observe_role())
+               close_private('child')
+           cleanup_identity_current()
+
+       class Origin:
+           def __init__(self, supplied):
+               if supplied is not key or state['constructed']:
+                   fail('output_origin_constructor')
+               state['constructed'] = True
+           def prepare(self):
+               if self is not instance[0] or state['prepare_attempted']:
+                   fail('output_prepare_repeated')
+               state['prepare_attempted'] = True
+               scope()
+               original = observe_role()
+               pid = os.getpid()
+               expected = diagnostic._joint_marker_packet_from_context(pid, context, context_text, originals)
+               policy = policy_class(original, expected)
+               scope()
+               state['original_observation'], state['expected'], state['policy'] = original, expected, policy
+               state['prepared'] = True
+           def read_release_once(self):
+               if self is not instance[0] or not state['prepared'] or state['read_attempted']:
+                   fail('output_release_phase')
+               state['read_attempted'] = True
+               try:
+                   scope()
+                   if input_seal is None or input_epoch is None:
+                       fail('output_input_unsealed')
+                   _require_joint_output_input_seal(input_seal, input_epoch)
+                   codec = eof_class(state['expected'])
+                   while not codec.complete:
+                       _check()
+                       binding()
+                       _require_joint_output_input_seal(input_seal, input_epoch)
+                       remaining = len(codec.expected) - len(codec.buffer)
+                       try: chunk = os.read(0, min(256, remaining) if remaining else 1)
+                       except BlockingIOError:
+                           time.sleep(0.005)
+                           continue
+                       if not chunk:
+                           codec.eof()
+                           break
+                       codec.feed(chunk)
+                   _check()
+                   _require_joint_output_input_seal(input_seal, input_epoch)
+                   scope()
+                   state['policy'].accept_release(codec.buffer)
+                   state['policy'].current(observe_role())
+                   state['received'] = True
+               except BaseException:
+                   state['invalidated'] = True
+                   raise
+           def before_first_write(self):
+               if self is not instance[0] or not state['received'] or state['gate_attempted']:
+                   fail('output_write_gate')
+               state['gate_attempted'] = True
+               try:
+                   scope()
+                   diagnostic._joint_marker_released_observation_compatible(state['policy'], observe_role())
+               except BaseException:
+                   state['invalidated'] = True
+                   raise
+           def role_fence(self):
+               if self is not instance[0]:
+                   fail('marker_instance')
+               binding()
+               if state['policy'] is None:
+                   strict_capture_fence()
+               elif state['policy'].phase == 'writing':
+                   diagnostic._joint_marker_pending_write_compatible(state['policy'], observe_role(), state['written'])
+               else:
+                   state['policy'].current(observe_role())
+               binding()
+           def run_marker(self):
+               self.before_first_write()
+               policy = state['policy']
+               try:
+                   scope()
+                   policy.begin_create(observe_role())
+                   state['creation_attempted'] = True
+                   os.mkdir(policy.child_name, 0o700, dir_fd=92)
+                   binding()
+                   diagnostic._joint_marker_descriptor_headroom(len(owner.fds), len(owner.scans), len(private_epochs))
+                   fd = os.open(policy.child_name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=92)
+                   retain_private('child', fd)
+                   policy.ack_created(observe_role())
+                   scope()
+                   policy.begin_marker(observe_role())
+                   diagnostic._joint_marker_descriptor_headroom(len(owner.fds), len(owner.scans), len(private_epochs))
+                   marker = os.open(policy.marker_name, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o600, dir_fd=fd)
+                   retain_private('marker', marker)
+                   policy.ack_marker(observe_role())
+                   scope()
+                   policy.begin_write(observe_role())
+                   while state['written'] < len(policy.body):
+                       pending_write_scope(state['written'])
+                       count = os.write(marker, policy.body[state['written']:])
+                       if not 0 < count <= len(policy.body) - state['written']:
+                           raise ValueError('marker_write_count')
+                       state['written'] += count
+                   pending_write_scope(state['written'])
+                   policy.ack_written(observe_role())
+                   scope()
+                   os.lseek(marker, 0, os.SEEK_SET)
+                   body = os.read(marker, 129)
+                   policy.readback(observe_role(), body)
+                   state['verified'] = True
+                   scope()
+               except BaseException:
+                   if _stopped or candidate._stop_requested or time.monotonic() >= _deadline:
+                       policy.stop()
+                   else:
+                       policy.unknown()
+               finally:
+                   cleanup_marker()
+               if not policy.retirement_compatible(observe_role()):
+                   raise ValueError('marker_not_accepted')
+               state['finished'] = True
+           def terminal_report(self):
+               if self is not instance[0]:
+                   raise ValueError('marker_terminal_instance')
+               diagnostic._joint_marker_restored_bindings_current(globals(), binding_capsule, restoration)
+               report = diagnostic._joint_marker_terminal_report(state, state['policy'], owner, ledger)
+               if report['cleanup_known'] and not _uncertain:
+                   diagnostic._joint_marker_retired_state(state, private_epochs, owner)
+                   state['policy'].retirement_compatible(observe_role())
+                   diagnostic._joint_marker_restored_bindings_current(globals(), binding_capsule, restoration)
+               return report
+       instance[0] = Origin(key)
+       return instance[0]
+   _joint_marker_origin=_make_joint_output_release_origin()
+   _joint_marker_origin.prepare()
+   _ready=diagnostic._joint_marker_ready_json(c,os.getpid(),_original,_data,_nested,raw)
+   _check();sys.stdout.write(_ready);sys.stdout.flush()
+   _joint_marker_origin.read_release_once()
+   _joint_marker_origin.run_marker()
+''';
+const importedJointDartSourceFreeMarkerProbe =
+    '$_jointMarkerCarrierUnwrap$_originalParentCapturePrefix$_jointCapturedParentStop$_jointFactoredOutputInputPrelude$_jointParentPurpose$_originalParentCaptureBody$_jointCapturedModulesLoad$_jointMarkerSnapshotBridge$_jointReadonlyCapsuleAcquireBind$_jointCapturedSdkRead$_jointMarkerProbeConsumer$_jointReadonlyCapsuleClose$_jointCapturedModulesRestore$_jointMarkerTerminalFinish$_jointMarkerTerminalDrain';
+
+const _jointMarkerTerminalFinish =
+    r''' _marker_report=_joint_marker_origin.terminal_report()
+ _code=0 if _marker_report['status']=='complete' else 2
+''';
+const _jointMarkerTerminalDrain = r'''except BaseException:_code=2
+finally:
+ _marker_report=None
+ try:
+  if globals().get('_joint_marker_origin') is not None:_marker_report=_joint_marker_origin.terminal_report()
+ except BaseException:_code=2
+ _marker_drain_failed=[]
+ for fd in reversed(tuple(_fds)):
+  try:_retire(fd)
+  except BaseException:_code=2;_marker_drain_failed.append(fd)
+ _marker_failed=_code!=0 and _marker_report is not None and _marker_report['status']=='complete'
+ if _uncertain or _stopped:_code=2
+ try:
+  if _marker_report is not None:
+   packet=diagnostic._joint_marker_terminal_packet(c,os.getpid(),_original,_data,_nested,raw,_marker_report,_marker_drain_failed,_uncertain or _marker_failed,_stopped)
+   sys.stdout.write(packet);sys.stdout.flush()
+ except BaseException:_code=2
+if _code:sys.stderr.write('Joint marker terminal refused or stopped.\n')
+sys.exit(_code)
+''';
