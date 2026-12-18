@@ -89,6 +89,14 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
     await owner.reviewSdk(request);
   }
 
+  void _checkExpandedReview(bool expanded) {
+    // The tile rebuilds independently of the screen. A tap may be the first
+    // time the controller observes a change to the saved inputs.
+    if (expanded && mounted && c.diagnosticsReview == null) {
+      setState(() {});
+    }
+  }
+
   List<Widget> _reviewControls() {
     // Checking eligibility may withdraw a preparation during this rebuild.
     final canReview = c.canReview;
@@ -184,9 +192,9 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
                   const Text(
                     'The request matched the saved inputs at the last check.',
                   ),
-                  _RecheckedSdkDetails(checked),
+                  _RecheckedSdkDetails(checked, _checkExpandedReview),
                   if (c.fileReview case final file?)
-                    _ComparedFileDetails(file)
+                    _ComparedFileDetails(file, _checkExpandedReview)
                   else ...[
                     OutlinedButton(
                       onPressed: c.busy
@@ -226,9 +234,10 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
 }
 
 class _ComparedFileDetails extends StatelessWidget {
-  const _ComparedFileDetails(this.file);
+  const _ComparedFileDetails(this.file, this.onExpansionChanged);
 
   final JointDiagnosticsFileDetails file;
+  final ValueChanged<bool> onExpansionChanged;
 
   @override
   Widget build(BuildContext context) => Card(
@@ -275,6 +284,26 @@ class _ComparedFileDetails extends StatelessWidget {
           const Text(
             'This review did not modify either copy or authorize staging or analysis.',
           ),
+          ExpansionTile(
+            key: ValueKey(file.requestDigest),
+            onExpansionChanged: onExpansionChanged,
+            tilePadding: EdgeInsets.zero,
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            title: const Text('Git file details and interpreter'),
+            children: [
+              SelectableText('Original Git blob: ${file.beforeGitBlob}'),
+              SelectableText('Original file mode: ${file.beforeMode}'),
+              const SizedBox(height: 12),
+              SelectableText('Proposed Git blob: ${file.afterGitBlob}'),
+              SelectableText('Proposed file mode: ${file.afterMode}'),
+              const SizedBox(height: 12),
+              SelectableText('Python interpreter: ${file.python}'),
+              const SizedBox(height: 8),
+              const Text(
+                'The proposed ID is calculated from the edited bytes. No Git object was written.',
+              ),
+            ],
+          ),
         ],
       ),
     ),
@@ -282,12 +311,14 @@ class _ComparedFileDetails extends StatelessWidget {
 }
 
 class _RecheckedSdkDetails extends StatelessWidget {
-  const _RecheckedSdkDetails(this.details);
+  const _RecheckedSdkDetails(this.details, this.onExpansionChanged);
   final JointDiagnosticsReviewDetails details;
+  final ValueChanged<bool> onExpansionChanged;
 
   @override
   Widget build(BuildContext context) => ExpansionTile(
     key: ValueKey(details.requestDigest),
+    onExpansionChanged: onExpansionChanged,
     title: const Text('SDK details for this request'),
     expandedCrossAxisAlignment: CrossAxisAlignment.start,
     childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),

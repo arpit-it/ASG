@@ -46,6 +46,7 @@ void main() {
       MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: owner)),
     );
     final action = find.text('Review file changes');
+    final identities = find.text('Git file details and interpreter');
     final check = find.text('Recheck this request');
     await reveal(t, check);
     expect(action, findsNothing);
@@ -54,6 +55,7 @@ void main() {
     await t.pumpAndSettle();
     await reveal(t, action);
     expect(owner.fileReview, isNull);
+    expect(identities, findsNothing);
     final lease = owner.store.acquire();
     final busy = find.textContaining('Another source worker');
     try {
@@ -93,6 +95,24 @@ void main() {
       await reveal(t, field);
       expect(field.hitTestable(), findsOneWidget);
     }
+    await reveal(t, identities);
+    final writes = records.writes.length;
+    expect(find.textContaining('Original Git blob'), findsNothing);
+    await t.tap(identities);
+    await t.pumpAndSettle();
+    for (final label in [
+      'Original Git blob: ${pair.beforeGitBlob}',
+      'Original file mode: ${pair.beforeMode}',
+      'Proposed Git blob: ${pair.afterGitBlob}',
+      'Proposed file mode: ${pair.afterMode}',
+      'Python interpreter: ${request.python}',
+      'The proposed ID is calculated from the edited bytes. No Git object was written.',
+    ]) {
+      final field = find.text(label);
+      await reveal(t, field);
+      expect(field.hitTestable(), findsOneWidget);
+    }
+    expect(records.writes, hasLength(writes));
     for (final hidden in [
       ...privateContent,
       request.requestJson,
@@ -112,6 +132,9 @@ void main() {
     expect(owner.fileReview, isNull);
     expect(action, findsNothing);
     expect(find.textContaining('Original SHA-256:'), findsNothing);
+    expect(identities, findsNothing);
+    expect(find.textContaining(pair.afterGitBlob), findsNothing);
+    expect(find.textContaining('Python interpreter:'), findsNothing);
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
     await owner.cleanupFuture;
@@ -183,12 +206,21 @@ void main() {
     );
     final discard = find.text('Discard request');
     final writes = records.writes.length;
+    final details = find.text('Git file details and interpreter');
+    await reveal(t, details);
+    await t.tap(details);
+    await t.pumpAndSettle();
+    final blob = find.text('Proposed Git blob: ${owner.compared.afterGitBlob}');
+    await reveal(t, blob);
+    expect(blob.hitTestable(), findsOneWidget);
     await reveal(t, discard);
     await t.tap(discard);
     await t.pumpAndSettle();
     expect(discard, findsNothing);
     expect(find.text('Diagnostics scope'), findsNothing);
     expect(find.textContaining(first.digest), findsNothing);
+    expect(details, findsNothing);
+    expect(blob, findsNothing);
     expect(owner.diagnosticsReview, isNull);
     expect(owner.result, same(receipt));
     expect(owner.resultCurrent, isTrue);
@@ -206,6 +238,51 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await owner.cleanupFuture;
   });
+
+  for (final panel in [
+    'SDK details for this request',
+    'Git file details and interpreter',
+  ]) {
+    testWidgets('opening $panel withdraws a silently changed pair', (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(1200, 3200);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      final records = ready(), host = SdkHost()..reviewed = true;
+      final owner = previewOwner(records, host);
+      await owner.load('/sdk');
+      await owner.reviewSdk(owner.request!);
+      final receipt = owner.result!;
+      await owner.previewDiagnostics(receipt);
+      final shown = owner.diagnosticsPreview!;
+      await owner.recheckDiagnostics(receipt, shown);
+      await owner.reviewFileChanges(receipt, shown);
+      await t.pumpWidget(
+        MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: owner)),
+      );
+      final action = find.text(panel);
+      await reveal(t, action);
+      final calls = records.writes.length;
+      final folders = records.values[InspectedFolderStore.key]!;
+      records.values[InspectedFolderStore.key] = '[]';
+      await t.tap(action);
+      await t.pump();
+      expect(action, findsNothing);
+      expect(find.textContaining('Original Git blob'), findsNothing);
+      expect(find.textContaining('SDK folder:'), findsNothing);
+      expect(find.textContaining('Historical SDK observation'), findsOneWidget);
+      records.values[InspectedFolderStore.key] = folders;
+      await t.pumpAndSettle();
+      expect(owner.resultCurrent, isFalse);
+      expect(owner.result, same(receipt));
+      expect(owner.fileReview, isNull);
+      expect(records.writes, hasLength(calls));
+      expect(host.calls, 1);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+      await owner.cleanupFuture;
+    });
+  }
 
   testWidgets('a file review tap withdraws a silently changed saved pair', (
     t,
