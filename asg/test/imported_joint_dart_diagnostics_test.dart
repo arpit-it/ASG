@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/models/imported_dart_diagnostics.dart';
 import 'package:asg/models/imported_joint_dart_sdk_review.dart';
 import 'package:asg/models/imported_joint_dart_diagnostics.dart';
+import 'package:asg/models/imported_source_proposal.dart'
+    show ImportedSourceProposal;
 
 import 'imported_joint_dart_sdk_review_wire_test.dart' show sdkRequest;
 
@@ -98,6 +100,8 @@ void main() {
         .text;
     final after = request.replacement;
     JointDiagnosticsFileDetails expected(String requestDigest) => (
+      commit: original.commit,
+      diagnosticsProfile: 'explicit-joint-source-only-diagnostics-v1',
       selectedPath: 'lib/main.dart',
       originalCopy: pair['original_copy'] as String,
       proposedCopy: pair['proposed_copy'] as String,
@@ -115,10 +119,25 @@ void main() {
     expect(details.comparedAt, isNot(request.reviewDetails.recordedAt));
     expect(details.beforeByteLength, isNot(request.comparison.originalBytes));
     expect(details.afterByteLength, isNot(request.comparison.proposedBytes));
-    expect(restore(raw, request).fileDetails, details);
+    final restored = restore(raw, request);
+    expect(restored.fileDetails, details);
+    expect(restored.requestJson, raw);
+    // Same v1 request as the supplied Python protocol fixture.
+    expect(
+      restored.digest,
+      '77414362e9f0ec82e1804f57cbe34bc9ad82a40184032162392d6602260ece45',
+    );
     final next = suppliedRequest(runId: 'b' * 32);
     expect(next.fileDetails.requestDigest, isNot(details.requestDigest));
     expect(next.fileDetails, expected(digest(next.requestJson)));
+  });
+
+  test('the selected text limit counts UTF-8 bytes', () {
+    const limit = ImportedJointDartDiagnosticsRequest.sourceByteLimit;
+    expect(limit, 16 * 1024);
+    final boundary = 'Ω' * (limit ~/ 2);
+    expect(ImportedSourceProposal.validText(boundary), isTrue);
+    expect(ImportedSourceProposal.validText('${boundary}a'), isFalse);
   });
 
   test('review details contain only the dated SDK and request identities', () {
@@ -323,9 +342,18 @@ void main() {
       ).diagnostics.length,
       1,
     );
+    const limit = ImportedJointDartDiagnosticsObservation.findingLimit;
+    expect(limit, 100);
+    expect(
+      ImportedJointDartDiagnosticsObservation.fromJson(
+        jsonEncode({...valid, 'diagnostics': List.filled(limit, row)}),
+        request: r,
+      ).diagnostics,
+      hasLength(limit),
+    );
     expect(
       () => ImportedJointDartDiagnosticsObservation.fromJson(
-        jsonEncode({...valid, 'diagnostics': List.filled(101, row)}),
+        jsonEncode({...valid, 'diagnostics': List.filled(limit + 1, row)}),
         request: r,
       ),
       throwsFormatException,

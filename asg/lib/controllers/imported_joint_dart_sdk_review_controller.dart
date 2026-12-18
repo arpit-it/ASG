@@ -365,6 +365,23 @@ class ImportedJointDartSdkReviewController extends BaseController {
     ImportedJointDartSdkReviewObservation expected,
   ) => _preparePreview(expected);
 
+  /// Forget only the displayed request, retaining the dated SDK observation.
+  void discardDiagnosticsRequest(
+    ImportedJointDartSdkReviewObservation expected,
+    JointDiagnosticsPreview displayed,
+  ) {
+    if (isDisposed ||
+        busy ||
+        !identical(expected, _result) ||
+        _diagnosticsPreview?.preview != displayed) {
+      return;
+    }
+    // A completion listener can withdraw a handoff before it returns.
+    _generation++;
+    _diagnosticsPreview = null;
+    update();
+  }
+
   /// Recheck only the request the person saw, without authorizing diagnostics.
   Future<void> recheckDiagnostics(
     ImportedJointDartSdkReviewObservation expected,

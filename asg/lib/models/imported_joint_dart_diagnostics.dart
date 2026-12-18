@@ -9,6 +9,7 @@ import 'imported_joint_commit_copy_record.dart';
 import 'imported_joint_commit_edit_record.dart';
 import 'imported_joint_commit_edit_comparison_request.dart';
 import 'imported_joint_commit_edit_comparison_observation.dart';
+import 'imported_source_proposal.dart' show ImportedSourceProposal;
 import 'structured_proposal_json.dart';
 import 'imported_joint_dart_sdk_review.dart';
 
@@ -147,9 +148,11 @@ typedef JointDiagnosticsReviewDetails = ({
   DateTime recordedAt,
 });
 
-/// Selected file identities from the dated comparison. These display fields
+/// File identities and scope for the dated comparison. These display fields
 /// carry no source text, private run ID or permission to access either copy.
 typedef JointDiagnosticsFileDetails = ({
+  String commit,
+  String diagnosticsProfile,
   String selectedPath,
   String originalCopy,
   String proposedCopy,
@@ -175,6 +178,7 @@ final class ImportedJointDartDiagnosticsRequest {
   ) : digest = _hash(requestJson);
   static const profile = _profile,
       byteLimit = _requestLimit,
+      sourceByteLimit = ImportedSourceProposal.textByteLimit,
       responseLimit = _responseLimit;
   final ImportedJointDartSdkReviewRequest sdkReviewRequest;
   final ImportedJointDartSdkReviewObservation sdkReviewObservation;
@@ -194,6 +198,8 @@ final class ImportedJointDartDiagnosticsRequest {
     recordedAt: sdkReviewObservation.recordedAt,
   );
   JointDiagnosticsFileDetails get fileDetails => (
+    commit: comparison.commit,
+    diagnosticsProfile: diagnosticsProfile,
     selectedPath: selectedPath,
     originalCopy: comparison.originalCopy,
     proposedCopy: comparison.proposedCopy,
@@ -266,7 +272,7 @@ final class ImportedJointDartDiagnosticsRequest {
     final bytes = utf8.encode(text);
     _require(
       _unicode(text) &&
-          bytes.length <= 16384 &&
+          bytes.length <= sourceByteLimit &&
           bytes.length == compared.afterByteLength &&
           _hash(text) == compared.afterHash,
     );
@@ -364,6 +370,7 @@ final class ImportedJointDartDiagnosticsObservation {
     this.recordJson,
   ) : diagnostics = List.unmodifiable(rows);
   static const responseLimit = _responseLimit;
+  static const findingLimit = 100;
   static const refusalReasons = _reasons;
   final ImportedJointDartDiagnosticsRequest request;
   final ImportedJointDartDiagnosticsStatus status;
@@ -405,7 +412,8 @@ final class ImportedJointDartDiagnosticsObservation {
       (s) => s.name == d['status'],
     );
     _require(
-      d['diagnostics'] is List && (d['diagnostics'] as List).length <= 100,
+      d['diagnostics'] is List &&
+          (d['diagnostics'] as List).length <= findingLimit,
     );
     final rows = <ImportedJointDartDiagnostic>[];
     for (final item in d['diagnostics'] as List) {

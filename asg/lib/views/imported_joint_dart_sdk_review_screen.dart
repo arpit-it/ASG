@@ -4,7 +4,11 @@ import 'package:flutter/material.dart';
 
 import '../controllers/imported_joint_dart_sdk_review_controller.dart';
 import '../models/imported_joint_dart_diagnostics.dart'
-    show JointDiagnosticsFileDetails, JointDiagnosticsReviewDetails;
+    show
+        ImportedJointDartDiagnosticsObservation,
+        ImportedJointDartDiagnosticsRequest,
+        JointDiagnosticsFileDetails,
+        JointDiagnosticsReviewDetails;
 
 class ImportedJointDartSdkReviewScreen extends StatefulWidget {
   const ImportedJointDartSdkReviewScreen({super.key, required this.controller});
@@ -195,6 +199,12 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
                 const Text(
                   'Preview only. No analysis ran and no files changed.',
                 ),
+                TextButton(
+                  onPressed: c.busy
+                      ? null
+                      : () => c.discardDiagnosticsRequest(value, preview),
+                  child: const Text('Discard request'),
+                ),
               ],
             ],
             if (value.reason case final reason?)
@@ -245,6 +255,22 @@ class _ComparedFileDetails extends StatelessWidget {
             'Comparison receipt SHA-256: ${file.comparisonReceiptDigest}',
           ),
           SelectableText('Reviewed request SHA-256: ${file.requestDigest}'),
+          const Divider(height: 24),
+          Text(
+            'Diagnostics scope',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Only the proposed file is included. Missing imports can make results incomplete.',
+          ),
+          const Text(
+            'Up to ${ImportedJointDartDiagnosticsRequest.sourceByteLimit} UTF-8 bytes '
+            'and ${ImportedJointDartDiagnosticsObservation.findingLimit} findings.',
+          ),
+          const SizedBox(height: 8),
+          SelectableText('Compared commit: ${file.commit}'),
+          SelectableText('Profile: ${file.diagnosticsProfile}'),
           const SizedBox(height: 12),
           const Text(
             'This review did not modify either copy or authorize staging or analysis.',

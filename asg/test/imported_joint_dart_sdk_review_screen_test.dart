@@ -49,6 +49,7 @@ void main() {
     final check = find.text('Recheck this request');
     await reveal(t, check);
     expect(action, findsNothing);
+    expect(find.text('Diagnostics scope'), findsNothing);
     await t.tap(check);
     await t.pumpAndSettle();
     await reveal(t, action);
@@ -81,6 +82,11 @@ void main() {
       'Compared: ${request.comparisonObservation.recordedAt.toIso8601String()}',
       'Comparison receipt SHA-256: ${request.comparisonReceiptDigest}',
       'Reviewed request SHA-256: ${preview.digest}',
+      'Diagnostics scope',
+      'Compared commit: ${pair.commit}',
+      'Profile: explicit-joint-source-only-diagnostics-v1',
+      'Up to 16384 UTF-8 bytes and 100 findings.',
+      'Only the proposed file is included. Missing imports can make results incomplete.',
       'This review did not modify either copy or authorize staging or analysis.',
     ]) {
       final field = find.text(label);
@@ -106,6 +112,47 @@ void main() {
     expect(owner.fileReview, isNull);
     expect(action, findsNothing);
     expect(find.textContaining('Original SHA-256:'), findsNothing);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+    await owner.cleanupFuture;
+  });
+
+  testWidgets('discard clears only the current request and keeps SDK review', (
+    t,
+  ) async {
+    final records = ready(), host = SdkHost()..reviewed = true;
+    final owner = previewOwner(records, host);
+    await owner.load('/sdk');
+    await owner.reviewSdk(owner.request!);
+    final receipt = owner.result!;
+    await owner.previewDiagnostics(receipt);
+    final first = owner.diagnosticsPreview!;
+    await owner.recheckDiagnostics(receipt, first);
+    await owner.reviewFileChanges(receipt, first);
+    await t.pumpWidget(
+      MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: owner)),
+    );
+    final discard = find.text('Discard request');
+    final writes = records.writes.length;
+    await reveal(t, discard);
+    await t.tap(discard);
+    await t.pumpAndSettle();
+    expect(discard, findsNothing);
+    expect(find.text('Diagnostics scope'), findsNothing);
+    expect(find.textContaining(first.digest), findsNothing);
+    expect(owner.diagnosticsReview, isNull);
+    expect(owner.result, same(receipt));
+    expect(owner.resultCurrent, isTrue);
+    expect(records.writes, hasLength(writes));
+
+    final preview = find.text('Preview diagnostics request');
+    await reveal(t, preview);
+    await t.tap(preview);
+    await t.pumpAndSettle();
+    expect(owner.diagnosticsPreview!.digest, isNot(first.digest));
+    expect(owner.fileReview, isNull);
+    expect(find.text('Diagnostics scope'), findsNothing);
+    expect(host.calls, 1);
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
     await owner.cleanupFuture;
