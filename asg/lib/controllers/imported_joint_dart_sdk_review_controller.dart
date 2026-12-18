@@ -52,6 +52,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
 
   bool _busy = false,
       _checking = false,
+      _preparationStopped = false,
       _stopped = false,
       _ready = false,
       _resultValid = false,
@@ -71,8 +72,12 @@ class ImportedJointDartSdkReviewController extends BaseController {
   bool get busy => _busy || _inFlight || _cancelPending || _disposePending;
   bool get cleanupUncertain => _cleanupBlocked || !host.cleanupConfirmed;
   bool get workerBlocked => store.readBusy && _lease == null;
+  bool get canStopPreparation =>
+      !isDisposed && _busy && !_checking && !_preparationStopped;
   bool get canStop =>
-      !isDisposed && _busy && _checking && _lease != null && !_stopped;
+      canStopPreparation ||
+      (!isDisposed && _busy && _checking && _lease != null && !_stopped);
+  bool get preparationStopped => _preparationStopped;
   bool get canReview =>
       !isDisposed &&
       !busy &&
@@ -95,6 +100,12 @@ class ImportedJointDartSdkReviewController extends BaseController {
       return true;
     }
   }
+
+  ({String selectedPath, String digest})? _diagnosticsPreview;
+  ({String selectedPath, String digest})? get diagnosticsPreview =>
+      _diagnosticsPreview != null && !cleanupUncertain && resultCurrent
+      ? _diagnosticsPreview
+      : null;
 
   bool get resultCurrent {
     final selected = _selected,
@@ -144,6 +155,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
   }
 
   void _clearPreparation() {
+    _diagnosticsPreview = null;
     _ready = false;
     _selected = null;
     _request = null;
@@ -155,6 +167,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
     // A queued edit can arrive before the disabled field rebuilds. Ignore
     // late results but let the original operation settle its own lease.
     _generation++;
+    _preparationStopped = false;
     _clearPreparation();
     if (!cleanupUncertain) _error = null;
     update();
@@ -163,6 +176,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
   Future<void> load(String sdkRoot) async {
     if (isDisposed || busy || cleanupUncertain) return;
     final generation = ++_generation;
+    _preparationStopped = false;
     _busy = true;
     _clearPreparation();
     _stopped = false;
@@ -218,6 +232,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
       return;
     }
     final generation = ++_generation;
+    _preparationStopped = false;
     _busy = true;
     _checking = true;
     _inFlight = true;
@@ -272,8 +287,73 @@ class ImportedJointDartSdkReviewController extends BaseController {
     }
   }
 
+  /// Rebuilds a summary from saved records. A preview never carries the
+  /// selected source, SDK read permission or authority to run an analyzer.
+  Future<void> previewDiagnostics(
+    ImportedJointDartSdkReviewObservation expected,
+  ) async {
+    final review = _request;
+    if (isDisposed ||
+        busy ||
+        review == null ||
+        !expected.reviewed ||
+        !identical(expected, _result) ||
+        !identical(review, _resultRequest) ||
+        cleanupUncertain ||
+        !resultCurrent ||
+        busy) {
+      return;
+    }
+    final generation = ++_generation;
+    void requireCurrent() {
+      _success(generation);
+      if (!identical(review, _request) ||
+          !identical(expected, _result) ||
+          cleanupUncertain ||
+          !resultCurrent) {
+        throw StateError('The SDK observation changed.');
+      }
+      _success(generation);
+    }
+
+    _preparationStopped = false;
+    _busy = true;
+    _error = null;
+    _diagnosticsPreview = null;
+    update();
+    try {
+      requireCurrent();
+      final data = await store.prepareDiagnosticsIntent(
+        review: review,
+        receipt: expected,
+        runId: _nonce(),
+        requireCurrent: requireCurrent,
+      );
+      requireCurrent();
+      _diagnosticsPreview = (
+        selectedPath: data.selectedPath,
+        digest: data.digest,
+      );
+    } catch (_) {
+      if (!isDisposed && generation == _generation) {
+        _error = 'Could not prepare the diagnostics preview. Check the current SDK review and saved copies, then try again.';
+      }
+    } finally {
+      _busy = false;
+      update();
+    }
+  }
+
   Future<void> stop() async {
     if (!canStop) return;
+    if (canStopPreparation) {
+      // Revoke this preparation only. The active frame retains its lease
+      // until the pending record check or background job settles.
+      _preparationStopped = true;
+      _generation++;
+      update();
+      return;
+    }
     _stopped = true;
     await _cancelOwned(notify: true);
   }
