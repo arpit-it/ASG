@@ -42675,3 +42675,5 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F20-JO1 visible input conflicts now withdraw the displayed SDK review and preview locally. Reopening the saved database must retain its exact contents. Confirm restoration alone cannot revive either action and fresh consent still works after a new review.
 
   - **F20-JO1 / #404, identify the proposed file in a diagnostics preview** — The request digest includes a new run ID each time. A person reviewing the selected path needs to identify the proposed bytes separately from the request. Show the verified proposed UTF-8 byte count and SHA-256 for a current preview alongside the path and request digest. Hide the details on withdrawal. Test repeated previews, stale inputs and edits. Keep source and instruction text private and grant no additional read, staging or execution authority.
+
+  - F20-JO1 displayed input conflicts delivered in PR #1337, signed main `8a6f2883` with fresh review 6412203922 of `498919e7` and CI 50315014171. The separate proposed file identity display is now in progress. #404 remains open.

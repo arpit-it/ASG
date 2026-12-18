@@ -128,6 +128,12 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
               ),
               if (c.diagnosticsPreview case final preview?) ...[
                 SelectableText('Selected file: ${preview.selectedPath}'),
+                SelectableText(
+                  'Proposed file size (UTF-8 bytes): ${preview.proposedByteLength}',
+                ),
+                SelectableText(
+                  'Proposed file SHA-256: ${preview.proposedSha256}',
+                ),
                 SelectableText('Request SHA-256: ${preview.digest}'),
                 const Text(
                   'Preview only. No analysis ran and no files changed.',

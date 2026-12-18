@@ -28535,3 +28535,15 @@ PR #1336 merged as `2b8027bf5b8cb3c025c693879aebb396bc5b7208` with signed tree `
 The next F20-JO1 regression reproduced three cases where restoring a folder selection revived a displayed SDK review without fresh consent. The controller now retires only the affected observation silently, including when the only witness is a screen rebuild. The original handoff passed 20 focused tests and 81 related tests including those 20, with a reopened database check and no extra SDK reads or writes by the preview.
 
 The #1336 post-merge web and generated-project builds passed on `2b8027bf` in run 50314347743, job 155200435804. On that base the SDK display change passed 132 Flutter cases, including the isolated Mac SDK fixture, copy and recheck controls, and 109 CI policy tests. Analysis and formatting passed. The control that restores the original folder list preserved the full database after reopening, with no additional preview preparation or SDK call.
+
+### 2026-12-18 | #404 | Preview withdrawal verified
+
+- PR #1337 merged on signed main `8a6f288346f6c6d03e82221ffdc08b1e02c0bfad` with tree `e13809e69025264c74a29c8a132c721c54268317` matching reviewed head `498919e774a0b80dede364e2688e09255bebba34` against `2b8027bf5b8cb3c025c693879aebb396bc5b7208`. Fresh review 6412203922 was a GitHub comment. Local review found no blockers. Main ruleset 29267115 enforced current checks and conversation resolution. No unresolved threads or bypass.
+- GitHub Actions run 50315014171 passed Flutter checks and web build 155204817847, Python runtime fixtures 155204817738, Classify and validate CI scope 155202706193, Focused implemented regressions 155203304259. Locally 132 Flutter checks and 109 policy tests passed. The displayed conflict stays historical after restoration until another explicit SDK review, with no additional SDK access or stored change. The coordinator recorded the outcome and released the claim.
+- F20-JO1 continues with a separate proposed file identity in the diagnostics preview. #404 stays open for original staging and separate consent.
+
+The #1337 post-merge web and independent generated-project builds passed on `8a6f2883` in GitHub run 50315814905, job 155205511243.
+
+F20-JO1 proposed file identification is in local validation. The widget regression first failed on the missing 33-byte label. A current preview now displays the verified replacement byte count and SHA-256 separately from the request digest. Repeating a review changes the request digest while the same file retains its identity. The 360-pixel screen test checks withdrawal and absence of source and instructions. No new SDK read, storage update, staging or execution was added.
+
+Local checks passed on the working changes against `8a6f2883`, with 67 focused and 33 additional Flutter tests including the opt-in Mac fixture, 109 CI policy tests, analysis and formatting. Hosted checks, fresh review and merge for this increment are still pending.

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:asg/controllers/imported_joint_dart_sdk_review_controller.dart';
 import 'package:asg/models/imported_joint_dart_diagnostics.dart';
 import 'package:asg/models/original_dart_staging_request.dart';
 import 'package:asg/services/imported_joint_commit_edit_comparison_store.dart';
 import 'package:asg/services/imported_joint_dart_sdk_review_store.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'imported_joint_dart_sdk_review_controller_test.dart'
@@ -56,7 +58,16 @@ void main() {
       final old = c.result!;
       await c.previewDiagnostics(old);
       final first = c.diagnosticsPreview!;
-      expect(first.selectedPath, c.compared.selectedPath);
+      final selected = c.compared.editHistory.attempts.singleWhere(
+        (a) => a.request.attemptId == c.compared.editAttemptId,
+      );
+      final bytes = utf8.encode(selected.request.replacement);
+      expect(first, (
+        selectedPath: c.compared.selectedPath,
+        digest: first.digest,
+        proposedByteLength: bytes.length,
+        proposedSha256: sha256.convert(bytes).toString(),
+      ));
       await c.load('/sdk');
       expect(c.diagnosticsPreview, isNull);
       await c.reviewSdk(c.request!);
@@ -67,7 +78,10 @@ void main() {
       expect(records.writes, hasLength(writes));
       expect(c.diagnosticsPreview, isNull);
       await c.previewDiagnostics(c.result!);
-      expect(c.diagnosticsPreview!.digest, isNot(first.digest));
+      final second = c.diagnosticsPreview!;
+      expect(second.digest, isNot(first.digest));
+      expect(second.proposedByteLength, first.proposedByteLength);
+      expect(second.proposedSha256, first.proposedSha256);
       expect(host.calls, 2);
       records.values.clear();
       expect(c.diagnosticsPreview, isNull);
