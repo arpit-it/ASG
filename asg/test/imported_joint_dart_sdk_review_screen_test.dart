@@ -147,6 +147,45 @@ void main() {
     await owner.cleanupFuture;
   });
 
+  for (final action in ['Review SDK identity', 'Read SDK identity', 'Cancel']) {
+    testWidgets('a silent SDK input change is shown on $action', (t) async {
+      final records = ready(), host = SdkHost();
+      final owner = controller(records, host);
+      await owner.load('/sdk');
+      await t.pumpWidget(
+        MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: owner)),
+      );
+      final digest = find.text('Review SHA-256: ${owner.request!.digest}');
+      final provenance = find.textContaining('Joint/document provenance:');
+      final review = find.widgetWithText(FilledButton, 'Review SDK identity');
+      await reveal(t, review);
+      expect(digest, findsOneWidget);
+      expect(provenance, findsOneWidget);
+      if (action != 'Review SDK identity') {
+        await t.tap(review);
+        await t.pumpAndSettle();
+        expect(find.text('Read SDK identity?'), findsOneWidget);
+      }
+
+      // The action is the first witness. No storage notification or rebuild.
+      final writes = records.writes.length;
+      records.values[InspectedFolderStore.key] = '[]';
+      await t.tap(find.text(action));
+      await t.pumpAndSettle();
+      expect(owner.request, isNull);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(digest, findsNothing);
+      expect(provenance, findsNothing);
+      expect(t.widget<FilledButton>(review).onPressed, isNull);
+      expect(find.textContaining('Saved inputs changed.'), findsOneWidget);
+      expect(host.calls, 0);
+      expect(records.writes, hasLength(writes));
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+      await owner.cleanupFuture;
+    });
+  }
+
   testWidgets('a changed selection hides the SDK request in the same frame', (
     t,
   ) async {

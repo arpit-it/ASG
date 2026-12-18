@@ -34,7 +34,7 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
 
   Future<void> _review() async {
     final owner = c, request = c.request;
-    if (request == null || !c.canReview) return;
+    if (request == null || !owner.checkReviewAction(request)) return;
     final yes = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -78,9 +78,7 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
     );
     if (!mounted ||
         !identical(owner, c) ||
-        owner.isDisposed ||
-        !identical(request, owner.request) ||
-        !owner.canReview ||
+        !owner.checkReviewAction(request) ||
         yes != true) {
       return;
     }

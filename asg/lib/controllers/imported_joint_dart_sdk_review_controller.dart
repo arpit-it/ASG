@@ -276,6 +276,17 @@ class ImportedJointDartSdkReviewController extends BaseController {
     }
   }
 
+  /// A tap or dialog return may be the first witness to changed inputs.
+  /// Refresh a withdrawn preparation here, keeping [canReview] silent in build.
+  bool checkReviewAction(ImportedJointDartSdkReviewRequest expected) {
+    if (isDisposed || !identical(expected, _request)) return false;
+    if (!canReview) {
+      if (_request == null) update();
+      return false;
+    }
+    return identical(expected, _request);
+  }
+
   Future<void> reviewSdk(ImportedJointDartSdkReviewRequest expected) async {
     if (isDisposed || busy) return;
     if (!canReview || !identical(expected, request)) {
