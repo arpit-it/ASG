@@ -3925,7 +3925,18 @@ def _require_joint_marker_helper_bindings(expected):
         raise ValueError('marker_helper_changed')
 
 
-def _joint_marker_bindings_current(namespace, binding):
+def _joint_marker_bindings_current(namespace, binding, *, origin=None, scope_data=None):
+    # Optional PURE data checks; neither ownership nor an IO/grant capability.
+    if origin is not None:
+        if type(origin) is not tuple or len(origin) != 4 or type(origin[0]) is not dict:
+            raise ValueError('marker_origin_shape')
+        state, original, verifier, eof_class = origin
+        if (state['invalidated'] or namespace.get('_joint_marker_origin') is not original
+                or globals().get('_joint_marker_bindings_current') is not verifier
+                or globals().get('_JointOutputExactReleaseEOF') is not eof_class
+                or verifier.__globals__ is not globals()
+                or eof_class.feed.__globals__ is not globals()):
+            raise ValueError('marker_invalidated')
     if type(binding) is not tuple or len(binding) != 25:
         raise ValueError('marker_binding_shape')
     expected = binding[24]
@@ -3934,6 +3945,20 @@ def _joint_marker_bindings_current(namespace, binding):
                    or globals().get(fn.__name__) is not fn for fn in expected)):
         raise ValueError('marker_helper_changed')
     _joint_output_original_bindings_current(namespace, binding[:24])
+    if scope_data is not None:
+        if type(scope_data) is not tuple or len(scope_data) != 5:
+            raise ValueError('marker_scope_shape')
+        owner, sdk, owner_state, sdk_class, owner_profile = scope_data
+        # Pure inputs cannot select a class or invoke a foreign metaclass.
+        if sdk_class is not binding[18] or owner_profile is not binding[19]:
+            raise ValueError('marker_scope_classes')
+        return not (namespace.get('_sdk_verified') is not True
+                or owner is None or sdk is None or namespace.get('_owner') is not owner
+                or namespace.get('_selected_sdk') is not sdk
+                or namespace.get('_owner_state') is not owner_state or owner_state.get('sdk_owner') is not owner
+                or owner_state.get('sdk_invalidated') or not owner._copies_matching
+                or owner._closed or owner.uncertain or not isinstance(owner, owner_profile)
+                or type(sdk) is not sdk_class or sdk.owner is not owner)
 
 def _joint_marker_descriptor_headroom(fds, scans, held):
     """Pure count bound; caller still owns every descriptor and operation."""
