@@ -8,6 +8,8 @@ import '../models/imported_joint_dart_diagnostics.dart'
 import '../models/imported_joint_dart_sdk_review.dart';
 import '../models/imported_joint_commit_edit_comparison_request.dart';
 import '../models/imported_joint_commit_edit_comparison_observation.dart';
+import '../models/original_dart_staging_request.dart'
+    show JointDartStagingRequest;
 import '../services/imported_joint_dart_sdk_review_host.dart';
 import '../services/imported_joint_dart_sdk_review_store.dart';
 import 'base_controller.dart';
@@ -40,6 +42,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
   Map<String, String?>? _resultInputs;
   Object? _lease;
   int _generation = 0, _notificationDepth = 0;
+  int? _handoffGeneration;
   bool _retired = false, _notifierDisposePending = false;
   @override
   bool get isDisposed => _retired || super.isDisposed;
@@ -82,7 +85,10 @@ class ImportedJointDartSdkReviewController extends BaseController {
   bool get cleanupUncertain => _cleanupBlocked || !host.cleanupConfirmed;
   bool get workerBlocked => store.readBusy && _lease == null;
   bool get canStopPreparation =>
-      !isDisposed && _busy && !_checking && !_preparationStopped;
+      !isDisposed &&
+      (_busy || _handoffGeneration == _generation) &&
+      !_checking &&
+      !_preparationStopped;
   bool get canStop =>
       canStopPreparation ||
       (!isDisposed && _busy && _checking && _lease != null && !_stopped);
@@ -353,14 +359,23 @@ class ImportedJointDartSdkReviewController extends BaseController {
     JointDiagnosticsPreview displayed,
   ) => _preparePreview(expected, recheck: displayed);
 
-  Future<void> _preparePreview(
+  /// Rebuilds the exact rechecked request for data-only preparation. The
+  /// returned bytes grant no ownership, read, staging or execution permission.
+  Future<JointDartStagingRequest?> prepareOriginalRequest(
+    ImportedJointDartSdkReviewObservation expected,
+    JointDiagnosticsPreview displayed,
+  ) => _preparePreview(expected, recheck: displayed, forOriginal: true);
+
+  Future<JointDartStagingRequest?> _preparePreview(
     ImportedJointDartSdkReviewObservation expected, {
     JointDiagnosticsPreview? recheck,
+    bool forOriginal = false,
   }) async {
     final review = _request;
     final previousGeneration = _generation;
     final saved = recheck == null ? null : _diagnosticsPreview;
-    if (recheck != null && saved?.preview != recheck) return;
+    if (recheck != null && saved?.preview != recheck) return null;
+    if (forOriginal && (saved?.details == null || workerBlocked)) return null;
     if (isDisposed ||
         busy ||
         review == null ||
@@ -371,7 +386,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
         !_resultValid ||
         _stopped ||
         previousGeneration != _generation) {
-      return;
+      return null;
     }
     final generation = ++_generation;
     void requireCurrent() {
@@ -388,6 +403,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
       if (!current) throw JointSdkSelectionUnconfirmed();
     }
 
+    JointDartStagingRequest? prepared;
     _preparationStopped = false;
     _busy = true;
     _error = null;
@@ -408,14 +424,17 @@ class ImportedJointDartSdkReviewController extends BaseController {
         proposedSha256: data.comparison.afterHash,
         digest: data.digest,
       );
-      if (recheck != null && preview != recheck) {
+      final details = recheck == null ? null : data.reviewDetails;
+      if ((recheck != null && preview != recheck) ||
+          (forOriginal && details != saved?.details)) {
         throw JointSdkSelectionUnconfirmed();
       }
       _diagnosticsPreview = (
         preview: preview,
         runId: data.runId,
-        details: recheck == null ? null : data.reviewDetails,
+        details: details,
       );
+      if (forOriginal) prepared = JointDartStagingRequest(data);
     } on JointSdkSelectionUnconfirmed {
       if (!isDisposed && generation == _generation) {
         _resultValid = false;
@@ -427,15 +446,31 @@ class ImportedJointDartSdkReviewController extends BaseController {
       }
     } finally {
       _busy = false;
-      update();
+      // A completion listener may still stop this exact request or start a
+      // replacement. Never keep the handoff cancellable after notification.
+      if (prepared != null) _handoffGeneration = generation;
+      try {
+        update();
+      } finally {
+        if (_handoffGeneration == generation) _handoffGeneration = null;
+      }
     }
+    // Completion listeners may withdraw or replace the review before return.
+    if (prepared == null ||
+        generation != _generation ||
+        diagnosticsReview?.details != saved?.details ||
+        workerBlocked) {
+      return null;
+    }
+    return prepared;
   }
 
   Future<void> stop() async {
     if (!canStop) return;
     if (canStopPreparation) {
-      // Revoke this preparation only. The active frame retains its lease
-      // until the pending record check or background job settles.
+      // Withdraw unpublished data without cancelling an idle SDK host.
+      // Any active record check still owns its lease until settlement.
+      _diagnosticsPreview = null;
       _preparationStopped = true;
       _generation++;
       update();

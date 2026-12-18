@@ -16,10 +16,72 @@ import 'package:flutter_test/flutter_test.dart';
 import 'imported_joint_commit_edit_comparison_store_test.dart'
     show Records, ready;
 import 'imported_joint_dart_review_intent_test.dart' show previewOwner;
-import 'imported_joint_dart_sdk_review_controller_test.dart' show SdkHost;
+import 'imported_joint_dart_sdk_review_controller_test.dart'
+    show SdkHost, controller;
 import 'original_dart_staging_request_test.dart' show assets, jointLaunch;
 
 void main() {
+  test(
+    'the rechecked request reaches v5 without intercepting the codec',
+    () async {
+      final records = ready(), host = SdkHost()..reviewed = true;
+      final owner = controller(records, host);
+      addTearDown(() async {
+        owner.dispose();
+        await owner.cleanupFuture;
+      });
+      final before = Map.of(records.values);
+      await owner.load('/sdk');
+      await owner.reviewSdk(owner.request!);
+      final receipt = owner.result!;
+      await owner.previewDiagnostics(receipt);
+      final shown = owner.diagnosticsPreview!;
+      final count = records.writes.length;
+      expect(await owner.prepareOriginalRequest(receipt, shown), isNull);
+      expect(records.writes, hasLength(count));
+      await owner.recheckDiagnostics(receipt, shown);
+      final checked = owner.diagnosticsReview!;
+      final other = owner.store.acquire();
+      try {
+        expect(await owner.prepareOriginalRequest(receipt, shown), isNull);
+        owner.store.requireLease(other);
+        expect(owner.diagnosticsReview, checked);
+      } finally {
+        owner.store.release(other);
+      }
+      final packet = (await owner.prepareOriginalRequest(receipt, shown))!;
+      expect(packet.request.reviewDetails, checked.details);
+      expect(packet.digest, shown.digest);
+      expect(packet.domain, OriginalDartStagingDomain.jointSourceOnly);
+      expect(packet.establishesOwnership, isFalse);
+      expect(packet.authorizesRead, isFalse);
+      expect(packet.authorizesExecution, isFalse);
+      expect(packet.request.authorizesMutation, isFalse);
+      final launch = jointLaunch(packet.request);
+      final payload = ImportedLinkedDartTransportPayload.captureJoint(
+        launch: launch,
+        request: packet.request,
+        assets: assets,
+      );
+      final bytes = payload.files
+          .singleWhere((f) => f.name == 'request.json')
+          .bytes;
+      expect(jsonDecode(launch.contextJson)['version'], 5);
+      expect(sha256.convert(bytes).toString(), shown.digest);
+      expect(bytes, orderedEquals(utf8.encode(packet.requestJson)));
+      expect(owner.diagnosticsReview, checked);
+      expect(records.writes, hasLength(count + 4));
+      expect(records.writes, everyElement(isEmpty));
+      expect(records.values, before);
+      expect(owner.store.readBusy, isFalse);
+      expect(host.calls, 1);
+    },
+  );
+
+  group('captured preview inputs', _capturedPreviewTests);
+}
+
+void _capturedPreviewTests() {
   late Records records;
   late ImportedJointDartSdkReviewController owner;
   late JointDiagnosticsIntentJob original;
@@ -247,6 +309,116 @@ void main() {
       expect(owner.diagnosticsReview, (preview: displayed, details: null));
     },
   );
+
+  test('a worker acquired by a completion listener keeps its lease', () async {
+    await recheck();
+    final checked = owner.diagnosticsReview!;
+    late Object lease;
+    void takeLease() {
+      if (owner.busy) return;
+      owner.removeListener(takeLease);
+      lease = owner.store.acquire();
+    }
+
+    owner.addListener(takeLease);
+    final packet = await owner.prepareOriginalRequest(
+      original.receipt,
+      displayed,
+    );
+    try {
+      expect(packet, isNull);
+      owner.store.requireLease(lease);
+      expect(owner.diagnosticsReview, checked);
+    } finally {
+      owner.store.release(lease);
+    }
+
+    final writes = records.writes.length;
+    final retried = await owner.prepareOriginalRequest(
+      original.receipt,
+      displayed,
+    );
+    expect(retried!.digest, displayed.digest);
+    expect(records.writes, hasLength(writes + 2));
+  });
+
+  test('Stop during completion withdraws only the pending handoff', () async {
+    await recheck();
+    Future<void>? stopped;
+    void stopAtCompletion() {
+      if (owner.busy) return;
+      owner.removeListener(stopAtCompletion);
+      stopped = owner.stop();
+    }
+
+    owner.addListener(stopAtCompletion);
+    final packet = await owner.prepareOriginalRequest(
+      original.receipt,
+      displayed,
+    );
+    expect(stopped, isNotNull);
+    await stopped;
+    expect(packet == null, isTrue, reason: 'Stop must withhold the request');
+    expect(owner.preparationStopped, isTrue);
+    expect(owner.canStop, isFalse);
+    expect(owner.diagnosticsReview, isNull);
+    expect(owner.result, same(original.receipt));
+    expect(owner.resultCurrent, isTrue);
+    expect(owner.store.readBusy, isFalse);
+    expect(
+      await owner.prepareOriginalRequest(original.receipt, displayed),
+      isNull,
+    );
+
+    await owner.previewDiagnostics(original.receipt);
+    final fresh = owner.diagnosticsPreview!;
+    expect(fresh.digest, isNot(displayed.digest));
+    await owner.recheckDiagnostics(original.receipt, fresh);
+    final next = await owner.prepareOriginalRequest(original.receipt, fresh);
+    expect(next!.digest, fresh.digest);
+    expect(owner.canStop, isFalse);
+    await owner.stop();
+    expect(owner.diagnosticsReview!.details, next.request.reviewDetails);
+  });
+
+  for (final mode in ['edit', 'dispose', 'conflict', 'replacement']) {
+    test(
+      'completion listener can withdraw the original request by $mode',
+      () async {
+        await recheck();
+        Future<void>? replacement;
+        void withdraw() {
+          if (owner.busy) return;
+          owner.removeListener(withdraw);
+          switch (mode) {
+            case 'edit':
+              owner.sdkFolderEdited();
+            case 'dispose':
+              owner.dispose();
+            case 'conflict':
+              records.values[InspectedFolderStore.key] = '[]';
+            case 'replacement':
+              replacement = owner.previewDiagnostics(original.receipt);
+          }
+        }
+
+        owner.addListener(withdraw);
+        final packet = await owner.prepareOriginalRequest(
+          original.receipt,
+          displayed,
+        );
+        await replacement;
+        expect(packet, isNull);
+        expect(owner.result, same(original.receipt));
+        if (mode == 'replacement') {
+          expect(owner.diagnosticsPreview!.digest, isNot(displayed.digest));
+          expect(owner.diagnosticsReview!.details, isNull);
+        } else {
+          expect(owner.diagnosticsReview, isNull);
+        }
+      },
+    );
+  }
 
   for (final edit in [false, true]) {
     test(
