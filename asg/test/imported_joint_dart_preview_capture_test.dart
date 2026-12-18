@@ -346,6 +346,130 @@ void _capturedPreviewTests() {
     },
   );
 
+  Future<JointDiagnosticsFinalReview> reviewFile() async {
+    await recheck();
+    await owner.reviewFileChanges(original.receipt, displayed);
+    return owner.finalReview!;
+  }
+
+  test('only the current reviewed file can supply a final summary', () async {
+    expect(owner.finalReview, isNull);
+    await recheck();
+    expect(owner.finalReview, isNull);
+    await owner.reviewFileChanges(original.receipt, displayed);
+    final writes = records.writes.length, checked = latest;
+    final review = owner.finalReview!;
+    expect(review.preview, displayed);
+    expect(review.details, first.reviewDetails);
+    expect(review.file, first.fileDetails);
+    expect(owner.checkFinalReviewAction(review), isTrue);
+    final lease = owner.store.acquire();
+    try {
+      expect(owner.finalReview, isNull);
+      expect(owner.checkFinalReviewAction(review), isFalse);
+      owner.store.requireLease(lease);
+    } finally {
+      owner.store.release(lease);
+    }
+    expect(owner.checkFinalReviewAction(review), isTrue);
+    expect(records.writes, hasLength(writes));
+    expect(latest, same(checked));
+  });
+
+  test(
+    'a fresh review of identical bytes retires the earlier summary',
+    () async {
+      final earlier = await reviewFile();
+      final openEarlier = owner.openFinalReview!;
+      final current = await reviewFile();
+      expect(current.preview, earlier.preview);
+      expect(current.details, earlier.details);
+      expect(current.file, earlier.file);
+      var updates = 0;
+      owner.addListener(() => updates++);
+      expect(openEarlier(), isNull);
+      expect(owner.isFinalReviewCurrent(earlier), isFalse);
+      expect(owner.checkFinalReviewAction(earlier), isFalse);
+      expect(updates, 0);
+      expect(owner.isFinalReviewCurrent(current), isTrue);
+      expect(owner.checkFinalReviewAction(current), isTrue);
+      expect(owner.fileReview, current.file);
+    },
+  );
+
+  test(
+    'another controller cannot use a summary at the same generation',
+    () async {
+      final review = await reviewFile();
+      final other = previewOwner(records, SdkHost()..reviewed = true);
+      addTearDown(() async {
+        other.dispose();
+        await other.cleanupFuture;
+      });
+      await other.load('/sdk');
+      await other.reviewSdk(other.request!);
+      final receipt = other.result!;
+      await other.previewDiagnostics(receipt);
+      final preview = other.diagnosticsPreview!;
+      await other.recheckDiagnostics(receipt, preview);
+      await other.reviewFileChanges(receipt, preview);
+      final own = other.finalReview!;
+      expect(other.checkFinalReviewAction(review), isFalse);
+      expect(other.checkFinalReviewAction(own), isTrue);
+    },
+  );
+
+  for (final duringBuild in [false, true]) {
+    test(
+      'stale final review refreshes only on action (build first $duringBuild)',
+      () async {
+        final review = await reviewFile();
+        final writes = records.writes.length;
+        var updates = 0;
+        owner.addListener(() => updates++);
+        final saved = records.values[InspectedFolderStore.key]!;
+        records.values[InspectedFolderStore.key] = '[]';
+        if (duringBuild) {
+          expect(owner.isFinalReviewCurrent(review), isFalse);
+          expect(owner.finalReview, isNull);
+          expect(updates, 0);
+          records.values[InspectedFolderStore.key] = saved;
+        }
+        expect(owner.checkFinalReviewAction(review), isFalse);
+        expect(updates, 1);
+        records.values[InspectedFolderStore.key] = saved;
+        expect(owner.result, same(original.receipt));
+        expect(owner.resultCurrent, isFalse);
+        expect(owner.fileReview, isNull);
+        expect(owner.error, isNotNull);
+        expect(records.writes, hasLength(writes));
+      },
+    );
+  }
+
+  for (final mode in ['discard', 'edit', 'dispose', 'Stop']) {
+    test('a final review cannot survive $mode', () async {
+      final review = await reviewFile();
+      switch (mode) {
+        case 'discard':
+          owner.discardDiagnosticsRequest(original.receipt, displayed);
+        case 'edit':
+          owner.sdkFolderEdited();
+        case 'dispose':
+          owner.dispose();
+        case 'Stop':
+          final pending = recheck();
+          expect(owner.busy, isTrue);
+          expect(owner.checkFinalReviewAction(review), isFalse);
+          await owner.stop();
+          await pending;
+          expect(owner.preparationStopped, isTrue);
+      }
+      expect(owner.finalReview, isNull);
+      expect(owner.checkFinalReviewAction(review), isFalse);
+    });
+  }
+
   test('discard at handoff prevents return of the withdrawn request', () async {
     await recheck();
     void withdraw() {

@@ -21,6 +21,24 @@ typedef JointDiagnosticsPreview = ({
   String digest,
 });
 
+/// A display-only summary of one completed file review. Identical request
+/// bytes can be reviewed again, so the digest alone cannot identify the view.
+final class JointDiagnosticsFinalReview {
+  JointDiagnosticsFinalReview._(
+    this._owner,
+    this._generation,
+    this.preview,
+    this.details,
+    this.file,
+  );
+
+  final Object _owner;
+  final int _generation;
+  final JointDiagnosticsPreview preview;
+  final JointDiagnosticsReviewDetails details;
+  final JointDiagnosticsFileDetails file;
+}
+
 class ImportedJointDartSdkReviewController extends BaseController {
   ImportedJointDartSdkReviewController({
     required this.compared,
@@ -397,6 +415,59 @@ class ImportedJointDartSdkReviewController extends BaseController {
 
   JointDiagnosticsFileDetails? get fileReview =>
       diagnosticsReview == null ? null : _diagnosticsPreview?.file;
+
+  final Object _reviewOwner = Object();
+
+  /// Silent during build. The snapshot contains no request or permission.
+  JointDiagnosticsFinalReview? get finalReview {
+    final review = _reviewSnapshot;
+    return workerBlocked ? null : review;
+  }
+
+  /// Keep the action bound to this review even while another worker owns the
+  /// lease. Its release does not notify us, so check availability on each tap.
+  JointDiagnosticsFinalReview? Function()? get openFinalReview {
+    final review = _reviewSnapshot;
+    if (review == null) return null;
+    return () => checkFinalReviewAction(review) ? review : null;
+  }
+
+  JointDiagnosticsFinalReview? get _reviewSnapshot {
+    final checked = diagnosticsReview;
+    final details = checked?.details, file = _diagnosticsPreview?.file;
+    if (checked == null || details == null || file == null || busy) {
+      return null;
+    }
+    return JointDiagnosticsFinalReview._(
+      _reviewOwner,
+      _generation,
+      checked.preview,
+      details,
+      file,
+    );
+  }
+
+  bool _ownsReview(JointDiagnosticsFinalReview expected) =>
+      !isDisposed &&
+      identical(expected._owner, _reviewOwner) &&
+      expected._generation == _generation;
+
+  /// Check a displayed summary without notifying listeners during a build.
+  bool isFinalReviewCurrent(JointDiagnosticsFinalReview expected) =>
+      _ownsReview(expected) && finalReview != null;
+
+  /// A tap or dialog return may first reveal a conflict. Refresh only the
+  /// matching review, leaving a newer one alone even if its digest is equal.
+  bool checkFinalReviewAction(JointDiagnosticsFinalReview expected) {
+    if (isFinalReviewCurrent(expected)) return true;
+    if (_ownsReview(expected)) {
+      if (!_resultValid) {
+        _error = 'Saved inputs changed. Prepare the SDK review again.';
+      }
+      update();
+    }
+    return false;
+  }
 
   /// Publish only the two file identities after the handoff survives the
   /// completion notification. The full request stays out of display state.

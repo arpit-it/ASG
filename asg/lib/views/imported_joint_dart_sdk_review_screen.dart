@@ -19,12 +19,14 @@ class ImportedJointDartSdkReviewScreen extends StatefulWidget {
 
 class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
   final _sdk = TextEditingController();
+  JointDiagnosticsFinalReview? _expandedReview;
   ImportedJointDartSdkReviewController get c => widget.controller;
   @override
   void didUpdateWidget(covariant ImportedJointDartSdkReviewScreen old) {
     super.didUpdateWidget(old);
     if (!identical(old.controller, c)) {
       old.controller.dispose();
+      _expandedReview = null;
       _sdk.clear();
     }
   }
@@ -95,6 +97,46 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
     if (expanded && mounted && c.diagnosticsReview == null) {
       setState(() {});
     }
+  }
+
+  List<Widget> _reviewedInputs(
+    JointDiagnosticsReviewDetails sdk,
+    JointDiagnosticsFileDetails file,
+  ) {
+    final expanded = _expandedReview;
+    if (expanded != null && c.isFinalReviewCurrent(expanded)) {
+      return [
+        OutlinedButton(
+          onPressed: () {
+            if (mounted && identical(_expandedReview, expanded)) {
+              setState(() => _expandedReview = null);
+            }
+          },
+          child: const Text('Collapse review'),
+        ),
+        ..._sdkFields(expanded.details),
+        _ComparedFileDetails(
+          expanded.file,
+          _checkExpandedReview,
+          showAll: true,
+        ),
+      ];
+    }
+    final open = c.openFinalReview;
+    return [
+      if (open != null)
+        OutlinedButton(
+          onPressed: () {
+            final review = open();
+            if (review != null && mounted) {
+              setState(() => _expandedReview = review);
+            }
+          },
+          child: const Text('Show full review'),
+        ),
+      _RecheckedSdkDetails(sdk, _checkExpandedReview),
+      _ComparedFileDetails(file, _checkExpandedReview),
+    ];
   }
 
   List<Widget> _reviewControls() {
@@ -192,10 +234,10 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
                   const Text(
                     'The request matched the saved inputs at the last check.',
                   ),
-                  _RecheckedSdkDetails(checked, _checkExpandedReview),
                   if (c.fileReview case final file?)
-                    _ComparedFileDetails(file, _checkExpandedReview)
+                    ..._reviewedInputs(checked, file)
                   else ...[
+                    _RecheckedSdkDetails(checked, _checkExpandedReview),
                     OutlinedButton(
                       onPressed: c.busy
                           ? null
@@ -233,8 +275,40 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
   );
 }
 
+List<Widget> _gitFields(JointDiagnosticsFileDetails file) => [
+  SelectableText('Original Git blob: ${file.beforeGitBlob}'),
+  SelectableText('Original file mode: ${file.beforeMode}'),
+  const SizedBox(height: 12),
+  SelectableText('Proposed Git blob: ${file.afterGitBlob}'),
+  SelectableText('Proposed file mode: ${file.afterMode}'),
+  const SizedBox(height: 12),
+  SelectableText('Python interpreter: ${file.python}'),
+  const SizedBox(height: 8),
+  const Text(
+    'The proposed ID is calculated from the edited bytes. No Git object was written.',
+  ),
+];
+
+List<Widget> _sdkFields(JointDiagnosticsReviewDetails details) => [
+  SelectableText('SDK folder: ${details.sdkRoot}'),
+  SelectableText('Observed: ${details.recordedAt.toIso8601String()}'),
+  const SizedBox(height: 12),
+  SelectableText('SDK identity SHA-256: ${details.sdkDigest}'),
+  SelectableText('SDK request SHA-256: ${details.sdkReviewRequestDigest}'),
+  SelectableText('SDK receipt SHA-256: ${details.sdkReviewReceiptDigest}'),
+  SelectableText('Comparison SHA-256: ${details.comparisonDigest}'),
+  const SizedBox(height: 12),
+  const Text('No staging or diagnostics are authorized.'),
+];
+
 class _ComparedFileDetails extends StatelessWidget {
-  const _ComparedFileDetails(this.file, this.onExpansionChanged);
+  const _ComparedFileDetails(
+    this.file,
+    this.onExpansionChanged, {
+    this.showAll = false,
+  });
+
+  final bool showAll;
 
   final JointDiagnosticsFileDetails file;
   final ValueChanged<bool> onExpansionChanged;
@@ -284,26 +358,17 @@ class _ComparedFileDetails extends StatelessWidget {
           const Text(
             'This review did not modify either copy or authorize staging or analysis.',
           ),
-          ExpansionTile(
-            key: ValueKey(file.requestDigest),
-            onExpansionChanged: onExpansionChanged,
-            tilePadding: EdgeInsets.zero,
-            expandedCrossAxisAlignment: CrossAxisAlignment.start,
-            title: const Text('Git file details and interpreter'),
-            children: [
-              SelectableText('Original Git blob: ${file.beforeGitBlob}'),
-              SelectableText('Original file mode: ${file.beforeMode}'),
-              const SizedBox(height: 12),
-              SelectableText('Proposed Git blob: ${file.afterGitBlob}'),
-              SelectableText('Proposed file mode: ${file.afterMode}'),
-              const SizedBox(height: 12),
-              SelectableText('Python interpreter: ${file.python}'),
-              const SizedBox(height: 8),
-              const Text(
-                'The proposed ID is calculated from the edited bytes. No Git object was written.',
-              ),
-            ],
-          ),
+          if (showAll)
+            ..._gitFields(file)
+          else
+            ExpansionTile(
+              key: ValueKey(file.requestDigest),
+              onExpansionChanged: onExpansionChanged,
+              tilePadding: EdgeInsets.zero,
+              expandedCrossAxisAlignment: CrossAxisAlignment.start,
+              title: const Text('Git file details and interpreter'),
+              children: _gitFields(file),
+            ),
         ],
       ),
     ),
@@ -322,16 +387,6 @@ class _RecheckedSdkDetails extends StatelessWidget {
     title: const Text('SDK details for this request'),
     expandedCrossAxisAlignment: CrossAxisAlignment.start,
     childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-    children: [
-      SelectableText('SDK folder: ${details.sdkRoot}'),
-      SelectableText('Observed: ${details.recordedAt.toIso8601String()}'),
-      const SizedBox(height: 12),
-      SelectableText('SDK identity SHA-256: ${details.sdkDigest}'),
-      SelectableText('SDK request SHA-256: ${details.sdkReviewRequestDigest}'),
-      SelectableText('SDK receipt SHA-256: ${details.sdkReviewReceiptDigest}'),
-      SelectableText('Comparison SHA-256: ${details.comparisonDigest}'),
-      const SizedBox(height: 12),
-      const Text('No staging or diagnostics are authorized.'),
-    ],
+    children: _sdkFields(details),
   );
 }
