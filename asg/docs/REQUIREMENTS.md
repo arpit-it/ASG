@@ -42643,3 +42643,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F20-JO1 preview and Stop delivered in PR #1331 on signed main `5ddce9b4` after fresh review 6410511044 and run 50296020949 on `3042bb6b`. Separate consent and original staging remain open.
 
   - **F20-JV1 / JS1, #404, verify the saved pair after confirmation** — Started. A cached comparison alone must not open SDK review. After positive confirmation recheck the exact matching pair and all nine durable inputs under a fresh lease. Refuse conflict, cancellation, Stop, retirement, changed selection and foreign ownership. No SDK reads or consent transfer. Confirm unchanged rows across cold reopen, then run the selected regressions and protected checks.
+
+  - F20-JV1 / JS1 confirmation recheck delivered in PR #1332 on signed main `394ba61b`, with fresh review 6410614119 and required run 50297430979 on `c7a3f877`. #404 remains open.
+
+  - **F20-JO1 / #404, historical status after a saved selection conflict** — Started. If a preview cannot verify the saved pair before or after preparation, retain the dated SDK observation as history. Restoring older bytes must not revive it. Keep the current review retryable after Stop, a busy worker or an unrelated preview error. Verify both transaction boundaries, unchanged physical records across reopening and no extra SDK reads.

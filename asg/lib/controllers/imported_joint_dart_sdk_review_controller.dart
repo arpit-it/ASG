@@ -300,8 +300,8 @@ class ImportedJointDartSdkReviewController extends BaseController {
         !identical(expected, _result) ||
         !identical(review, _resultRequest) ||
         cleanupUncertain ||
-        !resultCurrent ||
-        busy) {
+        !_resultValid ||
+        _stopped) {
       return;
     }
     final generation = ++_generation;
@@ -309,11 +309,14 @@ class ImportedJointDartSdkReviewController extends BaseController {
       _success(generation);
       if (!identical(review, _request) ||
           !identical(expected, _result) ||
-          cleanupUncertain ||
-          !resultCurrent) {
+          cleanupUncertain) {
         throw StateError('The SDK observation changed.');
       }
+      // A local change can invalidate the review before the durable check.
+      // Stop and newer reviews still take precedence over a stale read.
+      final current = resultCurrent;
       _success(generation);
+      if (!current) throw JointSdkSelectionUnconfirmed();
     }
 
     _preparationStopped = false;
@@ -334,6 +337,11 @@ class ImportedJointDartSdkReviewController extends BaseController {
         selectedPath: data.selectedPath,
         digest: data.digest,
       );
+    } on JointSdkSelectionUnconfirmed {
+      if (!isDisposed && generation == _generation) {
+        _resultValid = false;
+        _error = 'Could not prepare the diagnostics preview. The saved inputs could not be confirmed. Reopen history and review the SDK again.';
+      }
     } catch (_) {
       if (!isDisposed && generation == _generation) {
         _error = 'Could not prepare the diagnostics preview. Check the current SDK review and saved copies, then try again.';
