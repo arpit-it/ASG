@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright 2026 Arpit Sinha
-"""Portable actual fixed-fragment negatives; no native/captured pipeline execution.
+"""Default portable negatives; one explicit-gated real-OS helper fixture.
 Normal trusted helper imports provide definitions only. Never execute full program,
 module-loader fragment, parent creator, SDK acquisition, grant or physical owner.
 """
@@ -1044,5 +1044,60 @@ class RemovedDirectoryDataRegressionTests(unittest.TestCase):
    elif field=='unwitnessed':state['removed']=False
    else:state['policy'].unknown()
    with self.assertRaises(ValueError):diagnostic._joint_marker_removed_directory(state,state['child_retirement'],observed)
+
+@unittest.skipUnless(sys.platform=='darwin' and os.environ.get('ASG_MARKER_REAL_RETIRE_NATIVE')=='true',
+ 'Explicit owned real-OS retire helper negative fixture')
+class RealRetireCloseAckFixtureTests(unittest.TestCase):
+ def test_native_close_ack_loss_cannot_probe_or_close_reused_descriptor(self):
+  # Real OS negative only; supplied helper ledger is NOT original-owner proof.
+  import tempfile,errno
+  rows=re.findall(r"const _originalParentCapturePrefix\s*=\s*r'''([\s\S]*?)''';",TEXT)
+  self.assertEqual(len(rows),1)
+  self.assertEqual(hashlib.sha256(rows[0].encode()).hexdigest(),
+   '195d8ef7c15513fee0cd74b2b231fedd7342989306fb387a00594e4f0615a60c')
+  tree=ast.parse(rows[0]+' pass\nexcept BaseException:pass\n')
+  nodes=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name in ('_sig','_retire')]
+  self.assertEqual(len(nodes),2)
+  ns={'os':os,'errno':errno,'_uncertain':False,'_fds':{}}
+  exec(compile(ast.Module(body=nodes,type_ignores=[]),'<actual-retire-definitions-only>','exec'),ns)
+  root=Path(tempfile.mkdtemp(prefix='asg-real-retire-ack-'))
+  fd=None;replacement=None;retire_attempted=False;close_attempted=False;closed_returned=False;events=[]
+  try:
+   fd=os.open(root/'marker',os.O_CREAT|os.O_EXCL|os.O_RDWR|os.O_NOFOLLOW|os.O_CLOEXEC,0o600)
+   self.assertEqual(os.write(fd,b'FIXED ORIGINAL MARKER'),len(b'FIXED ORIGINAL MARKER'))
+   info=os.fstat(fd);ns['_fds'][fd]=(info.st_dev,info.st_ino)
+   close=os.close;fstat=os.fstat
+   def sample(owned):
+    self.assertEqual(owned,fd);events.append('initial-owned-fstat');return fstat(owned)
+   def close_then_fault(owned):
+    nonlocal close_attempted,closed_returned
+    self.assertEqual(owned,fd);events.append('owned-native-close')
+    close_attempted=True;close(owned);closed_returned=True
+    raise OSError(errno.EIO,'fixed lost close acknowledgement')
+   retire_attempted=True # A helper-entry failure also makes this lifetime uncertain.
+   with patch.object(os,'fstat',sample),patch.object(os,'close',close_then_fault):
+    with self.assertRaises(OSError) as raised:ns['_retire'](fd)
+   self.assertEqual(raised.exception.errno,errno.EIO)
+   self.assertTrue(close_attempted);self.assertTrue(closed_returned);self.assertTrue(ns['_uncertain'])
+   self.assertNotIn(fd,ns['_fds'])
+   self.assertEqual(events,['initial-owned-fstat','owned-native-close'])
+   # Do NOT probe the uncertain old lifetime. This is a new owned open/epoch.
+   replacement=os.open(root/'replacement',os.O_CREAT|os.O_EXCL|os.O_RDWR|os.O_NOFOLLOW|os.O_CLOEXEC,0o600)
+   self.assertEqual(replacement,fd,'Actual descriptor-number reuse is required')
+   self.assertEqual(os.write(replacement,b'NEW OWNED LIFETIME'),len(b'NEW OWNED LIFETIME'))
+   before=ns['_sig'](os.fstat(replacement));forbidden=[]
+   def no_probe(*args,**kwargs):
+    forbidden.append('forbidden');raise AssertionError('Old lifetime sampled/closed')
+   with patch.object(os,'fstat',no_probe),patch.object(os,'close',no_probe):
+    with self.assertRaises(KeyError):ns['_retire'](fd)
+   self.assertEqual(forbidden,[]);self.assertTrue(ns['_uncertain'])
+   self.assertEqual(ns['_sig'](os.fstat(replacement)),before)
+   self.assertEqual(os.pread(replacement,64,0),b'NEW OWNED LIFETIME')
+   print('Actual retire helper: close ACK uncertain, number reused, retry syscalls=0; no original-owner/nativeACK proof')
+  finally:
+   # Only the separately owned new lifetime is closed; never retry old fd.
+   if replacement is not None:os.close(replacement)
+   if fd is not None and not retire_attempted:os.close(fd)
+   print('PRESERVED real retire helper fixture',str(root))
 
 if __name__=='__main__':unittest.main()
