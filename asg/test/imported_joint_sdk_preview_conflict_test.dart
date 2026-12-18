@@ -345,12 +345,20 @@ void main() {
         expect(shown != null, !initialConflict);
         if (phase == 'unchanged' || recheckConflict) {
           if (phase == 'before recheck') await replaceFolders();
-          expect(owner.diagnosticsReview, (preview: shown, rechecked: false));
+          expect(owner.diagnosticsReview, (preview: shown, details: null));
           await owner.recheckDiagnostics(observation, shown!);
           if (recheckConflict) {
             expect(owner.diagnosticsReview, isNull);
           } else {
-            expect(owner.diagnosticsReview, (preview: shown, rechecked: true));
+            expect(owner.diagnosticsReview!.preview, shown);
+            expect(
+              owner.diagnosticsReview!.details!.requestDigest,
+              shown.digest,
+            );
+            expect(
+              owner.diagnosticsReview!.details!.sdkDigest,
+              observation.sdk!.digest,
+            );
           }
         }
         final expectedRuns = switch (phase) {

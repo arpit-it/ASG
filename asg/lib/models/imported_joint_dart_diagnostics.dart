@@ -135,6 +135,18 @@ int _refusalSize(Map<String, Object> binding, Map<String, Object?> facts) =>
         )
         .length;
 
+/// Display data for one diagnostics request. It contains no source or consent
+/// and does not establish whether the saved selection is still current.
+typedef JointDiagnosticsReviewDetails = ({
+  String requestDigest,
+  String sdkRoot,
+  String sdkDigest,
+  String sdkReviewRequestDigest,
+  String sdkReviewReceiptDigest,
+  String comparisonDigest,
+  DateTime recordedAt,
+});
+
 /// Isolated selected-text intent; current labels and restored receipts confer no
 /// SDK trust, read consent, mutation or analyzer execution authority.
 final class ImportedJointDartDiagnosticsRequest {
@@ -157,6 +169,15 @@ final class ImportedJointDartDiagnosticsRequest {
   ImportedJointCommitEditComparisonRequest get comparison =>
       sdkReviewRequest.comparison;
   String get sdkReviewReceiptDigest => _hash(sdkReviewObservation.recordJson);
+  JointDiagnosticsReviewDetails get reviewDetails => (
+    requestDigest: digest,
+    sdkRoot: sdk.root,
+    sdkDigest: sdk.digest,
+    sdkReviewRequestDigest: sdkReviewRequest.digest,
+    sdkReviewReceiptDigest: sdkReviewReceiptDigest,
+    comparisonDigest: comparison.digest,
+    recordedAt: sdkReviewObservation.recordedAt,
+  );
   String get selectedPath => comparison.selectedPath;
   String get root => comparison.root;
   String get python => comparison.python;

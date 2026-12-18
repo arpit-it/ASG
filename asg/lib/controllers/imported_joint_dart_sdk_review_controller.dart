@@ -3,6 +3,8 @@
 import 'dart:async';
 import 'dart:math';
 
+import '../models/imported_joint_dart_diagnostics.dart'
+    show JointDiagnosticsReviewDetails;
 import '../models/imported_joint_dart_sdk_review.dart';
 import '../models/imported_joint_commit_edit_comparison_request.dart';
 import '../models/imported_joint_commit_edit_comparison_observation.dart';
@@ -123,10 +125,15 @@ class ImportedJointDartSdkReviewController extends BaseController {
 
   // Keep the ID only for the lifetime of the visible preview. Neither the
   // replacement text nor the full request is needed to check it again.
-  ({JointDiagnosticsPreview preview, String runId, bool rechecked})?
+  ({
+    JointDiagnosticsPreview preview,
+    String runId,
+    JointDiagnosticsReviewDetails? details,
+  })?
   _diagnosticsPreview;
 
-  ({JointDiagnosticsPreview preview, bool rechecked})? get diagnosticsReview {
+  ({JointDiagnosticsPreview preview, JointDiagnosticsReviewDetails? details})?
+  get diagnosticsReview {
     final generation = _generation;
     final saved = _diagnosticsPreview;
     if (saved == null ||
@@ -135,7 +142,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
         generation != _generation) {
       return null;
     }
-    return (preview: saved.preview, rechecked: saved.rechecked);
+    return (preview: saved.preview, details: saved.details);
   }
 
   JointDiagnosticsPreview? get diagnosticsPreview => diagnosticsReview?.preview;
@@ -407,7 +414,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
       _diagnosticsPreview = (
         preview: preview,
         runId: data.runId,
-        rechecked: recheck != null,
+        details: recheck == null ? null : data.reviewDetails,
       );
     } on JointSdkSelectionUnconfirmed {
       if (!isDisposed && generation == _generation) {

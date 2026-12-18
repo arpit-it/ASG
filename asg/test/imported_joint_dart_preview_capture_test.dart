@@ -65,9 +65,9 @@ void main() {
     'a fresh selection check preserves the exact preview bytes in v5',
     () async {
       final before = records.writes.length;
-      expect(owner.diagnosticsReview?.rechecked, isFalse);
+      expect(owner.diagnosticsReview!.details, isNull);
       await recheck();
-      expect(owner.diagnosticsReview?.rechecked, isTrue);
+      expect(owner.diagnosticsReview!.details, latest.reviewDetails);
       expect(owner.diagnosticsPreview, displayed);
       final checked = latest;
       expect(checked, isNot(same(first)));
@@ -107,7 +107,10 @@ void main() {
         final preview = owner.diagnosticsPreview!;
         final previewed = latest;
         await owner.recheckDiagnostics(original.receipt, preview);
-        expect(owner.diagnosticsReview, (preview: preview, rechecked: true));
+        expect(owner.diagnosticsReview, (
+          preview: preview,
+          details: latest.reviewDetails,
+        ));
         expect(latest.requestJson, previewed.requestJson);
         expect(preview.digest, digest(previewed.requestJson));
         final launch = jointLaunch(latest);
@@ -201,9 +204,10 @@ void main() {
     'two valid runs on the same file cannot exchange launch payloads',
     () async {
       await recheck();
-      expect(owner.diagnosticsReview?.rechecked, isTrue);
+      expect(owner.diagnosticsReview!.details, latest.reviewDetails);
       await owner.previewDiagnostics(original.receipt);
       final second = latest;
+      expect(owner.diagnosticsReview!.details, isNull);
       expect(owner.diagnosticsPreview!.digest, second.digest);
       expect(second.sdkReviewReceiptDigest, first.sdkReviewReceiptDigest);
       expect(second.replacement, first.replacement);
@@ -223,7 +227,7 @@ void main() {
       await recheck();
       expect(records.writes, hasLength(before));
       expect(latest, same(second));
-      expect(owner.diagnosticsReview?.rechecked, isFalse);
+      expect(owner.diagnosticsReview!.details, isNull);
       expect(owner.diagnosticsPreview!.digest, second.digest);
     },
   );
@@ -240,7 +244,7 @@ void main() {
       ));
       expect(records.writes, hasLength(before));
       expect(latest, same(first));
-      expect(owner.diagnosticsReview, (preview: displayed, rechecked: false));
+      expect(owner.diagnosticsReview, (preview: displayed, details: null));
     },
   );
 
