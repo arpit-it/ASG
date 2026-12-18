@@ -42647,3 +42647,9 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F20-JV1 / JS1 confirmation recheck delivered in PR #1332 on signed main `394ba61b`, with fresh review 6410614119 and required run 50297430979 on `c7a3f877`. #404 remains open.
 
   - **F20-JO1 / #404, historical status after a saved selection conflict** — Started. If a preview cannot verify the saved pair before or after preparation, retain the dated SDK observation as history. Restoring older bytes must not revive it. Keep the current review retryable after Stop, a busy worker or an unrelated preview error. Verify both transaction boundaries, unchanged physical records across reopening and no extra SDK reads.
+
+  - F20-JO1 preview conflicts delivered in PR #1333 on signed main `be202b20`. Fresh review 6410775887 and required run 50299496994 covered `527e880a`. #404 stays open for separate consent, staging and ownership.
+
+  - **F20-JO1 / #404, preserve the selected file path** — Started. Validate the original joint precheck with a single nested Dart file under lib or test. Keep the selected UTF-8 bytes and every parent directory in the required creation and reverse cleanup order. Reject a different path, source, support file or missing directory. Preserve the linked v1 default and v2 support layout. No new authority to read or stage a project, inspect an SDK or run an analyzer.
+
+  - **F20-JO1-CQ1 / #404, cleanup regression coverage** — Six existing Mac assertions still expected unwitnessed handles to close. Require exact quarantine after the first identity or close acknowledgement fails. On a second cleanup, assert no descriptor inspection or close. Keep consumer limits and normal cleanup intact. Only fixture-owned handles with independent identity evidence may be released by the test.

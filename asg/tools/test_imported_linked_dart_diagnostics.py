@@ -24,6 +24,29 @@ import imported_linked_commit_copy_recheck as reader
 import test_imported_linked_commit_edit_comparison as owned_comparison_fixture
 
 
+def retain_fixture_fd(case, fd, identity):
+    # Only the harness witnessed this return before fault injection. Never
+    # register cleanup for a failed close, which may have consumed the number.
+    def release():
+        case.assertEqual(reader.signature(os.fstat(fd))[:2], identity)
+        os.close(fd)
+    case.addCleanup(release)
+
+
+def assert_quarantined(case, owner, expected):
+    case.assertTrue(owner.uncertain)
+    case.assertFalse(owner.scans)
+    case.assertEqual(owner.fds, expected)
+    case.assertEqual(owner._sdk_close_attempted, set(expected))
+    with patch.object(os, 'fstat') as probe, patch.object(os, 'close') as close:
+        with case.assertRaises(owner.sdk_reader.Refusal) as failure:
+            owner.finish_cleanup()
+        case.assertEqual(failure.exception.reason, 'cleanup_uncertain')
+        probe.assert_not_called()
+        close.assert_not_called()
+    case.assertEqual(owner.fds, expected)
+
+
 def bootstrap_entry_source(name):
     import re
     text = (Path(__file__).parents[1] / 'lib/services/imported_linked_dart_bootstrap_entry.dart').read_text()
@@ -3035,7 +3058,7 @@ class JobWorkspaceTests(unittest.TestCase):
         with self.assertRaises(reader.Refusal): job.cleanup()
         self.assertFalse(owner.fds or owner.scans)
 
-    def test_publisher_first_pipe_adoption_failure_retains_and_closes_both_ends(self):
+    def test_publisher_first_pipe_adoption_failure_quarantines_both_ends(self):
         owner, sdk, grant, job, parent, _ = self.preparation()
         job.prepare()
         before = set(owner.fds)
@@ -3043,6 +3066,8 @@ class JobWorkspaceTests(unittest.TestCase):
         pipe = os.pipe
         def capture():
             pair = pipe()
+            for fd in pair:
+                retain_fixture_fd(self, fd, reader.signature(os.fstat(fd))[:2])
             created.extend(pair)
             return pair
         self.expected_uncertain.add(id(owner))
@@ -3056,12 +3081,10 @@ class JobWorkspaceTests(unittest.TestCase):
             with self.assertRaises(reader.Refusal) as failure: job.review_publishers()
         self.assertEqual(failure.exception.reason, 'cleanup_uncertain')
         self.assertEqual(len(created), 2)
-        for fd in created:
-            with self.assertRaises(OSError): os.fstat(fd)
-        self.assertEqual(set(owner.fds), before)
+        self.assertEqual(set(owner.fds), before | set(created))
         subprocess.Popen.assert_not_called()
         with self.assertRaises(reader.Refusal): job.cleanup()
-        self.assertFalse(owner.fds or owner.scans)
+        assert_quarantined(self, owner, dict.fromkeys(created))
 
     def test_publisher_reserves_popen_temporary_error_pipe_before_any_pipe(self):
         owner, sdk, grant, job, parent, _ = self.preparation()
@@ -4009,7 +4032,11 @@ class JobWorkspaceTests(unittest.TestCase):
         pipe, fstat = os.pipe, os.fstat
         created, failed = [], []
         def capture():
-            pair = pipe(); created.extend(pair); return pair
+            pair = pipe()
+            for fd in pair:
+                retain_fixture_fd(self, fd, reader.signature(fstat(fd))[:2])
+            created.extend(pair)
+            return pair
         def missing(fd):
             if created and fd == created[0] and not failed:
                 failed.append(True)
@@ -4023,9 +4050,11 @@ class JobWorkspaceTests(unittest.TestCase):
         self.assertIsNone(pipes.child)
         self.assertIsNone(pipes.parent)
         with self.assertRaises(reader.Refusal): pipes.close()
-        self.assertFalse(set(created) & set(owner.fds))
+        self.assertTrue(failed)
+        self.assertEqual(len(created), 2)
+        self.assertTrue(set(created) <= set(owner.fds))
         with self.assertRaises(reader.Refusal): job.cleanup()
-        self.assertFalse(owner.fds)
+        assert_quarantined(self, owner, dict.fromkeys(created))
 
     def test_raw_pipe_pair_headroom_refuses_before_any_allocation(self):
         owner, job, parent, _ = self.support_workspace()
@@ -4466,7 +4495,9 @@ class JobWorkspaceTests(unittest.TestCase):
                 target = []
                 def opened(name, flags, *args, **kwargs):
                     fd = open_(name, flags, *args, **kwargs)
-                    if name == b'main.dart' and flags & os.O_CREAT: target.append(fd)
+                    if name == b'main.dart' and flags & os.O_CREAT:
+                        retain_fixture_fd(self, fd, reader.signature(fstat(fd))[:2])
+                        target.append(fd)
                     return fd
                 def failed(fd):
                     if target and fd == target[0] and owner.fds.get(fd, 'absent') is None:
@@ -4476,10 +4507,14 @@ class JobWorkspaceTests(unittest.TestCase):
                     with self.assertRaises(reader.Refusal) as error: job.prepare()
                 self.assertEqual(error.exception.reason, 'cleanup_uncertain')
                 with self.assertRaises(reader.Refusal): job.cleanup()
+                self.assertEqual(len(target), 1)
+                assert_quarantined(self, owner, {target[0]: None})
             else:
                 job.prepare()
                 close = os.close
                 chosen, fired = next(iter(owner.fds)), []
+                identity = owner.fds[chosen]
+                self.assertIsNotNone(identity)
                 def uncertain(fd):
                     close(fd)
                     if fd == chosen and not fired:
@@ -4487,7 +4522,8 @@ class JobWorkspaceTests(unittest.TestCase):
                 with patch.object(os, 'close', uncertain):
                     with self.assertRaises(reader.Refusal) as error: job.cleanup()
                 self.assertEqual(error.exception.reason, 'cleanup_uncertain')
-            self.assertFalse(owner.fds); self.assertFalse(owner.scans)
+                self.assertTrue(fired)
+                assert_quarantined(self, owner, {chosen: identity})
 
     def test_descriptor_census_noninheritance_and_global_128_limit(self):
         def census():
@@ -5336,6 +5372,11 @@ class ReplyCapacityTests(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == 'darwin', 'Mac retained transport')
 class OwnedTransportTests(unittest.TestCase):
+    def assert_unwitnessed_duplicate(self, state, context):
+        fd = state['_test_owned_duplicate']
+        retain_fixture_fd(self, fd, (context['device'], context['inode']))
+        assert_quarantined(self, state['_producer'].owner, {fd: None})
+
     setUp = BootstrapSnapshotTests.setUp
     make_sdk = BootstrapSnapshotTests.make_sdk
     sdk_wire = BootstrapSnapshotTests.sdk_wire
@@ -5483,7 +5524,10 @@ class OwnedTransportTests(unittest.TestCase):
             self.assertEqual(json.loads(output)['reason'], 'cleanup_uncertain')
             self.assertFalse(state['_fds']); self.assertTrue(state['_producer'].retired)
             self.assertTrue(state['_producer'].owner.uncertain)
-            self.assertFalse(state['_producer'].owner.fds)
+            if phase == 'transport-acquired-fstat':
+                self.assert_unwitnessed_duplicate(state, context)
+            else:
+                self.assertFalse(state['_producer'].owner.fds)
             if phase == 'root-close-before':
                 for fd, identity in state['_quarantined'].items():
                     self.assertEqual(reader.signature(os.fstat(fd))[:2], identity)
@@ -5588,7 +5632,13 @@ class OwnedTransportTests(unittest.TestCase):
             code, output, errors, state, dispatched, loaded = self.run_launch(root, context, mutate=mutate)
             self.assertEqual(code, 2); self.assertFalse(reads)
             self.assertTrue(state['_producer'].retired)
-            self.assertFalse(state['_fds']); self.assertFalse(state['_producer'].owner.fds if state['_producer'].owner else {})
+            self.assertFalse(state['_fds'])
+            if fault == 'duplicate':
+                self.assertTrue(duplicate_fault)
+                self.assertEqual(json.loads(output)['reason'], 'cleanup_uncertain')
+                self.assert_unwitnessed_duplicate(state, context)
+            else:
+                self.assertFalse(state['_producer'].owner.fds if state['_producer'].owner else {})
 
 
     def test_mutation_during_owned_cleanup_and_duplicate_close_unknown_clear_facts(self):
@@ -5609,8 +5659,14 @@ class OwnedTransportTests(unittest.TestCase):
             value = json.loads(output)
             self.assertEqual(value['reason'], 'cleanup_uncertain')
             for field in ('sdk_identity', 'descriptor_peak', 'read_bytes', 'metadata_bytes'): self.assertIsNone(value[field])
-            self.assertFalse(state['_fds']); self.assertFalse(state['_producer'].owner.fds)
-            if mode == 'transport-mutation':
+            self.assertFalse(state['_fds'])
+            if mode == 'duplicate-close':
+                # The harness completed close before dropping the acknowledgement.
+                fd = state['_test_owned_duplicate']
+                assert_quarantined(self, state['_producer'].owner,
+                                   {fd: (context['device'], context['inode'])})
+            else:
+                self.assertFalse(state['_producer'].owner.fds)
                 self.assertEqual((root / 'request.json').read_bytes(), b'changed DURING descriptor cleanup')
 
     def test_both_same_owner_capacity_points_refuse_without_sdk_payload(self):
