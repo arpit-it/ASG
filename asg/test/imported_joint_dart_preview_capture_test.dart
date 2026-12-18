@@ -311,6 +311,60 @@ void _capturedPreviewTests() {
   );
 
   test(
+    'discard retires one request without changing the SDK or lease',
+    () async {
+      await recheck();
+      await owner.reviewFileChanges(original.receipt, displayed);
+      expect(owner.fileReview, first.fileDetails);
+      final writes = records.writes.length;
+      final other = owner.store.acquire();
+      try {
+        owner.discardDiagnosticsRequest(original.receipt, displayed);
+        owner.store.requireLease(other);
+      } finally {
+        owner.store.release(other);
+      }
+      expect(owner.fileReview, isNull);
+      expect(owner.diagnosticsReview, isNull);
+      expect(owner.result, same(original.receipt));
+      expect(owner.resultCurrent, isTrue);
+      expect(owner.preparationStopped, isFalse);
+      await recheck();
+      expect(
+        await owner.prepareOriginalRequest(original.receipt, displayed),
+        isNull,
+      );
+      expect(records.writes, hasLength(writes));
+
+      await owner.previewDiagnostics(original.receipt);
+      final replacement = owner.diagnosticsPreview!;
+      expect(replacement.digest, isNot(displayed.digest));
+      owner.discardDiagnosticsRequest(original.receipt, displayed);
+      expect(owner.diagnosticsPreview, replacement);
+      owner.discardDiagnosticsRequest(original.receipt, replacement);
+      expect(owner.diagnosticsPreview, isNull);
+    },
+  );
+
+  test('discard at handoff prevents return of the withdrawn request', () async {
+    await recheck();
+    void withdraw() {
+      if (owner.busy) return;
+      owner.removeListener(withdraw);
+      owner.discardDiagnosticsRequest(original.receipt, displayed);
+    }
+
+    owner.addListener(withdraw);
+    expect(
+      await owner.prepareOriginalRequest(original.receipt, displayed),
+      isNull,
+    );
+    expect(owner.diagnosticsReview, isNull);
+    expect(owner.resultCurrent, isTrue);
+    expect(owner.canStop, isFalse);
+  });
+
+  test(
     'reviewing the compared file requires the same checked request',
     () async {
       Future<void> show() =>
