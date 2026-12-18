@@ -160,15 +160,7 @@ class _ImportedJointCommitEditComparisonScreenState
 
   Future<void> _openSdk() async {
     final owner = c, request = c.resultRequest, result = c.result;
-    if (owner.isDisposed ||
-        owner.busy ||
-        owner.cleanupUncertain ||
-        !owner.resultCurrent ||
-        request == null ||
-        result == null ||
-        result.status != ImportedJointCommitEditComparisonStatus.matching) {
-      return;
-    }
+    if (request == null || result == null || !owner.canOpenSdk) return;
     final yes = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -188,15 +180,15 @@ class _ImportedJointCommitEditComparisonScreenState
         ],
       ),
     );
-    if (!mounted ||
+    if (yes != true || !mounted || !identical(owner, c)) return;
+    final verified = await owner.verifySdkHandoff(request, result);
+    if (!verified ||
+        !mounted ||
         !identical(owner, c) ||
-        owner.isDisposed ||
-        owner.busy ||
-        owner.cleanupUncertain ||
-        !owner.resultCurrent ||
+        ModalRoute.of(context)?.isCurrent != true ||
+        !owner.canOpenSdk ||
         !identical(request, owner.resultRequest) ||
-        !identical(result, owner.result) ||
-        yes != true) {
+        !identical(result, owner.result)) {
       return;
     }
     final next = ImportedJointDartSdkReviewController(
@@ -259,7 +251,11 @@ class _ImportedJointCommitEditComparisonScreenState
               if (c.canStop)
                 FilledButton(
                   onPressed: c.stop,
-                  child: const Text('Stop comparison'),
+                  child: Text(
+                    c.verifyingHandoff
+                        ? 'Stop verification'
+                        : 'Stop comparison',
+                  ),
                 ),
             ],
           ),
@@ -273,14 +269,7 @@ class _ImportedJointCommitEditComparisonScreenState
             if (!identical(previous, c.result))
               ..._observation(previous, current: false),
           OutlinedButton(
-            onPressed:
-                c.resultCurrent &&
-                    !c.busy &&
-                    !c.cleanupUncertain &&
-                    c.result?.status ==
-                        ImportedJointCommitEditComparisonStatus.matching
-                ? _openSdk
-                : null,
+            onPressed: c.canOpenSdk ? _openSdk : null,
             child: const Text('Open separate SDK identity review'),
           ),
           const Text(

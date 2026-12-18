@@ -122,6 +122,83 @@ ImportedJointCommitEditComparisonController trackedController(
 }
 
 void main() {
+  test('SDK entry rejects replaced observations and foreign leases before verification', () async {
+    final records = ready(), host = Host();
+    final owner = controller(records, host);
+    addTearDown(() async {
+      owner.dispose();
+      await owner.cleanupFuture;
+    });
+    await owner.load();
+    await owner.compare(owner.request!);
+    final oldRequest = owner.resultRequest!, oldResult = owner.result!;
+    await owner.load();
+    await owner.compare(owner.request!);
+    final request = owner.resultRequest!, result = owner.result!;
+    expect(request.requestJson, oldRequest.requestJson);
+    final count = records.writes.length;
+    expect(await owner.verifySdkHandoff(oldRequest, result), isFalse);
+    expect(await owner.verifySdkHandoff(request, oldResult), isFalse);
+    final other = owner.store.acquire();
+    try {
+      expect(await owner.verifySdkHandoff(request, result), isFalse);
+      owner.store.requireLease(other);
+    } finally {
+      owner.store.release(other);
+    }
+    expect(records.writes, hasLength(count));
+    expect(await owner.verifySdkHandoff(request, result), isTrue);
+    expect(records.writes, hasLength(count + 1));
+    expect(records.writes.last, isEmpty);
+    expect(host.calls, 2);
+  });
+
+  for (final mode in [
+    'Stop',
+    'dispose',
+    'post-update disposal',
+    'post-update change',
+  ]) {
+    test('SDK verification rejects $mode without another host call', () async {
+      final records = ready(), host = Host();
+      final owner = controller(records, host);
+      addTearDown(() async {
+        if (!owner.isDisposed) owner.dispose();
+        await owner.cleanupFuture;
+      });
+      await owner.load();
+      await owner.compare(owner.request!);
+      final request = owner.resultRequest!, result = owner.result!;
+      var checks = 0;
+      records.beforeCommit = () {
+        checks++;
+        expect(owner.busy, isTrue);
+        expect(owner.canStop, isTrue);
+        if (mode == 'Stop') unawaited(owner.stop());
+        if (mode == 'dispose') owner.dispose();
+        expect(owner.store.acquire, throwsStateError);
+      };
+      owner.addListener(() {
+        if (owner.busy) return;
+        if (mode == 'post-update disposal') owner.dispose();
+        if (mode == 'post-update change') records.values.clear();
+      });
+      final pending = owner.verifySdkHandoff(request, result);
+      expect(await owner.verifySdkHandoff(request, result), isFalse);
+      expect(await pending, isFalse);
+      await owner.cleanupFuture;
+      expect(checks, 1);
+      expect(owner.store.readBusy, isFalse);
+      expect(host.calls, 1);
+      expect(host.cancels, 0);
+      expect(owner.lastObserved, same(result));
+      if (mode == 'Stop') {
+        records.beforeCommit = null;
+        expect(await owner.verifySdkHandoff(request, result), isTrue);
+      }
+    });
+  }
+
   for (final action in ['Stop', 'dispose']) {
     test(
       'actual $action inside conditional authorization prevents native dispatch',
