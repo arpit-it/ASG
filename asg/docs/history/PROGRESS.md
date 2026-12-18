@@ -40060,3 +40060,15 @@ The recheck uses the same private run ID, verifies the saved selection before an
 The original launch data now checks both the transport and workspace paths against the protected inputs. Three cases previously accepted SDK paths equal to, nested under or differing only in case from the transport folder. The focused regressions reject all three and retain disjoint siblings with a shared prefix. The checks compare path labels only.
 
 Local validation against `8d3ecfc5` passed 148 Flutter tests across the eight selected suites and five related suites, 109 CI policy tests, formatting of all 11 selected files and Flutter analysis. No new SDK access, source writes, staging or analysis of an imported project. GitHub checks and fresh review of this change are pending.
+
+### 2026-12-18 | #404 | Recheck the displayed diagnostics preview
+
+PR #1340 merged into protected main at signed commit `90a0b563aabab9bf850a5706dccbbfc663368f04`. Its tree `6fc9ef23387e66b62ce1a16a7eb10ffbfad00b19` exactly matched the reviewed head `1c2960767b010d27d8373e6bc669933be43fec6d` against `8d3ecfc52ff14ccdd68ad7eb33308b4a61c8c133`. Fresh review 6414277653 recorded no blockers as a GitHub comment. Main ruleset 29267115 required current checks and resolved discussions. No bypass was used. GitHub Actions run 50340830200 passed Classify and validate CI scope 155292629653, Focused implemented regressions 155293180767, Flutter checks and web build 155294903789, Python runtime fixtures 155294903889. Locally the committed tree passed 117 selected Flutter tests, 109 CI policy tests, formatting and analysis. The coordinator measured 3357 seconds from claim to verified merge, including 262 seconds of observed CI wait. It recorded no review rework or escaped defect reports.
+
+The screen can now recheck the same request after a preview. Changed saved inputs retire the review even if restored. Both proposed launch paths must be separate from protected inputs. Issue #404 remains open for separate consent and original staging.
+
+The next #404 fixes address two reproduced interruptions. A Stop at the first check allowed parsing and layout to continue. A timer setup failure left SDK review waiting for cleanup that never started. The fixes preserve the prior consent and execution limits.
+
+The post-merge web build and independent generated Flutter project for #1340 passed on `90a0b563aabab9bf850a5706dccbbfc663368f04` in GitHub Actions run 50341760845, job 155295881502.
+
+Local validation of the next Stop and SDK cleanup changes passed 395 Python tests, 109 CI policy tests, formatting and Flutter analysis. The Flutter regression run passed 79 tests with one opt-in native fixture skipped. Running the SDK host suite separately on the Mac with the existing Python 3.12 interpreter passed all nine tests, including that packaged helper fixture with inert SDK files. No user project or SDK code ran. The first Stop now skips parsing and layout, and Stop during parsing skips layout. A failed deadline setup releases a job with no acquired resources while uncertain cleanup still blocks further work. Publication and review remain pending.

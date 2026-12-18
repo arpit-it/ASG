@@ -3318,7 +3318,9 @@ def _precheck_joint_captured_request(raw, digest, candidate, comparison, reader,
     bindings = _joint_readonly_module_bindings(comparison, reader)
     stop()
     fence()
+    stop()
     data, _, compared, _ = joint_diagnostics_request(raw, comparison, reader)
+    stop()
     if hashlib.sha256(raw.encode('utf-8')).hexdigest() != digest:
         raise ValueError('snapshot_joint_scope')
     # Joint v1 keeps the selected path even without support files. Check the

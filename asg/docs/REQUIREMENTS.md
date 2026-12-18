@@ -42689,3 +42689,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F20-JO1 proposed Git blob verification and v5 request compatibility delivered in PR #1339 on signed main `8d3ecfc5`. Review 6413368571 and required checks 50328625966 covered `1d706698`. The exact preview recheck is now in progress under #404.
 
   - F20-JO1 / #404 exact request recheck and original launch consistency. Verify the displayed digest with the same run ID and reject changes by another saved session before or during the recheck. Reject protected inputs overlapping either launch folder, including nested and case-variant paths. Retain separate consent and ownership requirements. Local checks passed. Publication and review remain pending.
+
+  - F20-JO1 / #404 exact request recheck and launch path checks delivered in PR #1340 on signed main `90a0b563`. Fresh review 6414277653 and GitHub Actions 50340830200 covered `1c296076`. Original staging still requires independent consent and ownership evidence.
+
+  - **F20-JO1 and F20-JS1 / #404, Stop and SDK review cleanup** — Started. Stop during the first saved-request check must skip parsing and layout. A Stop during parsing must skip layout. Failure to create the SDK review timer must settle the request and any pending Stop or disposal before acquiring resources. Preserve retries only when cleanup is confirmed and the host remains open.
