@@ -9,7 +9,7 @@ import imported_linked_commit_edit_comparison as c
 import imported_linked_commit_copy_recheck as r
 import prepare_self_candidate as candidate
 import test_original_joint_captured_precheck as captured
-from test_imported_joint_dart_diagnostics_protocol import W
+from test_imported_joint_dart_diagnostics_protocol import W, with_proposed_blob
 from test_joint_diagnostics_protocol_compatibility import LEGACY
 
 class Tests(unittest.TestCase):
@@ -91,6 +91,23 @@ class Tests(unittest.TestCase):
    with self.subTest(paths=tuple(files),parents=parents),patch.object(
         k,'_workspace_source_layout',return_value=(files,parents)):
     with self.assertRaisesRegex(ValueError,'snapshot_joint_layout'):self.run_request(raw)
+
+ def test_stale_or_character_length_blob_refuses_before_layout(self):
+  body='// café 😀\r\n'
+  valid=self.joint_wire('test/unit/value_test.dart',body)
+  _,_,previous,_=k.joint_diagnostics_request(W['request'],c,r)
+  wrong_length=hashlib.sha1(b'blob '+str(len(body)).encode()+b'\0'+body.encode('utf-8')).hexdigest()
+  for blob in (previous['after_git_blob'],wrong_length):
+   raw=with_proposed_blob(valid,blob)
+   with self.subTest(blob=blob),patch.object(k,'_workspace_source_layout',wraps=k._workspace_source_layout) as layout:
+    # run_request recomputes the digest for this exact canonical request.
+    with self.assertRaisesRegex(ValueError,'selected git blob'):self.run_request(raw)
+    layout.assert_not_called()
+   with patch.object(captured,'W',{**captured.W,'request':raw}), \
+        patch.object(captured,'sources',{**captured.sources,'request.json':raw}):
+    result=captured.run_case('blob-mismatch')
+    self.assertTrue(result['previous_keys_restored'])
+    self.assertEqual(result['effects'],0)
 
  def test_joint_selection_limits_and_outer_digest_precede_layout(self):
   with patch.object(k,'_workspace_source_layout',side_effect=AssertionError('premature layout')):
