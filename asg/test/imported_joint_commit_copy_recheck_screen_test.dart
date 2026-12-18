@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/views/imported_joint_commit_copy_recheck_screen.dart';
 import 'package:asg/views/imported_joint_commit_copy_screen.dart';
 import 'package:asg/controllers/imported_joint_commit_copy_controller.dart';
+import 'package:asg/controllers/imported_joint_commit_copy_recheck_controller.dart';
+import 'package:asg/services/imported_joint_commit_copy_recheck_store.dart';
 import 'package:asg/services/imported_joint_commit_copy_store.dart';
 
 import 'imported_joint_commit_copy_store_test.dart' show JointCopyHost;
@@ -20,6 +22,79 @@ import 'imported_joint_commit_copy_recheck_store_test.dart'
 import 'imported_commit_copy_screen_test.dart' show reveal;
 
 void main() {
+  testWidgets('failed reload removes active details and retains history', (
+    tester,
+  ) async {
+    final records = await jointRecheckRecords(),
+        host = fixture.JointRecheckHost();
+    final c = fixture.jointRecheckController(records, host);
+    final before = Map.of(records.values);
+    await tester.pumpWidget(
+      MaterialApp(home: ImportedJointCommitCopyRecheckScreen(controller: c)),
+    );
+    await tester.pumpAndSettle();
+    await c.recheck(c.request!);
+    await tester.pumpAndSettle();
+    await reveal(tester, find.text('Reload copy review'));
+    expect(find.textContaining('Current trusted Python:'), findsOneWidget);
+    records.fail = true;
+    await tester.tap(find.text('Reload copy review'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Current trusted Python:'), findsNothing);
+    expect(find.textContaining('Recheck: '), findsNothing);
+    await reveal(tester, find.text('Previous observation — historical'));
+    expect(find.text('Dated recheck observation'), findsNothing);
+    expect(host.calls, 1);
+    expect(records.values, before);
+    expect(records.updatesSeen, everyElement(isEmpty));
+  });
+
+  testWidgets('a byte-identical reload requires a new read confirmation', (
+    tester,
+  ) async {
+    final records = await jointRecheckRecords(),
+        host = fixture.JointRecheckHost();
+    final c = ImportedJointCommitCopyRecheckController(
+      root: '/project',
+      store: ImportedJointCommitCopyRecheckStore(records),
+      host: host,
+      recheckId: () => '1' * 32,
+    );
+    final before = Map.of(records.values);
+    await tester.pumpWidget(
+      MaterialApp(home: ImportedJointCommitCopyRecheckScreen(controller: c)),
+    );
+    await tester.pumpAndSettle();
+    Future<void> prompt() async {
+      final action = find.text('Read all copy contents once');
+      await reveal(tester, action);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+    }
+
+    final original = c.request!;
+    await prompt();
+    await c.load();
+    final replacement = c.request!;
+    expect(replacement, isNot(same(original)));
+    expect(replacement.requestJson, original.requestJson);
+    await tester.tap(find.text('Confirm read-only check'));
+    await tester.pumpAndSettle();
+    expect(host.calls, 0);
+    expect(c.error, isNull);
+    expect(c.canRecheck, isTrue);
+    await prompt();
+    expect(host.calls, 0);
+    await tester.tap(find.text('Confirm read-only check'));
+    await tester.pumpAndSettle();
+    expect(host.calls, 1);
+    expect(host.received, same(replacement));
+    expect(c.resultCurrent, isTrue);
+    expect(c.canRecheck, isFalse);
+    expect(records.values, before);
+    expect(records.updatesSeen, everyElement(isEmpty));
+  });
+
   testWidgets(
     'review opens with zero effects; explicit read publishes dated result only',
     (tester) async {

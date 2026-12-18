@@ -71,7 +71,9 @@ class _ImportedJointCommitCopyRecheckScreenState
     if (accepted == true &&
         mounted &&
         identical(owner, c) &&
-        !owner.isDisposed) {
+        !owner.isDisposed &&
+        identical(request, owner.request) &&
+        owner.canRecheck) {
       await owner.recheck(request);
     }
   }

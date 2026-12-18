@@ -159,6 +159,81 @@ Future<void> waitFrameUntil(bool Function() condition) async {
 }
 
 void main() {
+  test(
+    'reload withdraws the request immediately but retains dated evidence',
+    () async {
+      final records = await jointRecheckRecords(), host = JointRecheckHost();
+      final c = jointRecheckController(records, host);
+      addTearDown(() async {
+        c.dispose();
+        await c.cleanupFuture;
+      });
+      final before = Map.of(records.values);
+      await c.load();
+      final first = c.request!;
+      await c.recheck(first);
+      final observed = c.result!, copy = c.history!.recordJson;
+      records.gate = Completer<void>();
+      final reload = c.load();
+      try {
+        expect(c.busy, isTrue);
+        expect(c.request, isNull);
+        expect(c.canRecheck, isFalse);
+        expect(c.resultCurrent, isFalse);
+        expect(c.store.acquire, throwsStateError);
+        expect(c.history!.recordJson, copy);
+        expect(c.result, same(observed));
+        expect(c.resultRequest, same(first));
+      } finally {
+        records.gate!.complete();
+        await reload;
+      }
+      expect(c.store.readBusy, isFalse);
+      expect(c.request, isNot(same(first)));
+      expect(c.canRecheck, isTrue);
+      expect(c.resultCurrent, isFalse);
+      expect(c.lastObserved, same(observed));
+      expect(host.calls, 1);
+      expect(records.values, before);
+      expect(records.updatesSeen, everyElement(isEmpty));
+    },
+  );
+
+  for (final denied in ['transaction', 'foreign lease']) {
+    test('failed reload withdraws the old request on $denied', () async {
+      final records = await jointRecheckRecords(), host = JointRecheckHost();
+      final c = jointRecheckController(records, host);
+      addTearDown(() async {
+        c.dispose();
+        await c.cleanupFuture;
+      });
+      final before = Map.of(records.values);
+      await c.load();
+      final first = c.request!;
+      final other = ImportedJointCommitCopyRecheckStore(records);
+      final token = denied == 'foreign lease' ? other.acquire() : null;
+      records.fail = denied == 'transaction';
+      try {
+        await c.load();
+        expect(c.request, isNull);
+        expect(c.error, isNotNull);
+        expect(c.canRecheck, isFalse);
+        expect(c.workerBlocked, token != null);
+        if (token != null) other.requireLease(token);
+      } finally {
+        if (token != null) other.release(token);
+      }
+      records.fail = false;
+      expect(c.canRecheck, isFalse);
+      await c.load();
+      expect(c.request, isNot(same(first)));
+      expect(c.canRecheck, isTrue);
+      expect(host.calls, 0);
+      expect(records.values, before);
+      expect(records.updatesSeen, everyElement(isEmpty));
+    });
+  }
+
   test('last fixed getter cannot revive disposed controller consent', () async {
     final r = await jointRecheckRecords(), h = JointRecheckHost();
     final c = jointRecheckController(r, h);
@@ -311,6 +386,7 @@ void main() {
       expect(c.store.readBusy, true);
       expect(c.resultCurrent, false);
       await c.load();
+      expect(c.request, isNull);
       expect(c.store.readBusy, true);
       c.dispose();
       await Future<void>.delayed(Duration.zero);

@@ -50,6 +50,19 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
 
   Future<void> _prepare(ImportedJointCommitCopyRequest draft) async {
     final owner = c;
+    bool current() {
+      if (!mounted ||
+          !identical(owner, c) ||
+          !owner.canPrepare ||
+          !identical(owner.draft, draft)) {
+        return false;
+      }
+      if (destination.text == draft.destination) return true;
+      owner.invalidateDraft();
+      return false;
+    }
+
+    if (!current()) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -71,10 +84,7 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
         ],
       ),
     );
-    if (confirmed == true &&
-        mounted &&
-        identical(owner, c) &&
-        !owner.isDisposed) {
+    if (confirmed == true && current()) {
       await owner.prepare(draft);
     }
   }
@@ -129,6 +139,7 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
           if (!c.historyOnly) ...[
             TextField(
               controller: destination,
+              enabled: !c.busy,
               onChanged: (_) => c.invalidateDraft(),
               decoration: const InputDecoration(
                 labelText: 'Separate destination parent',

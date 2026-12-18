@@ -68,6 +68,7 @@ class ImportedJointCommitCopyController extends BaseController {
   ImportedJointCommitCopyObservation? _reported;
   Object? _lease;
   int _generation = 0, _notificationDepth = 0;
+  int _destinationRevision = 0;
   bool _retired = false, _notifierDisposePending = false;
   @override
   bool get isDisposed => _retired || super.isDisposed;
@@ -162,9 +163,12 @@ class ImportedJointCommitCopyController extends BaseController {
   }
 
   void invalidateDraft() {
-    if (isDisposed || busy) return;
-    _stale = _draft != null;
-    update();
+    if (isDisposed) return;
+    // Queued edits can arrive before the field is disabled. Withdraw the
+    // review even after a reversal, without retiring an owned copy or its lease.
+    _destinationRevision++;
+    _draft = null;
+    if (!busy) update();
   }
 
   Future<void> load() async {
@@ -209,6 +213,7 @@ class ImportedJointCommitCopyController extends BaseController {
 
   Future<String?> pickDestination() async {
     if (!canPick) return null;
+    final revision = _destinationRevision;
     final generation = ++_generation;
     _busy = true;
     _stopped = false;
@@ -221,20 +226,24 @@ class ImportedJointCommitCopyController extends BaseController {
       _success(generation);
       if (picked != null) _stale = _draft != null;
     } catch (_) {
-      if (!isDisposed) {
+      if (!isDisposed && revision == _destinationRevision) {
         _error = 'Destination selection failed. Your typed path is retained.';
       }
     } finally {
       _busy = false;
       update();
     }
-    return !isDisposed && generation == _generation && !_stopped
+    return !isDisposed &&
+            generation == _generation &&
+            !_stopped &&
+            revision == _destinationRevision
         ? picked
         : null;
   }
 
   Future<void> review(String destination) async {
     if (!canReview) return;
+    final revision = _destinationRevision;
     final generation = ++_generation;
     _busy = true;
     _stopped = false;
@@ -254,6 +263,7 @@ class ImportedJointCommitCopyController extends BaseController {
       }
       await _verify(selected.inputs, () => _success(generation));
       _success(generation);
+      if (revision != _destinationRevision) return;
       final request = ImportedJointCommitCopyRequest.create(
         saved: selected.saved,
         sourceRecord: selected.sourceRecord,
@@ -262,12 +272,15 @@ class ImportedJointCommitCopyController extends BaseController {
       );
       store.requireInputs(selected.inputs);
       _success(generation);
+      if (revision != _destinationRevision) return;
       _selected = selected;
       _history = selected.history;
       _draft = request;
       _stale = false;
     } catch (_) {
-      if (!isDisposed) _error = 'Copy review failed. Choose a canonical parent outside all source/storage roots and trusted Python, with a current approved saved joint comparison. Reload if inputs changed.';
+      if (!isDisposed && revision == _destinationRevision) {
+        _error = 'Copy review failed. Choose a canonical parent outside all source/storage roots and trusted Python, with a current approved saved joint comparison. Reload if inputs changed.';
+      }
     } finally {
       _operationPending = false;
       _releaseIfSafe();
