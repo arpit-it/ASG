@@ -198,6 +198,25 @@ class ImportedJointCommitEditComparisonController extends BaseController {
     }
   }
 
+  /// A tap or dialog return may be the first sign of a saved input change.
+  /// Keep build-time checks silent and refresh only the original selection.
+  bool checkSelectionAction(
+    ImportedJointCommitEditComparisonRequest expected, {
+    ImportedJointCommitEditComparisonObservation? observation,
+  }) {
+    bool sameSelection() =>
+        !isDisposed &&
+        identical(expected, request) &&
+        (observation == null ||
+            (identical(expected, _resultRequest) &&
+                identical(observation, _result)));
+    if (!sameSelection()) return false;
+    final allowed = observation == null ? canCompare : canOpenSdk;
+    if (!sameSelection()) return false;
+    if (!allowed && stale && sameSelection()) update();
+    return allowed;
+  }
+
   Future<void> compare(
     ImportedJointCommitEditComparisonRequest expected,
   ) async {
