@@ -37,10 +37,30 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Read SDK identity?'),
-        content: SingleChildScrollView(
-          child: Text(
-            'Read both isolated copies and bounded SDK files to identify their bytes. SDK programs will not run. No project verification or new operation is authorized.\nSDK: ${request.sdkRoot}\nPair: ${request.comparison.digest}\nReceipt: ${request.comparisonReceiptDigest}\nReview: ${request.digest}',
-          ),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Allow one read-only check of both complete copies and the SDK '
+              'version, runtime, analyzer snapshot and libraries within size limits. '
+              'No project or SDK code runs. This does not authorize diagnostics.',
+            ),
+            const SizedBox(height: 16),
+            SelectableText('Original copy: ${request.originalCopy}'),
+            SelectableText('Proposed copy: ${request.proposedCopy}'),
+            SelectableText('Selected file: ${request.comparison.selectedPath}'),
+            const SizedBox(height: 16),
+            SelectableText('SDK: ${request.sdkRoot}'),
+            SelectableText('Python interpreter: ${request.python}'),
+            const SizedBox(height: 16),
+            SelectableText('Pair SHA-256: ${request.comparison.digest}'),
+            SelectableText(
+              'Receipt SHA-256: ${request.comparisonReceiptDigest}',
+            ),
+            SelectableText('Review SHA-256: ${request.digest}'),
+          ],
         ),
         actions: [
           TextButton(
