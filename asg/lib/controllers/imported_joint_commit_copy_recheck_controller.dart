@@ -55,6 +55,7 @@ class ImportedJointCommitCopyRecheckController extends BaseController {
       _checking = false,
       _stopped = false,
       _ready = false,
+      _selectionChanged = false,
       _resultValid = false;
   bool _operationPending = false,
       _cancelPending = false,
@@ -90,30 +91,46 @@ class ImportedJointCommitCopyRecheckController extends BaseController {
       _ready &&
       !cleanupUncertain;
   bool get stale {
+    final selected = _selected;
+    if (isDisposed || selected == null || _selectionChanged) return true;
     try {
-      if (_selected == null) return true;
-      store.requireInputs(_selected!.inputs);
-      return false;
+      store.requireInputs(selected.inputs);
+      return isDisposed || _selectionChanged || !identical(selected, _selected);
     } catch (_) {
+      // Restoring the saved bytes cannot revive consent. A record getter
+      // may have already withdrawn this selection and started a fresh load.
+      if (!isDisposed && identical(selected, _selected)) {
+        _selectionChanged = true;
+        _ready = false;
+        _resultValid = false;
+      }
       return true;
     }
   }
 
   bool get resultCurrent {
-    if (isDisposed ||
-        !_resultValid ||
-        _result == null ||
-        _stopped ||
-        _resultRequest?.digest != request?.digest ||
-        _resultInputs == null) {
-      return false;
-    }
-    try {
-      store.requireInputs(_resultInputs!);
-      return !isDisposed && !_stopped && _resultValid;
-    } catch (_) {
-      return false;
-    }
+    final selected = _selected;
+    return !isDisposed &&
+        _resultValid &&
+        _result != null &&
+        !_stopped &&
+        selected != null &&
+        identical(_resultRequest, selected.request) &&
+        identical(_resultInputs, selected.inputs) &&
+        !stale &&
+        !_stopped &&
+        _resultValid;
+  }
+
+  /// A tap or dialog return can be the first sign of a silent saved change.
+  /// Notify only for the same request, never during a build-time check.
+  bool checkRecheckAction(ImportedJointCommitCopyRecheckRequest expected) {
+    bool sameRequest() => !isDisposed && identical(expected, request);
+    if (!sameRequest()) return false;
+    final allowed = canRecheck;
+    if (!sameRequest()) return false;
+    if (!allowed && stale && sameRequest()) update();
+    return allowed;
   }
 
   static String _nonce() {
@@ -134,6 +151,7 @@ class ImportedJointCommitCopyRecheckController extends BaseController {
   void _success(int generation) {
     _alive(generation);
     if (_stopped) throw StateError('Recheck stopped.');
+    if (_selectionChanged) throw StateError('Recheck inputs changed.');
   }
 
   Future<void> load() async {
@@ -141,6 +159,7 @@ class ImportedJointCommitCopyRecheckController extends BaseController {
     // Keep the dated observations, but withdraw the old read request even
     // when cleanup or a competing worker prevents verification.
     _selected = null;
+    _selectionChanged = false;
     _ready = false;
     _resultValid = false;
     if (_lease != null || cleanupUncertain) {

@@ -44,7 +44,7 @@ class _ImportedJointCommitCopyRecheckScreenState
 
   Future<void> _confirmRead() async {
     final owner = c, request = c.request;
-    if (request == null || !owner.canRecheck) return;
+    if (request == null || !owner.checkRecheckAction(request)) return;
     final accepted = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -68,12 +68,10 @@ class _ImportedJointCommitCopyRecheckScreenState
         ],
       ),
     );
-    if (accepted == true &&
-        mounted &&
+    if (mounted &&
         identical(owner, c) &&
-        !owner.isDisposed &&
-        identical(request, owner.request) &&
-        owner.canRecheck) {
+        owner.checkRecheckAction(request) &&
+        accepted == true) {
       await owner.recheck(request);
     }
   }
@@ -139,7 +137,7 @@ class _ImportedJointCommitCopyRecheckScreenState
               'Saved fingerprint: ${saved.observation!.fingerprint}',
             ),
           ],
-          if (c.request case final request?) ...identity(request),
+          if (c.request case final request? when !c.stale) ...identity(request),
           Wrap(
             spacing: 8,
             runSpacing: 8,
