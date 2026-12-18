@@ -85,6 +85,42 @@ Map<String, Object?> suppliedResult(ImportedJointDartDiagnosticsRequest r) => {
   'recorded_at': '2026-12-17T00:00:00.000Z',
 };
 void main() {
+  test('file details identify the compared bytes for each exact request', () {
+    String digest(String text) => sha256.convert(utf8.encode(text)).toString();
+    final request = suppliedRequest();
+    final raw = request.requestJson;
+    final receipt = request.sdkReviewRequest.comparisonObservation.recordJson;
+    final pair = jsonDecode(receipt) as Map<String, dynamic>;
+    final original = request.comparison.copyHistory.lastPrepared!.request;
+    final before = original.selectedFiles
+        .singleWhere((file) => file.source.path == 'lib/main.dart')
+        .source
+        .text;
+    final after = request.replacement;
+    JointDiagnosticsFileDetails expected(String requestDigest) => (
+      selectedPath: 'lib/main.dart',
+      originalCopy: pair['original_copy'] as String,
+      proposedCopy: pair['proposed_copy'] as String,
+      beforeByteLength: utf8.encode(before).length,
+      afterByteLength: utf8.encode(after).length,
+      beforeSha256: digest(before),
+      afterSha256: digest(after),
+      comparedAt: DateTime.utc(2026, 11, 22),
+      comparisonReceiptDigest: digest(receipt),
+      requestDigest: requestDigest,
+    );
+
+    final details = request.fileDetails;
+    expect(details, expected(digest(raw)));
+    expect(details.comparedAt, isNot(request.reviewDetails.recordedAt));
+    expect(details.beforeByteLength, isNot(request.comparison.originalBytes));
+    expect(details.afterByteLength, isNot(request.comparison.proposedBytes));
+    expect(restore(raw, request).fileDetails, details);
+    final next = suppliedRequest(runId: 'b' * 32);
+    expect(next.fileDetails.requestDigest, isNot(details.requestDigest));
+    expect(next.fileDetails, expected(digest(next.requestJson)));
+  });
+
   test('review details contain only the dated SDK and request identities', () {
     String digest(String raw) => sha256.convert(utf8.encode(raw)).toString();
     final request = suppliedRequest(sdkRoot: '/sdk-Ω');

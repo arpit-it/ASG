@@ -27,6 +27,126 @@ void main() {
     'Review greeting only',
   ];
 
+  testWidgets('file review compares both copies without showing their contents', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(360, 800);
+    addTearDown(t.view.resetDevicePixelRatio);
+    addTearDown(t.view.resetPhysicalSize);
+    final records = ready(), host = SdkHost()..reviewed = true;
+    final initial = Map.of(records.values);
+    final owner = previewOwner(records, host);
+    await owner.load('/sdk');
+    await owner.reviewSdk(owner.request!);
+    final receipt = owner.result!;
+    await owner.previewDiagnostics(receipt);
+    final preview = owner.diagnosticsPreview!;
+    await t.pumpWidget(
+      MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: owner)),
+    );
+    final action = find.text('Review file changes');
+    final check = find.text('Recheck this request');
+    await reveal(t, check);
+    expect(action, findsNothing);
+    await t.tap(check);
+    await t.pumpAndSettle();
+    await reveal(t, action);
+    expect(owner.fileReview, isNull);
+    final lease = owner.store.acquire();
+    final busy = find.textContaining('Another source worker');
+    try {
+      await t.tap(action);
+      await t.pumpAndSettle();
+      await reveal(t, action);
+      expect(busy.hitTestable(), findsOneWidget);
+      expect(owner.fileReview, isNull);
+      owner.store.requireLease(lease);
+    } finally {
+      owner.store.release(lease);
+    }
+    await t.tap(action);
+    await t.pumpAndSettle();
+    expect(busy, findsNothing);
+    final pair = owner.compared;
+    final request = owner.resultRequest!;
+    for (final label in [
+      'Compared file: ${pair.selectedPath}',
+      'Original copy: ${pair.originalCopy}',
+      'Original size: ${pair.beforeByteLength} UTF-8 bytes',
+      'Original SHA-256: ${pair.beforeHash}',
+      'Proposed copy: ${pair.proposedCopy}',
+      'Proposed size: ${pair.afterByteLength} UTF-8 bytes',
+      'Proposed SHA-256: ${pair.afterHash}',
+      'Compared: ${request.comparisonObservation.recordedAt.toIso8601String()}',
+      'Comparison receipt SHA-256: ${request.comparisonReceiptDigest}',
+      'Reviewed request SHA-256: ${preview.digest}',
+      'This review did not modify either copy or authorize staging or analysis.',
+    ]) {
+      final field = find.text(label);
+      await reveal(t, field);
+      expect(field.hitTestable(), findsOneWidget);
+    }
+    for (final hidden in [
+      ...privateContent,
+      request.requestJson,
+      receipt.recordJson,
+      'run_id',
+    ]) {
+      expect(
+        find.textContaining(hidden, findRichText: true, skipOffstage: false),
+        findsNothing,
+      );
+    }
+    expect(host.calls, 1);
+    expect(records.values, initial);
+    expect(records.writes.every((m) => m.isEmpty), isTrue);
+    owner.sdkFolderEdited();
+    await t.pumpAndSettle();
+    expect(owner.fileReview, isNull);
+    expect(action, findsNothing);
+    expect(find.textContaining('Original SHA-256:'), findsNothing);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+    await owner.cleanupFuture;
+  });
+
+  testWidgets('a file review tap withdraws a silently changed saved pair', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(1200, 2000);
+    addTearDown(t.view.resetDevicePixelRatio);
+    addTearDown(t.view.resetPhysicalSize);
+    final records = ready(), host = SdkHost()..reviewed = true;
+    final owner = previewOwner(records, host);
+    await owner.load('/sdk');
+    await owner.reviewSdk(owner.request!);
+    final receipt = owner.result!;
+    await owner.previewDiagnostics(receipt);
+    await owner.recheckDiagnostics(receipt, owner.diagnosticsPreview!);
+    await t.pumpWidget(
+      MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: owner)),
+    );
+    final action = find.text('Review file changes');
+    await reveal(t, action);
+    expect(find.text('SDK details for this request'), findsOneWidget);
+    final writes = records.writes.length;
+    records.values[InspectedFolderStore.key] = '[]';
+    await t.tap(action);
+    await t.pumpAndSettle();
+    expect(action, findsNothing);
+    expect(find.text('SDK details for this request'), findsNothing);
+    expect(find.textContaining('Historical SDK observation'), findsOneWidget);
+    expect(find.textContaining('Saved inputs changed.'), findsOneWidget);
+    expect(owner.fileReview, isNull);
+    expect(owner.result, same(receipt));
+    expect(records.writes, hasLength(writes));
+    expect(host.calls, 1);
+    await t.pumpWidget(const SizedBox());
+    await owner.cleanupFuture;
+  });
+
   testWidgets('a changed selection hides the SDK request in the same frame', (
     t,
   ) async {

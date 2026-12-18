@@ -310,6 +310,93 @@ void _capturedPreviewTests() {
     },
   );
 
+  test(
+    'reviewing the compared file requires the same checked request',
+    () async {
+      Future<void> show() =>
+          owner.reviewFileChanges(original.receipt, displayed);
+      await show();
+      expect(owner.fileReview, isNull);
+      await recheck();
+      final calls = records.writes.length;
+      final lease = owner.store.acquire();
+      try {
+        await show();
+        expect(owner.fileReview, isNull);
+        expect(owner.workerBlocked, isTrue);
+        owner.store.requireLease(lease);
+        expect(records.writes, hasLength(calls));
+      } finally {
+        owner.store.release(lease);
+      }
+      await show();
+      expect(owner.fileReview, first.fileDetails);
+      expect(owner.error, isNull);
+      expect(records.writes, hasLength(calls + 2));
+      await recheck();
+      expect(owner.fileReview, isNull);
+      await show();
+      expect(owner.fileReview, first.fileDetails);
+      await owner.previewDiagnostics(original.receipt);
+      final next = owner.diagnosticsPreview!;
+      expect(owner.fileReview, isNull);
+      await owner.recheckDiagnostics(original.receipt, next);
+      await show();
+      expect(owner.fileReview, isNull);
+      expect(owner.diagnosticsPreview, next);
+      await owner.reviewFileChanges(original.receipt, next);
+      expect(owner.fileReview!.requestDigest, next.digest);
+      final saved = records.values[InspectedFolderStore.key]!;
+      records.values[InspectedFolderStore.key] = '[]';
+      expect(owner.fileReview, isNull);
+      records.values[InspectedFolderStore.key] = saved;
+      expect(owner.fileReview, isNull);
+      expect(owner.result, same(original.receipt));
+    },
+  );
+
+  for (final mode in ['Stop', 'edit', 'dispose', 'worker', 'replace']) {
+    test(
+      'a completion listener can withhold the file review by $mode',
+      () async {
+        await recheck();
+        Object? lease;
+        Future<void>? pending;
+        void withdraw() {
+          if (owner.busy) return;
+          owner.removeListener(withdraw);
+          switch (mode) {
+            case 'Stop':
+              pending = owner.stop();
+            case 'edit':
+              owner.sdkFolderEdited();
+            case 'dispose':
+              owner.dispose();
+            case 'worker':
+              lease = owner.store.acquire();
+            case 'replace':
+              pending = owner.previewDiagnostics(original.receipt);
+          }
+        }
+
+        owner.addListener(withdraw);
+        try {
+          await owner.reviewFileChanges(original.receipt, displayed);
+          await pending;
+          expect(owner.fileReview, isNull);
+          expect(owner.result, same(original.receipt));
+          if (mode == 'Stop') expect(owner.preparationStopped, isTrue);
+          if (mode == 'replace') {
+            expect(owner.diagnosticsPreview!.digest, isNot(displayed.digest));
+          }
+          if (mode == 'worker') owner.store.requireLease(lease!);
+        } finally {
+          if (lease != null) owner.store.release(lease!);
+        }
+      },
+    );
+  }
+
   test('a worker acquired by a completion listener keeps its lease', () async {
     await recheck();
     final checked = owner.diagnosticsReview!;
