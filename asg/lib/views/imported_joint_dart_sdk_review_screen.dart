@@ -79,6 +79,7 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
           SelectableText('Pair request: ${c.compared.digest}'),
           TextField(
             controller: _sdk,
+            onChanged: (_) => c.sdkFolderEdited(),
             enabled: !c.busy,
             decoration: const InputDecoration(labelText: 'SDK folder'),
           ),

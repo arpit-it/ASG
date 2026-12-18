@@ -143,13 +143,28 @@ class ImportedJointDartSdkReviewController extends BaseController {
     if (_stopped) throw StateError('SDK review stopped.');
   }
 
+  void _clearPreparation() {
+    _ready = false;
+    _selected = null;
+    _request = null;
+    _resultValid = false;
+  }
+
+  void sdkFolderEdited() {
+    if (isDisposed) return;
+    // A queued edit can arrive before the disabled field rebuilds. Ignore
+    // late results but let the original operation settle its own lease.
+    _generation++;
+    _clearPreparation();
+    if (!cleanupUncertain) _error = null;
+    update();
+  }
+
   Future<void> load(String sdkRoot) async {
     if (isDisposed || busy || cleanupUncertain) return;
     final generation = ++_generation;
     _busy = true;
-    _ready = false;
-    _selected = null;
-    _resultValid = false;
+    _clearPreparation();
     _stopped = false;
     _error = null;
     update();
@@ -176,7 +191,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
       _request = prepared;
       _ready = true;
     } catch (_) {
-      if (!isDisposed) {
+      if (!isDisposed && generation == _generation) {
         _error = 'Saved joint SDK review inputs cannot be read. Resolve pending recovery and check the current trusted Python configuration, then reopen history.';
       }
     } finally {
@@ -237,7 +252,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
       }
     } catch (_) {
       _observeCleanup(host.lastObservation);
-      if (!isDisposed) {
+      if (!isDisposed && (generation == _generation || cleanupUncertain)) {
         _error = !cleanupUncertain
             ? 'SDK identity review stopped, changed inputs or could not be confirmed. Any previous result is historical; saved copy history and outputs are unchanged.'
             : 'SDK review cleanup is unconfirmed. Shared ownership is retained; reconcile the worker before reopening.';

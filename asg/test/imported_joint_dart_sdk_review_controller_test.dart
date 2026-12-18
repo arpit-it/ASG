@@ -90,40 +90,133 @@ ImportedJointDartSdkReviewController controller(Records r, SdkHost h) {
 }
 
 void main() {
+  test('folder edits retire dated results without discarding them', () async {
+    final records = ready(), host = SdkHost()..reviewed = true;
+    final c = controller(records, host);
+    await c.load('/sdk');
+    final first = c.request!;
+    await c.reviewSdk(first);
+    final observation = c.result!;
+    expect(c.resultCurrent, isTrue);
+    c.sdkFolderEdited();
+    expect(c.request, isNull);
+    expect(c.resultCurrent, isFalse);
+    expect(c.result, same(observation));
+    expect(c.lastObserved, same(observation));
+    expect(c.resultRequest, same(first));
+    await c.load('/sdk');
+    expect(c.request, isNot(same(first)));
+    await c.reviewSdk(first);
+    expect(host.calls, 1);
+    expect(c.canReview, isTrue);
+    c.dispose();
+    await c.cleanupFuture;
+  });
+
+  test('a late folder edit cannot publish a pending read or release its lease early', () async {
+    final records = ready(), host = SdkHost()..held = Completer();
+    final c = controller(records, host);
+    await c.load('/sdk');
+    final request = c.request!;
+    final pending = c.reviewSdk(request);
+    while (host.calls == 0 && c.busy) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(host.calls, 1);
+    c.sdkFolderEdited();
+    expect(c.store.readBusy, isTrue);
+    expect(c.request, isNull);
+    host.held!.complete(
+      ImportedJointDartSdkReviewObservation.fromJson(
+        jsonEncode(reviewedSdk(request)),
+        request: request,
+      ),
+    );
+    await pending;
+    expect(c.store.readBusy, isFalse);
+    expect(c.result, isNull);
+    expect(c.resultCurrent, isFalse);
+    expect(c.canReview, isFalse);
+    c.dispose();
+    await c.cleanupFuture;
+  });
+
   test(
-    'disposal during SDK codec keeps the lease until its pure frame settles',
+    'failed preparation clears old folder and preserves dated evidence',
     () async {
-      final records = ready(), host = SdkHost(), compared = intent();
-      final entered = Completer<void>(), gate = Completer<void>();
-      final store = ImportedJointDartSdkReviewStore(
-        records,
-        selectionRunner: (j) async => runJointComparisonSelectionJob(j),
-        sdkRequestRunner: (j) async {
-          entered.complete();
-          await gate.future;
-          return runJointSdkRequestJob(j);
-        },
-      );
-      final owner = ImportedJointDartSdkReviewController(
-        compared: compared,
-        observation: observed(compared),
-        store: store,
-        host: host,
-        comparisonId: () => 'a' * 32,
-      );
-      final loading = owner.load('/sdk');
-      await entered.future;
-      owner.dispose();
-      await owner.cleanupFuture;
-      expect(store.readBusy, true);
-      expect(() => store.acquire(), throwsStateError);
-      gate.complete();
-      await loading;
-      expect(store.readBusy, false);
-      expect(owner.request, isNull);
-      expect(host.calls, 0);
+      final records = ready(), host = SdkHost()..reviewed = true;
+      final c = controller(records, host);
+      await c.load('/sdk');
+      final prior = c.request!;
+      await c.reviewSdk(prior);
+      final dated = c.result!;
+      expect(c.resultCurrent, true);
+      await c.load('relative');
+      expect(c.error, isNotNull);
+      expect(c.request, isNull);
+      expect(c.result, same(dated));
+      expect(c.resultRequest, same(prior));
+      expect(c.resultCurrent, false);
+      expect(c.canReview, false);
+      expect(host.calls, 1);
+      c.dispose();
+      await c.cleanupFuture;
     },
   );
+
+  for (final dispose in [true, false]) {
+    test(
+      dispose
+          ? 'disposal during SDK codec keeps the lease until its pure frame settles'
+          : 'editing during preparation keeps the lease and discards the pending request',
+      () async {
+        final records = ready(), host = SdkHost(), compared = intent();
+        final entered = Completer<void>(), gate = Completer<void>();
+        final store = ImportedJointDartSdkReviewStore(
+          records,
+          selectionRunner: (j) async => runJointComparisonSelectionJob(j),
+          sdkRequestRunner: (j) async {
+            if (!entered.isCompleted) entered.complete();
+            await gate.future;
+            return runJointSdkRequestJob(j);
+          },
+        );
+        final owner = ImportedJointDartSdkReviewController(
+          compared: compared,
+          observation: observed(compared),
+          store: store,
+          host: host,
+          comparisonId: () => 'a' * 32,
+        );
+        final loading = owner.load('/sdk');
+        await entered.future;
+        if (dispose) {
+          owner.dispose();
+          await owner.cleanupFuture;
+        } else {
+          owner.sdkFolderEdited();
+        }
+        expect(store.readBusy, true);
+        expect(() => store.acquire(), throwsStateError);
+        gate.complete();
+        await loading;
+        expect(store.readBusy, false);
+        expect(owner.request, isNull);
+        expect(host.calls, 0);
+        if (!dispose) {
+          expect(owner.canReview, isFalse);
+          expect(owner.error, isNull);
+          await owner.load('/other');
+          expect(owner.request!.sdkRoot, '/other');
+          expect(host.calls, 0);
+          await owner.reviewSdk(owner.request!);
+          expect(host.calls, 1);
+          owner.dispose();
+          await owner.cleanupFuture;
+        }
+      },
+    );
+  }
   test('prepare grants no dispatch; separate explicit action validates current raw', () async {
     final r = ready(), h = SdkHost(), c = controller(ready(), SdkHost());
     c.dispose();
@@ -139,7 +232,7 @@ void main() {
     active.dispose();
     await active.cleanupFuture;
   });
-  test('withdraw before dispatch and foreign lease both refuse', () async {
+  test('withdrawn runtime inputs refuse dispatch', () async {
     final r = ready(), h = SdkHost(), c = controller(r, h);
     await c.load('/sdk');
     final req = c.request!;
@@ -148,6 +241,51 @@ void main() {
     expect(h.calls, 0);
     c.dispose();
     await c.cleanupFuture;
+  });
+  test('foreign lease preserves exact consent until one dispatch and refuses replay', () async {
+    final records = ready(), host = SdkHost(), c = controller(records, host);
+    await c.load('/sdk');
+    final request = c.request!;
+    final foreign = c.store.acquire();
+    await c.reviewSdk(request);
+    expect(host.calls, 0);
+    expect(c.result, isNull);
+    expect(c.resultCurrent, false);
+    expect(c.workerBlocked, true);
+    expect(c.busy, false);
+    expect(c.request, same(request));
+    c.store.requireLease(foreign);
+    expect(() => c.store.acquire(), throwsStateError);
+    c.store.release(foreign);
+    expect(c.canReview, true);
+    await c.reviewSdk(request);
+    expect(host.calls, 1);
+    expect(c.canReview, false);
+    await c.reviewSdk(request);
+    expect(host.calls, 1);
+    expect(records.writes.every((writes) => writes.isEmpty), true);
+    c.dispose();
+    await c.cleanupFuture;
+  });
+  test('idle Stop and disposal cannot release another worker lease', () async {
+    final records = ready(), host = SdkHost(), c = controller(records, host);
+    await c.load('/sdk');
+    final foreign = c.store.acquire();
+    expect(c.canStop, false);
+    await c.stop();
+    expect(host.cancels, 0);
+    c.store.requireLease(foreign);
+    c.dispose();
+    await c.cleanupFuture;
+    expect(host.calls, 0);
+    expect(host.disposals, 1);
+    expect(c.resultCurrent, false);
+    c.store.requireLease(foreign);
+    expect(() => c.store.acquire(), throwsStateError);
+    c.store.release(foreign);
+    final next = c.store.acquire();
+    c.store.release(next);
+    expect(records.writes.every((writes) => writes.isEmpty), true);
   });
   test('Stop holds source lease until late frame settles and cannot publish current', () async {
     final r = ready(), h = SdkHost()..held = Completer(), c = controller(r, h);
