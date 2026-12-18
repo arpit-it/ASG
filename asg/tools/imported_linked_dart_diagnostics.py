@@ -4004,7 +4004,7 @@ def _joint_marker_retired_state(state, epochs, owner):
     if (type(state) is not dict or state['invalidated'] or not state['finished']
             or type(epochs) is not dict or epochs
             or not isinstance(owner, _JointReadonlyAcquisitionProfile)
-            or not owner._closed or owner.uncertain or owner.fds):
+            or not owner._closed or owner.uncertain or owner.fds or owner.scans):
         raise ValueError('marker_retirement_unproven')
 
 def _joint_output_release_labels(packet):
@@ -4085,9 +4085,10 @@ def _joint_marker_removed_directory(state, after, observed):
 
 def _joint_marker_terminal_report(state, policy, owner, ledger):
     # Pure diagnostics only. Unknown never turns into known from empty metadata.
+    owner_closed=bool(owner is not None and owner._closed and not owner.uncertain
+        and not owner.fds and not owner.scans)
     known=(state['finished'] and type(policy) is _JointMarkerRoleCompatibility
-        and policy.phase=='retired' and not policy.uncertain and not policy.invalidated
-        and owner is not None and owner._closed and not owner.uncertain and not owner.fds)
+        and policy.phase=='retired' and not policy.uncertain and not policy.invalidated and owner_closed)
     slots=[]
     for role,attempted,removed in (('child',state['creation_attempted'],state['removed']),
                                    ('marker',bool(policy and policy.marker_attempted),state['unlinked'])):
@@ -4100,7 +4101,7 @@ def _joint_marker_terminal_report(state, policy, owner, ledger):
     status='stopped' if known and policy.stopped else 'complete' if known else 'unknown'
     return dict(status=status,reason='stopped' if status=='stopped' else None if known else 'cleanup_uncertain',
         phase=policy.phase if policy is not None else 'unverified',
-        owner_closed=bool(owner is not None and owner._closed and not owner.uncertain and not owner.fds),
+        owner_closed=owner_closed,
         marker_verified=bool(state.get('verified',False) and known),marker_retired=bool(known),
         cleanup_known=bool(known),uncertain=not known,unknown_slots=slots)
 

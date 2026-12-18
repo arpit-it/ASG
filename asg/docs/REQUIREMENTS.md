@@ -42705,3 +42705,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F20-JV1 and F20-JS1 / #404 obsolete read consent and comparison cleanup delivered by PR #1343 on signed main `101bfdb0`. Fresh review 6415489638 and required CI run 50354345482 covered `90958af1`. The opt-in Mac comparison and Python fixtures passed.
 
   - **F20-JO1 and F20-JS1 / #404, identify the rechecked SDK observation** — Started. Only after a successful recheck, show the exact SDK location, observation date and digests for the SDK identity, review request, receipt and compared pair. Hide the details on conflict, withdrawal or a new preview. Remove an invalidated preparation from the same screen update. Keep source text, run IDs and raw requests out of the details. No additional reads, consent or staging authority.
+
+  - F20-JO1 and F20-JS1 / #404 rechecked SDK details and same-frame preparation withdrawal delivered in PR #1344 on signed main `f1a39824`. Fresh review 6416308887 and required GitHub Actions run 50364531555 covered `44fbb837`.
+
+  - **F20-JC1, JR1, JE1 and JO1 / #404, confirm joint cleanup** — Started. When deadline creation fails, settle Stop and disposal before any file or worker operation. Let an open host retry only after confirmed cleanup. Preserve pending journal recovery and closed hosts. Reject marker retirement and report unknown cleanup if the owner retains a directory scan, even with no remaining descriptors. Verify complete and stopped controls without retrying cleanup or granting staging access.

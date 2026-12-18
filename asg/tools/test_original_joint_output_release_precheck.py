@@ -981,19 +981,46 @@ class FullMarkerOriginNegativeTests(OriginNegativeTests):
    self.assertEqual(len(events),before);self.assertEqual(failures,[4])
    self.assertNotIn(4,self.ns['_fds']);self.assertFalse(state['finished'])
   finally:self.stack.close()
- def test_actual_restored_final_role_does_not_call_liveowner_or_scope(self):
+ def test_retired_state_requires_empty_owner_scans(self):
   try:
-   p,state,current,events,epochs=self.symbolic_cleanup_rows(stopped=False)
-   # Non-stopped fake rows: DATA consistency only, never ownership.
-   self.private_function('cleanup_marker')();state['finished']=True
+   owner=self.ns['_owner'];state=dict(invalidated=False,finished=True)
+   diagnostic._joint_marker_retired_state(state,{},owner)
+   scan=object();owner.scans.add(scan)
+   with self.assertRaisesRegex(ValueError,'marker_retirement_unproven'):
+    diagnostic._joint_marker_retired_state(state,{},owner)
+   self.assertEqual(owner.scans,{scan})
+   self.assertEqual(self.effects,[])
+  finally:self.stack.close()
+ def check_restored_final_role(self,*,stopped,readback=True):
+  try:
+   # Supplied marker and retirement rows only, never native ownership.
+   _,state,_,events,_=self.symbolic_cleanup_rows(readback=readback,stopped=stopped)
+   self.private_function('cleanup_marker')();state.update(finished=True,verified=readback)
    previous=self.ns['_previous'];missing=self.ns['_missing']
    for name in self.ns['_modules']:
     key='asg_snapshot_'+name;previous[key]=missing;sys.modules.pop(key,None)
    self.ns['_check']=lambda:None # Pure final clock/Stop check, no live scope.
    candidate.request_stop(None,None) # A live candidate call would now refuse.
-   self.assertTrue(self.origin.terminal_report()['cleanup_known'])
+   known=self.origin.terminal_report()
+   self.assertEqual(known['status'],'stopped' if stopped else 'complete')
+   self.assertTrue(known['cleanup_known']);self.assertTrue(known['owner_closed'])
+   self.assertIs(known['marker_verified'],readback);self.assertTrue(known['marker_retired'])
+   scan=object();owner=self.ns['_owner'];owner.scans.add(scan)
+   before=list(events)
+   report=self.origin.terminal_report()
+   self.assertEqual((report['status'],report['reason']),('unknown','cleanup_uncertain'))
+   self.assertTrue(report['uncertain'])
+   for key in ('owner_closed','cleanup_known','marker_verified','marker_retired'):
+    self.assertFalse(report[key],key)
+   self.assertEqual(owner.scans,{scan});self.assertEqual(events,before)
    self.assertEqual(self.effects,[])
   finally:self.stack.close()
+ def test_actual_restored_final_role_does_not_call_liveowner_or_scope(self):
+  self.check_restored_final_role(stopped=False,readback=False)
+ def test_actual_restored_verified_role_requires_empty_owner_scans(self):
+  self.check_restored_final_role(stopped=False)
+ def test_actual_restored_stopped_role_requires_empty_owner_scans(self):
+  self.check_restored_final_role(stopped=True)
 
  def test_actual_removed_child_parent_entry_present_refuses_and_stays_unknown(self):
   try:
