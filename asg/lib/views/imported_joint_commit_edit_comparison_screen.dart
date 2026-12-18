@@ -115,7 +115,7 @@ class _ImportedJointCommitEditComparisonScreenState
   ];
   Future<void> _compare() async {
     final owner = c, request = c.request;
-    if (!owner.canCompare || request == null) return;
+    if (request == null || !owner.checkSelectionAction(request)) return;
     final allowed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -149,18 +149,21 @@ class _ImportedJointCommitEditComparisonScreenState
         ],
       ),
     );
-    if (allowed == true &&
-        mounted &&
+    if (mounted &&
         identical(owner, c) &&
-        !owner.isDisposed &&
-        identical(request, owner.request)) {
+        owner.checkSelectionAction(request) &&
+        allowed == true) {
       await owner.compare(request);
     }
   }
 
   Future<void> _openSdk() async {
     final owner = c, request = c.resultRequest, result = c.result;
-    if (request == null || result == null || !owner.canOpenSdk) return;
+    if (request == null ||
+        result == null ||
+        !owner.checkSelectionAction(request, observation: result)) {
+      return;
+    }
     final yes = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -180,7 +183,12 @@ class _ImportedJointCommitEditComparisonScreenState
         ],
       ),
     );
-    if (yes != true || !mounted || !identical(owner, c)) return;
+    if (!mounted ||
+        !identical(owner, c) ||
+        !owner.checkSelectionAction(request, observation: result) ||
+        yes != true) {
+      return;
+    }
     final verified = await owner.verifySdkHandoff(request, result);
     if (!verified ||
         !mounted ||
@@ -235,7 +243,8 @@ class _ImportedJointCommitEditComparisonScreenState
             const Text(
               'Worker cleanup is unconfirmed; shared ownership is retained.',
             ),
-          if (c.request case final request?) ..._identity(request),
+          if (c.request case final request? when !c.stale)
+            ..._identity(request),
           Wrap(
             spacing: 8,
             runSpacing: 8,

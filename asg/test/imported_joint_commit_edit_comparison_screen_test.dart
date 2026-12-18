@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/views/imported_joint_commit_edit_comparison_screen.dart';
 import 'package:asg/views/imported_joint_dart_sdk_review_screen.dart';
 import 'package:asg/controllers/imported_joint_commit_edit_controller.dart';
 import 'package:asg/services/imported_joint_commit_edit_store.dart';
+import 'package:asg/models/runtime_setup.dart';
+import 'package:asg/services/imported_joint_commit_edit_comparison_store.dart';
 import 'package:asg/services/inspected_folder_store.dart';
 
 import 'imported_joint_commit_edit_store_test.dart' show JointEditHost;
@@ -30,6 +34,104 @@ Future<void> reveal(WidgetTester tester, Finder finder) async {
 
 void main() {
   for (final sdk in [false, true]) {
+    for (final when in ['tap', 'confirm', 'cancel']) {
+      testWidgets('silent Python change at $when retires review sdk=$sdk', (
+        t,
+      ) async {
+        t.view.devicePixelRatio = 1;
+        t.view.physicalSize = const Size(1200, 2600);
+        addTearDown(t.view.resetDevicePixelRatio);
+        addTearDown(t.view.resetPhysicalSize);
+        final records = ready(), host = f.Host();
+        final c = f.controller(records, host);
+        await t.pumpWidget(
+          MaterialApp(
+            home: ImportedJointCommitEditComparisonScreen(controller: c),
+          ),
+        );
+        await t.pumpAndSettle();
+        final request = c.request!;
+        if (sdk) {
+          await c.compare(request);
+          await t.pumpAndSettle();
+        }
+        final result = c.result, writes = records.writes.length;
+        final action = find.text(
+          sdk ? 'Open separate SDK identity review' : 'Compare current copies',
+        );
+        final interpreter = find.text(
+          'Current trusted Python: ${request.python}',
+        );
+        expect(interpreter, findsOneWidget);
+        if (when != 'tap') {
+          await t.tap(action);
+          await t.pumpAndSettle();
+          expect(find.byType(AlertDialog), findsOneWidget);
+        }
+
+        // No notification until the user taps or returns from the dialog.
+        const key = ImportedJointCommitEditComparisonStore.runtimeKey;
+        final initial = records.values[key]!;
+        records.values[key] = jsonEncode(
+          RuntimeSetup(python: '/trusted/other-python').toJson(),
+        );
+        await t.tap(switch (when) {
+          'tap' => action,
+          'cancel' => find.text('Cancel'),
+          _ => find.text(sdk ? 'Open SDK review' : 'Allow one comparison read'),
+        });
+        await t.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.byType(ImportedJointDartSdkReviewScreen), findsNothing);
+        expect(interpreter, findsNothing);
+        expect(find.text('Comparison: ${request.comparisonId}'), findsNothing);
+        expect(
+          find.textContaining('Current input selection is unavailable'),
+          findsOneWidget,
+        );
+        expect(
+          t
+              .widget<ButtonStyleButton>(
+                find.ancestor(
+                  of: action,
+                  matching: find.bySubtype<ButtonStyleButton>(),
+                ),
+              )
+              .onPressed,
+          isNull,
+        );
+        if (sdk) {
+          expect(
+            find.text('Previous read — historical: matching'),
+            findsOneWidget,
+          );
+          expect(find.text('Completed read: matching'), findsNothing);
+        }
+        expect(c.result, same(result));
+        expect(records.writes, hasLength(writes));
+        expect(c.store.readBusy, isFalse);
+
+        // Restoring the original configuration cannot revive a retired request.
+        records.values[key] = initial;
+        c.update();
+        await t.pumpAndSettle();
+        expect(interpreter, findsNothing);
+        expect(c.canCompare, isFalse);
+        expect(c.canOpenSdk, isFalse);
+        await t.tap(find.text('Reload comparison review'));
+        await t.pumpAndSettle();
+        expect(c.request, isNot(same(request)));
+        expect(interpreter, findsOneWidget);
+        expect(c.canCompare, isTrue);
+        expect(c.canOpenSdk, isFalse);
+        expect(host.calls, sdk ? 1 : 0);
+        expect(records.writes, everyElement(isEmpty));
+        await t.pumpWidget(const SizedBox());
+        await c.cleanupFuture;
+        expect(t.takeException(), isNull);
+      });
+    }
+
     testWidgets(
       'witnessed conflict revokes open consent after restoration sdk=$sdk',
       (t) async {
