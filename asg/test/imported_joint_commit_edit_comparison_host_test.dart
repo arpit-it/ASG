@@ -40,6 +40,15 @@ import 'imported_joint_commit_edit_comparison_request_test.dart'
 import 'imported_joint_commit_edit_comparison_observation_test.dart'
     show receipt;
 
+class _ComparisonTimer implements Timer {
+  @override
+  bool isActive = true;
+  @override
+  int get tick => 0;
+  @override
+  void cancel() => isActive = false;
+}
+
 class Fixture {
   Fixture(this.original, this.request);
   final edit.CopyFixture original;
@@ -55,8 +64,10 @@ class Fixture {
     bool supported = true,
     Duration deadline = const Duration(seconds: 10),
     Duration grace = const Duration(milliseconds: 50),
+    Timer Function(Duration, void Function())? createTimer,
   }) => NativeImportedJointCommitEditComparisonHost(
     platformSupported: supported,
+    createTimer: createTimer,
     deadline: deadline,
     cleanupGrace: grace,
     groupExists: (_) => false,
@@ -589,6 +600,64 @@ void main() {
       expect(host.cleanupConfirmed, true);
     },
   );
+  for (final mode in ['failure', 'Stop', 'disposal', 'immediate deadline']) {
+    test('comparison timer setup settles on $mode before any read', () async {
+      late NativeImportedJointCommitEditComparisonHost host;
+      Future<void>? settlement;
+      var attempts = 0, loads = 0;
+      f.assets = () async {
+        loads++;
+        throw StateError('Unexpected asset load');
+      };
+      final timers = <_ComparisonTimer>[];
+      host = f.host(
+        createTimer: (_, fire) {
+          if (++attempts == 1) {
+            if (mode == 'Stop') settlement = host.cancel();
+            if (mode == 'disposal') settlement = host.dispose();
+            if (mode != 'immediate deadline') {
+              throw StateError('private timer details');
+            }
+            fire();
+          }
+          final timer = _ComparisonTimer();
+          timers.add(timer);
+          return timer;
+        },
+      );
+
+      final message = mode == 'failure'
+          ? 'Linked copy comparison could not be confirmed'
+          : 'Linked copy comparison stopped';
+      final error = isA<StateError>().having(
+        (e) => e.message,
+        'message',
+        allOf(startsWith(message), isNot(contains('private timer details'))),
+      );
+      await expectLater(host.compare(f.request), throwsA(error));
+      if (mode == 'Stop' || mode == 'disposal') {
+        await settlement!.timeout(const Duration(seconds: 1));
+      }
+      expect(host.cleanupConfirmed, isTrue);
+      expect(host.lastObservation, isNull);
+      expect((loads, f.temps.length, f.starts), (0, 0, 0));
+      expect(timers.every((timer) => !timer.isActive), isTrue);
+
+      f.assets = null;
+      if (mode == 'disposal') {
+        await expectLater(host.compare(f.request), throwsStateError);
+        expect((attempts, f.starts), (1, 0));
+      } else {
+        final retry = await host.compare(f.request);
+        expect(retry.reason, 'unavailable');
+        expect((attempts, f.starts), (2, 1));
+        expect(timers.last.isActive, isFalse);
+        expect(host.cleanupConfirmed, isTrue);
+      }
+      await host.dispose().timeout(const Duration(seconds: 1));
+    });
+  }
+
   test(
     'receipt cleanup uncertainty remains sticky despite exited worker',
     () async {
@@ -596,8 +665,10 @@ void main() {
         p.output.add(utf8.encode(jsonEncode(f.refusal('cleanup_uncertain'))));
         p.finish(2);
       };
-      final host = f.host();
+      final timer = _ComparisonTimer();
+      final host = f.host(createTimer: (_, _) => timer);
       await expectLater(host.compare(f.request), throwsStateError);
+      expect(timer.isActive, isFalse);
       expect(host.lastObservation!.cleanupUncertain, true);
       expect(host.cleanupConfirmed, false);
       await expectLater(host.compare(f.request), throwsStateError);

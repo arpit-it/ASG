@@ -122,6 +122,111 @@ ImportedJointCommitEditComparisonController trackedController(
 }
 
 void main() {
+  for (final getter in ['canCompare', 'stale', 'resultCurrent', 'canOpenSdk']) {
+    test(
+      'witnessed conflict via $getter requires a fresh comparison',
+      () async {
+        final records = ready(), host = Host();
+        final owner = controller(records, host);
+        addTearDown(() async {
+          owner.dispose();
+          await owner.cleanupFuture;
+        });
+        await owner.load();
+        final request = owner.request!;
+        if (getter != 'canCompare') await owner.compare(request);
+        final result = owner.result,
+            count = records.writes.length,
+            calls = host.calls;
+        final original = Map.of(records.values);
+        var notifications = 0;
+        owner.addListener(() => notifications++);
+        records.values[InspectedFolderStore.key] = '[]';
+        final blocked = switch (getter) {
+          'stale' => owner.stale,
+          'resultCurrent' => !owner.resultCurrent,
+          'canOpenSdk' => !owner.canOpenSdk,
+          _ => !owner.canCompare,
+        };
+        records.values.addAll(original);
+        expect(blocked, isTrue);
+        expect(notifications, 0);
+        expect(owner.stale, isTrue);
+        expect(owner.canCompare, isFalse);
+        expect(owner.canOpenSdk, isFalse);
+        expect(owner.resultCurrent, isFalse);
+        if (result == null) {
+          await owner.compare(request);
+        } else {
+          expect(await owner.verifySdkHandoff(request, result), isFalse);
+          expect(owner.result, same(result));
+          expect(owner.lastObserved, same(result));
+          expect(owner.lastObservedRequest, same(request));
+        }
+        expect(records.writes, hasLength(count));
+        expect(host.calls, calls);
+        await owner.load();
+        expect(owner.canCompare, isTrue);
+        expect(owner.canOpenSdk, isFalse);
+        await owner.compare(owner.request!);
+        expect(owner.canOpenSdk, isTrue);
+        expect(host.calls, calls + 1);
+        expect(records.values, original);
+        expect(records.writes, everyElement(isEmpty));
+      },
+    );
+  }
+
+  test('witnessed conflict cannot retire a reentrant reload', () async {
+    final records = ready(), host = Host();
+    final owner = controller(records, host);
+    addTearDown(() async {
+      owner.dispose();
+      await owner.cleanupFuture;
+    });
+    await owner.load();
+    await owner.compare(owner.request!);
+    const key = InspectedFolderStore.key;
+    final original = records.values[key]!;
+    records.values[key] = '[]';
+    late Future<void> reload;
+    records.trigger = key;
+    records.onGet = () {
+      records.values[key] = original;
+      reload = owner.load();
+    };
+    expect(owner.resultCurrent, isFalse);
+    await reload;
+    expect(owner.canCompare, isTrue);
+    await owner.compare(owner.request!);
+    expect(owner.canOpenSdk, isTrue);
+    expect(host.calls, 2);
+  });
+
+  test('witnessed conflict during comparison rejects late success', () async {
+    final records = ready(), host = Host();
+    final owner = controller(records, host);
+    addTearDown(() async {
+      owner.dispose();
+      await owner.cleanupFuture;
+    });
+    await owner.load();
+    final pending = Completer<ImportedJointCommitEditComparisonObservation>();
+    host.action = (_) => pending.future;
+    final request = owner.request!, comparing = owner.compare(request);
+    await until(() => host.calls == 1);
+    const key = InspectedFolderStore.key;
+    final original = records.values[key]!;
+    records.values[key] = '[]';
+    expect(owner.stale, isTrue);
+    records.values[key] = original;
+    pending.complete(observed(request));
+    await comparing;
+    expect(owner.result, isNull);
+    expect(owner.canOpenSdk, isFalse);
+    expect(owner.store.readBusy, isFalse);
+  });
+
   test('SDK entry rejects replaced observations and foreign leases before verification', () async {
     final records = ready(), host = Host();
     final owner = controller(records, host);

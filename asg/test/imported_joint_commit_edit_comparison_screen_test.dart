@@ -7,6 +7,7 @@ import 'package:asg/views/imported_joint_commit_edit_comparison_screen.dart';
 import 'package:asg/views/imported_joint_dart_sdk_review_screen.dart';
 import 'package:asg/controllers/imported_joint_commit_edit_controller.dart';
 import 'package:asg/services/imported_joint_commit_edit_store.dart';
+import 'package:asg/services/inspected_folder_store.dart';
 
 import 'imported_joint_commit_edit_store_test.dart' show JointEditHost;
 import 'imported_joint_commit_copy_recheck_controller_test.dart'
@@ -28,6 +29,61 @@ Future<void> reveal(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
+  for (final sdk in [false, true]) {
+    testWidgets(
+      'witnessed conflict revokes open consent after restoration sdk=$sdk',
+      (t) async {
+        final records = ready(), host = f.Host();
+        final c = f.controller(records, host);
+        await t.pumpWidget(
+          MaterialApp(
+            home: ImportedJointCommitEditComparisonScreen(controller: c),
+          ),
+        );
+        await t.pumpAndSettle();
+        if (sdk) {
+          await c.compare(c.request!);
+          await t.pumpAndSettle();
+        }
+        final action = find.text(
+          sdk ? 'Open separate SDK identity review' : 'Compare current copies',
+        );
+        await reveal(t, action);
+        await t.tap(action);
+        await t.pumpAndSettle();
+        final count = records.writes.length, original = Map.of(records.values);
+        records.values[InspectedFolderStore.key] = '[]';
+        c.update();
+        await t.pumpAndSettle();
+        records.values.addAll(original);
+        c.update();
+        await t.pumpAndSettle();
+        await t.tap(
+          find.text(sdk ? 'Open SDK review' : 'Allow one comparison read'),
+        );
+        await t.pumpAndSettle();
+        expect(find.byType(ImportedJointDartSdkReviewScreen), findsNothing);
+        expect(host.calls, sdk ? 1 : 0);
+        expect(records.writes, hasLength(count));
+        expect(records.values, original);
+        expect(c.store.readBusy, isFalse);
+        if (sdk) {
+          expect(
+            find.text('Previous read — historical: matching'),
+            findsOneWidget,
+          );
+        }
+        expect(
+          find.textContaining('Current input selection is unavailable'),
+          findsOneWidget,
+        );
+        await t.pumpWidget(const SizedBox());
+        await c.cleanupFuture;
+        expect(t.takeException(), isNull);
+      },
+    );
+  }
+
   for (final mode in [
     'current',
     'cancel',
