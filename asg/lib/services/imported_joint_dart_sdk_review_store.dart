@@ -80,6 +80,13 @@ final class ImportedJointDartSdkReviewSelection {
   Map<String, String?> get inputs => compared.inputs;
 }
 
+/// A cached observation cannot stay current when its saved selection
+/// could not be rebuilt or verified against the durable records.
+final class JointSdkSelectionUnconfirmed extends StateError {
+  JointSdkSelectionUnconfirmed._()
+    : super('Saved SDK review inputs could not be confirmed.');
+}
+
 /// Read-only coordination of current joint journals, runtime and folder scope.
 /// SDK reviews and diagnostic results are never persisted by this store.
 class ImportedJointDartSdkReviewStore {
@@ -225,14 +232,31 @@ class ImportedJointDartSdkReviewStore {
     }
     requireCurrent();
     final lease = acquire();
+    Future<ImportedJointDartSdkReviewSelection> verifySelection([
+      ImportedJointDartSdkReviewSelection? original,
+    ]) async {
+      try {
+        final selected =
+            original ??
+            await select(
+              review.comparison,
+              review.comparisonObservation,
+              lease: lease,
+              alive: requireCurrent,
+            );
+        await verify(selected, requireCurrent, lease: lease);
+        return selected;
+      } catch (_) {
+        // Losing ownership or withdrawing the preview is independent of
+        // whether this saved comparison is still valid.
+        requireLease(lease);
+        requireCurrent();
+        throw JointSdkSelectionUnconfirmed._();
+      }
+    }
+
     try {
-      final selected = await select(
-        review.comparison,
-        review.comparisonObservation,
-        lease: lease,
-        alive: requireCurrent,
-      );
-      await verify(selected, requireCurrent, lease: lease);
+      final selected = await verifySelection();
       requireCurrent();
       requireLease(lease);
       final intent = await _diagnostics((
@@ -249,7 +273,7 @@ class ImportedJointDartSdkReviewStore {
           'The diagnostics preview does not match the SDK review.',
         );
       }
-      await verify(selected, requireCurrent, lease: lease);
+      await verifySelection(selected);
       requireCurrent();
       requireLease(lease);
       return intent;

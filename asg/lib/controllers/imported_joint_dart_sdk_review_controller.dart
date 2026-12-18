@@ -334,6 +334,11 @@ class ImportedJointDartSdkReviewController extends BaseController {
         selectedPath: data.selectedPath,
         digest: data.digest,
       );
+    } on JointSdkSelectionUnconfirmed {
+      if (!isDisposed && generation == _generation) {
+        _resultValid = false;
+        _error = 'Could not prepare the diagnostics preview. The saved inputs could not be confirmed. Reopen history and review the SDK again.';
+      }
     } catch (_) {
       if (!isDisposed && generation == _generation) {
         _error = 'Could not prepare the diagnostics preview. Check the current SDK review and saved copies, then try again.';

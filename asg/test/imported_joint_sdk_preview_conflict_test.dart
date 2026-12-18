@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+import 'dart:async';
+import 'dart:io';
+
+import 'package:asg/controllers/imported_joint_dart_sdk_review_controller.dart';
+import 'package:asg/services/imported_joint_commit_edit_comparison_store.dart'
+    show runJointComparisonSelectionJob;
+import 'package:asg/services/imported_joint_dart_sdk_review_store.dart';
+import 'package:asg/services/inspected_folder_store.dart';
+import 'package:asg/services/studio_database.dart';
+import 'package:asg/views/imported_joint_dart_sdk_review_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sembast/sembast_io.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'imported_joint_commit_edit_comparison_screen_test.dart' show reveal;
+import 'imported_joint_dart_sdk_review_controller_test.dart' show SdkHost;
+import 'imported_joint_dart_review_intent_test.dart' show previewOwner;
+import 'imported_joint_commit_edit_comparison_controller_test.dart'
+    show observed;
+import 'imported_joint_commit_edit_comparison_store_test.dart' show ready;
+import 'imported_joint_commit_edit_comparison_request_test.dart' show intent;
+
+void main() {
+  for (final failedCheck in [1, 2]) {
+    testWidgets(
+      'failed saved input check $failedCheck replaces preview action with history',
+      (tester) async {
+        final records = ready(), host = SdkHost()..reviewed = true;
+        final owner = previewOwner(records, host);
+        await owner.load('/sdk');
+        await owner.reviewSdk(owner.request!);
+        final result = owner.result!;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: ImportedJointDartSdkReviewScreen(controller: owner),
+          ),
+        );
+        final preview = find.text('Preview diagnostics request');
+        await reveal(tester, preview);
+        var checks = 0;
+        records.beforeCommit = () {
+          if (++checks == failedCheck) throw StateError('private conflict');
+        };
+
+        await tester.tap(preview);
+        await tester.pumpAndSettle();
+        await reveal(tester, find.textContaining('Historical SDK observation'));
+        expect(preview, findsNothing);
+        expect(find.textContaining('private conflict'), findsNothing);
+        expect(owner.result, same(result));
+        expect(host.calls, 1);
+        expect(owner.store.readBusy, isFalse);
+        expect(checks, failedCheck);
+        await tester.pumpWidget(const SizedBox());
+        await owner.cleanupFuture;
+      },
+    );
+  }
+
+  for (final phase in [
+    'unchanged',
+    'before preparation',
+    'after preparation',
+  ]) {
+    final changed = phase != 'unchanged';
+    test(
+      'SDK preview rechecks the reopened database with folder list $phase',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final dir = await Directory.systemTemp.createTemp('asg-sdk-preview-');
+        final file = '${dir.path}/records.db';
+        var db = await databaseFactoryIo.openDatabase(file);
+        final rows = StoreRef<String, String>('records');
+        final metadata = StoreRef<String, int>('metadata');
+        Future<Map<String, Object>> snapshot() async => {
+          for (final row in await metadata.find(db))
+            'metadata/${row.key}': row.value,
+          for (final row in await rows.find(db)) row.key: row.value,
+        };
+        addTearDown(() async {
+          await db.close();
+          await dir.delete(recursive: true);
+        });
+        final seed = await StudioDatabase.migrate(db, prefs);
+        for (final entry in ready().values.entries) {
+          await seed.setString(entry.key, entry.value);
+        }
+        await db.close();
+        db = await databaseFactoryIo.openDatabase(file);
+        final current = await StudioDatabase.migrate(db, prefs);
+        final other = await StudioDatabase.migrate(db, prefs);
+        final r = intent(), host = SdkHost()..reviewed = true;
+        var prepared = 0;
+        final expected = await snapshot();
+        final original = expected[InspectedFolderStore.key]! as String;
+        Future<void> replaceFolders() async {
+          expect(await snapshot(), expected);
+          await other.setString(InspectedFolderStore.key, '[]');
+          expect(current.getString(InspectedFolderStore.key), isNot('[]'));
+          expected[InspectedFolderStore.key] = '[]';
+          expect(await snapshot(), expected);
+        }
+
+        final store = ImportedJointDartSdkReviewStore(
+          current,
+          diagnosticsRunner: (job) async {
+            prepared++;
+            final intent = runJointDiagnosticsIntentJob(job);
+            if (phase == 'after preparation') {
+              await replaceFolders();
+            }
+            return intent;
+          },
+        );
+        final owner = ImportedJointDartSdkReviewController(
+          compared: r,
+          observation: observed(r),
+          store: store,
+          host: host,
+          comparisonId: () => r.comparisonId,
+        );
+        addTearDown(() async {
+          if (!owner.isDisposed) {
+            owner.dispose();
+          }
+          await owner.cleanupFuture;
+        });
+        await owner.load('/sdk');
+        await owner.reviewSdk(owner.request!);
+        final observation = owner.result!;
+        if (phase == 'before preparation') {
+          await replaceFolders();
+        }
+        // The synchronous store still has the snapshot read before the dialog.
+        expect(owner.resultCurrent, isTrue);
+
+        await owner.previewDiagnostics(observation);
+        expect(owner.diagnosticsPreview != null, !changed);
+        if (changed) {
+          expect(owner.error, isNotNull);
+        }
+        expect(owner.result, same(observation));
+        expect(store.readBusy, isFalse);
+        expect(host.calls, 1);
+        expect(await snapshot(), expected);
+        expect(prepared, phase == 'before preparation' ? 0 : 1);
+        expect(owner.lastObserved, same(observation));
+        expect(
+          owner.resultCurrent,
+          !changed,
+          reason: 'A failed durable comparison must mark the prior review historical.',
+        );
+        if (changed) {
+          // Even restoring the old bytes must not revive a withdrawn review.
+          await other.setString(InspectedFolderStore.key, original);
+          expected[InspectedFolderStore.key] = original;
+          expect(await snapshot(), expected);
+          await owner.previewDiagnostics(observation);
+          expect(owner.diagnosticsPreview, isNull);
+          expect(owner.resultCurrent, isFalse);
+          expect(host.calls, 1);
+        }
+        owner.dispose();
+        await owner.cleanupFuture;
+        await db.close();
+        db = await databaseFactoryIo.openDatabase(file);
+        await StudioDatabase.migrate(db, prefs);
+        expect(await snapshot(), expected);
+      },
+    );
+  }
+
+  test(
+    'failed selection cannot revive the saved SDK review on retry',
+    () async {
+      final records = ready(), host = SdkHost()..reviewed = true;
+      final request = intent();
+      var reject = false;
+      final store = ImportedJointDartSdkReviewStore(
+        records,
+        selectionRunner: (job) async {
+          if (reject) {
+            throw const FormatException('private selection fixture');
+          }
+          return runJointComparisonSelectionJob(job);
+        },
+      );
+      final owner = ImportedJointDartSdkReviewController(
+        compared: request,
+        observation: observed(request),
+        store: store,
+        host: host,
+        comparisonId: () => request.comparisonId,
+      );
+      addTearDown(() async {
+        owner.dispose();
+        await owner.cleanupFuture;
+      });
+      await owner.load('/sdk');
+      await owner.reviewSdk(owner.request!);
+      final receipt = owner.result!;
+      expect(owner.resultCurrent, isTrue);
+      reject = true;
+      await owner.previewDiagnostics(receipt);
+      expect(owner.error, contains('could not be confirmed'));
+      expect(owner.error, isNot(contains('private')));
+      expect(owner.resultCurrent, isFalse);
+      expect(owner.lastObserved, same(receipt));
+      expect(store.readBusy, isFalse);
+      reject = false;
+      await owner.previewDiagnostics(receipt);
+      expect(owner.diagnosticsPreview, isNull);
+      expect(owner.resultCurrent, isFalse);
+      expect(host.calls, 1);
+      expect(records.writes, everyElement(isEmpty));
+    },
+  );
+
+  for (final mode in ['Stop', 'foreign lease', 'codec error', 'wrong run']) {
+    test(
+      'preview $mode preserves the current SDK observation and allows retry',
+      () async {
+        final records = ready(), host = SdkHost()..reviewed = true;
+        var first = true;
+        final owner = previewOwner(
+          records,
+          host,
+          runner: (job) async {
+            if (first && mode == 'codec error') {
+              throw StateError('private codec fixture');
+            }
+            return runJointDiagnosticsIntentJob(
+              first && mode == 'wrong run'
+                  ? (receipt: job.receipt, review: job.review, runId: 'c' * 32)
+                  : job,
+            );
+          },
+        );
+        addTearDown(() async {
+          owner.dispose();
+          await owner.cleanupFuture;
+        });
+        await owner.load('/sdk');
+        await owner.reviewSdk(owner.request!);
+        final receipt = owner.result!;
+        if (mode == 'Stop') {
+          records.beforeCommit = () {
+            unawaited(owner.stop());
+          };
+        }
+        final lease = mode == 'foreign lease' ? owner.store.acquire() : null;
+        await owner.previewDiagnostics(receipt);
+        if (lease != null) {
+          owner.store.requireLease(lease);
+          owner.store.release(lease);
+        }
+        expect(owner.resultCurrent, isTrue);
+        expect(owner.result, same(receipt));
+        expect(owner.diagnosticsPreview, isNull);
+        expect(owner.error, isNot(contains('private')));
+        records.beforeCommit = null;
+        first = false;
+        await owner.previewDiagnostics(receipt);
+        expect(owner.diagnosticsPreview, isNotNull);
+        expect(host.calls, 1);
+        expect(host.cancels, 0);
+        expect(records.writes, everyElement(isEmpty));
+      },
+    );
+  }
+}
