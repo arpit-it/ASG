@@ -271,6 +271,23 @@ abstract final class ImportedDartOriginalParentPolicy {
       _jointOutputNativePipeInode(native);
   static List<String> get programs =>
       List.unmodifiable(_NativeFixedProgram.values.map((v) => v.name));
+  // Pure labels only. Never construct a call, owner or seal for a policy test.
+  static (String, String, String)? checkJointReleaseForTesting(
+    String program,
+    String? release,
+  ) {
+    final purpose = _JointOriginalPrecheckPurpose.values.singleWhere(
+      (value) => value.program.name == program,
+    );
+    final supplied = release == null
+        ? null
+        : _JointPrivateReleasePurpose.values.byName(release);
+    purpose.requireRelease(supplied);
+    return supplied == null
+        ? null
+        : (supplied.carrierScope, supplied.scope, supplied.action);
+  }
+
   static void requirePurpose({
     required OriginalDartStagingRequest request,
     required String program,
@@ -1784,23 +1801,23 @@ final class ImportedLinkedDartWorkspaceDirectories {
     );
     _ownedPipes = pipes; // Retain before the first native pipe return.
     pipes._parentPrepare(request: request, issuer: _admissionOwner);
-    final outputSeal = jointPurpose == _JointOriginalPrecheckPurpose.markerProbe
-        ? _JointOutputInputSeal._mintMarker(
-            request,
-            _admissionOwner,
-            pipes,
-            this,
-            epoch,
-          )
-        : jointPurpose == _JointOriginalPrecheckPurpose.outputRelease
-        ? _JointOutputInputSeal._mint(
-            request,
-            _admissionOwner,
-            pipes,
-            this,
-            epoch,
-          )
-        : null;
+    final outputSeal = switch (jointPurpose.release) {
+      _JointPrivateReleasePurpose.marker => _JointOutputInputSeal._mintMarker(
+        request,
+        _admissionOwner,
+        pipes,
+        this,
+        epoch,
+      ),
+      _JointPrivateReleasePurpose.noOutput => _JointOutputInputSeal._mint(
+        request,
+        _admissionOwner,
+        pipes,
+        this,
+        epoch,
+      ),
+      null => null,
+    };
     void lifetimeCheck() {
       baseCheck();
       if (!pipes.prepared) throw StateError('Original pipe borrow inactive.');
@@ -2016,57 +2033,9 @@ final class ImportedLinkedDartWorkspaceDirectories {
         (handshakeAnalyzer || diagnoseSelectedFile)
             ? handshakeBudget!
             : _observerStartup!,
-        () =>
-            request._isJoint &&
-                jointPurpose == _JointOriginalPrecheckPurpose.markerProbe
-            ? _NativeFixedCall.jointSourceFreeMarkerProbe(
-                _preparedPython!,
-                launch.contextJson,
-                setup,
-                checkCall,
-              )
-            : request._isJoint &&
-                  jointPurpose == _JointOriginalPrecheckPurpose.outputRelease
-            ? _NativeFixedCall.jointOutputReleasePrecheck(
-                _preparedPython!,
-                launch.contextJson,
-                setup,
-                checkCall,
-              )
-            : request._isJoint &&
-                  jointPurpose == _JointOriginalPrecheckPurpose.inputCustody
-            ? _NativeFixedCall.jointOriginalInputCustodyPrecheck(
-                _preparedPython!,
-                launch.contextJson,
-                setup,
-                checkCall,
-              )
-            : request._isJoint &&
-                  jointPurpose == _JointOriginalPrecheckPurpose.sdkRead
-            ? _NativeFixedCall.jointCapturedSdkReadPrecheck(
-                _preparedPython!,
-                launch.contextJson,
-                setup,
-                checkCall,
-              )
-            : request._isJoint &&
-                  jointPurpose == _JointOriginalPrecheckPurpose.readonlyCapsule
-            ? _NativeFixedCall.jointReadonlyCapsulePrecheck(
-                _preparedPython!,
-                launch.contextJson,
-                setup,
-                checkCall,
-              )
-            : request._isJoint &&
-                  jointPurpose == _JointOriginalPrecheckPurpose.capturedSnapshot
-            ? _NativeFixedCall.jointCapturedSnapshotPrecheck(
-                _preparedPython!,
-                launch.contextJson,
-                setup,
-                checkCall,
-              )
-            : request._isJoint
-            ? _NativeFixedCall.jointParentPreflight(
+        () => request._isJoint
+            ? _NativeFixedCall.jointPrecheck(
+                jointPurpose,
                 _preparedPython!,
                 launch.contextJson,
                 setup,

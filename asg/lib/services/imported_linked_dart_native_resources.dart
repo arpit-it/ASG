@@ -2500,90 +2500,23 @@ final class _NativeFixedCall {
     setup,
     verify,
   );
-  factory _NativeFixedCall.jointSourceFreeMarkerProbe(
+  factory _NativeFixedCall.jointPrecheck(
+    _JointOriginalPrecheckPurpose purpose,
     String python,
     String context,
     ImportedLinkedDartSpawnSetup setup,
     void Function() verify,
-  ) => _NativeFixedCall._create(
-    _NativeFixedProgram.jointSourceFreeMarkerProbe,
-    python,
-    context,
-    setup,
-    verify,
-  );
-  factory _NativeFixedCall.jointOutputReleasePrecheck(
-    String python,
-    String context,
-    ImportedLinkedDartSpawnSetup setup,
-    void Function() verify,
-  ) => _NativeFixedCall._create(
-    _NativeFixedProgram.jointOutputReleasePrecheck,
-    python,
-    context,
-    setup,
-    verify,
-  );
-  factory _NativeFixedCall.jointOriginalInputCustodyPrecheck(
-    String python,
-    String context,
-    ImportedLinkedDartSpawnSetup setup,
-    void Function() verify,
-  ) => _NativeFixedCall._create(
-    _NativeFixedProgram.jointOriginalInputCustodyPrecheck,
-    python,
-    context,
-    setup,
-    verify,
-  );
-  factory _NativeFixedCall.jointCapturedSdkReadPrecheck(
-    String python,
-    String context,
-    ImportedLinkedDartSpawnSetup setup,
-    void Function() verify,
-  ) => _NativeFixedCall._create(
-    _NativeFixedProgram.jointCapturedSdkReadPrecheck,
-    python,
-    context,
-    setup,
-    verify,
-  );
-  factory _NativeFixedCall.jointReadonlyCapsulePrecheck(
-    String python,
-    String context,
-    ImportedLinkedDartSpawnSetup setup,
-    void Function() verify,
-  ) => _NativeFixedCall._create(
-    _NativeFixedProgram.jointReadonlyCapsulePrecheck,
-    python,
-    context,
-    setup,
-    verify,
-  );
-  factory _NativeFixedCall.jointCapturedSnapshotPrecheck(
-    String python,
-    String context,
-    ImportedLinkedDartSpawnSetup setup,
-    void Function() verify,
-  ) => _NativeFixedCall._create(
-    _NativeFixedProgram.jointCapturedSnapshotPrecheck,
-    python,
-    context,
-    setup,
-    verify,
-  );
-  factory _NativeFixedCall.jointParentPreflight(
-    String python,
-    String context,
-    ImportedLinkedDartSpawnSetup setup,
-    void Function() verify,
-  ) => _NativeFixedCall._create(
-    _NativeFixedProgram.jointParentPreflight,
-    python,
-    context,
-    setup,
-    verify,
-  );
+  ) {
+    // Refuse a missing, foreign or unexpected release before argv allocation.
+    purpose.requireRelease(setup._jointOutputSeal?.purpose);
+    return _NativeFixedCall._create(
+      purpose.program,
+      python,
+      context,
+      setup,
+      verify,
+    );
+  }
   factory _NativeFixedCall.sourceOnlyStagingPreflight(
     String python,
     String context,
@@ -5836,14 +5769,42 @@ final class _NativeMarkerExchange {
   }
 }
 
+// Each new precheck must explicitly select both its fixed child and whether
+// a one-use release is required. These labels cannot establish ownership.
 enum _JointOriginalPrecheckPurpose {
-  markerProbe,
-  outputRelease,
-  inputCustody,
-  sdkRead,
-  readonlyCapsule,
-  parentOnly,
-  capturedSnapshot,
+  markerProbe(
+    _NativeFixedProgram.jointSourceFreeMarkerProbe,
+    _JointPrivateReleasePurpose.marker,
+  ),
+  outputRelease(
+    _NativeFixedProgram.jointOutputReleasePrecheck,
+    _JointPrivateReleasePurpose.noOutput,
+  ),
+  inputCustody(_NativeFixedProgram.jointOriginalInputCustodyPrecheck, null),
+  sdkRead(_NativeFixedProgram.jointCapturedSdkReadPrecheck, null),
+  readonlyCapsule(_NativeFixedProgram.jointReadonlyCapsulePrecheck, null),
+  parentOnly(_NativeFixedProgram.jointParentPreflight, null),
+  capturedSnapshot(_NativeFixedProgram.jointCapturedSnapshotPrecheck, null);
+
+  const _JointOriginalPrecheckPurpose(this.program, this.release);
+  final _NativeFixedProgram program;
+  final _JointPrivateReleasePurpose? release;
+
+  void requireRelease(_JointPrivateReleasePurpose? supplied) {
+    if (release != supplied) {
+      throw StateError('Joint precheck release purpose differs.');
+    }
+  }
+
+  String get capturedScope => switch (this) {
+    inputCustody => 'asg-joint-original-input-custody-precheck',
+    sdkRead => 'asg-joint-original-sdk-read-precheck',
+    readonlyCapsule => 'asg-joint-original-readonly-capsule',
+    capturedSnapshot => 'asg-joint-original-captured-precheck',
+    markerProbe ||
+    outputRelease ||
+    parentOnly => throw StateError('Expected a captured precheck.'),
+  };
 }
 
 void _requireOriginalParentPurpose(
@@ -5883,22 +5844,7 @@ void _requireOriginalParentPurpose(
               handshakesAnalyzer) ||
       program !=
           (request._isJoint
-              ? (jointPurpose == _JointOriginalPrecheckPurpose.markerProbe
-                    ? _NativeFixedProgram.jointSourceFreeMarkerProbe
-                    : jointPurpose ==
-                          _JointOriginalPrecheckPurpose.outputRelease
-                    ? _NativeFixedProgram.jointOutputReleasePrecheck
-                    : jointPurpose == _JointOriginalPrecheckPurpose.inputCustody
-                    ? _NativeFixedProgram.jointOriginalInputCustodyPrecheck
-                    : jointPurpose == _JointOriginalPrecheckPurpose.sdkRead
-                    ? _NativeFixedProgram.jointCapturedSdkReadPrecheck
-                    : jointPurpose ==
-                          _JointOriginalPrecheckPurpose.readonlyCapsule
-                    ? _NativeFixedProgram.jointReadonlyCapsulePrecheck
-                    : jointPurpose ==
-                          _JointOriginalPrecheckPurpose.capturedSnapshot
-                    ? _NativeFixedProgram.jointCapturedSnapshotPrecheck
-                    : _NativeFixedProgram.jointParentPreflight)
+              ? jointPurpose.program
               : diagnosesSelectedFile
               ? (sourceOnly
                     ? _NativeFixedProgram.sourceOnlyDiagnostics
@@ -5923,7 +5869,21 @@ void _requireOriginalParentPurpose(
 String _jointOutputNativePipeInode(int native) =>
     BigInt.from(native).toUnsigned(64).toString();
 
-enum _JointPrivateReleasePurpose { noOutput, marker }
+enum _JointPrivateReleasePurpose {
+  noOutput(
+    'asg-joint-original-output-input-carrier',
+    'asg-joint-original-output-custody-release',
+    'probe-owned-output-and-retire',
+  ),
+  marker(
+    'asg-joint-original-marker-input-carrier',
+    'asg-joint-original-marker-release',
+    'source-free-marker-and-retire',
+  );
+
+  const _JointPrivateReleasePurpose(this.carrierScope, this.scope, this.action);
+  final String carrierScope, scope, action;
+}
 
 final class _JointOutputInputSeal {
   static _JointOutputInputSeal _mint(
@@ -6113,9 +6073,7 @@ final class _JointOutputInputSeal {
     }
     final value = jsonEncode({
       'version': 1,
-      'scope': purpose == _JointPrivateReleasePurpose.marker
-          ? 'asg-joint-original-marker-input-carrier'
-          : 'asg-joint-original-output-input-carrier',
+      'scope': purpose.carrierScope,
       'context': context,
       'stdin': _facts,
     });
@@ -6142,13 +6100,13 @@ final class _JointOutputInputSeal {
     _pid = child;
     return '${jsonEncode({
       'version': 1,
-      'scope': purpose == _JointPrivateReleasePurpose.marker ? 'asg-joint-original-marker-release' : 'asg-joint-original-output-custody-release',
+      'scope': purpose.scope,
       'pid': child,
       'nonce': launch.nonce,
       'context_sha256': sha256.convert(utf8.encode(launch.contextJson)).toString(),
       'request_sha256': request.digest,
       'staging_identity': [jsonDecode(launch.contextJson)['staging_device'], jsonDecode(launch.contextJson)['staging_inode']],
-      'action': purpose == _JointPrivateReleasePurpose.marker ? 'source-free-marker-and-retire' : 'probe-owned-output-and-retire',
+      'action': purpose.action,
     })}\n';
   }
 
@@ -6275,21 +6233,15 @@ final class _NativeStagingCallAdmission {
           !source.original!.sameFile(stage.original)) {
         throw StateError('Original staging creator differs.');
       }
-      if (jointPurpose == _JointOriginalPrecheckPurpose.outputRelease ||
-          jointPurpose == _JointOriginalPrecheckPurpose.markerProbe) {
-        final seal = setup._jointOutputSeal;
-        if (seal == null ||
-            !identical(plan._jointOutputSeal, seal) ||
-            !identical(seal.request, request) ||
-            !identical(seal.issuer, issuer) ||
-            seal.purpose !=
-                (jointPurpose == _JointOriginalPrecheckPurpose.markerProbe
-                    ? _JointPrivateReleasePurpose.marker
-                    : _JointPrivateReleasePurpose.noOutput)) {
-          throw StateError('Joint output invocation seal differs.');
-        }
-        seal.verify();
+      final seal = setup._jointOutputSeal;
+      jointPurpose.requireRelease(seal?.purpose);
+      if (!identical(plan._jointOutputSeal, seal) ||
+          seal != null &&
+              (!identical(seal.request, request) ||
+                  !identical(seal.issuer, issuer))) {
+        throw StateError('Joint output invocation seal differs.');
       }
+      seal?.verify();
       stage.verify();
       plan._verify(); // Final actual source metadata fence, no callbacks after it.
       if (_failed ||
@@ -6377,13 +6329,7 @@ String _jointCapturedPrecheckFrame(
   final intent = jsonDecode(request.requestJson) as Map<String, dynamic>;
   return '${jsonEncode({
     'version': 1,
-    'scope': purpose == _JointOriginalPrecheckPurpose.inputCustody
-        ? 'asg-joint-original-input-custody-precheck'
-        : purpose == _JointOriginalPrecheckPurpose.sdkRead
-        ? 'asg-joint-original-sdk-read-precheck'
-        : purpose == _JointOriginalPrecheckPurpose.readonlyCapsule
-        ? 'asg-joint-original-readonly-capsule'
-        : 'asg-joint-original-captured-precheck',
+    'scope': purpose.capturedScope,
     'pid': child,
     'nonce': nonce,
     'context_sha256': sha256.convert(utf8.encode(context)).toString(),
