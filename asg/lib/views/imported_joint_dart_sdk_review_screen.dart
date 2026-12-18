@@ -3,6 +3,8 @@
 import 'package:flutter/material.dart';
 
 import '../controllers/imported_joint_dart_sdk_review_controller.dart';
+import '../models/imported_joint_dart_diagnostics.dart'
+    show JointDiagnosticsReviewDetails;
 
 class ImportedJointDartSdkReviewScreen extends StatefulWidget {
   const ImportedJointDartSdkReviewScreen({super.key, required this.controller});
@@ -85,6 +87,24 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
     await owner.reviewSdk(request);
   }
 
+  List<Widget> _reviewControls() {
+    // Checking eligibility may withdraw a preparation during this rebuild.
+    final canReview = c.canReview;
+    return [
+      if (c.request case final r?) ...[
+        SelectableText('SDK: ${r.sdkRoot}'),
+        SelectableText('Review SHA-256: ${r.digest}'),
+        SelectableText(
+          'Joint/document provenance: ${r.responseBinding['joint_context_sha256']} / ${r.responseBinding['document_context_sha256']}',
+        ),
+      ],
+      FilledButton(
+        onPressed: canReview ? _review : null,
+        child: const Text('Review SDK identity'),
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: c,
@@ -109,17 +129,7 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
                 : () => c.load(_sdk.text),
             child: const Text('Prepare SDK identity review'),
           ),
-          if (c.request case final r?) ...[
-            SelectableText('SDK: ${r.sdkRoot}'),
-            SelectableText('Review SHA-256: ${r.digest}'),
-            SelectableText(
-              'Joint/document provenance: ${r.responseBinding['joint_context_sha256']} / ${r.responseBinding['document_context_sha256']}',
-            ),
-          ],
-          FilledButton(
-            onPressed: c.canReview ? _review : null,
-            child: const Text('Review SDK identity'),
-          ),
+          ..._reviewControls(),
           if (c.canStop)
             FilledButton(
               onPressed: c.stop,
@@ -148,7 +158,7 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
               ),
               if (c.diagnosticsReview case (
                 :final preview,
-                :final rechecked,
+                :final details,
               )) ...[
                 SelectableText('Selected file: ${preview.selectedPath}'),
                 SelectableText(
@@ -164,10 +174,12 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
                       : () => c.recheckDiagnostics(value, preview),
                   child: const Text('Recheck this request'),
                 ),
-                if (rechecked)
+                if (details case final checked?) ...[
                   const Text(
                     'The request matched the saved inputs at the last check.',
                   ),
+                  _RecheckedSdkDetails(checked),
+                ],
                 const Text(
                   'Preview only. No analysis ran and no files changed.',
                 ),
@@ -188,5 +200,29 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
         ],
       ),
     ),
+  );
+}
+
+class _RecheckedSdkDetails extends StatelessWidget {
+  const _RecheckedSdkDetails(this.details);
+  final JointDiagnosticsReviewDetails details;
+
+  @override
+  Widget build(BuildContext context) => ExpansionTile(
+    key: ValueKey(details.requestDigest),
+    title: const Text('SDK details for this request'),
+    expandedCrossAxisAlignment: CrossAxisAlignment.start,
+    childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+    children: [
+      SelectableText('SDK folder: ${details.sdkRoot}'),
+      SelectableText('Observed: ${details.recordedAt.toIso8601String()}'),
+      const SizedBox(height: 12),
+      SelectableText('SDK identity SHA-256: ${details.sdkDigest}'),
+      SelectableText('SDK request SHA-256: ${details.sdkReviewRequestDigest}'),
+      SelectableText('SDK receipt SHA-256: ${details.sdkReviewReceiptDigest}'),
+      SelectableText('Comparison SHA-256: ${details.comparisonDigest}'),
+      const SizedBox(height: 12),
+      const Text('No staging or diagnostics are authorized.'),
+    ],
   );
 }

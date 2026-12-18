@@ -81,7 +81,7 @@ void main() {
       final second = c.diagnosticsPreview!;
       expect(second.digest, isNot(first.digest));
       await c.recheckDiagnostics(old, second);
-      expect(c.diagnosticsReview, (preview: second, rechecked: false));
+      expect(c.diagnosticsReview, (preview: second, details: null));
       expect(records.writes, hasLength(writes + 2));
       expect(second.proposedByteLength, first.proposedByteLength);
       expect(second.proposedSha256, first.proposedSha256);
@@ -237,12 +237,13 @@ void main() {
       expect(host.cancels, 0);
       expect(records.writes.every((m) => m.isEmpty), isTrue);
       if (mode == 'success') {
-        expect(c.diagnosticsReview?.rechecked, action == 'recheck');
-        if (shown != null) expect(c.diagnosticsPreview, shown);
+        final prepared = runJointDiagnosticsIntentJob(job);
         expect(
-          c.diagnosticsPreview!.digest,
-          runJointDiagnosticsIntentJob(job).digest,
+          c.diagnosticsReview!.details,
+          action == 'recheck' ? prepared.reviewDetails : null,
         );
+        if (shown != null) expect(c.diagnosticsPreview, shown);
+        expect(c.diagnosticsPreview!.digest, prepared.digest);
       } else {
         expect(c.diagnosticsPreview, isNull);
       }

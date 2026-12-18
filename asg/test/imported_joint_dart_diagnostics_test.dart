@@ -3,6 +3,7 @@
 // Supplied immutable data only; no SDK, native owner, producer or grant.
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/models/imported_dart_diagnostics.dart';
 import 'package:asg/models/imported_joint_dart_sdk_review.dart';
@@ -10,7 +11,11 @@ import 'package:asg/models/imported_joint_dart_diagnostics.dart';
 
 import 'imported_joint_dart_sdk_review_wire_test.dart' show sdkRequest;
 
-ImportedJointDartDiagnosticsRequest suppliedRequest({String sdkRoot = '/sdk'}) {
+ImportedJointDartDiagnosticsRequest suppliedRequest({
+  String sdkRoot = '/sdk',
+  String recordedAt = '2026-12-17T00:00:00.000Z',
+  String? runId,
+}) {
   final review = sdkRequest(sdk: sdkRoot), compared = review.comparison;
   final identity = ImportedDartSdkIdentity.create(
     root: review.sdkRoot,
@@ -34,7 +39,7 @@ ImportedJointDartDiagnosticsRequest suppliedRequest({String sdkRoot = '/sdk'}) {
       'project_verified': false,
       'mutation_authorized': false,
       'execution_authorized': false,
-      'recorded_at': '2026-12-17T00:00:00.000Z',
+      'recorded_at': recordedAt,
     }),
     request: review,
   );
@@ -46,7 +51,7 @@ ImportedJointDartDiagnosticsRequest suppliedRequest({String sdkRoot = '/sdk'}) {
     python: compared.python,
     sdkReviewRequest: review,
     sdkReviewObservation: observation,
-    runId: 'a' * 32,
+    runId: runId ?? 'a' * 32,
   );
 }
 
@@ -80,6 +85,62 @@ Map<String, Object?> suppliedResult(ImportedJointDartDiagnosticsRequest r) => {
   'recorded_at': '2026-12-17T00:00:00.000Z',
 };
 void main() {
+  test('review details contain only the dated SDK and request identities', () {
+    String digest(String raw) => sha256.convert(utf8.encode(raw)).toString();
+    final request = suppliedRequest(sdkRoot: '/sdk-Ω');
+    final raw = request.requestJson;
+    final intent = jsonDecode(raw) as Map<String, dynamic>;
+    final nested = intent['sdk_review_request'] as String;
+    final review = jsonDecode(nested) as Map<String, dynamic>;
+    final JointDiagnosticsReviewDetails expected = (
+      requestDigest: digest(raw),
+      sdkRoot: '/sdk-Ω',
+      sdkDigest: digest(intent['sdk_identity'] as String),
+      sdkReviewRequestDigest: digest(nested),
+      sdkReviewReceiptDigest: digest(request.sdkReviewObservation.recordJson),
+      comparisonDigest: digest(review['comparison_request'] as String),
+      recordedAt: DateTime.utc(2026, 12, 17),
+    );
+    expect(request.reviewDetails, expected);
+    expect(restore(raw, request).reviewDetails, expected);
+  });
+
+  test('a new run changes only the diagnostics request identity', () {
+    final first = suppliedRequest().reviewDetails;
+    final next = suppliedRequest(runId: 'b' * 32).reviewDetails;
+    expect(next.requestDigest, isNot(first.requestDigest));
+    expect(next, (
+      requestDigest: next.requestDigest,
+      sdkRoot: first.sdkRoot,
+      sdkDigest: first.sdkDigest,
+      sdkReviewRequestDigest: first.sdkReviewRequestDigest,
+      sdkReviewReceiptDigest: first.sdkReviewReceiptDigest,
+      comparisonDigest: first.comparisonDigest,
+      recordedAt: first.recordedAt,
+    ));
+  });
+
+  test('the same comparison distinguishes a newer receipt and another SDK', () {
+    final first = suppliedRequest().reviewDetails;
+    final later = suppliedRequest(recordedAt: '2026-12-18T01:02:03.000Z')
+        .reviewDetails;
+    final other = suppliedRequest(sdkRoot: '/another-sdk').reviewDetails;
+    for (final details in [later, other]) {
+      expect(details.comparisonDigest, first.comparisonDigest);
+      expect(details.requestDigest, isNot(first.requestDigest));
+      expect(
+        details.sdkReviewReceiptDigest,
+        isNot(first.sdkReviewReceiptDigest),
+      );
+    }
+    expect(later.recordedAt, DateTime.utc(2026, 12, 18, 1, 2, 3));
+    expect(later.sdkDigest, first.sdkDigest);
+    expect(later.sdkReviewRequestDigest, first.sdkReviewRequestDigest);
+    expect(other.sdkRoot, '/another-sdk');
+    expect(other.sdkDigest, isNot(first.sdkDigest));
+    expect(other.sdkReviewRequestDigest, isNot(first.sdkReviewRequestDigest));
+  });
+
   test('strict source-only v1 retains joint provenance without authority', () {
     final r = suppliedRequest(),
         data =

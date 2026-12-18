@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 import 'dart:async';
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:asg/services/inspected_folder_store.dart';
 
 import 'package:asg/services/imported_joint_dart_sdk_review_store.dart';
 import 'package:flutter/material.dart';
@@ -22,6 +26,36 @@ void main() {
     '/PRIVATE_LITERAL/document',
     'Review greeting only',
   ];
+
+  testWidgets('a changed selection hides the SDK request in the same frame', (
+    t,
+  ) async {
+    final records = ready(), host = SdkHost();
+    final owner = controller(records, host);
+    await owner.load('/sdk');
+    await t.pumpWidget(
+      MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: owner)),
+    );
+    final digest = find.text('Review SHA-256: ${owner.request!.digest}');
+    final provenance = find.textContaining('Joint/document provenance:');
+    final read = find.widgetWithText(FilledButton, 'Review SDK identity');
+    await reveal(t, digest);
+    expect(digest, findsOneWidget);
+    expect(provenance, findsOneWidget);
+    expect(t.widget<FilledButton>(read).onPressed, isNotNull);
+    records.values[InspectedFolderStore.key] = '[]';
+    owner.update();
+    await t.pump();
+    expect(owner.request, isNull);
+    expect(digest, findsNothing);
+    expect(provenance, findsNothing);
+    expect(t.widget<FilledButton>(read).onPressed, isNull);
+    expect(find.textContaining('Saved inputs changed.'), findsOneWidget);
+    expect(host.calls, 0);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+    await owner.cleanupFuture;
+  });
 
   testWidgets(
     'a diagnostics preview needs a current SDK review and never runs analysis',
@@ -76,6 +110,8 @@ void main() {
         findsOneWidget,
       );
       final initial = c.diagnosticsPreview!;
+      final details = find.text('SDK details for this request');
+      expect(details, findsNothing);
       expect(recheck, findsOneWidget);
       expect(matched, findsNothing);
       await reveal(t, recheck);
@@ -92,12 +128,48 @@ void main() {
       }
       expect(t.takeException(), isNull);
       expect(find.textContaining('No analysis ran'), findsOneWidget);
+      await reveal(t, details);
+      await t.tap(details);
+      await t.pumpAndSettle();
+      final receipt = c.result!, review = c.resultRequest!;
+      String digestOf(String raw) =>
+          sha256.convert(utf8.encode(raw)).toString();
+      for (final text in [
+        'SDK folder: ${receipt.sdk!.root}',
+        'Observed: ${receipt.recordedAt.toIso8601String()}',
+        'SDK identity SHA-256: ${digestOf(receipt.sdk!.recordJson)}',
+        'SDK request SHA-256: ${digestOf(review.requestJson)}',
+        'SDK receipt SHA-256: ${digestOf(receipt.recordJson)}',
+        'Comparison SHA-256: ${digestOf(c.compared.requestJson)}',
+      ]) {
+        final field = find.text(text);
+        await t.ensureVisible(field);
+        await t.pumpAndSettle();
+        expect(field.hitTestable(), findsOneWidget);
+      }
+      expect(
+        find.text('No staging or diagnostics are authorized.'),
+        findsOneWidget,
+      );
+      for (final hidden in [
+        ...privateContent,
+        review.requestJson,
+        receipt.recordJson,
+      ]) {
+        expect(
+          find.textContaining(hidden, findRichText: true, skipOffstage: false),
+          findsNothing,
+        );
+      }
+      expect(t.takeException(), isNull);
       expect(host.calls, 1);
       expect(records.writes.every((m) => m.isEmpty), isTrue);
       c.sdkFolderEdited();
       await t.pumpAndSettle();
       expect(recheck, findsNothing);
       expect(matched, findsNothing);
+      expect(details, findsNothing);
+      expect(find.textContaining('SDK receipt SHA-256:'), findsNothing);
       expect(size, findsNothing);
       expect(digest, findsNothing);
       expect(find.textContaining('Request SHA-256:'), findsNothing);

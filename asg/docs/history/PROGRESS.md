@@ -40094,3 +40094,17 @@ The confirmation identifies the two copies, selected file, SDK, Python interpret
 The next joint comparison and SDK review regression work reproduced obsolete dialogs starting reads after a saved folder change had been observed and reverted. A comparison could also publish a late match after seeing a change. A separate timer setup error stranded comparison cleanup before any worker started. Keep #404 open for separate staging consent, ownership and retirement evidence.
 
 After the fixes, the combined suite passed 176 Flutter tests. The opt-in native comparison case awaits its separate run on the published revision. Flutter analysis, formatting and 109 CI policy tests passed. The comparison and SDK screens now require fresh preparation after an observed conflict. Timer setup errors settle cancellation and disposal without starting a worker. Uncertain cleanup still blocks new work.
+
+### 2026-12-18 | #404 | Obsolete read consent and comparison startup
+
+Protected PR #1343 merged at signed main `101bfdb03058e1d27e1a17f735f16064538c0624` on parent `01743078417ba5326aee12bcf5c416331bbf13c6`. The tree `68bfd231e56e76a2c81c907220172ac32f3119ec` matched the reviewed head `90958af17ac9d1f96b12f3522fb40943f188695e`. Fresh review 6415489638 recorded no blockers as a comment. Ruleset 29267115 was active with both required checks current and no unresolved conversations. GitHub Actions run 50354345482 passed Classify and validate CI scope 155339593620, Focused implemented regressions 155340177869, Python runtime fixtures 155341768699, Flutter checks and web build 155341768743. The coordinator measured 470 seconds from claim to verified merge, including 224 seconds of observed CI wait, with no recorded review rework or escaped defect reports.
+
+A saved-input conflict seen by the comparison or SDK screen now invalidates the old confirmation even if the previous bytes return. A new preparation remains eligible, while older observations remain historical. Comparison timer setup now settles Stop and disposal before the worker starts. Uncertain cleanup continues to prevent reuse.
+
+The combined local run passed 176 Flutter tests with the native case reserved for the published revision. Analysis, formatting and 109 CI policy tests passed. On that published revision, all 84 selected Flutter tests including the packaged native comparison and all seven Python comparison tests passed on the Mac. These runs used temporary copies, supplied parent history and an instrumented CLI Stop boundary. They do not verify arbitrary imported projects or establish staging ownership.
+
+The next review screen change ties the displayed SDK identifiers to the exact rechecked request. Review also found that the SDK screen could build the old digest before checking eligibility on a conflicting frame. The read itself was blocked. The change checks eligibility before drawing those fields.
+
+The web build and independent generated Flutter project both passed on signed main `101bfdb03058e1d27e1a17f735f16064538c0624` in GitHub Actions run 50355084138, job 155342205051.
+
+The SDK details change passed 130 focused Flutter tests, 109 policy tests, analysis and formatting. Two failing widget cases now pass. The first conflicting frame removes the old request digest. A successful recheck makes the exact SDK and comparison details available on a 360-pixel-wide screen. A new preview or a withdrawn review removes them. The change awaits publication and fresh review. No native ownership, staging or diagnostics permission was granted.
