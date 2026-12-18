@@ -189,6 +189,127 @@ void main() {
     await owner.cleanupFuture;
   });
 
+  testWidgets('full review can retry after another worker releases its lease', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(1200, 2800);
+    addTearDown(t.view.resetDevicePixelRatio);
+    addTearDown(t.view.resetPhysicalSize);
+    final records = ready(), host = SdkHost()..reviewed = true;
+    final owner = previewOwner(records, host);
+    await owner.load('/sdk');
+    await owner.reviewSdk(owner.request!);
+    final receipt = owner.result!;
+    await owner.previewDiagnostics(receipt);
+    final shown = owner.diagnosticsPreview!;
+    await owner.recheckDiagnostics(receipt, shown);
+    await owner.reviewFileChanges(receipt, shown);
+    await t.pumpWidget(
+      MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: owner)),
+    );
+    final open = find.text('Show full review');
+    final collapse = find.text('Collapse review');
+    final busy = find.textContaining('Another source worker');
+    final review = owner.finalReview!;
+    final writes = records.writes.length;
+    final lease = owner.store.acquire();
+    try {
+      await t.tap(open);
+      await t.pumpAndSettle();
+      expect(busy, findsOneWidget);
+      expect(collapse, findsNothing);
+      expect(owner.finalReview, isNull);
+      owner.store.requireLease(lease);
+    } finally {
+      owner.store.release(lease);
+    }
+    // Releasing an unrelated worker does not trigger a screen rebuild.
+    expect(open.hitTestable(), findsOneWidget);
+    await t.tap(open);
+    await t.pumpAndSettle();
+    expect(collapse, findsOneWidget);
+    expect(busy, findsNothing);
+    expect(owner.isFinalReviewCurrent(review), isTrue);
+    expect(owner.fileReview, review.file);
+    expect(records.writes, hasLength(writes));
+    expect(host.calls, 1);
+    await t.pumpWidget(const SizedBox());
+    await owner.cleanupFuture;
+  });
+
+  for (final replace in [false, true]) {
+    testWidgets('full review stays with one file review (replace $replace)', (
+      t,
+    ) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(360, 800);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      final records = ready(), host = SdkHost()..reviewed = true;
+      final owner = previewOwner(records, host);
+      await owner.load('/sdk');
+      await owner.reviewSdk(owner.request!);
+      final receipt = owner.result!;
+      await owner.previewDiagnostics(receipt);
+      final shown = owner.diagnosticsPreview!;
+      await owner.recheckDiagnostics(receipt, shown);
+      await t.pumpWidget(
+        MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: owner)),
+      );
+      final open = find.text('Show full review');
+      final collapse = find.text('Collapse review');
+      await reveal(t, find.text('Review file changes'));
+      expect(open, findsNothing);
+      await owner.reviewFileChanges(receipt, shown);
+      await t.pumpAndSettle();
+      await reveal(t, open);
+      final writes = records.writes.length;
+      await t.tap(open);
+      await t.pumpAndSettle();
+      expect(collapse, findsOneWidget);
+      final review = owner.finalReview!;
+      if (replace) {
+        await owner.recheckDiagnostics(receipt, shown);
+        await owner.reviewFileChanges(receipt, shown);
+        await t.pumpAndSettle();
+        expect(owner.finalReview!.preview.digest, shown.digest);
+        expect(open, findsOneWidget);
+        expect(collapse, findsNothing);
+        expect(find.textContaining('SDK folder:'), findsNothing);
+      } else {
+        await t.tap(collapse);
+        await t.pumpAndSettle();
+        expect(open, findsOneWidget);
+        expect(find.textContaining('SDK folder:'), findsNothing);
+        await t.tap(open);
+        await t.pumpAndSettle();
+        for (final value in [
+          'SDK folder: ${review.details.sdkRoot}',
+          'SDK receipt SHA-256: ${review.details.sdkReviewReceiptDigest}',
+          'Compared file: ${review.file.selectedPath}',
+          'Reviewed request SHA-256: ${shown.digest}',
+          'Original Git blob: ${review.file.beforeGitBlob}',
+          'Proposed Git blob: ${review.file.afterGitBlob}',
+          'Python interpreter: ${owner.compared.python}',
+        ]) {
+          final field = find.text(value);
+          await reveal(t, field);
+          expect(field.hitTestable(), findsOneWidget);
+        }
+        expect(records.writes, hasLength(writes));
+        for (final hidden in [...privateContent, 'run_id']) {
+          expect(find.textContaining(hidden, findRichText: true), findsNothing);
+        }
+      }
+      expect(host.calls, 1);
+      expect(records.writes, everyElement(isEmpty));
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+      await owner.cleanupFuture;
+    });
+  }
+
   testWidgets('discard clears only the current request and keeps SDK review', (
     t,
   ) async {
