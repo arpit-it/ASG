@@ -872,7 +872,10 @@ class SdkAcquisitionTests(unittest.TestCase):
                 if id(owner) not in self.expected_uncertain:
                     raise
                 self.assertEqual(error.reason, 'cleanup_uncertain')
-                self.assertFalse(owner.fds); self.assertFalse(owner.scans)
+                self.assertTrue(owner.uncertain)
+                # Retain unknown ledger slots; an injected close may have completed.
+                self.assertTrue(set(owner.fds) <= owner._sdk_close_attempted)
+                self.assertFalse(owner.scans)
         self.addCleanup(cleanup)
         owner.acquire_copies_readonly()
         return owner
@@ -1439,7 +1442,7 @@ class SdkAcquisitionTests(unittest.TestCase):
         for parent in parents:
             os.fstat(parent)
 
-    def test_original_parent_first_witness_stop_retains_then_drains_native_return(self):
+    def test_original_parent_first_witness_stop_quarantines_unwitnessed_return(self):
         owner = self.owner()
         parent = self.original_parent('witness-stop-parent')
         before = dict(owner.fds)
@@ -1466,9 +1469,12 @@ class SdkAcquisitionTests(unittest.TestCase):
             with self.assertRaises(KeyboardInterrupt):
                 owner._open_parent_directory(parent, lambda: None)
         self.assertEqual(len(acquired), 1)
-        self.assertEqual(closed, acquired)
-        self.assertEqual(owner.fds, before)
+        self.assertEqual(closed, [])
+        self.assertEqual(owner.fds, before | {acquired[0]: None})
+        self.assertIn(acquired[0], owner._sdk_close_attempted)
         self.assertTrue(owner.uncertain)
+        # Independent harness ownership of the exact native open, not module cleanup.
+        self.addCleanup(original_close, acquired[0])
         os.fstat(parent)
 
     def test_original_parent_native_stop_preserves_stop_and_never_guesses_close(self):
@@ -1722,7 +1728,7 @@ class SdkAcquisitionTests(unittest.TestCase):
             with self.assertRaises(reader.Refusal) as failure: sdk.acquire_readonly()
         self.assertEqual(failure.exception.reason, 'stopped')
 
-    def test_post_open_identity_failure_attempts_all_cleanup_and_dominates_stop(self):
+    def test_post_open_identity_failure_quarantines_unknown_and_dominates_stop(self):
         owner = self.owner(); sdk = diagnostics.SdkAcquisition(owner, str(self.sdk)); original_open, original_stat = os.open, os.fstat
         fault_fd = None; failed = False
         def opening(name, *args, **kwargs):
@@ -1744,7 +1750,11 @@ class SdkAcquisitionTests(unittest.TestCase):
             with self.assertRaises(reader.Refusal) as failure: action()
             self.assertEqual(failure.exception.reason, 'cleanup_uncertain')
         with self.assertRaises(reader.Refusal): owner.finish_cleanup()
-        self.assertFalse(owner.fds); self.assertFalse(owner.scans)
+        self.assertEqual(owner.fds, {fault_fd: None})
+        self.assertIn(fault_fd, owner._sdk_close_attempted)
+        self.assertFalse(owner.scans)
+        # Independently owned native open: do not clear the module's quarantine.
+        self.addCleanup(os.close, fault_fd)
 
     def test_scanner_iteration_and_close_faults_preserve_ownership(self):
         for reason in ('iteration', 'close'):
@@ -2680,7 +2690,7 @@ class SdkStagingTests(unittest.TestCase):
                 self.assertFalse(owner.fds); self.assertEqual(list(parent.iterdir()), [])
                 parent.rmdir()
 
-    def test_unknown_acquired_fd_identity_closes_all_and_preserves_partial(self):
+    def test_unknown_acquired_fd_identity_is_quarantined_and_preserves_partial(self):
         owner, sdk, grant, expected, parent = self.preparation()
         open_, fstat = os.open, os.fstat
         target = []
@@ -2702,8 +2712,12 @@ class SdkStagingTests(unittest.TestCase):
             with self.assertRaises(reader.Refusal) as error: grant.cleanup()
             self.assertEqual(error.exception.reason, 'cleanup_uncertain')
         finally: self.fixture.c._stop_requested = False
-        self.assertFalse(owner.fds)
+        self.assertEqual(len(target), 1)
+        self.assertEqual(owner.fds, {target[0]: None})
+        self.assertIn(target[0], owner._sdk_close_attempted)
         self.assertTrue((parent / 'asg-private-sdk').exists())
+        # Harness teardown only; the unresolved component ledger stays retained.
+        self.addCleanup(os.close, target[0])
 
     def test_uncertain_close_attempts_all_and_dominates_stop(self):
         owner, sdk, grant, expected, parent = self.preparation()
@@ -2724,7 +2738,12 @@ class SdkStagingTests(unittest.TestCase):
                 with self.assertRaises(reader.Refusal) as error: grant.cleanup()
                 self.assertEqual(error.exception.reason, 'cleanup_uncertain')
         finally: self.fixture.c._stop_requested = False
-        self.assertTrue(failed); self.assertFalse(owner.fds); self.assertFalse(owner.scans)
+        self.assertTrue(failed)
+        self.assertEqual(set(owner.fds), {chosen})
+        self.assertIn(chosen, owner._sdk_close_attempted)
+        self.assertFalse(owner.scans)
+        with patch.object(os, 'fstat', side_effect=AssertionError('No unknown-slot probe')), patch.object(os, 'close', side_effect=AssertionError('No unknown-slot retry')):
+            with self.assertRaises(reader.Refusal): owner.finish_cleanup()
 
     def test_exact_write_capacity_and_known_partial_error_cleanup(self):
         owner, sdk, grant, expected, parent = self.preparation()

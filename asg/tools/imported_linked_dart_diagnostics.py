@@ -485,13 +485,17 @@ def _acquisition_owner_class(comparison,reader,profile=None):
                 raise reader.Refusal('cleanup_uncertain')
             self._sdk_close_attempted.add(fd) # Before fallible identity/callbacks.
             identity = self.fds[fd]
-            if identity is not None:
-                try:
-                    if reader.signature(os.fstat(fd))[:2] != identity:
-                        raise reader.Refusal('cleanup_uncertain')
-                except BaseException:
-                    self.uncertain = True
-                    raise reader.Refusal('cleanup_uncertain') from None
+            # A pending slot has no witnessed lifetime. Neither sampling nor
+            # closing its number can establish ownership after first-sample failure.
+            if identity is None:
+                self.uncertain = True
+                raise reader.Refusal('cleanup_uncertain')
+            try:
+                if reader.signature(os.fstat(fd))[:2] != identity:
+                    raise reader.Refusal('cleanup_uncertain')
+            except BaseException:
+                self.uncertain = True
+                raise reader.Refusal('cleanup_uncertain') from None
             if fd in self._sdk_close_reentered:
                 self.uncertain = True
                 raise reader.Refusal('cleanup_uncertain')
@@ -499,6 +503,9 @@ def _acquisition_owner_class(comparison,reader,profile=None):
                 os.close(fd)
             except BaseException:
                 self.uncertain = True
+                # The native close may have completed and its number may now
+                # name a different lifetime. Preserve quarantine without a probe.
+                raise reader.Refusal('cleanup_uncertain') from None
             try:
                 os.fstat(fd)
             except OSError as error:
@@ -506,7 +513,7 @@ def _acquisition_owner_class(comparison,reader,profile=None):
                     del self.fds[fd]
                     self._sdk_parent_epochs.pop(fd, None)
                     self._sdk_close_attempted.discard(fd)
-                    return # Any lost return/reentry still poisons the owner.
+                    return # Only a positive close plus EBADF retires this slot.
             except BaseException:
                 self.uncertain = True
             self.uncertain = True
