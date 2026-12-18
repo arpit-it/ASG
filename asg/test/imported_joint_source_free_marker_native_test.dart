@@ -304,12 +304,25 @@ Future<Map<String, String>> _parentNativeSnapshot(Directory root) async {
 }
 
 void main() {
-  for (final mode in [
+  const finalClockCases = [
+    'deadline at retirement',
+    'clock rewind at retirement',
+    'clock failure at retirement',
+    'Stop from final clock',
+    'foreign file after ACK at clock',
+  ];
+  const knownTerminalCases = [
     'baseline',
+    ...finalClockCases,
+    'Stop settled known',
+    'Stop at parent close',
+    'foreign file after ACK at parent close',
+    'ACK mode fault',
+  ];
+  for (final mode in [
+    ...knownTerminalCases,
     'Stop ready',
     'foreign child ready',
-    'Stop settled known',
-    'ACK mode fault',
     'EOF close uncertain',
   ]) {
     test(
@@ -325,7 +338,8 @@ void main() {
             preserve = false;
         String? containerPath;
         final created = <String>[];
-        var ackCalls = 0;
+        var ackCalls = 0, parentCloses = 0;
+        var childSucceededAtClose = false;
         try {
           final configured = Platform.environment['ASG_JOINT_MARKER_PYTHON'];
           expect(
@@ -374,7 +388,60 @@ void main() {
               name: await File('tools/$name').readAsString(),
           };
           late ImportedLinkedDartWorkspaceDirectories current;
+          final useTestClock = finalClockCases.contains(mode);
+          final lateChange = mode.startsWith('foreign file after ACK');
+          File? lateFile;
+          void addForeignFile() {
+            if (lateFile != null) return;
+            lateFile =
+                File('${current.stagingParentForTesting.path}/late-canary')
+                  ..createSync(exclusive: true)
+                  ..writeAsStringSync('PRESERVE LATE FILE');
+            triggered = true;
+          }
+
+          final clockError = StateError('Owned marker clock unavailable.');
+          Duration clock() {
+            const start = Duration(seconds: 1);
+            if (ackCalls == 0) return start;
+            triggered = true;
+            switch (mode) {
+              case 'deadline at retirement':
+                // Marker probes keep the original five-second startup cap.
+                return start + const Duration(seconds: 5);
+              case 'clock rewind at retirement':
+                return Duration.zero;
+              case 'clock failure at retirement':
+                throw clockError;
+              case 'foreign file after ACK at clock':
+                addForeignFile();
+                return start;
+              case 'Stop from final clock':
+                current.stop();
+                return start;
+              default:
+                throw StateError('Unexpected marker clock case.');
+            }
+          }
+
           current = ImportedLinkedDartWorkspaceDirectories(
+            observerClockForTesting: useTestClock ? clock : null,
+            afterParentCloseForTesting: (_) {
+              parentCloses++;
+              if (mode == 'foreign file after ACK at parent close') {
+                childSucceededAtClose =
+                    current.stagingPreflightSettledForTesting &&
+                    current.stagingPreflightSucceededForTesting;
+                addForeignFile();
+              }
+              if (mode == 'Stop at parent close') {
+                childSucceededAtClose =
+                    current.stagingPreflightSettledForTesting &&
+                    current.stagingPreflightSucceededForTesting;
+                triggered = true;
+                current.stop();
+              }
+            },
             afterDirectoryWitnessForTesting: (path) async {
               created.add(path);
             },
@@ -424,19 +491,34 @@ void main() {
             assets: fixedAssets,
             budgetMilliseconds: 30000,
           );
+          final failure = throwsA(switch (mode) {
+            'clock failure at retirement' => same(clockError),
+            'deadline at retirement' => isA<StateError>().having(
+              (e) => e.message,
+              'reason',
+              'Observer startup budget expired.',
+            ),
+            'clock rewind at retirement' => isA<StateError>().having(
+              (e) => e.message,
+              'reason',
+              'Observer startup clock changed.',
+            ),
+            'Stop from final clock' => isA<StateError>(),
+            'Stop at parent close' => isA<StateError>().having(
+              (e) => e.message,
+              'reason',
+              'Workspace preparation stopped.',
+            ),
+            _ => anyOf(
+              isA<StateError>(),
+              isA<FileSystemException>(),
+              isA<FormatException>(),
+            ),
+          });
           if (mode == 'baseline') {
             await pending;
           } else {
-            await expectLater(
-              pending,
-              throwsA(
-                anyOf(
-                  isA<StateError>(),
-                  isA<FileSystemException>(),
-                  isA<FormatException>(),
-                ),
-              ),
-            );
+            await expectLater(pending, failure);
             expect(triggered, isTrue);
           }
           containerPath = current.transport.parent.path;
@@ -444,27 +526,20 @@ void main() {
           expect(current.stagingPreflightSettledForTesting, isTrue);
           expect(
             ackCalls,
-            ['baseline', 'Stop settled known', 'ACK mode fault'].contains(mode)
-                ? 1
-                : 0,
+            knownTerminalCases.contains(mode) ? 1 : 0,
             reason: 'Known-record test boundary is one-use and never runs for unknown/absent protocol facts',
           );
           expect(
             current.stagingPreflightSucceededForTesting,
             mode == 'baseline',
           );
-          if (mode == 'baseline') {
+          // Stop during parent close revokes preparation after child success.
+          if (mode == 'baseline' || mode.endsWith('at parent close')) {
             await current.stagingPreflightResultForTesting;
           } else {
             await expectLater(
               current.stagingPreflightResultForTesting,
-              throwsA(
-                anyOf(
-                  isA<StateError>(),
-                  isA<FileSystemException>(),
-                  isA<FormatException>(),
-                ),
-              ),
+              failure,
             );
           }
           expect(current.producerNativeEnteredForTesting, isFalse);
@@ -484,7 +559,8 @@ void main() {
             );
           }
           recoveryAttempted = true;
-          if (mode == 'foreign child ready' ||
+          if (lateChange ||
+              mode == 'foreign child ready' ||
               mode == 'ACK mode fault' ||
               mode == 'EOF close uncertain') {
             if (mode != 'foreign child ready') {
@@ -499,6 +575,10 @@ void main() {
             );
             expect(current.cleanupConfirmed, isFalse);
             preserve = true;
+            if (lateChange) {
+              expect(await lateFile!.readAsString(), 'PRESERVE LATE FILE');
+              expect(ackCalls, 1);
+            }
             if (mode == 'foreign child ready') {
               expect(
                 await File(
@@ -531,6 +611,12 @@ void main() {
             cleaned = true;
             expect(await Directory(containerPath).exists(), isFalse);
           }
+          if (mode.endsWith('at parent close')) {
+            expect(childSucceededAtClose, isTrue);
+            expect(parentCloses, 1);
+            expect(ackCalls, 1);
+          }
+          if (useTestClock) expect(ackCalls, 1);
           expect(await _parentNativeSnapshot(base), before);
           completed = true;
           stdout.writeln(
