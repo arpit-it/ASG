@@ -2524,12 +2524,7 @@ const _jointMarkerProbeConsumer = r'''   _joint_output_origin_created=False
 
        def scope():
            binding()
-           if (_sdk_verified is not True
-                   or owner is None or sdk is None or _owner is not owner or _selected_sdk is not sdk
-                   or _owner_state is not owner_state or owner_state.get('sdk_owner') is not owner
-                   or owner_state.get('sdk_invalidated') or not owner._copies_matching
-                   or owner._closed or owner.uncertain or not isinstance(owner, owner_profile)
-                   or type(sdk) is not sdk_class or sdk.owner is not owner):
+           if not binding_verifier(globals(), binding_capsule, scope_data=(owner, sdk, owner_state, sdk_class, owner_profile)):
                fail('output_origin_phase')
            fence()
            owner.check()
@@ -2584,14 +2579,25 @@ const _jointMarkerProbeConsumer = r'''   _joint_output_origin_created=False
        strict_capture_fence = _joint_marker_strict_fence
        restoration = (_previous, _missing)
        def identity_current():
-           if (state['invalidated'] or _joint_marker_origin is not instance[0]
-                   or diagnostic._joint_marker_bindings_current is not binding_verifier
-                   or diagnostic._JointOutputExactReleaseEOF is not eof_class
-                   or binding_verifier.__globals__ is not diagnostic.__dict__
-                   or eof_class.feed.__globals__ is not diagnostic.__dict__):
-               raise ValueError('marker_invalidated')
-           binding_verifier(globals(), binding_capsule)
-       def retain_private(label, fd):
+           binding_verifier(globals(), binding_capsule, origin=(state, instance[0], binding_verifier, eof_class))
+       child_return_attempted = marker_return_attempted = False
+       def retain_private():
+           nonlocal child_return_attempted, marker_return_attempted
+           policy = state['policy']
+           if policy.phase == 'creating' and state['creation_attempted'] and not child_return_attempted:
+               child_return_attempted = True
+               label = 'child'
+           elif policy.phase == 'marker-creating' and not marker_return_attempted:
+               marker_return_attempted = True
+               label = 'marker'
+           else:
+               state['invalidated'] = True
+               raise ValueError('private native return replay')
+           binding()
+           if label == 'child':
+               fd = os.open(policy.child_name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=92)
+           else:
+               fd = os.open(policy.marker_name, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o600, dir_fd=state['child'][0])
            if type(fd) is not int or fd < 3 or fd in ledger or len(private_epochs) >= 2:
                state['policy'].unknown()
                raise ValueError('marker_descriptor')
@@ -2606,6 +2612,7 @@ const _jointMarkerProbeConsumer = r'''   _joint_output_origin_created=False
            if os.get_inheritable(fd):
                state['policy'].unknown()
                raise ValueError('marker_inheritable')
+           return fd
        def output_witness(label):
            fd, epoch = state[label]
            record = private_epochs.get(fd)
@@ -2742,14 +2749,12 @@ const _jointMarkerProbeConsumer = r'''   _joint_output_origin_created=False
                    os.mkdir(policy.child_name, 0o700, dir_fd=92)
                    binding()
                    diagnostic._joint_marker_descriptor_headroom(len(owner.fds), len(owner.scans), len(private_epochs))
-                   fd = os.open(policy.child_name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=92)
-                   retain_private('child', fd)
+                   fd = retain_private()
                    policy.ack_created(observe_role())
                    scope()
                    policy.begin_marker(observe_role())
                    diagnostic._joint_marker_descriptor_headroom(len(owner.fds), len(owner.scans), len(private_epochs))
-                   marker = os.open(policy.marker_name, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o600, dir_fd=fd)
-                   retain_private('marker', marker)
+                   marker = retain_private()
                    policy.ack_marker(observe_role())
                    scope()
                    policy.begin_write(observe_role())

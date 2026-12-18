@@ -615,51 +615,207 @@ class FullMarkerOriginNegativeTests(OriginNegativeTests):
   self.ns['errno']=diagnostic.errno
   self.ns.setdefault('_uncertain',False)
   exec(compile(ast.Module(body=nodes,type_ignores=[]),'<actual-original-retire-definitions-only>','exec'),self.ns)
- def test_actual_pending_descriptor_shape_and_parent_collision_refuse_before_IO(self):
-  # Returned-number DATA only: actual closure, no native owner or grant.
-  cells=self.cleanup_cells();state=cells['state'];retain=self.private_function('retain_private')
-  before=dict(self.ns['_fds'])
-  for returned in (None,True,False,-1,0,1,2,3.0,'3',90,91,92):
-   with self.subTest(returned=returned):
-    state['policy']=marker_policy()
-    with patch.object(os,'close',self.forbidden), self.assertRaisesRegex(ValueError,'marker_descriptor'):
-     retain('child',returned)
-    self.assertTrue(state['policy'].uncertain)
-    self.assertEqual(self.ns['_fds'],before)
-    self.assertIsNone(state['child'])
-    self.assertEqual(self.effects,[]) # fstat/close/write remain sentinel-only.
+ def assert_native_return_rejected(self,returned):
+  # Mocked syscall return, never a caller-supplied adoption/ownership claim.
+  state=self.native_return_creating_state();before=dict(self.ns['_fds'])
+  with patch.object(os,'open',lambda *a,**kw:returned),patch.object(os,'close',self.forbidden):
+   with self.assertRaisesRegex(ValueError,'marker_descriptor'):self.private_function('retain_private')()
+  self.assertTrue(state['policy'].uncertain);self.assertEqual(self.ns['_fds'],before)
+  self.assertIsNone(state['child']);self.assertEqual(self.effects,[])
+ def test_actual_pending_descriptor_shape_and_parent_collision_refuse_before_IO(self):self.assert_native_return_rejected(None)
+ def test_actual_return_true_refuses(self):self.assert_native_return_rejected(True)
+ def test_actual_return_false_refuses(self):self.assert_native_return_rejected(False)
+ def test_actual_return_negative_refuses(self):self.assert_native_return_rejected(-1)
+ def test_actual_return_zero_refuses(self):self.assert_native_return_rejected(0)
+ def test_actual_return_stdin_refuses(self):self.assert_native_return_rejected(1)
+ def test_actual_return_stdout_refuses(self):self.assert_native_return_rejected(2)
+ def test_actual_return_float_refuses(self):self.assert_native_return_rejected(3.0)
+ def test_actual_return_string_refuses(self):self.assert_native_return_rejected('3')
+ def test_actual_return_transport_collision_refuses(self):self.assert_native_return_rejected(90)
+ def test_actual_return_workspace_collision_refuses(self):self.assert_native_return_rejected(91)
+ def test_actual_return_stage_collision_refuses(self):self.assert_native_return_rejected(92)
  def test_actual_pending_descriptor_capacity_refuses_without_sampling_or_adoption(self):
-  cells=self.cleanup_cells();state=cells['state'];state['policy']=marker_policy()
-  retain=self.private_function('retain_private')
+  state=self.native_return_creating_state();retain=self.private_function('retain_private')
   closure=dict(zip(retain.__code__.co_freevars,(c.cell_contents for c in retain.__closure__)))
-  epochs=closure['private_epochs'];first,second=object(),object()
-  epochs.update({7:(first,(1,7)),8:(second,(1,8))})
+  epochs=closure['private_epochs'];epochs.update({7:(object(),(1,7)),8:(object(),(1,8))})
   before=dict(self.ns['_fds']);retained=dict(epochs)
-  with patch.object(os,'close',self.forbidden), self.assertRaisesRegex(ValueError,'marker_descriptor'):
-   retain('marker',9)
-  self.assertTrue(state['policy'].uncertain)
-  self.assertEqual(self.ns['_fds'],before);self.assertEqual(epochs,retained)
-  self.assertIsNone(state['marker']);self.assertEqual(self.effects,[])
+  with patch.object(os,'open',lambda *a,**kw:9),patch.object(os,'close',self.forbidden):
+   with self.assertRaisesRegex(ValueError,'marker_descriptor'):retain()
+  self.assertTrue(state['policy'].uncertain);self.assertEqual(self.ns['_fds'],before)
+  self.assertEqual(epochs,retained);self.assertIsNone(state['child']);self.assertEqual(self.effects,[])
  def test_actual_retain_records_None_and_epoch_BEFORE_first_sampling_failure(self):
-  cells=self.cleanup_cells();state=cells['state'];state['policy']=marker_policy()
-  calls=[]
+  state=self.native_return_creating_state();calls=[]
   def sample(fd):
-   self.assertEqual(fd,3);self.assertIsNone(self.ns['_fds'][3])
-   self.assertEqual(state['child'][0],3)
+   self.assertEqual(fd,3);self.assertIsNone(self.ns['_fds'][3]);self.assertEqual(state['child'][0],3)
    calls.append(fd);raise OSError('symbolic first sample refused')
-  with patch.object(os,'fstat',sample),patch.object(os,'close',self.forbidden):
-   with self.assertRaises(OSError):self.private_function('retain_private')('child',3)
+  with patch.object(os,'open',lambda *a,**kw:3),patch.object(os,'fstat',sample),patch.object(os,'close',self.forbidden):
+   with self.assertRaises(OSError):self.private_function('retain_private')()
   self.assertEqual(calls,[3]);self.assertIsNone(self.ns['_fds'][3])
  def test_actual_retain_Stop_retains_None_then_original_drain_never_probes_unknown(self):
-  cells=self.cleanup_cells();state=cells['state'];state['policy']=marker_policy()
-  candidate.request_stop(None,None)
-  with self.assertRaisesRegex(ValueError,'stopped'):self.private_function('retain_private')('child',3)
+  state=self.native_return_creating_state()
+  def returned(*a,**kw):candidate.request_stop(0,0);return 3
+  with patch.object(os,'open',returned):
+   with self.assertRaisesRegex(ValueError,'stopped'):self.private_function('retain_private')()
   self.assertIsNone(self.ns['_fds'][3]);self.assertEqual(state['child'][0],3)
   self.actual_retire_definition()
   with patch.object(os,'close',self.forbidden):
    with self.assertRaisesRegex(ValueError,'closure'):self.ns['_retire'](3)
    with self.assertRaises(KeyError):self.ns['_retire'](3)
   self.assertTrue(self.ns['_uncertain']);self.assertEqual(state['child'][0],3)
+ def native_return_creating_state(self):
+   state=self.cleanup_cells()['state'];p=marker_policy();p.accept_release(marker_packet());p.begin_create(p.original);state['policy']=p;state['creation_attempted']=True
+   return state
+ def test_port_is_noarg_and_cannot_adopt_supplied_fd(self):
+   self.native_return_creating_state()
+   with self.assertRaises(TypeError):self.private_function('retain_private')('child',33)
+   self.assertEqual(self.effects,[])
+ def test_actual_return_None_retained_before_first_sample_failure(self):
+   state=self.native_return_creating_state();events=[]
+   def returned(*a,**kw):events.append('native-return');self.assertEqual(kw,{'dir_fd':92});return 33
+   def first(fd):
+    events.append('first-sample');self.assertEqual(fd,33);self.assertIsNone(self.ns['_fds'][fd]);self.assertEqual(state['child'][0],fd)
+    raise OSError('symbolic identity failure')
+   with patch.object(os,'open',returned),patch.object(os,'fstat',first):
+    with self.assertRaises(OSError):self.private_function('retain_private')()
+   self.assertEqual(events,['native-return','first-sample']);self.assertIsNone(self.ns['_fds'][33])
+   with self.assertRaisesRegex(ValueError,'replay'):self.private_function('retain_private')()
+ def test_Stop_at_actual_return_retains_slot_without_sampling(self):
+   state=self.native_return_creating_state()
+   def returned(*a,**kw):candidate.request_stop(0,0);return 33
+   with patch.object(os,'open',returned):
+    with self.assertRaisesRegex(ValueError,'stopped'):self.private_function('retain_private')()
+   self.assertIsNone(self.ns['_fds'][33]);self.assertEqual(state['child'][0],33);self.assertEqual(self.effects,[])
+ def test_foreign_original_before_open_refuses_without_IO(self):
+   self.native_return_creating_state();self.ns['_joint_marker_origin']=object()
+   with self.assertRaisesRegex(ValueError,'invalidated'):self.private_function('retain_private')()
+   self.assertEqual(self.effects,[])
+ def test_return_collision_never_samples_or_overwrites_parent(self):
+   state=self.native_return_creating_state();expected=self.ns['_fds'][90]
+   with patch.object(os,'open',lambda *a,**kw:90):
+    with self.assertRaisesRegex(ValueError,'descriptor'):self.private_function('retain_private')()
+   self.assertIs(self.ns['_fds'][90],expected);self.assertTrue(state['policy'].uncertain);self.assertEqual(self.effects,[])
+ def test_fixed_child_then_marker_returns_use_distinct_private_epochs(self):
+   state=self.native_return_creating_state();self.actual_retire_definition();p=state['policy'];calls=[]
+   directory=types.SimpleNamespace(st_dev=1,st_ino=200,st_mode=0o40700,st_nlink=2,st_size=0,st_mtime_ns=1,st_ctime_ns=1,st_uid=501,st_gid=20)
+   marker=types.SimpleNamespace(st_dev=1,st_ino=201,st_mode=0o100600,st_nlink=1,st_size=0,st_mtime_ns=1,st_ctime_ns=1,st_uid=501,st_gid=20)
+   def opened(*a,**kw):calls.append((a,kw));return 33 if len(calls)==1 else 34
+   with patch.object(os,'open',opened),patch.object(os,'fstat',lambda fd:directory if fd==33 else marker),patch.object(os,'get_inheritable',lambda fd:False):
+    self.assertEqual(self.private_function('retain_private')(),33)
+    child_slot=state['child']
+    # Actual pure policy lifecycle supplies labels only, never native ownership.
+    policy=marker_policy();created=marker_lifecycle(policy,'created');policy.begin_marker(created);state['policy']=policy
+    self.assertEqual(self.private_function('retain_private')(),34)
+    with self.assertRaisesRegex(ValueError,'replay'):self.private_function('retain_private')()
+   self.assertIsNot(child_slot[1],state['marker'][1]);self.assertIs(state['child'],child_slot)
+   self.assertEqual(calls[0][1],{'dir_fd':92});self.assertEqual(calls[1][1],{'dir_fd':33})
+   self.assertEqual(self.ns['_fds'][33],(1,200));self.assertEqual(self.ns['_fds'][34],(1,201))
+   self.assertEqual(self.effects,[])
+ def test_supplied_namespace_return_flags_do_not_choose_actual_return(self):
+   state=self.native_return_creating_state();self.ns['_joint_staging_return_fd']=999;self.ns['_joint_staging_return_epoch']=object();seen=[]
+   def first(fd):seen.append(fd);raise OSError('symbolic first sample')
+   with patch.object(os,'open',lambda *a,**kw:33),patch.object(os,'fstat',first):
+    with self.assertRaises(OSError):self.private_function('retain_private')()
+   self.assertEqual(seen,[33]);self.assertIsNot(state['child'][1],self.ns['_joint_staging_return_epoch']);self.assertNotIn(999,self.ns['_fds'])
+ def run_after_mkdir_fault(self,stop):
+   state=self.cleanup_cells()['state'];policy=marker_policy();policy.accept_release(marker_packet())
+   state['policy']=policy;state['received']=True;events=[];outputs=[]
+   self.ns['_stopped']=False;self.ns['_deadline']=self.ns['time'].monotonic()+30
+   run=self.origin.run_marker.__func__
+   cells=dict(zip(run.__code__.co_freevars,run.__closure__))
+   original_binding=cells['binding'].cell_contents
+   def bind():
+    if outputs and not stop:raise OSError('symbolic after mkdir return')
+    original_binding()
+   replacements={'scope':lambda:None,'observe_role':lambda:policy.original,'binding':bind}
+   for name,value in replacements.items():
+    cell=cells[name];old=cell.cell_contents;cell.cell_contents=value
+    self.stack.callback(setattr,cell,'cell_contents',old)
+   def mkdir(*a,**kw):
+    self.assertTrue(state['creation_attempted']) # BEFORE native call too.
+    self.assertEqual(kw,{'dir_fd':92});events.append('mkdir');outputs.append('owned-child-symbol')
+    if stop:candidate.request_stop(0,0)
+   with patch.object(os,'mkdir',mkdir):
+    with self.assertRaisesRegex(ValueError,'cleanup_unprepared'):self.origin.run_marker()
+   self.assertTrue(state['creation_attempted']);self.assertTrue(policy.uncertain)
+   self.assertEqual(outputs,['owned-child-symbol']);self.assertEqual(events,['mkdir'])
+   report=diagnostic._joint_marker_terminal_report(state,policy,self.ns['_owner'],self.ns['_fds'])
+   self.assertEqual(report['status'],'unknown');self.assertFalse(report['cleanup_known'])
+   self.assertFalse(report['marker_retired']);self.assertEqual(report['unknown_slots'],[dict(role='child',fd=None,state='unwitnessed')])
+   self.assertEqual(self.effects,[])
+ def test_actual_run_failure_after_mkdir_keeps_creation_intent_and_unknown(self):
+   self.run_after_mkdir_fault(False)
+ def test_actual_run_Stop_after_mkdir_keeps_creation_intent_and_unknown(self):
+   self.run_after_mkdir_fault(True)
+ def test_reentry_during_actual_mocked_open_never_reopens_and_retains_first_return(self):
+   state=self.native_return_creating_state();events=[];retain=self.private_function('retain_private')
+   def opened(*a,**kw):
+    events.append('open')
+    with self.assertRaisesRegex(ValueError,'replay'):retain()
+    return 33
+   def sample(fd):
+    self.assertEqual(fd,33);self.assertIsNone(self.ns['_fds'][33]);self.assertEqual(state['child'][0],33)
+    events.append('sample');raise OSError('symbolic first sample fail')
+   with patch.object(os,'open',opened),patch.object(os,'fstat',sample):
+    with self.assertRaisesRegex(ValueError,'invalidated'):retain()
+   self.assertEqual(events,['open']);self.assertTrue(state['invalidated'])
+   self.assertIsNone(self.ns['_fds'][33]);self.assertEqual(state['child'][0],33);self.assertEqual(self.effects,[])
+ def test_reentry_during_binding_is_sticky_before_open(self):
+   state=self.native_return_creating_state();retain=self.private_function('retain_private')
+   cells=dict(zip(retain.__code__.co_freevars,retain.__closure__));cell=cells['binding'];old=cell.cell_contents;events=[]
+   def bind():
+    events.append('binding')
+    with self.assertRaisesRegex(ValueError,'replay'):retain()
+    old()
+   cell.cell_contents=bind
+   try:
+    with self.assertRaisesRegex(ValueError,'invalidated'):retain()
+   finally:cell.cell_contents=old
+   self.assertEqual(events,['binding']);self.assertTrue(state['invalidated']);self.assertIsNone(state['child']);self.assertEqual(self.effects,[])
+ def test_scope_pure_phase_flags_and_foreign_roles(self):
+   # PURE phase-data truth table; never ownership or a grant.
+   owner=self.ns['_owner'];sdk=object.__new__(diagnostic.SdkAcquisition);sdk.owner=owner;owner._copies_matching=True;owner._closed=False;owner.uncertain=False
+   state={'sdk_owner':owner};cap=diagnostic._joint_marker_capture_bindings(self.ns)
+   cases=['valid','verified','owner','sdk','global_owner','global_sdk','state_identity','state_owner','invalidated','copies','closed','uncertain','sdk_type','sdk_owner']
+   for case in cases:
+    owner._copies_matching=True;owner._closed=False;owner.uncertain=False;sdk.owner=owner
+    d=dict(_sdk_verified=True,owner=owner,sdk=sdk,_owner=owner,_selected_sdk=sdk,_owner_state=state,owner_state=state,owner_profile=diagnostic._JointReadonlyAcquisitionProfile,sdk_class=diagnostic.SdkAcquisition)
+    state.clear();state['sdk_owner']=owner
+    if case=='verified':d['_sdk_verified']=False
+    elif case=='owner':d['owner']=None
+    elif case=='sdk':d['sdk']=None
+    elif case=='global_owner':d['_owner']=object()
+    elif case=='global_sdk':d['_selected_sdk']=object()
+    elif case=='state_identity':d['_owner_state']=dict(state)
+    elif case=='state_owner':state['sdk_owner']=object()
+    elif case=='invalidated':state['sdk_invalidated']=True
+    elif case=='copies':owner._copies_matching=False
+    elif case=='closed':owner._closed=True
+    elif case=='uncertain':owner.uncertain=True
+    elif case=='sdk_type':d['sdk']=types.SimpleNamespace(owner=owner);d['_selected_sdk']=d['sdk']
+    elif case=='sdk_owner':sdk.owner=object()
+    for name in ('_sdk_verified','_owner','_selected_sdk','_owner_state'):self.ns[name]=d[name]
+    expected=case=='valid'
+    actual=diagnostic._joint_marker_bindings_current(self.ns,cap,scope_data=(d['owner'],d['sdk'],state,d['sdk_class'],d['owner_profile']))
+    with self.subTest(case=case):self.assertEqual(actual,expected)
+   self.assertEqual(self.effects,[])
+ def test_scope_foreign_class_selectors_refuse_without_callbacks(self):
+  cap=diagnostic._joint_marker_capture_bindings(self.ns);calls=[]
+  class ForeignMeta(type):
+   def __instancecheck__(cls,value):calls.append('instancecheck');return True
+  class Foreign(metaclass=ForeignMeta):pass
+  for sdk_class,profile in ((Foreign,cap[19]),(cap[18],Foreign),(Foreign,Foreign)):
+   with self.subTest(sdk_class=sdk_class,profile=profile):
+    with self.assertRaisesRegex(ValueError,'marker_scope_classes'):
+     diagnostic._joint_marker_bindings_current(self.ns,cap,scope_data=(object(),object(),{},sdk_class,profile))
+    self.assertEqual(calls,[]);self.assertEqual(self.effects,[])
+ def test_scope_equal_named_sdk_class_refuses_before_attributes(self):
+  cap=diagnostic._joint_marker_capture_bindings(self.ns);calls=[]
+  class Sentinel:
+   def __getattribute__(self,name):calls.append(name);raise AssertionError('foreign attribute callback')
+  foreign=type(cap[18].__name__,(),{})
+  with self.assertRaisesRegex(ValueError,'marker_scope_classes'):
+   diagnostic._joint_marker_bindings_current(self.ns,cap,scope_data=(Sentinel(),Sentinel(),{},foreign,cap[19]))
+  self.assertEqual(calls,[]);self.assertEqual(self.effects,[])
  def test_actual_output_epoch_and_birth_ledger_refuse_BEFORE_sampling(self):
   cells=self.cleanup_cells();state=cells['state'];state['policy']=marker_policy()
   close=self.private_function('close_private')
