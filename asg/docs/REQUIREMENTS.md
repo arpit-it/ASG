@@ -42763,3 +42763,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F20-JR1 / #404 original copy recheck withdrawal delivered by PR #1357 on signed main `f3c74fba`. Fresh review 6419429681 and required GitHub Actions run 50406810865 covered `bf38062a`.
 
   - **F20-JO1 / #404, bind one data-only request to the completed verification** — Started. Require the original owner and the completed saved-input match before handing off the reviewed file and SDK. Only the exact verified review can supply one inert request with the same bytes. Refuse a pending match notification, duplicate use, equal-digest replacement, foreign owner, conflict at either comparison, Stop, discard and loss of ownership. Preserve ordinary review, historical evidence and every no-authority flag. No new UI, staging, native invocation or execution.
+
+  - F20-JO1 / #404 one-use data request delivered by PR #1358 on signed main `b7db358f`. Fresh review 6419960984 and required GitHub Actions run 50414224384 covered `1e72b5c7`.
+
+  - **F20-JE1 / #404, bind proposed copy confirmation to the displayed destination** — Started. After a destination edit, even if reversed, the earlier dialog cannot read the original or write a proposed copy. Refuse delayed callbacks from an old controller, selection or draft. Retain recovery history and prior outputs. Allow a fresh review and explicit creation for the new path. Cursor movement alone should leave consent intact.

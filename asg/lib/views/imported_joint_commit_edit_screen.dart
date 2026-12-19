@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 
 import '../controllers/imported_joint_commit_edit_controller.dart';
 import '../controllers/imported_joint_commit_edit_comparison_controller.dart';
+import '../services/imported_joint_commit_edit_store.dart'
+    show ImportedJointCommitEditSelection;
 import '../services/imported_joint_commit_edit_comparison_store.dart';
 import '../services/imported_joint_commit_edit_comparison_host_factory.dart';
 import 'imported_joint_commit_edit_comparison_screen.dart';
@@ -24,10 +26,12 @@ class ImportedJointCommitEditScreen extends StatefulWidget {
 class _ImportedJointCommitEditScreenState
     extends State<ImportedJointCommitEditScreen> {
   final _destination = TextEditingController();
+  String _lastDestination = '';
   ImportedJointCommitEditController get c => widget.controller;
   @override
   void initState() {
     super.initState();
+    _destination.addListener(_destinationChanged);
     unawaited(c.load());
   }
 
@@ -36,6 +40,7 @@ class _ImportedJointCommitEditScreenState
     super.didUpdateWidget(old);
     if (!identical(old.controller, c)) {
       old.controller.dispose();
+      _lastDestination = '';
       _destination.clear();
       unawaited(c.load());
     }
@@ -43,23 +48,47 @@ class _ImportedJointCommitEditScreenState
 
   @override
   void dispose() {
+    _destination.removeListener(_destinationChanged);
     _destination.dispose();
     c.dispose();
     super.dispose();
   }
 
-  Future<void> _pick() async {
-    final owner = c;
+  void _destinationChanged() {
+    // Include controller writes and picker results, but ignore cursor moves.
+    if (_lastDestination == _destination.text) return;
+    _lastDestination = _destination.text;
+    c.invalidateDraft();
+  }
+
+  bool _current(ImportedJointCommitEditController owner, int revision) =>
+      mounted &&
+      identical(owner, c) &&
+      !owner.isDisposed &&
+      owner.destinationRevision == revision;
+
+  Future<void> _pick(
+    ImportedJointCommitEditController owner,
+    int revision,
+  ) async {
+    if (!_current(owner, revision)) return;
     final value = await owner.pickDestination();
-    if (mounted && identical(owner, c) && !owner.isDisposed && value != null) {
+    if (_current(owner, revision) && value != null) {
       _destination.text = value;
     }
   }
 
-  Future<void> _review() async {
-    final owner = c, destination = _destination.text, saved = c.currentProposal;
-    if (!owner.canReview || saved == null) return;
-    final original = owner.originalCopyPath, reviewed = owner.readReview;
+  Future<void> _review(
+    ImportedJointCommitEditController owner,
+    ImportedJointCommitEditSelection reviewed,
+    int revision,
+  ) async {
+    bool current() =>
+        _current(owner, revision) &&
+        identical(owner.readReview, reviewed) &&
+        owner.canReview;
+    if (!current()) return;
+    final original = owner.originalCopyPath, destination = _destination.text;
     final authorized = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -71,12 +100,12 @@ class _ImportedJointCommitEditScreenState
           children: [
             SelectableText('Source folder: ${owner.root}'),
             SelectableText('Original copy: $original'),
-            SelectableText('Trusted Python: ${reviewed?.python}'),
+            SelectableText('Trusted Python: ${reviewed.python}'),
             SelectableText(
-              'Protected metadata folder: ${reviewed?.copyHistory.lastPrepared?.request.metadataRoot}',
+              'Protected metadata folder: ${reviewed.copyHistory.lastPrepared?.request.metadataRoot}',
             ),
             SelectableText(
-              'Protected common folder: ${reviewed?.copyHistory.lastPrepared?.request.commonRoot}',
+              'Protected common folder: ${reviewed.copyHistory.lastPrepared?.request.commonRoot}',
             ),
             SelectableText('Destination parent: $destination'),
             const Text(
@@ -96,11 +125,7 @@ class _ImportedJointCommitEditScreenState
         ],
       ),
     );
-    if (authorized == true &&
-        mounted &&
-        identical(owner, c) &&
-        !owner.isDisposed &&
-        _destination.text == destination) {
+    if (authorized == true && current() && _destination.text == destination) {
       await owner.review(
         destination,
         readAuthorized: true,
@@ -135,9 +160,17 @@ class _ImportedJointCommitEditScreenState
     SelectableText('Trusted Python: ${request.python}'),
     SelectableText('Attempt: ${request.attemptId}'),
   ];
-  Future<void> _prepare() async {
-    final owner = c, request = c.draft;
-    if (request == null || !owner.canPrepare) return;
+  Future<void> _prepare(
+    ImportedJointCommitEditController owner,
+    ImportedJointCommitEditRequest request,
+    int revision,
+  ) async {
+    bool current() =>
+        _current(owner, revision) &&
+        identical(owner.draft, request) &&
+        _destination.text == request.destination &&
+        owner.canPrepare;
+    if (!current()) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -165,10 +198,7 @@ class _ImportedJointCommitEditScreenState
         ],
       ),
     );
-    if (confirmed == true &&
-        mounted &&
-        identical(owner, c) &&
-        !owner.isDisposed) {
+    if (confirmed == true && current()) {
       await owner.prepare(request);
     }
   }
@@ -320,6 +350,9 @@ class _ImportedJointCommitEditScreenState
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: c,
     builder: (context, _) {
+      final owner = c,
+          revision = c.destinationRevision,
+          reviewed = c.readReview;
       final history = c.history, draft = c.draft, proposal = c.currentProposal;
       return Scaffold(
         appBar: AppBar(
@@ -363,7 +396,15 @@ class _ImportedJointCommitEditScreenState
               TextField(
                 controller: _destination,
                 enabled: !c.busy && c.host.supported,
-                onChanged: (_) => c.invalidateDraft(),
+                onChanged: (value) {
+                  // A queued edit can arrive after the field changed again.
+                  // The listener already handled the currently displayed text.
+                  if (_current(owner, revision) &&
+                      identical(owner.readReview, reviewed) &&
+                      value != _destination.text) {
+                    owner.invalidateDraft();
+                  }
+                },
                 decoration: const InputDecoration(
                   labelText: 'Existing destination folder',
                   helperText: 'Paste its full path. A fresh private run is created here.',
@@ -375,15 +416,19 @@ class _ImportedJointCommitEditScreenState
                 runSpacing: 8,
                 children: [
                   OutlinedButton(
-                    onPressed: c.canPick ? _pick : null,
+                    onPressed: c.canPick ? () => _pick(owner, revision) : null,
                     child: const Text('Choose folder'),
                   ),
                   FilledButton(
-                    onPressed: c.canReview ? _review : null,
+                    onPressed: c.canReview && reviewed != null
+                        ? () => _review(owner, reviewed, revision)
+                        : null,
                     child: const Text('Review proposed copy'),
                   ),
                   FilledButton(
-                    onPressed: c.canPrepare ? _prepare : null,
+                    onPressed: c.canPrepare && draft != null
+                        ? () => _prepare(owner, draft, revision)
+                        : null,
                     child: const Text('Prepare proposed copy'),
                   ),
                 ],
