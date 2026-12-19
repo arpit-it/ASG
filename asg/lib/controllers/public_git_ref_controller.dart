@@ -74,7 +74,7 @@ class PublicGitRefController extends BaseController {
     _confirmation = null;
     _prepared = null;
     _canSave = false;
-    if (_busy) unawaited(cancel());
+    if (busy) unawaited(cancel());
     update();
   }
 
@@ -84,6 +84,7 @@ class PublicGitRefController extends BaseController {
     required String branch,
   }) {
     if (isDisposed || busy || confirming || _cleanupUncertain) return null;
+    final generation = _generation;
     if (!supported) {
       _error = 'Public branch review is unavailable on this platform.';
       update();
@@ -95,11 +96,15 @@ class PublicGitRefController extends BaseController {
         repository: repository,
         branch: branch,
       );
-      _prepared = store.capture();
+      final snapshot = store.capture();
+      if (isDisposed || generation != _generation || busy || confirming) {
+        return null;
+      }
+      _prepared = snapshot;
       _confirmation = request;
       _error = null;
       update();
-      return _confirmation;
+      return identical(_confirmation, request) ? request : null;
     } catch (_) {
       _error = 'Review supported public identifiers and save this workspace reference before continuing. Previous data is unchanged.';
       update();
@@ -128,9 +133,11 @@ class PublicGitRefController extends BaseController {
     try {
       if (isDisposed || generation != _generation) return;
       store.verify(snapshot);
+      if (isDisposed || generation != _generation) return;
       final value = await client.inspect(request);
       if (isDisposed || generation != _generation) return;
       store.verify(snapshot);
+      if (isDisposed || generation != _generation) return;
       if (value.request.digest != request.digest) throw const FormatException();
       _observation = value;
       _saveReview = snapshot;
@@ -174,18 +181,31 @@ class PublicGitRefController extends BaseController {
     await _stopping;
   }
 
-  Future<void> save() async {
+  /// Bind a queued button press to this reading, even if a refresh returns
+  /// the same commit or the same observation instance.
+  Future<void> Function() get save {
     final value = _observation, snapshot = _saveReview;
-    if (!canSave || value == null || snapshot == null) return;
     final generation = _generation;
+    if (!canSave || value == null || snapshot == null) return () async {};
+    return () => _save(value, snapshot, generation);
+  }
+
+  Future<void> _save(
+    PublicGitRefObservation value,
+    PublicGitRefSaveSnapshot snapshot,
+    int generation,
+  ) async {
+    bool current() =>
+        !isDisposed &&
+        generation == _generation &&
+        identical(value, _observation) &&
+        identical(snapshot, _saveReview);
+    if (!canSave || !current()) return;
     _saving = true;
     _error = null;
     update();
     void authorize() {
-      if (isDisposed ||
-          generation != _generation ||
-          !identical(value, _observation) ||
-          !identical(snapshot, _saveReview)) {
+      if (!current()) {
         throw StateError('Public branch consent changed.');
       }
     }
@@ -193,12 +213,26 @@ class PublicGitRefController extends BaseController {
     try {
       authorize();
       final result = await store.save(value, snapshot, authorize: authorize);
-      if (!isDisposed) {
+      if (current()) {
         _historical = result;
         _canSave = false;
       }
     } catch (_) {
-      if (!isDisposed) _error = 'Selection save could not be confirmed. The reviewed reading is retained; retry saving explicitly or reopen if saved data changed.';
+      if (!current()) return;
+      // A failed write can be retried only while its original workspace and
+      // prior selection are still current. Restoring old bytes grants no retry.
+      try {
+        store.verify(snapshot);
+      } catch (_) {
+        if (current()) {
+          _canSave = false;
+          _error = 'The workspace or saved selection changed. Reopen the branch review to confirm the saved history.';
+        }
+        return;
+      }
+      if (current()) {
+        _error = 'Selection save could not be confirmed. The reviewed reading is retained. Retry saving explicitly or reopen if saved data changed.';
+      }
     } finally {
       _saving = false;
       update();

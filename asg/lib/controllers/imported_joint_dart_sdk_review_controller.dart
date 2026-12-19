@@ -389,6 +389,14 @@ class ImportedJointDartSdkReviewController extends BaseController {
     }
   }
 
+  /// A recheck can replace the review without changing its receipt or digest.
+  /// Keep displayed controls with that generation. The actions themselves
+  /// still check saved inputs and worker availability at tap time.
+  bool Function() capturePreviewGeneration() {
+    final generation = _generation;
+    return () => !isDisposed && _generation == generation;
+  }
+
   /// Rebuilds a summary from saved records. A preview never carries the
   /// selected source, SDK read permission or authority to run an analyzer.
   Future<void> previewDiagnostics(

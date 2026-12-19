@@ -466,6 +466,142 @@ void main() {
     });
   }
 
+  for (final action in [
+    'Preview diagnostics request',
+    'Recheck this request',
+    'Review file changes',
+    'Discard request',
+  ]) {
+    for (final change in ['same digest', 'covered', 'closing']) {
+      testWidgets('retained preview control ($action, $change)', (t) async {
+        final records = ready(), host = SdkHost()..reviewed = true;
+        final owner = previewOwner(records, host);
+        await owner.load('/sdk');
+        await owner.reviewSdk(owner.request!);
+        final receipt = owner.result!;
+        await owner.previewDiagnostics(receipt);
+        final shown = owner.diagnosticsPreview!;
+        await owner.recheckDiagnostics(receipt, shown);
+        final screen = ImportedJointDartSdkReviewScreen(controller: owner);
+        if (change == 'closing') {
+          await t.pumpWidget(const MaterialApp(home: Scaffold()));
+          unawaited(
+            Navigator.of(t.element(find.byType(Scaffold)))
+                .push(MaterialPageRoute<void>(builder: (_) => screen)),
+          );
+          await t.pumpAndSettle();
+        } else {
+          await t.pumpWidget(MaterialApp(home: screen));
+        }
+        final button = find.widgetWithText(
+          action == 'Discard request' ? TextButton : OutlinedButton,
+          action,
+        );
+        await reveal(t, button);
+        final press = t.widget<ButtonStyleButton>(button).onPressed!;
+        if (change == 'same digest') {
+          await owner.recheckDiagnostics(receipt, shown);
+          await owner.reviewFileChanges(receipt, shown);
+          final matched = (await owner.verifyFinalReview(owner.finalReview!))!;
+          expect(matched.preview, shown);
+          final writes = records.writes.length;
+          // The old buttons are still on screen until the next frame.
+          press();
+          await t.pumpAndSettle();
+          expect(records.writes, hasLength(writes));
+          expect(owner.isFinalReviewCurrent(matched), isTrue);
+          expect(await owner.takeVerifiedOriginalRequest(matched), isNotNull);
+        } else if (change == 'covered') {
+          final writes = records.writes.length;
+          final dialog = showDialog<void>(
+            context: t.element(button),
+            builder: (_) => const AlertDialog(title: Text('Another route')),
+          );
+          await t.pumpAndSettle();
+          press();
+          await t.pumpAndSettle();
+          expect(records.writes, hasLength(writes));
+          expect(owner.diagnosticsPreview, shown);
+          expect(owner.fileReview, isNull);
+          Navigator.pop(t.element(find.byType(AlertDialog)));
+          await t.pumpAndSettle();
+          await dialog;
+          await t.tap(button);
+          await t.pumpAndSettle();
+          if (action == 'Discard request') {
+            expect(owner.diagnosticsPreview, isNull);
+          } else {
+            expect(records.writes, hasLength(writes + 2));
+            expect(owner.fileReview != null, action == 'Review file changes');
+            expect(
+              owner.diagnosticsPreview == shown,
+              action != 'Preview diagnostics request',
+            );
+          }
+        } else {
+          final writes = records.writes.length;
+          final page = t.element(find.byType(ImportedJointDartSdkReviewScreen));
+          Navigator.pop(page);
+          expect(page.mounted, isTrue);
+          expect(ModalRoute.of(page)!.isCurrent, isFalse);
+          press();
+          expect(owner.diagnosticsPreview, shown);
+          await t.pumpAndSettle();
+          expect(page.mounted, isFalse);
+          press();
+          expect(records.writes, hasLength(writes));
+        }
+        expect(host.calls, 1);
+        expect(records.writes, everyElement(isEmpty));
+        expect(t.takeException(), isNull);
+        await t.pumpWidget(const SizedBox());
+        await owner.cleanupFuture;
+      });
+    }
+  }
+
+  testWidgets(
+    'retained preview control cannot follow a receipt to another owner',
+    (t) async {
+      final records = ready(), host = SdkHost()..reviewed = true;
+      final owner = previewOwner(records, host);
+      await owner.load('/sdk');
+      await owner.reviewSdk(owner.request!);
+      final receipt = owner.result!;
+      await t.pumpWidget(
+        MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: owner)),
+      );
+      final button = find.widgetWithText(
+        OutlinedButton,
+        'Preview diagnostics request',
+      );
+      await reveal(t, button);
+      final press = t.widget<OutlinedButton>(button).onPressed!;
+      final otherHost = SdkHost()..held = Completer();
+      otherHost.held!.complete(receipt);
+      final other = previewOwner(records, otherHost);
+      await other.load('/sdk');
+      await other.reviewSdk(other.request!);
+      expect(other.result, same(receipt));
+      await t.pumpWidget(
+        MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: other)),
+      );
+      await owner.cleanupFuture;
+      final writes = records.writes.length;
+      press();
+      await t.pumpAndSettle();
+      expect(other.diagnosticsPreview, isNull);
+      expect(records.writes, hasLength(writes));
+      await reveal(t, button);
+      await t.tap(button);
+      await t.pumpAndSettle();
+      expect(other.diagnosticsPreview, isNotNull);
+      expect(otherHost.calls, 1);
+      await t.pumpWidget(const SizedBox());
+      await other.cleanupFuture;
+    },
+  );
+
   testWidgets('discard clears only the current request and keeps SDK review', (
     t,
   ) async {
