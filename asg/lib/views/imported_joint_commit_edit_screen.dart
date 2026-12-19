@@ -68,6 +68,14 @@ class _ImportedJointCommitEditScreenState
       !owner.isDisposed &&
       owner.destinationRevision == revision;
 
+  bool _currentRoute(BuildContext target) =>
+      target.mounted && ModalRoute.of(target)?.isCurrent == true;
+
+  void _answer(BuildContext dialog, bool allowed) {
+    // A dismissed read can still be mounted over a new creation prompt.
+    if (_currentRoute(dialog)) Navigator.pop(dialog, allowed);
+  }
+
   Future<void> _pick(
     ImportedJointCommitEditController owner,
     int revision,
@@ -86,6 +94,7 @@ class _ImportedJointCommitEditScreenState
   ) async {
     bool current() =>
         _current(owner, revision) &&
+        _currentRoute(context) &&
         identical(owner.readReview, reviewed) &&
         owner.canReview;
     if (!current()) return;
@@ -116,11 +125,11 @@ class _ImportedJointCommitEditScreenState
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Read original copy'),
           ),
         ],
@@ -168,6 +177,7 @@ class _ImportedJointCommitEditScreenState
   ) async {
     bool current() =>
         _current(owner, revision) &&
+        _currentRoute(context) &&
         identical(owner.draft, request) &&
         _destination.text == request.destination &&
         owner.canPrepare;
@@ -189,11 +199,11 @@ class _ImportedJointCommitEditScreenState
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Create proposed copy'),
           ),
         ],
@@ -204,9 +214,18 @@ class _ImportedJointCommitEditScreenState
     }
   }
 
-  Future<void> _acknowledge() async {
-    final owner = c, record = c.history;
-    if (record == null || !owner.canAcknowledge) return;
+  Future<void> _acknowledge(
+    ImportedJointCommitEditController owner,
+    ImportedJointCommitEditRecord record,
+  ) async {
+    bool current() =>
+        mounted &&
+        identical(owner, c) &&
+        !owner.isDisposed &&
+        _currentRoute(context) &&
+        identical(owner.history, record) &&
+        owner.canAcknowledge;
+    if (!current()) return;
     var checked = false;
     final confirmed = await showDialog<bool>(
       context: context,
@@ -225,7 +244,11 @@ class _ImportedJointCommitEditScreenState
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 value: checked,
-                onChanged: (value) => setLocal(() => checked = value ?? false),
+                onChanged: (value) {
+                  if (_currentRoute(context)) {
+                    setLocal(() => checked = value ?? false);
+                  }
+                },
                 title: const Text(
                   'I inspected the destination and confirmed the previous copy worker has stopped.',
                 ),
@@ -234,21 +257,22 @@ class _ImportedJointCommitEditScreenState
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context, false),
+              onPressed: () => _answer(context, false),
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: checked ? () => Navigator.pop(context, true) : null,
+              onPressed: checked
+                  ? () {
+                      if (checked) _answer(context, true);
+                    }
+                  : null,
               child: const Text('Acknowledge inspection'),
             ),
           ],
         ),
       ),
     );
-    if (confirmed == true &&
-        mounted &&
-        identical(owner, c) &&
-        !owner.isDisposed) {
+    if (confirmed == true && checked && current()) {
       await owner.acknowledge(record, inspectedAndStopped: true);
     }
   }
@@ -268,7 +292,7 @@ class _ImportedJointCommitEditScreenState
     if (selected == null || history.needsRecovery || !current()) return null;
     return () {
       // A second activation can arrive before the pushed page builds.
-      if (!current() || ModalRoute.of(context)?.isCurrent != true) return;
+      if (!current() || !_currentRoute(context)) return;
       if (owner.workerBlocked) {
         // Foreign leases can change without notifying this screen. Retire this
         // tap and let a fresh one check again after the worker finishes.
@@ -477,9 +501,9 @@ class _ImportedJointCommitEditScreenState
                     onPressed: c.stop,
                     child: Text(c.reviewing ? 'Stop review' : 'Stop copy'),
                   ),
-                if (c.canAcknowledge)
+                if (history != null && owner.canAcknowledge)
                   OutlinedButton(
-                    onPressed: _acknowledge,
+                    onPressed: () => _acknowledge(owner, history),
                     child: const Text('Confirm recovery inspection'),
                   ),
               ],

@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/controllers/imported_joint_commit_edit_controller.dart';
+import 'package:asg/models/imported_joint_commit_edit_observation.dart';
 import 'package:asg/views/imported_joint_commit_edit_screen.dart';
 
 import 'imported_joint_commit_copy_store_test.dart' show JointCopyRecords;
 import 'imported_joint_commit_edit_store_test.dart'
     show jointEditFixture, JointEditHost, activeJointEdit, closeEditFixture;
+import 'imported_joint_commit_edit_wire_test.dart' show jointEditReceipt;
 import 'imported_joint_commit_copy_recheck_controller_test.dart'
     show JointRecheckHost;
 
@@ -15,6 +19,8 @@ const _review = 'Review proposed copy';
 const _read = 'Read original copy';
 const _prepare = 'Prepare proposed copy';
 const _create = 'Create proposed copy';
+const _recover = 'Confirm recovery inspection';
+const _acknowledge = 'Acknowledge inspection';
 
 Future<void> _tap(WidgetTester tester, String label) async {
   await tester.tap(find.text(label));
@@ -22,7 +28,12 @@ Future<void> _tap(WidgetTester tester, String label) async {
 }
 
 VoidCallback _action(WidgetTester tester, String label) => tester
-    .widget<FilledButton>(find.widgetWithText(FilledButton, label))
+    .widget<ButtonStyleButton>(
+      find.ancestor(
+        of: find.text(label),
+        matching: find.bySubtype<ButtonStyleButton>(),
+      ),
+    )
     .onPressed!;
 
 void _screenTest(
@@ -65,6 +76,177 @@ void _screenTest(
 }
 
 void main() {
+  for (final answer in [_read, 'Cancel', 'disposed']) {
+    _screenTest('dismissed read cannot answer creation ($answer)', (
+      tester,
+      c,
+      field,
+      reader,
+      writer,
+      records,
+    ) async {
+      await _tap(tester, _review);
+      await _tap(tester, _read);
+      final prepare = _action(tester, _prepare);
+      final draft = c.draft!, before = Map.of(records.values);
+      records.updatesSeen.clear();
+      await _tap(tester, _review);
+      final late = _action(tester, answer == 'Cancel' ? 'Cancel' : _read);
+      _action(tester, 'Cancel')();
+      if (answer == 'disposed') await tester.pumpAndSettle();
+      // The outgoing read dialog can still be mounted while creation is on top.
+      prepare();
+      late();
+      await tester.pumpAndSettle();
+      expect(writer.calls, 0);
+      expect(reader.calls, 1);
+      expect(records.updatesSeen, isEmpty);
+      expect(records.values, before);
+      expect(c.draft, same(draft));
+      expect(find.text(_create), findsOneWidget);
+      await _tap(tester, _create);
+      expect(writer.calls, 1);
+      expect(c.history!.lastPrepared!.request.digest, draft.digest);
+    });
+  }
+
+  for (final label in [_review, _prepare, _recover]) {
+    _screenTest('one prompt and one cancel for $label', (
+      tester,
+      c,
+      field,
+      reader,
+      writer,
+      records,
+    ) async {
+      if (label != _review) {
+        await _tap(tester, _review);
+        await _tap(tester, _read);
+      }
+      if (label == _recover) {
+        writer.fail = true;
+        await _tap(tester, _prepare);
+        await _tap(tester, _create);
+      }
+      final open = _action(tester, label);
+      final before = Map.of(records.values);
+      final reads = reader.calls, writes = writer.calls;
+      records.updatesSeen.clear();
+      open();
+      open();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog, skipOffstage: false), findsOneWidget);
+      await _tap(tester, 'Cancel');
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(records.values, before);
+      expect(records.updatesSeen, isEmpty);
+      expect(reader.calls, reads);
+      expect(writer.calls, writes);
+      expect(c.store.readBusy, isFalse);
+    });
+  }
+
+  _screenTest('only current checked recovery can acknowledge inspection', (
+    tester,
+    c,
+    field,
+    reader,
+    writer,
+    records,
+  ) async {
+    await _tap(tester, _review);
+    await _tap(tester, _read);
+    writer.fail = true;
+    await _tap(tester, _prepare);
+    await _tap(tester, _create);
+    final old = _action(tester, _recover);
+    await c.load();
+    await tester.pumpAndSettle();
+    final before = Map.of(records.values);
+    records.updatesSeen.clear();
+    old();
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    final open = _action(tester, _recover);
+    open();
+    await tester.pumpAndSettle();
+    final check = find.byType(CheckboxListTile);
+    await tester.tap(check);
+    await tester.pumpAndSettle();
+    final late = _action(tester, _acknowledge);
+    _action(tester, 'Cancel')();
+    open();
+    late();
+    await tester.pumpAndSettle();
+    expect(c.history!.needsRecovery, isTrue);
+    expect(tester.widget<CheckboxListTile>(check).value, isFalse);
+    await tester.tap(check);
+    await tester.pumpAndSettle();
+    final unchecked = _action(tester, _acknowledge);
+    await tester.tap(check);
+    await tester.pumpAndSettle();
+    unchecked();
+    await tester.pumpAndSettle();
+    expect(c.history!.needsRecovery, isTrue);
+    expect(records.updatesSeen, isEmpty);
+    expect(records.values, before);
+    await tester.tap(check);
+    await tester.pumpAndSettle();
+    await _tap(tester, _acknowledge);
+    expect(c.history!.needsRecovery, isFalse);
+    expect(c.history!.lastPrepared, isNull);
+    expect(writer.calls, 1);
+    expect(reader.calls, 1);
+  });
+
+  _screenTest('single creation prompt keeps Stop and the last working copy', (
+    tester,
+    c,
+    field,
+    reader,
+    writer,
+    records,
+  ) async {
+    await _tap(tester, _review);
+    await _tap(tester, _read);
+    await _tap(tester, _prepare);
+    await _tap(tester, _create);
+    final first = c.history!.lastPrepared!;
+    await c.load();
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '/next');
+    await tester.pumpAndSettle();
+    await _tap(tester, _review);
+    await _tap(tester, _read);
+    final receipt = jointEditReceipt(c.draft!);
+    final gate = writer.gate = Completer<ImportedJointCommitEditObservation>();
+    try {
+      final open = _action(tester, _prepare);
+      open();
+      open();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(_create).last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(writer.calls, 2);
+      expect(find.byType(AlertDialog), findsNothing);
+      await tester.tap(find.text('Stop copy'));
+      await tester.pump();
+      expect(writer.cancels, 1);
+      expect(c.store.readBusy, isTrue);
+    } finally {
+      gate.complete(receipt);
+      await tester.pumpAndSettle();
+    }
+    expect(c.store.readBusy, isFalse);
+    expect(c.history!.needsRecovery, isTrue);
+    expect(c.history!.lastPrepared!.request.digest, first.request.digest);
+    expect(
+      c.history!.latest!.observation!.requestDigest,
+      receipt.requestDigest,
+    );
+  });
+
   for (final change in ['queued', 'programmatic', 'before tap']) {
     _screenTest('edit and reversal withdraw original read consent ($change)', (
       tester,

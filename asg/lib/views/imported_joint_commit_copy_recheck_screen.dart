@@ -42,9 +42,28 @@ class _ImportedJointCommitCopyRecheckScreenState
     super.dispose();
   }
 
-  Future<void> _confirmRead() async {
-    final owner = c, request = c.request;
-    if (request == null || !owner.checkRecheckAction(request)) return;
+  void _answer(BuildContext dialog, bool allowed) {
+    if (dialog.mounted && ModalRoute.of(dialog)?.isCurrent == true) {
+      Navigator.pop(dialog, allowed);
+    }
+  }
+
+  VoidCallback? _readEntry() {
+    final owner = c, request = owner.request;
+    if (request == null || !owner.canRecheck) return null;
+    return () => _confirmRead(owner, request);
+  }
+
+  Future<void> _confirmRead(
+    ImportedJointCommitCopyRecheckController owner,
+    ImportedJointCommitCopyRecheckRequest request,
+  ) async {
+    if (!mounted ||
+        !identical(owner, c) ||
+        ModalRoute.of(context)?.isCurrent != true ||
+        !owner.checkRecheckAction(request)) {
+      return;
+    }
     final accepted = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -58,20 +77,22 @@ class _ImportedJointCommitCopyRecheckScreenState
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Confirm read-only check'),
           ),
         ],
       ),
     );
+    // Even cancellation may reveal a silent change to the saved inputs.
     if (mounted &&
         identical(owner, c) &&
         owner.checkRecheckAction(request) &&
-        accepted == true) {
+        accepted == true &&
+        ModalRoute.of(context)?.isCurrent == true) {
       await owner.recheck(request);
     }
   }
@@ -147,7 +168,7 @@ class _ImportedJointCommitCopyRecheckScreenState
                 child: const Text('Reload copy review'),
               ),
               FilledButton(
-                onPressed: c.canRecheck ? _confirmRead : null,
+                onPressed: _readEntry(),
                 child: const Text('Read all copy contents once'),
               ),
               if (c.canStop)

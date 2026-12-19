@@ -25,11 +25,14 @@ class ImportedJointCommitCopyScreen extends StatefulWidget {
 
 class _CopyState extends State<ImportedJointCommitCopyScreen> {
   final destination = TextEditingController();
+  String _lastDestination = '';
+  int _destinationRevision = 0;
   int _entryRevision = 0;
   ImportedJointCommitCopyController get c => widget.controller;
   @override
   void initState() {
     super.initState();
+    destination.addListener(_destinationChanged);
     unawaited(c.load());
   }
 
@@ -38,6 +41,7 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
     super.didUpdateWidget(old);
     if (!identical(old.controller, c)) {
       old.controller.dispose();
+      _lastDestination = '';
       destination.clear();
       unawaited(c.load());
     }
@@ -45,18 +49,36 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
 
   @override
   void dispose() {
+    destination.removeListener(_destinationChanged);
     destination.dispose();
     c.dispose();
     super.dispose();
   }
 
-  Future<void> _prepare(ImportedJointCommitCopyRequest draft) async {
-    final owner = c;
+  void _destinationChanged() {
+    // Controller and picker writes bypass onChanged. Ignore selection changes.
+    if (destination.text == _lastDestination) return;
+    _lastDestination = destination.text;
+    _destinationRevision++;
+    c.invalidateDraft();
+  }
+
+  void _answer(BuildContext dialog, bool allowed) {
+    if (dialog.mounted && ModalRoute.of(dialog)?.isCurrent == true) {
+      Navigator.pop(dialog, allowed);
+    }
+  }
+
+  Future<void> _prepare(
+    ImportedJointCommitCopyController owner,
+    ImportedJointCommitCopyRequest draft,
+  ) async {
     bool current() {
       if (!mounted ||
           !identical(owner, c) ||
-          !owner.canPrepare ||
-          !identical(owner.draft, draft)) {
+          ModalRoute.of(context)?.isCurrent != true ||
+          !identical(owner.draft, draft) ||
+          !owner.canPrepare) {
         return false;
       }
       if (destination.text == draft.destination) return true;
@@ -76,11 +98,11 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Prepare original-only copy'),
           ),
         ],
@@ -91,9 +113,12 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
     }
   }
 
-  Future<void> _acknowledge() async {
-    final owner = c, history = c.history;
-    if (history == null) return;
+  Future<void> _acknowledge(
+    ImportedJointCommitCopyController owner,
+    ImportedJointCommitCopyRecord history,
+  ) async {
+    bool current() => _showing(owner, history) && owner.canAcknowledge;
+    if (!current()) return;
     final accepted = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -103,20 +128,17 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('I inspected and confirmed it stopped'),
           ),
         ],
       ),
     );
-    if (accepted == true &&
-        mounted &&
-        identical(owner, c) &&
-        !owner.isDisposed) {
+    if (accepted == true && current()) {
       await owner.acknowledge(history, inspectedAndStopped: true);
     }
   }
@@ -225,9 +247,43 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: c,
-    builder: (context, _) => Scaffold(
+  Widget build(BuildContext context) =>
+      AnimatedBuilder(animation: c, builder: (context, _) => _body(c));
+
+  Widget _body(ImportedJointCommitCopyController owner) {
+    final history = owner.history, draft = owner.draft;
+    final revision = _destinationRevision;
+    bool currentField() =>
+        mounted &&
+        identical(owner, c) &&
+        !owner.isDisposed &&
+        identical(owner.history, history);
+
+    Future<void> pick() async {
+      bool current() =>
+          currentField() &&
+          identical(owner.draft, draft) &&
+          revision == _destinationRevision &&
+          ModalRoute.of(context)?.isCurrent == true;
+      if (!current()) return;
+      final value = await owner.pickDestination();
+      if (!current() || value == null) return;
+      if (value == destination.text) {
+        _destinationRevision++;
+        owner.invalidateDraft();
+      } else {
+        destination.text = value;
+      }
+    }
+
+    Future<void> review() async {
+      // A tap can follow typing before the next frame. Review the visible text.
+      if (currentField() && ModalRoute.of(context)?.isCurrent == true) {
+        await owner.review(destination.text);
+      }
+    }
+
+    return Scaffold(
       appBar: AppBar(title: const Text('Joint original-only copy')),
       body: ListView(
         padding: const EdgeInsets.all(24),
@@ -245,34 +301,33 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
             TextField(
               controller: destination,
               enabled: !c.busy,
-              onChanged: (_) => c.invalidateDraft(),
+              onChanged: (value) {
+                // A queued change can precede the field becoming disabled.
+                if (currentField() && value != destination.text) {
+                  _destinationRevision++;
+                  owner.invalidateDraft();
+                }
+              },
               decoration: const InputDecoration(
                 labelText: 'Separate destination parent',
               ),
             ),
             OutlinedButton(
-              onPressed: c.canPick
-                  ? () async {
-                      final owner = c;
-                      final value = await owner.pickDestination();
-                      if (mounted && identical(owner, c) && value != null) {
-                        destination.text = value;
-                        owner.invalidateDraft();
-                      }
-                    }
-                  : null,
+              onPressed: owner.canPick ? pick : null,
               child: const Text('Choose destination parent'),
             ),
             OutlinedButton(
-              onPressed: c.canReview ? () => c.review(destination.text) : null,
+              onPressed: owner.canReview ? review : null,
               child: const Text('Review exact destination'),
             ),
-            if (c.draft case final draft?) ...[
+            if (draft != null) ...[
               SelectableText(
                 'Destination: ${draft.destination}\nRequest SHA-256: ${draft.digest}\nDocument context SHA-256: ${draft.documentContextDigest}',
               ),
               FilledButton(
-                onPressed: c.canPrepare ? () => _prepare(draft) : null,
+                onPressed: owner.canPrepare
+                    ? () => _prepare(owner, draft)
+                    : null,
                 child: const Text('Confirm original-only copy'),
               ),
             ],
@@ -289,7 +344,7 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
             onPressed: _reviewEntry(proposed: false),
             child: const Text('Review read-only joint copy recheck'),
           ),
-          if (c.history case final history?) ...[
+          if (history != null) ...[
             Text('Retained attempts: ${history.attempts.length}'),
             if (history.lastPrepared case final previous?)
               SelectableText(
@@ -301,7 +356,9 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
               ),
             if (history.needsRecovery)
               OutlinedButton(
-                onPressed: !c.busy && !c.cleanupUncertain ? _acknowledge : null,
+                onPressed: owner.canAcknowledge
+                    ? () => _acknowledge(owner, history)
+                    : null,
                 child: const Text('Review manual recovery acknowledgement'),
               ),
 
@@ -319,6 +376,6 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
           ),
         ],
       ),
-    ),
-  );
+    );
+  }
 }
