@@ -54,6 +54,179 @@ class SuppliedSourceAdvisoryController
 }
 
 void main() {
+  const target = 'Review saved public commit target',
+      source = 'Review committed-source read',
+      plan = 'Review linked-source planning',
+      use = 'Use draft commit target',
+      read = 'Read committed source',
+      open = 'Open local plan';
+
+  Future<(ImportedLinkedCommitSourceController, SourceHost)> mount(
+    WidgetTester t, {
+    bool observed = false,
+  }) async {
+    final records = await indexRecords(), host = SourceHost();
+    records.values[PublicGitRefSelectionStore.key('/project')] =
+        publicLocalRecord();
+    final head = await readyHead(records),
+        c = sourceController(records, head, host);
+    addTearDown(() => closeSource(c, head));
+    if (observed) await readSource(c);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ImportedLinkedCommitSourcePanel(
+              root: c.root,
+              records: records,
+              head: head,
+              controller: c,
+              inspection: sourceInspection,
+            ),
+          ),
+        ),
+      ),
+    );
+    return (c, host);
+  }
+
+  VoidCallback entry(WidgetTester t, String label) => t
+      .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, label))
+      .onPressed!;
+  VoidCallback answer(WidgetTester t, String label) => t
+      .widget<ButtonStyleButton>(
+        find.widgetWithText(
+          label == 'Cancel' ? TextButton : FilledButton,
+          label,
+        ),
+      )
+      .onPressed!;
+
+  for (final (first, reply, second, confirm) in [
+    (target, use, source, read),
+    (target, 'Cancel', source, read),
+    (source, read, target, use),
+    (plan, open, source, read),
+    (target, use, plan, open),
+  ]) {
+    testWidgets('dismissed $reply cannot answer $second', (t) async {
+      final (c, host) = await mount(
+        t,
+        observed: first == plan || second == plan,
+      );
+      final before = host.calls;
+      final next = entry(t, second);
+      entry(t, first)();
+      await t.pumpAndSettle();
+      final late = answer(t, reply);
+      answer(t, 'Cancel')();
+      await t.pump();
+      expect(c.confirming, isFalse);
+      // The dismissed dialog remains mounted during its exit animation.
+      next();
+      await t.pump();
+      expect(c.confirming, isTrue);
+      late();
+      await t.pumpAndSettle();
+      expect(host.calls, before);
+      expect(c.publicTarget, isNull);
+      expect(c.confirming, isTrue);
+      answer(t, confirm)();
+      await t.pumpAndSettle();
+      expect(c.confirming, isFalse);
+      expect(host.calls, before + (second == source ? 1 : 0));
+      if (second == target) expect(c.publicTarget, isNotNull);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+
+  for (final action in [target, source, plan]) {
+    testWidgets('queued $action stays with the rendered owner', (t) async {
+      final (old, _) = await mount(t, observed: action == plan);
+      final delayed = entry(t, action);
+      final (current, host) = await mount(t, observed: action == plan);
+      expect(old.isDisposed, isTrue);
+      delayed();
+      await t.pumpAndSettle();
+      expect(current.confirming, isFalse);
+      expect(find.byType(AlertDialog), findsNothing);
+      final fresh = entry(t, action);
+      fresh();
+      fresh();
+      await t.pumpAndSettle();
+      expect(find.byType(AlertDialog, skipOffstage: false), findsOneWidget);
+      answer(t, 'Cancel')();
+      await t.pumpAndSettle();
+      expect(current.confirming, isFalse);
+      expect(host.calls, action == plan ? 1 : 0);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+
+  for (final (action, reply) in [(target, use), (source, read), (plan, open)]) {
+    testWidgets('disposed $reply is inert', (t) async {
+      final (_, host) = await mount(t, observed: action == plan);
+      entry(t, action)();
+      await t.pumpAndSettle();
+      final approve = answer(t, reply), cancel = answer(t, 'Cancel');
+      await t.pumpWidget(const SizedBox());
+      expect(approve, returnsNormally);
+      expect(cancel, returnsNormally);
+      expect(host.calls, action == plan ? 1 : 0);
+    });
+    for (final when in ['entry', 'preparation', 'approval']) {
+      testWidgets('covered $action withdraws $when and allows retry', (
+        t,
+      ) async {
+        final (c, host) = await mount(t, observed: action == plan);
+        final ctx = t.element(find.byType(ImportedLinkedCommitSourcePanel));
+        final start = entry(t, action);
+        void cover() {
+          showDialog<void>(
+            context: ctx,
+            builder: (_) => const AlertDialog(title: Text('Another review')),
+          );
+        }
+
+        if (when == 'entry') {
+          cover();
+          start();
+        } else if (when == 'preparation') {
+          void onReady() {
+            if (c.confirming) {
+              c.removeListener(onReady);
+              cover();
+            }
+          }
+
+          c.addListener(onReady);
+          start();
+        } else {
+          start();
+          await t.pumpAndSettle();
+          answer(t, reply)();
+          cover();
+        }
+        await t.pumpAndSettle();
+        expect(host.calls, action == plan ? 1 : 0);
+        expect(c.publicTarget, isNull);
+        expect(c.confirming, isFalse);
+        expect(find.byType(AlertDialog, skipOffstage: false), findsOneWidget);
+        expect(find.text('Another review'), findsOneWidget);
+        Navigator.pop(ctx);
+        await t.pumpAndSettle();
+        entry(t, action)();
+        await t.pumpAndSettle();
+        expect(c.confirming, isTrue);
+        answer(t, 'Cancel')();
+        await t.pumpAndSettle();
+        expect(c.confirming, isFalse);
+        expect(t.takeException(), isNull);
+        await t.pumpWidget(const SizedBox());
+      });
+    }
+  }
   testWidgets(
     'production committed source entry navigates with no request until explicit Send',
     (tester) async {
