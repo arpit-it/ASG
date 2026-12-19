@@ -21,11 +21,14 @@ class ImportedAdvisoryScreen extends StatefulWidget {
 
 class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
   final _question = TextEditingController();
+  String _lastQuestion = '';
+  int _questionRevision = 0;
   bool _leaveDialogOpen = false;
   ImportedAdvisoryController get c => widget.controller;
   @override
   void initState() {
     super.initState();
+    _question.addListener(_trackQuestion);
     c.load();
   }
 
@@ -39,11 +42,31 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
     }
   }
 
+  void _trackQuestion() {
+    if (_question.text == _lastQuestion) return;
+    _lastQuestion = _question.text;
+    _questionRevision++;
+  }
+
+  bool _currentPage(ImportedAdvisoryController owner) =>
+      mounted &&
+      identical(owner, c) &&
+      !owner.isDisposed &&
+      ModalRoute.of(context)?.isCurrent == true;
+
+  void _answer(BuildContext dialog, bool approved) {
+    if (dialog.mounted && ModalRoute.of(dialog)?.isCurrent == true) {
+      Navigator.pop(dialog, approved);
+    }
+  }
+
   Future<bool> _confirm(
     ImportedAdvisoryRequest request,
     ImportedAdvisoryController owner,
+    int revision,
   ) async {
-    if (!mounted || !identical(owner, c) || owner.isDisposed) return false;
+    bool current() => _currentPage(owner) && revision == _questionRevision;
+    if (!current()) return false;
     final accepted = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -107,20 +130,17 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
+            onPressed: () => _answer(dialogContext, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
+            onPressed: () => _answer(dialogContext, true),
             child: const Text('Send question'),
           ),
         ],
       ),
     );
-    return mounted &&
-        identical(owner, c) &&
-        !owner.isDisposed &&
-        accepted == true;
+    return accepted == true && current();
   }
 
   void _reviewPlanDraft() {
@@ -159,11 +179,11 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
+              onPressed: () => _answer(dialogContext, false),
               child: const Text('Stay'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
+              onPressed: () => _answer(dialogContext, true),
               child: const Text('Leave without saving'),
             ),
           ],
@@ -184,13 +204,32 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
     }
   }
 
-  void _ask() {
-    final owner = c;
-    owner.ask(_question.text, confirm: (request) => _confirm(request, owner));
+  VoidCallback? _recoveryAction(
+    ImportedAdvisoryController owner,
+    VoidCallback action,
+  ) {
+    final answer = owner.unsaved;
+    if (answer == null || owner.busy || owner.cleanupUncertain) return null;
+    return () {
+      if (_currentPage(owner) && identical(answer, owner.unsaved)) action();
+    };
+  }
+
+  VoidCallback? _askAction(ImportedAdvisoryController owner) {
+    if (!owner.canAsk) return null;
+    return () {
+      if (!_currentPage(owner) || !owner.canAsk) return;
+      final revision = _questionRevision;
+      owner.ask(
+        _question.text,
+        confirm: (request) => _confirm(request, owner, revision),
+      );
+    };
   }
 
   @override
   void dispose() {
+    _question.removeListener(_trackQuestion);
     _question.dispose();
     c.dispose();
     super.dispose();
@@ -304,11 +343,11 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
               runSpacing: 8,
               children: [
                 FilledButton(
-                  onPressed: c.canAsk ? _ask : null,
+                  onPressed: _askAction(c),
                   child: const Text('Review and send question'),
                 ),
-                if (c.busy && !c.saving)
-                  OutlinedButton(onPressed: c.stop, child: const Text('Stop')),
+                if (c.stopAction case final stop?)
+                  OutlinedButton(onPressed: stop, child: const Text('Stop')),
                 if (c.canRetryStop && !c.busy)
                   OutlinedButton(
                     onPressed: c.retryStop,
@@ -347,15 +386,11 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
                 spacing: 8,
                 children: [
                   OutlinedButton(
-                    onPressed: c.busy || c.cleanupUncertain
-                        ? null
-                        : c.retrySaving,
+                    onPressed: _recoveryAction(c, c.retrySaving),
                     child: const Text('Retry saving'),
                   ),
                   TextButton(
-                    onPressed: c.busy || c.cleanupUncertain
-                        ? null
-                        : c.discardUnsaved,
+                    onPressed: _recoveryAction(c, c.discardUnsaved),
                     child: const Text('Discard unsaved answer'),
                   ),
                 ],

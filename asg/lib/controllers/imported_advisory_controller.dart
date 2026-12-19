@@ -63,6 +63,7 @@ class ImportedAdvisoryController extends BaseController {
   String draft = '';
   ImportedAdvisoryRecord? saved, unsaved;
   Map<String, String?>? _inputs;
+  Object? _activeQuestion;
   ModelProvider? _provider;
   StreamSubscription<String>? _subscription;
   Completer<void>? _done;
@@ -103,6 +104,7 @@ class ImportedAdvisoryController extends BaseController {
       return;
     }
     _owner = this;
+    _activeQuestion = Object();
     busy = true;
     confirming = true;
     _stopped = false;
@@ -182,6 +184,7 @@ class ImportedAdvisoryController extends BaseController {
     } finally {
       if (_done?.isCompleted == false) _done!.complete();
       _done = null;
+      _activeQuestion = null;
       confirming = false;
       draft = '';
       await _cleanup();
@@ -225,8 +228,20 @@ class ImportedAdvisoryController extends BaseController {
     }
   }
 
+  bool get _canStop =>
+      _activeQuestion != null && !isDisposed && !_stopped && !saving;
+
+  /// Confirmation and streaming belong to one question, even before repaint.
+  void Function()? get stopAction {
+    if (!_canStop) return null;
+    final question = _activeQuestion;
+    return () {
+      if (identical(question, _activeQuestion)) stop();
+    };
+  }
+
   void stop() {
-    if (isDisposed || !busy || saving) return;
+    if (!_canStop) return;
     _stopped = true;
     draft = '';
     error = 'Stopped. Partial answer discarded; saved answer retained. Server inference may continue.';
