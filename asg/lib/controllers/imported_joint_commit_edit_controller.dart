@@ -145,6 +145,8 @@ class ImportedJointCommitEditController extends BaseController {
   Object? _lease;
   int _generation = 0, _notificationDepth = 0;
   int _destinationRevision = 0;
+  // Bind the original-read dialog to the same edits tracked during review.
+  int get destinationRevision => _destinationRevision;
   bool _retired = false, _notifierDisposePending = false;
   @override
   bool get isDisposed => _retired || super.isDisposed;
