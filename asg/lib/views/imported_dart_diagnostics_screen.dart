@@ -42,9 +42,27 @@ class _ImportedDartDiagnosticsScreenState
     super.dispose();
   }
 
-  Future<void> _consent() async {
-    final owner = c, request = c.request;
-    if (request == null || !c.canDiagnose) return;
+  bool _currentPage(ImportedDartDiagnosticsController owner) =>
+      mounted &&
+      identical(owner, c) &&
+      !owner.isDisposed &&
+      ModalRoute.of(context)?.isCurrent == true;
+
+  void _answer(BuildContext dialog, bool approved) {
+    if (dialog.mounted && ModalRoute.of(dialog)?.isCurrent == true) {
+      Navigator.pop(dialog, approved);
+    }
+  }
+
+  Future<void> _consent(
+    ImportedDartDiagnosticsController owner,
+    ImportedDartDiagnosticsRequest request,
+  ) async {
+    if (!_currentPage(owner) ||
+        !identical(owner.request, request) ||
+        !owner.canDiagnose) {
+      return;
+    }
     final agreed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -76,17 +94,21 @@ class _ImportedDartDiagnosticsScreenState
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Run isolated diagnostics'),
           ),
         ],
       ),
     );
-    if (!mounted || !identical(owner, c) || agreed != true) return;
+    if (agreed != true ||
+        !_currentPage(owner) ||
+        !identical(owner.request, request)) {
+      return;
+    }
     await owner.diagnose(request);
   }
 
@@ -108,10 +130,26 @@ class _ImportedDartDiagnosticsScreenState
     ],
   ];
 
-  Future<void> _saveObservation() async {
-    final owner = c;
+  VoidCallback? _saveAction(ImportedDartDiagnosticsController owner) {
+    if (!owner.canPrepareSave) return null;
+    final result = owner.lastObserved;
+    final previous = owner.savedObservation;
+    return () async {
+      if (_currentPage(owner) &&
+          identical(result, owner.lastObserved) &&
+          identical(previous, owner.savedObservation)) {
+        await _saveObservation(owner);
+      }
+    };
+  }
+
+  Future<void> _saveObservation(ImportedDartDiagnosticsController owner) async {
     final selected = owner.prepareObservationSave();
     if (selected == null) return;
+    if (!_currentPage(owner)) {
+      owner.cancelObservationSave(selected);
+      return;
+    }
     final record = selected.record;
     final agreed = await showDialog<bool>(
       context: context,
@@ -149,11 +187,11 @@ class _ImportedDartDiagnosticsScreenState
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: Text(
               selected.previous == null
                   ? 'Save observation locally'
@@ -163,8 +201,7 @@ class _ImportedDartDiagnosticsScreenState
         ],
       ),
     );
-    if (!mounted || !identical(owner, c)) return;
-    if (agreed != true) {
+    if (agreed != true || !_currentPage(owner)) {
       owner.cancelObservationSave(selected);
       return;
     }
@@ -204,6 +241,73 @@ class _ImportedDartDiagnosticsScreenState
         '${d.severity} ${d.code} at ${d.line}:${d.column}: ${d.message}',
       ),
   ];
+
+  List<Widget> _controls() {
+    final owner = c;
+    final request = owner.request;
+    return [
+      TextField(
+        controller: _sdk,
+        enabled: owner.canReview,
+        decoration: const InputDecoration(
+          labelText: 'Installed Dart SDK folder',
+          hintText: '/path/to/dart-sdk',
+        ),
+        onChanged: (_) => owner.clearReview(),
+      ),
+      if (owner.canIncludeCapturedSupport || owner.includeCapturedSupport)
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Include captured Dart support files'),
+          subtitle: const Text(
+            'Opt in to at most 3 other captured files, 32 KiB each and 64 KiB total. Only the selected file is diagnosed; no dependencies are fetched.',
+          ),
+          value: owner.includeCapturedSupport,
+          onChanged: owner.busy
+              ? null
+              : (value) => owner.setIncludeCapturedSupport(value ?? false),
+        ),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          OutlinedButton(
+            onPressed: owner.canReview
+                ? () async {
+                    if (_currentPage(owner)) await owner.reviewSdk(_sdk.text);
+                  }
+                : null,
+            child: const Text('Review SDK identity'),
+          ),
+          FilledButton(
+            onPressed: owner.canDiagnose && request != null
+                ? () => _consent(owner, request)
+                : null,
+            child: const Text('Review diagnostics consent'),
+          ),
+          OutlinedButton(
+            onPressed: _saveAction(owner),
+            child: const Text('Review observation save'),
+          ),
+          OutlinedButton(
+            onPressed: owner.busy ? null : owner.reloadSavedObservation,
+            child: const Text('Reload saved history'),
+          ),
+          if (owner.withdrawSaveAction case final withdraw?)
+            OutlinedButton(
+              onPressed: withdraw,
+              child: const Text('Withdraw save confirmation'),
+            ),
+          if (owner.stopAction case final stop?)
+            FilledButton(
+              onPressed: stop,
+              child: const Text('Stop diagnostics'),
+            ),
+        ],
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: c,
@@ -238,61 +342,7 @@ class _ImportedDartDiagnosticsScreenState
             const Text(
               'Worker cleanup is unconfirmed. Ownership remains held; new work is blocked.',
             ),
-          TextField(
-            controller: _sdk,
-            enabled: c.canReview,
-            decoration: const InputDecoration(
-              labelText: 'Installed Dart SDK folder',
-              hintText: '/path/to/dart-sdk',
-            ),
-            onChanged: (_) => c.clearReview(),
-          ),
-          if (c.canIncludeCapturedSupport || c.includeCapturedSupport)
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Include captured Dart support files'),
-              subtitle: const Text(
-                'Opt in to at most 3 other captured files, 32 KiB each and 64 KiB total. Only the selected file is diagnosed; no dependencies are fetched.',
-              ),
-              value: c.includeCapturedSupport,
-              onChanged: c.busy
-                  ? null
-                  : (value) => c.setIncludeCapturedSupport(value ?? false),
-            ),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton(
-                onPressed: c.canReview
-                    ? () => unawaited(c.reviewSdk(_sdk.text))
-                    : null,
-                child: const Text('Review SDK identity'),
-              ),
-              FilledButton(
-                onPressed: c.canDiagnose ? _consent : null,
-                child: const Text('Review diagnostics consent'),
-              ),
-              OutlinedButton(
-                onPressed: c.canPrepareSave ? _saveObservation : null,
-                child: const Text('Review observation save'),
-              ),
-              OutlinedButton(
-                onPressed: c.busy ? null : c.reloadSavedObservation,
-                child: const Text('Reload saved history'),
-              ),
-              if (c.saving)
-                OutlinedButton(
-                  onPressed: c.withdrawObservationSave,
-                  child: const Text('Withdraw save confirmation'),
-                ),
-              if (c.canStop)
-                FilledButton(
-                  onPressed: c.stop,
-                  child: const Text('Stop diagnostics'),
-                ),
-            ],
-          ),
+          ..._controls(),
           if (c.request case final request?) ...[
             SelectableText('Reviewed SDK: ${request.sdk.root}'),
             Text('Dart version: ${request.sdk.version}'),

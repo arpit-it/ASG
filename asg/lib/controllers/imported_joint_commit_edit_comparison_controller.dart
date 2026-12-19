@@ -350,6 +350,15 @@ class ImportedJointCommitEditComparisonController extends BaseController {
         identical(observation, _result);
   }
 
+  /// A later comparison or SDK handoff can start before the button repaints.
+  Future<void> Function()? get stopAction {
+    if (!canStop) return null;
+    final generation = _generation;
+    return () async {
+      if (generation == _generation) await stop();
+    };
+  }
+
   Future<void> stop() async {
     if (!canStop) return;
     if (_verifyingHandoff) {

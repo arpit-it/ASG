@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:asg/controllers/imported_dart_diagnostics_controller.dart';
 import 'package:asg/views/imported_dart_diagnostics_screen.dart';
 import 'package:asg/models/imported_dart_diagnostics.dart';
 import 'package:asg/services/imported_commit_edit_comparison_store.dart';
@@ -12,7 +13,11 @@ import 'package:asg/services/saved_dart_observation_store.dart';
 import 'imported_commit_edit_comparison_controller_test.dart'
     show comparisonRecords;
 import 'imported_dart_diagnostics_controller_test.dart'
-    show DiagnosticHost, diagnosticController, supportControllerFixture;
+    show
+        DiagnosticHost,
+        diagnosticController,
+        diagnosticSdk,
+        supportControllerFixture;
 
 Future<void> reveal(WidgetTester t, Finder finder) async {
   await t.scrollUntilVisible(
@@ -24,7 +29,230 @@ Future<void> reveal(WidgetTester t, Finder finder) async {
   await t.pump();
 }
 
+const _reviewRun = 'Review diagnostics consent';
+const _reviewSave = 'Review observation save';
+const _run = 'Run isolated diagnostics';
+const _save = 'Save observation locally';
+const _stop = 'Stop diagnostics';
+const _withdraw = 'Withdraw save confirmation';
+
+VoidCallback _press(WidgetTester t, String label) {
+  final button = switch (label) {
+    'Cancel' => TextButton,
+    _reviewSave || _withdraw || 'Review SDK identity' => OutlinedButton,
+    _ => FilledButton,
+  };
+  return t
+      .widget<ButtonStyleButton>(find.widgetWithText(button, label))
+      .onPressed!;
+}
+
+Future<void> _show(
+  WidgetTester t,
+  ImportedDartDiagnosticsController owner,
+) async {
+  await t.pumpWidget(
+    MaterialApp(home: ImportedDartDiagnosticsScreen(controller: owner)),
+  );
+  await t.pumpAndSettle();
+  await owner.reviewSdk('/trusted/sdk');
+  await t.pumpAndSettle();
+  await reveal(t, find.text(_reviewRun));
+}
+
+void _directDiagnosticsActions() {
+  for (final saving in [false, true]) {
+    final open = saving ? _reviewSave : _reviewRun;
+    final approve = saving ? _save : _run;
+    for (final answer in [approve, 'Cancel']) {
+      testWidgets('dismissed $answer cannot settle a later $open', (t) async {
+        final records = await comparisonRecords(), host = DiagnosticHost();
+        final c = diagnosticController(records, host);
+        await _show(t, c);
+        if (saving) await c.diagnose(c.request!);
+        await t.pumpAndSettle();
+        final entry = _press(t, open);
+        entry();
+        await t.pumpAndSettle();
+        final stale = _press(t, answer);
+        _press(t, 'Cancel')();
+        await t.pump();
+        await c.reviewSdk('/trusted/other-sdk');
+        if (saving) await c.diagnose(c.request!);
+        await t.pump();
+        final before = Map.of(records.values), calls = host.calls;
+        entry();
+        final page = t.element(find.byType(ImportedDartDiagnosticsScreen));
+        expect(ModalRoute.of(page)!.isCurrent, isTrue);
+        _press(t, open)();
+        await t.pump();
+        stale();
+        await t.pumpAndSettle();
+        expect(host.calls, calls);
+        expect(records.values, before);
+        expect(find.text(approve), findsOneWidget);
+        expect(find.textContaining('/trusted/other-sdk'), findsWidgets);
+        final fresh = _press(t, approve);
+        fresh();
+        fresh();
+        await t.pumpAndSettle();
+        expect(host.calls, calls + (saving ? 0 : 1));
+        expect(c.resultRequest!.sdk.root, '/trusted/other-sdk');
+        expect(c.savedObservation != null, saving);
+        expect(c.resultCurrent, isTrue);
+        await t.pumpWidget(const SizedBox());
+        await c.cleanupFuture;
+        stale();
+        fresh();
+        await t.idle();
+        expect(t.takeException(), isNull);
+      });
+    }
+
+    testWidgets('covered $open needs a new confirmation', (t) async {
+      final records = await comparisonRecords(), host = DiagnosticHost();
+      final c = diagnosticController(records, host);
+      await _show(t, c);
+      if (saving) await c.diagnose(c.request!);
+      await t.pumpAndSettle();
+      final before = Map.of(records.values), calls = host.calls;
+      final page = t.element(find.byType(ImportedDartDiagnosticsScreen));
+      final entry = _press(t, open);
+      entry();
+      await t.pumpAndSettle();
+      _press(t, approve)();
+      final other = showDialog<void>(
+        context: page,
+        builder: (_) => const AlertDialog(title: Text('Other action')),
+      );
+      await t.pumpAndSettle();
+      expect(host.calls, calls);
+      expect(records.values, before);
+      entry();
+      await t.pumpAndSettle();
+      expect(find.byType(AlertDialog, skipOffstage: false), findsOneWidget);
+      Navigator.of(page).pop();
+      await t.pumpAndSettle();
+      await other;
+      _press(t, open)();
+      await t.pumpAndSettle();
+      _press(t, approve)();
+      await t.pumpAndSettle();
+      expect(host.calls, calls + (saving ? 0 : 1));
+      expect(c.savedObservation != null, saving);
+      await t.pumpWidget(const SizedBox());
+      await c.cleanupFuture;
+    });
+
+    testWidgets('old $open cannot follow a replacement owner', (t) async {
+      final records = await comparisonRecords();
+      final owner = diagnosticController(records, DiagnosticHost());
+      await _show(t, owner);
+      if (saving) await owner.diagnose(owner.request!);
+      await t.pumpAndSettle();
+      final stale = _press(t, open);
+      final review = _press(t, 'Review SDK identity');
+      final host = DiagnosticHost(), next = diagnosticController(records, host);
+      await _show(t, next);
+      if (saving) await next.diagnose(next.request!);
+      await t.pumpAndSettle();
+      final before = Map.of(records.values);
+      stale();
+      await t.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      review();
+      await t.pumpAndSettle();
+      expect(host.reviews, 1);
+      expect(host.calls, saving ? 1 : 0);
+      expect(records.values, before);
+      await t.pumpWidget(const SizedBox());
+      await next.cleanupFuture;
+      stale();
+      review();
+      await t.idle();
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  testWidgets('Stop SDK review cannot cancel a new diagnostics run', (t) async {
+    final records = await comparisonRecords(), host = DiagnosticHost();
+    final c = diagnosticController(records, host);
+    await _show(t, c);
+    await c.diagnose(c.request!);
+    final previous = c.lastObserved!;
+    host.reviewGate = Completer();
+    final review = c.reviewSdk('/trusted/sdk');
+    await t.idle();
+    await t.pump();
+    final stale = _press(t, _stop);
+    host.reviewGate!.complete(diagnosticSdk());
+    await review;
+    host.gate = Completer();
+    final run = c.diagnose(c.request!);
+    await t.idle();
+    expect(host.calls, 2);
+    stale();
+    await t.pump();
+    expect(host.cancels, 0);
+    expect(c.canStop, isTrue);
+    final held = Completer<void>();
+    host.cancellation = () => held.future;
+    final stop = _press(t, _stop);
+    stop();
+    stop();
+    await t.idle();
+    expect(host.cancels, 1);
+    expect(c.store.readBusy, isTrue);
+    held.complete();
+    await run;
+    expect(c.store.readBusy, isFalse);
+    expect(c.lastObserved, same(previous));
+    expect(c.resultCurrent, isFalse);
+    expect(c.canReview, isTrue);
+    await t.pumpWidget(const SizedBox());
+    await c.cleanupFuture;
+  });
+
+  testWidgets('withdrawal cannot cancel a retry of the same save', (t) async {
+    final records = await comparisonRecords(), host = DiagnosticHost();
+    final c = diagnosticController(records, host);
+    await _show(t, c);
+    await c.diagnose(c.request!);
+    final selected = c.prepareObservationSave()!;
+    final before = Map.of(records.values);
+    records.writeGate = Completer();
+    records.failWrites = true;
+    final first = c.saveObservation(selected, consent: true);
+    await t.pump();
+    final stale = _press(t, _withdraw);
+    records.writeGate!.complete();
+    expect(await first, isFalse);
+    expect(c.prepareObservationSave(), same(selected));
+    records.failWrites = false;
+    records.writeGate = Completer();
+    final retry = c.saveObservation(selected, consent: true);
+    await t.idle();
+    stale();
+    await t.pump();
+    expect(c.saveError, isNull);
+    final withdraw = _press(t, _withdraw);
+    withdraw();
+    withdraw();
+    records.writeGate!.complete();
+    expect(await retry, isFalse);
+    expect(c.saveError, contains('withdrawn'));
+    expect(records.values, before);
+    final fresh = c.prepareObservationSave()!;
+    expect(fresh, isNot(same(selected)));
+    expect(await c.saveObservation(fresh, consent: true), isTrue);
+    expect(host.calls, 1);
+    await t.pumpWidget(const SizedBox());
+    await c.cleanupFuture;
+  });
+}
+
 void main() {
+  group('direct diagnostics actions', _directDiagnosticsActions);
   testWidgets(
     'captured support opt-in has separate exact consent and historical scope without restored consent',
     (t) async {

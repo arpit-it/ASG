@@ -42843,3 +42843,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F20 / #404 saved rechecks, commit reads and planning actions delivered by PR #1377 on signed main `252f9ef7`. Fresh review 6422206343 and required GitHub Actions run 50457826396 covered `00f2601b`.
 
   - **F20-JO1 and CE01-LDR1 / #404, keep Stop and withdrawal on the displayed diagnostics operation** — Started. A delayed Stop must leave a later operation alone, including a change of operation type before repaint. Keep the correct Stop available when a queued folder edit invalidates the result. Repeated cancellation must reach an active SDK host once, and cancelling a preparation must leave the idle host alone. Retain the lease until settlement and reject late results. Test all four transitions with supplied SDK fixtures. A previous linked Stop or save withdrawal must not affect a replacement operation. Dismissed confirmation and cancellation buttons cannot answer a later SDK read, analysis or save prompt. Only a current owner and active page may proceed. Preserve ordinary withdrawal, cleanup and retry.
+
+  - F20-JO1 and CE01-LDR1 / #404 SDK and linked diagnostics controls delivered by PR #1378 on signed main `836484fa`. Fresh review 6422348249 and required GitHub Actions run 50460952956 covered `e13a6e85`.
+
+  - **F20 CE01-DGL1 and JV1 / #404, keep direct diagnostics and joint comparison controls current** — Started. Reject stale replies, cancelled dialogs, replacement owners and an earlier Stop or withdrawal while preserving fresh actions, cleanup and retry.

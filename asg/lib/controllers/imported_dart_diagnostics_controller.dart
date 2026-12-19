@@ -164,6 +164,16 @@ class ImportedDartDiagnosticsController extends BaseController {
     update();
   }
 
+  /// A failed save can be retried with the same selection. Only the displayed
+  /// attempt can be withdrawn by its button.
+  void Function()? get withdrawSaveAction {
+    if (isDisposed || !_saving || _saveReview == null) return null;
+    final epoch = _saveEpoch;
+    return () {
+      if (epoch == _saveEpoch) withdrawObservationSave();
+    };
+  }
+
   void withdrawObservationSave() {
     if (isDisposed || !_saving || _saveReview == null) return;
     _revokeSaveReview();
@@ -180,7 +190,7 @@ class ImportedDartDiagnosticsController extends BaseController {
       return false;
     }
     if (!canPrepareSave || !identical(_saveReview, selected)) return false;
-    final epoch = _saveEpoch;
+    final epoch = ++_saveEpoch;
     _busy = true;
     _saving = true;
     _saveError = null;
@@ -410,6 +420,15 @@ class ImportedDartDiagnosticsController extends BaseController {
       _releaseIfSafe();
       update();
     }
+  }
+
+  /// The SDK review and its later diagnostic run have separate Stop actions.
+  Future<void> Function()? get stopAction {
+    if (!canStop) return null;
+    final generation = _generation;
+    return () async {
+      if (generation == _generation) await stop();
+    };
   }
 
   Future<void> stop() async {
