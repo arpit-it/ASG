@@ -36,6 +36,74 @@ VoidCallback _press(WidgetTester tester, String label) => tester
     .onPressed!;
 
 void main() {
+  testWidgets(
+    'retained Stop cannot cancel a new joint recheck of identical inputs',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(1000, 2400);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      final records = await jointRecheckRecords();
+      final host = fixture.JointRecheckHost()..gate = Completer();
+      final owner = ImportedJointCommitCopyRecheckController(
+        root: '/project',
+        store: ImportedJointCommitCopyRecheckStore(records),
+        host: host,
+        recheckId: () => '1' * 32,
+      );
+      await t.pumpWidget(
+        MaterialApp(
+          home: ImportedJointCommitCopyRecheckScreen(controller: owner),
+        ),
+      );
+      await t.pumpAndSettle();
+      records.updatesSeen.clear();
+      final request = owner.request!;
+      final first = owner.recheck(request);
+      await t.idle();
+      await t.pump();
+      final stale = _press(t, 'Stop recheck');
+      host.gate!.complete(host.value(request));
+      await first;
+      final previous = owner.result!;
+
+      // Start a new read before the previous Stop button repaints.
+      await owner.load();
+      final next = owner.request!;
+      expect(next, isNot(same(request)));
+      expect(next.requestJson, request.requestJson);
+      host.gate = Completer();
+      final pending = owner.recheck(next);
+      await t.idle();
+      expect(host.calls, 2);
+      stale();
+      await t.pump();
+      expect(host.cancels, 0);
+      expect(owner.canStop, isTrue);
+      final current = _press(t, 'Stop recheck');
+      current();
+      current();
+      await t.idle();
+      expect(host.cancels, 1);
+      expect(owner.store.readBusy, isTrue);
+      host.gate!.complete(host.value(next));
+      await pending;
+      expect(owner.store.readBusy, isFalse);
+      expect(owner.resultCurrent, isFalse);
+      expect(owner.result, same(previous));
+      expect(owner.resultRequest, same(request));
+      expect(owner.lastObservedRequest, same(next));
+      expect(records.updatesSeen, everyElement(isEmpty));
+      await t.pumpWidget(const SizedBox());
+      await owner.cleanupFuture;
+      final cancels = host.cancels;
+      stale();
+      current();
+      await t.idle();
+      expect(host.cancels, cancels);
+    },
+  );
+
   for (final action in [
     'double tap',
     'late Yes',

@@ -42851,3 +42851,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F20 CE01-DGL1 and JV1 / #404 direct diagnostics and joint comparison controls delivered by PR #1379 on signed main `db4f2467`. Fresh review 6422574722 and required GitHub Actions run 50466188513 covered `7b15faa9`.
 
   - **F20 CE01-ECL1 and LECL1 / #404, keep edited-copy controls on the displayed read** — Started. Bind direct and linked Stop to the displayed operation. Require the same linked request, owner and current dialog for permission. Verify dismissed replies and replaced requests cannot authorize another read, fresh approval reads once and cancellation preserves history.
+
+  - F20 CE01-ECL1 and LECL1 / #404 edited-copy comparison controls delivered by PR #1380 on signed main `7c77a51b`. Fresh review 6422614277 and required GitHub Actions run 50467039151 covered `7aee4dab`.
+
+  - **F20 CE01-CRL1, LRL1 and JO1 / #404, bind Stop to each saved-copy recheck** — Started. Ignore retained Stop from a previous direct, linked or joint read. A fresh Stop cancels once, holds ownership through settlement and preserves historical observations without writes.
