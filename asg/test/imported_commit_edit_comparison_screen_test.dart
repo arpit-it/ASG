@@ -16,6 +16,69 @@ import 'imported_commit_copy_screen_test.dart' show reveal;
 import 'imported_plan_test.dart' show finding;
 
 void main() {
+  testWidgets('retained Stop cannot cancel a later direct comparison', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(1200, 2600);
+    addTearDown(t.view.resetDevicePixelRatio);
+    addTearDown(t.view.resetPhysicalSize);
+    final records = await fixture.comparisonRecords();
+    final host = fixture.ComparisonHost()..gate = Completer();
+    final owner = fixture.comparisonController(records, host);
+    await t.pumpWidget(
+      MaterialApp(home: ImportedCommitEditComparisonScreen(controller: owner)),
+    );
+    await t.pumpAndSettle();
+    VoidCallback stop() => t
+        .widget<FilledButton>(
+          find.widgetWithText(FilledButton, 'Stop comparison'),
+        )
+        .onPressed!;
+    final request = owner.request!;
+    final first = owner.compare(request);
+    await t.idle();
+    await t.pump();
+    final stale = stop();
+    host.gate!.complete(fixture.comparisonResult(request));
+    await first;
+    final previous = owner.lastObserved!;
+
+    // Start the replacement before the old button repaints.
+    await owner.load();
+    expect(owner.request, isNot(same(request)));
+    host.gate = Completer();
+    final cleanup = Completer<void>();
+    host.cancellation = () => cleanup.future;
+    final pending = owner.compare(owner.request!);
+    await t.idle();
+    expect(host.calls, 2);
+    stale();
+    await t.pump();
+    expect(host.cancels, 0);
+    expect(owner.canStop, isTrue);
+    final current = stop();
+    current();
+    current();
+    await t.idle();
+    expect(host.cancels, 1);
+    expect(owner.store.readBusy, isTrue);
+    cleanup.complete();
+    await pending;
+    expect(owner.store.readBusy, isFalse);
+    expect(owner.resultCurrent, isFalse);
+    expect(owner.result, same(previous));
+    expect(owner.lastObserved, same(previous));
+    expect(records.updatesSeen, everyElement(isEmpty));
+    await t.pumpWidget(const SizedBox());
+    await owner.cleanupFuture;
+    final cancels = host.cancels;
+    stale();
+    current();
+    await t.idle();
+    expect(host.cancels, cancels);
+  });
+
   testWidgets(
     'review opens with zero effects; explicit read publishes dated result only',
     (tester) async {

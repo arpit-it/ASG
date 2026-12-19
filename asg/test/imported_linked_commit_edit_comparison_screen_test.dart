@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/views/imported_linked_commit_edit_comparison_screen.dart';
@@ -14,6 +16,137 @@ import 'imported_linked_commit_edit_comparison_store_test.dart' show ready;
 import 'imported_commit_copy_screen_test.dart' show reveal;
 
 void main() {
+  for (final reply in ['Cancel', 'Allow one comparison read']) {
+    testWidgets('dismissed $reply cannot answer a new linked read', (t) async {
+      final records = ready(), host = f.Host();
+      final owner = f.controller(records, host);
+      await t.pumpWidget(
+        MaterialApp(
+          home: ImportedLinkedCommitEditComparisonScreen(controller: owner),
+        ),
+      );
+      await t.pumpAndSettle();
+      final open = find.text('Compare current copies');
+      await reveal(t, open);
+      const approve = 'Allow one comparison read';
+      await t.tap(open);
+      await t.pumpAndSettle();
+      final stale = t
+          .widget<ButtonStyleButton>(
+            find.ancestor(
+              of: find.text(reply),
+              matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+            ),
+          )
+          .onPressed!;
+      await t.tap(find.text('Cancel'));
+      await t.pump();
+      await t.tap(open);
+      await t.pump();
+      stale();
+      await t.pumpAndSettle();
+      expect(host.calls, 0);
+      expect(find.text(approve), findsOneWidget);
+      await t.tap(find.text(approve));
+      await t.pumpAndSettle();
+      expect(host.calls, 1);
+      expect(records.writes, everyElement(isEmpty));
+    });
+  }
+  testWidgets(
+    'old linked comparison button cannot review a replacement request',
+    (t) async {
+      final host = f.Host(), owner = f.controller(ready(), host);
+      await t.pumpWidget(
+        MaterialApp(
+          home: ImportedLinkedCommitEditComparisonScreen(controller: owner),
+        ),
+      );
+      await t.pumpAndSettle();
+      await reveal(t, find.text('Compare current copies'));
+      final stale = t
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Compare current copies'),
+          )
+          .onPressed!;
+      final old = owner.request!;
+      await owner.load();
+      expect(owner.request, isNot(same(old)));
+      stale();
+      await t.pumpAndSettle();
+      expect(find.text('Allow one comparison read'), findsNothing);
+      expect(host.calls, 0);
+    },
+  );
+
+  testWidgets('retained Stop cannot cancel a later linked comparison', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(1200, 2600);
+    addTearDown(t.view.resetDevicePixelRatio);
+    addTearDown(t.view.resetPhysicalSize);
+    final records = ready(), host = f.Host();
+    final owner = f.controller(records, host);
+    var gate = Completer<void>();
+    host.action = (request) async {
+      await gate.future;
+      return f.observed(request);
+    };
+    await t.pumpWidget(
+      MaterialApp(
+        home: ImportedLinkedCommitEditComparisonScreen(controller: owner),
+      ),
+    );
+    await t.pumpAndSettle();
+    VoidCallback stop() => t
+        .widget<FilledButton>(
+          find.widgetWithText(FilledButton, 'Stop comparison'),
+        )
+        .onPressed!;
+    final request = owner.request!;
+    final first = owner.compare(request);
+    await t.idle();
+    await t.pump();
+    final stale = stop();
+    gate.complete();
+    await first;
+    final previous = owner.lastObserved!;
+
+    // Start the replacement before the old button repaints.
+    await owner.load();
+    expect(owner.request, isNot(same(request)));
+    expect(owner.request!.digest, request.digest);
+    gate = Completer<void>();
+    final pending = owner.compare(owner.request!);
+    await t.idle();
+    expect(host.calls, 2);
+    stale();
+    await t.pump();
+    expect(host.cancels, 0);
+    expect(owner.canStop, isTrue);
+    final current = stop();
+    current();
+    current();
+    await t.idle();
+    expect(host.cancels, 1);
+    expect(owner.store.readBusy, isTrue);
+    gate.complete();
+    await pending;
+    expect(owner.store.readBusy, isFalse);
+    expect(owner.resultCurrent, isFalse);
+    expect(owner.result, same(previous));
+    expect(owner.lastObserved, same(previous));
+    expect(records.writes, everyElement(isEmpty));
+    await t.pumpWidget(const SizedBox());
+    await owner.cleanupFuture;
+    final cancels = host.cancels;
+    stale();
+    current();
+    await t.idle();
+    expect(host.cancels, cancels);
+  });
+
   testWidgets(
     'opening and cancelling have zero host effects; exact one-use permission publishes dated result',
     (tester) async {

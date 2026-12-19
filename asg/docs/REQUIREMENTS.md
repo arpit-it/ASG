@@ -42847,3 +42847,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F20-JO1 and CE01-LDR1 / #404 SDK and linked diagnostics controls delivered by PR #1378 on signed main `836484fa`. Fresh review 6422348249 and required GitHub Actions run 50460952956 covered `e13a6e85`.
 
   - **F20 CE01-DGL1 and JV1 / #404, keep direct diagnostics and joint comparison controls current** — Started. Reject stale replies, cancelled dialogs, replacement owners and an earlier Stop or withdrawal while preserving fresh actions, cleanup and retry.
+
+  - F20 CE01-DGL1 and JV1 / #404 direct diagnostics and joint comparison controls delivered by PR #1379 on signed main `db4f2467`. Fresh review 6422574722 and required GitHub Actions run 50466188513 covered `7b15faa9`.
+
+  - **F20 CE01-ECL1 and LECL1 / #404, keep edited-copy controls on the displayed read** — Started. Bind direct and linked Stop to the displayed operation. Require the same linked request, owner and current dialog for permission. Verify dismissed replies and replaced requests cannot authorize another read, fresh approval reads once and cancellation preserves history.
