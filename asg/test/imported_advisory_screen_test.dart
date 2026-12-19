@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'dart:async';
+
 import 'package:asg/models/local_model_config.dart';
 import 'package:asg/services/imported_advisory_store.dart';
 import 'package:asg/services/model_settings_store.dart';
@@ -26,6 +28,310 @@ Future<void> openDialog(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('old recovery buttons cannot save or discard a later answer', (
+    tester,
+  ) async {
+    final records = Records(), provider = AdvisoryProvider();
+    final c = await controller(records, provider);
+    records.fail = true;
+    Future<void> answer() async {
+      await tester.runAsync(
+        () => c.ask('Explain current constraints', confirm: (_) async => true),
+      );
+      await tester.pumpAndSettle();
+      expect(c.unsaved, isNotNull);
+    }
+
+    await answer();
+    await tester.pumpWidget(
+      MaterialApp(home: ImportedAdvisoryScreen(controller: c)),
+    );
+    await tester.scrollUntilVisible(
+      find.text('Discard unsaved answer'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    final discard = tester
+        .widget<TextButton>(
+          find.widgetWithText(TextButton, 'Discard unsaved answer'),
+        )
+        .onPressed!;
+    final retry = tester
+        .widget<OutlinedButton>(
+          find.widgetWithText(OutlinedButton, 'Retry saving'),
+        )
+        .onPressed!;
+    final first = c.unsaved;
+    discard();
+    expect(c.unsaved, isNull);
+    await answer();
+    final second = c.unsaved;
+    expect(second, isNot(same(first)));
+    records.fail = false;
+    final before = Map.of(records.values);
+    retry();
+    await tester.pumpAndSettle();
+    expect(c.unsaved, same(second));
+    expect(records.values, before);
+    discard();
+    await tester.pumpAndSettle();
+    expect(c.unsaved, same(second));
+    expect(provider.calls, 2);
+    await tester.pumpWidget(const SizedBox());
+  });
+  for (final leaving in [false, true]) {
+    final approve = leaving ? 'Leave without saving' : 'Send question';
+    final decline = leaving ? 'Stay' : 'Cancel';
+    for (final scenario in [
+      'dismissed approval',
+      'dismissed cancellation',
+      'covered prompt',
+      'covered page',
+      if (!leaving) 'reverted question',
+    ]) {
+      testWidgets('advisory dialog $approve ignores $scenario', (t) async {
+        t.view.devicePixelRatio = 1;
+        t.view.physicalSize = const Size(1100, 2000);
+        addTearDown(t.view.resetDevicePixelRatio);
+        addTearDown(t.view.resetPhysicalSize);
+        final records = Records(), provider = AdvisoryProvider();
+        final c = await controller(records, provider);
+        if (leaving) {
+          records.fail = true;
+          await t.runAsync(
+            () => c.ask('Unsaved answer', confirm: (_) async => true),
+          );
+          expect(c.unsaved, isNotNull);
+        }
+        final answer = c.unsaved,
+            saved = Map.of(records.values),
+            calls = provider.calls;
+        final nav = GlobalKey<NavigatorState>();
+        await t.pumpWidget(
+          MaterialApp(
+            navigatorKey: nav,
+            home: const Scaffold(body: Text('Home')),
+          ),
+        );
+        nav.currentState!.push<void>(
+          MaterialPageRoute(
+            builder: (_) => ImportedAdvisoryScreen(controller: c),
+          ),
+        );
+        await t.pumpAndSettle();
+        final page = t.element(find.byType(ImportedAdvisoryScreen));
+        final question = t
+            .widget<TextField>(find.byType(TextField))
+            .controller!;
+        if (!leaving) question.text = 'Explain captured constraints';
+        VoidCallback action(String label) => t
+            .widget<ButtonStyleButton>(
+              find.ancestor(
+                of: find.text(label),
+                matching: find.bySubtype<ButtonStyleButton>(),
+              ),
+            )
+            .onPressed!;
+        Future<void> open() async {
+          if (leaving) {
+            await nav.currentState!.maybePop();
+          } else {
+            action('Review and send question')();
+          }
+          await t.pump();
+        }
+
+        Future<void> settle() async {
+          await t.pump();
+          await t.runAsync(() => Future<void>.delayed(Duration.zero));
+          await t.pumpAndSettle();
+        }
+
+        await open();
+        await t.pumpAndSettle();
+        final yes = action(approve), no = action(decline);
+        if (scenario.startsWith('dismissed')) {
+          no();
+          // Reopen before the dismissed route finishes animating out.
+          await t.pump();
+          await open();
+          (scenario == 'dismissed approval' ? yes : no)();
+          await settle();
+        } else if (scenario.startsWith('covered')) {
+          if (scenario == 'covered page') yes();
+          final overlay = showDialog<void>(
+            context: page,
+            builder: (_) => const AlertDialog(title: Text('Other action')),
+          );
+          await settle();
+          if (scenario == 'covered prompt') {
+            yes();
+            await settle();
+          }
+          expect(find.text('Other action'), findsOneWidget);
+          nav.currentState!.pop();
+          await overlay;
+          await t.pumpAndSettle();
+          if (scenario == 'covered page') await open();
+        } else {
+          final original = question.text;
+          question.text = 'A different question';
+          question.text = original;
+          yes();
+          await settle();
+          expect(provider.calls, calls);
+          await open();
+        }
+        await t.pumpAndSettle();
+        expect(c.isDisposed, isFalse);
+        expect(c.unsaved, same(answer));
+        expect(records.values, saved);
+        expect(provider.calls, calls);
+        expect(find.text(approve), findsOneWidget);
+        action(approve)();
+        await settle();
+        if (leaving) {
+          expect(find.text('Home'), findsOneWidget);
+          expect(provider.calls, calls);
+          expect(records.values, saved);
+        } else {
+          expect(provider.calls, calls + 1);
+          expect(c.saved!.answer, provider.text);
+        }
+        yes();
+        no();
+        expect(t.takeException(), isNull);
+      });
+    }
+  }
+
+  testWidgets('advisory dialog review cannot switch owners', (t) async {
+    final old = await controller(Records(), AdvisoryProvider());
+    final provider = AdvisoryProvider();
+    final next = await controller(Records(), provider);
+    await t.pumpWidget(
+      MaterialApp(home: ImportedAdvisoryScreen(controller: old)),
+    );
+    await openDialog(t);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    final review = t
+        .widget<FilledButton>(
+          find.widgetWithText(FilledButton, 'Review and send question'),
+        )
+        .onPressed!;
+    await t.pumpWidget(
+      MaterialApp(home: ImportedAdvisoryScreen(controller: next)),
+    );
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'Question for next owner');
+    review();
+    await t.pumpAndSettle();
+    expect(next.busy, isFalse);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(provider.calls, 0);
+    await openDialog(t);
+    expect(find.text('Send question'), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+  });
+
+  for (final phase in ['confirmation', 'stream']) {
+    testWidgets('old Stop leaves the next advisory $phase intact', (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(1100, 2000);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      final records = Records(), provider = AdvisoryProvider();
+      final c = await controller(records, provider);
+      await t.pumpWidget(
+        MaterialApp(home: ImportedAdvisoryScreen(controller: c)),
+      );
+      VoidCallback stop() => t
+          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Stop'))
+          .onPressed!;
+
+      Future<void> settle(Future<void> request) async {
+        await t.pump();
+        // Drain subscription cancellation before checking the fake clock.
+        await t.runAsync(() => Future<void>.delayed(Duration.zero));
+        await t.pump();
+        expect(c.busy, isFalse);
+        await request;
+      }
+
+      final confirmation = Completer<bool>();
+      final first = c.ask(
+        'First question',
+        confirm: (_) => confirmation.future,
+      );
+      await t.pump();
+      final oldStop = stop();
+      confirmation.complete(true);
+      await settle(first);
+      expect(c.saved!.answer, provider.text);
+
+      final answer = StreamController<String>();
+      provider.source = answer.stream;
+      final second = c.ask('Second question', confirm: (_) async => true);
+      if (phase == 'confirmation') {
+        expect(c.confirming, isTrue);
+        oldStop();
+      }
+      await t.pump();
+      answer.add('Next answer');
+      await t.pump();
+      if (phase == 'stream') {
+        expect(c.draft, 'Next answer');
+        oldStop();
+      }
+      unawaited(answer.close());
+      await settle(second);
+      expect(c.error, isNull);
+      expect(c.saved!.answer, 'Next answer');
+      expect(provider.calls, 2);
+      expect(provider.cancels, 2);
+
+      final saved = Map.of(records.values);
+      final interrupted = StreamController<String>();
+      provider.source = interrupted.stream;
+      final closing = provider.closing = Completer<void>();
+      final third = c.ask('Third question', confirm: (_) async => true);
+      await t.pump();
+      interrupted.add('Partial');
+      await t.pump();
+      expect(c.draft, 'Partial');
+      final current = stop();
+      var notifications = 0;
+      c.addListener(() => notifications++);
+      try {
+        current();
+        current();
+        expect(notifications, 1);
+        expect(c.draft, isEmpty);
+        await t.pump();
+        expect(provider.cancels, 3);
+        expect(c.stopAction, isNull);
+        expect(c.canAsk, isFalse);
+        interrupted.add('Late answer');
+      } finally {
+        closing.complete();
+        unawaited(interrupted.close());
+        await settle(third);
+      }
+      expect(c.canAsk, isTrue);
+      expect(c.error, contains('Stopped'));
+      expect(c.saved!.answer, 'Next answer');
+      expect(c.unsaved, isNull);
+      expect(records.values, saved);
+      await t.pumpWidget(const SizedBox());
+      oldStop();
+      current();
+      expect(provider.cancels, 3);
+      expect(t.takeException(), isNull);
+    });
+  }
+
   testWidgets('completed recovery invalidates an already open leave warning', (
     tester,
   ) async {
