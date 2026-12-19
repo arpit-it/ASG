@@ -86,6 +86,35 @@ class CompletedTests(unittest.TestCase):
   for message in ['x'*2049,'\ud800','nul\0text','😀'*1025]:
    with self.assertRaises((ValueError,UnicodeError)):self.build('issues',[{**self.row(),'message':message}])
   self.build('issues',[{**self.row(),'message':'😀'*1024}])
+ def test_complete_result_utf8_limit_below_finding_count_limit(self):
+  limit = 32768
+  rows = [{**self.row(), 'message': 'é'} for _ in range(16)]
+  # Fill the remaining wire budget after the complete metadata is encoded.
+  initial = r.canonical(self.build('issues', rows)).encode('utf-8')
+  pairs, extra = divmod(limit - len(initial), 2 * len(rows))
+  for row in rows:
+   row['message'] += 'é' * pairs
+  rows[-1]['message'] += 'x' * extra
+  result = self.build('issues', rows)
+  self.assertEqual(len(r.canonical(result).encode('utf-8')), limit)
+  self.assertEqual(result['diagnostics'], rows)
+
+  rows[-1]['message'] += 'x'
+  overflow = r.canonical({**result, 'diagnostics': rows})
+  self.assertLess(len(overflow), limit)
+  self.assertEqual(len(overflow.encode('utf-8')), limit + 1)
+  with self.assertRaisesRegex(ValueError, 'result bound'):
+   self.build('issues', rows)
+
+  d, v, p, _ = self.parse()
+  refusal = j.refusal(d, v, p, j.sha(W['request']), 'output_limit')
+  self.assertEqual(refusal['status'], 'unavailable')
+  self.assertEqual(refusal['reason'], 'output_limit')
+  self.assertIsNone(refusal['protocol_version'])
+  self.assertEqual(refusal['diagnostics'], [])
+  self.assertEqual(refusal['request_sha256'], result['request_sha256'])
+  self.assertTrue(all(refusal[flag] is False for flag in j.FLAGS))
+
  def test_finding_coordinates_across_mixed_line_endings(self):
   data = json.loads(W['request'])
   review = json.loads(data['sdk_review_request'])
