@@ -26,9 +26,10 @@ final class ImportedLinkedDartBootstrapLaunch {
   ];
   final String contextJson, nonce, requestDigest;
 
-  // The provider may use case-insensitive or identity-based key equality.
-  // Bind each actual entry once, then use exact names for both wire formats.
-  static Map<String, String> _snapshotAssets(Map<String, String> assets) {
+  /// Freeze the four exact module names and bounded strings on the owner
+  /// isolate. A provider may use case-insensitive or identity-based lookups.
+  /// Launch and capture still validate the encoded bytes and manifest.
+  static Map<String, String> snapshotAssets(Map<String, String> assets) {
     const invalid = FormatException('Invalid fixed SDK assets.');
     if (assets.length != names.length) throw invalid;
     final snapshot = <String, String>{};
@@ -80,7 +81,7 @@ final class ImportedLinkedDartBootstrapLaunch {
           budgetMilliseconds > 0 &&
           budgetMilliseconds <= 30000,
     );
-    final snapshot = _snapshotAssets(assets);
+    final snapshot = snapshotAssets(assets);
     final requestBytes = bytes(request);
     require(requestBytes.length <= 65536);
     final files = <Map<String, Object>>[];
@@ -460,7 +461,7 @@ final class ImportedLinkedDartTransportPayload {
     }
 
     final names = ImportedLinkedDartBootstrapLaunch.names;
-    final snapshot = ImportedLinkedDartBootstrapLaunch._snapshotAssets(assets);
+    final snapshot = ImportedLinkedDartBootstrapLaunch.snapshotAssets(assets);
     final context = jsonDecode(launch.contextJson) as Map<String, dynamic>;
     if (request.domain == OriginalDartStagingDomain.jointSourceOnly) {
       require(

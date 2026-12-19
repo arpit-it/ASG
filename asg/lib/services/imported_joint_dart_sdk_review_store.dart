@@ -3,6 +3,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../models/imported_joint_dart_diagnostics.dart';
+import '../models/imported_linked_dart_bootstrap_launch.dart';
 import '../models/imported_joint_dart_sdk_review.dart';
 import '../models/imported_joint_commit_edit_comparison_request.dart';
 import '../models/imported_joint_commit_edit_comparison_observation.dart';
@@ -65,6 +66,29 @@ ImportedJointDartDiagnosticsRequest runJointDiagnosticsIntentJob(
 Future<ImportedJointDartDiagnosticsRequest> _computeDiagnosticsIntent(
   JointDiagnosticsIntentJob job,
 ) => compute(runJointDiagnosticsIntentJob, job);
+
+/// Supplied labels and fixed module contents, never trusted launch authority.
+typedef JointDiagnosticsTransportInput = ({
+  ImportedLinkedDartWorkspaceLaunch launch,
+  Map<String, String> assets,
+});
+
+typedef JointDiagnosticsPreparation = ({
+  ImportedJointDartDiagnosticsRequest intent,
+  ImportedLinkedDartTransportPayload? payload,
+});
+
+ImportedLinkedDartTransportPayload _captureJointPayload(
+  ({
+    ImportedJointDartDiagnosticsRequest request,
+    JointDiagnosticsTransportInput transport,
+  })
+  job,
+) => ImportedLinkedDartTransportPayload.captureJoint(
+  request: job.request,
+  launch: job.transport.launch,
+  assets: job.transport.assets,
+);
 
 /// One current, immutable nine-input selection. It carries no worker consent.
 final class ImportedJointDartSdkReviewSelection {
@@ -233,6 +257,23 @@ class ImportedJointDartSdkReviewStore {
     required ImportedJointDartSdkReviewObservation receipt,
     required String runId,
     required void Function() requireCurrent,
+  }) async => (await prepareDiagnosticsData(
+    selected: selected,
+    review: review,
+    receipt: receipt,
+    runId: runId,
+    requireCurrent: requireCurrent,
+  )).intent;
+
+  /// The optional transport is captured in memory only, before the second
+  /// saved-input check and without releasing the selection's original lease.
+  Future<JointDiagnosticsPreparation> prepareDiagnosticsData({
+    required ImportedJointDartSdkReviewSelection selected,
+    required ImportedJointDartSdkReviewRequest review,
+    required ImportedJointDartSdkReviewObservation receipt,
+    required String runId,
+    required void Function() requireCurrent,
+    JointDiagnosticsTransportInput? transport,
   }) async {
     if (!receipt.reviewed || !receipt.request.matches(review)) {
       throw StateError('A matching SDK identity review is required.');
@@ -277,10 +318,27 @@ class ImportedJointDartSdkReviewStore {
           'The diagnostics preview does not match the SDK review.',
         );
       }
+      ImportedLinkedDartTransportPayload? payload;
+      if (transport != null) {
+        if (transport.launch.requestDigest != intent.digest) {
+          throw const FormatException('The joint launch request changed.');
+        }
+        final files = ImportedLinkedDartBootstrapLaunch.snapshotAssets(
+          transport.assets,
+        );
+        requireCurrent();
+        requireLease(lease);
+        payload = await compute(_captureJointPayload, (
+          request: intent,
+          transport: (launch: transport.launch, assets: files),
+        ));
+        requireCurrent();
+        requireLease(lease);
+      }
       await verifySelection();
       requireCurrent();
       requireLease(lease);
-      return intent;
+      return (intent: intent, payload: payload);
     } finally {
       release(lease);
     }

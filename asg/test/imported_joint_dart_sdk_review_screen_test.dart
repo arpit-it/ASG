@@ -999,6 +999,164 @@ void main() {
     },
   );
 
+  for (final saved in [false, true]) {
+    final approve = saved ? 'Check once' : 'Read SDK identity';
+    for (final answer in [approve, 'Cancel']) {
+      testWidgets('retired $answer cannot answer a new $approve prompt', (
+        t,
+      ) async {
+        final records = ready(), host = SdkHost()..reviewed = true;
+        final owner = previewOwner(records, host);
+        await owner.load('/sdk');
+        if (saved) {
+          await owner.reviewSdk(owner.request!);
+          final receipt = owner.result!;
+          await owner.previewDiagnostics(receipt);
+          final preview = owner.diagnosticsPreview!;
+          await owner.recheckDiagnostics(receipt, preview);
+          await owner.reviewFileChanges(receipt, preview);
+        }
+        await t.pumpWidget(
+          MaterialApp(
+            home: ImportedJointDartSdkReviewScreen(controller: owner),
+          ),
+        );
+        if (saved) {
+          final open = find.text('Show full review');
+          await reveal(t, open);
+          await t.tap(open);
+          await t.pumpAndSettle();
+        }
+        final button = saved
+            ? find.widgetWithText(OutlinedButton, 'Check saved inputs')
+            : find.widgetWithText(FilledButton, 'Review SDK identity');
+        await reveal(t, button);
+        final ask = t.widget<ButtonStyleButton>(button).onPressed!;
+        final writes = records.writes.length, calls = host.calls;
+        ask();
+        await t.pumpAndSettle();
+        final outgoing = t.element(find.byType(AlertDialog));
+        final yes = t
+            .widget<FilledButton>(find.widgetWithText(FilledButton, approve))
+            .onPressed!;
+        final cancel = t
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Cancel'))
+            .onPressed!;
+        final stale = answer == approve ? yes : cancel;
+        cancel();
+        await t.pump();
+        ask();
+        await t.pump();
+        // The dismissed dialog is still mounted during its exit animation.
+        expect(outgoing.mounted, isTrue);
+        expect(ModalRoute.of(outgoing)!.isCurrent, isFalse);
+        expect(find.byType(AlertDialog, skipOffstage: false), findsNWidgets(2));
+        stale();
+        await t.pumpAndSettle();
+        expect(host.calls, calls);
+        expect(records.writes, hasLength(writes));
+        expect(find.byType(AlertDialog), findsOneWidget);
+        await t.tap(find.text(approve));
+        await t.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+        if (saved) {
+          expect(owner.finalReview!.savedInputsMatched, isTrue);
+          expect(records.writes, hasLength(writes + 2));
+          expect(host.calls, calls);
+        } else {
+          expect(host.calls, calls + 1);
+          expect(owner.resultCurrent, isTrue);
+        }
+        expect(records.writes, everyElement(isEmpty));
+        await t.pumpWidget(const SizedBox());
+        await owner.cleanupFuture;
+        expect(outgoing.mounted, isFalse);
+        stale();
+        expect(t.takeException(), isNull);
+      });
+    }
+  }
+
+  for (final prepare in [false, true]) {
+    final action = prepare ? 'Prepare' : 'folder edit';
+    testWidgets('retired $action leaves a replacement SDK owner untouched', (
+      t,
+    ) async {
+      final previous = controller(ready(), SdkHost());
+      await t.pumpWidget(
+        MaterialApp(
+          home: ImportedJointDartSdkReviewScreen(controller: previous),
+        ),
+      );
+      final field = find.byType(TextField);
+      final button = find.widgetWithText(
+        OutlinedButton,
+        'Prepare SDK identity review',
+      );
+      final edit = t.widget<TextField>(field).onChanged!;
+      final load = t.widget<OutlinedButton>(button).onPressed!;
+      void stale() => prepare ? load() : edit('/old');
+
+      final records = ready(), host = SdkHost();
+      final owner = controller(records, host);
+      await t.pumpWidget(
+        MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: owner)),
+      );
+      await previous.cleanupFuture;
+      await t.enterText(field, '/current');
+      await t.tap(button);
+      await t.pumpAndSettle();
+      final request = owner.request!;
+      final writes = records.writes.length;
+      stale();
+      await t.pumpAndSettle();
+      expect(owner.request, same(request));
+      expect(owner.canReview, isTrue);
+      expect(records.writes, hasLength(writes));
+      expect(host.calls, 0);
+      await t.pumpWidget(const SizedBox());
+      await owner.cleanupFuture;
+      stale();
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  testWidgets(
+    'queued folder edit withdraws preparation but cursor movement preserves it',
+    (t) async {
+      final records = ready(), host = SdkHost();
+      final owner = controller(records, host);
+      await t.pumpWidget(
+        MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: owner)),
+      );
+      final field = find.byType(TextField);
+      final prepare = find.widgetWithText(
+        OutlinedButton,
+        'Prepare SDK identity review',
+      );
+      await t.enterText(field, '/sdk');
+      final edit = t.widget<TextField>(field).onChanged!;
+      t.widget<OutlinedButton>(prepare).onPressed!();
+      expect(owner.busy, isTrue);
+      edit('/queued');
+      await t.pumpAndSettle();
+      expect(owner.request, isNull);
+      expect(owner.store.readBusy, isFalse);
+      await t.enterText(field, '/queued');
+      await t.tap(prepare);
+      await t.pumpAndSettle();
+      final request = owner.request!;
+      t.widget<TextField>(field).controller!.selection =
+          const TextSelection.collapsed(offset: 2);
+      await t.pumpAndSettle();
+      expect(owner.request, same(request));
+      expect(owner.canReview, isTrue);
+      expect(host.calls, 0);
+      await t.pumpWidget(const SizedBox());
+      await owner.cleanupFuture;
+    },
+  );
+
   testWidgets('rapid SDK review actions open one prompt and allow retry', (
     t,
   ) async {

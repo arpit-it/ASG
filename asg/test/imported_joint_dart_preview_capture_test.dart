@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:asg/controllers/imported_joint_dart_sdk_review_controller.dart';
@@ -9,6 +10,7 @@ import 'package:asg/models/original_dart_staging_request.dart';
 import 'package:asg/services/imported_joint_dart_sdk_review_store.dart';
 import 'package:asg/services/imported_linked_dart_diagnostics_host_native.dart'
     show ImportedDartOriginalParentPolicy;
+import 'package:asg/services/imported_plan_store.dart';
 import 'package:asg/services/inspected_folder_store.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +24,17 @@ import 'imported_joint_dart_sdk_review_controller_test.dart'
     show SdkHost, controller;
 import 'imported_linked_dart_bootstrap_launch_test.dart' show misnamedAssets;
 import 'original_dart_staging_request_test.dart' show assets, jointLaunch;
+
+class _ObservedAssets extends UnmodifiableMapView<String, String> {
+  _ObservedAssets(this.observe) : super(assets);
+  final void Function() observe;
+
+  @override
+  Iterable<MapEntry<String, String>> get entries {
+    observe();
+    return super.entries;
+  }
+}
 
 void main() {
   test(
@@ -91,6 +104,20 @@ void main() {
       );
       expect(await owner.takeVerifiedOriginalRequest(match), isNull);
       expect(records.writes, hasLength(count + 10));
+
+      // Exercise the full verified route with the production request codec.
+      await owner.reviewFileChanges(receipt, shown);
+      final fresh = (await owner.verifyFinalReview(owner.finalReview!))!;
+      final captured = (await owner.takeVerifiedOriginalPayload(
+        fresh,
+        launch: launch,
+        assets: assets,
+      ))!;
+      expect(captured.files.last.bytes, orderedEquals(bytes));
+      expect(captured.launch.contextJson, launch.contextJson);
+      expect(() => captured.files.clear(), throwsUnsupportedError);
+      expect(() => captured.files.last.bytes[0] = 0, throwsUnsupportedError);
+      expect(records.writes, hasLength(count + 16));
       expect(records.writes, everyElement(isEmpty));
       expect(records.values, before);
       expect(owner.store.readBusy, isFalse);
@@ -401,6 +428,176 @@ void _capturedPreviewTests() {
     },
   );
 
+  Future<ImportedLinkedDartTransportPayload?> takePayload(
+    JointDiagnosticsFinalReview checked, {
+    Map<String, String>? files,
+    ImportedLinkedDartWorkspaceLaunch? launch,
+  }) => owner.takeVerifiedOriginalPayload(
+    checked,
+    launch: launch ?? jointLaunch(first),
+    assets: files ?? assets,
+  );
+
+  test(
+    'verified v5 payload captures the exact five files between saved checks',
+    () async {
+      final checked = await matchFile();
+      final before = Map.of(records.values), count = records.writes.length;
+      final observations = <(bool, int)>[];
+      final files = _ObservedAssets(() {
+        observations.add((owner.store.readBusy, records.writes.length - count));
+      });
+      final pending = takePayload(checked, files: files);
+      expect(owner.isFinalReviewCurrent(checked), isFalse);
+      expect(await owner.takeVerifiedOriginalRequest(checked), isNull);
+      expect(await takePayload(checked), isNull);
+      final payload = (await pending)!;
+      expect(observations, [(true, 1)]);
+      expect(records.writes, hasLength(count + 2));
+      expect(records.values, before);
+      expect(payload.launch.contextJson, jointLaunch(first).contextJson);
+      expect(payload.authorizesRead, isFalse);
+      expect(payload.authorizesExecution, isFalse);
+      expect(payload.files.map((f) => f.name), [
+        ...ImportedLinkedDartBootstrapLaunch.names,
+        'request.json',
+      ]);
+      for (final file in payload.files.take(4)) {
+        expect(file.bytes, orderedEquals(utf8.encode(assets[file.name]!)));
+      }
+      final file = payload.files.last;
+      expect(file.digest, checked.preview.digest);
+      expect(file.bytes, orderedEquals(utf8.encode(first.requestJson)));
+      expect(jsonDecode(utf8.decode(file.bytes))['run_id'], original.runId);
+      expect(await owner.takeVerifiedOriginalRequest(checked), isNull);
+      expect(await takePayload(checked), isNull);
+      expect(records.writes, hasLength(count + 2));
+    },
+  );
+
+  test(
+    'an identical replacement and a competing request retire payload use',
+    () async {
+      final stale = await matchFile(), current = await matchFile();
+      expect(stale.preview, current.preview);
+      final count = records.writes.length;
+      expect(await takePayload(stale), isNull);
+      final other = owner.store.acquire();
+      try {
+        expect(await takePayload(current), isNull);
+        owner.store.requireLease(other);
+      } finally {
+        owner.store.release(other);
+      }
+      expect(records.writes, hasLength(count));
+      final pending = owner.takeVerifiedOriginalRequest(current);
+      expect(await takePayload(current), isNull);
+      expect(await pending, isNotNull);
+      expect(await takePayload(current), isNull);
+      expect(records.writes, hasLength(count + 2));
+    },
+  );
+
+  for (final mode in ['changed file', 'alias', 'different run']) {
+    test('verified payload refuses $mode and consumes the attempt', () async {
+      final checked = await matchFile();
+      final files = switch (mode) {
+        'alias' => misnamedAssets(assets),
+        'changed file' => {...assets, assets.keys.first: 'changed'},
+        _ => assets,
+      };
+      final launch = mode == 'different run'
+          ? jointLaunch(
+              runJointDiagnosticsIntentJob((
+                review: original.review,
+                receipt: original.receipt,
+                runId: original.runId == 'a' * 32 ? 'b' * 32 : 'a' * 32,
+              )),
+            )
+          : jointLaunch(first);
+      expect(await takePayload(checked, files: files, launch: launch), isNull);
+      expect(await takePayload(checked), isNull);
+      expect(await owner.takeVerifiedOriginalRequest(checked), isNull);
+      expect(owner.result, same(original.receipt));
+    });
+  }
+
+  for (final mode in ['optional input', 'Stop', 'dispose']) {
+    test('verified payload withdrawn during asset capture on $mode', () async {
+      final checked = await matchFile();
+      final key = ImportedPlanStore.key(owner.root);
+      expect(records.values.containsKey(key), isFalse);
+      var observed = false;
+      final files = _ObservedAssets(() {
+        observed = true;
+        switch (mode) {
+          case 'optional input':
+            records.values[key] = 'changed';
+          case 'Stop':
+            owner.stop();
+          case 'dispose':
+            owner.dispose();
+        }
+      });
+      expect(await takePayload(checked, files: files), isNull);
+      expect(observed, isTrue);
+      records.values.remove(key);
+      expect(await owner.takeVerifiedOriginalRequest(checked), isNull);
+      expect(await takePayload(checked), isNull);
+      if (mode == 'optional input') expect(owner.resultCurrent, isFalse);
+      if (mode == 'Stop') expect(owner.preparationStopped, isTrue);
+    });
+  }
+
+  test(
+    'a conflict at the second durable check discards the captured payload',
+    () async {
+      final checked = await matchFile();
+      var checks = 0;
+      records.beforeCommit = () {
+        if (++checks == 2) throw StateError('durable conflict');
+      };
+      expect(await takePayload(checked), isNull);
+      expect(checks, 2);
+      expect(owner.resultCurrent, isFalse);
+      expect(await takePayload(checked), isNull);
+    },
+  );
+
+  for (final mode in ['Stop', 'dispose', 'worker']) {
+    test(
+      'completion listener can withdraw a captured payload with $mode',
+      () async {
+        final checked = await matchFile();
+        Object? worker;
+        var called = false;
+        void withdraw() {
+          if (owner.busy) return;
+          owner.removeListener(withdraw);
+          called = true;
+          switch (mode) {
+            case 'Stop':
+              owner.stop();
+            case 'dispose':
+              owner.dispose();
+            case 'worker':
+              worker = owner.store.acquire();
+          }
+        }
+
+        owner.addListener(withdraw);
+        try {
+          expect(await takePayload(checked), isNull);
+          expect(called, isTrue);
+          if (mode == 'worker') owner.store.requireLease(worker!);
+        } finally {
+          if (worker != null) owner.store.release(worker!);
+        }
+        expect(await owner.takeVerifiedOriginalRequest(checked), isNull);
+      },
+    );
+  }
+
   test('verified request still requires exact asset names', () async {
     final checked = await matchFile();
     final packet = (await owner.takeVerifiedOriginalRequest(checked))!;
@@ -444,6 +641,7 @@ void _capturedPreviewTests() {
     expect(premature, isNotNull);
     expect(await premature, isNull);
     expect(await owner.takeVerifiedOriginalRequest(witnessed), isNull);
+    expect(await takePayload(witnessed), isNull);
     expect(records.writes, hasLength(writes + 2));
     final prior = latest;
     final pending = owner.takeVerifiedOriginalRequest(checked);
@@ -746,6 +944,14 @@ void _capturedPreviewTests() {
       final current = (await other.verifyFinalReview(own))!;
       final before = records.writes.length;
       expect(await other.takeVerifiedOriginalRequest(foreign), isNull);
+      expect(
+        await other.takeVerifiedOriginalPayload(
+          foreign,
+          launch: jointLaunch(latest),
+          assets: assets,
+        ),
+        isNull,
+      );
       expect(other.isFinalReviewCurrent(current), isTrue);
       expect(records.writes, hasLength(before));
     },
