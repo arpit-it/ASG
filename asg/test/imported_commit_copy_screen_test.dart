@@ -30,6 +30,53 @@ Future<void> review(WidgetTester tester) async {
 }
 
 void main() {
+  for (final answer in ['Cancel', 'Create copy']) {
+    testWidgets('dismissed $answer cannot answer another copy prompt', (
+      t,
+    ) async {
+      final records = await fixture.copyRecords(), host = fixture.CopyHost();
+      final owner = fixture.copyController(records, host);
+      await t.pumpWidget(
+        MaterialApp(home: ImportedCommitCopyScreen(controller: owner)),
+      );
+      await t.pumpAndSettle();
+      await review(t);
+      final open = find.text('Prepare original copy');
+      await reveal(t, open);
+      final launch = t
+          .widget<ButtonStyleButton>(
+            find.ancestor(
+              of: open,
+              matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+            ),
+          )
+          .onPressed!;
+      launch();
+      await t.pumpAndSettle();
+      final stale = answer == 'Cancel'
+          ? t
+                .widget<TextButton>(find.widgetWithText(TextButton, answer))
+                .onPressed!
+          : t
+                .widget<FilledButton>(find.widgetWithText(FilledButton, answer))
+                .onPressed!;
+      await t.tap(find.text('Cancel'));
+      await t.pump();
+      launch();
+      await t.pump();
+      expect(find.text("Create copy"), findsNWidgets(2));
+      await t.pump();
+      stale();
+      await t.pumpAndSettle();
+      expect(host.calls, 0);
+      expect(records.values[ImportedCommitCopyStore.key('/project')], isNull);
+      expect(find.text('Create copy'), findsOneWidget);
+      await t.tap(find.text('Create copy'));
+      await t.pumpAndSettle();
+      expect(host.calls, 1);
+    });
+  }
+
   testWidgets(
     'review and Cancel do not dispatch; explicit consent confirms original copy',
     (tester) async {
@@ -146,6 +193,22 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byType(CheckboxListTile));
       await tester.pumpAndSettle();
+      final stale = tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Acknowledge inspection'),
+          )
+          .onPressed!;
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      stale();
+      await tester.pumpAndSettle();
+      expect(fresh.history!.needsRecovery, isTrue);
+      expect(find.text('Acknowledge inspection'), findsOneWidget);
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      stale();
+      await tester.pumpAndSettle();
+      expect(fresh.history!.needsRecovery, isTrue);
       await tester.tap(find.text('Acknowledge inspection'));
       await tester.pumpAndSettle();
       expect(fresh.history!.needsRecovery, false);
