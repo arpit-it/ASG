@@ -23,7 +23,125 @@ import 'imported_joint_commit_copy_recheck_store_test.dart'
     show jointRecheckRecords;
 import 'imported_commit_copy_screen_test.dart' show reveal;
 
+const _read = 'Read all copy contents once';
+const _confirm = 'Confirm read-only check';
+
+VoidCallback _press(WidgetTester tester, String label) => tester
+    .widget<ButtonStyleButton>(
+      find.ancestor(
+        of: find.text(label),
+        matching: find.bySubtype<ButtonStyleButton>(),
+      ),
+    )
+    .onPressed!;
+
 void main() {
+  for (final action in [
+    'double tap',
+    'late Yes',
+    'late Cancel',
+    'disposed Yes',
+    'reload',
+    'replacement',
+    'closed',
+  ]) {
+    testWidgets('recheck prompt: $action', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1000, 2400);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final records = await jointRecheckRecords(),
+          host = fixture.JointRecheckHost();
+      ImportedJointCommitCopyRecheckController controller() =>
+          ImportedJointCommitCopyRecheckController(
+            root: '/project',
+            store: ImportedJointCommitCopyRecheckStore(records),
+            host: host,
+            recheckId: () => '1' * 32,
+          );
+      var active = controller();
+      Widget home() => MaterialApp(
+        home: ImportedJointCommitCopyRecheckScreen(controller: active),
+      );
+      try {
+        await tester.pumpWidget(home());
+        await tester.pumpAndSettle();
+        final before = Map.of(records.values), shown = active.request!;
+        final open = _press(tester, _read);
+        records.updatesSeen.clear();
+        if (action == 'double tap') {
+          open();
+          open();
+        } else if (action == 'reload' ||
+            action == 'replacement' ||
+            action == 'closed') {
+          if (action == 'reload') {
+            await active.load();
+          } else if (action == 'replacement') {
+            active = controller();
+            await tester.pumpWidget(home());
+          } else {
+            await tester.pumpWidget(const SizedBox());
+          }
+          await tester.pumpAndSettle();
+          records.updatesSeen.clear();
+          open();
+          await tester.pumpAndSettle();
+          expect(find.byType(AlertDialog), findsNothing);
+          expect(host.calls, 0);
+          expect(records.updatesSeen, isEmpty);
+          if (action == 'closed') return;
+          expect(active.request, isNot(same(shown)));
+          expect(active.request!.requestJson, shown.requestJson);
+          await tester.tap(find.text(_read));
+        } else {
+          open();
+          await tester.pumpAndSettle();
+          final late = _press(
+            tester,
+            action == 'late Cancel' ? 'Cancel' : _confirm,
+          );
+          _press(tester, 'Cancel')();
+          if (action == 'disposed Yes') await tester.pumpAndSettle();
+          open();
+          late();
+        }
+        await tester.pumpAndSettle();
+        expect(host.calls, 0);
+        expect(records.updatesSeen, isEmpty);
+        expect(find.byType(AlertDialog, skipOffstage: false), findsOneWidget);
+        final request = active.request!;
+        if (action == 'double tap') host.gate = Completer();
+        await tester.tap(find.text(_confirm));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(host.calls, 1);
+        expect(host.received, same(request));
+        expect(find.byType(AlertDialog), findsNothing);
+        if (host.gate != null) {
+          await tester.tap(find.text('Stop recheck'));
+          await tester.pump();
+          expect(host.cancels, 1);
+          expect(active.store.readBusy, isTrue);
+          host.gate!.complete(host.value(request));
+        }
+        await tester.pumpAndSettle();
+        expect(active.resultCurrent, action != 'double tap');
+        expect(active.store.readBusy, isFalse);
+        expect(records.values, before);
+        expect(records.updatesSeen, everyElement(isEmpty));
+      } finally {
+        if (host.gate != null &&
+            !host.gate!.isCompleted &&
+            host.received != null) {
+          host.gate!.complete(host.value(host.received!));
+        }
+        await tester.pumpWidget(const SizedBox());
+        await active.cleanupFuture;
+      }
+    });
+  }
+
   for (final action in ['tap', 'confirm', 'cancel', 'dismiss', 'restore']) {
     testWidgets('silent runtime change retires original recheck on $action', (
       tester,

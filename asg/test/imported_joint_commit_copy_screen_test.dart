@@ -4,6 +4,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:asg/controllers/imported_joint_commit_copy_controller.dart';
+import 'package:asg/services/folder_picker.dart';
 import 'package:asg/services/imported_joint_commit_copy_store.dart';
 import 'package:asg/views/imported_joint_commit_copy_recheck_screen.dart';
 import 'package:asg/views/imported_joint_commit_copy_screen.dart';
@@ -17,6 +19,32 @@ import 'imported_joint_commit_edit_store_test.dart'
 const _proposed = 'Review separate proposed copy';
 const _recheck = 'Review read-only joint copy recheck';
 const _history = 'Open joint proposed-copy history';
+const _confirm = 'Confirm original-only copy';
+const _prepare = 'Prepare original-only copy';
+const _recovery = 'Review manual recovery acknowledgement';
+const _inspect = 'I inspected and confirmed it stopped';
+const _choose = 'Choose destination parent';
+
+class _Picker implements FolderPicker {
+  final result = Completer<String?>();
+  int calls = 0;
+  @override
+  bool get supported => true;
+  @override
+  Future<String?> pick() {
+    calls++;
+    return result.future;
+  }
+}
+
+VoidCallback _press(WidgetTester tester, String label) => tester
+    .widget<ButtonStyleButton>(
+      find.ancestor(
+        of: find.text(label),
+        matching: find.bySubtype<ButtonStyleButton>(),
+      ),
+    )
+    .onPressed!;
 
 class _RouteCounter extends NavigatorObserver {
   int pushes = 0;
@@ -39,6 +67,205 @@ void _largeView(WidgetTester tester) {
 }
 
 void main() {
+  for (final action in [
+    'queued edit',
+    'queued picker',
+    'pending picker',
+    'new typed path',
+  ]) {
+    testWidgets('original prompt: stale $action preserves new destination', (
+      tester,
+    ) async {
+      _largeView(tester);
+      final (records, joint, plan, parent, store) = await jointCopyFixture();
+      final picker = _Picker(), next = _Picker(), host = JointCopyHost();
+      ImportedJointCommitCopyController owner(_Picker picker) =>
+          ImportedJointCommitCopyController(
+            root: parent.root,
+            parent: parent,
+            inspection: store.original!.plans.selection.inspection,
+            store: store,
+            host: host,
+            picker: picker,
+          );
+      var active = owner(picker);
+      Widget home() =>
+          MaterialApp(home: ImportedJointCommitCopyScreen(controller: active));
+      try {
+        await tester.pumpWidget(home());
+        await tester.pumpAndSettle();
+        final old = tester.widget<TextField>(find.byType(TextField));
+        final choose = _entry(tester, _choose)!;
+        final before = Map.of(records.values);
+        if (action == 'pending picker' || action == 'new typed path') {
+          choose();
+          await tester.pump();
+          expect(picker.calls, 1);
+        }
+        if (action == 'new typed path') {
+          old.controller!.text = '/new';
+          picker.result.complete('/old-choice');
+          await tester.pumpAndSettle();
+          choose();
+          await tester.pumpAndSettle();
+          expect(picker.calls, 1);
+        } else {
+          active = owner(next);
+          await tester.pumpWidget(home());
+          await tester.pumpAndSettle();
+          await tester.enterText(find.byType(TextField), '/new');
+        }
+        await tester.tap(find.text('Review exact destination'));
+        await tester.pumpAndSettle();
+        final draft = active.draft!;
+        records.updatesSeen.clear();
+        if (action == 'queued edit') old.onChanged!('/old');
+        if (action == 'queued picker') {
+          next.result.complete('/old-choice');
+          choose();
+        }
+        if (action == 'pending picker') picker.result.complete('/old-choice');
+        await tester.pumpAndSettle();
+        expect(next.calls, 0);
+        expect(draft.destination, '/new');
+        expect(active.draft, same(draft));
+        expect(active.canPrepare, isTrue);
+        expect(host.calls, 0);
+        expect(records.values, before);
+        expect(records.updatesSeen, isEmpty);
+        if (action == 'queued edit') {
+          next.result.complete('/picked');
+          await tester.tap(find.text(_choose));
+          await tester.pumpAndSettle();
+          expect(find.text('/picked'), findsOneWidget);
+          expect(active.canPrepare, isFalse);
+        }
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        await active.cleanupFuture;
+        closeJointCopy(joint, plan, parent);
+      }
+    });
+  }
+
+  for (final recovery in [false, true]) {
+    final trigger = recovery ? _recovery : _confirm;
+    final accept = recovery ? _inspect : _prepare;
+    for (final action in [
+      'double tap',
+      'late Yes',
+      'late Cancel',
+      'closed',
+      if (recovery) 'reload' else 'destination reversal',
+    ]) {
+      testWidgets('original prompt: $trigger after $action', (tester) async {
+        _largeView(tester);
+        final (records, joint, plan, parent, store) = await jointCopyFixture();
+        final host = JointCopyHost(),
+            copy = activeJointCopy(store, parent, host);
+        try {
+          await tester.pumpWidget(
+            MaterialApp(home: ImportedJointCommitCopyScreen(controller: copy)),
+          );
+          await tester.pumpAndSettle();
+          await tester.enterText(find.byType(TextField), '/output');
+          await tester.tap(find.text('Review exact destination'));
+          await tester.pumpAndSettle();
+          if (recovery) {
+            host.fail = true;
+            await copy.prepare(copy.draft!);
+            await tester.pumpAndSettle();
+            expect(copy.history!.needsRecovery, isTrue);
+          }
+          final open = _press(tester, trigger);
+          final before = Map.of(records.values), calls = host.calls;
+          records.updatesSeen.clear();
+          if (action == 'closed') {
+            await tester.pumpWidget(const SizedBox());
+            open();
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            expect(host.calls, calls);
+            expect(records.updatesSeen, isEmpty);
+            return;
+          }
+          if (action == 'reload') {
+            final saved = copy.history!;
+            await copy.load();
+            await tester.pumpAndSettle();
+            expect(copy.history, isNot(same(saved)));
+            expect(copy.history!.digest, saved.digest);
+            records.updatesSeen.clear();
+            open();
+            await tester.pumpAndSettle();
+            expect(find.byType(AlertDialog), findsNothing);
+            await tester.tap(find.text(trigger));
+          } else if (action == 'double tap') {
+            open();
+            open();
+          } else {
+            open();
+            await tester.pumpAndSettle();
+            if (action == 'destination reversal') {
+              final field = tester
+                  .widget<TextField>(find.byType(TextField))
+                  .controller!;
+              field.text = '/other';
+              field.text = '/output';
+              await tester.tap(find.text(accept));
+              await tester.pumpAndSettle();
+              expect(copy.canPrepare, isFalse);
+              expect(host.calls, 0);
+              expect(records.updatesSeen, isEmpty);
+              await tester.tap(find.text('Review exact destination'));
+              await tester.pumpAndSettle();
+              field.selection = const TextSelection.collapsed(offset: 1);
+              await tester.tap(find.text(trigger));
+            } else {
+              final late = _press(
+                tester,
+                action == 'late Cancel' ? 'Cancel' : accept,
+              );
+              _press(tester, 'Cancel')();
+              open();
+              late();
+            }
+          }
+          await tester.pumpAndSettle();
+          expect(host.calls, calls);
+          expect(records.values, before);
+          expect(records.updatesSeen, everyElement(isEmpty));
+          expect(copy.history!.needsRecovery, recovery);
+          expect(find.byType(AlertDialog, skipOffstage: false), findsOneWidget);
+          if (action == 'double tap' && !recovery) {
+            host.gate = Completer();
+            await tester.tap(find.text(accept));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 500));
+            expect(host.calls, 1);
+            expect(find.byType(AlertDialog), findsNothing);
+            await tester.tap(find.text('Stop owned copy'));
+            await tester.pumpAndSettle();
+            expect(host.cancels, 1);
+            expect(store.readBusy, isFalse);
+            expect(copy.history!.needsRecovery, isTrue);
+            expect(copy.history!.lastPrepared, isNull);
+          } else {
+            await tester.tap(find.text(accept));
+            await tester.pumpAndSettle();
+            expect(host.calls, 1);
+            expect(copy.history!.needsRecovery, isFalse);
+            expect(copy.history!.lastPrepared != null, !recovery);
+          }
+        } finally {
+          await tester.pumpWidget(const SizedBox());
+          await copy.cleanupFuture;
+          closeJointCopy(joint, plan, parent);
+        }
+      });
+    }
+  }
+
   for (final label in [_proposed, _recheck]) {
     for (final change in ['lease', if (label == _proposed) 'journal']) {
       testWidgets('$label refuses a changed $change and allows a fresh retry', (
