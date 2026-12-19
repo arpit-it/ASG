@@ -276,9 +276,26 @@ class ImportedAdvisoryController extends BaseController {
       cleanupUncertain = false;
     } catch (_) {
       if (_closeSettled) _closing = null;
+      _cleanupFailure = Object();
       cleanupUncertain = true;
       if (!isDisposed) error = 'App connection cleanup is unconfirmed. Retry Stop before another advisory request. Server inference may continue.';
     }
+  }
+
+  Object? _cleanupFailure;
+
+  // One controller can own several failed cleanups over its lifetime.
+  Future<void> Function()? get retryStopAction {
+    if (isDisposed || busy || !canRetryStop) return null;
+    final owner = cleanupUncertain ? this : _owner!;
+    final failure = owner._cleanupFailure;
+    return () async {
+      if (!identical(owner, _owner) ||
+          !identical(failure, owner._cleanupFailure)) {
+        return;
+      }
+      await retryStop();
+    };
   }
 
   Future<void> retryStop() async {

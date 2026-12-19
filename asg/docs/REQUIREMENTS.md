@@ -42881,3 +42881,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 CE01-SPN1 / #404 source proposal Save delivered by PR #1388 at signed main e11188958eb0f851e87695d1e718de0961a5912f. Fresh review 6424876519 covered 93ef0a4069c7ad261e6be4b4f5fe97b3a2316ac7. Actions 50511513472 passed.
   - **F20 SA1 / #404 advisory actions** — Started. Bind Send and Leave to current dialogs, Stop to the active question, and Retry saving and Discard to the displayed unsaved answer. Preserve newer answers and previously saved data.
+
+  - F20 SA1 / #404 advisory actions delivered by PR #1389 at signed main 7bd1095d53faf13942dc530caef35f64a6303659. Fresh review 6425276613 covered e26f0a485ca4bc0dc043e93023ac2547329de560. Actions 50518294380 passed.
+  - **F20 SA1 / #404 advisory cleanup retry** — Started. Retained Retry Stop must leave later failed cleanup pending without another cancellation. Current retry restores access once without another model request.
