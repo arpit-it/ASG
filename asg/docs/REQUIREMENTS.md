@@ -42884,3 +42884,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 SA1 / #404 advisory actions delivered by PR #1389 at signed main 7bd1095d53faf13942dc530caef35f64a6303659. Fresh review 6425276613 covered e26f0a485ca4bc0dc043e93023ac2547329de560. Actions 50518294380 passed.
   - **F20 SA1 / #404 advisory cleanup retry** — Started. Retained Retry Stop must leave later failed cleanup pending without another cancellation. Current retry restores access once without another model request.
+
+  - F20 SA1 / #404 advisory cleanup retry delivered by PR #1390 at signed main f53032e8625f8ef0d5c9a2e964ebded753be60b0. Fresh review 6425666211 covered 2c5a7ed8552f4d2225b3125da4164e92f48095c0. Actions 50525076918 passed.
+  - **F20 SA1 / #404 shared cleanup warnings** — Started. Two retry callers must share a single cancellation, block new requests until settlement, clear both stale warnings on success and preserve the next answer.

@@ -304,8 +304,9 @@ class ImportedAdvisoryController extends BaseController {
     busy = true;
     update();
     await owner._cleanup();
-    if (!owner.cleanupUncertain && identical(_owner, owner)) {
-      _owner = null;
+    if (!owner.cleanupUncertain) {
+      // Only one caller releases the connection, but every waiter recovers.
+      if (identical(_owner, owner)) _owner = null;
       if (!isDisposed) error = unsaved == null ? null : 'Completed answer retained. Retry saving without another model request.';
     }
     if (!isDisposed) {
