@@ -42815,3 +42815,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F20-JO1 and PR1 / #404 displayed SDK review and branch save delivered by PR #1370 on signed main `f5b0bf1a`. Fresh review 6421478396 and required GitHub Actions run 50441796820 covered `76542556`.
 
   - **F20-JD1, GMR1, RI1 and RI2 / #404, keep comparison saves and remote inspections on their own prompts** — Started. A cancelled dialog must not approve or dismiss another comparison save, metadata read, local declaration read or linked folder review. Ignore duplicate presses, stale navigation, disposal and covered pages. Preserve explicit fresh approvals, local history, separate public branch entry, cancellation and Stop. Check using fixture storage and supplied hosts only.
+
+  - F20-JD1, GMR1, RI1 and RI2 / #404 separate comparison and repository confirmations delivered by PR #1371 on signed main `7891f07f`. Fresh review 6421661913 and required GitHub Actions run 50445787732 covered `0318af30`.
+
+  - **F20-LR1 and PL1 / #404, keep public target selection separate from local reads** — Started. A dismissed prompt cannot approve or cancel a replacement commit relationship, source read or planning request. A covered page or changed controller must retire its unfinished confirmation. Preserve manual selection, dated observations, Stop and retry. Verify with supplied readers and temporary storage only.

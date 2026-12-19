@@ -66,9 +66,38 @@ class _ImportedCommitRelationPanelState
     super.dispose();
   }
 
-  Future<void> _review() async {
-    final owner = controller, request = await controller.prepare();
-    if (!mounted || !identical(owner, controller) || request == null) return;
+  bool _currentPage(ImportedCommitRelationController owner) =>
+      mounted &&
+      identical(owner, controller) &&
+      !owner.isDisposed &&
+      ModalRoute.of(context)?.isCurrent == true;
+
+  VoidCallback? _entry() {
+    final owner = controller;
+    return owner.canPrepare ? () => _review(owner) : null;
+  }
+
+  void _answer(BuildContext dialog, bool agreed) {
+    // The dismissed dialog can remain mounted during its exit transition.
+    if (dialog.mounted && ModalRoute.of(dialog)?.isCurrent == true) {
+      Navigator.pop(dialog, agreed);
+    }
+  }
+
+  Future<void> _review(ImportedCommitRelationController owner) async {
+    if (!_currentPage(owner)) return;
+    final request = await owner.prepare();
+    final selected = owner.selection;
+    if (request == null ||
+        selected == null ||
+        !owner.confirming ||
+        !identical(selected.request, request)) {
+      return;
+    }
+    if (!mounted || !_currentPage(owner)) {
+      await owner.inspect(request, confirmed: false);
+      return;
+    }
     final agreed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -101,7 +130,7 @@ class _ImportedCommitRelationPanelState
               ),
               SelectableText('Historical public commit: ${request.publicOid}'),
               Text(
-                'Public selection saved: ${owner.selection!.publicSelection.selection.selectedAt.toIso8601String()}',
+                'Public selection saved: ${selected.publicSelection.selection.selectedAt.toIso8601String()}',
               ),
               const Text(
                 'At most 32 distinct commits, 70 objects including delta bases, 256 KiB expanded / 512 KiB encoded, four pack2/index2 pairs and delta depth 32. Missing, merge, unsupported or changed inputs remain unknown. Helper deadline 5 seconds; worker deadline 10 seconds. Descriptor checks are not an OS sandbox. Results are dated view-only evidence; reopening does not restore them or permission. Current remote, whole Git ahead/behind and authentication remain unknown.',
@@ -111,18 +140,20 @@ class _ImportedCommitRelationPanelState
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Read commit relationship'),
           ),
         ],
       ),
     );
-    if (!mounted || !identical(owner, controller)) return;
-    await owner.inspect(request, confirmed: agreed == true);
+    await owner.inspect(
+      request,
+      confirmed: agreed == true && _currentPage(owner),
+    );
   }
 
   @override
@@ -138,7 +169,7 @@ class _ImportedCommitRelationPanelState
         if (!controller.supported)
           const Text('This host has no approved commit relationship reader.'),
         FilledButton(
-          onPressed: controller.canPrepare ? _review : null,
+          onPressed: _entry(),
           child: const Text('Review commit relationship'),
         ),
         if (controller.canStop)

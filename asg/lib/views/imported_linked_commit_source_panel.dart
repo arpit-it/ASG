@@ -43,6 +43,7 @@ class ImportedLinkedCommitSourcePanel extends StatefulWidget {
 
 class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
   late ImportedLinkedCommitSourceController controller;
+  Object _panel = Object();
   final _commit = TextEditingController(), _paths = TextEditingController();
   ImportedLinkedCommitSourceController _create() =>
       widget.controller ??
@@ -67,10 +68,16 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
   @override
   void didUpdateWidget(covariant ImportedLinkedCommitSourcePanel old) {
     super.didUpdateWidget(old);
-    if (old.root != widget.root ||
+    final replaced =
+        old.root != widget.root ||
         !identical(old.records, widget.records) ||
         !identical(old.head, widget.head) ||
-        !identical(old.controller, widget.controller)) {
+        !identical(old.controller, widget.controller);
+    // A supplied controller can outlive a change of records or inspection.
+    if (replaced || !identical(old.inspection, widget.inspection)) {
+      _panel = Object();
+    }
+    if (replaced) {
       final previous = controller;
       controller = _create();
       _sync();
@@ -86,9 +93,34 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
     super.dispose();
   }
 
+  bool _currentPage(Object panel) =>
+      mounted &&
+      identical(panel, _panel) &&
+      !controller.isDisposed &&
+      ModalRoute.of(context)?.isCurrent == true;
+
+  VoidCallback _entry(VoidCallback action) {
+    final panel = _panel;
+    return () {
+      if (_currentPage(panel)) action();
+    };
+  }
+
+  void _answer(BuildContext dialog, bool approved) {
+    // The dismissed dialog can still be mounted while a new one is visible.
+    if (dialog.mounted && ModalRoute.of(dialog)?.isCurrent == true) {
+      Navigator.pop(dialog, approved);
+    }
+  }
+
   Future<void> _publicTarget() async {
-    final owner = controller, target = controller.preparePublicTarget();
+    final panel = _panel, owner = controller;
+    final target = owner.preparePublicTarget();
     if (target == null) return;
+    if (!_currentPage(panel)) {
+      owner.acceptPublicTarget(target, confirmed: false);
+      return;
+    }
     final value = target.selection.observation;
     final accepted = await showDialog<bool>(
       context: context,
@@ -114,24 +146,31 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Use draft commit target'),
           ),
         ],
       ),
     );
-    if (!mounted || !identical(owner, controller)) return;
-    owner.acceptPublicTarget(target, confirmed: accepted == true);
-    _sync();
+    owner.acceptPublicTarget(
+      target,
+      confirmed: accepted == true && _currentPage(panel),
+    );
+    if (_currentPage(panel) && identical(owner.publicTarget, target)) _sync();
   }
 
   Future<void> _request() async {
-    final owner = controller, request = await controller.prepare();
-    if (!mounted || !identical(owner, controller) || request == null) return;
+    final panel = _panel, owner = controller;
+    final request = await owner.prepare();
+    if (request == null) return;
+    if (!mounted || !_currentPage(panel) || !owner.confirming) {
+      await owner.inspect(request, confirmed: false);
+      return;
+    }
     final publicTarget = owner.preparedPublicTarget;
     final approved = await showDialog<bool>(
       context: context,
@@ -177,18 +216,20 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Read committed source'),
           ),
         ],
       ),
     );
-    if (!mounted || !identical(owner, controller)) return;
-    await owner.inspect(request, confirmed: approved == true);
+    await owner.inspect(
+      request,
+      confirmed: approved == true && _currentPage(panel),
+    );
   }
 
   void _jointAdvisory() {
@@ -224,25 +265,17 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
   }
 
   Future<void> _planning() async {
-    final owner = controller;
+    final panel = _panel, owner = controller;
     final inspection = widget.inspection;
     final records = widget.records;
     if (inspection == null || !owner.canPreparePlanning) return;
-    bool current() =>
-        mounted &&
-        !owner.isDisposed &&
-        identical(owner, controller) &&
-        identical(inspection, widget.inspection) &&
-        identical(records, widget.records);
+    bool current() => mounted && identical(panel, _panel) && !owner.isDisposed;
     final captured = await owner.preparePlanning(inspection);
     if (captured == null) return;
-    if (!current()) {
-      if (!owner.isDisposed) {
-        await owner.reviewPlanning(captured, confirmed: false);
-      }
+    if (!mounted || !_currentPage(panel) || !owner.confirming) {
+      await owner.reviewPlanning(captured, confirmed: false);
       return;
     }
-    if (!mounted) return;
     final approved = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -297,27 +330,24 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Open local plan'),
           ),
         ],
       ),
     );
-    if (!current()) {
-      if (!owner.isDisposed) {
-        await owner.reviewPlanning(captured, confirmed: false);
-      }
-      return;
-    }
     final value = await owner.reviewPlanning(
       captured,
-      confirmed: approved == true,
+      confirmed: approved == true && _currentPage(panel),
     );
-    if (!mounted || !current() || value == null || !owner.observationCurrent) {
+    if (!mounted ||
+        !_currentPage(panel) ||
+        value == null ||
+        !owner.observationCurrent) {
       return;
     }
     final plan = ImportedPlanController(
@@ -325,7 +355,7 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
       ImportedPlanStore(records, capturedLinkedCommit: value),
       inspection: inspection,
     );
-    if (!current()) {
+    if (!_currentPage(panel)) {
       plan.dispose();
       return;
     }
@@ -457,23 +487,25 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
             children: [
               OutlinedButton(
                 onPressed: controller.canReviewPublicTarget
-                    ? _publicTarget
+                    ? _entry(_publicTarget)
                     : null,
                 child: const Text('Review saved public commit target'),
               ),
               OutlinedButton(
-                onPressed: controller.canPrepare ? _request : null,
+                onPressed: controller.canPrepare ? _entry(_request) : null,
                 child: const Text('Review committed-source read'),
               ),
               if (widget.inspection != null)
                 OutlinedButton(
-                  onPressed: controller.canCreateAdvisory ? _advisory : null,
+                  onPressed: controller.canCreateAdvisory
+                      ? _entry(_advisory)
+                      : null,
                   child: const Text('Ask about committed source'),
                 ),
               if (widget.inspection != null)
                 OutlinedButton(
                   onPressed: controller.canCreateAdvisory
-                      ? _jointAdvisory
+                      ? _entry(_jointAdvisory)
                       : null,
                   child: const Text('Ask with repository documents'),
                 ),
@@ -481,7 +513,9 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
                   controller.observationCurrent &&
                   controller.observation?.observed == true)
                 OutlinedButton(
-                  onPressed: controller.canPreparePlanning ? _planning : null,
+                  onPressed: controller.canPreparePlanning
+                      ? _entry(_planning)
+                      : null,
                   child: const Text('Review linked-source planning'),
                 ),
               if (controller.canStop)
