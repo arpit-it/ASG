@@ -15,6 +15,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'imported_joint_commit_edit_comparison_store_test.dart'
     show Records, ready;
+import 'imported_joint_dart_diagnostics_test.dart'
+    show suppliedFinding, suppliedResult;
 import 'imported_joint_dart_review_intent_test.dart' show previewOwner;
 import 'imported_joint_dart_sdk_review_controller_test.dart'
     show SdkHost, controller;
@@ -372,6 +374,32 @@ void _capturedPreviewTests() {
 
   Future<JointDiagnosticsFinalReview> matchFile() async =>
       (await owner.verifyFinalReview(await reviewFile()))!;
+
+  test(
+    'verified request binds supplied finding coordinates to the file',
+    () async {
+      final checked = await matchFile();
+      final request = (await owner.takeVerifiedOriginalRequest(checked))!
+          .request;
+      final data = {...suppliedResult(request), 'status': 'issues'};
+      ImportedJointDartDiagnosticsObservation parse(int line, int column) =>
+          ImportedJointDartDiagnosticsObservation.fromJson(
+            jsonEncode({
+              ...data,
+              'diagnostics': [suppliedFinding(0, line, column)],
+            }),
+            request: request,
+          );
+      final accepted = parse(1, 1);
+      expect(accepted.requestDigest, checked.preview.digest);
+      expect(accepted.authorizesExecution, isFalse);
+      expect(accepted.authorizesMutation, isFalse);
+      expect(accepted.verifiesProject, isFalse);
+      expect(() => parse(2, 1), throwsFormatException);
+      expect(() => parse(1, 2), throwsFormatException);
+      expect(await owner.takeVerifiedOriginalRequest(checked), isNull);
+    },
+  );
 
   test('verified request still requires exact asset names', () async {
     final checked = await matchFile();

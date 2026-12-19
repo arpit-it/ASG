@@ -425,6 +425,13 @@ final class ImportedJointDartDiagnosticsObservation {
       d['diagnostics'] is List &&
           (d['diagnostics'] as List).length <= findingLimit,
     );
+    final units = request.replacement.length;
+    // Match analyzer UTF-16 offsets. Index once, even for unordered findings.
+    late final lineStarts = <int>[
+      0,
+      for (final match in RegExp(r'\r\n?|\n').allMatches(request.replacement))
+        match.end,
+    ];
     final rows = <ImportedJointDartDiagnostic>[];
     for (final item in d['diagnostics'] as List) {
       const keys = [
@@ -456,13 +463,18 @@ final class ImportedJointDartDiagnosticsObservation {
             !message.contains('\u0000') &&
             _unicode(message),
       );
-      final units = request.replacement.length;
       _require(
         _integer(row['offset'], 0, units) &&
             _integer(row['length'], 0, units) &&
             (row['offset'] as int) + (row['length'] as int) <= units &&
-            _integer(row['line'], 1, units + 1) &&
+            _integer(row['line'], 1, lineStarts.length) &&
             _integer(row['column'], 1, units + 1),
+      );
+      final offset = row['offset'] as int;
+      final line = row['line'] as int;
+      _require(
+        (line == lineStarts.length || offset < lineStarts[line]) &&
+            row['column'] == offset - lineStarts[line - 1] + 1,
       );
       rows.add(ImportedJointDartDiagnostic._(row));
     }

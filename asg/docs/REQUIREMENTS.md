@@ -42779,3 +42779,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F20-JD1 / #404 comparison withdrawal after a pending edit delivered by PR #1361 on signed main `eb787d3c`. Fresh review 6420446172 and required GitHub Actions run 50421166009 covered `adc6d490`.
 
   - **F20-JD1 and F20-JE1 / #404, retain the displayed comparison and copy owner** — Started. A delayed file selection must not replace a new owner’s draft, fail after disposal or switch a reloaded comparison. Retain same-owner file changes during preview. Refuse a proposed copy action when the displayed history, saved journal or worker ownership has changed. Leave any replacement and competing lease untouched. A fresh valid action must still work.
+
+  - F20-JD1 and F20-JE1 / #404 displayed review and copy entry delivered by PR #1362 on signed main `d6129cad`. Fresh review 6420509913 and required GitHub Actions run 50422387761 covered `038786f4`.
+
+  - **F20-JO1 / #404, match diagnostic locations to the reviewed text** — Started. Joint Dart and Python supplied results must agree on the one-based line and UTF-16 column at the zero-based start offset. Refuse contradictory locations including ones that fall within the old independent ranges. Check mixed line endings, blank lines, multi-unit characters, end of file, out-of-order findings and a verified review. Preserve valid wire bytes, existing limits, linked behavior and all approval boundaries.
