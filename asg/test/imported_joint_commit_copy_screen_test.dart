@@ -16,6 +16,16 @@ import 'imported_joint_commit_edit_store_test.dart'
 
 const _proposed = 'Review separate proposed copy';
 const _recheck = 'Review read-only joint copy recheck';
+const _history = 'Open joint proposed-copy history';
+
+class _RouteCounter extends NavigatorObserver {
+  int pushes = 0;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (previousRoute != null) pushes++;
+  }
+}
 
 VoidCallback? _entry(WidgetTester tester, String label) => tester
     .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, label))
@@ -104,6 +114,78 @@ void main() {
         }
       });
     }
+  }
+
+  for (final label in [_proposed, _recheck, _history]) {
+    testWidgets('$label opens once until the original screen returns', (
+      tester,
+    ) async {
+      _largeView(tester);
+      final (records, joint, plan, parent, copy, _) = await jointEditFixture();
+      final routes = _RouteCounter();
+      try {
+        await tester.pumpWidget(
+          MaterialApp(
+            navigatorObservers: [routes],
+            home: ImportedJointCommitCopyScreen(controller: copy),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final before = Map.of(records.values), shown = copy.history!;
+        final open = _entry(tester, label)!;
+        records.updatesSeen.clear();
+        open();
+        open();
+        expect(routes.pushes, 1);
+        expect(records.updatesSeen, isEmpty);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        if (label == _recheck) {
+          final recheck = tester
+              .widget<ImportedJointCommitCopyRecheckScreen>(
+                find.byType(ImportedJointCommitCopyRecheckScreen),
+              )
+              .controller;
+          expect(recheck.expectedHistoryDigest, shown.digest);
+          expect(recheck.result, isNull);
+        } else {
+          final edit = tester
+              .widget<ImportedJointCommitEditScreen>(
+                find.byType(ImportedJointCommitEditScreen),
+              )
+              .controller;
+          expect(edit.historyOnly, label == _history);
+          expect(
+            edit.expectedCopyDigest,
+            label == _history ? isNull : shown.digest,
+          );
+          expect(edit.draft, isNull);
+          // Let the history codec finish before returning to the original copy.
+          for (var i = 0; i < 100 && edit.busy; i++) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 20)),
+            );
+            await tester.pump();
+          }
+          expect(edit.busy, isFalse);
+        }
+        await tester.pumpAndSettle();
+        open();
+        expect(routes.pushes, 1);
+        expect(find.byType(SnackBar), findsNothing);
+        routes.navigator!.pop();
+        await tester.pumpAndSettle();
+        expect(copy.history, same(shown));
+        await tester.tap(find.text(label));
+        expect(routes.pushes, 2);
+        await tester.pump();
+        expect(records.values, before);
+        expect(records.updatesSeen, everyElement(isEmpty));
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        await closeEditFixture(joint, plan, parent, copy);
+      }
+    });
 
     for (final change in ['reload', 'replacement', 'closure']) {
       testWidgets('$label ignores an old action after $change', (tester) async {
@@ -157,6 +239,60 @@ void main() {
       });
     }
   }
+
+  testWidgets(
+    'recovery keeps history available after inspection is dismissed',
+    (tester) async {
+      _largeView(tester);
+      final (records, joint, plan, parent, copy, _) = await jointEditFixture();
+      try {
+        await copy.load();
+        await copy.review('/pending-output');
+        final pending = copy.history!.begin(
+          copy.draft!,
+          DateTime.utc(2026, 12, 19),
+        );
+        records.values[ImportedJointCommitCopyStore.key(copy.root)] =
+            pending.recordJson;
+        final before = Map.of(records.values);
+        records.updatesSeen.clear();
+        final routes = _RouteCounter();
+        await tester.pumpWidget(
+          MaterialApp(
+            navigatorObservers: [routes],
+            home: ImportedJointCommitCopyScreen(controller: copy),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(copy.history!.needsRecovery, isTrue);
+        expect(_entry(tester, _proposed), isNull);
+        expect(_entry(tester, _recheck), isNull);
+        final open = _entry(tester, _history)!;
+        await tester.tap(find.text('Review manual recovery acknowledgement'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsOneWidget);
+        open();
+        expect(routes.pushes, 1);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(_history));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        final edit = tester
+            .widget<ImportedJointCommitEditScreen>(
+              find.byType(ImportedJointCommitEditScreen),
+            )
+            .controller;
+        expect(edit.historyOnly, isTrue);
+        expect(copy.history!.recordJson, pending.recordJson);
+        expect(records.values, before);
+        expect(records.updatesSeen, everyElement(isEmpty));
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        await closeEditFixture(joint, plan, parent, copy);
+      }
+    },
+  );
 
   testWidgets(
     'queued edits withdraw a pending destination even after reversal',

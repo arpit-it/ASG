@@ -13,6 +13,7 @@ import 'imported_joint_commit_edit_screen.dart';
 import '../controllers/imported_joint_commit_edit_controller.dart';
 import '../services/imported_joint_commit_edit_store.dart';
 import '../services/imported_joint_commit_edit_host_factory.dart';
+import '../models/imported_joint_commit_copy_record.dart';
 import '../models/imported_joint_commit_copy_request.dart';
 
 class ImportedJointCommitCopyScreen extends StatefulWidget {
@@ -120,6 +121,37 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
     }
   }
 
+  // A pushed route covers this screen before the next widget rebuild.
+  bool _showing(
+    ImportedJointCommitCopyController owner,
+    ImportedJointCommitCopyRecord history,
+  ) =>
+      mounted &&
+      identical(owner, c) &&
+      !owner.isDisposed &&
+      identical(owner.history, history) &&
+      ModalRoute.of(context)?.isCurrent == true;
+
+  VoidCallback? _historyEntry(ImportedJointCommitCopyRecord history) {
+    final owner = c;
+    // History remains available during manual recovery, without a live capture.
+    if (owner.isDisposed || owner.busy) return null;
+    return () {
+      if (!_showing(owner, history) || owner.busy) return;
+      final controller = ImportedJointCommitEditController(
+        root: owner.root,
+        store: ImportedJointCommitEditStore(owner.store.records),
+        host: createImportedJointCommitEditHost(),
+        reader: createImportedJointCommitCopyRecheckHost(),
+      );
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ImportedJointCommitEditScreen(controller: controller),
+        ),
+      );
+    };
+  }
+
   VoidCallback? _reviewEntry({required bool proposed}) {
     final owner = c, history = owner.history, revision = _entryRevision;
     bool blocked() =>
@@ -134,12 +166,7 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
       return null;
     }
 
-    bool current() =>
-        mounted &&
-        identical(owner, c) &&
-        !owner.isDisposed &&
-        identical(owner.history, history) &&
-        revision == _entryRevision;
+    bool current() => _showing(owner, history) && revision == _entryRevision;
 
     void unavailable() {
       if (!current()) return;
@@ -283,23 +310,7 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
               child: const Text('Review separate proposed copy'),
             ),
             OutlinedButton(
-              onPressed: c.busy
-                  ? null
-                  : () {
-                      final controller = ImportedJointCommitEditController(
-                        root: c.root,
-                        store: ImportedJointCommitEditStore(c.store.records),
-                        host: createImportedJointCommitEditHost(),
-                        reader: createImportedJointCommitCopyRecheckHost(),
-                      );
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => ImportedJointCommitEditScreen(
-                            controller: controller,
-                          ),
-                        ),
-                      );
-                    },
+              onPressed: _historyEntry(history),
               child: const Text('Open joint proposed-copy history'),
             ),
           ],
