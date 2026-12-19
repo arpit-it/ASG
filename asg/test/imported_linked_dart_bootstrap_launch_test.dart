@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -8,6 +9,16 @@ import 'package:asg/models/imported_linked_dart_bootstrap_launch.dart';
 import 'package:asg/models/imported_linked_dart_diagnostics.dart';
 
 import 'imported_linked_dart_diagnostics_test.dart' show Fixture;
+
+Map<String, String> misnamedAssets(Map<String, String> files) {
+  final result = SplayTreeMap<String, String>(
+    (a, b) => a.toLowerCase().compareTo(b.toLowerCase()),
+  );
+  for (final entry in files.entries) {
+    result[entry.key.toUpperCase()] = entry.value;
+  }
+  return result;
+}
 
 void main() {
   final assets = {
@@ -331,6 +342,22 @@ void main() {
         throwsFormatException,
       );
     }
+  });
+  test('bootstrap requires exact asset names despite matching lookups', () {
+    final files = misnamedAssets(assets);
+    expect(assets.keys.every(files.containsKey), isTrue);
+    expect(() => create(files: files), throwsFormatException);
+  });
+  test('linked capture requires exact asset names despite matching bytes', () {
+    final launch = workspace();
+    expect(
+      () => ImportedLinkedDartTransportPayload.capture(
+        launch: launch,
+        request: diagnostic,
+        assets: misnamedAssets(assets),
+      ),
+      throwsFormatException,
+    );
   });
   test('fixed whitelist UTF8 and natural per-file/request limits', () {
     expect(
