@@ -932,6 +932,98 @@ void main() {
     },
   );
 
+  for (final first in ['SDK read', 'preparation']) {
+    for (final second in ['SDK read', 'preparation']) {
+      testWidgets('old Stop $first cannot interrupt a new $second', (t) async {
+        final records = ready(), host = SdkHost()..reviewed = true;
+        var gate = Completer<void>();
+        final c = previewOwner(
+          records,
+          host,
+          runner: (job) async {
+            await gate.future;
+            return runJointDiagnosticsIntentJob(job);
+          },
+        );
+        await c.load('/sdk');
+        await c.reviewSdk(c.request!);
+        final receipt = c.result!;
+        await t.pumpWidget(
+          MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: c)),
+        );
+
+        Future<void> start(String operation) async {
+          if (operation == 'SDK read') {
+            await c.load('/sdk');
+            host.held = Completer();
+            await c.reviewSdk(c.request!);
+          } else {
+            gate = Completer<void>();
+            await c.previewDiagnostics(receipt);
+          }
+        }
+
+        void finish(String operation) {
+          if (operation == 'SDK read') {
+            host.held!.complete(receipt);
+          } else {
+            gate.complete();
+          }
+        }
+
+        VoidCallback stop(String operation) => t
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Stop $operation'),
+            )
+            .onPressed!;
+
+        final previous = start(first);
+        await t.idle();
+        await t.pump();
+        final retained = stop(first);
+        finish(first);
+        await previous;
+
+        // Another operation starts before the button has been repainted.
+        final pending = start(second);
+        await t.idle();
+        expect(c.store.readBusy, isTrue);
+        expect(c.canStop, isTrue);
+        retained();
+        await t.pump();
+        expect(host.cancels, 0);
+        expect(c.preparationStopped, isFalse);
+        expect(c.canStop, isTrue);
+
+        final current = stop(second);
+        if (second == 'SDK read') {
+          // A queued edit invalidates the result but the read still owns cleanup.
+          c.sdkFolderEdited();
+          expect(c.request, isNull);
+        }
+        current();
+        current();
+        await t.idle();
+        expect(host.cancels, second == 'SDK read' ? 1 : 0);
+        expect(c.preparationStopped, second == 'preparation');
+        expect(c.canStop, isFalse);
+        expect(c.store.readBusy, isTrue);
+        finish(second);
+        await pending;
+        expect(c.store.readBusy, isFalse);
+        expect(c.result, same(receipt));
+        expect(c.resultCurrent, second == 'preparation');
+        expect(c.diagnosticsPreview, isNull);
+        await t.pumpWidget(const SizedBox());
+        await c.cleanupFuture;
+        retained();
+        current();
+        await t.idle();
+        expect(host.cancels, second == 'SDK read' ? 1 : 0);
+      });
+    }
+  }
+
   testWidgets(
     'Stop preparation keeps the SDK review and rejects a late preview',
     (t) async {

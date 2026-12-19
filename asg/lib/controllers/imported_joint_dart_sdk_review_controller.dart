@@ -93,6 +93,17 @@ class ImportedJointDartSdkReviewController extends BaseController {
   Object? _lease;
   int _generation = 0, _notificationDepth = 0;
   int? _handoffGeneration;
+
+  // A queued folder edit retires the result, but the same worker still owns
+  // cleanup. Only starting another operation supersedes its Stop button.
+  int _stopGeneration = 0;
+  int _beginOperation() {
+    _stopGeneration = ++_generation;
+    _preparationStopped = false;
+    _busy = true;
+    return _generation;
+  }
+
   bool _retired = false, _notifierDisposePending = false;
   @override
   bool get isDisposed => _retired || super.isDisposed;
@@ -282,9 +293,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
 
   Future<void> load(String sdkRoot) async {
     if (isDisposed || busy || cleanupUncertain) return;
-    final generation = ++_generation;
-    _preparationStopped = false;
-    _busy = true;
+    final generation = _beginOperation();
     _clearPreparation();
     _stopped = false;
     _error = null;
@@ -353,9 +362,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
       update();
       return;
     }
-    final generation = ++_generation;
-    _preparationStopped = false;
-    _busy = true;
+    final generation = _beginOperation();
     _checking = true;
     _inFlight = true;
     _ready = false;
@@ -711,7 +718,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
     }
     // Consume this generation before any notification or asynchronous work.
     _settledSnapshot = null;
-    final generation = ++_generation;
+    final generation = _beginOperation();
     void requireCurrent() {
       _success(generation);
       if (!identical(review, _request) ||
@@ -728,8 +735,6 @@ class ImportedJointDartSdkReviewController extends BaseController {
     }
 
     _PreparedOriginal? prepared;
-    _preparationStopped = false;
-    _busy = true;
     _error = null;
     _diagnosticsPreview = null;
     update();
@@ -807,6 +812,15 @@ class ImportedJointDartSdkReviewController extends BaseController {
       return null;
     }
     return prepared;
+  }
+
+  /// Cancel only the operation displayed when this action was captured.
+  Future<void> Function()? get stopAction {
+    if (!canStop) return null;
+    final generation = _stopGeneration;
+    return () async {
+      if (generation == _stopGeneration) await stop();
+    };
   }
 
   Future<void> stop() async {

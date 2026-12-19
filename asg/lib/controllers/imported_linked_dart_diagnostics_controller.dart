@@ -109,7 +109,7 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
   Future<void> recoverRetainedCleanup() async {
     if (!canRecoverRetainedCleanup) return;
     final owner = _matchingRetainedOwner!;
-    _busy = true;
+    _beginOperation();
     _stopped = false;
     _clearCurrent();
     _error = null;
@@ -133,7 +133,7 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
     }
     final lease = _lease!;
     _retainedRecoveryPending = true;
-    _busy = true;
+    _beginOperation();
     _retainedCleanup.changed();
     try {
       store.requireLease(lease);
@@ -220,7 +220,7 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
     if (!canPrepareSave) return null;
     if (_saveReview != null) return _saveReview;
     final epoch = ++_saveEpoch;
-    _busy = true;
+    _beginOperation();
     _saveError = null;
     void alive() {
       if (isDisposed || epoch != _saveEpoch) {
@@ -274,7 +274,7 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
     }
     if (!canPrepareSave || !identical(_saveReview, selected)) return false;
     final epoch = _saveEpoch;
-    _busy = true;
+    _beginOperation();
     _saving = true;
     _saveError = null;
     bool authorized() =>
@@ -484,9 +484,8 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
       update();
       return;
     }
-    final generation = ++_generation;
+    final generation = _beginOperation();
     _revokeSaveReview();
-    _busy = true;
     _stopped = false;
     _error = null;
     update();
@@ -690,6 +689,29 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
     update();
   }
 
+  // A retry can reuse the same save selection or retained cleanup owner.
+  // Bind the displayed controls to each individual attempt.
+  int _beginOperation() {
+    _busy = true;
+    return ++_generation;
+  }
+
+  Future<void> Function()? get stopAction {
+    if (!canStop) return null;
+    final generation = _generation;
+    return () async {
+      if (generation == _generation) await stop();
+    };
+  }
+
+  void Function()? get withdrawSaveAction {
+    if (isDisposed || !_saving || _saveReview == null) return null;
+    final generation = _generation;
+    return () {
+      if (generation == _generation) withdrawObservationSave();
+    };
+  }
+
   Future<void> stop() async {
     if (!canStop) return;
     _stopped = true;
@@ -720,9 +742,8 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
 
   Future<void> recover() async {
     if (!canRecover) return;
-    final generation = ++_generation;
+    final generation = _beginOperation();
     _revokeSaveReview();
-    _busy = true;
     _stopped = false;
     _clearCurrent();
     _error = null;
