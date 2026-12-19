@@ -9,6 +9,8 @@ import '../models/imported_joint_dart_diagnostics.dart'
         ImportedJointDartDiagnosticsRequest,
         JointDiagnosticsFileDetails,
         JointDiagnosticsReviewDetails;
+import '../models/imported_joint_dart_sdk_review.dart'
+    show ImportedJointDartSdkReviewRequest;
 
 class ImportedJointDartSdkReviewScreen extends StatefulWidget {
   const ImportedJointDartSdkReviewScreen({super.key, required this.controller});
@@ -38,9 +40,16 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
     super.dispose();
   }
 
-  Future<void> _review() async {
-    final owner = c, request = c.request;
-    if (request == null || !owner.checkReviewAction(request)) return;
+  // The first dialog covers this route before its first frame is drawn.
+  bool get _canPrompt => mounted && ModalRoute.of(context)?.isCurrent == true;
+
+  Future<void> _review(
+    ImportedJointDartSdkReviewController owner,
+    ImportedJointDartSdkReviewRequest request,
+  ) async {
+    bool current() =>
+        mounted && identical(owner, c) && owner.checkReviewAction(request);
+    if (!_canPrompt || !current()) return;
     final yes = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -82,16 +91,12 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
         ],
       ),
     );
-    if (!mounted ||
-        !identical(owner, c) ||
-        !owner.checkReviewAction(request) ||
-        yes != true) {
-      return;
-    }
+    if (!current() || yes != true) return;
     await owner.reviewSdk(request);
   }
 
   Future<void> _checkSavedInputs(JointDiagnosticsFinalReview displayed) async {
+    if (!_canPrompt) return;
     final owner = c;
     bool current() =>
         mounted &&
@@ -198,9 +203,11 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
 
   List<Widget> _reviewControls() {
     // Checking eligibility may withdraw a preparation during this rebuild.
-    final canReview = c.canReview;
+    final owner = c;
+    final canReview = owner.canReview;
+    final request = owner.request;
     return [
-      if (c.request case final r?) ...[
+      if (request case final r?) ...[
         SelectableText('SDK: ${r.sdkRoot}'),
         SelectableText('Review SHA-256: ${r.digest}'),
         SelectableText(
@@ -208,7 +215,9 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
         ),
       ],
       FilledButton(
-        onPressed: canReview ? _review : null,
+        onPressed: canReview && request != null
+            ? () => _review(owner, request)
+            : null,
         child: const Text('Review SDK identity'),
       ),
     ];
@@ -405,8 +414,15 @@ class _ComparedFileDetails extends StatelessWidget {
             'Only the proposed file is included. Missing imports can make results incomplete.',
           ),
           const Text(
-            'Up to ${ImportedJointDartDiagnosticsRequest.sourceByteLimit} UTF-8 bytes '
-            'and ${ImportedJointDartDiagnosticsObservation.findingLimit} findings.',
+            'The proposed file is limited to '
+            '${ImportedJointDartDiagnosticsRequest.sourceByteLimit} UTF-8 bytes.',
+          ),
+          const Text(
+            'The result is limited to '
+            '${ImportedJointDartDiagnosticsObservation.findingLimit} findings and '
+            '${ImportedJointDartDiagnosticsObservation.responseLimit} UTF-8 bytes, '
+            'including messages and metadata. '
+            'If either limit is exceeded, no findings are accepted.',
           ),
           const SizedBox(height: 8),
           SelectableText('Compared commit: ${file.commit}'),

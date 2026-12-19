@@ -42791,3 +42791,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F20-JV1 / #404 prepared comparison navigation delivered by PR #1364 on signed main `c5817beb`. Fresh review 6420831387 and required GitHub Actions run 50428176854 covered `4c901b17`.
 
   - **F20-JC1, JR1 and JE1 / #404, keep original-copy actions on the displayed screen** — Started. Prevent repeated recheck, proposed and history actions from stacking routes. Reject stale history after replacement, reload or closure and keep a recovery dialog on top. Preserve explicit retry, unchanged journals and access to saved history during recovery.
+
+  - F20-JC1, JR1 and JE1 / #404 original-copy navigation delivered by PR #1365 on signed main `fb674912`. Fresh review 6420875592 and required GitHub Actions run 50429030731 covered `860cf2b2`.
+
+  - **F20-JS1 and JO1 / #404, keep the SDK review current and show the complete result limit** — Started. Refuse duplicate dialogs for an SDK read or saved-input check and stale SDK read actions after same-digest replacement or disposal. Cancel must dismiss the single prompt without granting authority. Preserve explicit retry and changed-input checks. Distinguish the source byte limit from the UTF-8 size of the entire result, including messages and metadata. Explain why the review accepts no partial list even below the finding count limit. Cover a narrow screen, discard, changed inputs, exact-size results, one extra byte, and output-limit refusal in the supplied protocols. Preserve all authority limits.

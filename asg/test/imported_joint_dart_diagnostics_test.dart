@@ -492,6 +492,82 @@ void main() {
     }
   });
 
+  test(
+    'complete results must fit the UTF-8 budget even below 100 findings',
+    () {
+      const limit = ImportedJointDartDiagnosticsObservation.responseLimit;
+      expect(limit, 32768);
+      final request = suppliedRequest();
+      final rows = List.generate(
+        16,
+        (_) => suppliedFinding(0, 1, 1)..['message'] = 'é',
+      );
+      String encode() => jsonEncode({
+        ...suppliedResult(request),
+        'status': 'issues',
+        'diagnostics': rows,
+      });
+      // Fill the space left by this request's metadata and the finding fields.
+      final remaining = limit - utf8.encode(encode()).length;
+      final groupBytes = 2 * rows.length;
+      final message = 'é' * (1 + remaining ~/ groupBytes);
+      for (final row in rows) {
+        row['message'] = message;
+      }
+      final last = message + 'x' * (remaining % groupBytes);
+      rows.last['message'] = last;
+      final raw = encode();
+      expect(utf8.encode(raw), hasLength(limit));
+      final accepted = ImportedJointDartDiagnosticsObservation.fromJson(
+        raw,
+        request: request,
+      );
+      expect(accepted.recordJson, raw);
+      expect(accepted.diagnostics, hasLength(rows.length));
+      expect(accepted.diagnostics.last.message, last);
+
+      rows.last['message'] = '${last}x';
+      final overflow = encode();
+      expect(overflow.length, lessThan(limit));
+      expect(utf8.encode(overflow), hasLength(limit + 1));
+      expect(
+        () => ImportedJointDartDiagnosticsObservation.fromJson(
+          overflow,
+          request: request,
+        ),
+        throwsFormatException,
+      );
+    },
+  );
+
+  test('output limit refusal cannot include partial findings', () {
+    final request = suppliedRequest();
+    final refusal = {
+      ...suppliedResult(request),
+      'status': 'unavailable',
+      'reason': 'output_limit',
+      'protocol_version': null,
+    };
+    final result = ImportedJointDartDiagnosticsObservation.fromJson(
+      jsonEncode(refusal),
+      request: request,
+    );
+    expect(result.completed, isFalse);
+    expect(result.reason, 'output_limit');
+    expect(result.diagnostics, isEmpty);
+    expect(result.authorizesExecution, isFalse);
+    expect(
+      () => ImportedJointDartDiagnosticsObservation.fromJson(
+        jsonEncode({
+          ...refusal,
+          'diagnostics': [suppliedFinding(0, 1, 1)],
+        }),
+        request: request,
+      ),
+      throwsFormatException,
+    );
+  });
+
   test('finding count and UTF16 ranges are bounded supplied data', () {
     final r = suppliedRequest(), data = suppliedResult(suppliedRequest());
     final row = suppliedFinding(0, 1, 1);

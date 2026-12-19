@@ -20,6 +20,11 @@ import 'imported_joint_commit_edit_comparison_store_test.dart' show ready;
 import 'imported_joint_dart_review_intent_test.dart' show previewOwner;
 
 void main() {
+  const sourceLimit = 'The proposed file is limited to 16384 UTF-8 bytes.';
+  const resultLimit =
+      'The result is limited to 100 findings and 32768 UTF-8 bytes, '
+      'including messages and metadata. '
+      'If either limit is exceeded, no findings are accepted.';
   const privateContent = [
     'String greeting()',
     'literal untrusted source',
@@ -51,6 +56,7 @@ void main() {
     await reveal(t, check);
     expect(action, findsNothing);
     expect(find.text('Diagnostics scope'), findsNothing);
+    expect(find.text(resultLimit), findsNothing);
     await t.tap(check);
     await t.pumpAndSettle();
     await reveal(t, action);
@@ -87,8 +93,9 @@ void main() {
       'Diagnostics scope',
       'Compared commit: ${pair.commit}',
       'Profile: explicit-joint-source-only-diagnostics-v1',
-      'Up to 16384 UTF-8 bytes and 100 findings.',
       'Only the proposed file is included. Missing imports can make results incomplete.',
+      sourceLimit,
+      resultLimit,
       'This review did not modify either copy or authorize staging or analysis.',
     ]) {
       final field = find.text(label);
@@ -135,6 +142,7 @@ void main() {
     expect(identities, findsNothing);
     expect(find.textContaining(pair.afterGitBlob), findsNothing);
     expect(find.textContaining('Python interpreter:'), findsNothing);
+    expect(find.text(resultLimit), findsNothing);
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
     await owner.cleanupFuture;
@@ -191,11 +199,13 @@ void main() {
 
   for (final action in [
     'confirm',
+    'repeat',
     'cancel',
     'dismiss',
     'replace',
     'busy',
     'changed',
+    'changed-cancel',
   ]) {
     testWidgets('check full review against saved inputs: $action', (t) async {
       t.view.devicePixelRatio = 1;
@@ -230,6 +240,22 @@ void main() {
         await t.tap(open);
         await t.pumpAndSettle();
         await reveal(t, verify);
+        if (action == 'repeat') {
+          final press = t
+              .widget<OutlinedButton>(
+                find.widgetWithText(OutlinedButton, 'Check saved inputs'),
+              )
+              .onPressed!;
+          press();
+          press();
+          await t.pumpAndSettle();
+          expect(find.byType(AlertDialog, skipOffstage: false), findsOneWidget);
+          await t.tap(find.text('Cancel'));
+          await t.pumpAndSettle();
+          expect(find.byType(AlertDialog), findsNothing);
+          expect(records.writes, hasLength(writes));
+          expect(owner.isFinalReviewCurrent(review), isTrue);
+        }
         await t.tap(verify);
         await t.pumpAndSettle();
         final dialog = find.byType(AlertDialog);
@@ -257,7 +283,8 @@ void main() {
         expect(owner.finalReview!.preview, review.preview);
         expect(owner.isFinalReviewCurrent(review), isFalse);
       }
-      if (action == 'changed') records.values[InspectedFolderStore.key] = '[]';
+      final changed = action == 'changed' || action == 'changed-cancel';
+      if (changed) records.values[InspectedFolderStore.key] = '[]';
       if (action == 'busy') {
         final lease = owner.store.acquire();
         try {
@@ -282,11 +309,12 @@ void main() {
       if (action == 'dismiss') {
         await t.tapAt(const Offset(5, 5));
       } else {
-        await t.tap(action == 'cancel' ? find.text('Cancel') : confirm);
+        final cancel = action == 'cancel' || action == 'changed-cancel';
+        await t.tap(cancel ? find.text('Cancel') : confirm);
       }
       await t.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing);
-      if (action == 'confirm' || action == 'busy') {
+      if (action == 'confirm' || action == 'busy' || action == 'repeat') {
         await reveal(t, matched);
         expect(matched.hitTestable(), findsOneWidget);
         expect(owner.isFinalReviewCurrent(review), isFalse);
@@ -298,7 +326,7 @@ void main() {
       } else {
         expect(matched, findsNothing);
         expect(records.writes, hasLength(before));
-        if (action == 'changed') {
+        if (changed) {
           expect(owner.finalReview, isNull);
           expect(owner.resultCurrent, isFalse);
           records.values.addAll(initial);
@@ -455,6 +483,8 @@ void main() {
     );
     final discard = find.text('Discard request');
     final writes = records.writes.length;
+    await reveal(t, find.text(resultLimit));
+    expect(find.text(resultLimit).hitTestable(), findsOneWidget);
     final details = find.text('Git file details and interpreter');
     await reveal(t, details);
     await t.tap(details);
@@ -467,6 +497,8 @@ void main() {
     await t.pumpAndSettle();
     expect(discard, findsNothing);
     expect(find.text('Diagnostics scope'), findsNothing);
+    expect(find.text(resultLimit), findsNothing);
+    expect(find.text(sourceLimit), findsNothing);
     expect(find.textContaining(first.digest), findsNothing);
     expect(details, findsNothing);
     expect(blob, findsNothing);
@@ -482,6 +514,7 @@ void main() {
     expect(owner.diagnosticsPreview!.digest, isNot(first.digest));
     expect(owner.fileReview, isNull);
     expect(find.text('Diagnostics scope'), findsNothing);
+    expect(find.text(resultLimit), findsNothing);
     expect(host.calls, 1);
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
@@ -510,6 +543,7 @@ void main() {
         MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: owner)),
       );
       final action = find.text(panel);
+      expect(find.text(resultLimit), findsOneWidget);
       await reveal(t, action);
       final calls = records.writes.length;
       final folders = records.values[InspectedFolderStore.key]!;
@@ -517,6 +551,8 @@ void main() {
       await t.tap(action);
       await t.pump();
       expect(action, findsNothing);
+      expect(find.text(resultLimit), findsNothing);
+      expect(find.text(sourceLimit), findsNothing);
       expect(find.textContaining('Original Git blob'), findsNothing);
       expect(find.textContaining('SDK folder:'), findsNothing);
       expect(find.textContaining('Historical SDK observation'), findsOneWidget);
@@ -962,6 +998,83 @@ void main() {
       await active.cleanupFuture;
     },
   );
+
+  testWidgets('rapid SDK review actions open one prompt and allow retry', (
+    t,
+  ) async {
+    final records = ready(), host = SdkHost()..reviewed = true;
+    final owner = controller(records, host);
+    await owner.load('/sdk');
+    final request = owner.request!;
+    final writes = records.writes.length;
+    await t.pumpWidget(
+      MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: owner)),
+    );
+    final review = find.widgetWithText(FilledButton, 'Review SDK identity');
+    final press = t.widget<FilledButton>(review).onPressed!;
+    press();
+    press();
+    await t.pumpAndSettle();
+    expect(find.byType(AlertDialog, skipOffstage: false), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(host.calls, 0);
+    expect(records.writes, hasLength(writes));
+    await t.tap(review);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Read SDK identity'));
+    await t.pumpAndSettle();
+    expect(host.calls, 1);
+    expect(owner.resultRequest, same(request));
+    expect(records.writes, everyElement(isEmpty));
+    await t.pumpWidget(const SizedBox());
+    await owner.cleanupFuture;
+  });
+
+  for (final change in ['replacement', 'closure']) {
+    testWidgets('retained SDK action is inert after $change', (t) async {
+      final records = ready(), host = SdkHost();
+      final owner = controller(records, host);
+      await owner.load('/sdk');
+      final original = owner.request!;
+      await t.pumpWidget(
+        MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: owner)),
+      );
+      final review = find.widgetWithText(FilledButton, 'Review SDK identity');
+      final press = t.widget<FilledButton>(review).onPressed!;
+      if (change == 'replacement') {
+        await owner.load('/sdk');
+        await t.pumpAndSettle();
+        expect(owner.request, isNot(same(original)));
+        expect(owner.request!.digest, original.digest);
+      } else {
+        await t.pumpWidget(const SizedBox());
+        await owner.cleanupFuture;
+      }
+      final writes = records.writes.length;
+      if (change == 'closure') {
+        await Future<void>.sync(press);
+      } else {
+        press();
+      }
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(host.calls, 0);
+      expect(records.writes, hasLength(writes));
+      if (change == 'replacement') {
+        await t.tap(review);
+        await t.pumpAndSettle();
+        expect(find.text('Read SDK identity?'), findsOneWidget);
+        await t.tap(find.text('Cancel'));
+        await t.pumpAndSettle();
+        expect(host.calls, 0);
+        await t.pumpWidget(const SizedBox());
+        await owner.cleanupFuture;
+      }
+    });
+  }
 
   testWidgets('a replacement request needs consent even for identical bytes', (
     t,
