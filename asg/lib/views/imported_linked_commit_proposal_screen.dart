@@ -201,9 +201,9 @@ class _ImportedLinkedCommitProposalScreenState
                 child: const Text('Reload saved comparison'),
               ),
               if (c.busy) const LinearProgressIndicator(),
-              if (c.canStop)
+              if (c.stopAction case final stop?)
                 TextButton(
-                  onPressed: c.stop,
+                  onPressed: stop,
                   child: const Text('Stop comparison'),
                 ),
               if (c.historyError != null) Text(c.historyError!),
@@ -327,9 +327,9 @@ class _ImportedLinkedCommitProposalScreenState
                   onPressed: c.canPreview ? () => _preview(owner) : null,
                   child: const Text('Preview read-only diff'),
                 ),
-                if (c.canStop)
+                if (c.stopAction case final stop?)
                   OutlinedButton(
-                    onPressed: c.stop,
+                    onPressed: stop,
                     child: const Text('Stop comparison'),
                   ),
                 OutlinedButton(

@@ -11,6 +11,65 @@ import 'imported_joint_commit_proposal_store_test.dart'
     show comparisonStoreFixture, closeComparisonFixture;
 
 void main() {
+  for (final operation in ['load', 'preview', 'save']) {
+    test(
+      'retained Stop cannot cancel a later joint proposal $operation',
+      () async {
+        final (r, joint, plan, store) = await comparisonStoreFixture();
+        final c = ImportedJointCommitProposalController(
+          parent: plan,
+          store: store,
+        );
+        addTearDown(() {
+          c.dispose();
+          closeComparisonFixture(joint, plan);
+        });
+        await c.load();
+        await c.preview('lib/main.dart', 'Previously saved');
+        final first = c.save(c.proposal!);
+        final retained = c.stopAction!;
+        await first;
+        expect(c.stopAction, isNull);
+        final previous = c.saved!;
+        await c.preview('lib/main.dart', 'New draft');
+
+        final gate = Completer<void>();
+        r.gate = gate;
+        final pending = switch (operation) {
+          'load' => c.load(),
+          'preview' => c.preview('lib/main.dart', 'Pending preview'),
+          _ => c.save(c.proposal!),
+        };
+        final current = c.stopAction!;
+        var notifications = 0;
+        c.addListener(() => notifications++);
+        try {
+          retained();
+          expect(c.canStop, isTrue);
+          expect(notifications, 0);
+          c.invalidateDraft();
+          current();
+          current();
+          expect(notifications, 1);
+          expect(c.stopAction, isNull);
+          expect(store.readBusy, isTrue);
+        } finally {
+          gate.complete();
+          await pending;
+        }
+        expect(store.readBusy, isFalse);
+        expect(c.saved, same(previous));
+        expect(store.history(plan.root).raw, previous.encode());
+        expect(c.canSave, isFalse);
+        expect(c.captureOriginalCopy(), isNull);
+        c.dispose();
+        final count = notifications;
+        current();
+        expect(notifications, count);
+      },
+    );
+  }
+
   for (final saving in [false, true]) {
     for (final revert in [false, true]) {
       test('${revert ? 'edit and revert' : 'edit'} during pending '

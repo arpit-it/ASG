@@ -265,11 +265,8 @@ class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
               onPressed: c.canSave ? _forReview(_save) : null,
               child: const Text('Review comparison save'),
             ),
-            if (c.canStop)
-              TextButton(
-                onPressed: c.stop,
-                child: const Text('Stop comparison'),
-              ),
+            if (c.stopAction case final stop?)
+              TextButton(onPressed: stop, child: const Text('Stop comparison')),
           ],
           TextButton(
             onPressed: c.busy ? null : _forReview(_load),
