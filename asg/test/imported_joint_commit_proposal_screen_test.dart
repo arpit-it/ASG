@@ -15,6 +15,7 @@ import 'package:asg/controllers/project_source_controller.dart';
 import 'package:asg/services/imported_joint_commit_proposal_store.dart';
 import 'package:asg/services/studio_database.dart';
 import 'package:asg/services/runtime_setup_store.dart';
+import 'package:asg/views/imported_joint_commit_copy_screen.dart';
 import 'package:asg/views/imported_joint_commit_proposal_screen.dart';
 import 'package:asg/views/imported_linked_source_document_advisory_screen.dart';
 import 'package:asg/views/project_source_panel.dart';
@@ -80,7 +81,142 @@ Future<void> reveal(WidgetTester tester, String text) async {
   );
 }
 
+Future<ImportedJointCommitProposalController> showComparison(
+  WidgetTester tester, {
+  bool twoFiles = false,
+}) async {
+  final (_, joint, plan, store) = await comparisonStoreFixture(
+    twoFiles: twoFiles,
+  );
+  addTearDown(() => closeComparisonFixture(joint, plan));
+  final owner = ImportedJointCommitProposalController(
+    parent: plan,
+    store: store,
+  );
+  await tester.pumpWidget(
+    MaterialApp(home: ImportedJointCommitProposalScreen(controller: owner)),
+  );
+  await tester.pumpAndSettle();
+  return owner;
+}
+
 void main() {
+  testWidgets('reloading an identical selection dismisses its open file menu', (
+    tester,
+  ) async {
+    final owner = await showComparison(tester, twoFiles: true);
+    await tester.enterText(find.byType(TextField), 'Keep this draft');
+    final route = ModalRoute.of(
+      tester.element(find.byType(ImportedJointCommitProposalScreen)),
+    )!;
+    final selector = find.byType(DropdownButton<String>);
+    await tester.tap(selector);
+    await tester.pumpAndSettle();
+    expect(route.isCurrent, false);
+    await owner.load();
+    await tester.pumpAndSettle();
+    expect(route.isCurrent, true);
+    expect(
+      tester.widget<DropdownButton<String>>(selector).value,
+      'lib/main.dart',
+    );
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      'Keep this draft',
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final change in ['replacement', 'reload', 'disposal']) {
+    testWidgets('a queued file selection has no effect after $change', (
+      tester,
+    ) async {
+      final first = await showComparison(tester, twoFiles: true);
+      final selector = find.byType(DropdownButton<String>);
+      final choose = tester.widget<DropdownButton<String>>(selector).onChanged!;
+      if (change == 'disposal') {
+        await tester.pumpWidget(const SizedBox());
+        expect(() => choose('lib/other.dart'), returnsNormally);
+        return;
+      }
+      final owner = change == 'replacement'
+          ? await showComparison(tester)
+          : first;
+      if (change == 'reload') {
+        final prior = owner.selection;
+        await owner.load();
+        await tester.pumpAndSettle();
+        expect(owner.selection, isNot(same(prior)));
+      } else {
+        expect(first.isDisposed, true);
+      }
+      final field = tester
+          .widget<TextField>(find.byType(TextField))
+          .controller!;
+      field.text = 'New draft';
+      await owner.preview('lib/main.dart', field.text);
+      await tester.pumpAndSettle();
+      expect(owner.canSave, true);
+      choose('lib/other.dart');
+      expect(field.text, 'New draft');
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<DropdownButton<String>>(selector).value,
+        'lib/main.dart',
+      );
+      expect(owner.canSave, true);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  for (final copy in [false, true]) {
+    final label = copy
+        ? 'Review separate original-only copy'
+        : 'Review comparison save';
+    testWidgets('$label stays with the displayed comparison', (tester) async {
+      final first = await showComparison(tester);
+      final button = find.widgetWithText(OutlinedButton, label);
+      Future<void> preview(ImportedJointCommitProposalController owner) async {
+        await owner.preview('lib/main.dart', 'Same text');
+        if (copy && owner.canSave) await owner.save(owner.proposal!);
+        await tester.pumpAndSettle();
+        expect(copy ? owner.canReviewOriginalCopy : owner.canSave, true);
+      }
+
+      await tester.enterText(find.byType(TextField), 'Same text');
+      await preview(first);
+      await reveal(tester, label);
+      final delayed = tester.widget<OutlinedButton>(button).onPressed!;
+      final prior = first.proposal;
+      await preview(first);
+      expect(first.proposal, isNot(same(prior)));
+      delayed();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(ImportedJointCommitCopyScreen), findsNothing);
+
+      final oldOwnerAction = tester.widget<OutlinedButton>(button).onPressed!;
+      final second = await showComparison(tester);
+      await tester.enterText(find.byType(TextField), 'Same text');
+      await preview(second);
+      oldOwnerAction();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(ImportedJointCommitCopyScreen), findsNothing);
+      await reveal(tester, label);
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(
+        copy
+            ? find.byType(ImportedJointCommitCopyScreen)
+            : find.byType(AlertDialog),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      expect(oldOwnerAction, returnsNormally);
+    });
+  }
   testWidgets(
     'a replacement edit during verification retires the pending preview',
     (tester) async {

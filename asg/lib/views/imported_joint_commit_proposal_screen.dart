@@ -10,6 +10,7 @@ import 'source_diff_view.dart';
 import 'imported_joint_commit_copy_screen.dart';
 import '../controllers/imported_joint_commit_copy_controller.dart';
 import '../services/imported_joint_commit_copy_store.dart';
+import '../services/imported_joint_commit_proposal_store.dart';
 import '../services/imported_joint_commit_copy_host_factory.dart';
 
 class ImportedJointCommitProposalScreen extends StatefulWidget {
@@ -46,7 +47,7 @@ class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
   Future<void> _load() async {
     final owner = c;
     await owner.load();
-    if (!mounted || !identical(owner, c) || owner.error != null || _edited) {
+    if (!_currentOwner(owner) || owner.error != null || _edited) {
       return;
     }
     final files = owner.selection?.context.source.capturedFiles;
@@ -86,6 +87,60 @@ class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
     super.dispose();
   }
 
+  bool _currentOwner(ImportedJointCommitProposalController owner) =>
+      mounted && identical(owner, c) && !owner.isDisposed;
+
+  VoidCallback _forReview(VoidCallback action) {
+    final owner = c, selection = owner.selection;
+    final proposal = owner.proposal, saved = owner.saved;
+    return () {
+      if (_currentOwner(owner) &&
+          !owner.busy &&
+          identical(owner.selection, selection) &&
+          identical(owner.proposal, proposal) &&
+          identical(owner.saved, saved)) {
+        action();
+      }
+    };
+  }
+
+  Widget _fileSelector(JointComparisonSelection selection) {
+    final owner = c;
+    return DropdownButton<String>(
+      // An open menu dispatches to the latest callback on its dropdown state.
+      key: ObjectKey(selection),
+      value: _path,
+      items: [
+        for (final file in selection.context.source.capturedFiles)
+          DropdownMenuItem(value: file.path, child: Text(file.path)),
+      ],
+      onChanged: owner.busy
+          ? null
+          : (path) {
+              // A queued switch on this selection still retires a pending preview.
+              if (path == null ||
+                  !_currentOwner(owner) ||
+                  !identical(owner.selection, selection)) {
+                return;
+              }
+              final file = selection.context.source.capturedFiles.singleWhere(
+                (f) => f.path == path,
+              );
+              setState(() {
+                if (_path != null) {
+                  _drafts[_path!] = replacement.value;
+                }
+                _path = path;
+                _displayDraft(
+                  _drafts[path] ?? TextEditingValue(text: file.text),
+                );
+                _edited = true;
+              });
+              owner.invalidateDraft();
+            },
+    );
+  }
+
   Future<void> _save() async {
     final owner = c, proposal = c.proposal;
     if (proposal == null || !owner.canSave) return;
@@ -116,7 +171,7 @@ class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
         ],
       ),
     );
-    if (!mounted || !identical(owner, c) || agreed != true) return;
+    if (!_currentOwner(owner) || agreed != true) return;
     await owner.save(proposal);
   }
 
@@ -173,32 +228,7 @@ class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
           if (c.busy) const LinearProgressIndicator(),
           if (c.error case final error?) SelectableText(error),
           if (!c.historyOnly) ...[
-            if (c.selection case final selection?)
-              DropdownButton<String>(
-                value: _path,
-                items: [
-                  for (final file in selection.context.source.capturedFiles)
-                    DropdownMenuItem(value: file.path, child: Text(file.path)),
-                ],
-                onChanged: c.busy
-                    ? null
-                    : (path) {
-                        if (path == null) return;
-                        final file = selection.context.source.capturedFiles
-                            .singleWhere((f) => f.path == path);
-                        setState(() {
-                          if (_path != null) {
-                            _drafts[_path!] = replacement.value;
-                          }
-                          _path = path;
-                          _displayDraft(
-                            _drafts[path] ?? TextEditingValue(text: file.text),
-                          );
-                          _edited = true;
-                        });
-                        c.invalidateDraft();
-                      },
-              ),
+            if (c.selection case final selection?) _fileSelector(selection),
             TextField(
               controller: replacement,
               maxLines: 10,
@@ -209,7 +239,7 @@ class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
             ),
             FilledButton(
               onPressed: c.canPreview && _path != null
-                  ? () => c.preview(_path!, replacement.text)
+                  ? _forReview(() => c.preview(_path!, replacement.text))
                   : null,
               child: const Text('Preview joint comparison'),
             ),
@@ -222,7 +252,7 @@ class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
               SourceDiffView(diff: proposal.diff),
             ],
             OutlinedButton(
-              onPressed: c.canSave ? _save : null,
+              onPressed: c.canSave ? _forReview(_save) : null,
               child: const Text('Review comparison save'),
             ),
             if (c.canStop)
@@ -232,7 +262,7 @@ class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
               ),
           ],
           TextButton(
-            onPressed: c.busy ? null : _load,
+            onPressed: c.busy ? null : _forReview(_load),
             child: const Text('Reload comparison history'),
           ),
           if (c.saved case final saved?) ...[
@@ -247,11 +277,13 @@ class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
           ],
           if (!c.historyOnly)
             OutlinedButton(
-              onPressed: c.canReviewOriginalCopy ? _openCopy : null,
+              onPressed: c.canReviewOriginalCopy ? _forReview(_openCopy) : null,
               child: const Text('Review separate original-only copy'),
             ),
           OutlinedButton(
-            onPressed: c.busy ? null : () => _openCopy(historyOnly: true),
+            onPressed: c.busy
+                ? null
+                : _forReview(() => _openCopy(historyOnly: true)),
             child: const Text('Open joint original-copy history'),
           ),
         ],
