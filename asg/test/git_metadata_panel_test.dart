@@ -12,6 +12,171 @@ import 'package:flutter_test/flutter_test.dart';
 import 'imported_git_metadata_controller_test.dart';
 
 void main() {
+  const review = 'Read Git metadata', read = 'Read metadata';
+
+  Widget panel(ImportedGitMetadataController owner) => MaterialApp(
+    home: Scaffold(
+      body: ListView(
+        children: [
+          GitMetadataPanel(
+            root: owner.root,
+            controller: owner,
+            records: NoWriteRecords(),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  VoidCallback action(WidgetTester tester, String label) => tester
+      .widget<ButtonStyleButton>(
+        find.ancestor(
+          of: find.text(label),
+          matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+        ),
+      )
+      .onPressed!;
+
+  for (final reply in [read, 'Cancel']) {
+    testWidgets('dismissed $reply cannot answer a later metadata prompt', (
+      tester,
+    ) async {
+      final host = MetadataHostFixture(), setup = SetupFixture();
+      final owner = controllerFixture(host, setup);
+      await tester.pumpWidget(panel(owner));
+      final open = action(tester, review);
+      open();
+      await tester.pumpAndSettle();
+      final old = action(tester, reply);
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      setup.python = '/another/python';
+      open();
+      await tester.pump();
+      // The first prompt is still mounted during the exit animation.
+      old();
+      await tester.pumpAndSettle();
+      expect(host.requests, isEmpty);
+      expect(owner.confirming, isTrue);
+      expect(
+        find.text('Existing interpreter: /another/python'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(read));
+      await tester.pumpAndSettle();
+      expect(host.requests.single.python, setup.python);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('metadata replies after disposal are inert', (tester) async {
+    final host = MetadataHostFixture();
+    await tester.pumpWidget(panel(controllerFixture(host, SetupFixture())));
+    await tester.tap(find.text(review));
+    await tester.pumpAndSettle();
+    final approve = action(tester, read), cancel = action(tester, 'Cancel');
+    await tester.pumpWidget(const SizedBox());
+    expect(approve, returnsNormally);
+    expect(cancel, returnsNormally);
+    expect(host.requests, isEmpty);
+    expect(host.disposals, 1);
+  });
+
+  for (final stage in ['entry', 'preparation', 'approval']) {
+    testWidgets('covered metadata panel retires $stage and allows retry', (
+      tester,
+    ) async {
+      final host = MetadataHostFixture(), setup = SetupFixture();
+      final owner = controllerFixture(host, setup);
+      await tester.pumpWidget(panel(owner));
+      final page = tester.element(find.byType(GitMetadataPanel));
+      final open = action(tester, review);
+      void cover() {
+        unawaited(
+          showDialog<void>(
+            context: page,
+            builder: (_) => const AlertDialog(title: Text('Other task')),
+          ),
+        );
+      }
+
+      void onPrepare() {
+        if (owner.confirming) cover();
+      }
+
+      if (stage == 'entry') {
+        cover();
+        open();
+        expect(setup.loads, 0);
+      } else if (stage == 'preparation') {
+        owner.addListener(onPrepare);
+        open();
+        owner.removeListener(onPrepare);
+      } else {
+        open();
+        await tester.pumpAndSettle();
+        action(tester, read)();
+        cover();
+      }
+      await tester.pumpAndSettle();
+      expect(host.requests, isEmpty);
+      expect(owner.confirming, isFalse);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('Other task'), findsOneWidget);
+      Navigator.of(page).pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(review));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(read));
+      await tester.pumpAndSettle();
+      expect(host.requests, hasLength(1));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final change in ['controller', 'records']) {
+    testWidgets('metadata entry stays with the displayed $change', (
+      tester,
+    ) async {
+      final host = MetadataHostFixture(), setup = SetupFixture();
+      final owner = controllerFixture(host, setup);
+      await tester.pumpWidget(panel(owner));
+      final delayed = action(tester, review);
+      final next = change == 'controller'
+          ? controllerFixture(host, setup)
+          : owner;
+      await tester.pumpWidget(panel(next));
+      delayed();
+      await tester.pumpAndSettle();
+      expect(setup.loads, 0);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(host.requests, isEmpty);
+      await tester.tap(find.text(review));
+      await tester.pumpAndSettle();
+      expect(next.confirming, isTrue);
+    });
+  }
+
+  testWidgets('metadata approval cannot follow a change of record storage', (
+    tester,
+  ) async {
+    final host = MetadataHostFixture();
+    final owner = controllerFixture(host, SetupFixture());
+    await tester.pumpWidget(panel(owner));
+    await tester.tap(find.text(review));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(panel(owner));
+    await tester.tap(find.text(read));
+    await tester.pumpAndSettle();
+    expect(host.requests, isEmpty);
+    expect(owner.confirming, isFalse);
+    await tester.tap(find.text(review));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(read));
+    await tester.pumpAndSettle();
+    expect(host.requests, hasLength(1));
+  });
+
   testWidgets('opening and cancelling dialog never start helper', (
     tester,
   ) async {
