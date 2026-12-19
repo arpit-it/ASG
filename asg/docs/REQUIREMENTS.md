@@ -42863,3 +42863,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F20 CE01-CL1 and LC1 / #404 copy and recovery consent delivered by PR #1382 on signed main `159980a2`. Fresh review 6422998940 and required GitHub Actions run 50476584884 covered `0ccbfc0c`.
 
   - **F20 CE01-CL1, LC1, EDL1 and LEDL1 / #404, keep Stop on the current original and edited copies** — Started. Ignore retained Stop across replacement attempts. Fresh Stop cancels once. Preserve recovery, last prepared outputs and ownership through late settlement in direct and linked workflows.
+
+  - F20 CE01-CL1, LC1, EDL1 and LEDL1 / #404 original and edited copy Stop delivered by PR #1383 on signed main 695a0f00fb0f176e98505437aef2871cf187aa3b. Fresh review 6423236435 and Actions 50482038904 passed for e9069d4e4f6376b3dddb1b5d5054337d9f88f446.
+  - **F20 JO1 / #404 joint edited-copy Stop** — Started. Ignore retained Stop on a later review or copy, allow one fresh cancellation, retain ownership until settlement and preserve recovery and previous outputs.

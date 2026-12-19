@@ -496,9 +496,9 @@ class _ImportedJointCommitEditScreenState
                   onPressed: c.busy ? null : c.load,
                   child: const Text('Reload proposal inputs and history'),
                 ),
-                if (c.canStop)
+                if (c.stopAction case final stop?)
                   FilledButton(
-                    onPressed: c.stop,
+                    onPressed: stop,
                     child: Text(c.reviewing ? 'Stop review' : 'Stop copy'),
                   ),
                 if (history != null && owner.canAcknowledge)

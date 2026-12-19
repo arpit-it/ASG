@@ -23,6 +23,81 @@ class _DelayedPicker implements FolderPicker {
 }
 
 void main() {
+  for (final reading in [true, false]) {
+    test(
+      'retained Stop cannot cancel a later joint edit reading=$reading',
+      () async {
+        final (_, joint, plan, parent, copy, store) = await jointEditFixture();
+        final host = JointEditHost(), reader = JointRecheckHost();
+        final active = activeJointEdit(store, parent, host, reader);
+        addTearDown(() async {
+          active.dispose();
+          await active.cleanupFuture;
+          await closeEditFixture(joint, plan, parent, copy);
+        });
+        Future<void> review(String destination) => active.review(
+          destination,
+          readAuthorized: true,
+          expectedReview: active.readReview,
+        );
+
+        await active.load();
+        final firstRead = review('/proposed');
+        final oldReviewStop = active.stopAction!;
+        await firstRead;
+        final firstCopy = active.prepare(active.draft!);
+        final oldCopyStop = active.stopAction!;
+        await firstCopy;
+        expect(active.stopAction, isNull);
+        final previous = active.history!.lastPrepared!.request.digest;
+        await active.load();
+
+        final entered = Completer<void>();
+        final Future<void> pending;
+        if (reading) {
+          reader.gate = Completer();
+          reader.onRead = entered.complete;
+          pending = review('/next');
+        } else {
+          await review('/next');
+          host.gate = Completer();
+          host.onPrepare = (_) => entered.complete();
+          pending = active.prepare(active.draft!);
+        }
+        await entered.future;
+        final current = active.stopAction!;
+        try {
+          await oldReviewStop();
+          await oldCopyStop();
+          expect([host.cancels, reader.cancels], [0, 0]);
+          expect(active.canStop, isTrue);
+          active.invalidateDraft();
+          await Future.wait([current(), current()]);
+          expect([host.cancels, reader.cancels], [1, 1]);
+          expect(active.stopAction, isNull);
+          expect(store.acquire, throwsStateError);
+        } finally {
+          if (reading) {
+            reader.gate!.complete(reader.value(reader.received!));
+          } else {
+            host.gate!.complete(jointEditReceipt(host.received!));
+          }
+          await pending;
+        }
+        expect(store.readBusy, isFalse);
+        expect(active.canPrepare, isFalse);
+        expect(active.history!.needsRecovery, !reading);
+        expect(active.history!.lastPrepared!.request.digest, previous);
+        if (!reading) expect(active.reported, same(host.last));
+        active.dispose();
+        await active.cleanupFuture;
+        final cancels = [host.cancels, reader.cancels];
+        await current();
+        expect([host.cancels, reader.cancels], cancels);
+      },
+    );
+  }
+
   test(
     'restoring a changed journal cannot revive a proposed destination',
     () async {
