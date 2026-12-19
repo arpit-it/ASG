@@ -79,91 +79,135 @@ class _ImportedCommitEditScreenState extends State<ImportedCommitEditScreen> {
     SelectableText('Trusted Python: ${request.python}'),
     SelectableText('Attempt: ${request.attemptId}'),
   ];
-  Future<void> _prepare() async {
-    final owner = c, request = c.draft;
-    if (request == null || !owner.canPrepare) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Create isolated proposed copy?'),
-        scrollable: true,
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ..._identity(request),
-            const Text(
-              'Create a fresh private output containing all bounded committed-copy files, including nonselected and binary data, with exactly this one reviewed replacement. The original repository, original copy and earlier outputs are preserved. File executable mode, BOM presence and supported legal header are preserved. Limits: 2048 files, 2 MiB per file, 24 MiB total; unsupported input is refused without truncation. Only bundled tools and bounded config-disabled Git metadata reads run. No repository-authored commands, builds, tests, model sharing or execution are authorized. App history retains the reviewed replacement, paths and provenance up to 16 attempts / 1 MiB; uncertain outputs remain for inspection.',
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Create proposed copy'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true &&
-        mounted &&
-        identical(owner, c) &&
-        !owner.isDisposed) {
-      await owner.prepare(request);
-    }
+  bool _current(ImportedCommitEditController owner) =>
+      mounted &&
+      identical(owner, c) &&
+      !owner.isDisposed &&
+      ModalRoute.of(context)?.isCurrent == true;
+
+  bool _visible(BuildContext dialog) =>
+      dialog.mounted && ModalRoute.of(dialog)?.isCurrent == true;
+
+  void _answer(BuildContext dialog, bool approved) {
+    if (_visible(dialog)) Navigator.pop(dialog, approved);
   }
 
-  Future<void> _acknowledge() async {
-    final owner = c, record = c.history;
-    if (record == null || !owner.canAcknowledge) return;
-    var checked = false;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setLocal) => AlertDialog(
-          title: const Text('Confirm recovery inspection'),
+  VoidCallback? _prepareAction() {
+    final owner = c, request = owner.draft;
+    if (request == null || !owner.canPrepare) return null;
+    return () async {
+      if (!_current(owner) ||
+          !identical(owner.draft, request) ||
+          !owner.canPrepare) {
+        return;
+      }
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Create isolated proposed copy?'),
           scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              ..._identity(request),
               const Text(
-                'An earlier copy may have created files even if its result was lost. Inspect this destination and establish that the previous worker has stopped. A newly opened app cannot prove old process ownership. Do not terminate a process using only a saved PID. This acknowledgement never replays a copy or promotes an uncertain receipt.',
-              ),
-              if (record.latest != null) ..._identity(record.latest!.request),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: checked,
-                onChanged: (value) => setLocal(() => checked = value ?? false),
-                title: const Text(
-                  'I inspected the destination and confirmed the previous copy worker has stopped.',
-                ),
+                'Create a fresh private output containing all bounded committed-copy files, including nonselected and binary data, with exactly this one reviewed replacement. The original repository, original copy and earlier outputs are preserved. File executable mode, BOM presence and supported legal header are preserved. Limits: 2048 files, 2 MiB per file, 24 MiB total; unsupported input is refused without truncation. Only bundled tools and bounded config-disabled Git metadata reads run. No repository-authored commands, builds, tests, model sharing or execution are authorized. App history retains the reviewed replacement, paths and provenance up to 16 attempts / 1 MiB; uncertain outputs remain for inspection.',
               ),
             ],
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context, false),
+              onPressed: () => _answer(context, false),
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: checked ? () => Navigator.pop(context, true) : null,
-              child: const Text('Acknowledge inspection'),
+              onPressed: () => _answer(context, true),
+              child: const Text('Create proposed copy'),
             ),
           ],
         ),
-      ),
-    );
-    if (confirmed == true &&
-        mounted &&
-        identical(owner, c) &&
-        !owner.isDisposed) {
-      await owner.acknowledge(record, inspectedAndStopped: true);
-    }
+      );
+      if (confirmed == true &&
+          _current(owner) &&
+          identical(owner.draft, request)) {
+        await owner.prepare(request);
+      }
+    };
+  }
+
+  VoidCallback? _acknowledgeAction() {
+    final owner = c, record = owner.history;
+    if (record == null || !owner.canAcknowledge) return null;
+    return () async {
+      if (!_current(owner) ||
+          !identical(owner.history, record) ||
+          !owner.canAcknowledge) {
+        return;
+      }
+      var checked = false;
+      var revision = 0;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+          builder: (context, setLocal) {
+            final displayed = revision;
+            bool active() => displayed == revision && _visible(context);
+            return AlertDialog(
+              title: const Text('Confirm recovery inspection'),
+              scrollable: true,
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'An earlier copy may have created files even if its result was lost. Inspect this destination and establish that the previous worker has stopped. A newly opened app cannot prove old process ownership. Do not terminate a process using only a saved PID. This acknowledgement never replays a copy or promotes an uncertain receipt.',
+                  ),
+                  if (record.latest != null)
+                    ..._identity(record.latest!.request),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: checked,
+                    onChanged: (value) {
+                      if (active()) {
+                        setLocal(() {
+                          checked = value ?? false;
+                          revision++;
+                        });
+                      }
+                    },
+                    title: const Text(
+                      'I inspected the destination and confirmed the previous copy worker has stopped.',
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => _answer(context, false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: checked
+                      ? () {
+                          if (active() && checked) _answer(context, true);
+                        }
+                      : null,
+                  child: const Text('Acknowledge inspection'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+      if (confirmed == true &&
+          checked &&
+          _current(owner) &&
+          identical(owner.history, record) &&
+          owner.canAcknowledge) {
+        await owner.acknowledge(record, inspectedAndStopped: true);
+      }
+    };
   }
 
   List<Widget> _history(ImportedCommitEditRecord history) => [
@@ -306,7 +350,7 @@ class _ImportedCommitEditScreenState extends State<ImportedCommitEditScreen> {
                     child: const Text('Review proposed copy'),
                   ),
                   FilledButton(
-                    onPressed: c.canPrepare ? _prepare : null,
+                    onPressed: _prepareAction(),
                     child: const Text('Prepare proposed copy'),
                   ),
                 ],
@@ -336,7 +380,7 @@ class _ImportedCommitEditScreenState extends State<ImportedCommitEditScreen> {
                   ),
                 if (c.canAcknowledge)
                   OutlinedButton(
-                    onPressed: _acknowledge,
+                    onPressed: _acknowledgeAction(),
                     child: const Text('Confirm recovery inspection'),
                   ),
               ],

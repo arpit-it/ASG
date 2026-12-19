@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import '../controllers/imported_linked_commit_edit_controller.dart';
 import '../models/imported_linked_commit_edit_record.dart';
 import '../models/imported_linked_commit_edit_request.dart';
+import '../services/imported_linked_commit_edit_store.dart'
+    show ImportedLinkedCommitEditSelection;
 import 'source_diff_view.dart';
 
 class ImportedLinkedCommitEditScreen extends StatefulWidget {
@@ -25,10 +27,13 @@ class ImportedLinkedCommitEditScreen extends StatefulWidget {
 class _ImportedLinkedCommitEditScreenState
     extends State<ImportedLinkedCommitEditScreen> {
   final _destination = TextEditingController();
+  String _lastDestination = '';
+  int _destinationRevision = 0;
   ImportedLinkedCommitEditController get c => widget.controller;
   @override
   void initState() {
     super.initState();
+    _destination.addListener(_destinationChanged);
     unawaited(c.load());
   }
 
@@ -37,6 +42,7 @@ class _ImportedLinkedCommitEditScreenState
     super.didUpdateWidget(old);
     if (!identical(old.controller, c)) {
       old.controller.dispose();
+      _lastDestination = '';
       _destination.clear();
       unawaited(c.load());
     }
@@ -44,23 +50,56 @@ class _ImportedLinkedCommitEditScreenState
 
   @override
   void dispose() {
+    _destination.removeListener(_destinationChanged);
     _destination.dispose();
     c.dispose();
     super.dispose();
   }
 
-  Future<void> _pick() async {
-    final owner = c;
-    final value = await owner.pickDestination();
-    if (mounted && identical(owner, c) && !owner.isDisposed && value != null) {
-      _destination.text = value;
-    }
+  void _destinationChanged() {
+    // Any edit, even one reverted before approval, withdraws the old review.
+    if (_lastDestination == _destination.text) return;
+    _lastDestination = _destination.text;
+    _destinationRevision++;
+    c.invalidateDraft();
   }
 
-  Future<void> _review() async {
-    final owner = c, destination = _destination.text, saved = c.currentProposal;
-    if (!owner.canReview || saved == null) return;
-    final original = owner.originalCopyPath, reviewed = owner.readReview;
+  bool _currentRoute(BuildContext target) =>
+      target.mounted && ModalRoute.of(target)?.isCurrent == true;
+
+  bool _showing(ImportedLinkedCommitEditController owner) =>
+      mounted &&
+      identical(owner, c) &&
+      !owner.isDisposed &&
+      _currentRoute(context);
+
+  void _answer(BuildContext dialog, bool allowed) {
+    if (_currentRoute(dialog)) Navigator.pop(dialog, allowed);
+  }
+
+  Future<void> _pick(
+    ImportedLinkedCommitEditController owner,
+    int revision,
+  ) async {
+    bool current() => _showing(owner) && revision == _destinationRevision;
+    if (!current()) return;
+    final value = await owner.pickDestination();
+    if (current() && value != null) _destination.text = value;
+  }
+
+  Future<void> _review(
+    ImportedLinkedCommitEditController owner,
+    ImportedLinkedCommitEditSelection reviewed,
+    int revision,
+  ) async {
+    bool current() =>
+        _showing(owner) &&
+        revision == _destinationRevision &&
+        identical(owner.readReview, reviewed) &&
+        owner.canReview;
+    if (!current()) return;
+    final destination = _destination.text, saved = reviewed.saved;
+    final original = owner.originalCopyPath;
     final authorized = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -72,7 +111,7 @@ class _ImportedLinkedCommitEditScreenState
           children: [
             SelectableText('Source folder: ${owner.root}'),
             SelectableText('Original copy: $original'),
-            SelectableText('Trusted Python: ${reviewed?.python}'),
+            SelectableText('Trusted Python: ${reviewed.python}'),
             SelectableText(
               'Protected metadata folder: ${saved.context.sourceRecord.request.roots.metadataRoot}',
             ),
@@ -87,26 +126,26 @@ class _ImportedLinkedCommitEditScreenState
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Read original copy'),
           ),
         ],
       ),
     );
-    if (authorized == true &&
-        mounted &&
-        identical(owner, c) &&
-        !owner.isDisposed &&
-        _destination.text == destination) {
+    if (authorized == true && current()) {
       await owner.review(
         destination,
         readAuthorized: true,
         expectedReview: reviewed,
       );
+      // The controller defers draft invalidation while reading.
+      if (mounted && identical(owner, c) && revision != _destinationRevision) {
+        owner.invalidateDraft();
+      }
     }
   }
 
@@ -133,9 +172,18 @@ class _ImportedLinkedCommitEditScreenState
     SelectableText('Trusted Python: ${request.python}'),
     SelectableText('Attempt: ${request.attemptId}'),
   ];
-  Future<void> _prepare() async {
-    final owner = c, request = c.draft;
-    if (request == null || !owner.canPrepare) return;
+
+  Future<void> _prepare(
+    ImportedLinkedCommitEditController owner,
+    ImportedLinkedCommitEditRequest request,
+    int revision,
+  ) async {
+    bool current() =>
+        _showing(owner) &&
+        revision == _destinationRevision &&
+        identical(owner.draft, request) &&
+        _destination.text == request.destination;
+    if (!current() || !owner.canPrepare) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -153,69 +201,84 @@ class _ImportedLinkedCommitEditScreenState
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Create proposed copy'),
           ),
         ],
       ),
     );
-    if (confirmed == true &&
-        mounted &&
-        identical(owner, c) &&
-        !owner.isDisposed) {
+    if (confirmed == true && current()) {
       await owner.prepare(request);
     }
   }
 
-  Future<void> _acknowledge() async {
-    final owner = c, record = c.history;
-    if (record == null || !owner.canAcknowledge) return;
+  Future<void> _acknowledge(
+    ImportedLinkedCommitEditController owner,
+    ImportedLinkedCommitEditRecord record,
+  ) async {
+    bool current() =>
+        _showing(owner) &&
+        identical(owner.history, record) &&
+        owner.canAcknowledge;
+    if (!current()) return;
     var checked = false;
+    var revision = 0;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setLocal) => AlertDialog(
-          title: const Text('Confirm recovery inspection'),
-          scrollable: true,
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'An earlier copy may have created files even if its result was lost. Inspect this destination and establish that the previous worker has stopped. A newly opened app cannot prove old process ownership. Do not terminate a process using only a saved PID. This acknowledgement never replays a copy or promotes an uncertain receipt.',
-              ),
-              if (record.latest != null) ..._identity(record.latest!.request),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: checked,
-                onChanged: (value) => setLocal(() => checked = value ?? false),
-                title: const Text(
-                  'I inspected the destination and confirmed the previous copy worker has stopped.',
+        builder: (context, setLocal) {
+          final displayed = revision;
+          bool active() => displayed == revision && _currentRoute(context);
+          return AlertDialog(
+            title: const Text('Confirm recovery inspection'),
+            scrollable: true,
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'An earlier copy may have created files even if its result was lost. Inspect this destination and establish that the previous worker has stopped. A newly opened app cannot prove old process ownership. Do not terminate a process using only a saved PID. This acknowledgement never replays a copy or promotes an uncertain receipt.',
                 ),
+                if (record.latest != null) ..._identity(record.latest!.request),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: checked,
+                  onChanged: (value) {
+                    if (!active()) return;
+                    setLocal(() {
+                      checked = value ?? false;
+                      revision++;
+                    });
+                  },
+                  title: const Text(
+                    'I inspected the destination and confirmed the previous copy worker has stopped.',
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => _answer(context, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: checked
+                    ? () {
+                        if (active() && checked) _answer(context, true);
+                      }
+                    : null,
+                child: const Text('Acknowledge inspection'),
               ),
             ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: checked ? () => Navigator.pop(context, true) : null,
-              child: const Text('Acknowledge inspection'),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
-    if (confirmed == true &&
-        mounted &&
-        identical(owner, c) &&
-        !owner.isDisposed) {
+    if (confirmed == true && checked && current()) {
       await owner.acknowledge(record, inspectedAndStopped: true);
     }
   }
@@ -296,7 +359,12 @@ class _ImportedLinkedCommitEditScreenState
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: c,
     builder: (context, _) {
-      final history = c.history, draft = c.draft, proposal = c.currentProposal;
+      final owner = c,
+          revision = _destinationRevision,
+          reviewed = owner.readReview;
+      final history = owner.history,
+          draft = owner.draft,
+          proposal = owner.currentProposal;
       return Scaffold(
         appBar: AppBar(
           title: Text(
@@ -337,7 +405,17 @@ class _ImportedLinkedCommitEditScreenState
               TextField(
                 controller: _destination,
                 enabled: !c.busy && c.host.supported,
-                onChanged: (_) => c.invalidateDraft(),
+                onChanged: (value) {
+                  // A queued edit may no longer match the displayed field.
+                  if (mounted &&
+                      identical(owner, c) &&
+                      revision == _destinationRevision &&
+                      identical(owner.readReview, reviewed) &&
+                      value != _destination.text) {
+                    _destinationRevision++;
+                    owner.invalidateDraft();
+                  }
+                },
                 decoration: const InputDecoration(
                   labelText: 'Existing destination folder',
                   helperText: 'Paste its full path. A fresh private run is created here.',
@@ -349,15 +427,21 @@ class _ImportedLinkedCommitEditScreenState
                 runSpacing: 8,
                 children: [
                   OutlinedButton(
-                    onPressed: c.canPick ? _pick : null,
+                    onPressed: owner.canPick
+                        ? () => _pick(owner, revision)
+                        : null,
                     child: const Text('Choose folder'),
                   ),
                   FilledButton(
-                    onPressed: c.canReview ? _review : null,
+                    onPressed: owner.canReview && reviewed != null
+                        ? () => _review(owner, reviewed, revision)
+                        : null,
                     child: const Text('Review proposed copy'),
                   ),
                   FilledButton(
-                    onPressed: c.canPrepare ? _prepare : null,
+                    onPressed: owner.canPrepare && draft != null
+                        ? () => _prepare(owner, draft, revision)
+                        : null,
                     child: const Text('Prepare proposed copy'),
                   ),
                 ],
@@ -385,9 +469,9 @@ class _ImportedLinkedCommitEditScreenState
                     onPressed: stop,
                     child: Text(c.reviewing ? 'Stop review' : 'Stop copy'),
                   ),
-                if (c.canAcknowledge)
+                if (owner.canAcknowledge && history != null)
                   OutlinedButton(
-                    onPressed: _acknowledge,
+                    onPressed: () => _acknowledge(owner, history),
                     child: const Text('Confirm recovery inspection'),
                   ),
               ],
