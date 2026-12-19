@@ -24,10 +24,25 @@ class ImportedJointCommitProposalScreen extends StatefulWidget {
 
 class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
   final replacement = TextEditingController();
+  String _observedText = '';
   String? _path;
   bool _edited = false;
   final _drafts = <String, TextEditingValue>{};
   ImportedJointCommitProposalController get c => widget.controller;
+  void _replacementChanged() {
+    if (replacement.text == _observedText) return;
+    _observedText = replacement.text;
+    _edited = true;
+    c.invalidateDraft();
+  }
+
+  // Loading or restoring a path has its own draft lifecycle. Selection and
+  // composing changes alone must leave the current comparison intact.
+  void _displayDraft(TextEditingValue value) {
+    _observedText = value.text;
+    replacement.value = value;
+  }
+
   Future<void> _load() async {
     final owner = c;
     await owner.load();
@@ -38,7 +53,7 @@ class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
     if (files != null && files.isNotEmpty) {
       setState(() {
         _path = files.first.path;
-        replacement.text = files.first.text;
+        _displayDraft(TextEditingValue(text: files.first.text));
       });
     }
   }
@@ -46,6 +61,7 @@ class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
   @override
   void initState() {
     super.initState();
+    replacement.addListener(_replacementChanged);
     unawaited(_load());
   }
 
@@ -57,13 +73,14 @@ class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
       _path = null;
       _drafts.clear();
       _edited = false;
-      replacement.clear();
+      _displayDraft(TextEditingValue.empty);
       unawaited(_load());
     }
   }
 
   @override
   void dispose() {
+    replacement.removeListener(_replacementChanged);
     replacement.dispose();
     c.dispose();
     super.dispose();
@@ -174,9 +191,9 @@ class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
                             _drafts[_path!] = replacement.value;
                           }
                           _path = path;
-                          replacement.value =
-                              _drafts[path] ??
-                              TextEditingValue(text: file.text);
+                          _displayDraft(
+                            _drafts[path] ?? TextEditingValue(text: file.text),
+                          );
                           _edited = true;
                         });
                         c.invalidateDraft();
@@ -189,10 +206,6 @@ class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
               decoration: const InputDecoration(
                 labelText: 'Manual replacement text',
               ),
-              onChanged: (_) {
-                _edited = true;
-                c.invalidateDraft();
-              },
             ),
             FilledButton(
               onPressed: c.canPreview && _path != null

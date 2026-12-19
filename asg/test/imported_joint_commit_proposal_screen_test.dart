@@ -82,6 +82,80 @@ Future<void> reveal(WidgetTester tester, String text) async {
 
 void main() {
   testWidgets(
+    'a replacement edit during verification retires the pending preview',
+    (tester) async {
+      final (r, joint, plan, store) = await comparisonStoreFixture();
+      final c = ImportedJointCommitProposalController(
+        parent: plan,
+        store: store,
+      );
+      await tester.pumpWidget(
+        MaterialApp(home: ImportedJointCommitProposalScreen(controller: c)),
+      );
+      await tester.pumpAndSettle();
+      final field = tester
+          .widget<TextField>(find.byType(TextField))
+          .controller!;
+      await tester.enterText(find.byType(TextField), 'Pending preview');
+      await reveal(tester, 'Preview joint comparison');
+      final gate = Completer<void>();
+      r.gate = gate;
+      await tester.tap(find.text('Preview joint comparison'));
+      await tester.pump();
+      expect(c.busy, true);
+      field.text = 'Latest replacement';
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(c.proposal, isNull);
+      expect(c.canSave, false);
+      expect(field.text, 'Latest replacement');
+      await tester.tap(find.text('Preview joint comparison'));
+      await tester.pumpAndSettle();
+      expect(c.proposal!.replacement, 'Latest replacement');
+      expect(c.canSave, true);
+      await tester.pumpWidget(const SizedBox());
+      closeComparisonFixture(joint, plan);
+    },
+  );
+
+  testWidgets(
+    'selection keeps the review current and a reverted edit retires it',
+    (tester) async {
+      final (_, joint, plan, store) = await comparisonStoreFixture();
+      final c = ImportedJointCommitProposalController(
+        parent: plan,
+        store: store,
+      );
+      await tester.pumpWidget(
+        MaterialApp(home: ImportedJointCommitProposalScreen(controller: c)),
+      );
+      await tester.pumpAndSettle();
+      final field = tester
+          .widget<TextField>(find.byType(TextField))
+          .controller!;
+      await tester.enterText(find.byType(TextField), 'Reviewed text');
+      await reveal(tester, 'Preview joint comparison');
+      await tester.tap(find.text('Preview joint comparison'));
+      await tester.pumpAndSettle();
+      await reveal(tester, 'Review comparison save');
+      await tester.tap(find.text('Review comparison save'));
+      await tester.pumpAndSettle();
+      field.selection = const TextSelection.collapsed(offset: 1);
+      expect(c.canSave, true);
+      field.text = 'Different text';
+      field.text = 'Reviewed text';
+      await tester.tap(find.text('Save comparison'));
+      await tester.pumpAndSettle();
+      expect(store.history(plan.root).raw, isNull);
+      expect(c.stale, true);
+      expect(c.canSave, false);
+      expect(c.canReviewOriginalCopy, false);
+      await tester.pumpWidget(const SizedBox());
+      closeComparisonFixture(joint, plan);
+    },
+  );
+
+  testWidgets(
     'production approved joint plan opens explicit manual diff and Cancel preserves history',
     (tester) async {
       final (r, joint, plan, _) = await comparisonStoreFixture();
@@ -139,6 +213,51 @@ void main() {
       await tester.pump();
     },
   );
+  testWidgets(
+    'a queued path change retires a pending preview with the same text',
+    (tester) async {
+      final (r, joint, plan, store) = await comparisonStoreFixture(
+        twoFiles: true,
+      );
+      final c = ImportedJointCommitProposalController(
+        parent: plan,
+        store: store,
+      );
+      await tester.pumpWidget(
+        MaterialApp(home: ImportedJointCommitProposalScreen(controller: c)),
+      );
+      await tester.pumpAndSettle();
+      final field = tester
+          .widget<TextField>(find.byType(TextField))
+          .controller!;
+      final switchFile = tester
+          .widget<DropdownButton<String>>(find.byType(DropdownButton<String>))
+          .onChanged!;
+      field.text = 'Shared replacement';
+      switchFile('lib/other.dart');
+      field.text = 'Shared replacement';
+      await tester.pumpAndSettle();
+      await reveal(tester, 'Preview joint comparison');
+      final gate = Completer<void>();
+      r.gate = gate;
+      await tester.tap(find.text('Preview joint comparison'));
+      await tester.pump();
+      expect(c.busy, true);
+      switchFile('lib/main.dart');
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(c.proposal, isNull);
+      expect(c.canSave, false);
+      expect(field.text, 'Shared replacement');
+      await tester.tap(find.text('Preview joint comparison'));
+      await tester.pumpAndSettle();
+      expect(c.proposal!.source.path, 'lib/main.dart');
+      expect(c.canSave, true);
+      await tester.pumpWidget(const SizedBox());
+      closeComparisonFixture(joint, plan);
+    },
+  );
+
   testWidgets('switching selected source files preserves each manual draft', (
     tester,
   ) async {
