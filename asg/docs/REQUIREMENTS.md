@@ -42887,3 +42887,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 SA1 / #404 advisory cleanup retry delivered by PR #1390 at signed main f53032e8625f8ef0d5c9a2e964ebded753be60b0. Fresh review 6425666211 covered 2c5a7ed8552f4d2225b3125da4164e92f48095c0. Actions 50525076918 passed.
   - **F20 SA1 / #404 shared cleanup warnings** — Started. Two retry callers must share a single cancellation, block new requests until settlement, clear both stale warnings on success and preserve the next answer.
+
+  - F20 SA1 / #404 shared cleanup warnings delivered by PR #1391 at signed main bb89acf20c6272b3d2320db111f6ae29d64d64b7. Fresh review 6425936519 covered ff4b4e703691351e9282e1eeccf0caeb3f0bf20f. Actions 50531047482 passed.
+  - **F20 SA1 / #404 failed shared cleanup** — Started. A surviving caller must see Retry Stop guidance after shared cancellation fails, without exposing provider details. Fresh retry must recover without new inference.
