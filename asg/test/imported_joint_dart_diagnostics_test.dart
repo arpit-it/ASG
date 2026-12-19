@@ -6,19 +6,98 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/models/imported_dart_diagnostics.dart';
+import 'package:asg/models/imported_joint_commit_copy_record.dart';
+import 'package:asg/models/imported_joint_commit_copy_request.dart';
+import 'package:asg/models/imported_joint_commit_copy_recheck_observation.dart';
+import 'package:asg/models/imported_joint_commit_copy_recheck_request.dart';
+import 'package:asg/models/imported_joint_commit_edit_comparison_observation.dart';
+import 'package:asg/models/imported_joint_commit_edit_request.dart';
+import 'package:asg/models/imported_joint_commit_proposal.dart';
+import 'package:asg/models/imported_joint_commit_proposal_record.dart';
 import 'package:asg/models/imported_joint_dart_sdk_review.dart';
 import 'package:asg/models/imported_joint_dart_diagnostics.dart';
 import 'package:asg/models/imported_source_proposal.dart'
     show ImportedSourceProposal;
 
+import 'imported_joint_commit_copy_recheck_observation_test.dart'
+    show jointRecheckReceiptData;
+import 'imported_joint_commit_copy_wire_test.dart'
+    show jointCopyRequest, linkedCopyReceipt;
+import 'imported_joint_commit_edit_comparison_observation_test.dart'
+    show receipt;
+import 'imported_joint_commit_edit_comparison_request_test.dart'
+    show at, history, intent;
 import 'imported_joint_dart_sdk_review_wire_test.dart' show sdkRequest;
+
+// Rebuild the saved comparison and its receipts for the actual proposed text.
+ImportedJointDartSdkReviewRequest _reviewForText(String text) {
+  final base = jointCopyRequest();
+  final proposal = base.saved.proposal;
+  final saved = ImportedJointCommitProposalRecord.create(
+    proposal: ImportedJointCommitProposal.fromHistoricalPlan(
+      root: proposal.root,
+      planRaw: proposal.planRaw,
+      path: proposal.source.path,
+      replacement: text,
+    ),
+    recordedAt: base.saved.recordedAt,
+  );
+  final copy = ImportedJointCommitCopyRequest.create(
+    saved: saved,
+    sourceRecord: base.sourceRecord,
+    destination: base.destination,
+    attemptId: base.attemptId,
+  );
+  final copies = ImportedJointCommitCopyRecord.empty(copy.root)
+      .begin(copy, at)
+      .settle(copy, linkedCopyReceipt(copy), at);
+  final read = ImportedJointCommitCopyRecheckRequest.create(
+    history: copies,
+    python: '/trusted/python3',
+    recheckId: 'c' * 32,
+  );
+  final edit = ImportedJointCommitEditRequest.create(
+    copyHistory: copies,
+    saved: saved,
+    currentPlan: saved.proposal.plan,
+    reviewed: read,
+    observation: ImportedJointCommitCopyRecheckObservation.fromJson(
+      jsonEncode(jointRecheckReceiptData(read)),
+      request: read,
+    ),
+    python: read.python,
+    destination: '/proposed-output',
+    attemptId: 'd' * 32,
+  );
+  final pair = intent(copies: copies, edits: history(edit));
+  return ImportedJointDartSdkReviewRequest.create(
+    copyHistory: copies,
+    editHistory: pair.editHistory,
+    compared: pair,
+    observation: ImportedJointCommitEditComparisonObservation.fromJson(
+      jsonEncode(receipt(pair)),
+      request: pair,
+    ),
+    python: pair.python,
+    sdkRoot: '/sdk',
+    reviewId: 'a' * 32,
+  );
+}
 
 ImportedJointDartDiagnosticsRequest suppliedRequest({
   String sdkRoot = '/sdk',
   String recordedAt = '2026-12-17T00:00:00.000Z',
   String? runId,
 }) {
-  final review = sdkRequest(sdk: sdkRoot), compared = review.comparison;
+  return _reviewedRequest(sdkRequest(sdk: sdkRoot), recordedAt, runId);
+}
+
+ImportedJointDartDiagnosticsRequest _reviewedRequest(
+  ImportedJointDartSdkReviewRequest review,
+  String recordedAt,
+  String? runId,
+) {
+  final compared = review.comparison;
   final identity = ImportedDartSdkIdentity.create(
     root: review.sdkRoot,
     version: '3.12.0',
@@ -86,6 +165,18 @@ Map<String, Object?> suppliedResult(ImportedJointDartDiagnosticsRequest r) => {
   'execution_authorized': false,
   'recorded_at': '2026-12-17T00:00:00.000Z',
 };
+
+Map<String, Object> suppliedFinding(int offset, int line, int column) => {
+  'severity': 'ERROR',
+  'type': 'COMPILE_TIME_ERROR',
+  'code': 'undefined_identifier',
+  'message': 'fixed supplied finding',
+  'offset': offset,
+  'length': 0,
+  'line': line,
+  'column': column,
+};
+
 void main() {
   test('file details identify the compared bytes for each exact request', () {
     String digest(String text) => sha256.convert(utf8.encode(text)).toString();
@@ -342,18 +433,68 @@ void main() {
       );
     }
   });
+  test('findings match UTF-16 positions across mixed line endings', () {
+    const text = '😀A\r\n\nB\rC\n';
+    final request = _reviewedRequest(
+      _reviewForText(text),
+      '2026-12-17T00:00:00.000Z',
+      null,
+    );
+    expect(request.replacement, text);
+    final result = {...suppliedResult(request), 'status': 'issues'};
+    final valid = [
+      suppliedFinding(10, 5, 1), // Trailing empty line at EOF.
+      suppliedFinding(4, 1, 5), // LF within CRLF.
+      suppliedFinding(1, 1, 2), // Second UTF-16 unit of the emoji.
+      suppliedFinding(8, 4, 1),
+      suppliedFinding(2, 1, 3),
+      suppliedFinding(5, 2, 1),
+      suppliedFinding(6, 3, 1),
+      suppliedFinding(0, 1, 1),
+    ];
+    final raw = jsonEncode({...result, 'diagnostics': valid});
+    final parsed = ImportedJointDartDiagnosticsObservation.fromJson(
+      raw,
+      request: request,
+    );
+    expect(parsed.recordJson, raw);
+    expect(parsed.diagnostics.map((row) => row.offset), [
+      10,
+      4,
+      1,
+      8,
+      2,
+      5,
+      6,
+      0,
+    ]);
+    for (final bad in [
+      suppliedFinding(0, 2, 1),
+      suppliedFinding(0, 1, 2),
+      suppliedFinding(1, 1, 1),
+      suppliedFinding(2, 1, 2),
+      suppliedFinding(4, 2, 1),
+      suppliedFinding(5, 1, 6),
+      suppliedFinding(8, 3, 3),
+      suppliedFinding(10, 4, 3),
+    ]) {
+      expect(
+        () => ImportedJointDartDiagnosticsObservation.fromJson(
+          jsonEncode({
+            ...result,
+            'diagnostics': [...valid, bad],
+          }),
+          request: request,
+        ),
+        throwsFormatException,
+        reason: bad.toString(),
+      );
+    }
+  });
+
   test('finding count and UTF16 ranges are bounded supplied data', () {
     final r = suppliedRequest(), data = suppliedResult(suppliedRequest());
-    final row = {
-      'severity': 'ERROR',
-      'type': 'COMPILE_TIME_ERROR',
-      'code': 'undefined_identifier',
-      'message': 'fixed supplied finding',
-      'offset': 0,
-      'length': 0,
-      'line': 1,
-      'column': 1,
-    };
+    final row = suppliedFinding(0, 1, 1);
     final valid = {
       ...data,
       'status': 'issues',

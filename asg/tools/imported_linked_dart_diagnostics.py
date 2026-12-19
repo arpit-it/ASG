@@ -3493,6 +3493,16 @@ def _joint_diagnostics_units(s):
     # Strict encode refuses isolated surrogate labels; Dart offsets count UTF16.
     return len(s.encode('utf-16-le'))//2
 
+def _joint_diagnostics_line_starts(source):
+    """Dart analyzer line starts in UTF-16 units, with CRLF as one break."""
+    starts = [0]
+    offset = 0
+    for index, char in enumerate(source):
+        offset += 2 if ord(char) > 0xffff else 1
+        if char == '\n' or (char == '\r' and not source.startswith('\n', index + 1)):
+            starts.append(offset)
+    return starts
+
 def joint_diagnostics_completed(d,reviewed,compared,digest,reader,*,status,diagnostics):
     """Serialize supplied bounded findings only. Never runs an analyzer."""
     import re
@@ -3500,6 +3510,7 @@ def joint_diagnostics_completed(d,reviewed,compared,digest,reader,*,status,diagn
         raise ValueError('diagnostics status/count')
     fields=('severity','type','code','message','offset','length','line','column')
     rows=[];units=_joint_diagnostics_units(d['replacement'])
+    line_starts = _joint_diagnostics_line_starts(d['replacement']) if diagnostics else [0]
     for row in diagnostics:
         if type(row) is not dict or list(row)!=list(fields):raise ValueError('finding fields')
         if any(type(row[k]) is not str for k in fields[:4]):raise ValueError('finding strings')
@@ -3510,7 +3521,11 @@ def joint_diagnostics_completed(d,reviewed,compared,digest,reader,*,status,diagn
         def integer(k,lo,hi):return type(row[k]) is int and lo<=row[k]<=hi
         if (not integer('offset',0,units) or not integer('length',0,units)
             or row['offset']+row['length']>units
-            or not integer('line',1,units+1) or not integer('column',1,units+1)):raise ValueError('finding range')
+            or not integer('line',1,len(line_starts)) or not integer('column',1,units+1)):raise ValueError('finding range')
+        line, offset = row['line'], row['offset']
+        if ((line < len(line_starts) and offset >= line_starts[line])
+                or row['column'] != offset - line_starts[line - 1] + 1):
+            raise ValueError('finding coordinates')
         rows.append(dict(row))
     if (status=='clean') != (len(rows)==0) or (status=='incomplete') != any(r['code'].startswith('uri_') for r in rows):raise ValueError('finding status')
     value=joint_diagnostics_binding(d,reviewed,compared,digest)

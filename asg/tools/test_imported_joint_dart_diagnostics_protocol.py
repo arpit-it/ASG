@@ -86,11 +86,44 @@ class CompletedTests(unittest.TestCase):
   for message in ['x'*2049,'\ud800','nul\0text','😀'*1025]:
    with self.assertRaises((ValueError,UnicodeError)):self.build('issues',[{**self.row(),'message':message}])
   self.build('issues',[{**self.row(),'message':'😀'*1024}])
+ def test_finding_coordinates_across_mixed_line_endings(self):
+  data = json.loads(W['request'])
+  review = json.loads(data['sdk_review_request'])
+  compared = json.loads(review['comparison_request'])
+  text = '😀A\r\n\nB\rC\n'
+  encoded = text.encode('utf-8')
+  compared['proposed_bytes'] += len(encoded) - compared['after_byte_length']
+  compared['after_byte_length'] = len(encoded)
+  compared['after_sha256'] = j.sha(text)
+  header = b'blob ' + str(len(encoded)).encode('ascii') + b'\0'
+  compared['after_git_blob'] = hashlib.sha1(header + encoded).hexdigest()
+  review['comparison_request'] = r.canonical(compared)
+  data['sdk_review_request'] = r.canonical(review)
+  data['replacement'] = text
+  raw = r.canonical(data)
+  d, v, p, _ = self.parse(raw)
+
+  def finding(offset, line, column):
+   return {**self.row(), 'offset':offset, 'length':0, 'line':line, 'column':column}
+
+  def complete(rows):
+   return j.completed(d, v, p, j.sha(raw), status='issues', diagnostics=rows)
+
+  valid = [finding(*position) for position in [
+   (10,5,1), (4,1,5), (1,1,2), (8,4,1), (2,1,3), (5,2,1), (6,3,1), (0,1,1),
+  ]]
+  self.assertEqual(complete(valid)['diagnostics'], valid)
+  for position in [
+   (0,2,1), (0,1,2), (1,1,1), (2,1,2), (4,2,1), (5,1,6), (8,3,3), (10,4,3),
+  ]:
+   with self.subTest(position=position), self.assertRaises(ValueError):
+    complete([*valid, finding(*position)])
+
  def test_utf16_source_offsets_and_full_output_bound(self):
   d,v,p,s=self.parse();d={**d,'replacement':'😀'}
-  value=j.completed(d,v,p,'a'*64,status='issues',diagnostics=[{**self.row(),'offset':1,'length':1}])
+  value=j.completed(d,v,p,'a'*64,status='issues',diagnostics=[{**self.row(),'offset':1,'column':2,'length':1}])
   self.assertEqual(value['diagnostics'][0]['offset'],1)
-  with self.assertRaises(ValueError):j.completed(d,v,p,'a'*64,status='issues',diagnostics=[{**self.row(),'offset':2,'length':1}])
+  with self.assertRaises(ValueError):j.completed(d,v,p,'a'*64,status='issues',diagnostics=[{**self.row(),'offset':2,'column':3,'length':1}])
   with self.assertRaises(ValueError):self.build('issues',[{**self.row(),'message':'x'*2048}]*100)
 
 if __name__=='__main__':unittest.main()
