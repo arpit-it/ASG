@@ -2,6 +2,8 @@
 // Copyright 2026 Arpit Sinha
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import '../models/imported_advisory_request.dart';
 import '../models/imported_advisory_record.dart';
 import '../models/imported_repository_context.dart';
@@ -54,12 +56,26 @@ class ImportedAdvisoryController extends BaseController {
   final ProviderFactory _createProvider;
   final Duration requestLimit, cleanupLimit;
   static ImportedAdvisoryController? _owner;
+
+  // A disposed connection owner cannot notify other open screens itself.
+  static final _sharedFailure = ValueNotifier<Object?>(null);
+  Listenable get sharedCleanupChanges => _sharedFailure;
+
+  static void _refreshSharedCleanup() {
+    final owner = _owner;
+    _sharedFailure.value = owner != null && owner.isDisposed && !owner.busy
+        ? owner._cleanupFailure
+        : null;
+  }
+
   bool ready = false,
       busy = false,
       confirming = false,
       saving = false,
       cleanupUncertain = false;
   String? error;
+  String? get visibleError =>
+      error == _cleanupWarning && !canRetryStop ? null : error;
   String draft = '';
   ImportedAdvisoryRecord? saved, unsaved;
   Map<String, String?>? _inputs;
@@ -191,6 +207,7 @@ class ImportedAdvisoryController extends BaseController {
       if (!cleanupUncertain && identical(_owner, this)) _owner = null;
       busy = false;
       saving = false;
+      _refreshSharedCleanup();
       if (!isDisposed) update();
     }
   }
@@ -313,6 +330,7 @@ class ImportedAdvisoryController extends BaseController {
       if (identical(_owner, owner)) _owner = null;
       if (!isDisposed) error = unsaved == null ? null : 'Completed answer retained. Retry saving without another model request.';
     }
+    _refreshSharedCleanup();
     if (!isDisposed) {
       busy = false;
       update();
@@ -341,6 +359,7 @@ class ImportedAdvisoryController extends BaseController {
       unawaited(
         _cleanup().then((_) {
           if (!cleanupUncertain && identical(_owner, this)) _owner = null;
+          _refreshSharedCleanup();
         }),
       );
     }
