@@ -278,10 +278,12 @@ class ImportedAdvisoryController extends BaseController {
       if (_closeSettled) _closing = null;
       _cleanupFailure = Object();
       cleanupUncertain = true;
-      if (!isDisposed) error = 'App connection cleanup is unconfirmed. Retry Stop before another advisory request. Server inference may continue.';
+      if (!isDisposed) error = _cleanupWarning;
     }
   }
 
+  static const _cleanupWarning =
+      'App connection cleanup is unconfirmed. Retry Stop before another advisory request. Server inference may continue.';
   Object? _cleanupFailure;
 
   // One controller can own several failed cleanups over its lifetime.
@@ -304,7 +306,9 @@ class ImportedAdvisoryController extends BaseController {
     busy = true;
     update();
     await owner._cleanup();
-    if (!owner.cleanupUncertain) {
+    if (owner.cleanupUncertain) {
+      if (!isDisposed) error = _cleanupWarning;
+    } else {
       // Only one caller releases the connection, but every waiter recovers.
       if (identical(_owner, owner)) _owner = null;
       if (!isDisposed) error = unsaved == null ? null : 'Completed answer retained. Retry saving without another model request.';
