@@ -2,9 +2,13 @@
 // Copyright 2026 Arpit Sinha
 import 'dart:async';
 import 'dart:math';
+import 'dart:typed_data';
 
 import '../models/imported_joint_dart_diagnostics.dart'
-    show JointDiagnosticsFileDetails, JointDiagnosticsReviewDetails;
+    show
+        ImportedJointDartDiagnosticsObservation,
+        JointDiagnosticsFileDetails,
+        JointDiagnosticsReviewDetails;
 import '../models/imported_joint_dart_sdk_review.dart';
 import '../models/imported_joint_commit_edit_comparison_request.dart';
 import '../models/imported_joint_commit_edit_comparison_observation.dart';
@@ -22,10 +26,20 @@ typedef _PreparedOriginal = ({
 });
 
 /// Both parts come from one verification and carry no access permission.
-typedef JointDiagnosticsOriginalPair = ({
-  JointDartStagingRequest request,
-  ImportedLinkedDartTransportPayload payload,
-});
+final class JointDiagnosticsOriginalPair {
+  const JointDiagnosticsOriginalPair._(this.request, this.payload);
+
+  final JointDartStagingRequest request;
+  final ImportedLinkedDartTransportPayload payload;
+
+  /// Validate supplied data against this request only. A matching response
+  /// establishes neither a worker run nor the current state of the saved inputs.
+  ImportedJointDartDiagnosticsObservation decodeResponse(Uint8List bytes) =>
+      ImportedJointDartDiagnosticsObservation.fromBytes(
+        bytes,
+        request: request.request,
+      );
+}
 
 typedef JointDiagnosticsPreview = ({
   String selectedPath,
@@ -620,9 +634,11 @@ class ImportedJointDartSdkReviewController extends BaseController {
     );
     if (prepared == null) return null;
     final payload = prepared.payload;
-    return payload == null
-        ? null
-        : (request: prepared.request, payload: payload);
+    if (payload == null ||
+        payload.launch.requestDigest != prepared.request.digest) {
+      return null;
+    }
+    return JointDiagnosticsOriginalPair._(prepared.request, payload);
   }
 
   Future<_PreparedOriginal?> _takeVerified(

@@ -42831,3 +42831,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F20-ICF1, ICF2, CE01-IJ1, WJ1 and HJ1 / #404 separate index, working-file and HEAD approvals delivered by PR #1374 on signed main `1d43b561`. Fresh review 6421941507 and required GitHub Actions run 50451958344 covered `2a5bc218`.
 
   - **CE01-VJ1 / F20 / #404, keep inventory reads within the reviewed folders** — Started. An old approval for one folder cannot authorize a later whole-workspace read. Keep the current manual folder selection, page, owner and upstream index together. Reject an edited and restored scope, retired replies and a previous Stop. Only fresh approval can start the reader or reserve an attempt. Adding an observed name remains a separate form edit. Verify retry, current cancellation, filtering, historical observations and recovery with supplied readers.
+
+  - CE01-VJ1 / F20 / #404 folder approval and cancellation delivered by PR #1375 on signed main `50cd732f`. Fresh review 6422124844 and required GitHub Actions run 50456168331 covered `93136b9a`.
+
+  - **F20-JO1 / #404, bind the original response bytes to a verified request** — Started. Check the 32,768-byte bound before decoding. Reject a leading byte order mark, malformed UTF-8, extra data and a frame from any other request, including a different run on the same SDK receipt. Current clean, issues and refusal responses retain the original digest and grant no permissions. Verify the one-use handoff and unchanged saved inputs with supplied data only.

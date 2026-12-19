@@ -2,6 +2,7 @@
 // Copyright 2026 Arpit Sinha
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:asg/controllers/imported_joint_dart_sdk_review_controller.dart';
 import 'package:asg/models/imported_joint_dart_diagnostics.dart';
@@ -167,6 +168,15 @@ void _verifiedPairTests() {
   late ImportedJointDartSdkReviewController owner;
   late JointDiagnosticsFinalReview checked;
 
+  Future<void> verifyCurrent() async {
+    final receipt = owner.result!;
+    await owner.previewDiagnostics(receipt);
+    final displayed = owner.diagnosticsPreview!;
+    await owner.recheckDiagnostics(receipt, displayed);
+    await owner.reviewFileChanges(receipt, displayed);
+    checked = (await owner.verifyFinalReview(owner.finalReview!))!;
+  }
+
   setUp(() async {
     records = ready();
     final host = SdkHost()..reviewed = true;
@@ -180,12 +190,7 @@ void _verifiedPairTests() {
     });
     await owner.load('/sdk');
     await owner.reviewSdk(owner.request!);
-    final receipt = owner.result!;
-    await owner.previewDiagnostics(receipt);
-    final displayed = owner.diagnosticsPreview!;
-    await owner.recheckDiagnostics(receipt, displayed);
-    await owner.reviewFileChanges(receipt, displayed);
-    checked = (await owner.verifyFinalReview(owner.finalReview!))!;
+    await verifyCurrent();
   });
 
   Future<JointDiagnosticsOriginalPair?> take({
@@ -245,16 +250,14 @@ void _verifiedPairTests() {
       );
       expect(payload.files.last.digest, checked.preview.digest);
       final result = suppliedResult(packet.request);
-      final observation = ImportedJointDartDiagnosticsObservation.fromJson(
-        jsonEncode(result),
-        request: packet.request,
-      );
+      final observation = pair.decodeResponse(utf8.encode(jsonEncode(result)));
+      expect(observation.request, same(packet.request));
+      expect(observation.status, ImportedJointDartDiagnosticsStatus.clean);
       expect(observation.requestDigest, payload.files.last.digest);
       expect(observation.authorizesExecution, isFalse);
       expect(
-        () => ImportedJointDartDiagnosticsObservation.fromJson(
-          jsonEncode({...result, 'request_sha256': '0' * 64}),
-          request: packet.request,
+        () => pair.decodeResponse(
+          utf8.encode(jsonEncode({...result, 'request_sha256': '0' * 64})),
         ),
         throwsFormatException,
       );
@@ -268,6 +271,95 @@ void _verifiedPairTests() {
       );
       expect(await take(), isNull);
       expect(records.writes, hasLength(count + 2));
+    },
+  );
+
+  test(
+    'supplied responses stay bound to the pair and confer no permission',
+    () async {
+      final pair = (await take())!;
+      final request = pair.request.request;
+      final result = suppliedResult(request);
+      final before = Map.of(records.values), count = records.writes.length;
+      final refusal = {
+        ...result,
+        'status': 'unavailable',
+        'reason': 'output_limit',
+        'protocol_version': null,
+      };
+      final row = suppliedFinding(0, 1, 1);
+      final issues = {
+        ...result,
+        'status': 'issues',
+        'diagnostics': [row],
+      };
+      final otherRun = request.runId == 'e' * 32 ? 'f' * 32 : 'e' * 32;
+      for (final invalid in [
+        {...result, 'run_id': otherRun},
+        {...result, 'execution_authorized': true},
+        {...result, 'mutation_authorized': true},
+        {
+          ...refusal,
+          'diagnostics': [row],
+        },
+      ]) {
+        expect(
+          () => pair.decodeResponse(utf8.encode(jsonEncode(invalid))),
+          throwsFormatException,
+        );
+      }
+      final signed = Uint8List.fromList([
+        0xef,
+        0xbb,
+        0xbf,
+        ...utf8.encode(jsonEncode(result)),
+      ]);
+      expect(() => pair.decodeResponse(signed), throwsFormatException);
+      for (final response in [refusal, issues]) {
+        final raw = jsonEncode(response);
+        final parsed = pair.decodeResponse(utf8.encode(raw));
+        expect(parsed.status.name, response['status']);
+        expect(parsed.reason, response['reason']);
+        expect(parsed.recordJson, raw);
+        expect(parsed.requestDigest, pair.payload.launch.requestDigest);
+        expect(parsed.verifiesProject, isFalse);
+        expect(parsed.sourceVerified, isFalse);
+        expect(parsed.authorizesRead, isFalse);
+        expect(parsed.authorizesExecution, isFalse);
+        expect(parsed.authorizesProjectExecution, isFalse);
+        expect(parsed.authorizesMutation, isFalse);
+      }
+      expect(records.writes, hasLength(count));
+      expect(records.values, before);
+      expect(await take(), isNull);
+    },
+  );
+
+  test(
+    'two verified runs on the same file cannot exchange supplied responses',
+    () async {
+      final first = (await take())!;
+      await verifyCurrent();
+      final second = (await take())!;
+      expect(
+        first.request.request.selectedPath,
+        second.request.request.selectedPath,
+      );
+      expect(
+        first.request.request.sdkReviewReceiptDigest,
+        second.request.request.sdkReviewReceiptDigest,
+      );
+      expect(first.request.request.runId, isNot(second.request.request.runId));
+      for (final (current, other) in [(first, second), (second, first)]) {
+        final frame = utf8.encode(
+          jsonEncode(suppliedResult(current.request.request)),
+        );
+        expect(
+          current.decodeResponse(frame).requestDigest,
+          current.payload.launch.requestDigest,
+        );
+        expect(() => other.decodeResponse(frame), throwsFormatException);
+      }
     },
   );
 

@@ -2,6 +2,7 @@
 // Copyright 2026 Arpit Sinha
 // Supplied immutable data only; no SDK, native owner, producer or grant.
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -525,11 +526,26 @@ void main() {
       expect(accepted.recordJson, raw);
       expect(accepted.diagnostics, hasLength(rows.length));
       expect(accepted.diagnostics.last.message, last);
+      final frame = utf8.encode(raw);
+      final fromBytes = ImportedJointDartDiagnosticsObservation.fromBytes(
+        frame,
+        request: request,
+      );
+      frame.fillRange(0, frame.length, 0);
+      expect(fromBytes.recordJson, raw);
+      expect(fromBytes.diagnostics.last.message, last);
 
       rows.last['message'] = '${last}x';
       final overflow = encode();
       expect(overflow.length, lessThan(limit));
       expect(utf8.encode(overflow), hasLength(limit + 1));
+      expect(
+        () => ImportedJointDartDiagnosticsObservation.fromBytes(
+          utf8.encode(overflow),
+          request: request,
+        ),
+        throwsFormatException,
+      );
       expect(
         () => ImportedJointDartDiagnosticsObservation.fromJson(
           overflow,
@@ -539,6 +555,59 @@ void main() {
       );
     },
   );
+
+  test(
+    'a UTF-8 signature cannot disappear from a supplied diagnostics result',
+    () {
+      final request = suppliedRequest();
+      final raw = jsonEncode(suppliedResult(request));
+      final bytes = Uint8List.fromList([0xef, 0xbb, 0xbf, ...utf8.encode(raw)]);
+      // A string-only check cannot distinguish these two inputs.
+      expect(utf8.decode(bytes), raw);
+      expect(
+        () => ImportedJointDartDiagnosticsObservation.fromBytes(
+          bytes,
+          request: request,
+        ),
+        throwsFormatException,
+      );
+    },
+  );
+
+  test('supplied diagnostics bytes require one complete canonical object', () {
+    final request = suppliedRequest();
+    final data = suppliedResult(request);
+    final row = suppliedFinding(0, 1, 1)..['message'] = 'a\ufeffé😀';
+    final raw = jsonEncode({
+      ...data,
+      'status': 'issues',
+      'diagnostics': [row],
+    });
+    final frame = utf8.encode(raw);
+    final accepted = ImportedJointDartDiagnosticsObservation.fromBytes(
+      frame,
+      request: request,
+    );
+    expect(accepted.diagnostics.single.message, row['message']);
+    final badUtf8 = Uint8List.fromList(frame);
+    badUtf8[frame.indexOf(0xc3)] = 0xff;
+    for (final invalid in [
+      Uint8List(0),
+      badUtf8,
+      Uint8List.sublistView(frame, 0, frame.length - 1),
+      utf8.encode(' $raw'),
+      utf8.encode('$raw\n'),
+      utf8.encode('$raw$raw'),
+    ]) {
+      expect(
+        () => ImportedJointDartDiagnosticsObservation.fromBytes(
+          invalid,
+          request: request,
+        ),
+        throwsFormatException,
+      );
+    }
+  });
 
   test('output limit refusal cannot include partial findings', () {
     final request = suppliedRequest();
