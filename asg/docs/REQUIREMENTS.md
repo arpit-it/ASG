@@ -42859,3 +42859,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F20 CE01-CRL1, LRL1 and JO1 / #404 saved-copy recheck controls delivered by PR #1381 on signed main `e847bec4`. Fresh review 6422777279 and required GitHub Actions run 50471060659 covered `ce9fe6a2`.
 
   - **F20 CE01-CL1 and LC1 / #404, keep copy and recovery replies on the current dialog** — Started. Ignore dismissed replies and withdrawn inspection confirmations. Require the same owner and displayed inputs. Fresh permission still creates one copy or acknowledges the inspected pending record without replay.
+
+  - F20 CE01-CL1 and LC1 / #404 copy and recovery consent delivered by PR #1382 on signed main `159980a2`. Fresh review 6422998940 and required GitHub Actions run 50476584884 covered `0ccbfc0c`.
+
+  - **F20 CE01-CL1, LC1, EDL1 and LEDL1 / #404, keep Stop on the current original and edited copies** — Started. Ignore retained Stop across replacement attempts. Fresh Stop cancels once. Preserve recovery, last prepared outputs and ownership through late settlement in direct and linked workflows.

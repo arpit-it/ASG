@@ -753,6 +753,50 @@ void main() {
     c.dispose();
     await c.cleanupFuture;
   });
+  test('retained Stop cannot cancel a later original copy', () async {
+    final records = await copyRecords(), host = CopyHost();
+    final store = FramedCopyStore(records);
+    final c = framedController(records, host, store);
+    await c.load();
+    await c.review('/copies');
+    final first = c.prepare(c.draft!);
+    final retained = c.stopAction!;
+    await first;
+    expect(c.stopAction, isNull);
+    final previous = c.history!.lastPrepared!.request.digest;
+
+    await c.load();
+    await c.review('/second-copies');
+    store.hold = 'complete';
+    store.fence = Completer<void>();
+    final second = c.prepare(c.draft!);
+    await waitUntil(() => store.entered == 'complete');
+    final receipt = c.reported!;
+    final current = c.stopAction!;
+    try {
+      await retained();
+      expect(host.cancels, 0);
+      expect(c.canStop, isTrue);
+      await Future.wait([current(), current()]);
+      expect(host.cancels, 1);
+      expect(c.stopAction, isNull);
+      expect(store.readBusy, isTrue);
+    } finally {
+      store.fence!.complete();
+      await second;
+      c.dispose();
+      await c.cleanupFuture;
+    }
+    final cancels = host.cancels;
+    await current();
+    expect(host.cancels, cancels);
+    expect(host.calls, 2);
+    expect(store.readBusy, isFalse);
+    expect(c.history!.needsRecovery, isTrue);
+    expect(c.history!.lastPrepared!.request.digest, previous);
+    expect(c.reported, same(receipt));
+  });
+
   for (final phase in ['complete', 'recover']) {
     test(
       'Stop during $phase refuses promotion but alive recovery preserves receipt and lastPrepared',

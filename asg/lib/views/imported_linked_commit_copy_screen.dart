@@ -403,11 +403,8 @@ class _ImportedLinkedCommitCopyScreenState
                   onPressed: c.busy ? null : c.load,
                   child: const Text('Reload copy inputs and history'),
                 ),
-                if (c.canStop)
-                  FilledButton(
-                    onPressed: c.stop,
-                    child: const Text('Stop copy'),
-                  ),
+                if (c.stopAction case final stop?)
+                  FilledButton(onPressed: stop, child: const Text('Stop copy')),
                 if (owner.canAcknowledge && history != null)
                   OutlinedButton(
                     onPressed: () => _acknowledge(owner, history),

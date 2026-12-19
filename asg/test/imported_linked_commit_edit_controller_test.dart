@@ -194,6 +194,59 @@ Future<void> waitHeld(bool Function() condition) async {
 }
 
 void main() {
+  for (final fromReview in [false, true]) {
+    test(
+      'retained Stop cannot cancel the next edited copy fromReview=$fromReview',
+      () async {
+        final f = await readyOriginalCopy(),
+            host = LinkedEditHost(),
+            reader = LinkedRecheckHost();
+        final store = HeldLinkedEditStore(f.records),
+            c = heldLinkedEdit(f.records, host, reader, store);
+        await c.load();
+        await linkedReview(c);
+        final first = c.prepare(c.draft!);
+        final previousStop = c.stopAction!;
+        await first;
+        final previous = c.history!.lastPrepared!.request.digest;
+
+        await c.load();
+        final review = linkedReview(c);
+        final reviewStop = c.stopAction!;
+        await review;
+        expect(c.stopAction, isNull);
+        store.hold = 'complete';
+        store.fence = Completer<void>();
+        final second = c.prepare(c.draft!);
+        await waitHeld(() => store.entered == 'complete');
+        final receipt = c.reported!;
+        final current = c.stopAction!;
+        try {
+          await (fromReview ? reviewStop : previousStop)();
+          expect([host.cancels, reader.cancels], [0, 0]);
+          expect(c.canStop, isTrue);
+          await Future.wait([current(), current()]);
+          expect([host.cancels, reader.cancels], [1, 1]);
+          expect(c.stopAction, isNull);
+          expect(store.readBusy, isTrue);
+        } finally {
+          store.fence!.complete();
+          await second;
+          c.dispose();
+          await c.cleanupFuture;
+        }
+        final cancels = [host.cancels, reader.cancels];
+        await current();
+        expect([host.cancels, reader.cancels], cancels);
+        expect([host.calls, reader.calls], [2, 2]);
+        expect(store.readBusy, isFalse);
+        expect(c.history!.needsRecovery, isTrue);
+        expect(c.history!.lastPrepared!.request.digest, previous);
+        expect(c.reported, same(receipt));
+      },
+    );
+  }
+
   for (final dispose in [false, true]) {
     test(
       'synchronous cleanup failure still signals linked reader dispose=$dispose',
