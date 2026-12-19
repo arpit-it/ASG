@@ -237,7 +237,7 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: c,
+    animation: Listenable.merge([c, c.sharedCleanupChanges]),
     builder: (context, _) => PopScope(
       canPop: c.unsaved == null,
       onPopInvokedWithResult: (didPop, result) {
@@ -370,10 +370,10 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
                     : 'Waiting for or receiving model response',
               ),
             ],
-            if (c.error != null)
+            if (c.visibleError != null)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
-                child: SelectableText(c.error!),
+                child: SelectableText(c.visibleError!),
               ),
             if (c.draft.isNotEmpty) ...[
               const Text('Partial response · not saved'),
