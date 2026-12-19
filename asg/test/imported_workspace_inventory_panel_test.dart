@@ -11,13 +11,286 @@ import 'package:asg/services/inspected_folder_store.dart';
 import 'package:asg/models/imported_workspace_inventory_observation.dart';
 import 'package:asg/views/imported_workspace_inventory_panel.dart';
 import 'package:asg/views/imported_index_panel.dart';
+import 'package:asg/controllers/imported_workspace_inventory_controller.dart';
+
+import 'imported_linked_index_wire_test.dart' show linkedRequest, LinkedIndex;
+import 'imported_linked_workspace_inventory_wire_test.dart'
+    show linkedInventoryIndex, linkedInventoryObservationData;
 
 import 'imported_index_controller_test.dart' as baseline;
 import 'imported_workspace_inventory_controller_test.dart';
 import 'imported_workspace_inventory_observation_test.dart'
     show inventoryObservationData;
 
+const _review = 'Review scoped name read';
+const _read = 'Read names';
+const _stop = 'Stop name read';
+
+VoidCallback _press(WidgetTester t, String label) {
+  final type = switch (label) {
+    _read => FilledButton,
+    'Cancel' => TextButton,
+    _ => OutlinedButton,
+  };
+  return t
+      .widget<ButtonStyleButton>(find.widgetWithText(type, label))
+      .onPressed!;
+}
+
+Future<TextEditingController> _show(
+  WidgetTester t,
+  ImportedWorkspaceInventoryController owner, {
+  String Function(String)? select,
+}) async {
+  addTearDown(owner.dispose);
+  await t.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: ImportedWorkspaceInventoryPanel(
+            root: owner.root,
+            records: owner.store.records,
+            index: owner.index,
+            controller: owner,
+            onFileSelected: select,
+          ),
+        ),
+      ),
+    ),
+  );
+  final field = find.widgetWithText(TextField, 'Directory scopes');
+  await t.enterText(field, 'lib');
+  return t.widget<TextField>(field).controller!;
+}
+
+void _inventoryConfirmations() {
+  testWidgets('returning to the original index requires fresh approval', (
+    t,
+  ) async {
+    final records = await baseline.indexRecords(), host = InventoryHost();
+    final owner = await journalController(records, host);
+    final other = baseline.indexController(records, baseline.IndexHost());
+    addTearDown(other.dispose);
+    await _show(t, owner);
+    _press(t, _review)();
+    await t.pumpAndSettle();
+    for (final index in [other, owner.index]) {
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ImportedWorkspaceInventoryPanel(
+                root: owner.root,
+                records: records,
+                index: index,
+                controller: owner,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    _press(t, _read)();
+    await t.pumpAndSettle();
+    expect(host.calls, 0);
+    expect(records.updatesSeen, everyElement(isEmpty));
+    expect(owner.canPrepare, isTrue);
+  });
+  for (final reply in [_read, 'Cancel']) {
+    testWidgets('dismissed $reply cannot answer a linked whole-root review', (
+      t,
+    ) async {
+      final records = await baseline.indexRecords();
+      final request = linkedRequest();
+      final index = LinkedIndex(
+        records,
+        request,
+        linkedInventoryIndex(request),
+      );
+      addTearDown(index.dispose);
+      final host = InventoryHost()..reply = linkedInventoryObservationData;
+      final owner = inventoryController(records, host, index);
+      final paths = await _show(t, owner);
+      _press(t, _review)();
+      await t.pumpAndSettle();
+      final stale = _press(t, reply);
+      _press(t, 'Cancel')();
+      await t.pump();
+      paths.text = '.';
+      _press(t, _review)();
+      await t.pump();
+      expect(owner.confirming, isTrue);
+      stale();
+      await t.pumpAndSettle();
+      expect(host.calls, 0);
+      expect(records.updatesSeen, everyElement(isEmpty));
+      expect(owner.confirming, isTrue);
+      expect(
+        find.text('Declared private metadata: /private/metadata'),
+        findsOneWidget,
+      );
+      final approve = _press(t, _read);
+      approve();
+      approve();
+      await t.pumpAndSettle();
+      expect(host.calls, 1);
+      expect(owner.resultRequest!.scopes, ['.']);
+      expect(owner.observationCurrent, isTrue);
+    });
+  }
+
+  for (final stage in ['entry', 'preparation', 'approval']) {
+    testWidgets('covered $stage requires fresh approval', (t) async {
+      final records = await baseline.indexRecords(), host = InventoryHost();
+      final owner = await journalController(records, host);
+      await _show(t, owner);
+      final page = t.element(find.byType(ImportedWorkspaceInventoryPanel));
+      final open = _press(t, _review);
+      if (stage != 'entry') open();
+      if (stage == 'approval') {
+        await t.pumpAndSettle();
+        _press(t, _read)();
+      }
+      final other = showDialog<void>(
+        context: page,
+        builder: (_) => const AlertDialog(title: Text('Other task')),
+      );
+      if (stage == 'entry') open();
+      await t.pumpAndSettle();
+      expect(host.calls, 0);
+      expect(records.updatesSeen, everyElement(isEmpty));
+      expect(owner.canPrepare, isTrue);
+      expect(find.byType(AlertDialog, skipOffstage: false), findsOneWidget);
+      Navigator.of(page).pop();
+      await t.pumpAndSettle();
+      await other;
+      await t.tap(find.text(_review));
+      await t.pumpAndSettle();
+      await t.tap(find.text(_read));
+      await t.pumpAndSettle();
+      expect(owner.observationCurrent, isTrue);
+    });
+  }
+
+  for (final stage in ['preparation', 'edit', 'restore']) {
+    testWidgets('scope $stage retires approval but filter changes keep it', (
+      t,
+    ) async {
+      final records = await baseline.indexRecords(), host = InventoryHost();
+      final owner = await journalController(records, host);
+      await owner.inspect((await owner.prepare(['lib']))!, confirmed: true);
+      final previous = owner.observation!;
+      records.updatesSeen.clear();
+      final paths = await _show(t, owner);
+      final filter = t
+          .widget<TextField>(
+            find.widgetWithText(TextField, 'Filter observed file names'),
+          )
+          .controller!;
+      _press(t, _review)();
+      if (stage != 'preparation') await t.pumpAndSettle();
+      paths.text = '.';
+      if (stage != 'edit') paths.text = 'lib';
+      if (stage != 'preparation') _press(t, _read)();
+      await t.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(host.calls, 1);
+      expect(records.updatesSeen, everyElement(isEmpty));
+      expect(owner.store.readBusy, isFalse);
+      expect(owner.observation, same(previous));
+      expect(owner.canPrepare, isTrue);
+      expect(paths.text, stage == 'edit' ? '.' : 'lib');
+      paths.text = 'lib';
+      _press(t, _review)();
+      await t.pumpAndSettle();
+      filter.text = 'main';
+      paths.selection = const TextSelection.collapsed(offset: 1);
+      _press(t, _read)();
+      await t.pumpAndSettle();
+      expect(host.calls, 2);
+      expect(owner.observationCurrent, isTrue);
+    });
+  }
+
+  testWidgets(
+    'old entry and add-name callbacks cannot transfer to a replacement panel',
+    (t) async {
+      final host = InventoryHost(), replacement = InventoryHost();
+      final owner = await journalController(
+        await baseline.indexRecords(),
+        host,
+      );
+      await owner.inspect((await owner.prepare(['lib']))!, confirmed: true);
+      final names = <String>[];
+      String select(String path) {
+        names.add(path);
+        return 'Added';
+      }
+
+      await _show(t, owner, select: select);
+      final open = _press(t, _review);
+      final add = t
+          .widget<TextButton>(
+            find.widgetWithText(TextButton, 'Add lib/main.dart to file review'),
+          )
+          .onPressed!;
+      final records = await baseline.indexRecords();
+      final next = await journalController(records, replacement);
+      await _show(t, next, select: select);
+      add();
+      open();
+      await t.pumpAndSettle();
+      expect(names, isEmpty);
+      expect(records.updatesSeen, isEmpty);
+      expect(next.canPrepare, isTrue);
+      _press(t, _review)();
+      await t.pumpAndSettle();
+      final yes = _press(t, _read), no = _press(t, 'Cancel');
+      await t.pumpWidget(const SizedBox());
+      expect(yes, returnsNormally);
+      expect(no, returnsNormally);
+      expect([host.calls, replacement.calls], [1, 0]);
+    },
+  );
+
+  testWidgets('Stop stays with its read across two operations in one frame', (
+    t,
+  ) async {
+    final host = InventoryHost();
+    final owner = await journalController(await baseline.indexRecords(), host);
+    await _show(t, owner);
+    host.gate = Completer();
+    final first = owner.inspect(
+      (await owner.prepare(['lib']))!,
+      confirmed: true,
+    );
+    await t.pump();
+    expect(host.calls, 1);
+    final stale = _press(t, _stop);
+    await owner.cancel();
+    await first;
+    host.gate = Completer();
+    final next = owner.inspect(
+      (await owner.prepare(['lib']))!,
+      confirmed: true,
+    );
+    await t.idle();
+    expect(host.calls, 2);
+    stale();
+    await t.pump();
+    expect(host.cancels, 1);
+    expect(owner.canStop, isTrue);
+    _press(t, _stop)();
+    await t.pumpAndSettle();
+    await next;
+    expect(host.cancels, 2);
+    expect(owner.store.readBusy, isFalse);
+    expect(owner.canPrepare, isTrue);
+  });
+}
+
 void main() {
+  group('inventory confirmation', _inventoryConfirmations);
   testWidgets(
     'saved file search is case insensitive, clearable and never rereads',
     (tester) async {

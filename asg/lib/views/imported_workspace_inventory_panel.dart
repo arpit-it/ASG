@@ -36,6 +36,17 @@ class _ImportedWorkspaceInventoryPanelState
   String? selectionMessage;
   final paths = TextEditingController();
   final fileFilter = TextEditingController();
+  int _inputRevision = 0;
+  String _previousText = '';
+
+  // Changing the selection and restoring its text still retires the review.
+  // Cursor and filter changes do not change the directory scopes.
+  void _pathsChanged() {
+    if (_previousText == paths.text) return;
+    _previousText = paths.text;
+    _inputRevision++;
+  }
+
   ImportedWorkspaceInventoryController _create() =>
       widget.controller ??
       ImportedWorkspaceInventoryController(
@@ -47,6 +58,7 @@ class _ImportedWorkspaceInventoryPanelState
   @override
   void initState() {
     super.initState();
+    paths.addListener(_pathsChanged);
     controller = _create();
     controller.reloadHistory();
   }
@@ -58,6 +70,7 @@ class _ImportedWorkspaceInventoryPanelState
         !identical(old.records, widget.records) ||
         !identical(old.index, widget.index) ||
         !identical(old.controller, widget.controller)) {
+      _inputRevision++;
       final previous = controller;
       controller = _create();
       controller.reloadHistory();
@@ -78,8 +91,34 @@ class _ImportedWorkspaceInventoryPanelState
     super.dispose();
   }
 
-  Future<void> _request() async {
+  bool _matchesPanel(ImportedWorkspaceInventoryController owner) =>
+      identical(owner, controller) &&
+      !owner.isDisposed &&
+      owner.root == widget.root &&
+      identical(owner.index, widget.index) &&
+      identical(owner.store.records, widget.records);
+
+  bool _currentPage(ImportedWorkspaceInventoryController owner) =>
+      mounted &&
+      _matchesPanel(owner) &&
+      ModalRoute.of(context)?.isCurrent == true;
+
+  VoidCallback? _entry() {
     final owner = controller;
+    return _matchesPanel(owner) && owner.canPrepare
+        ? () => _request(owner)
+        : null;
+  }
+
+  void _answer(BuildContext dialog, bool approved) {
+    if (dialog.mounted && ModalRoute.of(dialog)?.isCurrent == true) {
+      Navigator.pop(dialog, approved);
+    }
+  }
+
+  Future<void> _request(ImportedWorkspaceInventoryController owner) async {
+    if (!_currentPage(owner)) return;
+    final revision = _inputRevision;
     final request = await owner.prepare(
       paths.text
           .split('\n')
@@ -87,7 +126,11 @@ class _ImportedWorkspaceInventoryPanelState
           .where((p) => p.isNotEmpty)
           .toList(),
     );
-    if (!mounted || !identical(owner, controller) || request == null) return;
+    if (request == null || !owner.confirming) return;
+    if (!mounted || !_currentPage(owner) || revision != _inputRevision) {
+      await owner.inspect(request, confirmed: false);
+      return;
+    }
     final agreed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -133,24 +176,29 @@ class _ImportedWorkspaceInventoryPanelState
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Read names'),
           ),
         ],
       ),
     );
-    if (!mounted || !identical(owner, controller)) return;
-    await owner.inspect(request, confirmed: agreed == true);
+    await owner.inspect(
+      request,
+      confirmed:
+          agreed == true && _currentPage(owner) && revision == _inputRevision,
+    );
   }
 
   List<Widget> _result(
     ImportedWorkspaceInventoryObservation value, {
     required bool current,
   }) {
+    final owner = controller;
+    final select = widget.onFileSelected;
     final query = fileFilter.text.trim().toLowerCase();
     final visibleFiles = value.files
         .where((file) => file.path.toLowerCase().contains(query))
@@ -180,7 +228,7 @@ class _ImportedWorkspaceInventoryPanelState
           const Text(
             'No observed file names match this filter. Clear it to show all names.',
           ),
-        if (widget.onFileSelected != null)
+        if (select != null)
           const Text(
             'Add a name to the file review form only. This does not read files or grant consent. Historical names are revalidated when reviewed.',
           ),
@@ -192,15 +240,21 @@ class _ImportedWorkspaceInventoryPanelState
               SelectableText(
                 '${file.path} — ${file.indexed ? 'indexed declaration' : 'not declared by this index'}',
               ),
-              if (widget.onFileSelected != null &&
+              if (select != null &&
                   file.indexed &&
                   (file.path.startsWith('lib/') ||
                       file.path.startsWith('test/')) &&
                   file.path.endsWith('.dart'))
                 TextButton(
                   onPressed: () {
-                    final message = widget.onFileSelected!(file.path);
-                    setState(() => selectionMessage = message);
+                    if (!_currentPage(owner) ||
+                        !identical(widget.onFileSelected, select) ||
+                        (!identical(owner.observation, value) &&
+                            !identical(owner.lastObserved, value))) {
+                      return;
+                    }
+                    final message = select(file.path);
+                    if (mounted) setState(() => selectionMessage = message);
                   },
                   child: Text('Add ${file.path} to file review'),
                 ),
@@ -261,12 +315,12 @@ class _ImportedWorkspaceInventoryPanelState
               children: [
                 if (!controller.busy)
                   OutlinedButton(
-                    onPressed: controller.canPrepare ? _request : null,
+                    onPressed: _entry(),
                     child: const Text('Review scoped name read'),
                   ),
                 if (controller.canStop)
                   OutlinedButton(
-                    onPressed: controller.cancel,
+                    onPressed: controller.stopAction,
                     child: const Text('Stop name read'),
                   ),
               ],
