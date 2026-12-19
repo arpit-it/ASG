@@ -43,6 +43,13 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
   // The first dialog covers this route before its first frame is drawn.
   bool get _canPrompt => mounted && ModalRoute.of(context)?.isCurrent == true;
 
+  void _answer(BuildContext dialog, bool allowed) {
+    // A dismissed dialog can remain mounted while another one opens.
+    if (dialog.mounted && ModalRoute.of(dialog)?.isCurrent == true) {
+      Navigator.pop(dialog, allowed);
+    }
+  }
+
   Future<void> _review(
     ImportedJointDartSdkReviewController owner,
     ImportedJointDartSdkReviewRequest request,
@@ -81,11 +88,11 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Read SDK identity'),
           ),
         ],
@@ -125,11 +132,11 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Check once'),
           ),
         ],
@@ -201,6 +208,30 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
     ];
   }
 
+  List<Widget> _folderControls() {
+    final owner = c;
+    bool current() => mounted && identical(owner, c) && !owner.isDisposed;
+    return [
+      TextField(
+        controller: _sdk,
+        onChanged: (_) {
+          // An edit queued before the field was disabled still withdraws consent.
+          if (current()) owner.sdkFolderEdited();
+        },
+        enabled: !owner.busy,
+        decoration: const InputDecoration(labelText: 'SDK folder'),
+      ),
+      OutlinedButton(
+        onPressed: owner.busy || owner.cleanupUncertain
+            ? null
+            : () async {
+                if (current() && _canPrompt) await owner.load(_sdk.text);
+              },
+        child: const Text('Prepare SDK identity review'),
+      ),
+    ];
+  }
+
   List<Widget> _reviewControls() {
     // Checking eligibility may withdraw a preparation during this rebuild.
     final owner = c;
@@ -235,18 +266,7 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
             'A separate read-only observation of the saved joint copy pair. Historical records grant no consent. No SDK or project program runs, no analysis is performed, and nothing is saved or changed.',
           ),
           SelectableText('Pair request: ${c.compared.digest}'),
-          TextField(
-            controller: _sdk,
-            onChanged: (_) => c.sdkFolderEdited(),
-            enabled: !c.busy,
-            decoration: const InputDecoration(labelText: 'SDK folder'),
-          ),
-          OutlinedButton(
-            onPressed: c.busy || c.cleanupUncertain
-                ? null
-                : () => c.load(_sdk.text),
-            child: const Text('Prepare SDK identity review'),
-          ),
+          ..._folderControls(),
           ..._reviewControls(),
           if (c.canStop)
             FilledButton(

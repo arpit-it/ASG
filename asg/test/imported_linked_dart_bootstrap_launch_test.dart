@@ -343,6 +343,24 @@ void main() {
       );
     }
   });
+  test('worker input freezes only the four exact bounded modules', () {
+    final source = Map<String, String>.identity()..addAll(assets);
+    final snapshot = ImportedLinkedDartBootstrapLaunch.snapshotAssets(source);
+    source.clear();
+    expect(snapshot, assets);
+    expect(snapshot.clear, throwsUnsupportedError);
+    for (final invalid in [
+      misnamedAssets(assets),
+      {...assets, assets.keys.first: 'x' * 1048577},
+      {...assets}..remove(assets.keys.last),
+    ]) {
+      expect(
+        () => ImportedLinkedDartBootstrapLaunch.snapshotAssets(invalid),
+        throwsFormatException,
+      );
+    }
+  });
+
   test('bootstrap requires exact asset names despite matching lookups', () {
     final files = misnamedAssets(assets);
     expect(assets.keys.every(files.containsKey), isTrue);

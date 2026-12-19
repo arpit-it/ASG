@@ -8,11 +8,18 @@ import '../models/imported_joint_dart_diagnostics.dart'
 import '../models/imported_joint_dart_sdk_review.dart';
 import '../models/imported_joint_commit_edit_comparison_request.dart';
 import '../models/imported_joint_commit_edit_comparison_observation.dart';
+import '../models/imported_linked_dart_bootstrap_launch.dart'
+    show ImportedLinkedDartTransportPayload, ImportedLinkedDartWorkspaceLaunch;
 import '../models/original_dart_staging_request.dart'
     show JointDartStagingRequest;
 import '../services/imported_joint_dart_sdk_review_host.dart';
 import '../services/imported_joint_dart_sdk_review_store.dart';
 import 'base_controller.dart';
+
+typedef _PreparedOriginal = ({
+  JointDartStagingRequest request,
+  ImportedLinkedDartTransportPayload? payload,
+});
 
 typedef JointDiagnosticsPreview = ({
   String selectedPath,
@@ -416,7 +423,11 @@ class ImportedJointDartSdkReviewController extends BaseController {
   Future<JointDartStagingRequest?> prepareOriginalRequest(
     ImportedJointDartSdkReviewObservation expected,
     JointDiagnosticsPreview displayed,
-  ) => _preparePreview(expected, recheck: displayed, forOriginal: true);
+  ) async => (await _preparePreview(
+    expected,
+    recheck: displayed,
+    forOriginal: true,
+  ))?.request;
 
   JointDiagnosticsFileDetails? get fileReview =>
       diagnosticsReview == null ? null : _diagnosticsPreview?.file;
@@ -569,7 +580,23 @@ class ImportedJointDartSdkReviewController extends BaseController {
   /// file access, staging, or execution.
   Future<JointDartStagingRequest?> takeVerifiedOriginalRequest(
     JointDiagnosticsFinalReview verified,
-  ) {
+  ) async => (await _takeVerified(verified))?.request;
+
+  /// Alternative consumption of the same one-use review. Supplied launch
+  /// labels bind exact in-memory bytes only, without any native handoff.
+  Future<ImportedLinkedDartTransportPayload?> takeVerifiedOriginalPayload(
+    JointDiagnosticsFinalReview verified, {
+    required ImportedLinkedDartWorkspaceLaunch launch,
+    required Map<String, String> assets,
+  }) async => (await _takeVerified(
+    verified,
+    transport: (launch: launch, assets: assets),
+  ))?.payload;
+
+  Future<_PreparedOriginal?> _takeVerified(
+    JointDiagnosticsFinalReview verified, {
+    JointDiagnosticsTransportInput? transport,
+  }) {
     final receipt = _result;
     if (receipt == null ||
         !verified.savedInputsMatched ||
@@ -582,6 +609,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
       recheck: verified.preview,
       forOriginal: true,
       verified: verified,
+      transport: transport,
     );
   }
 
@@ -594,12 +622,14 @@ class ImportedJointDartSdkReviewController extends BaseController {
     }
   }
 
-  Future<JointDartStagingRequest?> _preparePreview(
+  Future<_PreparedOriginal?> _preparePreview(
     ImportedJointDartSdkReviewObservation expected, {
     JointDiagnosticsPreview? recheck,
     bool forOriginal = false,
     JointDiagnosticsFinalReview? verified,
+    JointDiagnosticsTransportInput? transport,
   }) async {
+    if (transport != null && verified == null) return null;
     final review = _request;
     final selected = _selected;
     final previousGeneration = _generation;
@@ -644,7 +674,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
       if (!current) throw JointSdkSelectionUnconfirmed();
     }
 
-    JointDartStagingRequest? prepared;
+    _PreparedOriginal? prepared;
     _preparationStopped = false;
     _busy = true;
     _error = null;
@@ -652,14 +682,16 @@ class ImportedJointDartSdkReviewController extends BaseController {
     update();
     try {
       requireCurrent();
-      final data = await store.prepareDiagnosticsIntent(
+      final preparedData = await store.prepareDiagnosticsData(
         selected: selected,
         review: review,
         receipt: expected,
         runId: saved?.runId ?? _nonce(),
         requireCurrent: requireCurrent,
+        transport: transport,
       );
       requireCurrent();
+      final data = preparedData.intent;
       final preview = (
         selectedPath: data.selectedPath,
         proposedByteLength: data.comparison.afterByteLength,
@@ -678,7 +710,12 @@ class ImportedJointDartSdkReviewController extends BaseController {
         details: details,
         file: null,
       );
-      if (forOriginal) prepared = JointDartStagingRequest(data);
+      if (forOriginal) {
+        prepared = (
+          request: JointDartStagingRequest(data),
+          payload: preparedData.payload,
+        );
+      }
     } on JointSdkWorkerBusy {
       // No saved records were checked under a lease. Only the same live
       // observation may keep its earlier request for an explicit retry.
