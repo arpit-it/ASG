@@ -545,14 +545,17 @@ abstract final class ImportedDartOriginalParentPolicy {
     required bool sourceOnly,
     required Map<String, String> assets,
     int budgetMilliseconds = 1000,
-  }) => _requireOriginalParentPreparation(
-    request,
-    hasSealed
-        ? _NativeSealedHandoffInput(nonce ?? '', assets, budgetMilliseconds)
-        : null,
-    nonce,
-    sourceOnly,
-  );
+  }) {
+    final seal = request._isJoint
+        ? _NativeSealedHandoffInput.joint
+        : _NativeSealedHandoffInput.new;
+    _requireOriginalParentPreparation(
+      request,
+      hasSealed ? seal(nonce ?? '', assets, budgetMilliseconds) : null,
+      nonce,
+      sourceOnly,
+    );
+  }
 }
 
 Future<(Directory, _Stamp, void Function())> _admitNativeTempParent(
@@ -878,6 +881,14 @@ final class _NativeWorkspaceParentAdmission {
 final class _NativeSealedHandoffInput {
   _NativeSealedHandoffInput(this.nonce, Map<String, String> assets, this.budget)
     : assets = Map.unmodifiable(Map<String, String>.of(assets));
+
+  // Check the provider's original entries before a map copy can normalize them.
+  _NativeSealedHandoffInput.joint(
+    this.nonce,
+    Map<String, String> assets,
+    this.budget,
+  ) : assets = ImportedLinkedDartBootstrapLaunch.snapshotAssets(assets);
+
   final String nonce;
   final Map<String, String> assets;
   final int budget;
@@ -1450,13 +1461,13 @@ final class ImportedLinkedDartWorkspaceDirectories {
     required String nonce,
     required Map<String, String> assets,
     required int budgetMilliseconds,
-  }) => _prepare(
+  }) async => _prepare(
     OriginalDartStagingRequest.joint(request),
     (borrow) async {
       borrow.installFixedActions();
       await borrow.runFixedStagingPreflightForTesting();
     },
-    _NativeSealedHandoffInput(nonce, assets, budgetMilliseconds),
+    _NativeSealedHandoffInput.joint(nonce, assets, budgetMilliseconds),
     nonce,
     true,
   );
@@ -1466,13 +1477,13 @@ final class ImportedLinkedDartWorkspaceDirectories {
     required String nonce,
     required Map<String, String> assets,
     required int budgetMilliseconds,
-  }) => _prepare(
+  }) async => _prepare(
     OriginalDartStagingRequest.joint(request),
     (borrow) async {
       borrow.installFixedActions();
       await borrow.runFixedStagingPreflightForTesting();
     },
-    _NativeSealedHandoffInput(nonce, assets, budgetMilliseconds),
+    _NativeSealedHandoffInput.joint(nonce, assets, budgetMilliseconds),
     nonce,
     true,
     _JointOriginalPrecheckPurpose.capturedSnapshot,
@@ -1483,13 +1494,13 @@ final class ImportedLinkedDartWorkspaceDirectories {
     required String nonce,
     required Map<String, String> assets,
     required int budgetMilliseconds,
-  }) => _prepare(
+  }) async => _prepare(
     OriginalDartStagingRequest.joint(request),
     (borrow) async {
       borrow.installFixedActions();
       await borrow.runFixedStagingPreflightForTesting();
     },
-    _NativeSealedHandoffInput(nonce, assets, budgetMilliseconds),
+    _NativeSealedHandoffInput.joint(nonce, assets, budgetMilliseconds),
     nonce,
     true,
     _JointOriginalPrecheckPurpose.readonlyCapsule,
@@ -1500,13 +1511,13 @@ final class ImportedLinkedDartWorkspaceDirectories {
     required String nonce,
     required Map<String, String> assets,
     required int budgetMilliseconds,
-  }) => _prepare(
+  }) async => _prepare(
     OriginalDartStagingRequest.joint(request),
     (borrow) async {
       borrow.installFixedActions();
       await borrow.runFixedStagingPreflightForTesting();
     },
-    _NativeSealedHandoffInput(nonce, assets, budgetMilliseconds),
+    _NativeSealedHandoffInput.joint(nonce, assets, budgetMilliseconds),
     nonce,
     true,
     _JointOriginalPrecheckPurpose.sdkRead,
@@ -1517,13 +1528,13 @@ final class ImportedLinkedDartWorkspaceDirectories {
     required String nonce,
     required Map<String, String> assets,
     required int budgetMilliseconds,
-  }) => _prepare(
+  }) async => _prepare(
     OriginalDartStagingRequest.joint(request),
     (borrow) async {
       borrow.installFixedActions();
       await borrow.runFixedStagingPreflightForTesting();
     },
-    _NativeSealedHandoffInput(nonce, assets, budgetMilliseconds),
+    _NativeSealedHandoffInput.joint(nonce, assets, budgetMilliseconds),
     nonce,
     true,
     _JointOriginalPrecheckPurpose.markerProbe,
@@ -1534,13 +1545,13 @@ final class ImportedLinkedDartWorkspaceDirectories {
     required String nonce,
     required Map<String, String> assets,
     required int budgetMilliseconds,
-  }) => _prepare(
+  }) async => _prepare(
     OriginalDartStagingRequest.joint(request),
     (borrow) async {
       borrow.installFixedActions();
       await borrow.runFixedStagingPreflightForTesting();
     },
-    _NativeSealedHandoffInput(nonce, assets, budgetMilliseconds),
+    _NativeSealedHandoffInput.joint(nonce, assets, budgetMilliseconds),
     nonce,
     true,
     _JointOriginalPrecheckPurpose.outputRelease,
@@ -1551,13 +1562,13 @@ final class ImportedLinkedDartWorkspaceDirectories {
     required String nonce,
     required Map<String, String> assets,
     required int budgetMilliseconds,
-  }) => _prepare(
+  }) async => _prepare(
     OriginalDartStagingRequest.joint(request),
     (borrow) async {
       borrow.installFixedActions();
       await borrow.runFixedStagingPreflightForTesting();
     },
-    _NativeSealedHandoffInput(nonce, assets, budgetMilliseconds),
+    _NativeSealedHandoffInput.joint(nonce, assets, budgetMilliseconds),
     nonce,
     true,
     _JointOriginalPrecheckPurpose.inputCustody,
