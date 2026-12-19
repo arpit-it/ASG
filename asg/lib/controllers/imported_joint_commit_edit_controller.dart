@@ -558,6 +558,15 @@ class ImportedJointCommitEditController extends BaseController {
     }
   }
 
+  /// A later review or copy can start before the previous Stop button repaints.
+  Future<void> Function()? get stopAction {
+    if (!canStop) return null;
+    final generation = _generation;
+    return () async {
+      if (generation == _generation) await stop();
+    };
+  }
+
   Future<void> stop() async {
     if (!canStop) return;
     _stopped = true;
