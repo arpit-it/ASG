@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/views/imported_joint_commit_edit_comparison_screen.dart';
 import 'package:asg/views/imported_joint_dart_sdk_review_screen.dart';
 import 'package:asg/controllers/imported_joint_commit_edit_controller.dart';
+import 'package:asg/controllers/imported_joint_commit_edit_comparison_controller.dart';
 import 'package:asg/services/imported_joint_commit_edit_store.dart';
 import 'package:asg/models/runtime_setup.dart';
 import 'package:asg/services/imported_joint_commit_edit_comparison_store.dart';
@@ -30,6 +31,32 @@ Future<void> reveal(WidgetTester tester, Finder finder) async {
     scrollable: find.byType(Scrollable).first,
   );
   await tester.pumpAndSettle();
+}
+
+Future<ImportedJointCommitEditComparisonController> _openedComparison(
+  WidgetTester tester,
+) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 500));
+  final screens = find.byType(
+    ImportedJointCommitEditComparisonScreen,
+    skipOffstage: false,
+  );
+  expect(screens, findsOneWidget);
+  final comparison = tester
+      .widget<ImportedJointCommitEditComparisonScreen>(screens)
+      .controller;
+  // The journal is decoded on a real isolate, outside the test clock.
+  for (var i = 0; i < 100 && comparison.busy; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pump();
+  }
+  expect(comparison.busy, false);
+  await tester.pumpAndSettle();
+  expect(find.byType(ImportedJointCommitEditComparisonScreen), findsOneWidget);
+  return comparison;
 }
 
 void main() {
@@ -355,6 +382,121 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
+  for (final change in [
+    'reload',
+    'replacement',
+    'closure',
+    'foreign lease',
+    'rapid repeat',
+  ]) {
+    testWidgets('comparison entry stays pinned across $change', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1100, 1800);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      const label = 'Review joint original and proposed copies';
+      final records = ready();
+      ImportedJointCommitEditController makeOwner() =>
+          ImportedJointCommitEditController(
+            root: '/project',
+            store: ImportedJointCommitEditStore(
+              records,
+              journalRunner: (job) async => runJointEditJournalJob(job),
+            ),
+            host: JointEditHost(),
+            reader: JointRecheckHost(),
+          );
+      var owner = makeOwner();
+      Widget home() =>
+          MaterialApp(home: ImportedJointCommitEditScreen(controller: owner));
+      VoidCallback? entry() => tester
+          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, label))
+          .onPressed;
+      Object? lease;
+      try {
+        await tester.pumpWidget(home());
+        await tester.pumpAndSettle();
+        final old = entry()!, shown = owner.history!;
+        if (change == 'closure') {
+          await tester.pumpWidget(const SizedBox());
+        } else if (change == 'replacement') {
+          owner = makeOwner();
+          await tester.pumpWidget(home());
+        } else if (change == 'reload') {
+          await owner.load();
+        }
+        await tester.pumpAndSettle();
+        final current = owner.history!;
+        if (change == 'reload' || change == 'replacement') {
+          expect(current, isNot(same(shown)));
+          expect(current.digest, shown.digest);
+        }
+        final before = Map.of(records.values), checks = records.writes.length;
+        if (change == 'rapid repeat') {
+          // The second activation arrives before the first route builds.
+          old();
+          old();
+          final first = await _openedComparison(tester);
+          await tester.pageBack();
+          await tester.pumpAndSettle();
+          expect(entry(), isNotNull);
+          await tester.tap(find.text(label));
+          final retry = await _openedComparison(tester);
+          expect(retry, isNot(same(first)));
+          expect(retry.expectedEditHistoryDigest, current.digest);
+          expect(retry.result, isNull);
+          expect(records.writes, everyElement(isEmpty));
+          expect(records.values, before);
+          return;
+        }
+        if (change == 'foreign lease') {
+          lease = owner.store.acquire();
+          await tester.tap(find.text(label));
+          expect(tester.takeException(), isNull);
+          expect(
+            tester.state<NavigatorState>(find.byType(Navigator)).canPop(),
+            isFalse,
+          );
+          await tester.pumpAndSettle();
+          expect(find.textContaining('Another source worker'), findsOneWidget);
+          expect(find.textContaining('retry the comparison'), findsOneWidget);
+          owner.store.requireLease(lease);
+          owner.store.release(lease);
+          lease = null;
+        }
+        expect(old, returnsNormally);
+        expect(owner.history, same(current));
+        expect(owner.error, isNull);
+        expect(records.writes, hasLength(checks));
+        expect(records.values, before);
+        expect((owner.host as JointEditHost).calls, 0);
+        expect((owner.reader as JointRecheckHost).calls, 0);
+        if (change == 'closure') return;
+        expect(
+          tester.state<NavigatorState>(find.byType(Navigator)).canPop(),
+          isFalse,
+        );
+        expect(entry(), isNotNull);
+        if (change == 'foreign lease') {
+          await tester.tap(find.text(label));
+          final comparison = await _openedComparison(tester);
+          expect(
+            comparison.selectedAttemptId,
+            current.lastPrepared!.request.attemptId,
+          );
+          expect(comparison.expectedEditHistoryDigest, current.digest);
+          expect(comparison.result, isNull);
+          expect(records.writes, everyElement(isEmpty));
+          expect(records.values, before);
+        }
+      } finally {
+        if (lease != null) owner.store.release(lease);
+        await tester.pumpWidget(const SizedBox());
+        await owner.cleanupFuture;
+      }
+    });
+  }
+
   testWidgets(
     'saved proposed-copy history opens exact linked comparison review without read effects',
     (tester) async {
@@ -390,25 +532,7 @@ void main() {
         find.text('Review joint original and proposed copies'),
       );
       await tester.tap(find.text('Review joint original and proposed copies'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
-      final comparison = tester
-          .widget<ImportedJointCommitEditComparisonScreen>(
-            find.byType(ImportedJointCommitEditComparisonScreen),
-          )
-          .controller;
-      for (var i = 0; i < 100 && comparison.busy; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
-        await tester.pump();
-      }
-      expect(comparison.busy, false);
-      await tester.pumpAndSettle();
-      expect(
-        find.byType(ImportedJointCommitEditComparisonScreen),
-        findsOneWidget,
-      );
+      final comparison = await _openedComparison(tester);
       final selected = comparison.request;
       final route = ModalRoute.of(
         tester.element(find.byType(ImportedJointCommitEditComparisonScreen)),
