@@ -348,9 +348,9 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
                 ),
                 if (c.stopAction case final stop?)
                   OutlinedButton(onPressed: stop, child: const Text('Stop')),
-                if (c.canRetryStop && !c.busy)
+                if (c.retryStopAction case final retry?)
                   OutlinedButton(
-                    onPressed: c.retryStop,
+                    onPressed: retry,
                     child: const Text('Retry Stop'),
                   ),
                 if (!c.ready && !c.busy)
