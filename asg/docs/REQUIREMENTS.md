@@ -42787,3 +42787,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F20-JO1 / #404 supplied diagnostic positions delivered by PR #1363 on signed main `f7b1122a`. Fresh review 6420566425 and required GitHub Actions run 50423334761 covered `68d257f0`.
 
   - **F20-JV1 / #404, pin comparison entry to the prepared copy on screen** — Started. A retained review action must not navigate after its controller or history changes, after closure, from a covered route, or while another worker owns the lease. Repeated taps cannot stack comparisons. Allow explicit retry with the current prepared attempt and digest, without automatic comparison, writes or lease interference.
+
+  - F20-JV1 / #404 prepared comparison navigation delivered by PR #1364 on signed main `c5817beb`. Fresh review 6420831387 and required GitHub Actions run 50428176854 covered `4c901b17`.
+
+  - **F20-JC1, JR1 and JE1 / #404, keep original-copy actions on the displayed screen** — Started. Prevent repeated recheck, proposed and history actions from stacking routes. Reject stale history after replacement, reload or closure and keep a recovery dialog on top. Preserve explicit retry, unchanged journals and access to saved history during recovery.
