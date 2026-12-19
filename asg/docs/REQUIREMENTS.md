@@ -42893,3 +42893,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 SA1 / #404 failed shared cleanup delivered by PR #1392 at signed main 7f0a67c48f59803113cd9400e399c410c309ea83. Fresh review 6426226002 covered b91d6e6c8e31d5b3573939834e9489b8c2974c53. Actions 50536971286 passed.
   - **F20 SA1 / #404 shared retry refresh** — Started. An open advisory screen must refresh Retry Stop after another caller fails and remove the button and cleanup warning after recovery without another question.
+
+  - F20 SA1 / #404 shared retry refresh delivered by PR #1393 at signed main 362bc20bb44ee9ac9fdfab62d3ae94ef9e842942. Fresh review 6426516073 covered d4511a4cc10f4b60000f42aced7616ed95c7a6b3. Actions 50543453678 passed.
+  - **F20 SA1 / #404 blocked question warnings** — Started. Expire ownership warnings after dismissal, owner disposal or external recovery without another question. Late replies must leave the next request intact.

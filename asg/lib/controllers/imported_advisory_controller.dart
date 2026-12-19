@@ -58,14 +58,21 @@ class ImportedAdvisoryController extends BaseController {
   static ImportedAdvisoryController? _owner;
 
   // A disposed connection owner cannot notify other open screens itself.
-  static final _sharedFailure = ValueNotifier<Object?>(null);
-  Listenable get sharedCleanupChanges => _sharedFailure;
+  static Object _connection = Object();
+  static final _sharedState = ValueNotifier<Object>(_connection);
+
+  static void _releaseOwner() {
+    _owner = null;
+    _connection = Object();
+  }
+
+  Listenable get sharedCleanupChanges => _sharedState;
 
   static void _refreshSharedCleanup() {
     final owner = _owner;
-    _sharedFailure.value = owner != null && owner.isDisposed && !owner.busy
-        ? owner._cleanupFailure
-        : null;
+    _sharedState.value = owner != null && owner.isDisposed && !owner.busy
+        ? owner._cleanupFailure ?? _connection
+        : _connection;
   }
 
   bool ready = false,
@@ -74,8 +81,19 @@ class ImportedAdvisoryController extends BaseController {
       saving = false,
       cleanupUncertain = false;
   String? error;
-  String? get visibleError =>
-      error == _cleanupWarning && !canRetryStop ? null : error;
+  static const _ownershipWarning =
+      'Another imported advisory request still owns its app connection. Stop or wait for it.';
+  Object? _warningConnection;
+
+  String? get visibleError {
+    if (error == _ownershipWarning &&
+        !identical(_warningConnection, _connection)) {
+      return null;
+    }
+    if (error == _cleanupWarning && !canRetryStop) return null;
+    return error;
+  }
+
   String draft = '';
   ImportedAdvisoryRecord? saved, unsaved;
   Map<String, String?>? _inputs;
@@ -115,7 +133,8 @@ class ImportedAdvisoryController extends BaseController {
   }) async {
     if (!canAsk) return;
     if (_owner != null) {
-      error = 'Another imported advisory request still owns its app connection. Stop or wait for it.';
+      _warningConnection = _connection;
+      error = _ownershipWarning;
       update();
       return;
     }
@@ -204,7 +223,7 @@ class ImportedAdvisoryController extends BaseController {
       confirming = false;
       draft = '';
       await _cleanup();
-      if (!cleanupUncertain && identical(_owner, this)) _owner = null;
+      if (!cleanupUncertain && identical(_owner, this)) _releaseOwner();
       busy = false;
       saving = false;
       _refreshSharedCleanup();
@@ -327,7 +346,7 @@ class ImportedAdvisoryController extends BaseController {
       if (!isDisposed) error = _cleanupWarning;
     } else {
       // Only one caller releases the connection, but every waiter recovers.
-      if (identical(_owner, owner)) _owner = null;
+      if (identical(_owner, owner)) _releaseOwner();
       if (!isDisposed) error = unsaved == null ? null : 'Completed answer retained. Retry saving without another model request.';
     }
     _refreshSharedCleanup();
@@ -353,12 +372,15 @@ class ImportedAdvisoryController extends BaseController {
     _stopped = true;
     if (_done?.isCompleted == false) _done!.complete();
     // A pending dialog has no app connection; stale consent cannot dispatch.
-    if (_provider == null && identical(_owner, this)) _owner = null;
+    if (_provider == null && identical(_owner, this)) {
+      _releaseOwner();
+      scheduleMicrotask(_refreshSharedCleanup);
+    }
     // The owning ask retains any connection lease until cleanup settles.
     if (!busy) {
       unawaited(
         _cleanup().then((_) {
-          if (!cleanupUncertain && identical(_owner, this)) _owner = null;
+          if (!cleanupUncertain && identical(_owner, this)) _releaseOwner();
           _refreshSharedCleanup();
         }),
       );
