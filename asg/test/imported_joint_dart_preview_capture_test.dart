@@ -103,6 +103,14 @@ void main() {
         orderedEquals(bytes),
       );
       expect(await owner.takeVerifiedOriginalRequest(match), isNull);
+      expect(
+        await owner.takeVerifiedOriginalPair(
+          match,
+          labels: _labels(),
+          assets: assets,
+        ),
+        isNull,
+      );
       expect(records.writes, hasLength(count + 10));
 
       // Exercise the full verified route with the production request codec.
@@ -117,6 +125,14 @@ void main() {
       expect(captured.launch.contextJson, launch.contextJson);
       expect(() => captured.files.clear(), throwsUnsupportedError);
       expect(() => captured.files.last.bytes[0] = 0, throwsUnsupportedError);
+      expect(
+        await owner.takeVerifiedOriginalPair(
+          fresh,
+          labels: _labels(),
+          assets: assets,
+        ),
+        isNull,
+      );
       expect(records.writes, hasLength(count + 16));
       expect(records.writes, everyElement(isEmpty));
       expect(records.values, before);
@@ -125,7 +141,210 @@ void main() {
     },
   );
 
+  group('verified original pair', _verifiedPairTests);
   group('captured preview inputs', _capturedPreviewTests);
+}
+
+JointDiagnosticsLaunchLabels _labels({
+  int stagingInode = 4,
+  int budget = 1000,
+  String? nonce,
+}) => (
+  transportRoot: '/private/tmp/owned/transport-AAAAAA',
+  transportDevice: 1,
+  transportInode: 2,
+  workspaceRoot: '/private/tmp/owned/workspace-parent-AAAAAA',
+  workspaceDevice: 1,
+  workspaceInode: 3,
+  stagingDevice: 1,
+  stagingInode: stagingInode,
+  nonce: nonce ?? 'a' * 32,
+  budgetMilliseconds: budget,
+);
+
+void _verifiedPairTests() {
+  late Records records;
+  late ImportedJointDartSdkReviewController owner;
+  late JointDiagnosticsFinalReview checked;
+
+  setUp(() async {
+    records = ready();
+    final host = SdkHost()..reviewed = true;
+    owner = controller(records, host);
+    addTearDown(() async {
+      owner.dispose();
+      await owner.cleanupFuture;
+      expect(owner.store.readBusy, isFalse);
+      expect(host.calls, 1);
+      expect(records.writes, everyElement(isEmpty));
+    });
+    await owner.load('/sdk');
+    await owner.reviewSdk(owner.request!);
+    final receipt = owner.result!;
+    await owner.previewDiagnostics(receipt);
+    final displayed = owner.diagnosticsPreview!;
+    await owner.recheckDiagnostics(receipt, displayed);
+    await owner.reviewFileChanges(receipt, displayed);
+    checked = (await owner.verifyFinalReview(owner.finalReview!))!;
+  });
+
+  Future<JointDiagnosticsOriginalPair?> take({
+    JointDiagnosticsLaunchLabels? labels,
+    Map<String, String>? files,
+  }) => owner.takeVerifiedOriginalPair(
+    checked,
+    labels: labels ?? _labels(),
+    assets: files ?? assets,
+  );
+
+  test(
+    'one match supplies request and v5 bytes without a prior packet',
+    () async {
+      final before = Map.of(records.values), count = records.writes.length;
+      final events = <String>[];
+      records.beforeCommit = () => events.add('check ${owner.store.readBusy}');
+      final pending = take(
+        files: _ObservedAssets(
+          () => events.add('assets ${owner.store.readBusy}'),
+        ),
+      );
+      expect(await owner.takeVerifiedOriginalRequest(checked), isNull);
+      expect(await take(), isNull);
+      final pair = (await pending)!;
+      expect(events, ['check true', 'assets true', 'check true']);
+      expect(records.writes, hasLength(count + 2));
+      expect(records.values, before);
+      expect(owner.store.readBusy, isFalse);
+      final packet = pair.request, payload = pair.payload;
+      expect(packet.digest, checked.preview.digest);
+      expect(packet.request.fileDetails, checked.file);
+      expect(packet.request.reviewDetails, checked.details);
+      expect(packet.establishesOwnership, isFalse);
+      expect(packet.authorizesRead, isFalse);
+      expect(packet.authorizesExecution, isFalse);
+      expect(payload.authorizesRead, isFalse);
+      expect(payload.authorizesExecution, isFalse);
+      final launch = jointLaunch(packet.request);
+      expect(payload.launch.contextJson, launch.contextJson);
+      final expected = ImportedLinkedDartTransportPayload.captureJoint(
+        launch: launch,
+        request: packet.request,
+        assets: assets,
+      );
+      expect(payload.files.map((f) => f.name), [
+        ...ImportedLinkedDartBootstrapLaunch.names,
+        'request.json',
+      ]);
+      for (final (i, file) in payload.files.indexed) {
+        expect(file.bytes, orderedEquals(expected.files[i].bytes));
+        expect(file.digest, expected.files[i].digest);
+      }
+      expect(
+        payload.files.last.bytes,
+        orderedEquals(utf8.encode(packet.requestJson)),
+      );
+      expect(payload.files.last.digest, checked.preview.digest);
+      final result = suppliedResult(packet.request);
+      final observation = ImportedJointDartDiagnosticsObservation.fromJson(
+        jsonEncode(result),
+        request: packet.request,
+      );
+      expect(observation.requestDigest, payload.files.last.digest);
+      expect(observation.authorizesExecution, isFalse);
+      expect(
+        () => ImportedJointDartDiagnosticsObservation.fromJson(
+          jsonEncode({...result, 'request_sha256': '0' * 64}),
+          request: packet.request,
+        ),
+        throwsFormatException,
+      );
+      expect(
+        await owner.takeVerifiedOriginalPayload(
+          checked,
+          launch: launch,
+          assets: assets,
+        ),
+        isNull,
+      );
+      expect(await take(), isNull);
+      expect(records.writes, hasLength(count + 2));
+    },
+  );
+
+  test('a stale match cannot consume a replacement or read assets', () async {
+    await owner.reviewFileChanges(owner.result!, checked.preview);
+    final fresh = (await owner.verifyFinalReview(owner.finalReview!))!;
+    final count = records.writes.length;
+    var readAssets = false;
+    expect(await take(files: _ObservedAssets(() => readAssets = true)), isNull);
+    expect(readAssets, isFalse);
+    expect(records.writes, hasLength(count));
+    final pair = (await owner.takeVerifiedOriginalPair(
+      fresh,
+      labels: _labels(stagingInode: 7),
+      assets: assets,
+    ))!;
+    expect(
+      pair.payload.launch.contextJson,
+      jointLaunch(pair.request.request, inode: 7).contextJson,
+    );
+  });
+
+  for (final mode in ['shared parent', 'nonce', 'budget', 'asset alias']) {
+    test('invalid $mode returns neither half and consumes the match', () async {
+      final labels = switch (mode) {
+        'shared parent' => _labels(stagingInode: 3),
+        'nonce' => _labels(nonce: '0' * 32),
+        'budget' => _labels(budget: 0),
+        _ => _labels(),
+      };
+      expect(
+        await take(
+          labels: labels,
+          files: mode == 'asset alias' ? misnamedAssets(assets) : assets,
+        ),
+        isNull,
+      );
+      expect(await take(), isNull);
+      expect(await owner.takeVerifiedOriginalRequest(checked), isNull);
+      expect(owner.resultCurrent, isTrue);
+    });
+  }
+
+  test(
+    'a changed saved record at the second check withdraws the pair',
+    () async {
+      var checks = 0;
+      final key = InspectedFolderStore.key;
+      final saved = records.values[key]!;
+      records.beforeCommit = () {
+        if (++checks == 2) records.values[key] = '[]';
+      };
+      expect(await take(), isNull);
+      expect(checks, 2);
+      records.values[key] = saved;
+      expect(owner.resultCurrent, isFalse);
+      expect(await take(), isNull);
+    },
+  );
+
+  for (final mode in ['Stop', 'dispose']) {
+    test('$mode while capturing assets returns neither half', () async {
+      var observed = false;
+      final files = _ObservedAssets(() {
+        observed = true;
+        if (mode == 'Stop') {
+          owner.stop();
+        } else {
+          owner.dispose();
+        }
+      });
+      expect(await take(files: files), isNull);
+      expect(observed, isTrue);
+      expect(await take(), isNull);
+      if (mode == 'Stop') expect(owner.preparationStopped, isTrue);
+    });
+  }
 }
 
 void _capturedPreviewTests() {

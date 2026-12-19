@@ -73,6 +73,26 @@ typedef JointDiagnosticsTransportInput = ({
   Map<String, String> assets,
 });
 
+/// Untrusted labels for three distinct parents. These values and the supplied
+/// modules describe only in-memory data. They do not establish ownership.
+typedef JointDiagnosticsLaunchLabels = ({
+  String transportRoot,
+  int transportDevice,
+  int transportInode,
+  String workspaceRoot,
+  int workspaceDevice,
+  int workspaceInode,
+  int stagingDevice,
+  int stagingInode,
+  String nonce,
+  int budgetMilliseconds,
+});
+
+typedef JointDiagnosticsLaunchInput = ({
+  JointDiagnosticsLaunchLabels labels,
+  Map<String, String> assets,
+});
+
 typedef JointDiagnosticsPreparation = ({
   ImportedJointDartDiagnosticsRequest intent,
   ImportedLinkedDartTransportPayload? payload,
@@ -81,14 +101,39 @@ typedef JointDiagnosticsPreparation = ({
 ImportedLinkedDartTransportPayload _captureJointPayload(
   ({
     ImportedJointDartDiagnosticsRequest request,
-    JointDiagnosticsTransportInput transport,
+    ImportedLinkedDartWorkspaceLaunch? launch,
+    JointDiagnosticsLaunchLabels? labels,
+    Map<String, String> assets,
   })
   job,
-) => ImportedLinkedDartTransportPayload.captureJoint(
-  request: job.request,
-  launch: job.transport.launch,
-  assets: job.transport.assets,
-);
+) {
+  // Derive both sets of bytes from the same intent and frozen modules.
+  // A supplied launch must instead match as-is, with no fallback to new labels.
+  final launch = switch ((job.launch, job.labels)) {
+    (final bound?, null) => bound,
+    (null, final labels?) =>
+      ImportedLinkedDartWorkspaceLaunch.createJointSourceOnlyStaging(
+        transportRoot: labels.transportRoot,
+        transportDevice: labels.transportDevice,
+        transportInode: labels.transportInode,
+        workspaceRoot: labels.workspaceRoot,
+        workspaceDevice: labels.workspaceDevice,
+        workspaceInode: labels.workspaceInode,
+        stagingDevice: labels.stagingDevice,
+        stagingInode: labels.stagingInode,
+        nonce: labels.nonce,
+        budgetMilliseconds: labels.budgetMilliseconds,
+        request: job.request,
+        assets: job.assets,
+      ),
+    _ => throw const FormatException('Expected one joint launch description.'),
+  };
+  return ImportedLinkedDartTransportPayload.captureJoint(
+    request: job.request,
+    launch: launch,
+    assets: job.assets,
+  );
+}
 
 /// One current, immutable nine-input selection. It carries no worker consent.
 final class ImportedJointDartSdkReviewSelection {
@@ -274,7 +319,11 @@ class ImportedJointDartSdkReviewStore {
     required String runId,
     required void Function() requireCurrent,
     JointDiagnosticsTransportInput? transport,
+    JointDiagnosticsLaunchInput? deriveLaunch,
   }) async {
+    if (transport != null && deriveLaunch != null) {
+      throw ArgumentError('Supply either a bound launch or parent labels.');
+    }
     if (!receipt.reviewed || !receipt.request.matches(review)) {
       throw StateError('A matching SDK identity review is required.');
     }
@@ -319,18 +368,20 @@ class ImportedJointDartSdkReviewStore {
         );
       }
       ImportedLinkedDartTransportPayload? payload;
-      if (transport != null) {
-        if (transport.launch.requestDigest != intent.digest) {
+      final assets = transport?.assets ?? deriveLaunch?.assets;
+      if (assets != null) {
+        if (transport != null &&
+            transport.launch.requestDigest != intent.digest) {
           throw const FormatException('The joint launch request changed.');
         }
-        final files = ImportedLinkedDartBootstrapLaunch.snapshotAssets(
-          transport.assets,
-        );
+        final files = ImportedLinkedDartBootstrapLaunch.snapshotAssets(assets);
         requireCurrent();
         requireLease(lease);
         payload = await compute(_captureJointPayload, (
           request: intent,
-          transport: (launch: transport.launch, assets: files),
+          launch: transport?.launch,
+          labels: deriveLaunch?.labels,
+          assets: files,
         ));
         requireCurrent();
         requireLease(lease);

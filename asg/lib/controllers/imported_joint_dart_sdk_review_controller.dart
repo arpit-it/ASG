@@ -21,6 +21,12 @@ typedef _PreparedOriginal = ({
   ImportedLinkedDartTransportPayload? payload,
 });
 
+/// Both parts come from one verification and carry no access permission.
+typedef JointDiagnosticsOriginalPair = ({
+  JointDartStagingRequest request,
+  ImportedLinkedDartTransportPayload payload,
+});
+
 typedef JointDiagnosticsPreview = ({
   String selectedPath,
   int proposedByteLength,
@@ -601,9 +607,28 @@ class ImportedJointDartSdkReviewController extends BaseController {
     transport: (launch: launch, assets: assets),
   ))?.payload;
 
+  /// Consume one verified review without first obtaining a separate request
+  /// to construct its launch. Supplied parent labels confer no ownership.
+  Future<JointDiagnosticsOriginalPair?> takeVerifiedOriginalPair(
+    JointDiagnosticsFinalReview verified, {
+    required JointDiagnosticsLaunchLabels labels,
+    required Map<String, String> assets,
+  }) async {
+    final prepared = await _takeVerified(
+      verified,
+      deriveLaunch: (labels: labels, assets: assets),
+    );
+    if (prepared == null) return null;
+    final payload = prepared.payload;
+    return payload == null
+        ? null
+        : (request: prepared.request, payload: payload);
+  }
+
   Future<_PreparedOriginal?> _takeVerified(
     JointDiagnosticsFinalReview verified, {
     JointDiagnosticsTransportInput? transport,
+    JointDiagnosticsLaunchInput? deriveLaunch,
   }) {
     final receipt = _result;
     if (receipt == null ||
@@ -618,6 +643,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
       forOriginal: true,
       verified: verified,
       transport: transport,
+      deriveLaunch: deriveLaunch,
     );
   }
 
@@ -636,8 +662,11 @@ class ImportedJointDartSdkReviewController extends BaseController {
     bool forOriginal = false,
     JointDiagnosticsFinalReview? verified,
     JointDiagnosticsTransportInput? transport,
+    JointDiagnosticsLaunchInput? deriveLaunch,
   }) async {
-    if (transport != null && verified == null) return null;
+    if ((transport != null || deriveLaunch != null) && verified == null) {
+      return null;
+    }
     final review = _request;
     final selected = _selected;
     final previousGeneration = _generation;
@@ -697,6 +726,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
         runId: saved?.runId ?? _nonce(),
         requireCurrent: requireCurrent,
         transport: transport,
+        deriveLaunch: deriveLaunch,
       );
       requireCurrent();
       final data = preparedData.intent;

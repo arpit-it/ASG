@@ -2,6 +2,7 @@
 // Copyright 2026 Arpit Sinha
 // Pure rejection tests plus explicitly opt-in owned-fixture parent-only tests.
 // Native cases capture fixed assets as data; they do not run SDK or staging code.
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 
@@ -54,7 +55,65 @@ final assets = {
   ])
     name: '# fixed data only\n',
 };
+
+// The provider advertises four normal lookups but enumerates its own entries.
+// Copying via forEach first would lose this distinction.
+class _SuppliedModules extends MapView<String, String> {
+  _SuppliedModules(this.listed) : super(assets);
+
+  final Iterable<MapEntry<String, String>> listed;
+  int reads = 0;
+
+  @override
+  Iterable<MapEntry<String, String>> get entries {
+    reads++;
+    return listed;
+  }
+}
+
+Iterable<_SuppliedModules> _inconsistentModules() sync* {
+  final all = assets.entries.toList();
+  final rest = all.skip(1);
+  yield _SuppliedModules([all.last, ...rest]);
+  yield _SuppliedModules([const MapEntry('other.py', '# text'), ...rest]);
+  yield _SuppliedModules(rest);
+  yield _SuppliedModules([...all, all.first]);
+}
+
 void main() {
+  test('Joint parent checks the same supplied entries as the fixed launch', () {
+    final request = OriginalDartStagingRequest.joint(suppliedRequest());
+    void check(Map<String, String> modules) =>
+        ImportedDartOriginalParentPolicy.requirePreparation(
+          request: request,
+          hasSealed: true,
+          nonce: 'a' * 32,
+          sourceOnly: true,
+          assets: modules,
+        );
+    check(assets);
+    ImportedDartOriginalParentPolicy.requirePreparation(
+      request: OriginalDartStagingRequest.linked(Fixture().diagnostics()),
+      hasSealed: true,
+      nonce: 'a' * 32,
+      sourceOnly: true,
+      assets: assets,
+    );
+    for (final modules in _inconsistentModules()) {
+      expect(modules.length, assets.length);
+      for (final name in assets.keys) {
+        expect(modules[name], assets[name]);
+      }
+      expect(
+        () => ImportedLinkedDartBootstrapLaunch.snapshotAssets(modules),
+        throwsFormatException,
+      );
+      expect(() => check(modules), throwsFormatException);
+    }
+    final reversed = _SuppliedModules(assets.entries.toList().reversed);
+    check(reversed);
+    expect(reversed.reads, 1);
+  });
   test('ACTUAL shared purpose policy rejects every Joint non-parent program and flag combination', () {
     final request = OriginalDartStagingRequest.joint(suppliedRequest());
     var refused = 0;
@@ -186,6 +245,7 @@ void main() {
       ('0' * 32, assets),
       ('a' * 32, <String, String>{}),
       ('a' * 32, {...assets, 'foreign.py': 'x'}),
+      for (final modules in _inconsistentModules()) ('a' * 32, modules),
     ]) {
       final owner = ImportedLinkedDartWorkspaceDirectories(
         beforePopulationWorkerForTesting: effect,
@@ -195,15 +255,23 @@ void main() {
       );
       await IOOverrides.runZoned(
         () async {
-          await expectLater(
-            owner.prepareJointParentOnlyForTesting(
+          for (final prepare in [
+            owner.prepareJointParentOnlyForTesting,
+            owner.prepareJointCapturedSnapshotOnlyForTesting,
+            owner.prepareJointReadonlyCapsuleOnlyForTesting,
+            owner.prepareJointCapturedSdkReadOnlyForTesting,
+            owner.prepareJointSourceFreeMarkerOnlyForTesting,
+            owner.prepareJointOutputReleaseOnlyForTesting,
+            owner.prepareJointOriginalInputCustodyOnlyForTesting,
+          ]) {
+            final pending = prepare(
               request: request,
               nonce: row.$1,
               assets: row.$2,
               budgetMilliseconds: 1000,
-            ),
-            throwsFormatException,
-          );
+            );
+            await expectLater(pending, throwsFormatException);
+          }
         },
         createFile: (_) => effect(),
         createDirectory: (_) => effect(),
