@@ -169,6 +169,62 @@ void main() {
     });
   }
 
+  for (final action in [
+    'double tap',
+    'late Save',
+    'late Cancel',
+    'disposed',
+    'covered page',
+  ]) {
+    testWidgets('joint save prompt ignores $action', (tester) async {
+      final owner = await showComparison(tester);
+      await tester.enterText(find.byType(TextField), 'Manual change');
+      await owner.preview('lib/main.dart', 'Manual change');
+      await tester.pumpAndSettle();
+      const label = 'Review comparison save';
+      await reveal(tester, label);
+      final open = tester
+          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, label))
+          .onPressed!;
+      final save = find.widgetWithText(FilledButton, 'Save comparison');
+      final cancel = find.widgetWithText(TextButton, 'Cancel');
+      open();
+      if (action == 'double tap') {
+        open();
+      } else {
+        await tester.pumpAndSettle();
+        final late = action == 'late Cancel'
+            ? tester.widget<TextButton>(cancel).onPressed!
+            : tester.widget<FilledButton>(save).onPressed!;
+        if (action == 'disposed') {
+          await tester.pumpWidget(const SizedBox());
+          expect(late, returnsNormally);
+          return;
+        }
+        if (action == 'covered page') {
+          // Cover the page again before it receives the approval.
+          late();
+          open();
+        } else {
+          // The first dialog is still mounted while its dismissal animates.
+          tester.widget<TextButton>(cancel).onPressed!();
+          open();
+          late();
+        }
+      }
+      await tester.pumpAndSettle();
+      expect(owner.store.history(owner.root).raw, isNull);
+      expect(owner.canSave, isTrue);
+      expect(find.byType(AlertDialog, skipOffstage: false), findsOneWidget);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(owner.saved!.proposal.replacement, 'Manual change');
+      expect(owner.store.history(owner.root).raw, owner.saved!.encode());
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   for (final copy in [false, true]) {
     final label = copy
         ? 'Review separate original-only copy'

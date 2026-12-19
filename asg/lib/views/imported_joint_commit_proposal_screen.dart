@@ -90,11 +90,14 @@ class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
   bool _currentOwner(ImportedJointCommitProposalController owner) =>
       mounted && identical(owner, c) && !owner.isDisposed;
 
+  bool _currentPage(ImportedJointCommitProposalController owner) =>
+      _currentOwner(owner) && ModalRoute.of(context)?.isCurrent == true;
+
   VoidCallback _forReview(VoidCallback action) {
     final owner = c, selection = owner.selection;
     final proposal = owner.proposal, saved = owner.saved;
     return () {
-      if (_currentOwner(owner) &&
+      if (_currentPage(owner) &&
           !owner.busy &&
           identical(owner.selection, selection) &&
           identical(owner.proposal, proposal) &&
@@ -141,6 +144,13 @@ class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
     );
   }
 
+  void _answer(BuildContext dialog, bool agreed) {
+    // A dismissed dialog stays mounted while its exit transition runs.
+    if (dialog.mounted && ModalRoute.of(dialog)?.isCurrent == true) {
+      Navigator.pop(dialog, agreed);
+    }
+  }
+
   Future<void> _save() async {
     final owner = c, proposal = c.proposal;
     if (proposal == null || !owner.canSave) return;
@@ -161,17 +171,17 @@ class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Save comparison'),
           ),
         ],
       ),
     );
-    if (!_currentOwner(owner) || agreed != true) return;
+    if (agreed != true || !_currentPage(owner)) return;
     await owner.save(proposal);
   }
 

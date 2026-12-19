@@ -10,6 +10,14 @@ import '../services/record_storage.dart';
 import '../services/runtime_setup_store.dart';
 import 'public_git_ref_screen.dart';
 
+// A popped dialog remains mounted while its exit transition runs.
+bool _currentRoute(BuildContext context) =>
+    context.mounted && ModalRoute.of(context)?.isCurrent == true;
+
+void _answer<T>(BuildContext dialog, T result) {
+  if (_currentRoute(dialog)) Navigator.pop(dialog, result);
+}
+
 class GitRemotePanel extends StatefulWidget {
   const GitRemotePanel({
     super.key,
@@ -26,6 +34,9 @@ class GitRemotePanel extends StatefulWidget {
 
 class _GitRemotePanelState extends State<GitRemotePanel> {
   late ImportedGitRemoteController controller;
+  // A supplied controller can survive a change of workspace or record store.
+  Object _panel = Object();
+
   @override
   void initState() {
     super.initState();
@@ -46,6 +57,7 @@ class _GitRemotePanelState extends State<GitRemotePanel> {
     if (widget.root != oldWidget.root ||
         !identical(widget.records, oldWidget.records) ||
         !identical(widget.controller, oldWidget.controller)) {
+      _panel = Object();
       final previous = controller;
       controller = _createController();
       if (!identical(previous, controller)) previous.dispose();
@@ -58,21 +70,54 @@ class _GitRemotePanelState extends State<GitRemotePanel> {
     super.dispose();
   }
 
+  bool _current(Object panel) =>
+      mounted &&
+      identical(_panel, panel) &&
+      !controller.isDisposed &&
+      _currentRoute(context);
+
+  bool _available({required bool local}) =>
+      !controller.busy &&
+      !controller.confirming &&
+      !controller.cleanupUncertain &&
+      (!local || controller.supported);
+
+  VoidCallback? _entry(VoidCallback action, {bool local = true}) {
+    if (!_available(local: local)) return null;
+    final panel = _panel;
+    return () {
+      if (_current(panel) && _available(local: local)) action();
+    };
+  }
+
+  void _openBranch() {
+    final root = widget.root, records = widget.records;
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => PublicGitRefScreen(root: root, records: records),
+      ),
+    );
+  }
+
   Future<void> _request({bool linked = false}) async {
-    final current = controller;
+    final current = controller, panel = _panel;
     (String, String)? roots;
     if (linked) {
       roots = await showDialog<(String, String)>(
         context: context,
         builder: (_) => const _LinkedRemoteRootsDialog(),
       );
-      if (!mounted || !identical(current, controller) || roots == null) return;
+      if (roots == null || !_current(panel)) return;
     }
     final request = current.prepare(
       metadataRoot: roots?.$1,
       commonRoot: roots?.$2,
     );
     if (request == null) return;
+    if (!mounted || !_current(panel)) {
+      await current.inspect(request, confirmed: false);
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -108,18 +153,20 @@ class _GitRemotePanelState extends State<GitRemotePanel> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Read declarations'),
           ),
         ],
       ),
     );
-    if (!mounted || !identical(current, controller)) return;
-    await current.inspect(request, confirmed: confirmed == true);
+    await current.inspect(
+      request,
+      confirmed: confirmed == true && _current(panel),
+    );
   }
 
   String _description(GitRemoteObservation value) => switch (value.status) {
@@ -161,44 +208,16 @@ class _GitRemotePanelState extends State<GitRemotePanel> {
               runSpacing: 8,
               children: [
                 OutlinedButton.icon(
-                  onPressed:
-                      !controller.supported ||
-                          controller.busy ||
-                          controller.confirming ||
-                          controller.cleanupUncertain
-                      ? null
-                      : () => _request(),
+                  onPressed: _entry(_request),
                   icon: const Icon(Icons.description_outlined),
                   label: const Text('Read declared remotes'),
                 ),
                 OutlinedButton(
-                  onPressed:
-                      !controller.supported ||
-                          controller.busy ||
-                          controller.confirming ||
-                          controller.cleanupUncertain
-                      ? null
-                      : () => _request(linked: true),
+                  onPressed: _entry(() => _request(linked: true)),
                   child: const Text('Review linked-worktree remotes'),
                 ),
                 OutlinedButton(
-                  onPressed:
-                      controller.busy ||
-                          controller.confirming ||
-                          controller.cleanupUncertain
-                      ? null
-                      : () {
-                          final root = widget.root;
-                          final records = widget.records;
-                          Navigator.of(context).push<void>(
-                            MaterialPageRoute<void>(
-                              builder: (_) => PublicGitRefScreen(
-                                root: root,
-                                records: records,
-                              ),
-                            ),
-                          );
-                        },
+                  onPressed: _entry(_openBranch, local: false),
                   child: const Text('Review a public GitHub branch'),
                 ),
                 if (controller.busy)
@@ -289,12 +308,11 @@ class _LinkedRemoteRootsDialogState extends State<_LinkedRemoteRootsDialog> {
     ),
     actions: [
       TextButton(
-        onPressed: () => Navigator.pop(context),
+        onPressed: () => _answer<(String, String)?>(context, null),
         child: const Text('Cancel'),
       ),
       FilledButton(
-        onPressed: () =>
-            Navigator.pop(context, (privateRoot.text, commonRoot.text)),
+        onPressed: () => _answer(context, (privateRoot.text, commonRoot.text)),
         child: const Text('Review three folders'),
       ),
     ],

@@ -26,6 +26,9 @@ class GitMetadataPanel extends StatefulWidget {
 
 class _GitMetadataPanelState extends State<GitMetadataPanel> {
   late ImportedGitMetadataController controller;
+  // A supplied controller can survive replacement of its record store.
+  Object _panel = Object();
+
   @override
   void initState() {
     super.initState();
@@ -46,6 +49,7 @@ class _GitMetadataPanelState extends State<GitMetadataPanel> {
     if (widget.root != oldWidget.root ||
         !identical(widget.records, oldWidget.records) ||
         !identical(widget.controller, oldWidget.controller)) {
+      _panel = Object();
       final previous = controller;
       controller = _createController();
       if (!identical(previous, controller)) previous.dispose();
@@ -58,10 +62,39 @@ class _GitMetadataPanelState extends State<GitMetadataPanel> {
     super.dispose();
   }
 
-  Future<void> _request() async {
+  bool _current(Object panel) =>
+      mounted &&
+      identical(panel, _panel) &&
+      !controller.isDisposed &&
+      ModalRoute.of(context)?.isCurrent == true;
+
+  VoidCallback? _entry() {
+    if (!controller.supported ||
+        controller.busy ||
+        controller.confirming ||
+        controller.cleanupUncertain) {
+      return null;
+    }
+    final panel = _panel;
+    return () => _request(panel);
+  }
+
+  void _answer(BuildContext dialog, bool confirmed) {
+    // A dismissed prompt stays mounted during its exit transition.
+    if (dialog.mounted && ModalRoute.of(dialog)?.isCurrent == true) {
+      Navigator.pop(dialog, confirmed);
+    }
+  }
+
+  Future<void> _request(Object panel) async {
+    if (!_current(panel)) return;
     final current = controller;
     final request = current.prepare();
     if (request == null) return;
+    if (!_current(panel)) {
+      await current.inspect(request, confirmed: false);
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -82,18 +115,20 @@ class _GitMetadataPanelState extends State<GitMetadataPanel> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Read metadata'),
           ),
         ],
       ),
     );
-    if (!mounted || !identical(current, controller)) return;
-    await current.inspect(request, confirmed: confirmed == true);
+    await current.inspect(
+      request,
+      confirmed: confirmed == true && _current(panel),
+    );
   }
 
   String _description(GitHeadObservation value) => switch (value.status) {
@@ -137,13 +172,7 @@ class _GitMetadataPanelState extends State<GitMetadataPanel> {
               runSpacing: 8,
               children: [
                 OutlinedButton.icon(
-                  onPressed:
-                      !controller.supported ||
-                          controller.busy ||
-                          controller.confirming ||
-                          controller.cleanupUncertain
-                      ? null
-                      : _request,
+                  onPressed: _entry(),
                   icon: const Icon(Icons.description_outlined),
                   label: const Text('Read Git metadata'),
                 ),
