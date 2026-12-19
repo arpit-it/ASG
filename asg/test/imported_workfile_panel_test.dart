@@ -15,12 +15,289 @@ import 'package:asg/models/imported_workfile_read_journal.dart';
 import 'package:asg/services/inspected_folder_store.dart';
 import 'package:asg/models/imported_workfile_comparison.dart';
 import 'package:asg/views/imported_workfile_panel.dart';
+import 'package:asg/controllers/imported_workfile_controller.dart';
+
+import 'imported_linked_index_wire_test.dart' show linkedRequest, LinkedIndex;
+import 'imported_linked_workfile_intent_test.dart' show observation;
+import 'imported_linked_workfile_wire_test.dart' show linkedWorkfileData;
 
 import 'imported_index_controller_test.dart' as baseline;
 import 'imported_workfile_controller_test.dart';
 import 'imported_workfile_comparison_test.dart' show workfileObservationData;
 
+const _review = 'Review selected-file read';
+const _compare = 'Compare files';
+
+class _LinkedHost extends WorkfileHost {
+  @override
+  Future<ImportedWorkfileObservation> inspect(
+    ImportedWorkfileRequest request,
+  ) async {
+    calls++;
+    return ImportedWorkfileObservation.fromJson(
+      jsonEncode(linkedWorkfileData(request)),
+      request: request,
+    );
+  }
+}
+
+VoidCallback _action(WidgetTester t, String label) {
+  final type = switch (label) {
+    _review => OutlinedButton,
+    _compare => FilledButton,
+    _ => TextButton,
+  };
+  return t
+      .widget<ButtonStyleButton>(find.widgetWithText(type, label))
+      .onPressed!;
+}
+
+Widget _panel(ImportedWorkfileController owner, {String? root}) => MaterialApp(
+  home: Scaffold(
+    body: SingleChildScrollView(
+      child: ImportedWorkfilePanel(
+        root: root ?? owner.root,
+        records: owner.store.records,
+        index: owner.index,
+        controller: owner,
+      ),
+    ),
+  ),
+);
+
+Future<TextEditingController> _show(
+  WidgetTester t,
+  ImportedWorkfileController owner,
+  String path,
+) async {
+  addTearDown(owner.dispose);
+  await t.pumpWidget(_panel(owner));
+  await t.enterText(find.byType(TextField), path);
+  return t.widget<TextField>(find.byType(TextField)).controller!;
+}
+
+void _confirmationTests() {
+  testWidgets(
+    'a supplied owner cannot start a comparison for another displayed folder',
+    (t) async {
+      final records = await baseline.indexRecords(), host = WorkfileHost();
+      final owner = await journalController(records, host);
+      await _show(t, owner, 'lib/main.dart');
+      await t.pumpWidget(_panel(owner, root: '/other'));
+      expect(
+        t
+            .widget<OutlinedButton>(
+              find.widgetWithText(OutlinedButton, _review),
+            )
+            .onPressed,
+        isNull,
+      );
+      await t.pumpWidget(_panel(owner));
+      _action(t, _review)();
+      await t.pumpAndSettle();
+      _action(t, 'Cancel')();
+      await t.pumpAndSettle();
+      expect(host.calls, 0);
+      expect(owner.canPrepare, isTrue);
+    },
+  );
+  for (final reply in [_compare, 'Cancel']) {
+    testWidgets('dismissed $reply cannot answer a different linked selection', (
+      t,
+    ) async {
+      final records = await baseline.indexRecords(), host = _LinkedHost();
+      final request = linkedRequest();
+      final index = LinkedIndex(records, request, observation(request));
+      addTearDown(index.dispose);
+      final owner = workfileController(records, host, index);
+      final paths = await _show(t, owner, 'test/z.dart');
+      _action(t, _review)();
+      await t.pumpAndSettle();
+      final stale = _action(t, reply);
+      _action(t, 'Cancel')();
+      await t.pump();
+      paths.text = 'lib/a.dart';
+      _action(t, _review)();
+      await t.pump();
+      expect(owner.confirming, isTrue);
+      stale();
+      await t.pumpAndSettle();
+      expect(host.calls, 0);
+      expect(records.updatesSeen, everyElement(isEmpty));
+      expect(owner.confirming, isTrue);
+      expect(
+        find.text('Declared private metadata: /private/metadata'),
+        findsOneWidget,
+      );
+      final compare = _action(t, _compare);
+      compare();
+      compare();
+      await t.pumpAndSettle();
+      expect(host.calls, 1);
+      expect(owner.resultRequest!.files.single.path, 'lib/a.dart');
+      expect(owner.observationCurrent, isTrue);
+    });
+  }
+
+  for (final stage in ['entry', 'preparation', 'approval']) {
+    testWidgets('covered $stage leaves no comparison or pending request', (
+      t,
+    ) async {
+      final records = await baseline.indexRecords(), host = WorkfileHost();
+      final owner = await journalController(records, host);
+      await _show(t, owner, 'lib/main.dart');
+      final page = t.element(find.byType(ImportedWorkfilePanel));
+      final open = _action(t, _review);
+      if (stage != 'entry') open();
+      if (stage == 'approval') {
+        await t.pumpAndSettle();
+        _action(t, _compare)();
+      }
+      final other = showDialog<void>(
+        context: page,
+        builder: (_) => const AlertDialog(title: Text('Other task')),
+      );
+      if (stage == 'entry') open();
+      await t.pumpAndSettle();
+      expect(host.calls, 0);
+      expect(records.updatesSeen, everyElement(isEmpty));
+      expect(owner.canPrepare, isTrue);
+      expect(find.byType(AlertDialog, skipOffstage: false), findsOneWidget);
+      Navigator.of(page).pop();
+      await t.pumpAndSettle();
+      await other;
+      await t.tap(find.text(_review));
+      await t.pumpAndSettle();
+      await t.tap(find.text(_compare));
+      await t.pumpAndSettle();
+      expect(owner.observationCurrent, isTrue);
+    });
+  }
+
+  for (final stage in ['preparation', 'edit', 'restore', 'folder']) {
+    testWidgets(
+      'queued $stage change withdraws the review and retains prior evidence',
+      (t) async {
+        final records = await baseline.indexRecords(), host = WorkfileHost();
+        final owner = await journalController(records, host);
+        await owner.inspect(
+          (await owner.prepare(['lib/main.dart']))!,
+          confirmed: true,
+        );
+        final previous = owner.observation!;
+        records.updatesSeen.clear();
+        final paths = await _show(t, owner, 'lib/main.dart');
+        _action(t, _review)();
+        if (stage != 'preparation') await t.pumpAndSettle();
+        if (stage == 'folder') {
+          await t.pumpWidget(_panel(owner, root: '/other'));
+          await t.pumpWidget(_panel(owner));
+        } else {
+          paths.text = 'test/other.dart';
+          if (stage != 'edit') paths.text = 'lib/main.dart';
+        }
+        if (stage != 'preparation') _action(t, _compare)();
+        await t.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(host.calls, 1);
+        expect(records.updatesSeen, everyElement(isEmpty));
+        expect(owner.store.readBusy, isFalse);
+        expect(owner.observation, same(previous));
+        expect(owner.canPrepare, isTrue);
+        expect(
+          paths.text,
+          stage == 'edit' ? 'test/other.dart' : 'lib/main.dart',
+        );
+        paths.text = 'lib/main.dart';
+        _action(t, _review)();
+        await t.pumpAndSettle();
+        paths.selection = const TextSelection.collapsed(offset: 1);
+        _action(t, _compare)();
+        await t.pumpAndSettle();
+        expect(host.calls, 2);
+        expect(owner.observationCurrent, isTrue);
+      },
+    );
+  }
+
+  testWidgets(
+    'a retained entry cannot move owners and disposed replies are inert',
+    (t) async {
+      final host = WorkfileHost(), nextHost = WorkfileHost();
+      final owner = await journalController(
+        await baseline.indexRecords(),
+        host,
+      );
+      await _show(t, owner, 'lib/main.dart');
+      final old = _action(t, _review);
+      final records = await baseline.indexRecords();
+      final next = await journalController(records, nextHost);
+      await _show(t, next, 'lib/main.dart');
+      old();
+      await t.pumpAndSettle();
+      expect(records.updatesSeen, isEmpty);
+      expect(next.canPrepare, isTrue);
+      final open = _action(t, _review);
+      open();
+      open();
+      await t.pumpAndSettle();
+      expect(find.byType(AlertDialog, skipOffstage: false), findsOneWidget);
+      final yes = _action(t, _compare), no = _action(t, 'Cancel');
+      await t.pumpWidget(const SizedBox());
+      expect(yes, returnsNormally);
+      expect(no, returnsNormally);
+      expect([host.calls, nextHost.calls], [0, 0]);
+    },
+  );
+}
+
 void main() {
+  testWidgets('Stop stays with its read across two operations in one frame', (
+    t,
+  ) async {
+    final records = await baseline.indexRecords(), host = WorkfileHost();
+    final owner = await journalController(records, host);
+    await _show(t, owner, 'lib/main.dart');
+    host.gate = Completer();
+    final first = owner.inspect(
+      (await owner.prepare(['lib/main.dart']))!,
+      confirmed: true,
+    );
+    await t.pump();
+    expect(host.calls, 1);
+    final stale = t
+        .widget<OutlinedButton>(
+          find.widgetWithText(OutlinedButton, 'Stop file comparison'),
+        )
+        .onPressed!;
+    await owner.cancel();
+    await first;
+
+    // Start again before Flutter has removed or rebuilt the Stop button.
+    host.gate = Completer();
+    final next = owner.inspect(
+      (await owner.prepare(['lib/main.dart']))!,
+      confirmed: true,
+    );
+    await t.idle();
+    expect(host.calls, 2);
+    stale();
+    await t.pump();
+    expect(host.cancels, 1);
+    expect(owner.canStop, isTrue);
+    t
+        .widget<OutlinedButton>(
+          find.widgetWithText(OutlinedButton, 'Stop file comparison'),
+        )
+        .onPressed!();
+    await t.pumpAndSettle();
+    await next;
+    expect(host.cancels, 2);
+    expect(owner.store.readBusy, isFalse);
+    expect(owner.canPrepare, isTrue);
+  });
+
+  group('workfile confirmation', _confirmationTests);
   testWidgets('observed names preserve input without reading files', (
     tester,
   ) async {

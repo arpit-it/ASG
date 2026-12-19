@@ -22,7 +22,340 @@ import 'imported_object_acquisition_test.dart' show objectAcquisitionData;
 import 'imported_head_index_observation_test.dart'
     show headIndexObservationData;
 
+import 'imported_linked_head_index_wire_test.dart' show linkedHeadData;
+import 'imported_commit_proposal_controller_test.dart' show ProposalRecords;
+
+const _review = 'Review declared-object read';
+const _read = 'Read declared objects';
+const _stop = 'Stop declared-object read';
+
+VoidCallback _action(WidgetTester t, String text) {
+  final button = switch (text) {
+    _read => FilledButton,
+    'Cancel' => TextButton,
+    _ => OutlinedButton,
+  };
+  return t
+      .widget<ButtonStyleButton>(find.widgetWithText(button, text))
+      .onPressed!;
+}
+
+Future<(ProposalRecords, HeadIndexHost, ImportedHeadIndexController)> _show(
+  WidgetTester t, {
+  bool linked = false,
+}) async {
+  final records = await baseline.indexRecords();
+  final actual = await readyWorkfile(records);
+  final workfile = linked
+      ? SuppliedLinkedWorkfile(records, actual.index)
+      : actual;
+  final host = HeadIndexHost();
+  final owner = headIndexController(records, host, workfile);
+  if (linked) {
+    host.reply = linkedHeadData;
+    owner.setCommonRoot('/common');
+  }
+  addTearDown(() {
+    owner.dispose();
+    if (linked) workfile.dispose();
+    closeWorkfile(actual);
+  });
+  await t.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: ImportedHeadIndexPanel(
+            root: '/project',
+            records: records,
+            workfile: workfile,
+            controller: owner,
+          ),
+        ),
+      ),
+    ),
+  );
+  return (records, host, owner);
+}
+
+Future<void> _approve(WidgetTester t) async {
+  _action(t, _review)();
+  await t.pumpAndSettle();
+  _action(t, _read)();
+  await t.pump();
+}
+
+void _confirmationTests() {
+  for (final reply in [_read, 'Cancel']) {
+    testWidgets('dismissed $reply cannot settle another HEAD review', (
+      t,
+    ) async {
+      final (r, host, owner) = await _show(t);
+      final before = Map.of(r.values);
+      _action(t, _review)();
+      await t.pumpAndSettle();
+      final retained = _action(t, reply);
+      _action(t, 'Cancel')();
+      await t.pump();
+      // Reopen during the first dialog's exit animation.
+      _action(t, _review)();
+      await t.pump();
+      expect(owner.confirming, isTrue);
+      retained();
+      await t.pumpAndSettle();
+      expect(host.calls, 0);
+      expect(owner.confirming, isTrue);
+      expect(r.values, before);
+      expect(r.updatesSeen, everyElement(isEmpty));
+      expect(owner.store.readBusy, isFalse);
+      _action(t, _read)();
+      await t.pumpAndSettle();
+      expect(host.calls, 1);
+      expect(owner.observationCurrent, isTrue);
+      expect(owner.history!.attempts.single.readId, '2'.padLeft(32, '0'));
+      expect(
+        owner.history!.attempts.single.state,
+        ImportedHeadIndexReadState.returned,
+      );
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  for (final phase in ['entry', 'preparation', 'agreement']) {
+    testWidgets('covered HEAD $phase starts no attempt and permits retry', (
+      t,
+    ) async {
+      final (r, host, owner) = await _show(t);
+      final before = Map.of(r.values);
+      final page = t.element(find.byType(ImportedHeadIndexPanel));
+      final open = _action(t, _review);
+      if (phase == 'preparation') {
+        open();
+        expect(owner.busy, isTrue);
+      } else if (phase == 'agreement') {
+        open();
+        await t.pumpAndSettle();
+        _action(t, _read)();
+      }
+      final covering = showDialog<void>(
+        context: page,
+        builder: (_) => const AlertDialog(title: Text('Other task')),
+      );
+      if (phase == 'entry') open();
+      await t.pumpAndSettle();
+      if (phase == 'entry') expect(r.updatesSeen, isEmpty);
+      expect(host.calls, 0);
+      expect(r.values, before);
+      expect(r.updatesSeen, everyElement(isEmpty));
+      expect(owner.canPrepare, isTrue);
+      expect(owner.store.readBusy, isFalse);
+      expect(find.byType(AlertDialog, skipOffstage: false), findsOneWidget);
+      Navigator.of(page).pop();
+      await t.pumpAndSettle();
+      await covering;
+      await _approve(t);
+      await t.pumpAndSettle();
+      expect(host.calls, 1);
+      expect(owner.history!.attempts, hasLength(1));
+      expect(owner.observationCurrent, isTrue);
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  testWidgets(
+    'a withdrawn linked common folder never presents the old review',
+    (t) async {
+      final (r, host, owner) = await _show(t, linked: true);
+      final before = Map.of(r.values);
+      void revoke() {
+        if (owner.confirming) owner.setCommonRoot('');
+      }
+
+      owner.addListener(revoke);
+      _action(t, _review)();
+      await t.pumpAndSettle();
+      owner.removeListener(revoke);
+      expect(owner.confirming, isFalse);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(host.calls, 0);
+      expect(r.values, before);
+      expect(r.updatesSeen, everyElement(isEmpty));
+      owner.setCommonRoot('/common');
+      await t.pump();
+      await _approve(t);
+      await t.pumpAndSettle();
+      expect(host.calls, 1);
+      expect(owner.observationCurrent, isTrue);
+      expect(owner.history!.attempts.single.linked, isTrue);
+    },
+  );
+
+  testWidgets('a retained HEAD entry cannot transfer to the next owner', (
+    t,
+  ) async {
+    final (_, first, previous) = await _show(t);
+    final retained = _action(t, _review);
+    final (r, host, owner) = await _show(t);
+    expect(previous.isDisposed, isTrue);
+    retained();
+    await t.pumpAndSettle();
+    expect(r.updatesSeen, isEmpty);
+    expect(first.calls, 0);
+    expect(owner.canPrepare, isTrue);
+    expect(find.byType(AlertDialog), findsNothing);
+    final open = _action(t, _review);
+    open();
+    open();
+    await t.pumpAndSettle();
+    expect(find.byType(AlertDialog, skipOffstage: false), findsOneWidget);
+    _action(t, _read)();
+    await t.pumpAndSettle();
+    expect(host.calls, 1);
+    expect(owner.history!.attempts, hasLength(1));
+  });
+
+  testWidgets('a disposed HEAD review ignores both retained answers', (
+    t,
+  ) async {
+    final (r, host, _) = await _show(t);
+    _action(t, _review)();
+    await t.pumpAndSettle();
+    final yes = _action(t, _read), no = _action(t, 'Cancel');
+    await t.pumpWidget(const SizedBox());
+    expect(yes, returnsNormally);
+    expect(no, returnsNormally);
+    expect(host.calls, 0);
+    expect(r.updatesSeen, everyElement(isEmpty));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+    'the visible Stop button also cancels an external controller read',
+    (t) async {
+      final (_, host, owner) = await _show(t);
+      host.gate = Completer();
+      final request = await owner.prepare();
+      final pending = owner.inspect(request!, confirmed: true);
+      await t.pump();
+      expect(host.calls, 1);
+      _action(t, _stop)();
+      await t.pumpAndSettle();
+      await pending;
+      expect(host.cancels, 1);
+      expect(
+        owner.history!.attempts.single.state,
+        ImportedHeadIndexReadState.stoppedLocally,
+      );
+      expect(owner.store.readBusy, isFalse);
+      expect(owner.canPrepare, isTrue);
+    },
+  );
+
+  testWidgets('old Stop cannot cancel a new HEAD read or replace its history', (
+    t,
+  ) async {
+    final (_, host, owner) = await _show(t);
+    await _approve(t);
+    await t.pumpAndSettle();
+    final prior = owner.lastObserved!;
+    host.gate = Completer();
+    await _approve(t);
+    expect(host.calls, 2);
+    final stop = _action(t, _stop);
+    stop();
+    await t.pumpAndSettle();
+    expect(host.cancels, 1);
+    expect(owner.lastObserved, same(prior));
+    expect(owner.canPrepare, isTrue);
+    host.gate = Completer();
+    await _approve(t);
+    expect(host.calls, 3);
+    stop();
+    await t.pump();
+    expect(host.cancels, 1);
+    expect(owner.canStop, isTrue);
+    _action(t, _stop)();
+    await t.pumpAndSettle();
+    expect(host.cancels, 2);
+    expect(owner.lastObserved, same(prior));
+    expect(owner.history!.attempts.map((a) => a.state), [
+      ImportedHeadIndexReadState.returned,
+      ImportedHeadIndexReadState.stoppedLocally,
+      ImportedHeadIndexReadState.stoppedLocally,
+    ]);
+    expect(owner.store.readBusy, isFalse);
+    host.gate = null;
+    await _approve(t);
+    await t.pumpAndSettle();
+    expect(owner.observationCurrent, isTrue);
+  });
+
+  testWidgets('an injected HEAD owner must match the displayed workfile', (
+    t,
+  ) async {
+    final r = await baseline.indexRecords(), host = HeadIndexHost();
+    final first = await readyWorkfile(r);
+    final second = previous.workfileController(
+      r,
+      previous.WorkfileHost(),
+      first.index,
+    );
+    final owner = headIndexController(r, host, first);
+    addTearDown(() {
+      owner.dispose();
+      second.dispose();
+      closeWorkfile(first);
+    });
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ImportedHeadIndexPanel(
+              root: '/project',
+              records: r,
+              workfile: second,
+              controller: owner,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(t.takeException(), isStateError);
+    expect(host.calls, 0);
+    expect(r.updatesSeen, isEmpty);
+  });
+}
+
 void main() {
+  testWidgets('Stop stays with its read across two operations in one frame', (
+    t,
+  ) async {
+    final (_, host, owner) = await _show(t);
+    host.gate = Completer();
+    final first = owner.inspect((await owner.prepare())!, confirmed: true);
+    await t.pump();
+    expect(host.calls, 1);
+    final stale = _action(t, _stop);
+    await owner.cancel();
+    await first;
+
+    // Start again before Flutter has removed or rebuilt the Stop button.
+    host.gate = Completer();
+    final next = owner.inspect((await owner.prepare())!, confirmed: true);
+    await t.idle();
+    expect(host.calls, 2);
+    stale();
+    await t.pump();
+    expect(host.cancels, 1);
+    expect(owner.canStop, isTrue);
+    _action(t, _stop)();
+    await t.pumpAndSettle();
+    await next;
+    expect(host.cancels, 2);
+    expect(owner.store.readBusy, isFalse);
+    expect(owner.canPrepare, isTrue);
+  });
+
+  group('HEAD consent', _confirmationTests);
   testWidgets(
     'startup and cancelled consent never read; confirmed selection shows separate comparisons',
     (tester) async {

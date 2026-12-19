@@ -37,14 +37,24 @@ class ImportedHeadIndexPanel extends StatefulWidget {
 class _ImportedHeadIndexPanelState extends State<ImportedHeadIndexPanel> {
   late ImportedHeadIndexController controller;
   final _commonRoot = TextEditingController();
-  ImportedHeadIndexController _create() =>
-      widget.controller ??
-      ImportedHeadIndexController(
-        root: widget.root,
-        store: ImportedHeadIndexStore(widget.records),
-        host: createImportedHeadIndexHost(),
-        workfile: widget.workfile,
-      );
+  ImportedHeadIndexController _create() {
+    final provided = widget.controller;
+    if (provided != null &&
+        (provided.isDisposed ||
+            provided.root != widget.root ||
+            !identical(provided.workfile, widget.workfile) ||
+            !identical(provided.store.records, widget.records))) {
+      throw StateError('Matching declared-object owner is required.');
+    }
+    return provided ??
+        ImportedHeadIndexController(
+          root: widget.root,
+          store: ImportedHeadIndexStore(widget.records),
+          host: createImportedHeadIndexHost(),
+          workfile: widget.workfile,
+        );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -75,10 +85,32 @@ class _ImportedHeadIndexPanelState extends State<ImportedHeadIndexPanel> {
     super.dispose();
   }
 
-  Future<void> _request() async {
+  bool _currentPage(ImportedHeadIndexController owner) =>
+      mounted &&
+      identical(controller, owner) &&
+      !owner.isDisposed &&
+      ModalRoute.of(context)?.isCurrent == true;
+
+  VoidCallback? _entry() {
     final owner = controller;
+    return owner.canPrepare ? () => _request(owner) : null;
+  }
+
+  void _answer(BuildContext dialog, bool agreed) {
+    // A dismissed dialog stays mounted during its exit animation.
+    if (dialog.mounted && ModalRoute.of(dialog)?.isCurrent == true) {
+      Navigator.pop(dialog, agreed);
+    }
+  }
+
+  Future<void> _request(ImportedHeadIndexController owner) async {
+    if (!_currentPage(owner)) return;
     final request = await owner.prepare();
-    if (!mounted || !identical(owner, controller) || request == null) return;
+    if (request == null || !owner.confirming) return;
+    if (!mounted || !_currentPage(owner)) {
+      await owner.inspect(request, confirmed: false);
+      return;
+    }
     final agreed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -120,18 +152,20 @@ class _ImportedHeadIndexPanelState extends State<ImportedHeadIndexPanel> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Read declared objects'),
           ),
         ],
       ),
     );
-    if (!mounted || !identical(owner, controller)) return;
-    await owner.inspect(request, confirmed: agreed == true);
+    await owner.inspect(
+      request,
+      confirmed: agreed == true && _currentPage(owner),
+    );
   }
 
   List<Widget> _result(
@@ -279,12 +313,12 @@ class _ImportedHeadIndexPanelState extends State<ImportedHeadIndexPanel> {
               runSpacing: 8,
               children: [
                 OutlinedButton(
-                  onPressed: controller.canPrepare ? _request : null,
+                  onPressed: _entry(),
                   child: const Text('Review declared-object read'),
                 ),
-                if (controller.canStop)
+                if (controller.stopAction case final stop?)
                   OutlinedButton(
-                    onPressed: controller.cancel,
+                    onPressed: stop,
                     child: const Text('Stop declared-object read'),
                   ),
               ],
