@@ -23,6 +23,11 @@ class _MetadataRootDialogState extends State<_MetadataRootDialog> {
     super.dispose();
   }
 
+  void _answer({required bool accepted}) {
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    Navigator.pop(context, accepted ? text.text : null);
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('Review private index folder'),
@@ -46,11 +51,11 @@ class _MetadataRootDialogState extends State<_MetadataRootDialog> {
     ),
     actions: [
       TextButton(
-        onPressed: () => Navigator.pop(context),
+        onPressed: () => _answer(accepted: false),
         child: const Text('Cancel'),
       ),
       FilledButton(
-        onPressed: () => Navigator.pop(context, text.text),
+        onPressed: () => _answer(accepted: true),
         child: const Text('Review both folders'),
       ),
     ],

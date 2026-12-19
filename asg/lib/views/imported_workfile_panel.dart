@@ -35,6 +35,16 @@ class ImportedWorkfilePanel extends StatefulWidget {
 class ImportedWorkfilePanelState extends State<ImportedWorkfilePanel> {
   late ImportedWorkfileController controller;
   final paths = TextEditingController();
+  int _inputRevision = 0;
+  String _previousText = '';
+
+  // Changing the selection and restoring its text still retires the review.
+  // Moving the cursor alone leaves the selected files unchanged.
+  void _pathsChanged() {
+    if (_previousText == paths.text) return;
+    _previousText = paths.text;
+    _inputRevision++;
+  }
 
   /// Adds a name to the review form only; this never prepares or reads files.
   String addObservedPath(String path) {
@@ -70,6 +80,7 @@ class ImportedWorkfilePanelState extends State<ImportedWorkfilePanel> {
   @override
   void initState() {
     super.initState();
+    paths.addListener(_pathsChanged);
     controller = _create();
     controller.reloadHistory();
   }
@@ -81,6 +92,7 @@ class ImportedWorkfilePanelState extends State<ImportedWorkfilePanel> {
         !identical(oldWidget.records, widget.records) ||
         !identical(oldWidget.index, widget.index) ||
         !identical(oldWidget.controller, widget.controller)) {
+      _inputRevision++;
       final previous = controller;
       controller = _create();
       controller.reloadHistory();
@@ -98,8 +110,34 @@ class ImportedWorkfilePanelState extends State<ImportedWorkfilePanel> {
     super.dispose();
   }
 
-  Future<void> _request() async {
+  bool _matchesPanel(ImportedWorkfileController owner) =>
+      identical(owner, controller) &&
+      !owner.isDisposed &&
+      owner.root == widget.root &&
+      identical(owner.index, widget.index) &&
+      identical(owner.store.records, widget.records);
+
+  bool _currentPage(ImportedWorkfileController owner) =>
+      mounted &&
+      _matchesPanel(owner) &&
+      ModalRoute.of(context)?.isCurrent == true;
+
+  VoidCallback? _entry() {
     final owner = controller;
+    return _matchesPanel(owner) && owner.canPrepare
+        ? () => _request(owner)
+        : null;
+  }
+
+  void _answer(BuildContext dialog, bool approved) {
+    if (dialog.mounted && ModalRoute.of(dialog)?.isCurrent == true) {
+      Navigator.pop(dialog, approved);
+    }
+  }
+
+  Future<void> _request(ImportedWorkfileController owner) async {
+    if (!_currentPage(owner)) return;
+    final revision = _inputRevision;
     final request = await owner.prepare(
       paths.text
           .split('\n')
@@ -107,7 +145,11 @@ class ImportedWorkfilePanelState extends State<ImportedWorkfilePanel> {
           .where((p) => p.isNotEmpty)
           .toList(),
     );
-    if (!mounted || !identical(owner, controller) || request == null) return;
+    if (request == null || !owner.confirming) return;
+    if (!mounted || !_currentPage(owner) || revision != _inputRevision) {
+      await owner.inspect(request, confirmed: false);
+      return;
+    }
     final agreed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -153,18 +195,21 @@ class ImportedWorkfilePanelState extends State<ImportedWorkfilePanel> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Compare files'),
           ),
         ],
       ),
     );
-    if (!mounted || !identical(owner, controller)) return;
-    await owner.inspect(request, confirmed: agreed == true);
+    await owner.inspect(
+      request,
+      confirmed:
+          agreed == true && _currentPage(owner) && revision == _inputRevision,
+    );
   }
 
   List<Widget> _result(
@@ -258,12 +303,12 @@ class ImportedWorkfilePanelState extends State<ImportedWorkfilePanel> {
               children: [
                 if (!controller.busy)
                   OutlinedButton(
-                    onPressed: controller.canPrepare ? _request : null,
+                    onPressed: _entry(),
                     child: const Text('Review selected-file read'),
                   ),
-                if (controller.canStop)
+                if (controller.stopAction case final stop?)
                   OutlinedButton(
-                    onPressed: controller.cancel,
+                    onPressed: stop,
                     child: const Text('Stop file comparison'),
                   ),
               ],

@@ -341,6 +341,15 @@ class ImportedWorkfileController extends BaseController {
     }
   }
 
+  /// A retained Stop button must never cancel a later read on this controller.
+  Future<void> Function()? get stopAction {
+    if (!canStop) return null;
+    final generation = _generation;
+    return () async {
+      if (generation == _generation) await cancel();
+    };
+  }
+
   Future<void> cancel() async {
     if (!canStop) return;
     _stopped = true;

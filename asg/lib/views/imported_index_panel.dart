@@ -34,13 +34,22 @@ class ImportedIndexPanel extends StatefulWidget {
 class _ImportedIndexPanelState extends State<ImportedIndexPanel> {
   late ImportedIndexController controller;
   final workfileKey = GlobalKey<ImportedWorkfilePanelState>();
-  ImportedIndexController _create() =>
-      widget.controller ??
-      ImportedIndexController(
-        root: widget.root,
-        store: ImportedIndexStore(widget.records),
-        host: createImportedIndexHost(),
-      );
+  ImportedIndexController _create() {
+    final owner = widget.controller;
+    if (owner != null &&
+        (owner.isDisposed ||
+            owner.root != widget.root ||
+            !identical(owner.store.records, widget.records))) {
+      throw StateError('Matching index owner is required.');
+    }
+    return owner ??
+        ImportedIndexController(
+          root: widget.root,
+          store: ImportedIndexStore(widget.records),
+          host: createImportedIndexHost(),
+        );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -67,19 +76,40 @@ class _ImportedIndexPanelState extends State<ImportedIndexPanel> {
     super.dispose();
   }
 
-  Future<void> _linkedRequest() async {
+  bool _currentPage(ImportedIndexController owner) =>
+      mounted &&
+      identical(owner, controller) &&
+      !owner.isDisposed &&
+      ModalRoute.of(context)?.isCurrent == true;
+
+  VoidCallback? _entry({bool linked = false}) {
     final owner = controller;
-    final metadataRoot = await showImportedLinkedIndexRoot(context);
-    if (!mounted || !identical(owner, controller) || metadataRoot == null) {
-      return;
-    }
-    await _request(metadataRoot: metadataRoot);
+    return owner.canPrepare ? () => _request(owner, linked: linked) : null;
   }
 
-  Future<void> _request({String? metadataRoot}) async {
-    final owner = controller;
+  void _answer(BuildContext dialog, bool approved) {
+    // A closing dialog may still be mounted above the next request.
+    if (dialog.mounted && ModalRoute.of(dialog)?.isCurrent == true) {
+      Navigator.pop(dialog, approved);
+    }
+  }
+
+  Future<void> _request(
+    ImportedIndexController owner, {
+    required bool linked,
+  }) async {
+    if (!_currentPage(owner) || !owner.canPrepare) return;
+    String? metadataRoot;
+    if (linked) {
+      metadataRoot = await showImportedLinkedIndexRoot(context);
+      if (metadataRoot == null || !_currentPage(owner)) return;
+    }
     final request = await owner.prepare(metadataRoot: metadataRoot);
-    if (!mounted || !identical(owner, controller) || request == null) return;
+    if (request == null || !owner.confirming) return;
+    if (!mounted || !_currentPage(owner)) {
+      await owner.inspect(request, confirmed: false);
+      return;
+    }
     final agreed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -114,18 +144,20 @@ class _ImportedIndexPanelState extends State<ImportedIndexPanel> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Read index'),
           ),
         ],
       ),
     );
-    if (!mounted || !identical(owner, controller)) return;
-    await owner.inspect(request, confirmed: agreed == true);
+    await owner.inspect(
+      request,
+      confirmed: agreed == true && _currentPage(owner),
+    );
   }
 
   String _description(ImportedIndexObservation value) => switch (value.status) {
@@ -214,17 +246,17 @@ class _ImportedIndexPanelState extends State<ImportedIndexPanel> {
                 runSpacing: 8,
                 children: [
                   OutlinedButton(
-                    onPressed: controller.canPrepare ? _request : null,
+                    onPressed: _entry(),
                     child: const Text('Review index read'),
                   ),
                   if (!controller.busy)
                     OutlinedButton(
-                      onPressed: controller.canPrepare ? _linkedRequest : null,
+                      onPressed: _entry(linked: true),
                       child: const Text('Review linked index'),
                     ),
-                  if (controller.canStop)
+                  if (controller.stopAction case final stop?)
                     OutlinedButton(
-                      onPressed: controller.cancel,
+                      onPressed: stop,
                       child: const Text('Stop index read'),
                     ),
                 ],
