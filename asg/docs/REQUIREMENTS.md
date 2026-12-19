@@ -42896,3 +42896,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 SA1 / #404 shared retry refresh delivered by PR #1393 at signed main 362bc20bb44ee9ac9fdfab62d3ae94ef9e842942. Fresh review 6426516073 covered d4511a4cc10f4b60000f42aced7616ed95c7a6b3. Actions 50543453678 passed.
   - **F20 SA1 / #404 blocked question warnings** — Started. Expire ownership warnings after dismissal, owner disposal or external recovery without another question. Late replies must leave the next request intact.
+
+  - F20 SA1 / #404 blocked question warnings delivered by PR #1394 at signed main 6120b43f2887aa9464087f9b24135849f5cf3cc0. Fresh review 6426842947 covered 360c022524687a2eaafd4c1118950bc1eb1d8293. Actions 50549253134 passed.
+  - **F20 AP1 / #404 draft review navigation** — Started. Open only the displayed saved answer from the current advisory or history page. Reject obsolete and covered actions. Repeated taps open one unapproved draft.

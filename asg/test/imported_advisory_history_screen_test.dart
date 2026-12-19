@@ -3,6 +3,7 @@
 import 'package:asg/controllers/imported_advisory_history_controller.dart';
 import 'package:asg/models/project_inspection.dart';
 import 'package:asg/services/imported_advisory_store.dart';
+import 'package:asg/views/advisory_plan_draft_screen.dart';
 import 'package:asg/views/imported_advisory_history_screen.dart';
 import 'package:asg/views/project_source_panel.dart';
 import 'package:flutter/material.dart';
@@ -96,4 +97,67 @@ void main() {
       expect(find.textContaining('PRIVATE'), findsNothing);
     },
   );
+
+  for (final scenario in ['reload', 'covered', 'duplicate']) {
+    testWidgets('history draft review guards $scenario', (t) async {
+      final records = HistoryRecords()..raw = savedHistory();
+      final c = ImportedAdvisoryHistoryController(
+        root: '/history',
+        store: ImportedAdvisoryStore(records),
+        inspection: ProjectInspection(
+          root: '/history',
+          packageName: 'fixture',
+          dartSdk: '^3.0.0',
+          runners: const ['web'],
+        ),
+      );
+      await t.pumpWidget(
+        MaterialApp(home: ImportedAdvisoryHistoryScreen(controller: c)),
+      );
+
+      final button = find.widgetWithText(
+        OutlinedButton,
+        'Review as plan draft',
+      );
+      VoidCallback action() => t.widget<OutlinedButton>(button).onPressed!;
+      final retained = action();
+      final nav = Navigator.of(t.element(button));
+      final draft = find.byType(AdvisoryPlanDraftScreen, skipOffstage: false);
+      if (scenario == 'reload') {
+        records.raw = savedHistory().replaceFirst(
+          'Retained historical answer',
+          'Updated answer',
+        );
+        c.load();
+        await t.pumpAndSettle();
+        expect(c.saved!.answer, 'Updated answer');
+      } else if (scenario == 'covered') {
+        nav.push<void>(
+          MaterialPageRoute(
+            builder: (_) => const Scaffold(body: Text('Cover')),
+          ),
+        );
+        await t.pumpAndSettle();
+      }
+      if (scenario != 'duplicate') {
+        retained();
+        await t.pumpAndSettle();
+        expect(draft, findsNothing);
+      }
+      if (scenario == 'covered') {
+        nav.pop();
+        await t.pumpAndSettle();
+      }
+      final current = action();
+      current();
+      current();
+      await t.pumpAndSettle();
+      expect(draft, findsOneWidget);
+      expect(
+        t.widget<AdvisoryPlanDraftScreen>(draft).controller.answer,
+        same(c.saved),
+      );
+      await t.pumpWidget(const SizedBox());
+    });
+  }
 }
