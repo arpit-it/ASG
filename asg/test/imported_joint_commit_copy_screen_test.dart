@@ -4,12 +4,160 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:asg/services/imported_joint_commit_copy_store.dart';
+import 'package:asg/views/imported_joint_commit_copy_recheck_screen.dart';
 import 'package:asg/views/imported_joint_commit_copy_screen.dart';
+import 'package:asg/views/imported_joint_commit_edit_screen.dart';
 
 import 'imported_joint_commit_copy_store_test.dart'
     show jointCopyFixture, JointCopyHost, activeJointCopy, closeJointCopy;
+import 'imported_joint_commit_edit_store_test.dart'
+    show jointEditFixture, closeEditFixture;
+
+const _proposed = 'Review separate proposed copy';
+const _recheck = 'Review read-only joint copy recheck';
+
+VoidCallback? _entry(WidgetTester tester, String label) => tester
+    .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, label))
+    .onPressed;
+
+void _largeView(WidgetTester tester) {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(1050, 2000);
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
 
 void main() {
+  for (final label in [_proposed, _recheck]) {
+    for (final change in ['lease', if (label == _proposed) 'journal']) {
+      testWidgets('$label refuses a changed $change and allows a fresh retry', (
+        tester,
+      ) async {
+        _largeView(tester);
+        final (records, joint, plan, parent, copy, _) =
+            await jointEditFixture();
+        final store = copy.store,
+            key = ImportedJointCommitCopyStore.key(copy.root);
+        final original = records.values[key]!;
+        Object? lease;
+        try {
+          await tester.pumpWidget(
+            MaterialApp(home: ImportedJointCommitCopyScreen(controller: copy)),
+          );
+          await tester.pumpAndSettle();
+          final shown = copy.history!;
+          final prior = _entry(tester, label)!;
+          if (change == 'lease') {
+            lease = store.acquire();
+          } else {
+            records.values[key] = 'changed';
+          }
+          final before = Map.of(records.values);
+          records.updatesSeen.clear();
+          await tester.tap(find.text(label));
+          expect(tester.takeException(), isNull);
+          expect(
+            tester.state<NavigatorState>(find.byType(Navigator)).canPop(),
+            isFalse,
+          );
+          await tester.pumpAndSettle();
+          expect(_entry(tester, label), isNull);
+          expect(find.byType(SnackBar), findsOneWidget);
+          expect(copy.history, same(shown));
+          expect(records.values, before);
+          expect(records.updatesSeen, isEmpty);
+          if (lease != null) {
+            store.requireLease(lease);
+            store.release(lease);
+            lease = null;
+          }
+          records.values[key] = original;
+          prior();
+          expect(
+            tester.state<NavigatorState>(find.byType(Navigator)).canPop(),
+            isFalse,
+          );
+          expect(records.updatesSeen, isEmpty);
+          await tester.tap(find.text('Reload saved history'));
+          await tester.pumpAndSettle();
+          expect(_entry(tester, label), isNotNull);
+          await tester.tap(find.text(label));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          if (label == _proposed) {
+            final screen = tester.widget<ImportedJointCommitEditScreen>(
+              find.byType(ImportedJointCommitEditScreen),
+            );
+            expect(screen.controller.expectedCopyDigest, shown.digest);
+          } else {
+            final screen = tester.widget<ImportedJointCommitCopyRecheckScreen>(
+              find.byType(ImportedJointCommitCopyRecheckScreen),
+            );
+            expect(screen.controller.expectedHistoryDigest, shown.digest);
+          }
+          expect(records.updatesSeen, everyElement(isEmpty));
+        } finally {
+          if (lease != null) store.release(lease);
+          await tester.pumpWidget(const SizedBox());
+          await closeEditFixture(joint, plan, parent, copy);
+        }
+      });
+    }
+
+    for (final change in ['reload', 'replacement', 'closure']) {
+      testWidgets('$label ignores an old action after $change', (tester) async {
+        _largeView(tester);
+        final (records, joint, plan, parent, copy, _) =
+            await jointEditFixture();
+        var active = copy;
+        Widget home() => MaterialApp(
+          home: ImportedJointCommitCopyScreen(controller: active),
+        );
+        try {
+          await tester.pumpWidget(home());
+          await tester.pumpAndSettle();
+          final old = _entry(tester, label)!, shown = copy.history!;
+          if (change == 'closure') {
+            await tester.pumpWidget(const SizedBox());
+          } else if (change == 'replacement') {
+            active = activeJointCopy(copy.store, parent, JointCopyHost());
+            await tester.pumpWidget(home());
+          } else {
+            await copy.load();
+          }
+          await tester.pumpAndSettle();
+          final current = active.history;
+          if (change != 'closure') {
+            expect(current, isNot(same(shown)));
+            expect(current!.digest, shown.digest);
+            expect(_entry(tester, label), isNotNull);
+          }
+          final before = Map.of(records.values);
+          records.updatesSeen.clear();
+          expect(old, returnsNormally);
+          if (change != 'closure') {
+            expect(
+              tester.state<NavigatorState>(find.byType(Navigator)).canPop(),
+              isFalse,
+            );
+            await tester.pumpAndSettle();
+            expect(_entry(tester, label), isNotNull);
+            expect(find.byType(SnackBar), findsNothing);
+          }
+          expect(active.history, same(current));
+          expect(active.error, isNull);
+          expect(records.updatesSeen, isEmpty);
+          expect(records.values, before);
+        } finally {
+          await tester.pumpWidget(const SizedBox());
+          await active.cleanupFuture;
+          await closeEditFixture(joint, plan, parent, copy);
+        }
+      });
+    }
+  }
+
   testWidgets(
     'queued edits withdraw a pending destination even after reversal',
     (tester) async {

@@ -24,6 +24,7 @@ class ImportedJointCommitCopyScreen extends StatefulWidget {
 
 class _CopyState extends State<ImportedJointCommitCopyScreen> {
   final destination = TextEditingController();
+  int _entryRevision = 0;
   ImportedJointCommitCopyController get c => widget.controller;
   @override
   void initState() {
@@ -119,6 +120,83 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
     }
   }
 
+  VoidCallback? _reviewEntry({required bool proposed}) {
+    final owner = c, history = owner.history, revision = _entryRevision;
+    bool blocked() =>
+        owner.busy || owner.cleanupUncertain || owner.workerBlocked;
+    if (owner.isDisposed ||
+        history == null ||
+        history.lastPrepared == null ||
+        history.needsRecovery ||
+        blocked() ||
+        (proposed &&
+            !ImportedJointCommitEditController.canOpenFromCopy(owner))) {
+      return null;
+    }
+
+    bool current() =>
+        mounted &&
+        identical(owner, c) &&
+        !owner.isDisposed &&
+        identical(owner.history, history) &&
+        revision == _entryRevision;
+
+    void unavailable() {
+      if (!current()) return;
+      // The journal and the shared worker can change without a notification.
+      setState(() => _entryRevision++);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Copy review is unavailable. Wait for any active worker, then reload saved history.',
+          ),
+        ),
+      );
+    }
+
+    return () {
+      if (!current()) return;
+      if (blocked()) {
+        unavailable();
+        return;
+      }
+      if (proposed) {
+        final ImportedJointCommitEditController controller;
+        try {
+          controller = ImportedJointCommitEditController.fromOriginalCopy(
+            owner,
+          );
+        } on StateError {
+          unavailable();
+          return;
+        }
+        if (!current()) {
+          controller.dispose();
+          return;
+        }
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) =>
+                ImportedJointCommitEditScreen(controller: controller),
+          ),
+        );
+      } else {
+        final controller = ImportedJointCommitCopyRecheckController(
+          root: owner.root,
+          host: createImportedJointCommitCopyRecheckHost(),
+          expectedHistoryDigest: history.digest,
+          store: ImportedJointCommitCopyRecheckStore(owner.store.records),
+        );
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) =>
+                ImportedJointCommitCopyRecheckScreen(controller: controller),
+          ),
+        );
+      }
+    };
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: c,
@@ -181,30 +259,7 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
             child: const Text('Reload saved history'),
           ),
           OutlinedButton(
-            onPressed:
-                !c.busy &&
-                    !c.cleanupUncertain &&
-                    c.history?.lastPrepared != null &&
-                    c.history?.needsRecovery == false
-                ? () {
-                    final owner = c, selectedHistory = c.history!;
-                    final controller = ImportedJointCommitCopyRecheckController(
-                      root: owner.root,
-                      host: createImportedJointCommitCopyRecheckHost(),
-                      expectedHistoryDigest: selectedHistory.digest,
-                      store: ImportedJointCommitCopyRecheckStore(
-                        owner.store.records,
-                      ),
-                    );
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => ImportedJointCommitCopyRecheckScreen(
-                          controller: controller,
-                        ),
-                      ),
-                    );
-                  }
-                : null,
+            onPressed: _reviewEntry(proposed: false),
             child: const Text('Review read-only joint copy recheck'),
           ),
           if (c.history case final history?) ...[
@@ -224,19 +279,7 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
               ),
 
             OutlinedButton(
-              onPressed: ImportedJointCommitEditController.canOpenFromCopy(c)
-                  ? () {
-                      final controller =
-                          ImportedJointCommitEditController.fromOriginalCopy(c);
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => ImportedJointCommitEditScreen(
-                            controller: controller,
-                          ),
-                        ),
-                      );
-                    }
-                  : null,
+              onPressed: _reviewEntry(proposed: true),
               child: const Text('Review separate proposed copy'),
             ),
             OutlinedButton(
