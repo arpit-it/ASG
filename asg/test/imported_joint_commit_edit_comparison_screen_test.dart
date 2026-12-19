@@ -369,6 +369,87 @@ void main() {
     });
   }
 
+  for (final verify in [false, true]) {
+    final next = verify ? 'SDK verification' : 'comparison';
+    testWidgets('retained Stop comparison cannot interrupt a new $next', (
+      t,
+    ) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(1200, 2600);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      final records = ready(), host = f.Host();
+      final owner = f.controller(records, host);
+      var gate = Completer<void>();
+      host.action = (request) async {
+        await gate.future;
+        return f.observed(request);
+      };
+      try {
+        await t.pumpWidget(
+          MaterialApp(
+            home: ImportedJointCommitEditComparisonScreen(controller: owner),
+          ),
+        );
+        await t.pumpAndSettle();
+        final first = owner.compare(owner.request!);
+        await t.idle();
+        await t.pump();
+        final stale = _press(t, 'Stop comparison');
+        gate.complete();
+        await first;
+        final previous = owner.lastObserved!;
+        final request = owner.resultRequest!;
+
+        // The old button is still on screen until the next frame.
+        if (verify) {
+          final pending = owner.verifySdkHandoff(request, previous);
+          expect(owner.verifyingHandoff, isTrue);
+          stale();
+          expect(await pending, isTrue);
+          expect(owner.canOpenSdk, isTrue);
+          expect(host.calls, 1);
+          expect(host.cancels, 0);
+        } else {
+          await owner.load();
+          expect(owner.request, isNot(same(request)));
+          expect(owner.request!.digest, request.digest);
+          gate = Completer<void>();
+          final pending = owner.compare(owner.request!);
+          await t.idle();
+          expect(host.calls, 2);
+          stale();
+          await t.pump();
+          expect(host.cancels, 0);
+          expect(owner.canStop, isTrue);
+          final stop = _press(t, 'Stop comparison');
+          stop();
+          stop();
+          await t.idle();
+          expect(host.cancels, 1);
+          expect(owner.store.readBusy, isTrue);
+          gate.complete();
+          await pending;
+          expect(owner.resultCurrent, isFalse);
+        }
+        expect(owner.store.readBusy, isFalse);
+        expect(owner.result, same(previous));
+        expect(owner.lastObserved, same(previous));
+        expect(owner.lastObservedRequest, same(request));
+        expect(records.writes, everyElement(isEmpty));
+        await t.pumpWidget(const SizedBox());
+        await owner.cleanupFuture;
+        stale();
+        await t.idle();
+        expect(host.cancels, verify ? 0 : 1);
+      } finally {
+        if (!gate.isCompleted) gate.complete();
+        if (!owner.isDisposed) await t.pumpWidget(const SizedBox());
+        await owner.cleanupFuture;
+      }
+    });
+  }
+
   testWidgets(
     'one comparison prompt leaves Stop visible during an approved read',
     (t) async {
