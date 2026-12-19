@@ -153,9 +153,9 @@ class _ImportedCommitEditComparisonScreenState
                     : null,
                 child: const Text('Compare current copies'),
               ),
-              if (c.canStop)
+              if (c.stopAction case final stop?)
                 FilledButton(
-                  onPressed: c.stop,
+                  onPressed: stop,
                   child: const Text('Stop comparison'),
                 ),
             ],

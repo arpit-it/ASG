@@ -106,49 +106,65 @@ class _ImportedLinkedCommitEditComparisonScreenState
         'No complete current observation was confirmed. Inspect missing, changed or incomplete outputs and resolve recovery before retrying.',
       ),
   ];
-  Future<void> _compare() async {
-    final owner = c, request = c.request;
-    if (!owner.canCompare || request == null) return;
-    final allowed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Read both complete saved copies?'),
-        scrollable: true,
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ..._identity(request),
-            const Text(
-              'Allow one read of BOTH complete copy trees: selected and nonselected files, binary and empty files, directory catalogs, executable bits, protected-root metadata and current Python metadata. Original working-file bodies are not read.',
+  bool _current(
+    ImportedLinkedCommitEditComparisonController owner,
+    ImportedLinkedCommitEditComparisonRequest request,
+  ) =>
+      mounted &&
+      identical(owner, c) &&
+      !owner.isDisposed &&
+      identical(request, owner.request) &&
+      owner.canCompare &&
+      ModalRoute.of(context)?.isCurrent == true;
+
+  void _answer(BuildContext dialog, bool allowed) {
+    if (dialog.mounted && ModalRoute.of(dialog)?.isCurrent == true) {
+      Navigator.pop(dialog, allowed);
+    }
+  }
+
+  VoidCallback? _compareAction() {
+    final owner = c, request = owner.request;
+    if (!owner.canCompare || request == null) return null;
+    return () async {
+      if (!_current(owner, request)) return;
+      final allowed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Read both complete saved copies?'),
+          scrollable: true,
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ..._identity(request),
+              const Text(
+                'Allow one read of BOTH complete copy trees: selected and nonselected files, binary and empty files, directory catalogs, executable bits, protected-root metadata and current Python metadata. Original working-file bodies are not read.',
+              ),
+              const Text(
+                'Limits per copy: 2048 files, 32 KiB per file, 256 KiB total, 128 directories, 16 levels and 512-byte relative paths. One shared 128-descriptor budget; up to three complete bounded passes per tree. Over 100 changed rows, 16384 changed-path characters or a 32 KiB receipt refuses without partial facts.',
+              ),
+              const Text(
+                'This dated read grants no source verification, editing, execution, model sharing or further permission. It does not write files or journals.',
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => _answer(context, false),
+              child: const Text('Cancel'),
             ),
-            const Text(
-              'Limits per copy: 2048 files, 32 KiB per file, 256 KiB total, 128 directories, 16 levels and 512-byte relative paths. One shared 128-descriptor budget; up to three complete bounded passes per tree. Over 100 changed rows, 16384 changed-path characters or a 32 KiB receipt refuses without partial facts.',
-            ),
-            const Text(
-              'This dated read grants no source verification, editing, execution, model sharing or further permission. It does not write files or journals.',
+            FilledButton(
+              onPressed: () => _answer(context, true),
+              child: const Text('Allow one comparison read'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Allow one comparison read'),
-          ),
-        ],
-      ),
-    );
-    if (allowed == true &&
-        mounted &&
-        identical(owner, c) &&
-        !owner.isDisposed &&
-        identical(request, owner.request)) {
-      await owner.compare(request);
-    }
+      );
+      if (allowed == true && _current(owner, request)) {
+        await owner.compare(request);
+      }
+    };
   }
 
   @override
@@ -192,7 +208,7 @@ class _ImportedLinkedCommitEditComparisonScreenState
                 child: const Text('Reload comparison review'),
               ),
               FilledButton(
-                onPressed: c.canCompare ? _compare : null,
+                onPressed: _compareAction(),
                 child: const Text('Compare current copies'),
               ),
               if (widget.onReviewSdk != null)
@@ -208,9 +224,9 @@ class _ImportedLinkedCommitEditComparisonScreenState
                       : null,
                   child: const Text('Review linked SDK read'),
                 ),
-              if (c.canStop)
+              if (c.stopAction case final stop?)
                 FilledButton(
-                  onPressed: c.stop,
+                  onPressed: stop,
                   child: const Text('Stop comparison'),
                 ),
             ],
