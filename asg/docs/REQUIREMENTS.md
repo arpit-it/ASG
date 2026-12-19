@@ -42866,3 +42866,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 CE01-CL1, LC1, EDL1 and LEDL1 / #404 original and edited copy Stop delivered by PR #1383 on signed main 695a0f00fb0f176e98505437aef2871cf187aa3b. Fresh review 6423236435 and Actions 50482038904 passed for e9069d4e4f6376b3dddb1b5d5054337d9f88f446.
   - **F20 JO1 / #404 joint edited-copy Stop** — Started. Ignore retained Stop on a later review or copy, allow one fresh cancellation, retain ownership until settlement and preserve recovery and previous outputs.
+
+  - F20 JO1 / #404 joint edited-copy Stop delivered by PR #1384 at signed main de6787e8d7145dbb539ce063e589de5f3030d995. Fresh review 6423541013 covered 7a70fc2adbe943514e08f1134a914c4c6a703bbf. Actions 50487671218 passed.
+  - **F20 CE01-EDL1 and LEDL1 / #404 edited-copy consent** — Started. Reject dismissed and covered replies, replaced inputs and withdrawn recovery confirmations. Fresh permission must still dispatch the reviewed action once. Preserve recovery and historical results.

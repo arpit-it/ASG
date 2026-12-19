@@ -30,7 +30,192 @@ Future<void> create(WidgetTester t) async {
   await t.pumpAndSettle();
 }
 
+VoidCallback _action(WidgetTester t, String label) => t
+    .widget<ButtonStyleButton>(
+      find.ancestor(
+        of: find.text(label),
+        matching: find.bySubtype<ButtonStyleButton>(),
+      ),
+    )
+    .onPressed!;
+
+CheckboxListTile _inspection(WidgetTester t) =>
+    t.widget<CheckboxListTile>(find.byType(CheckboxListTile));
+
 void main() {
+  for (final (open, approve) in const [
+    ('Review proposed copy', 'Read original copy'),
+    ('Prepare proposed copy', 'Create proposed copy'),
+    ('Confirm recovery inspection', 'Acknowledge inspection'),
+  ]) {
+    final recovery = approve == 'Acknowledge inspection';
+    final creating = approve == 'Create proposed copy';
+    for (final scenario in [
+      'dismissed approval',
+      'dismissed cancel',
+      'covered page',
+      'old controller',
+      'old request',
+      if (recovery) 'withdrawn inspection' else 'reverted destination',
+    ]) {
+      testWidgets('linked edit $approve ignores $scenario', (t) async {
+        t.view.devicePixelRatio = 1;
+        t.view.physicalSize = const Size(1200, 2800);
+        addTearDown(t.view.resetDevicePixelRatio);
+        addTearDown(t.view.resetPhysicalSize);
+        final f = await readyOriginalCopy();
+        final store = ImportedLinkedCommitEditStore(
+          f.records,
+          journalRunner: (job) async => runLinkedEditJournalJob(job),
+        );
+        final writer = LinkedEditHost(), reader = LinkedRecheckHost();
+        ImportedLinkedCommitEditController controller() =>
+            ImportedLinkedCommitEditController(
+              root: '/project',
+              inspection: planningInspection(),
+              store: store,
+              host: writer,
+              reader: reader,
+            );
+        var owner = controller();
+        Future<void> review() => owner.review(
+          '/proposal-output',
+          readAuthorized: true,
+          expectedReview: owner.readReview,
+        );
+        if (recovery) {
+          await owner.load();
+          await review();
+          writer.fail = true;
+          await owner.prepare(owner.draft!);
+          writer.fail = false;
+          expect(owner.history!.needsRecovery, isTrue);
+        }
+        Future<void> mount() async {
+          await t.pumpWidget(
+            MaterialApp(
+              home: ImportedLinkedCommitEditScreen(controller: owner),
+            ),
+          );
+          await t.pumpAndSettle();
+          if (!recovery) {
+            await t.enterText(find.byType(TextField), '/proposal-output');
+            if (creating) await review();
+            await t.pumpAndSettle();
+          }
+        }
+
+        await mount();
+        final entry = _action(t, open);
+        if (scenario == 'old controller') {
+          owner = controller();
+          await mount();
+        } else if (scenario == 'old request') {
+          await owner.load();
+          if (creating) await review();
+          await t.pumpAndSettle();
+        }
+        final calls = [reader.calls, writer.calls];
+        final before = Map.of(f.records.values);
+        f.records.updatesSeen.clear();
+        void unchanged() {
+          expect([reader.calls, writer.calls], calls);
+          expect(f.records.updatesSeen, everyElement(isEmpty));
+          expect(f.records.values, before);
+        }
+
+        entry();
+        await t.pumpAndSettle();
+        if (scenario == 'old controller' || scenario == 'old request') {
+          expect(find.byType(AlertDialog), findsNothing);
+          _action(t, open)();
+        } else {
+          if (recovery) {
+            _inspection(t).onChanged!(true);
+            await t.pump();
+          }
+          final yes = _action(t, approve), cancel = _action(t, 'Cancel');
+          switch (scenario) {
+            case 'dismissed approval':
+            case 'dismissed cancel':
+              cancel();
+              await t.pump();
+              entry();
+              await t.pump();
+              (scenario == 'dismissed approval' ? yes : cancel)();
+            case 'covered page':
+              final page = t.element(
+                find.byType(ImportedLinkedCommitEditScreen),
+              );
+              yes();
+              final other = showDialog<void>(
+                context: page,
+                builder: (_) => const AlertDialog(title: Text('Other action')),
+              );
+              await t.pumpAndSettle();
+              entry();
+              await t.pumpAndSettle();
+              expect(find.byType(AlertDialog), findsOneWidget);
+              Navigator.of(page).pop();
+              await t.pumpAndSettle();
+              await other;
+              entry();
+            case 'withdrawn inspection':
+              final change = _inspection(t).onChanged!;
+              change(false);
+              yes();
+              change(true);
+              await t.pumpAndSettle();
+              unchanged();
+              expect(_inspection(t).value, isFalse);
+              _inspection(t).onChanged!(true);
+              await t.pump();
+              yes();
+            case 'reverted destination':
+              final field = t
+                  .widget<TextField>(find.byType(TextField))
+                  .controller!;
+              field.text = '/other';
+              field.text = '/proposal-output';
+              yes();
+              await t.pumpAndSettle();
+              unchanged();
+              if (creating) {
+                await review();
+                calls[0]++;
+                await t.pumpAndSettle();
+              }
+              _action(t, open)();
+          }
+        }
+        await t.pumpAndSettle();
+        unchanged();
+        expect(find.text(approve), findsOneWidget);
+        if (recovery && scenario != 'withdrawn inspection') {
+          expect(_inspection(t).value, isFalse);
+          _inspection(t).onChanged!(true);
+          await t.pump();
+        }
+        final yes = _action(t, approve), cancel = _action(t, 'Cancel');
+        final change = recovery ? _inspection(t).onChanged : null;
+        yes();
+        yes();
+        await t.pumpAndSettle();
+        expect(reader.calls, calls[0] + (creating || recovery ? 0 : 1));
+        expect(writer.calls, calls[1] + (creating ? 1 : 0));
+        expect(owner.history!.needsRecovery, isFalse);
+        expect(owner.history!.lastPrepared != null, creating);
+        if (!creating && !recovery) expect(owner.canPrepare, isTrue);
+        await t.pumpWidget(const SizedBox());
+        await owner.cleanupFuture;
+        yes();
+        cancel();
+        change?.call(false);
+        expect(t.takeException(), isNull);
+      });
+    }
+  }
+
   testWidgets(
     'read and create each require their own consent; Cancel never dispatches',
     (t) async {

@@ -24,6 +24,110 @@ Future<void> review(WidgetTester tester) async {
 }
 
 void main() {
+  for (final answer in ['Cancel', 'Create proposed copy']) {
+    testWidgets('dismissed $answer cannot answer another copy prompt', (
+      t,
+    ) async {
+      final records = await fixture.editRecords(), host = fixture.EditHost();
+      final owner = fixture.editController(records, host, RecheckHost());
+      await t.pumpWidget(
+        MaterialApp(home: ImportedCommitEditScreen(controller: owner)),
+      );
+      await t.pumpAndSettle();
+      await review(t);
+      final open = find.text('Prepare proposed copy');
+      await reveal(t, open);
+      final launch = t
+          .widget<ButtonStyleButton>(
+            find.ancestor(
+              of: open,
+              matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+            ),
+          )
+          .onPressed!;
+      launch();
+      await t.pumpAndSettle();
+      final stale = answer == 'Cancel'
+          ? t
+                .widget<TextButton>(find.widgetWithText(TextButton, answer))
+                .onPressed!
+          : t
+                .widget<FilledButton>(find.widgetWithText(FilledButton, answer))
+                .onPressed!;
+      await t.tap(find.text('Cancel'));
+      await t.pump();
+      launch();
+      await t.pump();
+      expect(find.text("Create proposed copy"), findsNWidgets(2));
+      await t.pump();
+      stale();
+      await t.pumpAndSettle();
+      expect(host.calls, 0);
+      expect(records.values[ImportedCommitEditStore.key('/project')], isNull);
+      expect(find.text('Create proposed copy'), findsOneWidget);
+      await t.tap(find.text('Create proposed copy'));
+      await t.pumpAndSettle();
+      expect(host.calls, 1);
+    });
+  }
+
+  testWidgets(
+    'pending restart requires checked inspection and never replays a helper',
+    (tester) async {
+      final r = await fixture.editRecords(), host = fixture.EditHost();
+      host.fail = true;
+      final original = fixture.editController(r, host, RecheckHost());
+      await original.load();
+      await original.review('/output');
+      await original.prepare(original.draft!);
+      original.dispose();
+      final freshHost = fixture.EditHost();
+      final fresh = fixture.editController(r, freshHost, RecheckHost());
+      await tester.pumpWidget(
+        MaterialApp(home: ImportedCommitEditScreen(controller: fresh)),
+      );
+      await tester.pumpAndSettle();
+      expect(fresh.canReview, false);
+      expect(freshHost.calls, 0);
+      await reveal(tester, find.text('Confirm recovery inspection'));
+      await tester.tap(find.text('Confirm recovery inspection'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Acknowledge inspection'),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tester.ensureVisible(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      final stale = tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Acknowledge inspection'),
+          )
+          .onPressed!;
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      stale();
+      await tester.pumpAndSettle();
+      expect(fresh.history!.needsRecovery, isTrue);
+      expect(find.text('Acknowledge inspection'), findsOneWidget);
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      stale();
+      await tester.pumpAndSettle();
+      expect(fresh.history!.needsRecovery, isTrue);
+      await tester.tap(find.text('Acknowledge inspection'));
+      await tester.pumpAndSettle();
+      expect(fresh.history!.needsRecovery, false);
+      expect(fresh.history!.lastPrepared, isNull);
+      expect(freshHost.calls, 0);
+      expect(fresh.canReview, false);
+    },
+  );
   testWidgets(
     'fresh read and Cancel cannot write; explicit consent creates isolated proposed journal',
     (tester) async {
