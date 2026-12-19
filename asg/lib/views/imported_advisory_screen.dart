@@ -143,9 +143,22 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
     return accepted == true && current();
   }
 
-  void _reviewPlanDraft() {
+  VoidCallback? _reviewPlanAction(ImportedAdvisoryController owner) {
+    final answer = owner.saved;
+    if (answer == null || !owner.canAsk) return null;
+    return () {
+      if (!_currentPage(owner) ||
+          !owner.canAsk ||
+          !identical(answer, owner.saved)) {
+        return;
+      }
+      _reviewPlanDraft(owner);
+    };
+  }
+
+  void _reviewPlanDraft(ImportedAdvisoryController owner) {
     try {
-      final draft = AdvisoryPlanDraftController.fromAdvisory(c);
+      final draft = AdvisoryPlanDraftController.fromAdvisory(owner);
       Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => AdvisoryPlanDraftScreen(controller: draft),
@@ -413,7 +426,7 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
                 'Server-reported identity does not verify loaded weights. This saved answer is not a current-disk check or an approved plan.',
               ),
               OutlinedButton(
-                onPressed: c.canAsk ? _reviewPlanDraft : null,
+                onPressed: _reviewPlanAction(c),
                 child: const Text('Review as plan draft'),
               ),
             ],

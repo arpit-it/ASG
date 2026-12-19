@@ -68,6 +68,12 @@ class _HistoryState extends State<ImportedAdvisoryHistoryScreen> {
                 OutlinedButton(
                   onPressed: c.canReviewDraft
                       ? () {
+                          if (!context.mounted ||
+                              !identical(c, widget.controller) ||
+                              !identical(saved, c.saved) ||
+                              ModalRoute.of(context)?.isCurrent != true) {
+                            return;
+                          }
                           final draft = c.createPlanDraftReview();
                           if (draft == null) return;
                           Navigator.of(context).push(
