@@ -18,6 +18,7 @@ import 'imported_joint_commit_edit_comparison_store_test.dart'
 import 'imported_joint_dart_review_intent_test.dart' show previewOwner;
 import 'imported_joint_dart_sdk_review_controller_test.dart'
     show SdkHost, controller;
+import 'imported_linked_dart_bootstrap_launch_test.dart' show misnamedAssets;
 import 'original_dart_staging_request_test.dart' show assets, jointLaunch;
 
 void main() {
@@ -371,6 +372,28 @@ void _capturedPreviewTests() {
 
   Future<JointDiagnosticsFinalReview> matchFile() async =>
       (await owner.verifyFinalReview(await reviewFile()))!;
+
+  test('verified request still requires exact asset names', () async {
+    final checked = await matchFile();
+    final packet = (await owner.takeVerifiedOriginalRequest(checked))!;
+    final files = misnamedAssets(assets);
+    expect(
+      () => jointLaunch(packet.request, files: files),
+      throwsFormatException,
+    );
+    final launch = jointLaunch(packet.request);
+    expect(
+      () => ImportedLinkedDartTransportPayload.captureJoint(
+        launch: launch,
+        request: packet.request,
+        assets: files,
+      ),
+      throwsFormatException,
+    );
+    expect(await owner.takeVerifiedOriginalRequest(checked), isNull);
+    expect(launch.requestDigest, checked.preview.digest);
+    expect(packet.establishesOwnership, isFalse);
+  });
 
   test('one settled match yields one fresh inert original request', () async {
     final review = await reviewFile();

@@ -42767,3 +42767,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F20-JO1 / #404 one-use data request delivered by PR #1358 on signed main `b7db358f`. Fresh review 6419960984 and required GitHub Actions run 50414224384 covered `1e72b5c7`.
 
   - **F20-JE1 / #404, bind proposed copy confirmation to the displayed destination** — Started. After a destination edit, even if reversed, the earlier dialog cannot read the original or write a proposed copy. Refuse delayed callbacks from an old controller, selection or draft. Retain recovery history and prior outputs. Allow a fresh review and explicit creation for the new path. Cursor movement alone should leave consent intact.
+
+  - F20-JE1 / #404 proposed copy destination confirmation delivered by PR #1359 on signed main `a2a63801`. Fresh review 6420033762 and required GitHub Actions run 50415268466 covered `1cfa302f`.
+
+  - **F20-JO1 / #404, validate the exact four module names in the original request** — Started. Launch and transport must each capture a bounded set of four distinct fixed asset names, independent of the lookup rules of the supplied map. Reject aliases and duplicate entries even if every lookup succeeds. Preserve canonical order, digests, request bytes and prior linked formats for valid input. Verify this through the completed review and grant no access, staging or execution.

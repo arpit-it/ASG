@@ -26,6 +26,24 @@ final class ImportedLinkedDartBootstrapLaunch {
   ];
   final String contextJson, nonce, requestDigest;
 
+  // The provider may use case-insensitive or identity-based key equality.
+  // Bind each actual entry once, then use exact names for both wire formats.
+  static Map<String, String> _snapshotAssets(Map<String, String> assets) {
+    const invalid = FormatException('Invalid fixed SDK assets.');
+    if (assets.length != names.length) throw invalid;
+    final snapshot = <String, String>{};
+    for (final MapEntry(key: name, value: text) in assets.entries) {
+      if (!names.contains(name) ||
+          snapshot.containsKey(name) ||
+          text.length > 1024 * 1024) {
+        throw invalid;
+      }
+      snapshot[name] = text;
+    }
+    if (snapshot.length != names.length) throw invalid;
+    return Map.unmodifiable(snapshot);
+  }
+
   factory ImportedLinkedDartBootstrapLaunch.create({
     required String root,
     required int device,
@@ -62,13 +80,13 @@ final class ImportedLinkedDartBootstrapLaunch {
           budgetMilliseconds > 0 &&
           budgetMilliseconds <= 30000,
     );
-    require(assets.length == names.length && names.every(assets.containsKey));
+    final snapshot = _snapshotAssets(assets);
     final requestBytes = bytes(request);
     require(requestBytes.length <= 65536);
     final files = <Map<String, Object>>[];
     var total = 0;
     for (final name in names) {
-      final body = bytes(assets[name]!);
+      final body = bytes(snapshot[name]!);
       require(body.isNotEmpty && body.length <= 1024 * 1024);
       total += body.length;
       files.add({
@@ -442,7 +460,7 @@ final class ImportedLinkedDartTransportPayload {
     }
 
     final names = ImportedLinkedDartBootstrapLaunch.names;
-    require(assets.length == names.length && names.every(assets.containsKey));
+    final snapshot = ImportedLinkedDartBootstrapLaunch._snapshotAssets(assets);
     final context = jsonDecode(launch.contextJson) as Map<String, dynamic>;
     if (request.domain == OriginalDartStagingDomain.jointSourceOnly) {
       require(
@@ -456,7 +474,7 @@ final class ImportedLinkedDartTransportPayload {
     final result = <ImportedLinkedDartTransportFile>[];
     var assetBytes = 0;
     for (var index = 0; index < names.length; index++) {
-      final name = names[index], value = assets[name]!;
+      final name = names[index], value = snapshot[name]!;
       final bytes = Uint8List.fromList(utf8.encode(value)).asUnmodifiableView();
       require(
         utf8.decode(bytes) == value &&

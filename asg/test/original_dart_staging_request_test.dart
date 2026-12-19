@@ -1,4 +1,5 @@
 // SCRATCH ONLY: immutable request/launch/payload labels, no native resources.
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -16,11 +17,25 @@ final assets = {
   for (final n in ImportedLinkedDartBootstrapLaunch.names)
     n: '# fixed supplied helper\n',
 };
+
+// Lookups still succeed, but the provider lists one helper twice.
+class _DuplicateHelper extends MapView<String, String> {
+  _DuplicateHelper() : super(assets);
+
+  @override
+  Iterable<String> get keys => [assets.keys.first, ...assets.keys.take(3)];
+
+  @override
+  Iterable<MapEntry<String, String>> get entries =>
+      keys.map((name) => MapEntry(name, assets[name]!));
+}
+
 ImportedLinkedDartWorkspaceLaunch jointLaunch(
   ImportedJointDartDiagnosticsRequest r, {
   int device = 1,
   int inode = 4,
   String parent = '/private/tmp/owned',
+  Map<String, String>? files,
 }) => ImportedLinkedDartWorkspaceLaunch.createJointSourceOnlyStaging(
   transportRoot: '$parent/transport-AAAAAA',
   transportDevice: 1,
@@ -32,7 +47,7 @@ ImportedLinkedDartWorkspaceLaunch jointLaunch(
   stagingInode: inode,
   nonce: 'a' * 32,
   request: r,
-  assets: assets,
+  assets: files ?? assets,
   budgetMilliseconds: 1000,
 );
 ImportedLinkedDartWorkspaceLaunch legacySource(
@@ -103,6 +118,53 @@ void main() {
       'staging_inode': 4,
     });
   });
+  test('joint launch refuses duplicate asset names in four entries', () {
+    final request = suppliedRequest();
+    final files = _DuplicateHelper();
+    expect(files.entries, hasLength(4));
+    expect(() => jointLaunch(request, files: files), throwsFormatException);
+  });
+
+  test('joint capture refuses duplicate asset names in four entries', () {
+    final request = suppliedRequest();
+    final launch = jointLaunch(request);
+    expect(
+      () => ImportedLinkedDartTransportPayload.captureJoint(
+        launch: launch,
+        request: request,
+        assets: _DuplicateHelper(),
+      ),
+      throwsFormatException,
+    );
+  });
+
+  test('joint launch and capture retain canonical order for identity maps', () {
+    final request = suppliedRequest();
+    final expected = {for (final name in assets.keys) name: '# $name\n'};
+    final files = Map<String, String>.identity();
+    for (final name in expected.keys.toList().reversed) {
+      files[String.fromCharCodes(name.codeUnits)] = expected[name]!;
+    }
+    final launch = jointLaunch(request, files: files);
+    expect(
+      launch.contextJson,
+      jointLaunch(request, files: expected).contextJson,
+    );
+    final payload = ImportedLinkedDartTransportPayload.captureJoint(
+      launch: launch,
+      request: request,
+      assets: files,
+    );
+    expect(payload.files.map((file) => file.name), [
+      ...ImportedLinkedDartBootstrapLaunch.names,
+      'request.json',
+    ]);
+    for (final file in payload.files.take(expected.length)) {
+      expect(utf8.decode(file.bytes), expected[file.name]);
+    }
+    expect(payload.files.last.digest, request.digest);
+  });
+
   test('every helper identity and missing or extra helper refuses', () {
     final r = suppliedRequest(), l = jointLaunch(suppliedRequest());
     for (final n in ImportedLinkedDartBootstrapLaunch.names) {
