@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../controllers/imported_joint_dart_sdk_review_controller.dart';
@@ -41,7 +43,7 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
   }
 
   // The first dialog covers this route before its first frame is drawn.
-  bool get _canPrompt => mounted && ModalRoute.of(context)?.isCurrent == true;
+  bool get _currentPage => mounted && ModalRoute.of(context)?.isCurrent == true;
 
   void _answer(BuildContext dialog, bool allowed) {
     // A dismissed dialog can remain mounted while another one opens.
@@ -56,7 +58,7 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
   ) async {
     bool current() =>
         mounted && identical(owner, c) && owner.checkReviewAction(request);
-    if (!_canPrompt || !current()) return;
+    if (!_currentPage || !current()) return;
     final yes = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -103,7 +105,7 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
   }
 
   Future<void> _checkSavedInputs(JointDiagnosticsFinalReview displayed) async {
-    if (!_canPrompt) return;
+    if (!_currentPage) return;
     final owner = c;
     bool current() =>
         mounted &&
@@ -225,7 +227,7 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
         onPressed: owner.busy || owner.cleanupUncertain
             ? null
             : () async {
-                if (current() && _canPrompt) await owner.load(_sdk.text);
+                if (current() && _currentPage) await owner.load(_sdk.text);
               },
         child: const Text('Prepare SDK identity review'),
       ),
@@ -252,6 +254,19 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
         child: const Text('Review SDK identity'),
       ),
     ];
+  }
+
+  VoidCallback? _previewAction(
+    FutureOr<void> Function(ImportedJointDartSdkReviewController) action,
+  ) {
+    final owner = c;
+    if (owner.busy) return null;
+    final current = owner.capturePreviewGeneration();
+    return () async {
+      if (_currentPage && identical(c, owner) && current()) {
+        await action(owner);
+      }
+    };
   }
 
   @override
@@ -291,7 +306,9 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
             if (value.sdk case final sdk?) SelectableText(sdk.recordJson),
             if (value.reviewed && c.resultCurrent && !c.cleanupUncertain) ...[
               OutlinedButton(
-                onPressed: c.busy ? null : () => c.previewDiagnostics(value),
+                onPressed: _previewAction(
+                  (owner) => owner.previewDiagnostics(value),
+                ),
                 child: const Text('Preview diagnostics request'),
               ),
               if (c.diagnosticsReview case (
@@ -307,9 +324,9 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
                 ),
                 SelectableText('Request SHA-256: ${preview.digest}'),
                 OutlinedButton(
-                  onPressed: c.busy
-                      ? null
-                      : () => c.recheckDiagnostics(value, preview),
+                  onPressed: _previewAction(
+                    (owner) => owner.recheckDiagnostics(value, preview),
+                  ),
                   child: const Text('Recheck this request'),
                 ),
                 if (c.workerBlocked)
@@ -325,9 +342,9 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
                   else ...[
                     _RecheckedSdkDetails(checked, _checkExpandedReview),
                     OutlinedButton(
-                      onPressed: c.busy
-                          ? null
-                          : () => c.reviewFileChanges(value, preview),
+                      onPressed: _previewAction(
+                        (owner) => owner.reviewFileChanges(value, preview),
+                      ),
                       child: const Text('Review file changes'),
                     ),
                   ],
@@ -336,9 +353,9 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
                   'Preview only. No analysis ran and no files changed.',
                 ),
                 TextButton(
-                  onPressed: c.busy
-                      ? null
-                      : () => c.discardDiagnosticsRequest(value, preview),
+                  onPressed: _previewAction(
+                    (owner) => owner.discardDiagnosticsRequest(value, preview),
+                  ),
                   child: const Text('Discard request'),
                 ),
               ],

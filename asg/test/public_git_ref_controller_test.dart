@@ -47,7 +47,88 @@ PublicGitRefController publicController(
 );
 PublicGitRefRequest preparePublic(PublicGitRefController c) =>
     c.prepare(owner: 'Example', repository: 'Repo', branch: 'feature/fix')!;
+
+class _WithdrawingRecords extends PublicRecords {
+  void Function()? afterRead;
+
+  @override
+  String? getString(String key) {
+    final value = super.getString(key);
+    final callback = afterRead;
+    afterRead = null;
+    callback?.call();
+    return value;
+  }
+}
+
 void main() {
+  for (final afterReply in [false, true]) {
+    test(
+      'input withdrawal during workspace verification ${afterReply ? 'after reply' : 'before dispatch'}',
+      () async {
+        final client = PublicClient(), records = _WithdrawingRecords();
+        final c = publicController(client, records);
+        addTearDown(c.dispose);
+        final request = preparePublic(c);
+        if (afterReply) {
+          client.read = (request) async {
+            records.afterRead = c.inputsChanged;
+            return publicObservation(request);
+          };
+        } else {
+          records.afterRead = c.inputsChanged;
+        }
+        await c.inspect(request, confirmed: true);
+        expect(client.requests, hasLength(afterReply ? 1 : 0));
+        expect(c.observation, isNull);
+        expect(c.canSave, isFalse);
+        expect(c.busy, isFalse);
+        expect(records.values, hasLength(1));
+      },
+    );
+  }
+
+  test(
+    'a queued Save cannot transfer to the same reading under a new review',
+    () async {
+      final client = PublicClient(), records = PublicRecords();
+      final c = publicController(client, records);
+      addTearDown(c.dispose);
+      final observed = publicObservation();
+      client.read = (_) async => observed;
+      await c.inspect(preparePublic(c), confirmed: true);
+      final delayed = c.save;
+      await c.inspect(preparePublic(c), confirmed: true);
+      expect(c.observation, same(observed));
+      await delayed();
+      expect(c.historical, isNull);
+      expect(c.canSave, isTrue);
+      expect(records.values, hasLength(1));
+      await c.save();
+      expect(c.historical!.observation, same(observed));
+      expect(client.requests, hasLength(2));
+    },
+  );
+
+  test('a concurrent branch selection survives a queued Save', () async {
+    final client = PublicClient(), records = PublicRecords();
+    final c = publicController(client, records);
+    addTearDown(c.dispose);
+    await c.inspect(preparePublic(c), confirmed: true);
+    final delayed = c.save;
+    final key = PublicGitRefSelectionStore.key(c.root);
+    records.values[key] = publicSelection().encode();
+    final before = Map.of(records.values);
+    await delayed();
+    expect(records.values, before);
+    expect(c.historical, isNull);
+    expect(c.error, isNotNull);
+    records.values.remove(key);
+    await delayed();
+    expect(records.values.containsKey(key), isFalse);
+    expect(c.canSave, isFalse);
+    expect(client.requests, hasLength(1));
+  });
   test(
     'view/reopen/cancel read no provider and only explicit save persists',
     () async {

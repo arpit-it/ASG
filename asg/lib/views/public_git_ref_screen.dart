@@ -23,9 +23,31 @@ class PublicGitRefScreen extends StatefulWidget {
 
 class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
   late PublicGitRefController controller;
-  final owner = TextEditingController(),
-      repository = TextEditingController(),
-      branch = TextEditingController();
+  late TextEditingController owner, repository, branch;
+
+  TextEditingController _field() {
+    final input = TextEditingController(), current = controller;
+    var text = input.text;
+    input.addListener(() {
+      if (text == input.text) return;
+      text = input.text;
+      current.inputsChanged();
+    });
+    return input;
+  }
+
+  void _createFields() {
+    owner = _field();
+    repository = _field();
+    branch = _field();
+  }
+
+  void _disposeFields() {
+    owner.dispose();
+    repository.dispose();
+    branch.dispose();
+  }
+
   PublicGitRefController _create() {
     final provided = widget.controller;
     if (provided != null) {
@@ -46,6 +68,7 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
   void initState() {
     super.initState();
     controller = _create();
+    _createFields();
   }
 
   @override
@@ -62,23 +85,50 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
       if (!changedContext && !identical(previous, controller)) {
         previous.dispose();
       }
-      owner.clear();
-      repository.clear();
-      branch.clear();
+      _disposeFields();
+      _createFields();
     }
   }
 
   @override
   void dispose() {
     controller.dispose();
-    owner.dispose();
-    repository.dispose();
-    branch.dispose();
+    _disposeFields();
     super.dispose();
   }
 
-  Future<void> _request() async {
+  VoidCallback _onCurrentPage(
+    PublicGitRefController current,
+    VoidCallback action,
+  ) {
+    final route = ModalRoute.of(context);
+    return () {
+      if (mounted &&
+          identical(current, controller) &&
+          route?.isCurrent == true) {
+        action();
+      }
+    };
+  }
+
+  VoidCallback? get _reviewAction {
     final current = controller;
+    if (!current.supported ||
+        current.busy ||
+        current.confirming ||
+        current.cleanupUncertain) {
+      return null;
+    }
+    return _onCurrentPage(current, () => _request(current));
+  }
+
+  void _answer(BuildContext dialog, bool consent) {
+    if (dialog.mounted && ModalRoute.of(dialog)?.isCurrent == true) {
+      Navigator.pop(dialog, consent);
+    }
+  }
+
+  Future<void> _request(PublicGitRefController current) async {
     final request = current.prepare(
       owner: owner.text,
       repository: repository.text,
@@ -106,11 +156,11 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Read public branch'),
           ),
         ],
@@ -149,32 +199,23 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
           TextField(
             controller: owner,
             enabled: !controller.busy,
-            onChanged: (_) => controller.inputsChanged(),
             decoration: const InputDecoration(labelText: 'Public owner'),
           ),
           TextField(
             controller: repository,
             enabled: !controller.busy,
-            onChanged: (_) => controller.inputsChanged(),
             decoration: const InputDecoration(labelText: 'Public repository'),
           ),
           TextField(
             controller: branch,
             enabled: !controller.busy,
-            onChanged: (_) => controller.inputsChanged(),
             decoration: const InputDecoration(labelText: 'Literal branch'),
           ),
           Wrap(
             spacing: 8,
             children: [
               FilledButton(
-                onPressed:
-                    controller.supported &&
-                        !controller.busy &&
-                        !controller.confirming &&
-                        !controller.cleanupUncertain
-                    ? _request
-                    : null,
+                onPressed: _reviewAction,
                 child: const Text('Review public branch'),
               ),
               if (controller.busy)
@@ -200,7 +241,9 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
             ),
             SelectableText('Observed commit: ${value.commit}'),
             FilledButton(
-              onPressed: controller.canSave ? controller.save : null,
+              onPressed: controller.canSave
+                  ? _onCurrentPage(controller, controller.save)
+                  : null,
               child: const Text('Save historical selection'),
             ),
           ],
