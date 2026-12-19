@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:asg/controllers/imported_linked_commit_source_controller.dart';
 import 'package:asg/models/project_inspection.dart';
@@ -101,6 +103,76 @@ void main() {
         ),
       )
       .onPressed!;
+
+  testWidgets('retained Stop cannot cancel the next source read', (t) async {
+    final (owner, host) = await mount(t, observed: true);
+    final previous = owner.observation!;
+    host.gate = Completer();
+    final first = owner.inspect((await owner.prepare())!, confirmed: true);
+    await t.pump();
+    expect(host.calls, 2);
+    final stale = entry(t, 'Stop source read');
+    await owner.cancel();
+    await first;
+
+    // Start the next read before Flutter rebuilds the Stop button.
+    host.gate = Completer();
+    final next = owner.inspect((await owner.prepare())!, confirmed: true);
+    await t.idle();
+    expect(host.calls, 3);
+    stale();
+    await t.pump();
+    expect(host.cancels, 1);
+    expect(owner.canStop, isTrue);
+
+    final cleanup = Completer<void>();
+    host.onCancel = () => cleanup.future;
+    final current = entry(t, 'Stop source read');
+    current();
+    current();
+    await t.pump();
+    expect(host.cancels, 2);
+    expect(owner.store.readBusy, isTrue);
+    expect(owner.canPrepare, isFalse);
+    cleanup.complete();
+    await next;
+    expect(owner.store.readBusy, isFalse);
+    expect(owner.observation, same(previous));
+    expect(owner.observationCurrent, isFalse);
+    expect(owner.canPrepare, isTrue);
+    host.gate = null;
+    await readSource(owner);
+    expect(owner.observationCurrent, isTrue);
+    await t.pumpWidget(const SizedBox());
+    expect(owner.isDisposed, isTrue);
+    expect(current, returnsNormally);
+  });
+
+  testWidgets('retained source Stop cannot cancel a planning review', (
+    t,
+  ) async {
+    final (owner, host) = await mount(t);
+    host.gate = Completer();
+    final first = owner.inspect((await owner.prepare())!, confirmed: true);
+    await t.pump();
+    final stale = entry(t, 'Stop source read');
+    await owner.cancel();
+    await first;
+    host.gate = null;
+    await readSource(owner);
+    final planning = owner.preparePlanning(sourceInspection);
+    expect(owner.canStop, isTrue);
+    stale();
+    final review = await planning;
+    expect(review, isNotNull);
+    expect(owner.observationCurrent, isTrue);
+    expect(owner.store.readBusy, isFalse);
+    await owner.reviewPlanning(review!, confirmed: false);
+    expect(owner.canPreparePlanning, isTrue);
+    expect(host.calls, 2);
+    expect(host.cancels, 1);
+    await t.pumpWidget(const SizedBox());
+  });
 
   for (final (first, reply, second, confirm) in [
     (target, use, source, read),

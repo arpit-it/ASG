@@ -234,6 +234,15 @@ class ImportedCommitRelationController extends BaseController {
     }
   }
 
+  /// A retained Stop must only cancel the displayed relationship read.
+  Future<void> Function()? get stopAction {
+    if (!canStop) return null;
+    final generation = _generation;
+    return () async {
+      if (generation == _generation) await cancel();
+    };
+  }
+
   Future<void> cancel() async {
     if (!canStop) return;
     _stopped = true;

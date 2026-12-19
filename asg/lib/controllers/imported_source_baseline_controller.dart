@@ -79,7 +79,10 @@ class ImportedSourceBaselineController extends BaseController {
     }
   }
 
-  Future<void> recheck({ConfirmBaselineRead? confirm}) async {
+  Future<void> recheck({
+    ConfirmBaselineRead? confirm,
+    bool Function()? approvalCurrent,
+  }) async {
     if (isDisposed || _busy || _cleanupUncertain) return;
     if (!supported) {
       _error = 'Contained source reads are unavailable on this host.';
@@ -118,6 +121,12 @@ class ImportedSourceBaselineController extends BaseController {
         return;
       }
       await store.verify(selection, () => _alive(generation));
+      _alive(generation);
+      // The final saved-input check can outlast the approving page.
+      if (approvalCurrent != null && !approvalCurrent()) {
+        _error = 'Baseline read cancelled.';
+        return;
+      }
       _alive(generation);
       final observation = await _host.inspect(selection.request);
       _alive(generation);
@@ -170,6 +179,15 @@ class ImportedSourceBaselineController extends BaseController {
       _busy = false;
       update();
     }
+  }
+
+  /// A retained Stop must not cancel another operation before repaint.
+  Future<void> Function()? get stopAction {
+    if (!canStop) return null;
+    final generation = _generation;
+    return () async {
+      if (generation == _generation) await cancel();
+    };
   }
 
   Future<void> cancel() async {

@@ -106,7 +106,10 @@ class ImportedCommitComparisonController extends BaseController {
     }
   }
 
-  Future<void> recheck({ConfirmCommitRead? confirm}) async {
+  Future<void> recheck({
+    ConfirmCommitRead? confirm,
+    bool Function()? approvalCurrent,
+  }) async {
     if (isDisposed || _busy || _cleanupUncertain) return;
     if (!supported) {
       _error = 'Immutable commit reads are unavailable on this host.';
@@ -152,6 +155,12 @@ class ImportedCommitComparisonController extends BaseController {
         return;
       }
       await store.verify(selection, () => _alive(generation));
+      _alive(generation);
+      // The final saved-input check can outlast the approving page.
+      if (approvalCurrent != null && !approvalCurrent()) {
+        _error = 'Commit read cancelled.';
+        return;
+      }
       _alive(generation);
       final observation = await _host.inspect(selection.request);
       _alive(generation);
@@ -257,6 +266,15 @@ class ImportedCommitComparisonController extends BaseController {
     // Final notification can synchronously dispose/replace the owner or change
     // captured inputs. Recheck after it before handing data to the caller.
     return canPreparePlanning ? captured : null;
+  }
+
+  /// A retained Stop must not cancel another operation before repaint.
+  Future<void> Function()? get stopAction {
+    if (!canStop) return null;
+    final generation = _generation;
+    return () async {
+      if (generation == _generation) await cancel();
+    };
   }
 
   Future<void> cancel() async {
