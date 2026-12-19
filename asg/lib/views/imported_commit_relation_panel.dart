@@ -172,9 +172,9 @@ class _ImportedCommitRelationPanelState
           onPressed: _entry(),
           child: const Text('Review commit relationship'),
         ),
-        if (controller.canStop)
+        if (controller.stopAction case final stop?)
           TextButton(
-            onPressed: controller.cancel,
+            onPressed: stop,
             child: const Text('Stop relationship read'),
           ),
         if (controller.busy) const LinearProgressIndicator(),

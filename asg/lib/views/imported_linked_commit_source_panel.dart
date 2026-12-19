@@ -518,9 +518,9 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
                       : null,
                   child: const Text('Review linked-source planning'),
                 ),
-              if (controller.canStop)
+              if (controller.stopAction case final stop?)
                 OutlinedButton(
-                  onPressed: controller.cancel,
+                  onPressed: stop,
                   child: const Text('Stop source read'),
                 ),
             ],

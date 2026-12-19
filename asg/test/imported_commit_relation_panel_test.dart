@@ -49,6 +49,50 @@ Future<void> _show(
 }
 
 void main() {
+  testWidgets('retained Stop cannot cancel the next relationship read', (
+    t,
+  ) async {
+    final (_, _, host, owner) = await relationWidgetFixture();
+    await _show(t, owner);
+    VoidCallback stop() => t
+        .widget<TextButton>(
+          find.widgetWithText(TextButton, 'Stop relationship read'),
+        )
+        .onPressed!;
+    host.gate = Completer();
+    final first = owner.inspect((await owner.prepare())!, confirmed: true);
+    await t.pump();
+    expect(host.calls, 1);
+    final stale = stop();
+    host.gate!.complete();
+    await first;
+    final previous = owner.observation!;
+
+    // The first operation finished but its Stop is still on screen.
+    host.gate = Completer();
+    final next = owner.inspect((await owner.prepare())!, confirmed: true);
+    await t.idle();
+    expect(host.calls, 2);
+    stale();
+    await t.pump();
+    expect(host.cancels, 0);
+    expect(owner.canStop, isTrue);
+
+    final current = stop();
+    current();
+    current();
+    await t.pumpAndSettle();
+    await next;
+    expect(host.cancels, 1);
+    expect(owner.store.readBusy, isFalse);
+    expect(owner.observation, same(previous));
+    expect(owner.observationCurrent, isFalse);
+    expect(owner.canPrepare, isTrue);
+    await t.pumpWidget(const SizedBox());
+    expect(owner.isDisposed, isTrue);
+    expect(current, returnsNormally);
+  });
+
   testWidgets(
     'retired confirmation cannot open after the prepare notification',
     (tester) async {

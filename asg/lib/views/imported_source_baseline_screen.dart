@@ -28,45 +28,58 @@ class _ImportedSourceBaselineScreenState
     super.dispose();
   }
 
-  Future<void> _recheck() async {
-    final owner = c;
+  bool _currentPage(ImportedSourceBaselineController owner) =>
+      mounted &&
+      identical(owner, c) &&
+      !owner.isDisposed &&
+      ModalRoute.of(context)?.isCurrent == true;
+
+  void _answer(BuildContext dialog, bool approved) {
+    if (dialog.mounted && ModalRoute.of(dialog)?.isCurrent == true) {
+      Navigator.pop(dialog, approved);
+    }
+  }
+
+  Future<void> _recheck(ImportedSourceBaselineController owner) async {
+    if (!_currentPage(owner)) return;
     await owner.recheck(
+      approvalCurrent: () => _currentPage(owner),
       confirm: (ProjectSourceReadRequest request) async {
-        if (!mounted || !identical(owner, c) || owner.isDisposed) return false;
-        return await showDialog<bool>(
-              context: context,
-              builder: (context) => AlertDialog(
-                title: const Text('Read captured files again?'),
-                content: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text(
-                        'Read only these selected files through the packaged contained reader. No source files are changed, no project commands or model requests run, and no result is saved. A point-in-time byte match grants no editing or current approval.',
-                      ),
-                      SelectableText('Folder: ${request.root}'),
-                      SelectableText('Configured Python: ${request.python}'),
-                      for (final path in request.selectedPaths) Text(path),
-                      const Text(
-                        '1–4 selected Dart files; 32 KiB each / 64 KiB total. Stop waits for owned cleanup.',
-                      ),
-                    ],
+        if (!_currentPage(owner)) return false;
+        final approved = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Read captured files again?'),
+            content: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Read only these selected files through the packaged contained reader. No source files are changed, no project commands or model requests run, and no result is saved. A point-in-time byte match grants no editing or current approval.',
                   ),
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context, false),
-                    child: const Text('Cancel'),
-                  ),
-                  FilledButton(
-                    onPressed: () => Navigator.pop(context, true),
-                    child: const Text('Read selected files'),
+                  SelectableText('Folder: ${request.root}'),
+                  SelectableText('Configured Python: ${request.python}'),
+                  for (final path in request.selectedPaths) Text(path),
+                  const Text(
+                    '1–4 selected Dart files; 32 KiB each / 64 KiB total. Stop waits for owned cleanup.',
                   ),
                 ],
               ),
-            ) ??
-            false;
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => _answer(context, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => _answer(context, true),
+                child: const Text('Read selected files'),
+              ),
+            ],
+          ),
+        );
+        return approved == true && _currentPage(owner);
       },
     );
   }
@@ -75,7 +88,8 @@ class _ImportedSourceBaselineScreenState
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: c,
     builder: (context, _) {
-      final result = c.comparison;
+      final owner = c;
+      final result = owner.comparison;
       return Scaffold(
         appBar: AppBar(title: const Text('Recheck captured source baseline')),
         body: ListView(
@@ -101,11 +115,11 @@ class _ImportedSourceBaselineScreenState
               runSpacing: 8,
               children: [
                 FilledButton(
-                  onPressed: c.canRecheck ? _recheck : null,
+                  onPressed: owner.canRecheck ? () => _recheck(owner) : null,
                   child: const Text('Recheck captured files'),
                 ),
                 OutlinedButton(
-                  onPressed: c.canStop ? c.cancel : null,
+                  onPressed: owner.stopAction,
                   child: const Text('Stop'),
                 ),
               ],

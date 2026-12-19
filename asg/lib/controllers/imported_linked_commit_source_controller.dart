@@ -624,6 +624,15 @@ class ImportedLinkedCommitSourceController extends BaseController {
     return pending;
   }
 
+  /// Keep Stop with its displayed operation across reads and planning reviews.
+  Future<void> Function()? get stopAction {
+    if (!canStop) return null;
+    final generation = _generation;
+    return () async {
+      if (generation == _generation) await cancel();
+    };
+  }
+
   Future<void> cancel() {
     final existing = _cancelFuture;
     if (existing != null) {

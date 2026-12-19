@@ -48,71 +48,95 @@ class _ImportedCommitComparisonScreenState
     super.dispose();
   }
 
-  Future<void> _recheck() async {
-    final owner = c;
+  bool _currentPage(ImportedCommitComparisonController owner) =>
+      mounted &&
+      identical(owner, c) &&
+      !owner.isDisposed &&
+      ModalRoute.of(context)?.isCurrent == true;
+
+  void _answer(BuildContext dialog, bool approved) {
+    if (dialog.mounted && ModalRoute.of(dialog)?.isCurrent == true) {
+      Navigator.pop(dialog, approved);
+    }
+  }
+
+  Future<void> _recheck(ImportedCommitComparisonController owner) async {
+    if (!_currentPage(owner)) return;
     await owner.recheck(
+      approvalCurrent: () => _currentPage(owner),
       confirm: (ImportedCommitReadRequest request) async {
-        if (!mounted || !identical(owner, c) || owner.isDisposed) return false;
-        return await showDialog<bool>(
-              context: context,
-              builder: (context) => AlertDialog(
-                title: const Text('Read selected commit content?'),
-                content: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text(
-                        'Read the selected file content from this exact commit and inspect its complete bounded tree metadata. Working files, index, refs and saved history stay unchanged. No model requests or project commands run. No result is saved. Matching captured bytes grants no copying, editing or plan approval.',
-                      ),
-                      SelectableText('Folder: ${request.root}'),
-                      SelectableText('Commit: ${request.commit}'),
-                      SelectableText('Configured Python: ${request.python}'),
-                      for (final path in request.selectedPaths) Text(path),
-                      const Text(
-                        '1–4 selected Dart files; 32 KiB each / 64 KiB total. Commit tree metadata: up to 2048 files and 128 directories. A simple direct Git layout is required. Stop waits for owned cleanup.',
-                      ),
-                    ],
+        if (!_currentPage(owner)) return false;
+        final approved = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Read selected commit content?'),
+            content: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Read the selected file content from this exact commit and inspect its complete bounded tree metadata. Working files, index, refs and saved history stay unchanged. No model requests or project commands run. No result is saved. Matching captured bytes grants no copying, editing or plan approval.',
                   ),
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context, false),
-                    child: const Text('Cancel'),
-                  ),
-                  FilledButton(
-                    onPressed: () => Navigator.pop(context, true),
-                    child: const Text('Read commit content'),
+                  SelectableText('Folder: ${request.root}'),
+                  SelectableText('Commit: ${request.commit}'),
+                  SelectableText('Configured Python: ${request.python}'),
+                  for (final path in request.selectedPaths) Text(path),
+                  const Text(
+                    '1–4 selected Dart files; 32 KiB each / 64 KiB total. Commit tree metadata: up to 2048 files and 128 directories. A simple direct Git layout is required. Stop waits for owned cleanup.',
                   ),
                 ],
               ),
-            ) ??
-            false;
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => _answer(context, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => _answer(context, true),
+                child: const Text('Read commit content'),
+              ),
+            ],
+          ),
+        );
+        return approved == true && _currentPage(owner);
       },
     );
   }
 
-  Future<void> _preparePlanning() async {
+  VoidCallback? _planningAction() {
     final owner = c;
+    final comparison = owner.comparison;
     final inspection = widget.inspection;
     final onPlan = widget.onPlan;
-    if (inspection == null) return;
-    final captured = await owner.preparePlanning(inspection);
-    if (mounted &&
-        identical(owner, c) &&
-        !owner.isDisposed &&
-        captured != null &&
-        identical(inspection, widget.inspection) &&
-        identical(onPlan, widget.onPlan)) {
-      onPlan?.call(captured);
+    if (comparison == null ||
+        inspection == null ||
+        onPlan == null ||
+        !owner.canPreparePlanning) {
+      return null;
     }
+
+    bool current() =>
+        _currentPage(owner) &&
+        identical(comparison, owner.comparison) &&
+        identical(inspection, widget.inspection) &&
+        identical(onPlan, widget.onPlan) &&
+        owner.canPreparePlanning;
+
+    return () async {
+      if (!current()) return;
+      final captured = await owner.preparePlanning(inspection);
+      if (captured != null && current()) onPlan(captured);
+    };
   }
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: c,
     builder: (context, _) {
-      final result = c.comparison;
+      final owner = c;
+      final result = owner.comparison;
       return Scaffold(
         appBar: AppBar(
           title: const Text('Compare captured files with a commit'),
@@ -151,18 +175,18 @@ class _ImportedCommitComparisonScreenState
               runSpacing: 8,
               children: [
                 FilledButton(
-                  onPressed: c.canRecheck ? _recheck : null,
+                  onPressed: owner.canRecheck ? () => _recheck(owner) : null,
                   child: const Text('Compare with commit'),
                 ),
                 OutlinedButton(
-                  onPressed: c.canStop ? c.cancel : null,
+                  onPressed: owner.stopAction,
                   child: const Text('Stop'),
                 ),
               ],
             ),
             if (widget.inspection != null && widget.onPlan != null)
               OutlinedButton(
-                onPressed: c.canPreparePlanning ? _preparePlanning : null,
+                onPressed: _planningAction(),
                 child: const Text('Review committed source and plan'),
               ),
             if (c.busy) const LinearProgressIndicator(),
