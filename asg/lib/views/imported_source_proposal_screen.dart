@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../controllers/imported_source_proposal_controller.dart';
+import '../models/imported_source_proposal.dart';
 import '../models/imported_source_proposal_record.dart';
 import 'source_diff_view.dart';
 
@@ -26,7 +27,8 @@ class ImportedSourceProposalScreen extends StatefulWidget {
 class _ImportedSourceProposalScreenState
     extends State<ImportedSourceProposalScreen> {
   final _replacement = TextEditingController();
-  late String _path;
+  late String _path, _lastReplacement;
+  int _draftRevision = 0;
   final _drafts = <String, TextEditingValue>{};
   bool _showSaved = false;
   ImportedSourceProposalController get c => widget.controller;
@@ -34,13 +36,15 @@ class _ImportedSourceProposalScreenState
     _drafts.clear();
     _showSaved = c.historyOnly;
     _path = c.context?.files.first.path ?? '';
-    _replacement.text = c.context?.files.first.text ?? '';
+    _lastReplacement = c.context?.files.first.text ?? '';
+    _replacement.text = _lastReplacement;
     unawaited(c.load());
   }
 
   @override
   void initState() {
     super.initState();
+    _replacement.addListener(_replacementChanged);
     _reset();
   }
 
@@ -55,43 +59,85 @@ class _ImportedSourceProposalScreenState
 
   @override
   void dispose() {
+    _replacement.removeListener(_replacementChanged);
     _replacement.dispose();
     c.dispose();
     super.dispose();
   }
 
-  Future<void> _save() async {
-    final owner = c, proposal = c.proposal;
-    if (proposal == null || !owner.canSave) return;
+  void _replacementChanged() {
+    // Include programmatic edits and reversals, but ignore cursor movement.
+    if (_replacement.text == _lastReplacement) return;
+    _lastReplacement = _replacement.text;
+    _draftRevision++;
+    c.invalidateDraft();
+  }
+
+  bool _currentRoute(BuildContext target) =>
+      target.mounted && ModalRoute.of(target)?.isCurrent == true;
+
+  bool _showing(ImportedSourceProposalController owner) =>
+      mounted &&
+      identical(owner, c) &&
+      !owner.isDisposed &&
+      _currentRoute(context);
+
+  void _answer(BuildContext dialog, bool agreed) {
+    if (_currentRoute(dialog)) Navigator.pop(dialog, agreed);
+  }
+
+  Future<void> _preview(ImportedSourceProposalController owner) async {
+    if (!_showing(owner)) return;
+    final revision = _draftRevision;
+    await owner.preview(_path, _replacement.text);
+    if (mounted && identical(owner, c) && revision != _draftRevision) {
+      owner.invalidateDraft();
+    }
+  }
+
+  Future<void> _save(
+    ImportedSourceProposalController owner,
+    ImportedSourceProposal proposal,
+    int revision,
+  ) async {
+    bool current() =>
+        _showing(owner) &&
+        revision == _draftRevision &&
+        identical(owner.proposal, proposal) &&
+        proposal.source.path == _path &&
+        proposal.replacement == _replacement.text;
+    if (!current() || !owner.canSave) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Save comparison locally?'),
-        content: const Text(
-          'This stores the captured source text, full reviewed plan and proposed replacement in app records, replacing the previous saved comparison for this folder. The complete saved record must fit 256 KiB; oversized records are refused without truncation. It does not change source files or grant current approval, model sharing or execution permission.',
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SelectableText('Target: ${proposal.source.path}'),
+            SelectableText('Proposal SHA-256: ${proposal.digest}'),
+            const Text(
+              'This stores the captured source text, full reviewed plan and proposed replacement in app records, replacing the previous saved comparison for this folder. The complete saved record must fit 256 KiB; oversized records are refused without truncation. It does not change source files or grant current approval, model sharing or execution permission.',
+            ),
+          ],
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Save comparison'),
           ),
         ],
       ),
     );
-    if (confirmed != true ||
-        !mounted ||
-        !identical(owner, c) ||
-        owner.isDisposed) {
-      return;
-    }
+    if (confirmed != true || !current()) return;
     await owner.save(proposal);
-    if (mounted &&
-        identical(owner, c) &&
-        owner.saved?.proposal.matches(proposal) == true) {
+    if (current() && owner.saved?.proposal.matches(proposal) == true) {
       setState(() => _showSaved = true);
     }
   }
@@ -123,7 +169,8 @@ class _ImportedSourceProposalScreenState
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: c,
     builder: (context, _) {
-      final proposal = c.proposal, saved = c.saved;
+      final owner = c, revision = _draftRevision;
+      final proposal = owner.proposal, saved = owner.saved;
       if (c.historyOnly) {
         return Scaffold(
           appBar: AppBar(title: const Text('Saved source comparison')),
@@ -174,19 +221,27 @@ class _ImportedSourceProposalScreenState
               onChanged: c.busy
                   ? null
                   : (value) {
-                      if (value == null || value == _path || c.busy) return;
+                      if (value == null ||
+                          value == _path ||
+                          !_showing(owner) ||
+                          owner.busy) {
+                        return;
+                      }
                       setState(() {
                         _drafts[_path] = _replacement.value;
                         _path = value;
-                        _replacement.value =
+                        final replacement =
                             _drafts[value] ??
                             TextEditingValue(
                               text: c.context!.files
                                   .singleWhere((f) => f.path == value)
                                   .text,
                             );
+                        _lastReplacement = replacement.text;
+                        _replacement.value = replacement;
+                        _draftRevision++;
                       });
-                      c.invalidateDraft();
+                      owner.invalidateDraft();
                     },
             ),
             TextField(
@@ -198,7 +253,16 @@ class _ImportedSourceProposalScreenState
                 labelText: 'Proposed contents (transient)',
                 helperText: '16 KiB UTF-8 / 500 lines. Oversized input is refused, never truncated.',
               ),
-              onChanged: (_) => c.invalidateDraft(),
+              onChanged: (value) {
+                if (mounted &&
+                    identical(owner, c) &&
+                    revision == _draftRevision &&
+                    identical(owner.proposal, proposal) &&
+                    value != _replacement.text) {
+                  _draftRevision++;
+                  owner.invalidateDraft();
+                }
+              },
             ),
             const SizedBox(height: 12),
             Wrap(
@@ -206,7 +270,9 @@ class _ImportedSourceProposalScreenState
               runSpacing: 8,
               children: [
                 FilledButton(
-                  onPressed: c.canSave ? _save : null,
+                  onPressed: owner.canSave && proposal != null
+                      ? () => _save(owner, proposal, revision)
+                      : null,
                   child: const Text('Save comparison locally'),
                 ),
                 OutlinedButton(
@@ -216,9 +282,7 @@ class _ImportedSourceProposalScreenState
                   child: const Text('Open saved comparison'),
                 ),
                 FilledButton(
-                  onPressed: c.canPreview
-                      ? () => c.preview(_path, _replacement.text)
-                      : null,
+                  onPressed: c.canPreview ? () => _preview(owner) : null,
                   child: const Text('Preview read-only diff'),
                 ),
                 OutlinedButton(

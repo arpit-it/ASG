@@ -42875,3 +42875,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 CE01-CPN1 and LPN1 / #404 proposal Save consent delivered by PR #1386 at signed main e4c13557529643b941e8576eb2419f97a7b16943. Fresh review 6424227484 covered df67c8435cd502013af47971489358aadfe619ac. Actions 50499712451 passed.
   - **F20 CE01-LPN1 and JO1 / #404 proposal cancellation** — Started. Reject retained Stop across later linked and joint loads, previews and saves. Fresh Stop must work once and retain ownership until settlement. Preserve the last saved proposal.
+
+  - F20 CE01-LPN1 and JO1 / #404 proposal cancellation delivered by PR #1387 at signed main 4ce315043b9e85edadb162a3e2587535b50f09a4. Fresh review 6424539936 covered bcc0f4afb61859591d946e5a1d40bda5082caadf. Actions 50505322970 passed.
+  - **F20 CE01-SPN1 / #404 source proposal Save** — Started. Bind Save to the displayed owner, dialog, path and draft revision. Ignore stale replies and edits reversed during preview. Fresh permission saves once.
