@@ -99,9 +99,9 @@ class _ImportedCommitCopyRecheckScreenState
                     : null,
                 child: const Text('Recheck current copy'),
               ),
-              if (c.canStop)
+              if (c.stopAction case final stop?)
                 FilledButton(
-                  onPressed: c.stop,
+                  onPressed: stop,
                   child: const Text('Stop recheck'),
                 ),
             ],
