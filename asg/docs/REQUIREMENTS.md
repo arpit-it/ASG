@@ -42855,3 +42855,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F20 CE01-ECL1 and LECL1 / #404 edited-copy comparison controls delivered by PR #1380 on signed main `7c77a51b`. Fresh review 6422614277 and required GitHub Actions run 50467039151 covered `7aee4dab`.
 
   - **F20 CE01-CRL1, LRL1 and JO1 / #404, bind Stop to each saved-copy recheck** — Started. Ignore retained Stop from a previous direct, linked or joint read. A fresh Stop cancels once, holds ownership through settlement and preserves historical observations without writes.
+
+  - F20 CE01-CRL1, LRL1 and JO1 / #404 saved-copy recheck controls delivered by PR #1381 on signed main `e847bec4`. Fresh review 6422777279 and required GitHub Actions run 50471060659 covered `ce9fe6a2`.
+
+  - **F20 CE01-CL1 and LC1 / #404, keep copy and recovery replies on the current dialog** — Started. Ignore dismissed replies and withdrawn inspection confirmations. Require the same owner and displayed inputs. Fresh permission still creates one copy or acknowledges the inspected pending record without replay.
