@@ -371,11 +371,8 @@ class _ImportedCommitCopyScreenState extends State<ImportedCommitCopyScreen> {
                   onPressed: c.busy ? null : c.load,
                   child: const Text('Reload copy inputs and history'),
                 ),
-                if (c.canStop)
-                  FilledButton(
-                    onPressed: c.stop,
-                    child: const Text('Stop copy'),
-                  ),
+                if (c.stopAction case final stop?)
+                  FilledButton(onPressed: stop, child: const Text('Stop copy')),
                 if (c.canAcknowledge)
                   OutlinedButton(
                     onPressed: _acknowledgeAction(),
