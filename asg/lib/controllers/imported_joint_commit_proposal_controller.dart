@@ -212,6 +212,15 @@ class ImportedJointCommitProposalController extends BaseController {
     if (!busy) update();
   }
 
+  /// A later operation can start before the previous Stop button repaints.
+  VoidCallback? get stopAction {
+    if (!canStop) return null;
+    final generation = _generation;
+    return () {
+      if (generation == _generation) stop();
+    };
+  }
+
   void stop() {
     if (!canStop) return;
     _generation++;

@@ -49,6 +49,16 @@ class ImportedLinkedCommitProposalController extends BaseController {
   bool _stopped = false, _consumed = false;
   Object? _lease;
   bool get canStop => !isDisposed && _busy && !_stopped;
+
+  /// A later load, preview or save can start before Stop repaints.
+  void Function()? get stopAction {
+    if (!canStop) return null;
+    final generation = _generation;
+    return () {
+      if (generation == _generation) stop();
+    };
+  }
+
   void stop() {
     if (!canStop) return;
     _stopped = true;
