@@ -34,6 +34,7 @@ final class JointDiagnosticsFinalReview {
   );
 
   final Object _owner;
+  final Object _snapshot = Object();
   final int _generation;
   final JointDiagnosticsPreview preview;
   final JointDiagnosticsReviewDetails details;
@@ -422,6 +423,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
 
   final Object _reviewOwner = Object();
   int? _matchedGeneration;
+  Object? _settledSnapshot;
 
   /// Silent during build. The snapshot contains no request or permission.
   JointDiagnosticsFinalReview? get finalReview {
@@ -557,7 +559,30 @@ class ImportedJointDartSdkReviewController extends BaseController {
       if (_matchedGeneration == generation) _matchedGeneration = null;
       return null;
     }
+    // A listener can inspect the result and still withdraw it during update.
+    _settledSnapshot = matched._snapshot;
     return matched;
+  }
+
+  /// Consume the exact snapshot returned by [verifyFinalReview]. Snapshots
+  /// taken by listeners are display-only. This rebuilds data without granting
+  /// file access, staging, or execution.
+  Future<JointDartStagingRequest?> takeVerifiedOriginalRequest(
+    JointDiagnosticsFinalReview verified,
+  ) {
+    final receipt = _result;
+    if (receipt == null ||
+        !verified.savedInputsMatched ||
+        !identical(verified._snapshot, _settledSnapshot) ||
+        !isFinalReviewCurrent(verified)) {
+      return Future.value(null);
+    }
+    return _preparePreview(
+      receipt,
+      recheck: verified.preview,
+      forOriginal: true,
+      verified: verified,
+    );
   }
 
   void _notifyHandoff(int generation) {
@@ -573,6 +598,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
     ImportedJointDartSdkReviewObservation expected, {
     JointDiagnosticsPreview? recheck,
     bool forOriginal = false,
+    JointDiagnosticsFinalReview? verified,
   }) async {
     final review = _request;
     final selected = _selected;
@@ -594,6 +620,14 @@ class ImportedJointDartSdkReviewController extends BaseController {
         previousGeneration != _generation) {
       return null;
     }
+    if (verified != null &&
+        (!_ownsReview(verified) ||
+            saved?.details != verified.details ||
+            saved?.file != verified.file)) {
+      return null;
+    }
+    // Consume this generation before any notification or asynchronous work.
+    _settledSnapshot = null;
     final generation = ++_generation;
     void requireCurrent() {
       _success(generation);
@@ -634,7 +668,8 @@ class ImportedJointDartSdkReviewController extends BaseController {
       );
       final details = recheck == null ? null : data.reviewDetails;
       if ((recheck != null && preview != recheck) ||
-          (forOriginal && details != saved?.details)) {
+          (forOriginal && details != saved?.details) ||
+          (verified != null && data.fileDetails != verified.file)) {
         throw JointSdkSelectionUnconfirmed();
       }
       _diagnosticsPreview = (

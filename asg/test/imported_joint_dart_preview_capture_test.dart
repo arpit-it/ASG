@@ -71,6 +71,23 @@ void main() {
       expect(bytes, orderedEquals(utf8.encode(packet.requestJson)));
       expect(owner.diagnosticsReview, checked);
       expect(records.writes, hasLength(count + 4));
+
+      await owner.reviewFileChanges(receipt, shown);
+      final match = (await owner.verifyFinalReview(owner.finalReview!))!;
+      final taken = (await owner.takeVerifiedOriginalRequest(match))!;
+      expect(taken.requestJson, packet.requestJson);
+      expect(taken.request.fileDetails, match.file);
+      final bound = ImportedLinkedDartTransportPayload.captureJoint(
+        launch: launch,
+        request: taken.request,
+        assets: assets,
+      );
+      expect(
+        bound.files.singleWhere((f) => f.name == 'request.json').bytes,
+        orderedEquals(bytes),
+      );
+      expect(await owner.takeVerifiedOriginalRequest(match), isNull);
+      expect(records.writes, hasLength(count + 10));
       expect(records.writes, everyElement(isEmpty));
       expect(records.values, before);
       expect(owner.store.readBusy, isFalse);
@@ -352,6 +369,162 @@ void _capturedPreviewTests() {
     return owner.finalReview!;
   }
 
+  Future<JointDiagnosticsFinalReview> matchFile() async =>
+      (await owner.verifyFinalReview(await reviewFile()))!;
+
+  test('one settled match yields one fresh inert original request', () async {
+    final review = await reviewFile();
+    final initial = Map.of(records.values), writes = records.writes.length;
+    expect(await owner.takeVerifiedOriginalRequest(review), isNull);
+    expect(records.writes, hasLength(writes));
+
+    Future<JointDartStagingRequest?>? premature;
+    late JointDiagnosticsFinalReview witnessed;
+    void duringPublication() {
+      final pending = owner.finalReview;
+      if (pending == null || !pending.savedInputsMatched) return;
+      owner.removeListener(duringPublication);
+      witnessed = pending;
+      premature = owner.takeVerifiedOriginalRequest(pending);
+    }
+
+    owner.addListener(duringPublication);
+    final checked = (await owner.verifyFinalReview(review))!;
+    expect(premature, isNotNull);
+    expect(await premature, isNull);
+    expect(await owner.takeVerifiedOriginalRequest(witnessed), isNull);
+    expect(records.writes, hasLength(writes + 2));
+    final prior = latest;
+    final pending = owner.takeVerifiedOriginalRequest(checked);
+    expect(owner.isFinalReviewCurrent(checked), isFalse);
+    expect(await owner.takeVerifiedOriginalRequest(checked), isNull);
+    final packet = (await pending)!;
+    expect(await owner.takeVerifiedOriginalRequest(checked), isNull);
+    expect(records.writes, hasLength(writes + 4));
+    expect(latest, isNot(same(prior)));
+    expect(packet.requestJson, first.requestJson);
+    expect(packet.digest, checked.preview.digest);
+    expect(packet.request.reviewDetails, checked.details);
+    expect(packet.request.fileDetails, checked.file);
+    expect(packet.establishesOwnership, isFalse);
+    expect(packet.authorizesRead, isFalse);
+    expect(packet.authorizesExecution, isFalse);
+    expect(packet.request.authorizesMutation, isFalse);
+    final launch = jointLaunch(first);
+    final payload = ImportedLinkedDartTransportPayload.captureJoint(
+      launch: launch,
+      request: packet.request,
+      assets: assets,
+    );
+    expect(jsonDecode(launch.contextJson)['version'], 5);
+    final file = payload.files.singleWhere((f) => f.name == 'request.json');
+    expect(file.bytes, orderedEquals(utf8.encode(first.requestJson)));
+    expect(file.digest, checked.preview.digest);
+    expect(records.values, initial);
+    expect(owner.result, same(original.receipt));
+  });
+
+  test('an identical replacement cannot reuse an old match', () async {
+    final earlier = await matchFile(), fresh = await matchFile();
+    expect(earlier.preview, fresh.preview);
+    final count = records.writes.length;
+    expect(await owner.takeVerifiedOriginalRequest(earlier), isNull);
+    expect(owner.isFinalReviewCurrent(fresh), isTrue);
+    final other = owner.store.acquire();
+    try {
+      expect(await owner.takeVerifiedOriginalRequest(fresh), isNull);
+      owner.store.requireLease(other);
+    } finally {
+      owner.store.release(other);
+    }
+    expect(records.writes, hasLength(count));
+    expect(
+      (await owner.takeVerifiedOriginalRequest(fresh))!.digest,
+      fresh.preview.digest,
+    );
+  });
+
+  test('a witnessed change permanently retires a verified review', () async {
+    final checked = await matchFile();
+    final count = records.writes.length;
+    final value = records.values[InspectedFolderStore.key]!;
+    records.values[InspectedFolderStore.key] = '[]';
+    expect(await owner.takeVerifiedOriginalRequest(checked), isNull);
+    records.values[InspectedFolderStore.key] = value;
+    expect(await owner.takeVerifiedOriginalRequest(checked), isNull);
+    expect(records.writes, hasLength(count));
+    expect(owner.result, same(original.receipt));
+    expect(owner.resultCurrent, isFalse);
+  });
+
+  for (final failure in [1, 2]) {
+    test(
+      'a durable conflict at handoff check $failure consumes the match',
+      () async {
+        final checked = await matchFile();
+        final initial = Map.of(records.values);
+        var checks = 0;
+        records.beforeCommit = () {
+          if (++checks == failure) throw StateError('durable mismatch');
+        };
+        expect(await owner.takeVerifiedOriginalRequest(checked), isNull);
+        expect(await owner.takeVerifiedOriginalRequest(checked), isNull);
+        expect(checks, failure);
+        expect(owner.resultCurrent, isFalse);
+        expect(owner.result, same(original.receipt));
+        expect(records.values, initial);
+      },
+    );
+  }
+
+  for (final mode in [
+    'Stop',
+    'discard',
+    'edit',
+    'dispose',
+    'worker',
+    'replace',
+  ]) {
+    test('verified original request withdrawn on final $mode', () async {
+      final checked = await matchFile();
+      Object? lease;
+      Future<void>? followup;
+      void withdraw() {
+        if (owner.busy) return;
+        owner.removeListener(withdraw);
+        switch (mode) {
+          case 'Stop':
+            followup = owner.stop();
+          case 'discard':
+            owner.discardDiagnosticsRequest(original.receipt, displayed);
+          case 'edit':
+            owner.sdkFolderEdited();
+          case 'dispose':
+            owner.dispose();
+          case 'worker':
+            lease = owner.store.acquire();
+          case 'replace':
+            followup = owner.reviewFileChanges(original.receipt, displayed);
+        }
+      }
+
+      owner.addListener(withdraw);
+      try {
+        expect(await owner.takeVerifiedOriginalRequest(checked), isNull);
+        await followup;
+        expect(owner.result, same(original.receipt));
+        if (mode == 'worker') owner.store.requireLease(lease!);
+        if (mode == 'Stop') expect(owner.preparationStopped, isTrue);
+        if (mode == 'replace') expect(owner.finalReview!.preview, displayed);
+      } finally {
+        if (lease != null) owner.store.release(lease!);
+      }
+      final count = records.writes.length;
+      expect(await owner.takeVerifiedOriginalRequest(checked), isNull);
+      expect(records.writes, hasLength(count));
+    });
+  }
+
   test(
     'one confirmation verifies exactly the displayed file and SDK',
     () async {
@@ -517,6 +690,13 @@ void _capturedPreviewTests() {
       expect(await other.verifyFinalReview(review), isNull);
       expect(records.writes, hasLength(writes));
       expect(other.checkFinalReviewAction(own), isTrue);
+
+      final foreign = (await owner.verifyFinalReview(review))!;
+      final current = (await other.verifyFinalReview(own))!;
+      final before = records.writes.length;
+      expect(await other.takeVerifiedOriginalRequest(foreign), isNull);
+      expect(other.isFinalReviewCurrent(current), isTrue);
+      expect(records.writes, hasLength(before));
     },
   );
 

@@ -42759,3 +42759,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F20-JO1 / #404 explicit verification of displayed saved inputs delivered by PR #1356 on signed main `d2f01098`. Fresh review 6419356797 and required GitHub Actions run 50405647920 covered `12cb245f`.
 
   - **F20-JR1 / #404, retire an original-copy recheck after a saved input change** — Started. A witnessed selection conflict must keep the old confirmation and result retired after the bytes are restored. Withdraw stale paths on tap and every dialog return. Block late success during an active read. Preserve historical observations, Stop and lease ownership. A stale callback cannot retire a replacement with the same digest. Require reload and fresh consent.
+
+  - F20-JR1 / #404 original copy recheck withdrawal delivered by PR #1357 on signed main `f3c74fba`. Fresh review 6419429681 and required GitHub Actions run 50406810865 covered `bf38062a`.
+
+  - **F20-JO1 / #404, bind one data-only request to the completed verification** — Started. Require the original owner and the completed saved-input match before handing off the reviewed file and SDK. Only the exact verified review can supply one inert request with the same bytes. Refuse a pending match notification, duplicate use, equal-digest replacement, foreign owner, conflict at either comparison, Stop, discard and loss of ownership. Preserve ordinary review, historical evidence and every no-authority flag. No new UI, staging, native invocation or execution.
