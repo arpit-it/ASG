@@ -42783,3 +42783,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F20-JD1 and F20-JE1 / #404 displayed review and copy entry delivered by PR #1362 on signed main `d6129cad`. Fresh review 6420509913 and required GitHub Actions run 50422387761 covered `038786f4`.
 
   - **F20-JO1 / #404, match diagnostic locations to the reviewed text** — Started. Joint Dart and Python supplied results must agree on the one-based line and UTF-16 column at the zero-based start offset. Refuse contradictory locations including ones that fall within the old independent ranges. Check mixed line endings, blank lines, multi-unit characters, end of file, out-of-order findings and a verified review. Preserve valid wire bytes, existing limits, linked behavior and all approval boundaries.
+
+  - F20-JO1 / #404 supplied diagnostic positions delivered by PR #1363 on signed main `f7b1122a`. Fresh review 6420566425 and required GitHub Actions run 50423334761 covered `68d257f0`.
+
+  - **F20-JV1 / #404, pin comparison entry to the prepared copy on screen** — Started. A retained review action must not navigate after its controller or history changes, after closure, from a covered route, or while another worker owns the lease. Repeated taps cannot stack comparisons. Allow explicit retry with the current prepared attempt and digest, without automatic comparison, writes or lease interference.

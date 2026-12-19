@@ -27,6 +27,7 @@ class _ImportedJointCommitEditScreenState
     extends State<ImportedJointCommitEditScreen> {
   final _destination = TextEditingController();
   String _lastDestination = '';
+  int _comparisonRevision = 0;
   ImportedJointCommitEditController get c => widget.controller;
   @override
   void initState() {
@@ -252,27 +253,49 @@ class _ImportedJointCommitEditScreenState
     }
   }
 
-  void _openComparison(ImportedJointCommitEditRecord history) {
+  VoidCallback? _comparisonEntry(ImportedJointCommitEditRecord history) {
+    final owner = c, revision = _comparisonRevision;
     final selected = history.lastPrepared;
-    if (selected == null ||
-        history.needsRecovery ||
-        c.busy ||
-        c.cleanupUncertain) {
-      return;
-    }
-    final controller = ImportedJointCommitEditComparisonController(
-      root: c.root,
-      selectedAttemptId: selected.request.attemptId,
-      expectedEditHistoryDigest: history.digest,
-      store: ImportedJointCommitEditComparisonStore(c.store.records),
-      host: createImportedJointCommitEditComparisonHost(),
-    );
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            ImportedJointCommitEditComparisonScreen(controller: controller),
-      ),
-    );
+    bool current() =>
+        mounted &&
+        identical(owner, c) &&
+        !owner.isDisposed &&
+        identical(owner.history, history) &&
+        revision == _comparisonRevision &&
+        !owner.busy &&
+        !owner.cleanupUncertain;
+
+    if (selected == null || history.needsRecovery || !current()) return null;
+    return () {
+      // A second activation can arrive before the pushed page builds.
+      if (!current() || ModalRoute.of(context)?.isCurrent != true) return;
+      if (owner.workerBlocked) {
+        // Foreign leases can change without notifying this screen. Retire this
+        // tap and let a fresh one check again after the worker finishes.
+        setState(() => _comparisonRevision++);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Wait for the active worker to finish, then retry the comparison.',
+            ),
+          ),
+        );
+        return;
+      }
+      final controller = ImportedJointCommitEditComparisonController(
+        root: owner.root,
+        selectedAttemptId: selected.request.attemptId,
+        expectedEditHistoryDigest: history.digest,
+        store: ImportedJointCommitEditComparisonStore(owner.store.records),
+        host: createImportedJointCommitEditComparisonHost(),
+      );
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              ImportedJointCommitEditComparisonScreen(controller: controller),
+        ),
+      );
+    };
   }
 
   List<Widget> _history(ImportedJointCommitEditRecord history) => [
@@ -283,9 +306,7 @@ class _ImportedJointCommitEditScreenState
       const Text('No saved proposed-copy attempts for this folder.'),
     if (history.lastPrepared case final saved?) ...[
       OutlinedButton(
-        onPressed: !c.busy && !c.cleanupUncertain && !history.needsRecovery
-            ? () => _openComparison(history)
-            : null,
+        onPressed: _comparisonEntry(history),
         child: const Text('Review joint original and proposed copies'),
       ),
       const Divider(),
