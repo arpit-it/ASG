@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'dart:async';
 import 'dart:convert';
 
 import 'saved_linked_dart_observation_store_test.dart'
@@ -24,7 +25,267 @@ import 'imported_linked_dart_diagnostics_controller_test.dart' as f;
 import 'imported_linked_commit_edit_comparison_store_test.dart' show ready;
 import 'imported_commit_copy_screen_test.dart' show reveal;
 
+void _linkedPromptTests() {
+  for (final (entry, accept) in [
+    ('Review SDK read scope', 'Allow one SDK review read'),
+    ('Review isolated analysis scope', 'Allow one isolated analysis'),
+    ('Review observation save', 'Save observation locally'),
+  ]) {
+    for (final step in ['approve', 'cancel', 'covered']) {
+      testWidgets('$entry ignores a retired $step reply', (t) async {
+        final records = SavingRecords()..values.addAll(ready().values);
+        final host = f.Host(), owner = f.controller(records, host);
+        await t.pumpWidget(
+          MaterialApp(
+            home: ImportedLinkedDartDiagnosticsScreen(controller: owner),
+          ),
+        );
+        await t.pumpAndSettle();
+        await t.enterText(find.byType(TextField), '/installed/dart-sdk');
+        final read = entry == 'Review SDK read scope';
+        final save = entry == 'Review observation save';
+        if (!read) await f.sdkReady(owner);
+        if (save) await owner.diagnose(owner.diagnosticRequest!);
+        await t.pumpAndSettle();
+
+        VoidCallback button(String label) => t
+            .widget<ButtonStyleButton>(
+              find.ancestor(
+                of: find.text(label),
+                matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+              ),
+            )
+            .onPressed!;
+        final page = t.element(
+          find.byType(ImportedLinkedDartDiagnosticsScreen),
+        );
+        final before = (host.reviews, host.analyses, records.saves);
+        button(entry)();
+        await t.pumpAndSettle();
+        final retired = button(step == 'cancel' ? 'Cancel' : accept);
+        if (step == 'covered') {
+          retired();
+          final covering = showDialog<void>(
+            context: page,
+            builder: (_) => const AlertDialog(title: Text('Another task')),
+          );
+          await t.pumpAndSettle();
+          expect((host.reviews, host.analyses, records.saves), before);
+          Navigator.of(page).pop();
+          await covering;
+          await t.pumpAndSettle();
+          button(entry)();
+        } else {
+          button('Cancel')();
+          await t.pump();
+          button(entry)();
+          await t.pump();
+          retired();
+        }
+        await t.pumpAndSettle();
+        expect((host.reviews, host.analyses, records.saves), before);
+        expect(find.text(accept), findsOneWidget);
+        final fresh = button(accept);
+        fresh();
+        fresh();
+        await t.pumpAndSettle();
+        expect(host.reviews, 1);
+        expect(host.analyses, read ? 0 : 1);
+        expect(records.saves, save ? 1 : 0);
+        expect(owner.store.readBusy, isFalse);
+        await t.pumpWidget(const SizedBox());
+        expect(retired, returnsNormally);
+        expect(fresh, returnsNormally);
+      });
+    }
+  }
+}
+
 void main() {
+  group('linked consent', _linkedPromptTests);
+  VoidCallback stop(WidgetTester t) => t
+      .widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Stop current work'),
+      )
+      .onPressed!;
+
+  testWidgets('retained SDK Stop cannot cancel the next analysis', (t) async {
+    final host = f.Host(), c = f.controller(ready(), host);
+    await t.pumpWidget(
+      MaterialApp(home: ImportedLinkedDartDiagnosticsScreen(controller: c)),
+    );
+    await t.pumpAndSettle();
+    await f.sdkReady(c);
+    await c.diagnose(c.diagnosticRequest!);
+    final previous = c.lastObserved!;
+    final review = Completer<ImportedLinkedDartSdkReviewObservation>();
+    host.review = (_) => review.future;
+    final request = (await c.prepareSdkReview('/installed/dart-sdk'))!;
+    final reviewing = c.reviewSdk(request);
+    await t.pump();
+    final stale = stop(t);
+    review.complete(f.reviewed(request));
+    await reviewing;
+
+    // The SDK button is still mounted when the next operation starts.
+    final result = Completer<ImportedLinkedDartDiagnosticsObservation>();
+    host.analysis = (_) => result.future;
+    final scope = c.diagnosticRequest!;
+    final analysis = c.diagnose(scope);
+    await t.idle();
+    expect(host.analyses, 2);
+    stale();
+    await t.pump();
+    expect(host.cancels, 0);
+    expect(c.canStop, isTrue);
+
+    final cleanup = Completer<void>();
+    host.cancelling = () => cleanup.future;
+    final current = stop(t);
+    current();
+    current();
+    result.complete(f.analyzed(scope));
+    await analysis;
+    expect(host.cancels, 1);
+    expect(c.lastObserved, same(previous));
+    expect(c.resultCurrent, isFalse);
+    expect(c.store.readBusy, isTrue);
+    cleanup.complete();
+    await c.cleanupFuture;
+    expect(c.store.readBusy, isFalse);
+    expect(c.canPrepareSdkReview, isTrue);
+    await t.pumpWidget(const SizedBox());
+    expect(current, returnsNormally);
+    await c.cleanupFuture;
+    expect(host.cancels, 1);
+  });
+
+  for (final phase in ['preparation', 'confirmation']) {
+    testWidgets('retained analysis Stop cannot invalidate save $phase', (
+      t,
+    ) async {
+      final records = SavingRecords()..values.addAll(ready().values);
+      final host = f.Host(), c = f.controller(records, host);
+      await t.pumpWidget(
+        MaterialApp(home: ImportedLinkedDartDiagnosticsScreen(controller: c)),
+      );
+      await t.pumpAndSettle();
+      await f.sdkReady(c);
+      final result = Completer<ImportedLinkedDartDiagnosticsObservation>();
+      host.analysis = (_) => result.future;
+      final scope = c.diagnosticRequest!;
+      final analysis = c.diagnose(scope);
+      await t.pump();
+      final stale = stop(t);
+      result.complete(f.analyzed(scope));
+      await analysis;
+      final preparation = c.prepareObservationSave();
+      if (phase == 'preparation') stale();
+      final selection = await preparation;
+      expect(selection, isNotNull);
+      expect(records.saves, 0);
+      final save = c.saveObservation(selection!, consent: true);
+      if (phase == 'confirmation') stale();
+      expect(await save, isTrue);
+      expect(records.saves, 1);
+      expect(c.resultCurrent, isTrue);
+      expect(c.savedObservation!.recordJson, selection.record.recordJson);
+      expect(host.cancels, 0);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('retained withdrawal cannot cancel a retry of the same save', (
+    t,
+  ) async {
+    final records = SavingRecords()..values.addAll(ready().values);
+    final c = f.controller(records, f.Host());
+    await t.pumpWidget(
+      MaterialApp(home: ImportedLinkedDartDiagnosticsScreen(controller: c)),
+    );
+    await t.pumpAndSettle();
+    await f.sdkReady(c);
+    await c.diagnose(c.diagnosticRequest!);
+    final selection = (await c.prepareObservationSave())!;
+    final gate = Completer<void>();
+    records.beforeUpdate = () async {
+      await gate.future;
+      throw StateError('Write failed');
+    };
+    VoidCallback withdraw() => t
+        .widget<OutlinedButton>(
+          find.widgetWithText(OutlinedButton, 'Withdraw save confirmation'),
+        )
+        .onPressed!;
+    final first = c.saveObservation(selection, consent: true);
+    await t.pump();
+    final stale = withdraw();
+    gate.complete();
+    expect(await first, isFalse);
+    expect(records.saves, 0);
+    final retry = Completer<void>();
+    records.beforeUpdate = () => retry.future;
+    final next = c.saveObservation(selection, consent: true);
+    stale();
+    await t.pump();
+    expect(c.saveError, isNull);
+    final current = withdraw();
+    current();
+    current();
+    retry.complete();
+    expect(await next, isFalse);
+    expect(records.saves, 0);
+    expect(c.saveError, contains('withdrawn'));
+    expect(c.resultCurrent, isTrue);
+    records.beforeUpdate = null;
+    final fresh = (await c.prepareObservationSave())!;
+    final save = c.saveObservation(fresh, consent: true);
+    current();
+    expect(await save, isTrue);
+    expect(records.saves, 1);
+    await t.pumpWidget(const SizedBox());
+    expect(current, returnsNormally);
+  });
+
+  testWidgets('retained Stop cannot withdraw a later cleanup recovery', (
+    t,
+  ) async {
+    final records = ready();
+    final original = f.Host()
+      ..confirmsRecovery = false
+      ..disposing = () async => throw StateError('Uncertain cleanup');
+    await f.close(f.controller(records, original));
+    final host = f.Host(), c = f.controller(records, host);
+    await t.pumpWidget(
+      MaterialApp(home: ImportedLinkedDartDiagnosticsScreen(controller: c)),
+    );
+    await t.pumpAndSettle();
+    final gate = Completer<void>();
+    original.recovering = () => gate.future;
+    final first = c.recoverRetainedCleanup();
+    await t.pump();
+    final stale = stop(t);
+    gate.complete();
+    await first;
+    expect(c.canRecoverRetainedCleanup, isTrue);
+
+    final retry = Completer<void>();
+    original.confirmsRecovery = true;
+    original.recovering = () => retry.future;
+    final next = c.recoverRetainedCleanup();
+    stale();
+    expect(c.canStop, isTrue);
+    expect(c.store.readBusy, isTrue);
+    retry.complete();
+    await next;
+    expect(c.store.readBusy, isFalse);
+    expect(c.canPrepareSdkReview, isTrue);
+    expect(c.canDiagnose, isFalse);
+    expect(original.recoveries, 2);
+    expect(host.recoveries + host.cancels + original.cancels, 0);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'navigation exposes explicit recovery for the original uncertain cleanup owner',
     (t) async {

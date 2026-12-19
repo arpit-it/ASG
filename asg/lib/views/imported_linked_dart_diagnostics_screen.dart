@@ -60,10 +60,37 @@ class _ImportedLinkedDartDiagnosticsScreenState
     SelectableText('SDK review SHA-256: ${r.digest}'),
   ];
 
-  Future<void> _saveObservation() async {
+  bool _currentPage(ImportedLinkedDartDiagnosticsController owner) =>
+      mounted &&
+      identical(c, owner) &&
+      !owner.isDisposed &&
+      ModalRoute.of(context)?.isCurrent == true;
+
+  VoidCallback _entry(
+    Future<void> Function(ImportedLinkedDartDiagnosticsController) action,
+  ) {
     final owner = c;
+    return () async {
+      if (_currentPage(owner)) await action(owner);
+    };
+  }
+
+  // A dismissed dialog can remain mounted during its exit animation.
+  void _answer(BuildContext dialog, bool approved) {
+    if (dialog.mounted && ModalRoute.of(dialog)?.isCurrent == true) {
+      Navigator.pop(dialog, approved);
+    }
+  }
+
+  Future<void> _saveObservation(
+    ImportedLinkedDartDiagnosticsController owner,
+  ) async {
     final selected = await owner.prepareObservationSave();
-    if (!mounted || !identical(owner, c) || selected == null) return;
+    if (selected == null) return;
+    if (!mounted || !_currentPage(owner)) {
+      owner.cancelObservationSave(selected);
+      return;
+    }
     final record = selected.record;
     final agreed = await showDialog<bool>(
       context: context,
@@ -97,11 +124,11 @@ class _ImportedLinkedDartDiagnosticsScreenState
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: Text(
               selected.previous == null
                   ? 'Save observation locally'
@@ -111,18 +138,23 @@ class _ImportedLinkedDartDiagnosticsScreenState
         ],
       ),
     );
-    if (!mounted || !identical(owner, c)) return;
-    if (agreed != true) {
+    if (agreed != true || !_currentPage(owner)) {
       owner.cancelObservationSave(selected);
       return;
     }
     await owner.saveObservation(selected, consent: true);
   }
 
-  Future<void> _reviewSdk() async {
-    final owner = c;
-    final request = await owner.prepareSdkReview(_sdk.text);
-    if (!mounted || !identical(owner, c) || request == null) return;
+  Future<void> _reviewSdk(ImportedLinkedDartDiagnosticsController owner) async {
+    final folder = _sdk.text;
+    final request = await owner.prepareSdkReview(folder);
+    if (request == null || !identical(owner.preparedSdkRequest, request)) {
+      return;
+    }
+    if (!mounted || !_currentPage(owner) || _sdk.text != folder) {
+      owner.clearReview();
+      return;
+    }
     final agreed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -146,26 +178,26 @@ class _ImportedLinkedDartDiagnosticsScreenState
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Allow one SDK review read'),
           ),
         ],
       ),
     );
-    if (!mounted || !identical(owner, c)) return;
-    if (agreed != true) {
+    if (!identical(owner.preparedSdkRequest, request)) return;
+    if (agreed != true || !_currentPage(owner) || _sdk.text != folder) {
       owner.clearReview();
       return;
     }
     await owner.reviewSdk(request);
   }
 
-  Future<void> _diagnose() async {
-    final owner = c, request = c.diagnosticRequest;
+  Future<void> _diagnose(ImportedLinkedDartDiagnosticsController owner) async {
+    final request = owner.diagnosticRequest;
     if (!owner.canDiagnose || request == null) return;
     final agreed = await showDialog<bool>(
       context: context,
@@ -193,17 +225,21 @@ class _ImportedLinkedDartDiagnosticsScreenState
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Allow one isolated analysis'),
           ),
         ],
       ),
     );
-    if (!mounted || !identical(owner, c) || agreed != true) return;
+    if (agreed != true ||
+        !_currentPage(owner) ||
+        !identical(owner.diagnosticRequest, request)) {
+      return;
+    }
     await owner.diagnose(request);
   }
 
@@ -335,24 +371,24 @@ class _ImportedLinkedDartDiagnosticsScreenState
                   controlAffinity: ListTileControlAffinity.leading,
                 ),
               OutlinedButton(
-                onPressed: c.canPrepareSdkReview ? _reviewSdk : null,
+                onPressed: c.canPrepareSdkReview ? _entry(_reviewSdk) : null,
                 child: const Text('Review SDK read scope'),
               ),
               FilledButton(
-                onPressed: c.canDiagnose ? _diagnose : null,
+                onPressed: c.canDiagnose ? _entry(_diagnose) : null,
                 child: const Text('Review isolated analysis scope'),
               ),
               OutlinedButton(
-                onPressed: c.canPrepareSave ? _saveObservation : null,
+                onPressed: c.canPrepareSave ? _entry(_saveObservation) : null,
                 child: const Text('Review observation save'),
               ),
               OutlinedButton(
                 onPressed: c.busy ? null : c.reloadSavedObservation,
                 child: const Text('Reload saved history'),
               ),
-              if (c.saving)
+              if (c.withdrawSaveAction case final withdraw?)
                 OutlinedButton(
-                  onPressed: c.withdrawObservationSave,
+                  onPressed: withdraw,
                   child: const Text('Withdraw save confirmation'),
                 ),
 
@@ -360,9 +396,9 @@ class _ImportedLinkedDartDiagnosticsScreenState
                 onPressed: c.busy || c.cleanupUncertain ? null : c.load,
                 child: const Text('Reload current comparison'),
               ),
-              if (c.canStop)
+              if (c.stopAction case final stop?)
                 FilledButton(
-                  onPressed: c.stop,
+                  onPressed: stop,
                   child: const Text('Stop current work'),
                 ),
               if (c.hasRetainedCleanup)

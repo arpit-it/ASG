@@ -285,7 +285,7 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
           ..._reviewControls(),
           if (c.canStop)
             FilledButton(
-              onPressed: c.stop,
+              onPressed: c.stopAction,
               child: Text(
                 c.canStopPreparation ? 'Stop preparation' : 'Stop SDK read',
               ),
