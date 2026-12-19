@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
@@ -401,6 +402,23 @@ final class ImportedJointDartDiagnosticsObservation {
   bool get authorizesProjectExecution => false;
   bool get authorizesMutation => false;
   bool get cleanupUncertain => reason == 'cleanup_uncertain';
+
+  /// Parse one complete, canonical UTF-8 object without retaining its buffer.
+  factory ImportedJointDartDiagnosticsObservation.fromBytes(
+    Uint8List bytes, {
+    required ImportedJointDartDiagnosticsRequest request,
+  }) {
+    // A canonical object starts with "{". Check before utf8.decode can
+    // silently strip a leading byte order mark.
+    _require(
+      bytes.isNotEmpty && bytes.length <= responseLimit && bytes.first == 0x7b,
+    );
+    return ImportedJointDartDiagnosticsObservation.fromJson(
+      utf8.decode(bytes),
+      request: request,
+    );
+  }
+
   factory ImportedJointDartDiagnosticsObservation.fromJson(
     String raw, {
     required ImportedJointDartDiagnosticsRequest request,
