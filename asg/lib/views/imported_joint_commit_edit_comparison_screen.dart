@@ -113,9 +113,41 @@ class _ImportedJointCommitEditComparisonScreenState
         'No complete current observation was confirmed. Inspect missing, changed or incomplete outputs and resolve recovery before retrying.',
       ),
   ];
-  Future<void> _compare() async {
-    final owner = c, request = c.request;
-    if (request == null || !owner.checkSelectionAction(request)) return;
+  // Bind actions at render time. A reload can replace the pair with identical
+  // bytes, and a second activation can arrive before the dialog's first frame.
+  VoidCallback? _compareEntry() {
+    final owner = c, request = owner.request;
+    if (request == null || !owner.canCompare) return null;
+    return () => _compare(owner, request);
+  }
+
+  VoidCallback? _sdkEntry() {
+    final owner = c, request = owner.resultRequest, result = owner.result;
+    if (request == null || result == null || !owner.canOpenSdk) return null;
+    return () => _openSdk(owner, request, result);
+  }
+
+  bool _current(
+    ImportedJointCommitEditComparisonController owner,
+    ImportedJointCommitEditComparisonRequest request, {
+    ImportedJointCommitEditComparisonObservation? observation,
+  }) =>
+      mounted &&
+      identical(owner, c) &&
+      ModalRoute.of(context)?.isCurrent == true &&
+      owner.checkSelectionAction(request, observation: observation);
+
+  void _answer(BuildContext dialog, bool allowed) {
+    if (dialog.mounted && ModalRoute.of(dialog)?.isCurrent == true) {
+      Navigator.pop(dialog, allowed);
+    }
+  }
+
+  Future<void> _compare(
+    ImportedJointCommitEditComparisonController owner,
+    ImportedJointCommitEditComparisonRequest request,
+  ) async {
+    if (!_current(owner, request)) return;
     final allowed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -139,31 +171,27 @@ class _ImportedJointCommitEditComparisonScreenState
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Allow one comparison read'),
           ),
         ],
       ),
     );
-    if (mounted &&
-        identical(owner, c) &&
-        owner.checkSelectionAction(request) &&
-        allowed == true) {
+    if (_current(owner, request) && allowed == true) {
       await owner.compare(request);
     }
   }
 
-  Future<void> _openSdk() async {
-    final owner = c, request = c.resultRequest, result = c.result;
-    if (request == null ||
-        result == null ||
-        !owner.checkSelectionAction(request, observation: result)) {
-      return;
-    }
+  Future<void> _openSdk(
+    ImportedJointCommitEditComparisonController owner,
+    ImportedJointCommitEditComparisonRequest request,
+    ImportedJointCommitEditComparisonObservation result,
+  ) async {
+    if (!_current(owner, request, observation: result)) return;
     final yes = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -173,20 +201,17 @@ class _ImportedJointCommitEditComparisonScreenState
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => _answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => _answer(context, true),
             child: const Text('Open SDK review'),
           ),
         ],
       ),
     );
-    if (!mounted ||
-        !identical(owner, c) ||
-        !owner.checkSelectionAction(request, observation: result) ||
-        yes != true) {
+    if (!_current(owner, request, observation: result) || yes != true) {
       return;
     }
     final verified = await owner.verifySdkHandoff(request, result);
@@ -254,7 +279,7 @@ class _ImportedJointCommitEditComparisonScreenState
                 child: const Text('Reload comparison review'),
               ),
               FilledButton(
-                onPressed: c.canCompare ? _compare : null,
+                onPressed: _compareEntry(),
                 child: const Text('Compare current copies'),
               ),
               if (c.canStop)
@@ -278,7 +303,7 @@ class _ImportedJointCommitEditComparisonScreenState
             if (!identical(previous, c.result))
               ..._observation(previous, current: false),
           OutlinedButton(
-            onPressed: c.canOpenSdk ? _openSdk : null,
+            onPressed: _sdkEntry(),
             child: const Text('Open separate SDK identity review'),
           ),
           const Text(

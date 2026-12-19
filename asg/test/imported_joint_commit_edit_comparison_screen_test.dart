@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -59,8 +60,105 @@ Future<ImportedJointCommitEditComparisonController> _openedComparison(
   return comparison;
 }
 
+VoidCallback _press(WidgetTester tester, String label) => tester
+    .widget<ButtonStyleButton>(
+      find.ancestor(
+        of: find.text(label),
+        matching: find.bySubtype<ButtonStyleButton>(),
+      ),
+    )
+    .onPressed!;
+
 void main() {
   for (final sdk in [false, true]) {
+    final label = sdk
+        ? 'Open separate SDK identity review'
+        : 'Compare current copies';
+    for (final change in [
+      'repeat',
+      'reload',
+      'replacement',
+      'closure',
+      'late cancel',
+    ]) {
+      testWidgets('pair consent protects $label against $change', (t) async {
+        t.view.devicePixelRatio = 1;
+        t.view.physicalSize = const Size(1200, 2600);
+        addTearDown(t.view.resetDevicePixelRatio);
+        addTearDown(t.view.resetPhysicalSize);
+        final records = ready();
+        var host = f.Host(), owner = f.controller(records, host);
+        Widget home() => MaterialApp(
+          home: ImportedJointCommitEditComparisonScreen(controller: owner),
+        );
+        try {
+          await t.pumpWidget(home());
+          await t.pumpAndSettle();
+          final request = owner.request!;
+          if (sdk) {
+            await owner.compare(request);
+            await t.pumpAndSettle();
+          }
+          final open = _press(t, label), result = owner.result;
+          if (change == 'replacement' || change == 'reload') {
+            if (change == 'replacement') {
+              host = f.Host();
+              owner = f.controller(records, host);
+              await t.pumpWidget(home());
+            } else {
+              await owner.load();
+            }
+            await t.pumpAndSettle();
+            expect(owner.request, isNot(same(request)));
+            expect(owner.request!.digest, request.digest);
+            if (sdk) {
+              await owner.compare(owner.request!);
+              await t.pumpAndSettle();
+              expect(owner.result, isNot(same(result)));
+            }
+          } else if (change == 'closure') {
+            await t.pumpWidget(const SizedBox());
+            await owner.cleanupFuture;
+          }
+          final calls = host.calls, checks = records.writes.length;
+          final before = Map.of(records.values);
+          open();
+          if (change == 'repeat') open();
+          await t.pumpAndSettle();
+          final dialogs = find.byType(AlertDialog, skipOffstage: false);
+          if (change == 'repeat' || change == 'late cancel') {
+            expect(dialogs, findsOneWidget);
+            final cancel = _press(t, 'Cancel');
+            cancel();
+            await t.pumpAndSettle();
+            expect(dialogs, findsNothing);
+            await t.tap(find.text(label));
+            await t.pumpAndSettle();
+            if (change == 'late cancel') {
+              cancel();
+              await t.pumpAndSettle();
+            }
+            expect(dialogs, findsOneWidget);
+            await t.tap(find.text('Cancel'));
+            await t.pumpAndSettle();
+          }
+          expect(t.takeException(), isNull);
+          expect(dialogs, findsNothing);
+          expect(find.byType(ImportedJointDartSdkReviewScreen), findsNothing);
+          expect(host.calls, calls);
+          expect(records.writes, hasLength(checks));
+          expect(records.values, before);
+          expect(owner.store.readBusy, isFalse);
+          if (change != 'closure') {
+            expect(sdk ? owner.canOpenSdk : owner.canCompare, isTrue);
+          }
+        } finally {
+          await t.pumpWidget(const SizedBox());
+          await owner.cleanupFuture;
+        }
+      });
+    }
+
     for (final when in ['tap', 'confirm', 'cancel']) {
       testWidgets('silent Python change at $when retires review sdk=$sdk', (
         t,
@@ -270,6 +368,52 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+
+  testWidgets(
+    'one comparison prompt leaves Stop visible during an approved read',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(1200, 2600);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      final records = ready(), host = f.Host(), gate = Completer<void>();
+      final owner = f.controller(records, host);
+      host.action = (request) async {
+        await gate.future;
+        return f.observed(request);
+      };
+      try {
+        await t.pumpWidget(
+          MaterialApp(
+            home: ImportedJointCommitEditComparisonScreen(controller: owner),
+          ),
+        );
+        await t.pumpAndSettle();
+        final open = _press(t, 'Compare current copies');
+        open();
+        open();
+        await t.pumpAndSettle();
+        await t.tap(find.text('Allow one comparison read').last);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 500));
+        expect(host.calls, 1);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(owner.canStop, isTrue);
+        await t.tap(find.text('Stop comparison'));
+        await t.pump();
+        expect(host.cancels, 1);
+        gate.complete();
+        await t.pumpAndSettle();
+        expect(owner.result, isNull);
+        expect(owner.store.readBusy, isFalse);
+        expect(records.writes, everyElement(isEmpty));
+      } finally {
+        if (!gate.isCompleted) gate.complete();
+        await t.pumpWidget(const SizedBox());
+        await owner.cleanupFuture;
+      }
+    },
+  );
 
   testWidgets(
     'opening and cancelling have zero host effects; exact one-use permission publishes dated result',
