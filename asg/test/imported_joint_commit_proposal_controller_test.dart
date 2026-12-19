@@ -11,6 +11,95 @@ import 'imported_joint_commit_proposal_store_test.dart'
     show comparisonStoreFixture, closeComparisonFixture;
 
 void main() {
+  for (final saving in [false, true]) {
+    for (final revert in [false, true]) {
+      test('${revert ? 'edit and revert' : 'edit'} during pending '
+          '${saving ? 'save' : 'preview'} requires a fresh preview', () async {
+        final (r, joint, plan, store) = await comparisonStoreFixture();
+        final c = ImportedJointCommitProposalController(
+          parent: plan,
+          store: store,
+        );
+        await c.load();
+        await c.preview('lib/main.dart', 'Reviewed draft');
+        final prior = c.proposal!;
+        final gate = Completer<void>();
+        r.gate = gate;
+        final pending = saving
+            ? c.save(prior)
+            : c.preview('lib/main.dart', 'Pending draft');
+        expect(store.readBusy, true);
+        c.invalidateDraft();
+        if (revert) c.invalidateDraft();
+        expect(c.busy, true);
+        expect(c.canStop, true);
+        expect(store.readBusy, true);
+        gate.complete();
+        await pending;
+        expect(store.readBusy, false);
+        expect(c.error, isNull);
+        expect(c.proposal, same(prior));
+        expect(c.stale, true);
+        expect(c.canSave, false);
+        expect(c.captureOriginalCopy(), isNull);
+        await c.save(prior);
+        expect(store.history(plan.root).raw, c.saved?.encode());
+        if (saving) {
+          expect(c.saved!.proposal.matches(prior), true);
+        } else {
+          expect(c.saved, isNull);
+        }
+        expect(c.canPreview, true);
+        final text = revert
+            ? (saving ? 'Reviewed draft' : 'Pending draft')
+            : 'Current draft';
+        await c.preview('lib/main.dart', text);
+        expect(c.proposal!.replacement, text);
+        expect(c.stale, false);
+        expect(c.canSave, !(saving && revert));
+        expect(c.canReviewOriginalCopy, saving && revert);
+        c.dispose();
+        closeComparisonFixture(joint, plan);
+      });
+    }
+  }
+
+  for (final action in ['Stop', 'dispose', 'write failure']) {
+    test('pending save edit preserves prior history on $action', () async {
+      final (r, joint, plan, store) = await comparisonStoreFixture();
+      final c = ImportedJointCommitProposalController(
+        parent: plan,
+        store: store,
+      );
+      await c.load();
+      await c.preview('lib/main.dart', 'First review');
+      await c.save(c.proposal!);
+      final prior = c.saved!;
+      await c.preview('lib/main.dart', 'Second review');
+      final gate = Completer<void>();
+      r.writeGate = gate;
+      final pending = c.save(c.proposal!);
+      c.invalidateDraft();
+      if (action == 'Stop') c.stop();
+      if (action == 'dispose') c.dispose();
+      if (action == 'write failure') r.failWrites = true;
+      expect(store.readBusy, true);
+      gate.complete();
+      await pending;
+      expect(store.readBusy, false);
+      expect(c.saved, same(prior));
+      expect(store.history(plan.root).raw, prior.encode());
+      expect(c.canPreview, false);
+      expect(c.canSave, false);
+      expect(c.canReviewOriginalCopy, false);
+      if (!c.isDisposed) {
+        expect(c.error, contains('could not be confirmed'));
+        c.dispose();
+      }
+      closeComparisonFixture(joint, plan);
+    });
+  }
+
   test('original approved parent previews and saves separate historical comparison', () async {
     final (_, joint, plan, store) = await comparisonStoreFixture();
     final c = ImportedJointCommitProposalController(parent: plan, store: store);

@@ -79,6 +79,7 @@ class ImportedJointCommitProposalController extends BaseController {
       _stopped = false,
       _consumed = false;
   int _depth = 0, _generation = 0;
+  int _draftRevision = 0;
   Object? _lease;
   JointComparisonSelection? _selected;
   ImportedJointCommitProposal? _proposal;
@@ -204,9 +205,11 @@ class ImportedJointCommitProposalController extends BaseController {
   }
 
   void invalidateDraft() {
-    if (isDisposed || busy) return;
-    _stale = _proposal != null;
-    update();
+    if (isDisposed) return;
+    // Edits retire the preview without interrupting a confirmed history write.
+    _draftRevision++;
+    if (_proposal != null) _stale = true;
+    if (!busy) update();
   }
 
   void stop() {
@@ -269,6 +272,7 @@ class ImportedJointCommitProposalController extends BaseController {
   }
 
   Future<void> preview(String path, String replacement) async {
+    final revision = _draftRevision;
     if (!canPreview) return;
     final generation = ++_generation;
     _busy = true;
@@ -281,6 +285,7 @@ class ImportedJointCommitProposalController extends BaseController {
       _lease = store.acquire();
       await store.verify(_selected!, () => _alive(generation), lease: _lease!);
       _alive(generation);
+      if (revision != _draftRevision) return;
       final value = ImportedJointCommitProposal.create(
         context: _selected!.context,
         planRaw: _selected!.planRaw,
@@ -289,6 +294,7 @@ class ImportedJointCommitProposalController extends BaseController {
       );
       store.requireSelection(_selected!);
       _alive(generation);
+      if (revision != _draftRevision) return;
       _proposal = value;
       _stale = false;
       _consumed = false;
@@ -330,8 +336,8 @@ class ImportedJointCommitProposalController extends BaseController {
         throw StateError('Saved comparison changed.');
       }
       _selected = selected;
+      // An acknowledged save is history even if a queued edit retired its draft.
       _saved = record;
-      _stale = false;
     } catch (_) {
       if (!isDisposed) {
         _error = 'Joint comparison save could not be confirmed. Draft and previous displayed history remain; reload before fresh save review.';

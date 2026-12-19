@@ -42771,3 +42771,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F20-JE1 / #404 proposed copy destination confirmation delivered by PR #1359 on signed main `a2a63801`. Fresh review 6420033762 and required GitHub Actions run 50415268466 covered `1cfa302f`.
 
   - **F20-JO1 / #404, validate the exact four module names in the original request** — Started. Launch and transport must each capture a bounded set of four distinct fixed asset names, independent of the lookup rules of the supplied map. Reject aliases and duplicate entries even if every lookup succeeds. Preserve canonical order, digests, request bytes and prior linked formats for valid input. Verify this through the completed review and grant no access, staging or execution.
+
+  - F20-JO1 / #404 exact module names in launch and capture delivered by PR #1360 on signed main `e802ec31`. Fresh review 6420132674 and required GitHub Actions run 50416267883 covered `f15e29de`.
+
+  - **F20-JD1 / #404, withdraw comparisons after pending edits** — Started. Changing the replacement or path during preview, confirmation or save must retire the superseded draft even when the change is reversed. An acknowledged save remains in history without enabling an original copy. Keep prior history and release the lease after Stop, failed writes or disposal. Preserve manual drafts and cursor movement. Allow an explicit fresh preview.
