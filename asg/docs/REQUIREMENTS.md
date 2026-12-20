@@ -42944,3 +42944,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 JO1 / #404 SDK folder preparation delivered by PR #1409 at signed main c2b6d4cdcc55a1b27bc9aa09a800de0241c6ce4b. Fresh review 6430243146 covered bb1e437f11512c567d84ac7def27ace6652ab22f. Actions 50626892059 passed.
   - **F20 JO1 / #404 SDK read dispatch** — Started. Skip the host read when navigation covers the page immediately after confirmation or during saved-input verification. Release ownership and permit fresh review on return.
+
+  - F20 JO1 / #404 SDK read dispatch delivered by PR #1410 at signed main 2b731c7182551ef8cfc797da6e7b01b285d5bb53. Fresh review 6430495702 covered a3a9b2ca7e6abda68947d88d60f768956f71b0d9. Actions 50633086242 passed.
+  - **F20 JO1 / #404 full review controls** — Started. Ignore covered Show and Collapse actions and skip saved-input checks when navigation intervenes after confirmation. Preserve fresh actions on return.

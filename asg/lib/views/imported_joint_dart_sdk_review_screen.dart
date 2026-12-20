@@ -146,7 +146,7 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
       ),
     );
     // Cancellation can also be the first witness to a changed selection.
-    if (!current() || yes != true) return;
+    if (!current() || yes != true || !_currentPage) return;
     final matched = await owner.verifyFinalReview(displayed);
     if (mounted &&
         identical(owner, c) &&
@@ -174,7 +174,7 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
       return [
         OutlinedButton(
           onPressed: () {
-            if (mounted && identical(_expandedReview, expanded)) {
+            if (_currentPage && identical(_expandedReview, expanded)) {
               setState(() => _expandedReview = null);
             }
           },
@@ -199,6 +199,7 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
       if (open != null)
         OutlinedButton(
           onPressed: () {
+            if (!_currentPage) return;
             final review = open();
             if (review != null && mounted) {
               setState(() => _expandedReview = review);
