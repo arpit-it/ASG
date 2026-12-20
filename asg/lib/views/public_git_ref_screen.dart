@@ -117,13 +117,27 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
     return stop == null ? null : _onCurrentPage(current, stop);
   }
 
+  int _saveGeneration = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Returning to this page cannot renew an earlier Save authorization.
+    if (ModalRoute.isCurrentOf(context) != true) _saveGeneration++;
+  }
+
   VoidCallback? get _saveAction {
     final current = controller;
     if (!current.canSave) return null;
     final page = ModalRoute.of(context);
+    if (page?.isCurrent != true) return null;
+    final generation = _saveGeneration;
     return current.saveAction(
       stillCurrent: () =>
-          mounted && identical(controller, current) && page?.isCurrent == true,
+          mounted &&
+          generation == _saveGeneration &&
+          identical(controller, current) &&
+          page?.isCurrent == true,
     );
   }
 
