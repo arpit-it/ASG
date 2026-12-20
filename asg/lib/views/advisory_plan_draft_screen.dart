@@ -101,7 +101,7 @@ class _AdvisoryPlanDraftScreenState extends State<AdvisoryPlanDraftScreen> {
           ],
           if (c.busy)
             TextButton(
-              onPressed: c.withdraw,
+              onPressed: c.withdrawAction,
               child: const Text('Withdraw draft confirmation'),
             ),
           if (c.error case final error?) SelectableText(error),

@@ -92,6 +92,15 @@ class AdvisoryPlanDraftController extends BaseController {
     }
   }
 
+  // Retrying a failed write reuses the selection, but starts a new operation.
+  void Function()? get withdrawAction {
+    if (isDisposed || !busy) return null;
+    final epoch = _epoch;
+    return () {
+      if (busy && epoch == _epoch) withdraw();
+    };
+  }
+
   void withdraw() {
     if (isDisposed) return;
     _epoch++;
@@ -109,7 +118,7 @@ class AdvisoryPlanDraftController extends BaseController {
       update();
       return;
     }
-    final epoch = _epoch;
+    final epoch = ++_epoch;
     busy = true;
     error = null;
     update();
