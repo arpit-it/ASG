@@ -995,6 +995,28 @@ void main() {
         expect(c.preparationStopped, isFalse);
         expect(c.canStop, isTrue);
 
+        // A queued Stop for this same operation loses consent under a new page.
+        final covered = stop(second);
+        final navigator = Navigator.of(t.element(find.text('Stop $second')));
+        unawaited(
+          navigator.push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => const Scaffold(body: Text('Other page')),
+            ),
+          ),
+        );
+        await t.pump();
+        await t.pump(const Duration(seconds: 1));
+        expect(find.text('Other page'), findsOneWidget);
+        covered();
+        await t.idle();
+        expect(host.cancels, 0);
+        expect(c.preparationStopped, isFalse);
+        expect(c.canStop, isTrue);
+        navigator.pop();
+        await t.pump();
+        await t.pump(const Duration(seconds: 1));
+
         final current = stop(second);
         if (second == 'SDK read') {
           // A queued edit invalidates the result but the read still owns cleanup.

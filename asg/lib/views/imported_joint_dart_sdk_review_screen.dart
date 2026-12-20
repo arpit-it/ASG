@@ -256,6 +256,15 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
     ];
   }
 
+  VoidCallback? get _stopAction {
+    final owner = c;
+    final stop = owner.stopAction;
+    if (stop == null) return null;
+    return () async {
+      if (_currentPage && identical(c, owner)) await stop();
+    };
+  }
+
   VoidCallback? _previewAction(
     FutureOr<void> Function(ImportedJointDartSdkReviewController) action,
   ) {
@@ -285,7 +294,7 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
           ..._reviewControls(),
           if (c.canStop)
             FilledButton(
-              onPressed: c.stopAction,
+              onPressed: _stopAction,
               child: Text(
                 c.canStopPreparation ? 'Stop preparation' : 'Stop SDK read',
               ),
