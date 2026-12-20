@@ -42947,3 +42947,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 JO1 / #404 SDK read dispatch delivered by PR #1410 at signed main 2b731c7182551ef8cfc797da6e7b01b285d5bb53. Fresh review 6430495702 covered a3a9b2ca7e6abda68947d88d60f768956f71b0d9. Actions 50633086242 passed.
   - **F20 JO1 / #404 full review controls** — Started. Ignore covered Show and Collapse actions and skip saved-input checks when navigation intervenes after confirmation. Preserve fresh actions on return.
+
+  - F20 JO1 / #404 full review controls delivered by PR #1411 at signed main a3345a0150659e5e74c20093b130d4816f7f3822. Fresh review 6430784898 covered 0106409b0965e923a32f5b20062e074f5ad85e79. Actions 50639559983 passed.
+  - **F20 JO1 / #404 collapsed review** — Started. Retire queued Show presses after opening so they cannot reopen a collapsed review and restore an old Check prompt. Preserve fresh actions and retry after a blocked opening.
