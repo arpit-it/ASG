@@ -49,6 +49,16 @@ class Tests(unittest.TestCase):
     changed=dict(nested);changed[n]=None
     with self.subTest(key=key,n=n),self.assertRaises((ValueError,TypeError,KeyError)):
      self.parse(r.canonical({**d,key:r.canonical(changed)}))
+ def test_refusal_bytes_match_dart(self):
+  d,v,p,_=self.parse()
+  digest=j.sha(W['request'])
+  with patch.object(r,'timestamp',lambda:'2026-12-17T00:00:00.000Z'):
+   frames=[r.canonical(j.refusal(d,v,p,digest,reason))
+           for reason in sorted(k.REFUSAL_REASONS)]
+  self.assertEqual(len(frames),12)
+  wire='\n'.join(frames).encode('utf-8')
+  self.assertEqual(hashlib.sha256(wire).hexdigest(),
+                   '00d5b0490f0c3a5c993b40efc881e43f05dcae916176a425c54a3f7ab74a3752')
  def test_no_io_on_full_request_and_all_refusals(self):
   def forbidden(*a,**kw):raise AssertionError('forbidden I/O')
   with patch.object(builtins,'open',forbidden),patch.object(os,'open',forbidden),patch.object(subprocess,'Popen',forbidden):
