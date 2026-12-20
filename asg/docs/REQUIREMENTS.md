@@ -42956,3 +42956,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 JO1 / #404 saved-input verification delivered by PR #1413 at signed main 368e0b347194b45cad46a87827207358d48a6af3. Fresh review 6431339130 covered 4b27fb32c443d9cdbe88fefa6c1098857bad5671. Actions 50652118568 passed.
   - **F20 JO1 / #404 interrupted saved-input check** — Started. When navigation covers the review during the first transaction before commit, withdraw the preview, prevent both commits and release the read lease without marking a match.
+
+  - F20 JO1 / #404 interrupted verification delivered by PR #1414 at signed main e262a50a2f88dae30bf294d258763b8e248a5432. Fresh review 6431604671 covered 201a65b1fe6a552dad052cfc86ab25f2a46e3dd6. Actions 50658720211 passed.
+  - **F20 PR1 / #404 branch Save after navigation** — Started. Cover the branch page during a delayed Save and return before authorization. Preserve storage, then allow a fresh explicit Save without another lookup.
