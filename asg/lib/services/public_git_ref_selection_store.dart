@@ -93,6 +93,7 @@ class PublicGitRefSelectionStore {
     PublicGitRefObservation observation,
     PublicGitRefSaveSnapshot snapshot, {
     required void Function() authorize,
+    bool Function()? stillCurrent,
   }) async {
     final storage = records;
     if (storage is! ConditionalRecordStorage ||
@@ -102,6 +103,10 @@ class PublicGitRefSelectionStore {
     void check() {
       authorize();
       verify(snapshot);
+      // Page consent gates the write, not acknowledgement of an existing commit.
+      if (stillCurrent?.call() == false) {
+        throw StateError('Public branch review is no longer active.');
+      }
     }
 
     check();

@@ -111,6 +111,16 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
     };
   }
 
+  VoidCallback? get _saveAction {
+    final current = controller;
+    if (!current.canSave) return null;
+    final page = ModalRoute.of(context);
+    return current.saveAction(
+      stillCurrent: () =>
+          mounted && identical(controller, current) && page?.isCurrent == true,
+    );
+  }
+
   VoidCallback? get _reviewAction {
     final current = controller;
     if (!current.supported ||
@@ -254,9 +264,7 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
             ),
             SelectableText('Observed commit: ${value.commit}'),
             FilledButton(
-              onPressed: controller.canSave
-                  ? _onCurrentPage(controller, controller.save)
-                  : null,
+              onPressed: _saveAction,
               child: const Text('Save historical selection'),
             ),
           ],
