@@ -42911,3 +42911,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 PR1 / #404 public branch actions delivered by PR #1398 at signed main 435d9ac51f5162915da3e6f27c7b70bea95864cd. Fresh review 6427868456 covered bfbc6d9b6f041ac72dc28cc69d17e89dc4863830. Actions 50571645719 passed.
   - **F20 PR1 / #404 active branch page consent** — Started. Retire pending reads if navigation intervenes during preparation, immediately after confirmation or before dispatch. Fresh review after return must still work.
+
+  - F20 PR1 / #404 active branch page consent delivered by PR #1399 at signed main f3f367df276840e6d41b9bb7029ad42f95f48a9f. Fresh review 6428059105 covered 9c7570f78167902d226095c6796dbe156b88a8b0. Actions 50576773259 passed.
+  - **F20 PR1 / #404 branch selection write consent** — Started. Require the displayed page at conditional write authorization, preserve prior history on refusal, permit explicit retry and acknowledge completed writes after navigation.

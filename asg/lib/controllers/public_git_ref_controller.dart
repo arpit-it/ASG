@@ -194,24 +194,27 @@ class PublicGitRefController extends BaseController {
 
   /// Bind a queued button press to this reading, even if a refresh returns
   /// the same commit or the same observation instance.
-  Future<void> Function() get save {
+  Future<void> Function() get save => saveAction();
+
+  Future<void> Function() saveAction({bool Function()? stillCurrent}) {
     final value = _observation, snapshot = _saveReview;
     final generation = _generation;
     if (!canSave || value == null || snapshot == null) return () async {};
-    return () => _save(value, snapshot, generation);
+    return () => _save(value, snapshot, generation, stillCurrent);
   }
 
   Future<void> _save(
     PublicGitRefObservation value,
     PublicGitRefSaveSnapshot snapshot,
     int generation,
+    bool Function()? stillCurrent,
   ) async {
     bool current() =>
         !isDisposed &&
         generation == _generation &&
         identical(value, _observation) &&
         identical(snapshot, _saveReview);
-    if (!canSave || !current()) return;
+    if (!canSave || !current() || stillCurrent?.call() == false) return;
     // A write consumes its own consent and retires the inspection controls.
     generation = ++_generation;
     _saving = true;
@@ -225,7 +228,12 @@ class PublicGitRefController extends BaseController {
 
     try {
       authorize();
-      final result = await store.save(value, snapshot, authorize: authorize);
+      final result = await store.save(
+        value,
+        snapshot,
+        authorize: authorize,
+        stillCurrent: stillCurrent,
+      );
       if (current()) {
         _historical = result;
         _canSave = false;
