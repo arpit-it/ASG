@@ -462,11 +462,13 @@ class ImportedJointDartSdkReviewController extends BaseController {
   /// returned bytes grant no ownership, read, staging or execution permission.
   Future<JointDartStagingRequest?> prepareOriginalRequest(
     ImportedJointDartSdkReviewObservation expected,
-    JointDiagnosticsPreview displayed,
-  ) async => (await _preparePreview(
+    JointDiagnosticsPreview displayed, {
+    bool Function()? stillCurrent,
+  }) async => (await _preparePreview(
     expected,
     recheck: displayed,
     forOriginal: true,
+    stillCurrent: stillCurrent,
   ))?.request;
 
   JointDiagnosticsFileDetails? get fileReview =>
@@ -533,11 +535,17 @@ class ImportedJointDartSdkReviewController extends BaseController {
   /// Check the expanded review once after confirmation. Take the receipt from
   /// this owner, and never accept an earlier review of identical request bytes.
   Future<JointDiagnosticsFinalReview?> verifyFinalReview(
-    JointDiagnosticsFinalReview confirmed,
-  ) async {
+    JointDiagnosticsFinalReview confirmed, {
+    bool Function()? stillCurrent,
+  }) async {
     final receipt = _result;
     if (receipt == null || !checkFinalReviewAction(confirmed)) return null;
-    return _rebuildFile(receipt, confirmed.preview, confirmed: confirmed);
+    return _rebuildFile(
+      receipt,
+      confirmed.preview,
+      confirmed: confirmed,
+      stillCurrent: stillCurrent,
+    );
   }
 
   Future<void> reviewFileChanges(
@@ -551,6 +559,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
     ImportedJointDartSdkReviewObservation expected,
     JointDiagnosticsPreview displayed, {
     JointDiagnosticsFinalReview? confirmed,
+    bool Function()? stillCurrent,
   }) async {
     if (isDisposed ||
         busy ||
@@ -571,7 +580,11 @@ class ImportedJointDartSdkReviewController extends BaseController {
     }
     if (confirmed != null && !_ownsReview(confirmed)) return null;
 
-    final preparing = prepareOriginalRequest(expected, displayed);
+    final preparing = prepareOriginalRequest(
+      expected,
+      displayed,
+      stillCurrent: stillCurrent,
+    );
     final generation = _generation;
     final packet = await preparing;
     if (generation != _generation ||
@@ -688,6 +701,7 @@ class ImportedJointDartSdkReviewController extends BaseController {
     ImportedJointDartSdkReviewObservation expected, {
     JointDiagnosticsPreview? recheck,
     bool forOriginal = false,
+    bool Function()? stillCurrent,
     JointDiagnosticsFinalReview? verified,
     JointDiagnosticsTransportInput? transport,
     JointDiagnosticsLaunchInput? deriveLaunch,
@@ -745,6 +759,11 @@ class ImportedJointDartSdkReviewController extends BaseController {
     update();
     try {
       requireCurrent();
+      // A busy listener may cover the review before any record checks start.
+      if (stillCurrent?.call() == false) {
+        _diagnosticsPreview = previous;
+        return null;
+      }
       final preparedData = await store.prepareDiagnosticsData(
         selected: selected,
         review: review,
