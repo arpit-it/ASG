@@ -42926,3 +42926,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 PR1 / #404 final workspace verification delivered by PR #1403 at signed main 75f5bf60da41709d252786d268ad060e775c825d. Fresh review 6428786114 covered da46c70b0f5081abbeb22a4234df69c10c5ffc2c. Actions 50592452256 passed.
   - **F20 PR1 / #404 retire committed branch reviews** — Started. Removing a committed selection must not permit retry under an old review. Preserve explicit retry after failures before commit and allow a fresh review.
+
+  - F20 PR1 / #404 committed review retirement delivered by PR #1404 at signed main c0d8cdc7df85d1df74084b9c66319d0161fad637. Fresh review 6428977505 covered 8919e0224808fd63ee4cca100a2d81131f6df5fa. Actions 50597486876 passed.
+  - **F20 PR1 / #404 native transaction recovery** — Started. Verify withdrawal inside the database transaction preserves prior bytes and cold reopen recovers a committed selection after acknowledgement failure.
