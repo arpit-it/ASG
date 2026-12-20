@@ -166,6 +166,14 @@ class PublicGitRefController extends BaseController {
     });
   }
 
+  Future<void> Function()? get stopAction {
+    if (isDisposed || !busy || stopping) return null;
+    final generation = _generation;
+    return () async {
+      if (generation == _generation) await cancel();
+    };
+  }
+
   Future<void> cancel() async {
     if (isDisposed || (!_busy && !_saving) || _stopping != null) return;
     _generation++;
@@ -201,6 +209,8 @@ class PublicGitRefController extends BaseController {
         identical(value, _observation) &&
         identical(snapshot, _saveReview);
     if (!canSave || !current()) return;
+    // A write consumes its own consent and retires the inspection controls.
+    generation = ++_generation;
     _saving = true;
     _error = null;
     update();

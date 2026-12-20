@@ -220,7 +220,7 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
               ),
               if (controller.busy)
                 OutlinedButton(
-                  onPressed: controller.stopping ? null : controller.cancel,
+                  onPressed: controller.stopAction,
                   child: Text(
                     controller.stopping
                         ? 'Finishing cleanup…'
