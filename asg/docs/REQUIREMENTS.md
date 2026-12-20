@@ -42941,3 +42941,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 JO1 / #404 SDK Stop page delivered by PR #1408 at signed main ebe3597a2ad91f9fc01142f9def046a8fafce2f1. Fresh review 6429987987 covered c8eb3a6ceabff2edca6e652bef8de414ae2f2f8d. Actions 50620830392 passed.
   - **F20 JO1 / #404 SDK folder preparation** — Started. Retire queued Prepare after a folder edit even if reversed. Preserve fresh Prepare and cursor-only movements.
+
+  - F20 JO1 / #404 SDK folder preparation delivered by PR #1409 at signed main c2b6d4cdcc55a1b27bc9aa09a800de0241c6ce4b. Fresh review 6430243146 covered bb1e437f11512c567d84ac7def27ace6652ab22f. Actions 50626892059 passed.
+  - **F20 JO1 / #404 SDK read dispatch** — Started. Skip the host read when navigation covers the page immediately after confirmation or during saved-input verification. Release ownership and permit fresh review on return.

@@ -101,7 +101,8 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
       ),
     );
     if (!current() || yes != true) return;
-    await owner.reviewSdk(request);
+    bool active() => _currentPage && identical(c, owner);
+    if (active()) await owner.reviewSdk(request, stillCurrent: active);
   }
 
   Future<void> _checkSavedInputs(JointDiagnosticsFinalReview displayed) async {
