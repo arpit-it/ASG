@@ -115,6 +115,7 @@ class PublicGitRefController extends BaseController {
   Future<void> inspect(
     PublicGitRefRequest request, {
     required bool confirmed,
+    bool Function()? stillCurrent,
   }) async {
     if (isDisposed || busy || !identical(request, _confirmation)) return;
     final snapshot = _prepared;
@@ -134,6 +135,8 @@ class PublicGitRefController extends BaseController {
       if (isDisposed || generation != _generation) return;
       store.verify(snapshot);
       if (isDisposed || generation != _generation) return;
+      // Busy listeners can navigate away before transport starts.
+      if (stillCurrent != null && !stillCurrent()) return;
       final value = await client.inspect(request);
       if (isDisposed || generation != _generation) return;
       store.verify(snapshot);

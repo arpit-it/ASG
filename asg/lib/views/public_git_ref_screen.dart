@@ -129,12 +129,22 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
   }
 
   Future<void> _request(PublicGitRefController current) async {
+    final page = ModalRoute.of(context);
+    bool active() =>
+        mounted &&
+        identical(current, controller) &&
+        !current.isDisposed &&
+        page?.isCurrent == true;
     final request = current.prepare(
       owner: owner.text,
       repository: repository.text,
       branch: branch.text,
     );
     if (request == null) return;
+    if (!active()) {
+      await current.inspect(request, confirmed: false);
+      return;
+    }
     final consent = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -166,8 +176,11 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
         ],
       ),
     );
-    if (!mounted || !identical(current, controller)) return;
-    await current.inspect(request, confirmed: consent == true);
+    await current.inspect(
+      request,
+      confirmed: consent == true && active(),
+      stillCurrent: active,
+    );
   }
 
   @override
