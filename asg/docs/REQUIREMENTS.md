@@ -42932,3 +42932,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 PR1 / #404 native transaction recovery delivered by PR #1405 at signed main 6d4075bb5c87242ae041c4cf2558ce92415525e9. Fresh review 6429197925 covered 5c2241918c4ee53629f2a3de7290ae30959c85e0. Actions 50602792223 passed.
   - **F20 JO1 / #404 joint diagnostics response compatibility** — Started. Require identical canonical UTF-8 length and digest for a supplied warning with non-ASCII text, newline and quotes. Decode and preserve exact bytes in Dart without staging or execution.
+
+  - F20 JO1 / #404 joint diagnostics response compatibility delivered by PR #1406 at signed main 50ac7f05f905d1c38dbc6c82ac919e21a94cec8e. Fresh review 6429462699 covered d2eb87e57e33996d7bd737d3fd436305723ce608. Actions 50608682506 passed.
+  - **F20 JO1 / #404 refusal compatibility** — Started. Verify canonical response parity across all twelve reasons. Reject crossed Stop status, unexpected findings and permission changes.
