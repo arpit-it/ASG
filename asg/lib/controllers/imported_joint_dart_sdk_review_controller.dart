@@ -598,7 +598,9 @@ class ImportedJointDartSdkReviewController extends BaseController {
       return null;
     }
     final saved = _diagnosticsPreview;
-    if (packet == null || saved == null) return null;
+    if (packet == null || saved == null || stillCurrent?.call() == false) {
+      return null;
+    }
     final file = packet.request.fileDetails;
     if (confirmed != null &&
         (confirmed.details != saved.details ||
@@ -764,16 +766,23 @@ class ImportedJointDartSdkReviewController extends BaseController {
         _diagnosticsPreview = previous;
         return null;
       }
+      // Once verification starts, discard an interrupted preview rather
+      // than restoring inputs that have only been partially checked.
+      void requireActiveReview() {
+        requireCurrent();
+        if (stillCurrent?.call() == false) throw const _ReviewWithdrawn();
+      }
+
       final preparedData = await store.prepareDiagnosticsData(
         selected: selected,
         review: review,
         receipt: expected,
         runId: saved?.runId ?? _nonce(),
-        requireCurrent: requireCurrent,
+        requireCurrent: requireActiveReview,
         transport: transport,
         deriveLaunch: deriveLaunch,
       );
-      requireCurrent();
+      requireActiveReview();
       final data = preparedData.intent;
       final preview = (
         selectedPath: data.selectedPath,
@@ -799,6 +808,8 @@ class ImportedJointDartSdkReviewController extends BaseController {
           payload: preparedData.payload,
         );
       }
+    } on _ReviewWithdrawn {
+      return null;
     } on JointSdkWorkerBusy {
       // No saved records were checked under a lease. Only the same live
       // observation may keep its earlier request for an explicit retry.
@@ -942,4 +953,8 @@ class ImportedJointDartSdkReviewController extends BaseController {
       if (!_busy) _releaseIfSafe();
     }
   }
+}
+
+class _ReviewWithdrawn implements Exception {
+  const _ReviewWithdrawn();
 }
