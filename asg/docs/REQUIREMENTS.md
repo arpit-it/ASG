@@ -42905,3 +42905,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 AP1 / #404 draft decisions delivered by PR #1396 at signed main 8dcfbcad8653b3639b3a14adb1db1f7199c37041. Fresh review 6427346890 covered e574520f9a067675aca875b356e16eaa3d942c06. Actions 50560706029 passed.
   - **F20 AP1 / #404 draft withdrawal** — Started. Bind Withdraw to the displayed operation. Old actions cannot discard idle retained drafts or cancel a later save. Current withdrawal preserves the previous plan.
+
+  - F20 AP1 / #404 draft withdrawal delivered by PR #1397 at signed main 998b83a55e8b59cf4dec6545f3ec263b37c4bd6d. Fresh review 6427583291 covered b91c8ff7180d1a2c5e353a2b2a43f602191f8240. Actions 50566239919 passed.
+  - **F20 PR1 / #404 public branch actions** — Started. Bind Stop to the active inspection or write. Require fresh Save consent after a failed write. Preserve prior records and do not repeat a network request on retry.
