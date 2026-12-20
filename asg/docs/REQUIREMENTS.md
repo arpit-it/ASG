@@ -42962,3 +42962,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 PR1 / #404 branch Save after navigation delivered by PR #1415 at signed main 0515ebb5155c9a17d37ab0c4d1327a77b54ec467. Fresh review 6431864188 covered 8b306cc19e39faf739aafdd1395bce66ca56fe9c. Actions 50664842117 passed.
   - **F20 PR1 / #404 withdrawn branch Save** — Started. Disable repeat Stop and show cleanup while a withdrawn Save awaits storage. Reset on settlement, preserving records without cancelling transport.
+
+  - F20 PR1 / #404 withdrawn branch Save delivered by PR #1416 at signed main 1f862db416bfd67442baca85151d055f5de0d93f. Fresh review 6432114394 covered 9e01f10bdbf73fcf718aaa4092b47bd2695d597f. Actions 50671127840 passed.
+  - **F20 PR1 / #404 failed branch lookup** — Started. Report cleanup immediately on asynchronous failure, disable Stop until cancellation settles and allow fresh inspection after successful cleanup without record changes.

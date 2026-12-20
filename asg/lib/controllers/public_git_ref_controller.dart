@@ -150,6 +150,7 @@ class PublicGitRefController extends BaseController {
       if (!isDisposed && generation == _generation) {
         _error = 'Public branch review failed or is unavailable. Any previous reading and saved selection remain unchanged.';
         _settle();
+        update();
       }
     } finally {
       final stopping = _stopping;
