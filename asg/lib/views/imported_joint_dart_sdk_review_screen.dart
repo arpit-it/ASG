@@ -24,6 +24,7 @@ class ImportedJointDartSdkReviewScreen extends StatefulWidget {
 class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
   final _sdk = TextEditingController();
   JointDiagnosticsFinalReview? _expandedReview;
+  int _showGeneration = 0;
   ImportedJointDartSdkReviewController get c => widget.controller;
   @override
   void didUpdateWidget(covariant ImportedJointDartSdkReviewScreen old) {
@@ -195,14 +196,19 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
       ];
     }
     final open = c.openFinalReview;
+    final generation = _showGeneration;
     return [
       if (open != null)
         OutlinedButton(
           onPressed: () {
-            if (!_currentPage) return;
+            if (!_currentPage || generation != _showGeneration) return;
             final review = open();
             if (review != null && mounted) {
-              setState(() => _expandedReview = review);
+              // Only a successful opening retires queued Show presses.
+              setState(() {
+                _showGeneration++;
+                _expandedReview = review;
+              });
             }
           },
           child: const Text('Show full review'),
