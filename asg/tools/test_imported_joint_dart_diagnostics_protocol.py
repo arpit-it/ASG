@@ -65,6 +65,13 @@ class CompletedTests(unittest.TestCase):
   d,v,p,s=self.parse()
   with patch.object(r,'timestamp',lambda:'2026-12-17T00:00:00.000Z'):
    return j.completed(d,v,p,j.sha(W['request']),status=status,diagnostics=rows)
+ def test_completed_unicode_wire_matches_dart(self):
+  row=self.row()
+  row['message']='é😀\n"quoted"'
+  wire=r.canonical(self.build('issues',[row])).encode('utf-8')
+  self.assertEqual(len(wire),3008)
+  self.assertEqual(hashlib.sha256(wire).hexdigest(),
+                   '6f2ed74729be861fde20dbd1f6d386c9ae01dbfae40a8583d6febf50114f2708')
  def test_completed_positive_and_immutable_snapshot(self):
   for status,rows in [('clean',[]),('issues',[self.row()]),('incomplete',[{**self.row(),'code':'uri_does_not_exist'}])]:
    value=self.build(status,rows);self.assertEqual(value['status'],status)
