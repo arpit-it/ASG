@@ -37,6 +37,36 @@ class _AdvisoryPlanDraftScreenState extends State<AdvisoryPlanDraftScreen> {
     super.dispose();
   }
 
+  // A failed write retains the selection, but consumes the previous consent.
+  Object _decisionToken = Object();
+
+  VoidCallback? _decision(
+    AdvisoryPlanDraftController owner, {
+    required bool consent,
+  }) {
+    final token = _decisionToken;
+    final selected = owner.selection;
+    if (selected == null || owner.busy) return null;
+    bool current() =>
+        mounted &&
+        identical(owner, c) &&
+        !owner.isDisposed &&
+        ModalRoute.of(context)?.isCurrent == true;
+    return () {
+      if (!identical(token, _decisionToken) ||
+          !current() ||
+          owner.busy ||
+          !identical(selected, owner.selection)) {
+        return;
+      }
+      _decisionToken = Object();
+      unawaited(owner.save(consent: consent));
+      if (!consent && current() && owner.selection == null) {
+        Navigator.pop(context);
+      }
+    };
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: c,
@@ -61,16 +91,11 @@ class _AdvisoryPlanDraftScreenState extends State<AdvisoryPlanDraftScreen> {
               ),
             SelectableText(selected.text),
             FilledButton(
-              onPressed: c.busy ? null : () => unawaited(c.save(consent: true)),
+              onPressed: _decision(c, consent: true),
               child: const Text('Save unapproved draft'),
             ),
             TextButton(
-              onPressed: c.busy
-                  ? null
-                  : () {
-                      unawaited(c.save(consent: false));
-                      Navigator.pop(context);
-                    },
+              onPressed: _decision(c, consent: false),
               child: const Text('Cancel'),
             ),
           ],
