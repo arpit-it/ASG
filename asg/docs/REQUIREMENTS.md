@@ -42923,3 +42923,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 PR1 / #404 branch Stop page delivered by PR #1402 at signed main 6de2ecfbbc84a40a8f1d6fad3912828425cc66a8. Fresh review 6428589364 covered 80d6081e2866668d56e3cbee23a41b93eb96e78a. Actions 50587512279 passed.
   - **F20 PR1 / #404 final workspace verification** — Started. Preserve prior history if inputs change or the controller retires during final record reads. A replaced workspace must ignore late results and stale Stop without interrupting its fresh inspection.
+
+  - F20 PR1 / #404 final workspace verification delivered by PR #1403 at signed main 75f5bf60da41709d252786d268ad060e775c825d. Fresh review 6428786114 covered da46c70b0f5081abbeb22a4234df69c10c5ffc2c. Actions 50592452256 passed.
+  - **F20 PR1 / #404 retire committed branch reviews** — Started. Removing a committed selection must not permit retry under an old review. Preserve explicit retry after failures before commit and allow a fresh review.
