@@ -42917,3 +42917,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 PR1 / #404 branch selection write consent delivered by PR #1400 at signed main 7a27c957d8a31079eb74315b2087ec13aa5d8093. Fresh review 6428386138 covered 6ae1c90f4287d9fc99d28c8d19a8d3dee1d9ad0c. Actions 50582321414 passed.
   - **F20 PR1 / #404 branch response length** — Started. Reject short and excess responses even when valid JSON. Accept exact lengths and bounded unknown lengths.
+
+  - F20 PR1 / #404 branch response length delivered by PR #1401 at signed main 77d9f827a9b9fb09abbb13f308aee98c26d003d5. Fresh review 6428409131 covered d7eaf9f6425ad97b52f67b4f57df36e6e9d54b68. Actions 50582998276 passed.
+  - **F20 PR1 / #404 branch Stop page** — Started. Ignore delayed Stop on covered pages. Stop after return must still cancel once and discard late results.

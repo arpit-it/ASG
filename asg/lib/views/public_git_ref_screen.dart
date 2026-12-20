@@ -111,6 +111,12 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
     };
   }
 
+  VoidCallback? get _stopAction {
+    final current = controller;
+    final stop = current.stopAction;
+    return stop == null ? null : _onCurrentPage(current, stop);
+  }
+
   VoidCallback? get _saveAction {
     final current = controller;
     if (!current.canSave) return null;
@@ -243,7 +249,7 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
               ),
               if (controller.busy)
                 OutlinedButton(
-                  onPressed: controller.stopAction,
+                  onPressed: _stopAction,
                   child: Text(
                     controller.stopping
                         ? 'Finishing cleanup…'
