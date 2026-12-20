@@ -212,6 +212,8 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
 
   List<Widget> _folderControls() {
     final owner = c;
+    final folder = _sdk.text;
+    final unchanged = owner.capturePreviewGeneration();
     bool current() => mounted && identical(owner, c) && !owner.isDisposed;
     return [
       TextField(
@@ -227,7 +229,12 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
         onPressed: owner.busy || owner.cleanupUncertain
             ? null
             : () async {
-                if (current() && _currentPage) await owner.load(_sdk.text);
+                if (current() &&
+                    _currentPage &&
+                    unchanged() &&
+                    _sdk.text == folder) {
+                  await owner.load(folder);
+                }
               },
         child: const Text('Prepare SDK identity review'),
       ),

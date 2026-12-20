@@ -824,6 +824,7 @@ void main() {
         'The request matched the saved inputs at the last check.',
       );
       await t.enterText(find.byType(TextField), '/sdk');
+      await t.pump();
       await t.tap(find.text('Prepare SDK identity review'));
       await t.pumpAndSettle();
       expect(preview, findsNothing);
@@ -1105,6 +1106,7 @@ void main() {
       MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: c)),
     );
     await t.enterText(find.byType(TextField), '/sdk');
+    await t.pump();
     await t.tap(find.text('Prepare SDK identity review'));
     await t.pumpAndSettle();
     await t.tap(find.text('Review SDK identity'));
@@ -1131,6 +1133,7 @@ void main() {
       final prepare = find.text('Prepare SDK identity review');
       final review = find.widgetWithText(FilledButton, 'Review SDK identity');
       await t.enterText(folder, '/sdk');
+      await t.pump();
       await t.tap(prepare);
       await t.pumpAndSettle();
       expect(t.widget<FilledButton>(review).onPressed, isNotNull);
@@ -1180,6 +1183,7 @@ void main() {
         MaterialApp(home: ImportedJointDartSdkReviewScreen(controller: active)),
       );
       await t.enterText(find.byType(TextField), '/sdk');
+      await t.pump();
       await t.tap(find.text('Prepare SDK identity review'));
       await t.pumpAndSettle();
       final request = active.request!;
@@ -1354,6 +1358,7 @@ void main() {
       );
       await previous.cleanupFuture;
       await t.enterText(field, '/current');
+      await t.pump();
       await t.tap(button);
       await t.pumpAndSettle();
       final request = owner.request!;
@@ -1385,6 +1390,7 @@ void main() {
         'Prepare SDK identity review',
       );
       await t.enterText(field, '/sdk');
+      await t.pump();
       final edit = t.widget<TextField>(field).onChanged!;
       t.widget<OutlinedButton>(prepare).onPressed!();
       expect(owner.busy, isTrue);
@@ -1393,6 +1399,7 @@ void main() {
       expect(owner.request, isNull);
       expect(owner.store.readBusy, isFalse);
       await t.enterText(field, '/queued');
+      await t.pump();
       await t.tap(prepare);
       await t.pumpAndSettle();
       final request = owner.request!;

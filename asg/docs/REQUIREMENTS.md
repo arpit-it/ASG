@@ -42938,3 +42938,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 JO1 / #404 refusal compatibility delivered by PR #1407 at signed main dc109e7080d373325a9ee09af9d3860429bb934b. Fresh review 6429708103 covered f050880498b7846e917a4b1de582fed5ecd30eda. Actions 50614663716 passed.
   - **F20 JO1 / #404 SDK Stop page** — Started. Ignore queued Stop while another page covers SDK read or preparation. Preserve visible Stop after return and cancellation only once.
+
+  - F20 JO1 / #404 SDK Stop page delivered by PR #1408 at signed main ebe3597a2ad91f9fc01142f9def046a8fafce2f1. Fresh review 6429987987 covered c8eb3a6ceabff2edca6e652bef8de414ae2f2f8d. Actions 50620830392 passed.
+  - **F20 JO1 / #404 SDK folder preparation** — Started. Retire queued Prepare after a folder edit even if reversed. Preserve fresh Prepare and cursor-only movements.
