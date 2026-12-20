@@ -57,6 +57,7 @@ class _GitRemotePanelState extends State<GitRemotePanel> {
     if (widget.root != oldWidget.root ||
         !identical(widget.records, oldWidget.records) ||
         !identical(widget.controller, oldWidget.controller)) {
+      _retireBranch();
       _panel = Object();
       final previous = controller;
       controller = _createController();
@@ -66,6 +67,7 @@ class _GitRemotePanelState extends State<GitRemotePanel> {
 
   @override
   void dispose() {
+    _retireBranch();
     controller.dispose();
     super.dispose();
   }
@@ -90,13 +92,37 @@ class _GitRemotePanelState extends State<GitRemotePanel> {
     };
   }
 
-  void _openBranch() {
+  MaterialPageRoute<void>? _branch;
+
+  void _retireBranch() {
+    final route = _branch;
+    _branch = null;
+    if (route == null) return;
+    // Parent updates can run during build. Remove only the owned route.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (route.isActive) route.navigator?.removeRoute(route);
+    });
+  }
+
+  Future<void> _openBranch() async {
     final root = widget.root, records = widget.records;
-    Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => PublicGitRefScreen(root: root, records: records),
-      ),
+    late final MaterialPageRoute<void> route;
+    bool current() => mounted && identical(_branch, route);
+    route = MaterialPageRoute<void>(
+      builder: (_) => current()
+          ? PublicGitRefScreen(
+              root: root,
+              records: records,
+              workspaceCurrent: current,
+            )
+          : const SizedBox.shrink(),
     );
+    _branch = route;
+    try {
+      await Navigator.of(context).push<void>(route);
+    } finally {
+      if (current()) _branch = null;
+    }
   }
 
   Future<void> _request({bool linked = false}) async {

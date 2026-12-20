@@ -13,7 +13,9 @@ class PublicGitRefScreen extends StatefulWidget {
     required this.root,
     required this.records,
     this.controller,
+    this.workspaceCurrent,
   });
+  final bool Function()? workspaceCurrent;
   final String root;
   final RecordStorage records;
   final PublicGitRefController? controller;
@@ -92,10 +94,20 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
 
   @override
   void dispose() {
+    final prompt = _prompt;
+    if (prompt != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (prompt.isActive) prompt.navigator?.removeRoute(prompt);
+      });
+    }
     controller.dispose();
     _disposeFields();
     super.dispose();
   }
+
+  DialogRoute<bool>? _prompt;
+  bool get _workspaceCurrent =>
+      mounted && (widget.workspaceCurrent?.call() ?? true);
 
   VoidCallback _onCurrentPage(
     PublicGitRefController current,
@@ -103,7 +115,7 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
   ) {
     final route = ModalRoute.of(context);
     return () {
-      if (mounted &&
+      if (_workspaceCurrent &&
           identical(current, controller) &&
           route?.isCurrent == true) {
         action();
@@ -134,7 +146,7 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
     final generation = _saveGeneration;
     return current.saveAction(
       stillCurrent: () =>
-          mounted &&
+          _workspaceCurrent &&
           generation == _saveGeneration &&
           identical(controller, current) &&
           page?.isCurrent == true,
@@ -161,7 +173,7 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
   Future<void> _request(PublicGitRefController current) async {
     final page = ModalRoute.of(context);
     bool active() =>
-        mounted &&
+        _workspaceCurrent &&
         identical(current, controller) &&
         !current.isDisposed &&
         page?.isCurrent == true;
@@ -175,7 +187,7 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
       await current.inspect(request, confirmed: false);
       return;
     }
-    final consent = await showDialog<bool>(
+    final prompt = DialogRoute<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Read this public GitHub branch?'),
@@ -206,6 +218,12 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
         ],
       ),
     );
+    _prompt = prompt;
+    final consent = await Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push(prompt);
+    if (identical(_prompt, prompt)) _prompt = null;
     await current.inspect(
       request,
       confirmed: consent == true && active(),
