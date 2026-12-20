@@ -42968,3 +42968,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 PR1 / #404 failed branch lookup delivered by PR #1417 at signed main b75dd5c0aeb4220948a85e2755cbf1d6e6787b2a. Fresh review 6432396778 covered e1792d689197244256f4bd32c979f93596e1d815. Actions 50677413609 passed.
   - **F20 PR1 / #404 literal branch names** — Started. Reject HEAD and leading dashes before confirmation and native lookup. Keep lowercase head and release/-draft valid and preserve historical decoding.
+
+  - F20 PR1 / #404 literal branch names delivered by PR #1418 at signed main 95c88984b982b17bd87473e40b54fa8f1db14059. Fresh review 6432682432 covered 4099fdcf89897a5a413e16358290e001f61ad654. Actions 50683889009 passed.
+  - **F20 PR1 / #404 retained branch reading time** — Started. Display the local observation time before Save, preserve it after failed refresh and replace it after a fresh reading of the same commit.

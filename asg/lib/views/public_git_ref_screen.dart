@@ -283,6 +283,7 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
               '${value.request.owner}/${value.request.repository} · ${value.request.branch}',
             ),
             SelectableText('Observed commit: ${value.commit}'),
+            Text('Observed: ${value.observedAt.toLocal()}'),
             FilledButton(
               onPressed: _saveAction,
               child: const Text('Save historical selection'),
