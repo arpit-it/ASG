@@ -42914,3 +42914,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 PR1 / #404 active branch page consent delivered by PR #1399 at signed main f3f367df276840e6d41b9bb7029ad42f95f48a9f. Fresh review 6428059105 covered 9c7570f78167902d226095c6796dbe156b88a8b0. Actions 50576773259 passed.
   - **F20 PR1 / #404 branch selection write consent** — Started. Require the displayed page at conditional write authorization, preserve prior history on refusal, permit explicit retry and acknowledge completed writes after navigation.
+
+  - F20 PR1 / #404 branch selection write consent delivered by PR #1400 at signed main 7a27c957d8a31079eb74315b2087ec13aa5d8093. Fresh review 6428386138 covered 6ae1c90f4287d9fc99d28c8d19a8d3dee1d9ad0c. Actions 50582321414 passed.
+  - **F20 PR1 / #404 branch response length** — Started. Reject short and excess responses even when valid JSON. Accept exact lengths and bounded unknown lengths.

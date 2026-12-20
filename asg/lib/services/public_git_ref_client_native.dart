@@ -142,8 +142,10 @@ class NativePublicGitRefClient implements PublicGitRefClient {
       final encoding = response.headers.value(
         HttpHeaders.contentEncodingHeader,
       );
+      final length = response.contentLength;
       if (response.statusCode != 200 ||
-          response.contentLength > 65536 ||
+          length < -1 ||
+          length > 65536 ||
           (encoding != null && encoding != 'identity')) {
         throw const FormatException();
       }
@@ -156,6 +158,7 @@ class NativePublicGitRefClient implements PublicGitRefClient {
         return pending;
       }
 
+      final limit = length < 0 ? 65536 : length;
       final bytes = <int>[];
       void idle() {
         job.idle?.cancel();
@@ -166,11 +169,12 @@ class NativePublicGitRefClient implements PublicGitRefClient {
       while (await next()) {
         job.check();
         final chunk = body.current;
-        if (chunk.length > 65536 - bytes.length) throw const FormatException();
+        if (chunk.length > limit - bytes.length) throw const FormatException();
         bytes.addAll(chunk);
         idle();
       }
       job.check();
+      if (length >= 0 && bytes.length != length) throw const FormatException();
       observation = PublicGitRefObservation.parse(
         utf8.decode(bytes),
         request: input,
