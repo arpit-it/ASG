@@ -42965,3 +42965,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 PR1 / #404 withdrawn branch Save delivered by PR #1416 at signed main 1f862db416bfd67442baca85151d055f5de0d93f. Fresh review 6432114394 covered 9e01f10bdbf73fcf718aaa4092b47bd2695d597f. Actions 50671127840 passed.
   - **F20 PR1 / #404 failed branch lookup** — Started. Report cleanup immediately on asynchronous failure, disable Stop until cancellation settles and allow fresh inspection after successful cleanup without record changes.
+
+  - F20 PR1 / #404 failed branch lookup delivered by PR #1417 at signed main b75dd5c0aeb4220948a85e2755cbf1d6e6787b2a. Fresh review 6432396778 covered e1792d689197244256f4bd32c979f93596e1d815. Actions 50677413609 passed.
+  - **F20 PR1 / #404 literal branch names** — Started. Reject HEAD and leading dashes before confirmation and native lookup. Keep lowercase head and release/-draft valid and preserve historical decoding.

@@ -97,6 +97,7 @@ class PublicGitRefController extends BaseController {
         repository: repository,
         branch: branch,
       );
+      if (!request.supportsBranchLookup) throw const FormatException();
       final snapshot = store.capture();
       if (isDisposed || generation != _generation || busy || confirming) {
         return null;
