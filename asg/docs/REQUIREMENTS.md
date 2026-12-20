@@ -42929,3 +42929,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 PR1 / #404 committed review retirement delivered by PR #1404 at signed main c0d8cdc7df85d1df74084b9c66319d0161fad637. Fresh review 6428977505 covered 8919e0224808fd63ee4cca100a2d81131f6df5fa. Actions 50597486876 passed.
   - **F20 PR1 / #404 native transaction recovery** — Started. Verify withdrawal inside the database transaction preserves prior bytes and cold reopen recovers a committed selection after acknowledgement failure.
+
+  - F20 PR1 / #404 native transaction recovery delivered by PR #1405 at signed main 6d4075bb5c87242ae041c4cf2558ce92415525e9. Fresh review 6429197925 covered 5c2241918c4ee53629f2a3de7290ae30959c85e0. Actions 50602792223 passed.
+  - **F20 JO1 / #404 joint diagnostics response compatibility** — Started. Require identical canonical UTF-8 length and digest for a supplied warning with non-ASCII text, newline and quotes. Decode and preserve exact bytes in Dart without staging or execution.

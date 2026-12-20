@@ -179,6 +179,36 @@ Map<String, Object> suppliedFinding(int offset, int line, int column) => {
 };
 
 void main() {
+  test('completed Unicode result matches the Python protocol bytes', () {
+    final request = suppliedRequest();
+    final row = {
+      ...suppliedFinding(0, 1, 1),
+      'severity': 'WARNING',
+      'type': 'STATIC_WARNING',
+      'code': 'unused_local_variable',
+      'message': 'é😀\n"quoted"',
+      'length': 1,
+    };
+    final wire = utf8.encode(
+      jsonEncode({
+        ...suppliedResult(request),
+        'status': 'issues',
+        'diagnostics': [row],
+      }),
+    );
+    expect(wire.length, 3008);
+    expect(
+      sha256.convert(wire).toString(),
+      '6f2ed74729be861fde20dbd1f6d386c9ae01dbfae40a8583d6febf50114f2708',
+    );
+    final parsed = ImportedJointDartDiagnosticsObservation.fromBytes(
+      wire,
+      request: request,
+    );
+    expect(parsed.diagnostics.single.message, row['message']);
+    expect(utf8.encode(parsed.recordJson), wire);
+  });
+
   test('file details identify the compared bytes for each exact request', () {
     String digest(String text) => sha256.convert(utf8.encode(text)).toString();
     final request = suppliedRequest();
