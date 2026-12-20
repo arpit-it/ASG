@@ -346,7 +346,10 @@ class ImportedJointDartSdkReviewController extends BaseController {
     return identical(expected, _request);
   }
 
-  Future<void> reviewSdk(ImportedJointDartSdkReviewRequest expected) async {
+  Future<void> reviewSdk(
+    ImportedJointDartSdkReviewRequest expected, {
+    bool Function()? stillCurrent,
+  }) async {
     if (isDisposed || busy) return;
     if (!canReview || !identical(expected, request)) {
       _error =
@@ -375,6 +378,8 @@ class ImportedJointDartSdkReviewController extends BaseController {
       final selected = _selected!;
       await store.verify(selected, () => _success(generation), lease: _lease!);
       _success(generation);
+      // Saved-input verification can outlive the page that confirmed the read.
+      if (stillCurrent?.call() == false) return;
       final value = await host.reviewSdk(expected);
       _observeCleanup(value);
       _success(generation);
