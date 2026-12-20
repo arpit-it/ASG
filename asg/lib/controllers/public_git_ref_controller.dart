@@ -55,6 +55,7 @@ class PublicGitRefController extends BaseController {
   String? _error;
   bool _busy = false,
       _saving = false,
+      _saveWithdrawn = false,
       _canSave = false,
       _cleanupUncertain = false;
   Future<void>? _stopping;
@@ -62,7 +63,7 @@ class PublicGitRefController extends BaseController {
   bool get busy => _busy || _saving;
   bool get confirming => _confirmation != null;
   bool get cleanupUncertain => _cleanupUncertain;
-  bool get stopping => _stopping != null;
+  bool get stopping => _saveWithdrawn || _stopping != null;
   bool get canSave =>
       _canSave && !busy && !confirming && !_cleanupUncertain && !isDisposed;
   PublicGitRefSelection? get historical => _historical;
@@ -178,10 +179,12 @@ class PublicGitRefController extends BaseController {
   }
 
   Future<void> cancel() async {
-    if (isDisposed || (!_busy && !_saving) || _stopping != null) return;
+    if (isDisposed || !busy || stopping) return;
     _generation++;
     _canSave = false;
     if (_saving) {
+      // Keep Stop disabled until the pending transaction settles.
+      _saveWithdrawn = true;
       _error = 'Save consent withdrawn. Reopen to confirm any commit that already completed.';
       update();
       return;
@@ -256,6 +259,7 @@ class PublicGitRefController extends BaseController {
       }
     } finally {
       _saving = false;
+      _saveWithdrawn = false;
       update();
     }
   }
