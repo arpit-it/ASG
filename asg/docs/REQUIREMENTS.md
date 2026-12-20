@@ -42935,3 +42935,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 JO1 / #404 joint diagnostics response compatibility delivered by PR #1406 at signed main 50ac7f05f905d1c38dbc6c82ac919e21a94cec8e. Fresh review 6429462699 covered d2eb87e57e33996d7bd737d3fd436305723ce608. Actions 50608682506 passed.
   - **F20 JO1 / #404 refusal compatibility** — Started. Verify canonical response parity across all twelve reasons. Reject crossed Stop status, unexpected findings and permission changes.
+
+  - F20 JO1 / #404 refusal compatibility delivered by PR #1407 at signed main dc109e7080d373325a9ee09af9d3860429bb934b. Fresh review 6429708103 covered f050880498b7846e917a4b1de582fed5ecd30eda. Actions 50614663716 passed.
+  - **F20 JO1 / #404 SDK Stop page** — Started. Ignore queued Stop while another page covers SDK read or preparation. Preserve visible Stop after return and cancellation only once.
