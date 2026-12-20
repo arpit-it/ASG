@@ -107,6 +107,8 @@ class PublicGitRefSelectionStore {
       if (stillCurrent?.call() == false) {
         throw StateError('Public branch review is no longer active.');
       }
+      // Workspace reads can retire the controller or withdraw consent.
+      authorize();
     }
 
     check();
