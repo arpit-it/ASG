@@ -42950,3 +42950,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 JO1 / #404 full review controls delivered by PR #1411 at signed main a3345a0150659e5e74c20093b130d4816f7f3822. Fresh review 6430784898 covered 0106409b0965e923a32f5b20062e074f5ad85e79. Actions 50639559983 passed.
   - **F20 JO1 / #404 collapsed review** — Started. Retire queued Show presses after opening so they cannot reopen a collapsed review and restore an old Check prompt. Preserve fresh actions and retry after a blocked opening.
+
+  - F20 JO1 / #404 collapsed review delivered by PR #1412 at signed main 7506321a382f8101bc6c4a2f60acff12359ad952. Fresh review 6431049782 covered 0333b5b15a23c87e37424fe22222787c40825f03. Actions 50645647050 passed.
+  - **F20 JO1 / #404 saved-input verification** — Started. When the busy notification covers the review, skip record transactions, preserve the preview without a match, release ownership and allow fresh verification.

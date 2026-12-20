@@ -148,7 +148,13 @@ class _SdkReviewState extends State<ImportedJointDartSdkReviewScreen> {
     );
     // Cancellation can also be the first witness to a changed selection.
     if (!current() || yes != true || !_currentPage) return;
-    final matched = await owner.verifyFinalReview(displayed);
+    final matched = await owner.verifyFinalReview(
+      displayed,
+      stillCurrent: () =>
+          _currentPage &&
+          identical(c, owner) &&
+          identical(displayed, _expandedReview),
+    );
     if (mounted &&
         identical(owner, c) &&
         identical(displayed, _expandedReview) &&
