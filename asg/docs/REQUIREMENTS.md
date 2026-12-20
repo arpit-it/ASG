@@ -42953,3 +42953,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 JO1 / #404 collapsed review delivered by PR #1412 at signed main 7506321a382f8101bc6c4a2f60acff12359ad952. Fresh review 6431049782 covered 0333b5b15a23c87e37424fe22222787c40825f03. Actions 50645647050 passed.
   - **F20 JO1 / #404 saved-input verification** — Started. When the busy notification covers the review, skip record transactions, preserve the preview without a match, release ownership and allow fresh verification.
+
+  - F20 JO1 / #404 saved-input verification delivered by PR #1413 at signed main 368e0b347194b45cad46a87827207358d48a6af3. Fresh review 6431339130 covered 4b27fb32c443d9cdbe88fefa6c1098857bad5671. Actions 50652118568 passed.
+  - **F20 JO1 / #404 interrupted saved-input check** — Started. When navigation covers the review during the first transaction before commit, withdraw the preview, prevent both commits and release the read lease without marking a match.
