@@ -81,7 +81,8 @@ class NativePublicGitRefClient implements PublicGitRefClient {
   bool get supported => _supported;
   @override
   Future<PublicGitRefObservation> inspect(PublicGitRefRequest request) {
-    if (!_supported ||
+    if (!request.supportsBranchLookup ||
+        !_supported ||
         _disposed ||
         _job != null ||
         cleanupGrace <= Duration.zero ||

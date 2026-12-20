@@ -46,6 +46,10 @@ final class PublicGitRefRequest {
     return PublicGitRefRequest._(o, r, branch);
   }
   final String owner, repository, branch;
+  // Historical selections remain readable even when their names cannot
+  // be used for a new literal branch lookup.
+  bool get supportsBranchLookup => branch != 'HEAD' && !branch.startsWith('-');
+
   Uri get endpoint => Uri(
     scheme: 'https',
     host: 'api.github.com',

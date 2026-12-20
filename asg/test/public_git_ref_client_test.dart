@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:asg/models/public_git_ref.dart';
 import 'package:asg/services/public_git_ref_client_native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -156,6 +157,27 @@ NativePublicGitRefClient nativeFixture(
         },
 );
 void main() {
+  test('historical branch aliases cannot start a native lookup', () async {
+    var opened = false;
+    final client = NativePublicGitRefClient(
+      supported: true,
+      createClient: () {
+        opened = true;
+        throw StateError('Unexpected transport');
+      },
+    );
+    addTearDown(client.dispose);
+    for (final branch in ['HEAD', '-draft']) {
+      final request = PublicGitRefRequest(
+        owner: 'Example',
+        repository: 'Repo',
+        branch: branch,
+      );
+      await expectLater(client.inspect(request), throwsStateError);
+    }
+    expect(opened, isFalse);
+  });
+
   test(
     'unsupported platform refuses before creating any HTTP client',
     () async {
