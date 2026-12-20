@@ -42920,3 +42920,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 PR1 / #404 branch response length delivered by PR #1401 at signed main 77d9f827a9b9fb09abbb13f308aee98c26d003d5. Fresh review 6428409131 covered d7eaf9f6425ad97b52f67b4f57df36e6e9d54b68. Actions 50582998276 passed.
   - **F20 PR1 / #404 branch Stop page** — Started. Ignore delayed Stop on covered pages. Stop after return must still cancel once and discard late results.
+
+  - F20 PR1 / #404 branch Stop page delivered by PR #1402 at signed main 6de2ecfbbc84a40a8f1d6fad3912828425cc66a8. Fresh review 6428589364 covered 80d6081e2866668d56e3cbee23a41b93eb96e78a. Actions 50587512279 passed.
+  - **F20 PR1 / #404 final workspace verification** — Started. Preserve prior history if inputs change or the controller retires during final record reads. A replaced workspace must ignore late results and stale Stop without interrupting its fresh inspection.

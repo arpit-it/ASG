@@ -62,6 +62,26 @@ class _WithdrawingRecords extends PublicRecords {
 }
 
 void main() {
+  for (final dispose in [false, true]) {
+    test(
+      'final workspace read respects ${dispose ? 'disposal' : 'input withdrawal'}',
+      () async {
+        final records = _WithdrawingRecords();
+        final c = publicController(PublicClient(), records);
+        addTearDown(c.dispose);
+        await c.inspect(preparePublic(c), confirmed: true);
+        final before = Map.of(records.values);
+        records.beforeAuthorize = () async {
+          records.afterRead = dispose ? c.dispose : c.inputsChanged;
+        };
+        await c.save();
+        expect(records.values, before);
+        expect(c.historical, isNull);
+        expect(c.canSave, isFalse);
+      },
+    );
+  }
+
   for (final afterReply in [false, true]) {
     test(
       'input withdrawal during workspace verification ${afterReply ? 'after reply' : 'before dispatch'}',
