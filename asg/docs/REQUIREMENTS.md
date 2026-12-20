@@ -42959,3 +42959,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 JO1 / #404 interrupted verification delivered by PR #1414 at signed main e262a50a2f88dae30bf294d258763b8e248a5432. Fresh review 6431604671 covered 201a65b1fe6a552dad052cfc86ab25f2a46e3dd6. Actions 50658720211 passed.
   - **F20 PR1 / #404 branch Save after navigation** — Started. Cover the branch page during a delayed Save and return before authorization. Preserve storage, then allow a fresh explicit Save without another lookup.
+
+  - F20 PR1 / #404 branch Save after navigation delivered by PR #1415 at signed main 0515ebb5155c9a17d37ab0c4d1327a77b54ec467. Fresh review 6431864188 covered 8b306cc19e39faf739aafdd1395bce66ca56fe9c. Actions 50664842117 passed.
+  - **F20 PR1 / #404 withdrawn branch Save** — Started. Disable repeat Stop and show cleanup while a withdrawn Save awaits storage. Reset on settlement, preserving records without cancelling transport.
