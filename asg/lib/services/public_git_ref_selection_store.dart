@@ -19,6 +19,7 @@ final class PublicGitRefSaveSnapshot {
   PublicGitRefSaveSnapshot._(this.owner, this.prior, this.folders);
   final PublicGitRefSelectionStore owner;
   final String? prior, folders;
+  bool _committed = false;
 }
 
 class PublicGitRefSelectionStore {
@@ -79,7 +80,8 @@ class PublicGitRefSelectionStore {
   }
 
   void verify(PublicGitRefSaveSnapshot snapshot) {
-    if (!identical(snapshot.owner, this) ||
+    if (snapshot._committed ||
+        !identical(snapshot.owner, this) ||
         records.getString(key(root)) != snapshot.prior ||
         records.getString(InspectedFolderStore.key) != snapshot.folders ||
         !InspectedFolderStore(_FolderSnapshot(snapshot.folders))
@@ -126,6 +128,8 @@ class PublicGitRefSelectionStore {
       updates: {key(root): encoded},
       authorize: check,
     );
+    // Restoring the prior bytes after commit cannot renew this review.
+    snapshot._committed = true;
     authorize();
     if (records.getString(key(root)) != encoded ||
         records.getString(InspectedFolderStore.key) != snapshot.folders ||
