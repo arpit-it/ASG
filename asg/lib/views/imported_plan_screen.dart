@@ -28,6 +28,25 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
   ImportedPlanController get controller => widget.controller;
   bool hydrated = false;
   bool edited = false;
+  VoidCallback? _proposalAction(VoidCallback? open, bool Function() eligible) {
+    final owner = controller;
+    final plan = owner.plan;
+    final screen = widget;
+    if (open == null || !eligible()) return null;
+
+    bool current() =>
+        mounted &&
+        identical(widget, screen) &&
+        identical(controller, owner) &&
+        !owner.isDisposed &&
+        identical(owner.plan, plan) &&
+        ModalRoute.of(context)?.isCurrent == true;
+
+    return () {
+      if (current() && eligible() && current()) open();
+    };
+  }
+
   Future<void> load() async {
     final owner = controller;
     await owner.load();
@@ -243,27 +262,30 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
             if (widget.onJointProposal != null &&
                 controller is ImportedLinkedSourceDocumentPlanController)
               OutlinedButton(
-                onPressed:
-                    (controller as ImportedLinkedSourceDocumentPlanController)
-                        .canReviewJointComparison
-                    ? widget.onJointProposal
-                    : null,
+                onPressed: _proposalAction(
+                  widget.onJointProposal,
+                  () =>
+                      (controller as ImportedLinkedSourceDocumentPlanController)
+                          .canReviewJointComparison,
+                ),
                 child: const Text('Review joint source comparison'),
               ),
             if (widget.onLinkedProposal != null &&
                 controller.capturedLinkedCommit != null)
               OutlinedButton(
-                onPressed: controller.canReviewLinkedProposal
-                    ? widget.onLinkedProposal
-                    : null,
+                onPressed: _proposalAction(
+                  widget.onLinkedProposal,
+                  () => controller.canReviewLinkedProposal,
+                ),
                 child: const Text('Review linked-source comparison'),
               ),
             if (widget.onCommittedProposal != null &&
                 controller.capturedLinkedCommit == null)
               OutlinedButton(
-                onPressed: controller.canReviewCommittedProposal
-                    ? widget.onCommittedProposal
-                    : null,
+                onPressed: _proposalAction(
+                  widget.onCommittedProposal,
+                  () => controller.canReviewCommittedProposal,
+                ),
                 child: const Text('Review committed-source change'),
               ),
             if (controller.plan != null) ...[

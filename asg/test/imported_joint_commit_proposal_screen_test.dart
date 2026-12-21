@@ -367,6 +367,23 @@ void main() {
       await tester.tap(find.text('Review joint change plan'));
       await tester.pumpAndSettle();
       await reveal(tester, 'Review joint source comparison');
+      const label = 'Review joint source comparison';
+      final retained = tester
+          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, label))
+          .onPressed!;
+      final navigator = Navigator.of(tester.element(find.text(label)));
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('Cover page')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      retained();
+      await tester.pumpAndSettle();
+      expect(find.text('Cover page'), findsOneWidget);
+      expect(find.byType(ImportedJointCommitProposalScreen), findsNothing);
+      navigator.pop();
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Review joint source comparison'));
       await tester.pumpAndSettle();
       expect(find.byType(ImportedJointCommitProposalScreen), findsOneWidget);
@@ -400,6 +417,14 @@ void main() {
       );
       expect(joint.documents.findings, same(documentFindings));
       expect(joint.source.host.lastObservation, same(sourceCalls));
+      navigator.pop();
+      await tester.pumpAndSettle();
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(retained, returnsNormally);
+      await tester.pumpAndSettle();
+      expect(navigator.canPop(), isFalse);
+      expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       closeComparisonFixture(joint, plan);
       await tester.pump();
