@@ -139,6 +139,8 @@ class PublicGitRefController extends BaseController {
       if (isDisposed || generation != _generation) return;
       // Busy listeners can navigate away before transport starts.
       if (stillCurrent != null && !stillCurrent()) return;
+      // The page check itself can synchronously invalidate the reviewed inputs.
+      if (isDisposed || generation != _generation) return;
       final value = await client.inspect(request);
       if (isDisposed || generation != _generation) return;
       store.verify(snapshot);
@@ -220,6 +222,8 @@ class PublicGitRefController extends BaseController {
         identical(value, _observation) &&
         identical(snapshot, _saveReview);
     if (!canSave || !current() || stillCurrent?.call() == false) return;
+    // Recheck before advancing the generation so a stale save cannot renew itself.
+    if (!canSave || !current()) return;
     // A write consumes its own consent and retires the inspection controls.
     generation = ++_generation;
     _saving = true;

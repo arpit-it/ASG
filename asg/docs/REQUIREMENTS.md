@@ -43004,3 +43004,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 / #404 plan writes delivered by PR #1429 at signed main 2b495423677fd689af887febed780f2ef93ec22b. Fresh review 6436994896 covered f724029e10ebf466c54db5678c93ab25089a1f5e. Actions 50760501602 passed.
   - **F20 / #404 conflict reload** — Started. Refresh an unchanged editor with the replacement plan on explicit reload. Preserve unsaved text including intentional deletion without writing or approving.
+
+  - F20 / #404 conflict reload delivered by PR #1430 at signed main b8a555925eb9709a70460c964b1426706a7c01ef. Fresh review 6437719898 covered a89725065cd1947f235150ba87684b30a1b674de. Actions 50770167966 passed.
+  - **F20-PR1 / #404 branch consent** — Started. When the page check changes reviewed inputs, dispatch no stale request and save no obsolete selection. Permit fresh explicit retry.

@@ -11,6 +11,46 @@ import 'public_git_ref_selection_store_test.dart' show PublicRecords;
 import 'public_git_ref_test.dart' show publicObservation;
 
 void main() {
+  for (final operation in ['inspect', 'save']) {
+    testWidgets('input change during page check retires $operation', (t) async {
+      final client = PublicClient(), records = PublicRecords();
+      final c = await showBranch(t, client, records);
+      final before = Map.of(records.values);
+      var changed = false;
+      bool stillCurrent() {
+        if (!changed) {
+          changed = true;
+          c.inputsChanged();
+        }
+        return true;
+      }
+
+      if (operation == 'inspect') {
+        await c.inspect(
+          preparePublic(c),
+          confirmed: true,
+          stillCurrent: stillCurrent,
+        );
+        expect(client.requests, isEmpty);
+      } else {
+        await c.inspect(preparePublic(c), confirmed: true);
+        await c.saveAction(stillCurrent: stillCurrent)();
+        expect(client.requests, hasLength(1));
+      }
+      expect(changed, isTrue);
+      expect(records.values, before);
+      expect(c.historical, isNull);
+      expect(c.canSave, isFalse);
+      expect(c.busy, isFalse);
+
+      await c.inspect(preparePublic(c), confirmed: true);
+      await c.save();
+      expect(c.historical, isNotNull);
+      expect(client.requests, hasLength(operation == 'inspect' ? 1 : 2));
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets('current Stop withdraws only the pending selection write', (
     t,
   ) async {
