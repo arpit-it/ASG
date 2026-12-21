@@ -42986,3 +42986,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 PL1 / #404 draft edit during public target acceptance delivered by PR #1423 at signed main f250eecf9ed7bd976ce3e02824dad1bccc85b594. Fresh review 6434177658 covered 02bb3567a48ebc0488051e059dcd43da13ba2715. Actions 50715321684 passed.
   - **F20 PL1 / #404 linked source dispatch** — Started. Skip host reads when navigation covers the source review between confirmation and dispatch. Release the lease and allow fresh approval.
+
+  - F20 PL1 / #404 linked source dispatch delivered by PR #1424 at signed main 59b4b202300d22484b1804f13d9564aa5f24f6b3. Fresh review 6434526844 covered 63e1e11202b9ef9482aa4d58b3e525df1f461f59. Actions 50722279626 passed.
+  - **F20 / #404 linked planning page ownership** — Started. Skip verification when navigation covers the review before lease acquisition. Preserve current source evidence and allow a fresh planning review.
