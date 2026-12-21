@@ -344,6 +344,7 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
     final value = await owner.reviewPlanning(
       captured,
       confirmed: approved == true && _currentPage(panel),
+      stillCurrent: () => _currentPage(panel),
     );
     if (!mounted ||
         !_currentPage(panel) ||

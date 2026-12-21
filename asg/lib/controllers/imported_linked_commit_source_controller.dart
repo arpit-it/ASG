@@ -556,6 +556,7 @@ class ImportedLinkedCommitSourceController extends BaseController {
   Future<ImportedLinkedCommitContext?> reviewPlanning(
     ImportedLinkedCommitContext expected, {
     required bool confirmed,
+    bool Function()? stillCurrent,
   }) async {
     if (isDisposed || _busy || !identical(expected, _planningConfirmation)) {
       return null;
@@ -580,6 +581,8 @@ class ImportedLinkedCommitSourceController extends BaseController {
     update();
     try {
       _alive(generation);
+      // A busy listener may have covered the review since confirmation.
+      if (stillCurrent?.call() == false) return null;
       _lease = store.acquire();
       await store.verifyPlanning(selected, () => _alive(generation));
       _alive(generation);
