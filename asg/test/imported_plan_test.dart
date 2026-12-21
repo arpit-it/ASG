@@ -531,6 +531,50 @@ void main() {
     expect(missing.error, contains('could not be saved'));
     missing.dispose();
   });
+  for (final (label, draft) in [
+    ('unchanged editor', null),
+    ('unsaved draft', 'Local changes'),
+    ('cleared draft', ''),
+  ]) {
+    testWidgets('conflict reload respects $label', (tester) async {
+      final records = Records();
+      final first = await create(records);
+      await first.saveDraft('Initial plan');
+      await tester.pumpWidget(
+        MaterialApp(home: ImportedPlanScreen(controller: first)),
+      );
+      await tester.pumpAndSettle();
+      final field = find.byType(TextField);
+      String editor() => tester.widget<TextField>(field).controller!.text;
+      expect(editor(), 'Initial plan');
+      if (draft != null) {
+        await tester.enterText(field, draft);
+      }
+      final other = await create(records);
+      addTearDown(other.dispose);
+      await other.saveDraft('Replacement plan');
+      expect(other.error, isNull);
+      final snapshot = Map.of(records.values);
+      final writes = records.writes;
+
+      Future<void> tap(String action) async {
+        await tester.ensureVisible(find.text(action));
+        await tester.tap(find.text(action));
+        await tester.pumpAndSettle();
+      }
+
+      await tap('Approve saved plan');
+      expect(first.error, contains('could not be saved'));
+      await tap('Reload plan');
+      expect(first.error, isNull);
+      expect(first.plan!.text, 'Replacement plan');
+      expect(first.approved, isFalse);
+      expect(records.writes, writes);
+      expect(records.values, snapshot);
+      expect(editor(), draft ?? 'Replacement plan');
+    });
+  }
+
   testWidgets('failed save retries the unchanged editor draft without reload', (
     tester,
   ) async {
