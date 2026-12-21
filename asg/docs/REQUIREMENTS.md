@@ -43001,3 +43001,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 / #404 plan proposal entry delivered by PR #1428 at signed main e042ea5309574cfe39db6e690f3be0e4d9732e40. Fresh review 6436358517 covered 02fa7a8c0e974475a27974d3359ffb23e7c84e31. Actions 50751648842 passed.
   - **F20 / #404 plan writes** — Started. Ignore Save, Approve and Withdraw callbacks from covered or replaced saved plans. Preserve stored approval and allow fresh actions after Back.
+
+  - F20 / #404 plan writes delivered by PR #1429 at signed main 2b495423677fd689af887febed780f2ef93ec22b. Fresh review 6436994896 covered f724029e10ebf466c54db5678c93ab25089a1f5e. Actions 50760501602 passed.
+  - **F20 / #404 conflict reload** — Started. Refresh an unchanged editor with the replacement plan on explicit reload. Preserve unsaved text including intentional deletion without writing or approving.

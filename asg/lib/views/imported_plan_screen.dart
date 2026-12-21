@@ -26,7 +26,6 @@ class ImportedPlanScreen extends StatefulWidget {
 class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
   final text = TextEditingController();
   ImportedPlanController get controller => widget.controller;
-  bool hydrated = false;
   bool edited = false;
   VoidCallback? _planAction(VoidCallback? action, bool Function() eligible) {
     final owner = controller;
@@ -49,13 +48,15 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
 
   Future<void> load() async {
     final owner = controller;
+    final draft = text.text;
+    final refreshEditor = !edited || draft == owner.plan?.text;
     await owner.load();
     if (mounted &&
         identical(owner, controller) &&
         owner.error == null &&
-        !hydrated &&
-        !edited) {
-      hydrated = true;
+        refreshEditor &&
+        text.text == draft) {
+      edited = false;
       text.text = owner.plan?.text ?? '';
     }
   }
@@ -71,7 +72,6 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.controller, controller)) {
       oldWidget.controller.dispose();
-      hydrated = false;
       edited = false;
       text.clear();
       load();
@@ -238,7 +238,10 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
             if (controller.error != null) ...[
               SelectableText(controller.error!),
               TextButton(
-                onPressed: controller.busy ? null : load,
+                onPressed: _planAction(
+                  load,
+                  () => !controller.busy && controller.error != null,
+                ),
                 child: const Text('Reload plan'),
               ),
             ],
