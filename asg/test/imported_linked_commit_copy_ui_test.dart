@@ -284,6 +284,23 @@ void main() {
       await t.tap(find.text('Open local plan'));
       await t.pumpAndSettle();
       await reveal(t, find.text('Review linked-source comparison'));
+      final reviewButton = find.ancestor(
+        of: find.text('Review linked-source comparison'),
+        matching: find.byType(OutlinedButton),
+      );
+      final retained = t.widget<OutlinedButton>(reviewButton).onPressed!;
+      final navigator = Navigator.of(t.element(reviewButton));
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('Cover page')),
+        ),
+      );
+      await t.pumpAndSettle();
+      retained();
+      await t.pumpAndSettle();
+      expect(find.text('Cover page'), findsOneWidget);
+      navigator.pop();
+      await t.pumpAndSettle();
       await t.tap(find.text('Review linked-source comparison'));
       await t.pumpAndSettle();
       final comparison = t.widget<ImportedLinkedCommitProposalScreen>(

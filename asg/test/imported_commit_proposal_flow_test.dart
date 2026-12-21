@@ -74,6 +74,24 @@ void main() {
         200,
         scrollable: find.byType(Scrollable).first,
       );
+      final reviewButton = find.ancestor(
+        of: button,
+        matching: find.byType(OutlinedButton),
+      );
+      final retained = tester.widget<OutlinedButton>(reviewButton).onPressed!;
+      final navigator = Navigator.of(tester.element(reviewButton));
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('Cover page')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      retained();
+      await tester.pumpAndSettle();
+      expect(find.text('Cover page'), findsOneWidget);
+      expect(entries, 0);
+      navigator.pop();
+      await tester.pumpAndSettle();
       await tester.tap(button);
       await tester.pumpAndSettle();
       expect(entries, 1);
