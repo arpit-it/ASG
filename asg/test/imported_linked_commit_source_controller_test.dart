@@ -218,7 +218,64 @@ final sourceInspection = ProjectInspection(
   runners: ['macos'],
 );
 
+class _EditingTargetStore extends ImportedLinkedCommitSourceStore {
+  _EditingTargetStore(super.records);
+  void Function()? edit;
+
+  @override
+  void requirePublicTarget(
+    String root,
+    PublicGitRefLocalSourceSelection target,
+  ) {
+    super.requirePublicTarget(root, target);
+    final callback = edit;
+    edit = null;
+    callback?.call();
+  }
+}
+
 void main() {
+  for (final revert in [false, true]) {
+    test(
+      'draft edit during public target verification retires consent (revert: $revert)',
+      () async {
+        final records = await indexRecords();
+        records.values[PublicGitRefSelectionStore.key('/project')] =
+            publicLocalRecord();
+        final head = await readyHead(records);
+        final store = _EditingTargetStore(records);
+        final host = SourceHost();
+        final c = ImportedLinkedCommitSourceController(
+          root: '/project',
+          head: head,
+          store: store,
+          host: host,
+          readId: () => '1' * 32,
+        );
+        addTearDown(() => closeSource(c, head));
+        final original = 'c' * 40, edited = 'd' * 40;
+        c.setCommit(original);
+        final before = Map.of(records.values);
+        final target = c.preparePublicTarget()!;
+        store.edit = () {
+          c.setCommit(edited);
+          if (revert) c.setCommit(original);
+        };
+        c.acceptPublicTarget(target, confirmed: true);
+        expect(store.edit, isNull);
+        expect(c.commit, revert ? original : edited);
+        expect(c.publicTarget, isNull);
+        expect(host.calls, 0);
+        final fresh = c.preparePublicTarget()!;
+        c.acceptPublicTarget(fresh, confirmed: true);
+        expect(c.publicTarget, same(fresh));
+        expect(c.commit, fresh.commit);
+        expect(host.calls, 0);
+        expect(records.values, before);
+      },
+    );
+  }
+
   test('current committed source creates sanitized advisory without dispatch and preserves source scope', () async {
     final records = await indexRecords();
     await ModelSettingsStore(records).save(const LocalModelConfig());

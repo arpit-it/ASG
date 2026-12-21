@@ -77,7 +77,11 @@ class ImportedLinkedCommitSourceController extends BaseController {
     _invalidate();
   }
 
+  // A manual edit retires public target consent even if the text is restored.
+  int _targetRevision = 0;
+
   void _invalidate() {
+    _targetRevision++;
     _valid = false;
     _confirmation = null;
     _publicConfirmation = null;
@@ -255,14 +259,16 @@ class ImportedLinkedCommitSourceController extends BaseController {
       head.resultRequest?.directDirectory == false;
   PublicGitRefLocalSourceSelection? preparePublicTarget() {
     if (!canReviewPublicTarget) return null;
+    final revision = ++_targetRevision;
     try {
       final selected = store.capturePublicTarget(root);
-      if (isDisposed || !_publicPrerequisites) return null;
+      if (!canReviewPublicTarget || revision != _targetRevision) return null;
       _publicConfirmation = selected;
       _error = null;
       update();
-      return _publicConfirmation;
+      return identical(selected, _publicConfirmation) ? selected : null;
     } catch (_) {
+      if (isDisposed || revision != _targetRevision) return null;
       _error = 'Saved public commit cannot be reviewed. Check the saved selection and workspace. No local files were read.';
       update();
       return null;
@@ -277,6 +283,7 @@ class ImportedLinkedCommitSourceController extends BaseController {
       return;
     }
     _publicConfirmation = null;
+    final revision = _targetRevision;
     if (!confirmed) {
       update();
       return;
@@ -289,11 +296,13 @@ class ImportedLinkedCommitSourceController extends BaseController {
       if (isDisposed || !_publicPrerequisites) {
         throw StateError('Local target review retired.');
       }
+      if (revision != _targetRevision || _busy || confirming) return;
       _publicTarget = expected;
       _commit = expected.commit;
       _error = null;
       _invalidate();
     } catch (_) {
+      if (isDisposed || revision != _targetRevision) return;
       _error = 'Saved public commit or local review inputs changed. Review again. Existing draft and readings are retained.';
       update();
     }
