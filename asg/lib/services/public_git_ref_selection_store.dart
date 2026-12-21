@@ -60,6 +60,7 @@ class PublicGitRefSelectionStore {
 
   void requireLocalSource(PublicGitRefLocalSourceSelection selected) {
     if (selected.workspaceId != InspectedFolderStore.workspaceId(root) ||
+        !InspectedFolderStore(records).load().contains(root) ||
         records.getString(key(root)) != selected.recordJson) {
       throw StateError(
         'Saved public commit selection changed. Review it again.',

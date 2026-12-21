@@ -42977,3 +42977,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 PR1 / #404 branch review ownership delivered by PR #1420 at signed main a4ca8aa0a838ce5e109c0ea1c473b4828eae96a4. Fresh review 6433191882 covered aff738a3cd9437a5bf55d047ac710a0cb8384da4. Actions 50695576159 passed.
   - **F20 PR1 / #404 branch confirmation replacement** — Started. Remove stale prompts on in-place workspace replacement. Ignore retained answers and prevent a delayed Save after parent withdrawal before route removal.
+
+  - F20 PR1 / #404 branch confirmation replacement delivered by PR #1421 at signed main 9674ac51189b7957a81b6f6b729a38ebb1fffd76. Fresh review 6433487205 covered ffb6fdc6844a369200e3ca1163654f901f89b1d2. Actions 50701705025 passed.
+  - **F20 PR1 and PL1 / #404 workspace registration recheck** — Started. Reject a stale public target after removing workspace registration and reopening storage. Preserve historical bytes and allow changes to unrelated folder references.
