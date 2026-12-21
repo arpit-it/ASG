@@ -111,6 +111,9 @@ void main() {
             .get(db),
         raw,
       );
+      final target = again.captureLocalSource();
+      await InspectedFolderStore(reopened).save('/other');
+      expect(() => again.requireLocalSource(target), returnsNormally);
       final snapshot = again.capture();
       await physical.record(InspectedFolderStore.key).put(db, '[]');
       await expectLater(
@@ -127,6 +130,15 @@ void main() {
       db = await databaseFactoryIo.openDatabase('${root.path}/records.db');
       final last = await StudioDatabase.migrate(db, prefs);
       expect(last.getString(PublicGitRefSelectionStore.key('/workspace')), raw);
+      final removed = PublicGitRefSelectionStore(last, '/workspace');
+      expect(removed.captureLocalSource, throwsStateError);
+      expect(() => removed.requireLocalSource(target), throwsStateError);
+      expect(
+        await physical
+            .record(PublicGitRefSelectionStore.key('/workspace'))
+            .get(db),
+        raw,
+      );
     } finally {
       await db.close();
       await root.delete(recursive: true);
