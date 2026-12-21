@@ -192,6 +192,7 @@ class _GitRemotePanelState extends State<GitRemotePanel> {
     await current.inspect(
       request,
       confirmed: confirmed == true && _current(panel),
+      stillCurrent: () => _current(panel),
     );
   }
 

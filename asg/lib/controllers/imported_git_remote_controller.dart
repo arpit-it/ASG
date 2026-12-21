@@ -101,6 +101,7 @@ class ImportedGitRemoteController extends BaseController {
   Future<void> inspect(
     GitRemoteReadRequest request, {
     required bool confirmed,
+    bool Function()? stillCurrent,
   }) async {
     if (isDisposed || busy || !identical(request, _confirmation)) return;
     _confirmation = null;
@@ -120,6 +121,7 @@ class ImportedGitRemoteController extends BaseController {
       }
       // Listeners may synchronously stop or dispose during the busy notification.
       if (isDisposed || _stopRequested) return;
+      if (stillCurrent?.call() == false || isDisposed || _stopRequested) return;
       final result = await host.inspect(request);
       if (isDisposed || _stopRequested) return;
       if (setupStore.load().python.trim() != request.python) {

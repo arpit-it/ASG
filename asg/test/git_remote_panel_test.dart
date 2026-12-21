@@ -52,7 +52,7 @@ void main() {
     );
   }
 
-  for (final stage in ['preparation', 'answer']) {
+  for (final stage in ['preparation', 'answer', 'dispatch']) {
     testWidgets('a page covered during $stage retires pending approval', (
       tester,
     ) async {
@@ -77,8 +77,15 @@ void main() {
       } else {
         await tester.tap(find.text(direct));
         await tester.pumpAndSettle();
+        void coverDuringDispatch() {
+          if (!c.busy) return;
+          c.removeListener(coverDuringDispatch);
+          cover();
+        }
+
+        if (stage == 'dispatch') c.addListener(coverDuringDispatch);
         action(tester, read)();
-        cover();
+        if (stage == 'answer') cover();
       }
       await tester.pumpAndSettle();
       expect(host.requests, isEmpty);
@@ -87,6 +94,16 @@ void main() {
       expect(find.text('Another prompt'), findsOneWidget);
       Navigator.of(page).pop();
       await tester.pumpAndSettle();
+      if (stage == 'dispatch') {
+        expect(c.busy, isFalse);
+        await tester.tap(find.text(direct));
+        await tester.pumpAndSettle();
+        expect(host.requests, isEmpty);
+        await tester.tap(find.text(read));
+        await tester.pumpAndSettle();
+        expect(host.requests, hasLength(1));
+        expect(c.busy, isFalse);
+      }
       expect(tester.takeException(), isNull);
     });
   }
