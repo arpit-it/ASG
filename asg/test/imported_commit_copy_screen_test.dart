@@ -147,6 +147,10 @@ void main() {
     await reveal(tester, find.text('Prepare original copy'));
     await tester.tap(find.text('Prepare original copy'));
     await tester.pumpAndSettle();
+    final before = Map.of(r.values);
+    final stale = tester
+        .widget<FilledButton>(find.widgetWithText(FilledButton, 'Create copy'))
+        .onPressed!;
     final nextHost = fixture.CopyHost();
     final next = fixture.copyController(r, nextHost);
     await tester.pumpWidget(
@@ -154,10 +158,12 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(old.isDisposed, true);
-    await tester.tap(find.text('Create copy'));
+    expect(find.byType(AlertDialog), findsNothing);
+    stale();
     await tester.pumpAndSettle();
     expect(host.calls, 0);
     expect(nextHost.calls, 0);
+    expect(r.values, before);
     expect(next.draft, isNull);
   });
   testWidgets(

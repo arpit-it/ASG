@@ -17,6 +17,7 @@ import 'imported_linked_commit_copy_recheck_screen.dart';
 import '../controllers/imported_linked_commit_copy_controller.dart';
 import '../models/imported_linked_commit_copy_record.dart';
 import '../models/imported_linked_commit_copy_request.dart';
+import 'workspace_prompt.dart';
 
 class ImportedLinkedCommitCopyScreen extends StatefulWidget {
   const ImportedLinkedCommitCopyScreen({super.key, required this.controller});
@@ -28,6 +29,7 @@ class ImportedLinkedCommitCopyScreen extends StatefulWidget {
 
 class _ImportedLinkedCommitCopyScreenState
     extends State<ImportedLinkedCommitCopyScreen> {
+  final _prompt = WorkspacePrompt();
   final _destination = TextEditingController();
   ImportedLinkedCommitCopyController get c => widget.controller;
   @override
@@ -40,6 +42,7 @@ class _ImportedLinkedCommitCopyScreenState
   void didUpdateWidget(covariant ImportedLinkedCommitCopyScreen old) {
     super.didUpdateWidget(old);
     if (!identical(old.controller, c)) {
+      _prompt.retire();
       old.controller.dispose();
       _destination.clear();
       unawaited(c.load());
@@ -48,6 +51,7 @@ class _ImportedLinkedCommitCopyScreenState
 
   @override
   void dispose() {
+    _prompt.retire();
     _destination.dispose();
     c.dispose();
     super.dispose();
@@ -100,9 +104,9 @@ class _ImportedLinkedCommitCopyScreenState
   ) async {
     bool current() => _showing(owner) && identical(owner.draft, request);
     if (!current() || !owner.canPrepare) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
+    final confirmed = await _prompt.show<bool>(
+      context,
+      (context) => AlertDialog(
         title: const Text('Create original commit copy?'),
         scrollable: true,
         content: Column(
@@ -143,9 +147,9 @@ class _ImportedLinkedCommitCopyScreenState
     if (!current()) return;
     var checked = false;
     var revision = 0;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => StatefulBuilder(
+    final confirmed = await _prompt.show<bool>(
+      context,
+      (context) => StatefulBuilder(
         builder: (context, setLocal) {
           final displayed = revision;
           bool active() => displayed == revision && _dialogCurrent(context);
