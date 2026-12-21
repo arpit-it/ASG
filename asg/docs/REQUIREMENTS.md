@@ -43016,3 +43016,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20-GMR1 / #404 workspace dialog retirement delivered by PR #1433 at signed main f7e28559a84807e3a34143b4ae8a49e2e61bd7e2. Fresh review 6440161263 covered f9bc37c2cb883cb695a0205a530d246b803fffb8. Actions 50801512982 passed.
   - **F20 / #404 linked source dialog retirement** — Started. Close obsolete linked source, historical target and planning confirmations on owner replacement. Preserve unrelated prompts and permit fresh review without stale reads.
+
+  - F20 / #404 linked source dialog retirement delivered by PR #1434 at signed main 2a8cc05fb6b7eb6bab4210c83ba35e719ec49f1c. Fresh review 6441177862 covered 34e39bcb14571a52417e757370767d06f720218b. Actions 50812618598 passed.
+  - **F20 / #404 proposal dialog retirement** — Started. Close obsolete direct, linked and joint Save prompts on controller replacement. Prevent stale writes and permit fresh review.

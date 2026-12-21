@@ -12,6 +12,7 @@ import '../controllers/imported_joint_commit_copy_controller.dart';
 import '../services/imported_joint_commit_copy_store.dart';
 import '../services/imported_joint_commit_proposal_store.dart';
 import '../services/imported_joint_commit_copy_host_factory.dart';
+import 'workspace_prompt.dart';
 
 class ImportedJointCommitProposalScreen extends StatefulWidget {
   const ImportedJointCommitProposalScreen({
@@ -24,6 +25,7 @@ class ImportedJointCommitProposalScreen extends StatefulWidget {
 }
 
 class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
+  final _prompt = WorkspacePrompt();
   final replacement = TextEditingController();
   String _observedText = '';
   String? _path;
@@ -70,6 +72,7 @@ class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
   void didUpdateWidget(covariant ImportedJointCommitProposalScreen old) {
     super.didUpdateWidget(old);
     if (!identical(old.controller, c)) {
+      _prompt.retire();
       old.controller.dispose();
       _path = null;
       _drafts.clear();
@@ -81,6 +84,7 @@ class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
 
   @override
   void dispose() {
+    _prompt.retire();
     replacement.removeListener(_replacementChanged);
     replacement.dispose();
     c.dispose();
@@ -154,9 +158,9 @@ class _ComparisonState extends State<ImportedJointCommitProposalScreen> {
   Future<void> _save() async {
     final owner = c, proposal = c.proposal;
     if (proposal == null || !owner.canSave) return;
-    final agreed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
+    final agreed = await _prompt.show<bool>(
+      context,
+      (context) => AlertDialog(
         title: const Text('Save joint comparison locally?'),
         scrollable: true,
         content: Column(

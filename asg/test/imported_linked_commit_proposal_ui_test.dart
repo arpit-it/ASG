@@ -353,6 +353,14 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Save comparison locally'));
       await tester.pumpAndSettle();
+      final staleSave = tester
+          .widget<ButtonStyleButton>(
+            find.ancestor(
+              of: find.text('Save comparison'),
+              matching: find.bySubtype<ButtonStyleButton>(),
+            ),
+          )
+          .onPressed!;
       final replacementRecords = await previewRecords();
       final replacement = ImportedLinkedCommitProposalController.history(
         root: '/other',
@@ -365,7 +373,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(original.isDisposed, isTrue);
-      await tester.tap(find.text('Save comparison'));
+      expect(find.text('Save comparison'), findsNothing);
+      staleSave();
       await tester.pumpAndSettle();
       expect(
         originalRecords.values[ImportedLinkedCommitProposalStore.key(

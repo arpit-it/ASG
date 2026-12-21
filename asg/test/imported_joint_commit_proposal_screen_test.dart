@@ -170,6 +170,7 @@ void main() {
   }
 
   for (final action in [
+    'replaced during save',
     'double tap',
     'late Save',
     'late Cancel',
@@ -177,7 +178,7 @@ void main() {
     'covered page',
   ]) {
     testWidgets('joint save prompt ignores $action', (tester) async {
-      final owner = await showComparison(tester);
+      var owner = await showComparison(tester);
       await tester.enterText(find.byType(TextField), 'Manual change');
       await owner.preview('lib/main.dart', 'Manual change');
       await tester.pumpAndSettle();
@@ -201,7 +202,19 @@ void main() {
           expect(late, returnsNormally);
           return;
         }
-        if (action == 'covered page') {
+        if (action == 'replaced during save') {
+          final previous = owner;
+          owner = await showComparison(tester);
+          expect(find.byType(AlertDialog), findsNothing);
+          late();
+          await tester.pumpAndSettle();
+          expect(previous.store.history(previous.root).raw, isNull);
+          await tester.enterText(find.byType(TextField), 'Manual change');
+          await owner.preview('lib/main.dart', 'Manual change');
+          await tester.pumpAndSettle();
+          await reveal(tester, label);
+          await tester.tap(find.text(label));
+        } else if (action == 'covered page') {
           // Cover the page again before it receives the approval.
           late();
           open();
