@@ -8,6 +8,7 @@ import '../controllers/imported_commit_proposal_controller.dart';
 import '../models/imported_commit_proposal.dart';
 import '../models/imported_commit_proposal_record.dart';
 import 'source_diff_view.dart';
+import 'workspace_prompt.dart';
 
 class ImportedCommitProposalScreen extends StatefulWidget {
   const ImportedCommitProposalScreen({
@@ -24,6 +25,7 @@ class ImportedCommitProposalScreen extends StatefulWidget {
 
 class _ImportedCommitProposalScreenState
     extends State<ImportedCommitProposalScreen> {
+  final _prompt = WorkspacePrompt();
   final _replacement = TextEditingController();
   late String _path, _lastReplacement;
   int _draftRevision = 0;
@@ -50,6 +52,7 @@ class _ImportedCommitProposalScreenState
   void didUpdateWidget(covariant ImportedCommitProposalScreen old) {
     super.didUpdateWidget(old);
     if (!identical(old.controller, c)) {
+      _prompt.retire();
       old.controller.dispose();
       _reset();
     }
@@ -57,6 +60,7 @@ class _ImportedCommitProposalScreenState
 
   @override
   void dispose() {
+    _prompt.retire();
     _replacement.removeListener(_replacementChanged);
     _replacement.dispose();
     c.dispose();
@@ -105,9 +109,9 @@ class _ImportedCommitProposalScreenState
         proposal.source.source.path == _path &&
         proposal.replacement == _replacement.text;
     if (!current() || !owner.canSave) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
+    final confirmed = await _prompt.show<bool>(
+      context,
+      (context) => AlertDialog(
         title: const Text('Save committed comparison locally?'),
         scrollable: true,
         content: Column(

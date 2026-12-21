@@ -26,6 +26,7 @@ void main() {
     'covered page',
     'covered dialog',
     'replaced owner',
+    'replaced during save',
     'new preview',
     'reverted edit',
   ]) {
@@ -52,6 +53,7 @@ void main() {
           ),
         );
         await t.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
         await t.enterText(find.byType(TextField), 'Reviewed replacement');
         await t.pumpAndSettle();
         await preview();
@@ -59,7 +61,12 @@ void main() {
 
       await mount();
       final entry = _press(t, open);
-      if (scenario == 'replaced owner') {
+      if (scenario == 'replaced during save') {
+        entry();
+        await t.pumpAndSettle();
+        expect(find.text(save), findsOneWidget);
+      }
+      if (scenario == 'replaced owner' || scenario == 'replaced during save') {
         owner = previewController(records);
         await mount();
       } else if (scenario == 'new preview') {
@@ -67,7 +74,9 @@ void main() {
       }
       entry();
       await t.pumpAndSettle();
-      if (scenario == 'replaced owner' || scenario == 'new preview') {
+      if (scenario == 'replaced owner' ||
+          scenario == 'replaced during save' ||
+          scenario == 'new preview') {
         expect(find.byType(AlertDialog), findsNothing);
         _press(t, open)();
       } else {

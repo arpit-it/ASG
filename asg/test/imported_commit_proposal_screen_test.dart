@@ -33,6 +33,7 @@ void main() {
     'covered page',
     'covered dialog',
     'replaced owner',
+    'replaced during save',
     'new preview',
     'reverted edit',
   ]) {
@@ -57,6 +58,7 @@ void main() {
           MaterialApp(home: ImportedCommitProposalScreen(controller: owner)),
         );
         await t.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
         await t.enterText(find.byType(TextField), 'Reviewed replacement');
         await t.pumpAndSettle();
         await preview();
@@ -64,7 +66,12 @@ void main() {
 
       await mount();
       final entry = _press(t, open);
-      if (scenario == 'replaced owner') {
+      if (scenario == 'replaced during save') {
+        entry();
+        await t.pumpAndSettle();
+        expect(find.text(save), findsOneWidget);
+      }
+      if (scenario == 'replaced owner' || scenario == 'replaced during save') {
         owner = fixture.proposalController(records);
         await mount();
       } else if (scenario == 'new preview') {
@@ -72,7 +79,9 @@ void main() {
       }
       entry();
       await t.pumpAndSettle();
-      if (scenario == 'replaced owner' || scenario == 'new preview') {
+      if (scenario == 'replaced owner' ||
+          scenario == 'replaced during save' ||
+          scenario == 'new preview') {
         expect(find.byType(AlertDialog), findsNothing);
         _press(t, open)();
       } else {
@@ -393,6 +402,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Save comparison locally'));
       await tester.pumpAndSettle();
+      final staleSave = _press(tester, 'Save comparison');
       final replacementRecords = await fixture.proposalRecords();
       final replacement = ImportedCommitProposalController.history(
         root: '/other',
@@ -405,7 +415,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(original.isDisposed, isTrue);
-      await tester.tap(find.text('Save comparison'));
+      expect(find.text('Save comparison'), findsNothing);
+      staleSave();
       await tester.pumpAndSettle();
       expect(
         originalRecords.values[ImportedCommitProposalStore.key('/project')],
