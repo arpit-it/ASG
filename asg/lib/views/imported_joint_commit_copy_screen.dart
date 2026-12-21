@@ -15,6 +15,7 @@ import '../services/imported_joint_commit_edit_store.dart';
 import '../services/imported_joint_commit_edit_host_factory.dart';
 import '../models/imported_joint_commit_copy_record.dart';
 import '../models/imported_joint_commit_copy_request.dart';
+import 'workspace_prompt.dart';
 
 class ImportedJointCommitCopyScreen extends StatefulWidget {
   const ImportedJointCommitCopyScreen({super.key, required this.controller});
@@ -24,6 +25,7 @@ class ImportedJointCommitCopyScreen extends StatefulWidget {
 }
 
 class _CopyState extends State<ImportedJointCommitCopyScreen> {
+  final _prompt = WorkspacePrompt();
   final destination = TextEditingController();
   String _lastDestination = '';
   int _destinationRevision = 0;
@@ -40,6 +42,7 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
   void didUpdateWidget(covariant ImportedJointCommitCopyScreen old) {
     super.didUpdateWidget(old);
     if (!identical(old.controller, c)) {
+      _prompt.retire();
       old.controller.dispose();
       _lastDestination = '';
       destination.clear();
@@ -49,6 +52,7 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
 
   @override
   void dispose() {
+    _prompt.retire();
     destination.removeListener(_destinationChanged);
     destination.dispose();
     c.dispose();
@@ -87,9 +91,9 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
     }
 
     if (!current()) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
+    final confirmed = await _prompt.show<bool>(
+      context,
+      (context) => AlertDialog(
         title: const Text('Confirm separate original-only copy'),
         content: SingleChildScrollView(
           child: Text(
@@ -119,9 +123,9 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
   ) async {
     bool current() => _showing(owner, history) && owner.canAcknowledge;
     if (!current()) return;
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
+    final accepted = await _prompt.show<bool>(
+      context,
+      (context) => AlertDialog(
         title: const Text('Record manual recovery inspection'),
         content: const Text(
           'Inspect the reported run or destination and confirm the previous worker has stopped. This records inspection only; it does not verify files, promote a receipt, remove output, kill a saved process or restore copy consent.',

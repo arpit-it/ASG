@@ -152,6 +152,7 @@ void main() {
     final trigger = recovery ? _recovery : _confirm;
     final accept = recovery ? _inspect : _prepare;
     for (final action in [
+      'replacement during consent',
       'double tap',
       'late Yes',
       'late Cancel',
@@ -180,6 +181,28 @@ void main() {
           final open = _press(tester, trigger);
           final before = Map.of(records.values), calls = host.calls;
           records.updatesSeen.clear();
+          if (action == 'replacement during consent') {
+            open();
+            await tester.pumpAndSettle();
+            final stale = _press(tester, accept);
+            final nextHost = JointCopyHost();
+            final next = activeJointCopy(store, parent, nextHost);
+            await tester.pumpWidget(
+              MaterialApp(
+                home: ImportedJointCommitCopyScreen(controller: next),
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(find.byType(AlertDialog), findsNothing);
+            stale();
+            await tester.pumpAndSettle();
+            expect(host.calls, calls);
+            expect(nextHost.calls, 0);
+            expect(records.values, before);
+            expect(records.updatesSeen, everyElement(isEmpty));
+            expect(tester.takeException(), isNull);
+            return;
+          }
           if (action == 'closed') {
             await tester.pumpWidget(const SizedBox());
             open();
