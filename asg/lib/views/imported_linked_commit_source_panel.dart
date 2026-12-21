@@ -229,6 +229,7 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
     await owner.inspect(
       request,
       confirmed: approved == true && _currentPage(panel),
+      stillCurrent: () => _currentPage(panel),
     );
   }
 

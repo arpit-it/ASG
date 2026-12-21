@@ -426,6 +426,7 @@ class ImportedLinkedCommitSourceController extends BaseController {
   Future<void> inspect(
     ImportedLinkedCommitSourceIntent expected, {
     required bool confirmed,
+    bool Function()? stillCurrent,
   }) async {
     if (isDisposed || _busy || !identical(expected, _confirmation)) return;
     _confirmation = null;
@@ -456,9 +457,12 @@ class ImportedLinkedCommitSourceController extends BaseController {
     update();
     try {
       _alive(generation);
+      // A busy listener can cover the review before verification starts.
+      if (stillCurrent?.call() == false) return;
       final selected = _selected!;
       await store.verify(selected, () => _alive(generation));
       _alive(generation);
+      if (stillCurrent?.call() == false) return;
       final supplied = await host.inspect(expected);
       _alive(generation);
       if (!host.cleanupConfirmed || supplied.reason == 'cleanup_uncertain') {

@@ -104,6 +104,41 @@ void main() {
       )
       .onPressed!;
 
+  testWidgets('covering the source panel after approval prevents dispatch', (
+    t,
+  ) async {
+    final (c, host) = await mount(t);
+    final ctx = t.element(find.byType(ImportedLinkedCommitSourcePanel));
+    entry(t, source)();
+    await t.pumpAndSettle();
+    void cover() {
+      if (!c.busy) return;
+      c.removeListener(cover);
+      showDialog<void>(
+        context: ctx,
+        builder: (_) => const AlertDialog(title: Text('Another review')),
+      );
+    }
+
+    c.addListener(cover);
+    answer(t, read)();
+    await t.pumpAndSettle();
+    expect(find.text('Another review'), findsOneWidget);
+    expect(c.store.readBusy, isFalse);
+    expect(c.busy, isFalse);
+    expect(host.calls, 0);
+    Navigator.pop(ctx);
+    await t.pumpAndSettle();
+    entry(t, source)();
+    await t.pumpAndSettle();
+    answer(t, read)();
+    await t.pumpAndSettle();
+    expect(host.calls, 1);
+    expect(c.observationCurrent, isTrue);
+    expect(c.store.readBusy, isFalse);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('retained Stop cannot cancel the next source read', (t) async {
     final (owner, host) = await mount(t, observed: true);
     final previous = owner.observation!;
