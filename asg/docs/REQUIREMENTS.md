@@ -43007,3 +43007,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 / #404 conflict reload delivered by PR #1430 at signed main b8a555925eb9709a70460c964b1426706a7c01ef. Fresh review 6437719898 covered a89725065cd1947f235150ba87684b30a1b674de. Actions 50770167966 passed.
   - **F20-PR1 / #404 branch consent** — Started. When the page check changes reviewed inputs, dispatch no stale request and save no obsolete selection. Permit fresh explicit retry.
+
+  - F20-PR1 / #404 branch consent fix delivered by PR #1431 at signed main 6d67015fba3477cb3287e802321bf81570f7efef. Fresh review 6438488086 covered 105c7b1fdd637768b28a7bd42237287042a3bc83. Actions 50780270149 passed.
+  - **F20 / #404 local Git remote dispatch** — Started. When navigation covers the panel during the busy notification, skip the metadata read, release busy state and permit fresh explicit retry.
