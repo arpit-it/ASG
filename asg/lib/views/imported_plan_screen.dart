@@ -28,11 +28,11 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
   ImportedPlanController get controller => widget.controller;
   bool hydrated = false;
   bool edited = false;
-  VoidCallback? _proposalAction(VoidCallback? open, bool Function() eligible) {
+  VoidCallback? _planAction(VoidCallback? action, bool Function() eligible) {
     final owner = controller;
     final plan = owner.plan;
     final screen = widget;
-    if (open == null || !eligible()) return null;
+    if (action == null || !eligible()) return null;
 
     bool current() =>
         mounted &&
@@ -43,7 +43,7 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
         ModalRoute.of(context)?.isCurrent == true;
 
     return () {
-      if (current() && eligible() && current()) open();
+      if (current() && eligible() && current()) action();
     };
   }
 
@@ -254,15 +254,16 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
               ),
             ),
             FilledButton(
-              onPressed: controller.busy
-                  ? null
-                  : () => controller.saveDraft(text.text),
+              onPressed: _planAction(
+                () => controller.saveDraft(text.text),
+                () => !controller.busy,
+              ),
               child: const Text('Save draft'),
             ),
             if (widget.onJointProposal != null &&
                 controller is ImportedLinkedSourceDocumentPlanController)
               OutlinedButton(
-                onPressed: _proposalAction(
+                onPressed: _planAction(
                   widget.onJointProposal,
                   () =>
                       (controller as ImportedLinkedSourceDocumentPlanController)
@@ -273,7 +274,7 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
             if (widget.onLinkedProposal != null &&
                 controller.capturedLinkedCommit != null)
               OutlinedButton(
-                onPressed: _proposalAction(
+                onPressed: _planAction(
                   widget.onLinkedProposal,
                   () => controller.canReviewLinkedProposal,
                 ),
@@ -282,7 +283,7 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
             if (widget.onCommittedProposal != null &&
                 controller.capturedLinkedCommit == null)
               OutlinedButton(
-                onPressed: _proposalAction(
+                onPressed: _planAction(
                   widget.onCommittedProposal,
                   () => controller.canReviewCommittedProposal,
                 ),
@@ -302,21 +303,23 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
                 spacing: 8,
                 children: [
                   OutlinedButton(
-                    onPressed:
-                        controller.busy ||
-                            !controller.current ||
-                            controller.approved
-                        ? null
-                        : () => controller.decide(true),
+                    onPressed: _planAction(
+                      () => controller.decide(true),
+                      () =>
+                          !controller.busy &&
+                          controller.current &&
+                          controller.plan?.approved == false,
+                    ),
                     child: const Text('Approve saved plan'),
                   ),
                   TextButton(
-                    onPressed:
-                        controller.busy ||
-                            !controller.current ||
-                            !controller.plan!.approved
-                        ? null
-                        : () => controller.decide(false),
+                    onPressed: _planAction(
+                      () => controller.decide(false),
+                      () =>
+                          !controller.busy &&
+                          controller.current &&
+                          controller.plan?.approved == true,
+                    ),
                     child: const Text('Withdraw approval'),
                   ),
                 ],

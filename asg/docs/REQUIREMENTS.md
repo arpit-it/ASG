@@ -42998,3 +42998,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 / #404 joint question and plan entry delivered by PR #1427 at signed main 632e25e2cd18c6832ca4a677d40c049373330649. Fresh review 6435813407 covered f8ab07b520fe61167cb8b15fe34d8a2576da851d. Actions 50743468621 passed.
   - **F20 / #404 plan proposal entry** — Started. Ignore covered or obsolete committed, linked and joint proposal callbacks. Recheck approval eligibility and allow fresh entry after Back.
+
+  - F20 / #404 plan proposal entry delivered by PR #1428 at signed main e042ea5309574cfe39db6e690f3be0e4d9732e40. Fresh review 6436358517 covered 02fa7a8c0e974475a27974d3359ffb23e7c84e31. Actions 50751648842 passed.
+  - **F20 / #404 plan writes** — Started. Ignore Save, Approve and Withdraw callbacks from covered or replaced saved plans. Preserve stored approval and allow fresh actions after Back.
