@@ -250,11 +250,11 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
   }
 
   void _advisory() {
-    final owner = controller, inspection = widget.inspection;
+    final panel = _panel, owner = controller, inspection = widget.inspection;
     if (inspection == null || !owner.canCreateAdvisory) return;
     final advisory = owner.createAdvisory(inspection);
     if (advisory == null) return;
-    if (!mounted || !identical(owner, controller)) {
+    if (!_currentPage(panel) || !identical(owner, controller)) {
       advisory.dispose();
       return;
     }

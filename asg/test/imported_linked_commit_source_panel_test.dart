@@ -38,6 +38,7 @@ class SuppliedSourceAdvisoryController
   });
   final provider = AdvisoryProvider();
   int factories = 0;
+  VoidCallback? onCreated;
   ImportedAdvisoryController? lastAdvisory;
   @override
   ImportedAdvisoryController? createAdvisory(
@@ -51,6 +52,7 @@ class SuppliedSourceAdvisoryController
         return provider;
       },
     );
+    onCreated?.call();
     return lastAdvisory;
   }
 }
@@ -334,6 +336,67 @@ void main() {
       });
     }
   }
+  testWidgets(
+    'navigation during advisory capture abandons the handoff and allows retry',
+    (tester) async {
+      final records = await indexRecords();
+      await ModelSettingsStore(records).save(const LocalModelConfig());
+      final head = await readyHead(records),
+          host = SourceHost(),
+          c = SuppliedSourceAdvisoryController(
+            root: '/project',
+            head: head,
+            store: ImportedLinkedCommitSourceStore(records),
+            host: host,
+          );
+      c.setCommit('b' * 40);
+      c.setPaths(['lib/main.dart']);
+      await readSource(c);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ImportedLinkedCommitSourcePanel(
+                root: '/project',
+                records: records,
+                head: head,
+                controller: c,
+                inspection: sourceInspection,
+              ),
+            ),
+          ),
+        ),
+      );
+      final entry = find.text('Ask about committed source');
+      await tester.ensureVisible(entry);
+      final navigator = Navigator.of(tester.element(entry));
+      c.onCreated = () {
+        navigator.push(
+          MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('Cover page')),
+          ),
+        );
+      };
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
+      final abandoned = c.lastAdvisory!;
+      expect(find.text('Cover page'), findsOneWidget);
+      expect(abandoned.isDisposed, isTrue);
+      expect(c.factories, 0);
+      c.onCreated = null;
+      navigator.pop();
+      await tester.pumpAndSettle();
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
+      expect(c.lastAdvisory, isNot(same(abandoned)));
+      expect(find.text('Historical commit: ${'b' * 40}'), findsOneWidget);
+      expect(c.factories, 0);
+      await tester.pumpWidget(const SizedBox());
+      closeSource(c, head);
+      await tester.pump();
+    },
+  );
+
   testWidgets(
     'production committed source entry navigates with no request until explicit Send',
     (tester) async {
