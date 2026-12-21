@@ -42983,3 +42983,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 PR1 and PL1 / #404 workspace registration recheck delivered by PR #1422 at signed main fcf501a1c1d77c64e30796e74fd51e14b2a4dae2. Fresh review 6433834389 covered ce6bc441d4884f2e297eb5c58924ef706f72c134. Actions 50708693696 passed.
   - **F20 PL1 / #404 draft edit during public target acceptance** — Started. Retire consent on edits including reversals during final target verification. Preserve draft and storage, permit fresh review without source dispatch.
+
+  - F20 PL1 / #404 draft edit during public target acceptance delivered by PR #1423 at signed main f250eecf9ed7bd976ce3e02824dad1bccc85b594. Fresh review 6434177658 covered 02bb3567a48ebc0488051e059dcd43da13ba2715. Actions 50715321684 passed.
+  - **F20 PL1 / #404 linked source dispatch** — Started. Skip host reads when navigation covers the source review between confirmation and dispatch. Release the lease and allow fresh approval.
