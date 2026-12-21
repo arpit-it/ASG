@@ -57,7 +57,7 @@ class _GitRemotePanelState extends State<GitRemotePanel> {
     if (widget.root != oldWidget.root ||
         !identical(widget.records, oldWidget.records) ||
         !identical(widget.controller, oldWidget.controller)) {
-      _retireBranch();
+      _retireRoutes();
       _panel = Object();
       final previous = controller;
       controller = _createController();
@@ -67,7 +67,7 @@ class _GitRemotePanelState extends State<GitRemotePanel> {
 
   @override
   void dispose() {
-    _retireBranch();
+    _retireRoutes();
     controller.dispose();
     super.dispose();
   }
@@ -94,10 +94,16 @@ class _GitRemotePanelState extends State<GitRemotePanel> {
 
   MaterialPageRoute<void>? _branch;
 
-  void _retireBranch() {
+  void _retireRoutes() {
+    final prompt = _prompt;
+    _prompt = null;
+    if (prompt != null) _removeLater(prompt);
     final route = _branch;
     _branch = null;
-    if (route == null) return;
+    if (route != null) _removeLater(route);
+  }
+
+  void _removeLater(Route<dynamic> route) {
     // Parent updates can run during build. Remove only the owned route.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (route.isActive) route.navigator?.removeRoute(route);
@@ -125,13 +131,29 @@ class _GitRemotePanelState extends State<GitRemotePanel> {
     }
   }
 
+  DialogRoute<dynamic>? _prompt;
+
+  Future<T?> _showPrompt<T>(WidgetBuilder builder) async {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final prompt = DialogRoute<T>(
+      context: context,
+      themes: InheritedTheme.capture(from: context, to: navigator.context),
+      builder: builder,
+    );
+    _prompt = prompt;
+    try {
+      return await navigator.push(prompt);
+    } finally {
+      if (identical(_prompt, prompt)) _prompt = null;
+    }
+  }
+
   Future<void> _request({bool linked = false}) async {
     final current = controller, panel = _panel;
     (String, String)? roots;
     if (linked) {
-      roots = await showDialog<(String, String)>(
-        context: context,
-        builder: (_) => const _LinkedRemoteRootsDialog(),
+      roots = await _showPrompt<(String, String)>(
+        (_) => const _LinkedRemoteRootsDialog(),
       );
       if (roots == null || !_current(panel)) return;
     }
@@ -144,9 +166,8 @@ class _GitRemotePanelState extends State<GitRemotePanel> {
       await current.inspect(request, confirmed: false);
       return;
     }
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
+    final confirmed = await _showPrompt<bool>(
+      (context) => AlertDialog(
         title: Text(
           request.linked
               ? 'Read linked-worktree common remotes?'
