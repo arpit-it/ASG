@@ -42992,3 +42992,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 / #404 linked planning page ownership delivered by PR #1425 at signed main 5853c6845fbc3e7fa7bafe090a8981abbf8c5702. Fresh review 6434879406 covered 9e0d833626be9b8a1c3230424a5e01b4b93bd6e8. Actions 50728970998 passed.
   - **F20 SA1 / #404 advisory handoff** — Started. If navigation covers the panel during advisory creation, dispose the abandoned controller, preserve the current route, make no provider request and allow explicit retry.
+
+  - F20 SA1 / #404 advisory handoff delivered by PR #1426 at signed main 2b76eba92031f168738e15c38aa838ba13b904ec. Fresh review 6435291093 covered 2f8c9ccbb63de203c1b7686bb68d95307707edca. Actions 50735814993 passed.
+  - **F20 / #404 joint question and plan entry** — Started. Ignore obsolete or covered callbacks, dispose abandoned preparations and allow fresh review after one Back without additional document reads.

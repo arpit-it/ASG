@@ -31,6 +31,60 @@ Future<void> settleJoint(
 }
 
 void main() {
+  for (final plan in [false, true]) {
+    final label = plan
+        ? 'Review joint change plan'
+        : 'Review joint question context';
+    testWidgets(
+      '$label ignores covered and disposed callbacks and permits retry',
+      (tester) async {
+        final (r, source, _, host, c) = await jointControllerFixture();
+        final reads = host.reads;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: ImportedLinkedSourceDocumentAdvisoryScreen(
+              source: source,
+              inspection: sourceInspection,
+              records: r,
+              controller: c,
+            ),
+          ),
+        );
+
+        VoidCallback entry() => plan
+            ? tester
+                  .widget<OutlinedButton>(
+                    find.widgetWithText(OutlinedButton, label),
+                  )
+                  .onPressed!
+            : tester
+                  .widget<FilledButton>(
+                    find.widgetWithText(FilledButton, label),
+                  )
+                  .onPressed!;
+        final navigator = Navigator.of(tester.element(find.text(label)));
+        final stale = entry();
+        stale();
+        await tester.pumpAndSettle();
+        expect(navigator.canPop(), isTrue);
+        stale();
+        await tester.pumpAndSettle();
+        navigator.pop();
+        await tester.pumpAndSettle();
+        expect(navigator.canPop(), isFalse);
+        expect(find.text(label), findsOneWidget);
+        final retry = entry();
+        retry();
+        await tester.pumpAndSettle();
+        expect(navigator.canPop(), isTrue);
+        expect(host.reads, reads);
+        await settleJoint(tester, c, source);
+        expect(retry, returnsNormally);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets(
     'explicit joint plan entry opens nonexecuting review without new reads',
     (tester) async {
