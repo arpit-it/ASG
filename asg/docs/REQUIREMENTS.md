@@ -43013,3 +43013,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 / #404 local Git remote dispatch delivered by PR #1432 at signed main eddd744491d0867b7bce98592e84905a16391e90. Fresh review 6439364208 covered 706e4d718fe97a5ce941c585fa3b6517221189ff. Actions 50790908536 passed.
   - **F20-GMR1 / #404 workspace dialog retirement** — Started. Close only the previous panel’s folder form and metadata confirmation on replacement or disposal. Preserve unrelated prompts, reject stale consent and permit fresh review.
+
+  - F20-GMR1 / #404 workspace dialog retirement delivered by PR #1433 at signed main f7e28559a84807e3a34143b4ae8a49e2e61bd7e2. Fresh review 6440161263 covered f9bc37c2cb883cb695a0205a530d246b803fffb8. Actions 50801512982 passed.
+  - **F20 / #404 linked source dialog retirement** — Started. Close obsolete linked source, historical target and planning confirmations on owner replacement. Preserve unrelated prompts and permit fresh review without stale reads.
