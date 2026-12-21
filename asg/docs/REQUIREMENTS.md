@@ -43025,3 +43025,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 / #404 copy dialog retirement delivered by PR #1436 at signed main e99b0f4db92c032c1af71606d2da32b0d63465d0. Fresh review 6443293516 covered bfaf28dc94d79e757a41461c5e592475d011aaa4. Actions 50835345383 passed.
   - **F20 / #404 recheck ownership** — Started. Bind direct and linked reads to the displayed request and dismiss obsolete joint confirmations when controllers change. Preserve prior observations and fresh retry.
+
+  - F20 / #404 recheck ownership delivered by PR #1437 at signed main 7b6e5e66152c81307b097224c546f34708456e05. Fresh review 6444431777 covered 1f3da5ec9112d58a7b4d49b6ffa775780c4e2317. Actions 50847512845 passed.
+  - **F20 / #404 recheck dispatch** — Started. Skip direct, linked and joint copy reads if navigation covers the authorizing page during verification. Release busy state and allow fresh reload and retry.
