@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../controllers/imported_joint_commit_copy_recheck_controller.dart';
 import '../models/imported_joint_commit_copy_recheck_request.dart';
+import 'workspace_prompt.dart';
 
 class ImportedJointCommitCopyRecheckScreen extends StatefulWidget {
   const ImportedJointCommitCopyRecheckScreen({
@@ -20,6 +21,7 @@ class ImportedJointCommitCopyRecheckScreen extends StatefulWidget {
 
 class _ImportedJointCommitCopyRecheckScreenState
     extends State<ImportedJointCommitCopyRecheckScreen> {
+  final _prompt = WorkspacePrompt();
   ImportedJointCommitCopyRecheckController get c => widget.controller;
   @override
   void initState() {
@@ -31,6 +33,7 @@ class _ImportedJointCommitCopyRecheckScreenState
   void didUpdateWidget(covariant ImportedJointCommitCopyRecheckScreen old) {
     super.didUpdateWidget(old);
     if (!identical(old.controller, c)) {
+      _prompt.retire();
       old.controller.dispose();
       unawaited(c.load());
     }
@@ -38,6 +41,7 @@ class _ImportedJointCommitCopyRecheckScreenState
 
   @override
   void dispose() {
+    _prompt.retire();
     c.dispose();
     super.dispose();
   }
@@ -64,9 +68,9 @@ class _ImportedJointCommitCopyRecheckScreenState
         !owner.checkRecheckAction(request)) {
       return;
     }
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
+    final accepted = await _prompt.show<bool>(
+      context,
+      (context) => AlertDialog(
         title: const Text('Confirm read-only joint copy check'),
         content: SingleChildScrollView(
           child: Text(

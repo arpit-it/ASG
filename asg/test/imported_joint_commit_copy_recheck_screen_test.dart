@@ -110,6 +110,7 @@ void main() {
     'late Cancel',
     'disposed Yes',
     'reload',
+    'replacement during confirmation',
     'replacement',
     'closed',
   ]) {
@@ -140,6 +141,20 @@ void main() {
         if (action == 'double tap') {
           open();
           open();
+        } else if (action == 'replacement during confirmation') {
+          open();
+          await tester.pumpAndSettle();
+          final old = _press(tester, _confirm);
+          active = controller();
+          await tester.pumpWidget(home());
+          await tester.pumpAndSettle();
+          expect(find.byType(AlertDialog), findsNothing);
+          old();
+          await tester.pumpAndSettle();
+          expect(host.calls, 0);
+          expect(records.updatesSeen, everyElement(isEmpty));
+          records.updatesSeen.clear();
+          await tester.tap(find.text(_read));
         } else if (action == 'reload' ||
             action == 'replacement' ||
             action == 'closed') {
