@@ -79,6 +79,7 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
     if (old.root != widget.root ||
         !identical(old.records, widget.records) ||
         !identical(old.controller, widget.controller)) {
+      _retirePrompt();
       final previous = controller;
       final changedContext =
           old.root != widget.root || !identical(old.records, widget.records);
@@ -92,14 +93,19 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
     }
   }
 
-  @override
-  void dispose() {
+  void _retirePrompt() {
     final prompt = _prompt;
+    _prompt = null;
     if (prompt != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (prompt.isActive) prompt.navigator?.removeRoute(prompt);
       });
     }
+  }
+
+  @override
+  void dispose() {
+    _retirePrompt();
     controller.dispose();
     _disposeFields();
     super.dispose();
