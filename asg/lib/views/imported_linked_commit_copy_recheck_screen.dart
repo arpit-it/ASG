@@ -58,6 +58,22 @@ class _ImportedLinkedCommitCopyRecheckScreenState
     SelectableText('Current trusted Python: ${request.python}'),
     SelectableText('Recheck: ${request.recheckId}'),
   ];
+  VoidCallback? get _recheckAction {
+    final owner = c, request = owner.request;
+    if (request == null || !owner.canRecheck) return null;
+    return () {
+      if (!mounted ||
+          !identical(owner, c) ||
+          owner.isDisposed ||
+          !identical(request, owner.request) ||
+          ModalRoute.of(context)?.isCurrent != true ||
+          !owner.canRecheck) {
+        return;
+      }
+      unawaited(owner.recheck(request));
+    };
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: c,
@@ -103,12 +119,7 @@ class _ImportedLinkedCommitCopyRecheckScreenState
                 child: const Text('Reload copy review'),
               ),
               FilledButton(
-                onPressed: c.canRecheck
-                    ? () {
-                        final owner = c, request = c.request!;
-                        unawaited(owner.recheck(request));
-                      }
-                    : null,
+                onPressed: _recheckAction,
                 child: const Text('Read all copy contents once'),
               ),
               if (c.stopAction case final stop?)

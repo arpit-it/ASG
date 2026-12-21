@@ -2,6 +2,9 @@
 // Copyright 2026 Arpit Sinha
 import 'dart:async';
 
+import 'package:asg/controllers/imported_linked_commit_copy_recheck_controller.dart';
+import 'package:asg/services/imported_linked_commit_copy_recheck_store.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/views/imported_linked_commit_copy_recheck_screen.dart';
@@ -16,6 +19,47 @@ import 'imported_commit_copy_screen_test.dart' show reveal;
 import 'imported_plan_test.dart' show finding;
 
 void main() {
+  testWidgets(
+    'reload retires the displayed action for an identical linked recheck',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(1200, 2600);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      final records = await linkedRecheckRecords();
+      final host = fixture.LinkedRecheckHost();
+      final owner = ImportedLinkedCommitCopyRecheckController(
+        root: '/project',
+        store: ImportedLinkedCommitCopyRecheckStore(records),
+        host: host,
+        recheckId: () => '1' * 32,
+      );
+      await t.pumpWidget(
+        MaterialApp(
+          home: ImportedLinkedCommitCopyRecheckScreen(controller: owner),
+        ),
+      );
+      await t.pumpAndSettle();
+      VoidCallback action() => t
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Read all copy contents once'),
+          )
+          .onPressed!;
+      final old = action(), shown = owner.request!;
+      await owner.load();
+      expect(owner.request, isNot(same(shown)));
+      expect(owner.request!.requestJson, shown.requestJson);
+      old();
+      await t.pumpAndSettle();
+      expect(host.calls, 0);
+      action()();
+      await t.pumpAndSettle();
+      expect(host.calls, 1);
+      expect(owner.resultCurrent, isTrue);
+      await t.pumpWidget(const SizedBox());
+      await owner.cleanupFuture;
+    },
+  );
   testWidgets('retained Stop cannot cancel a later linked recheck', (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(1200, 2600);

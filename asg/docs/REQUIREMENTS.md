@@ -43022,3 +43022,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 / #404 proposal dialog retirement delivered by PR #1435 at signed main 5a0facdc1938fadf511bf4eefa08200b9f584cfc. Fresh review 6442278245 covered 3c2d086f0fc89d092db10bb7bab343a2354b892e. Actions 50824405999 passed.
   - **F20 / #404 copy dialog retirement** — Started. Close obsolete direct, linked and joint copy and recovery prompts on controller replacement. Prevent stale writes and preserve previous outputs.
+
+  - F20 / #404 copy dialog retirement delivered by PR #1436 at signed main e99b0f4db92c032c1af71606d2da32b0d63465d0. Fresh review 6443293516 covered bfaf28dc94d79e757a41461c5e592475d011aaa4. Actions 50835345383 passed.
+  - **F20 / #404 recheck ownership** — Started. Bind direct and linked reads to the displayed request and dismiss obsolete joint confirmations when controllers change. Preserve prior observations and fresh retry.
