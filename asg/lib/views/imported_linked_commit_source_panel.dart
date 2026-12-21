@@ -22,6 +22,7 @@ import '../models/imported_linked_commit_source_observation.dart';
 import '../services/imported_linked_commit_source_host_factory.dart';
 import '../services/imported_linked_commit_source_store.dart';
 import '../services/record_storage.dart';
+import 'workspace_prompt.dart';
 
 class ImportedLinkedCommitSourcePanel extends StatefulWidget {
   const ImportedLinkedCommitSourcePanel({
@@ -43,6 +44,7 @@ class ImportedLinkedCommitSourcePanel extends StatefulWidget {
 
 class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
   late ImportedLinkedCommitSourceController controller;
+  final _prompt = WorkspacePrompt();
   Object _panel = Object();
   final _commit = TextEditingController(), _paths = TextEditingController();
   ImportedLinkedCommitSourceController _create() =>
@@ -75,6 +77,7 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
         !identical(old.controller, widget.controller);
     // A supplied controller can outlive a change of records or inspection.
     if (replaced || !identical(old.inspection, widget.inspection)) {
+      _prompt.retire();
       _panel = Object();
     }
     if (replaced) {
@@ -87,6 +90,7 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
 
   @override
   void dispose() {
+    _prompt.retire();
     controller.dispose();
     _commit.dispose();
     _paths.dispose();
@@ -122,9 +126,9 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
       return;
     }
     final value = target.selection.observation;
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
+    final accepted = await _prompt.show<bool>(
+      context,
+      (context) => AlertDialog(
         title: const Text('Use this historical public commit?'),
         content: SingleChildScrollView(
           child: Column(
@@ -172,9 +176,9 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
       return;
     }
     final publicTarget = owner.preparedPublicTarget;
-    final approved = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
+    final approved = await _prompt.show<bool>(
+      context,
+      (context) => AlertDialog(
         title: const Text('Read selected committed source?'),
         content: SingleChildScrollView(
           child: Column(
@@ -277,9 +281,9 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
       await owner.reviewPlanning(captured, confirmed: false);
       return;
     }
-    final approved = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
+    final approved = await _prompt.show<bool>(
+      context,
+      (context) => AlertDialog(
         title: const Text('Review linked-source planning?'),
         content: SingleChildScrollView(
           child: Column(

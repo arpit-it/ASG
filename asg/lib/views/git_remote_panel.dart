@@ -9,6 +9,7 @@ import '../services/git_remote_host_factory.dart';
 import '../services/record_storage.dart';
 import '../services/runtime_setup_store.dart';
 import 'public_git_ref_screen.dart';
+import 'workspace_prompt.dart';
 
 // A popped dialog remains mounted while its exit transition runs.
 bool _currentRoute(BuildContext context) =>
@@ -92,12 +93,11 @@ class _GitRemotePanelState extends State<GitRemotePanel> {
     };
   }
 
+  final _prompt = WorkspacePrompt();
   MaterialPageRoute<void>? _branch;
 
   void _retireRoutes() {
-    final prompt = _prompt;
-    _prompt = null;
-    if (prompt != null) _removeLater(prompt);
+    _prompt.retire();
     final route = _branch;
     _branch = null;
     if (route != null) _removeLater(route);
@@ -131,28 +131,12 @@ class _GitRemotePanelState extends State<GitRemotePanel> {
     }
   }
 
-  DialogRoute<dynamic>? _prompt;
-
-  Future<T?> _showPrompt<T>(WidgetBuilder builder) async {
-    final navigator = Navigator.of(context, rootNavigator: true);
-    final prompt = DialogRoute<T>(
-      context: context,
-      themes: InheritedTheme.capture(from: context, to: navigator.context),
-      builder: builder,
-    );
-    _prompt = prompt;
-    try {
-      return await navigator.push(prompt);
-    } finally {
-      if (identical(_prompt, prompt)) _prompt = null;
-    }
-  }
-
   Future<void> _request({bool linked = false}) async {
     final current = controller, panel = _panel;
     (String, String)? roots;
     if (linked) {
-      roots = await _showPrompt<(String, String)>(
+      roots = await _prompt.show<(String, String)>(
+        context,
         (_) => const _LinkedRemoteRootsDialog(),
       );
       if (roots == null || !_current(panel)) return;
@@ -166,7 +150,8 @@ class _GitRemotePanelState extends State<GitRemotePanel> {
       await current.inspect(request, confirmed: false);
       return;
     }
-    final confirmed = await _showPrompt<bool>(
+    final confirmed = await _prompt.show<bool>(
+      context,
       (context) => AlertDialog(
         title: Text(
           request.linked
