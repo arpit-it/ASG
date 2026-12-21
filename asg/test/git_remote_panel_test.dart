@@ -116,8 +116,11 @@ void main() {
       await tester.pumpWidget(panel(c));
       await tester.tap(find.text(direct));
       await tester.pumpAndSettle();
+      final stale = action(tester, read);
       await tester.pumpWidget(panel(c));
-      await tester.tap(find.text(read));
+      await tester.pumpAndSettle();
+      expect(find.text(read), findsNothing);
+      stale();
       await tester.pumpAndSettle();
       expect(host.requests, isEmpty);
       expect(c.confirming, isFalse);
@@ -555,10 +558,12 @@ void main() {
     await tester.pumpWidget(screen(first));
     await tester.tap(find.text('Read declared remotes'));
     await tester.pumpAndSettle();
+    final stale = action(tester, read);
     await tester.pumpWidget(screen(next));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(first.isDisposed, isTrue);
-    await tester.tap(find.text('Read declarations'));
+    expect(find.text(read), findsNothing);
+    stale();
     await tester.pumpAndSettle();
     expect(firstHost.requests, isEmpty);
     expect(nextHost.requests, isEmpty);
