@@ -2,14 +2,55 @@
 // Copyright 2026 Arpit Sinha
 import 'dart:async';
 
+import 'package:asg/views/public_git_ref_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'public_git_ref_controller_test.dart' show PublicClient, preparePublic;
+import 'public_git_ref_controller_test.dart'
+    show PublicClient, preparePublic, publicController;
 import 'public_git_ref_screen_test.dart' show showBranch;
 import 'public_git_ref_selection_store_test.dart' show PublicRecords;
 
 void main() {
+  testWidgets('parent withdrawal blocks Save before route removal', (t) async {
+    final client = PublicClient(), records = PublicRecords();
+    final c = publicController(client, records);
+    var active = true;
+    await t.pumpWidget(
+      MaterialApp(
+        home: PublicGitRefScreen(
+          root: c.root,
+          records: records,
+          controller: c,
+          workspaceCurrent: () => active,
+        ),
+      ),
+    );
+    await c.inspect(preparePublic(c), confirmed: true);
+    await t.pumpAndSettle();
+    final before = Map.of(records.values);
+    final gate = Completer<void>();
+    var entered = false;
+    records.beforeAuthorize = () {
+      entered = true;
+      return gate.future;
+    };
+    final save = find.text('Save historical selection');
+    await t.ensureVisible(save);
+    await t.pumpAndSettle();
+    await t.tap(save);
+    await t.pump();
+    expect(entered, isTrue);
+    active = false;
+    gate.complete();
+    await t.pumpAndSettle();
+    expect(c.isDisposed, isFalse);
+    expect(c.historical, isNull);
+    expect(records.values, before);
+    expect(client.requests, hasLength(1));
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('covering after commit still acknowledges saved history', (
     t,
   ) async {

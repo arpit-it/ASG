@@ -2,6 +2,7 @@
 // Copyright 2026 Arpit Sinha
 import 'package:asg/controllers/public_git_ref_controller.dart';
 import 'package:asg/models/public_git_ref.dart';
+import 'package:asg/services/inspected_folder_store.dart';
 import 'package:asg/views/public_git_ref_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -237,6 +238,7 @@ void main() {
     'cancel and screen replacement retire old consent without network',
     (tester) async {
       final h = PublicClient(), r = PublicRecords(), c = publicController(h, r);
+      r.values[InspectedFolderStore.key] = '["/workspace","/other"]';
       await tester.pumpWidget(
         MaterialApp(
           home: PublicGitRefScreen(
@@ -254,6 +256,7 @@ void main() {
       expect(h.requests, isEmpty);
       await tester.tap(find.text('Review public branch'));
       await tester.pumpAndSettle();
+      final oldApproval = action(tester, read);
       final nextClient = PublicClient(),
           next = publicController(nextClient, r, root: '/other');
       await tester.pumpWidget(
@@ -266,12 +269,24 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Read public branch'));
-      await tester.pumpAndSettle();
+      expect(find.text(read), findsNothing);
       expect(h.requests, isEmpty);
       expect(nextClient.requests, isEmpty);
       expect(h.disposed, 1);
       expect(find.widgetWithText(TextField, 'Example'), findsNothing);
+      await fillPublic(tester);
+      await tap(tester, review);
+      expect(find.text(read), findsOneWidget);
+      oldApproval();
+      await tester.pumpAndSettle();
+      expect(find.text(read), findsOneWidget);
+      expect(next.confirming, isTrue);
+      expect(h.requests, isEmpty);
+      expect(nextClient.requests, isEmpty);
+      await tap(tester, read);
+      expect(nextClient.requests, hasLength(1));
+      expect(h.requests, isEmpty);
+      await tester.pumpWidget(const SizedBox());
     },
   );
 }

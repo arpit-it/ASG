@@ -42974,3 +42974,6 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
 
   - F20 PR1 / #404 retained reading time delivered by PR #1419 at signed main 7f5e4f0c2f5cff1e09115faddcfac51806704128. Fresh review 6432925421 covered f66149dd5f01494d322bdcf7e67d116f3e07b988. Actions 50689718994 passed.
   - **F20 PR1 / #404 branch review ownership** — Started. Retire a branch review and its prompt on parent workspace or store replacement. Preserve unrelated routes and reopen against the new workspace.
+
+  - F20 PR1 / #404 branch review ownership delivered by PR #1420 at signed main a4ca8aa0a838ce5e109c0ea1c473b4828eae96a4. Fresh review 6433191882 covered aff738a3cd9437a5bf55d047ac710a0cb8384da4. Actions 50695576159 passed.
+  - **F20 PR1 / #404 branch confirmation replacement** — Started. Remove stale prompts on in-place workspace replacement. Ignore retained answers and prevent a delayed Save after parent withdrawal before route removal.
