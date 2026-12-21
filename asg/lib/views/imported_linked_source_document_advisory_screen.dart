@@ -82,9 +82,28 @@ class _JointState extends State<ImportedLinkedSourceDocumentAdvisoryScreen> {
     super.dispose();
   }
 
+  bool _current(ImportedLinkedSourceDocumentAdvisoryController owner) =>
+      mounted &&
+      identical(controller, owner) &&
+      !owner.isDisposed &&
+      ModalRoute.of(context)?.isCurrent == true;
+
+  VoidCallback? _entry(VoidCallback open) {
+    final owner = controller;
+    if (!owner.canPrepare) return null;
+    return () {
+      if (_current(owner)) open();
+    };
+  }
+
   void _review() {
-    final advisory = controller.prepareAdvisory();
+    final owner = controller;
+    final advisory = owner.prepareAdvisory();
     if (advisory == null) return;
+    if (!_current(owner)) {
+      advisory.dispose();
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ImportedAdvisoryScreen(controller: advisory),
@@ -93,8 +112,13 @@ class _JointState extends State<ImportedLinkedSourceDocumentAdvisoryScreen> {
   }
 
   void _plan() {
-    final plan = controller.preparePlan();
+    final owner = controller;
+    final plan = owner.preparePlan();
     if (plan == null) return;
+    if (!_current(owner)) {
+      plan.dispose();
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ImportedPlanScreen(
@@ -139,11 +163,11 @@ class _JointState extends State<ImportedLinkedSourceDocumentAdvisoryScreen> {
               ),
               if (controller.error case final error?) Text(error),
               FilledButton(
-                onPressed: controller.canPrepare ? _review : null,
+                onPressed: _entry(_review),
                 child: const Text('Review joint question context'),
               ),
               OutlinedButton(
-                onPressed: controller.canPrepare ? _plan : null,
+                onPressed: _entry(_plan),
                 child: const Text('Review joint change plan'),
               ),
             ],
