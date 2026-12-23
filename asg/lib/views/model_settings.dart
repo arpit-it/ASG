@@ -90,6 +90,11 @@ class _ModelSettingsState extends State<ModelSettings> {
   Future<void> recoverSettings() async {
     final raw = controller.prepareSettingsRecovery();
     if (raw == null) return;
+    void answer(BuildContext dialog, bool accepted) {
+      if (!dialog.mounted || ModalRoute.of(dialog)?.isCurrent != true) return;
+      Navigator.pop(dialog, accepted);
+    }
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -102,11 +107,11 @@ class _ModelSettingsState extends State<ModelSettings> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () => answer(context, false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => answer(context, true),
             child: const Text('Keep backup and recover'),
           ),
         ],

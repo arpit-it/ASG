@@ -137,6 +137,51 @@ void main() {
     });
   }
 
+  for (final confirm in [true, false]) {
+    testWidgets(
+      'retired recovery dialog cannot answer a new request (confirm=$confirm)',
+      (tester) async {
+        final records = RecoveryRecords()
+          ..values[ModelSettingsStore.activeKey] = 'broken';
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ModelSettings(store: ModelSettingsStore(records)),
+            ),
+          ),
+        );
+        final open = tester
+            .widget<OutlinedButton>(
+              find.widgetWithText(
+                OutlinedButton,
+                'Recover unreadable settings',
+              ),
+            )
+            .onPressed!;
+        open();
+        await tester.pumpAndSettle();
+        final cancel = tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Cancel'))
+            .onPressed!;
+        final approve = tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Keep backup and recover'),
+            )
+            .onPressed!;
+        cancel();
+        // Reopen before the first route has finished its exit animation.
+        open();
+        await tester.pump();
+        (confirm ? approve : cancel)();
+        await tester.pumpAndSettle();
+        expect(records.values, {ModelSettingsStore.activeKey: 'broken'});
+        expect(find.text('Recover unreadable settings?'), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+      },
+    );
+  }
+
   testWidgets('unreadable settings recovery requires explicit confirmation', (
     tester,
   ) async {
