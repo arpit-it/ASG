@@ -661,7 +661,9 @@ class RuntimeSetupController extends BaseController {
   });
   Future<void> stop() async {
     // Stop remains available during startup; it targets only the owned process.
-    if (isDisposed) return;
+    // Ignore repeat clicks only while the host is terminating. Late launch
+    // cleanup still calls _stopManaged directly for newly acquired processes.
+    if (isDisposed || _pendingStops != 0) return;
     await _stopManaged();
   }
 
