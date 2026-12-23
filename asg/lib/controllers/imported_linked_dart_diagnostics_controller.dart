@@ -105,6 +105,16 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
       hasRetainedCleanup &&
       _matchingRetainedOwner!._retainedRecoveryReady;
 
+  Future<void> Function()? get retainedRecoveryAction {
+    if (!canRecoverRetainedCleanup) return null;
+    final owner = _matchingRetainedOwner!;
+    return () async {
+      if (identical(owner, _matchingRetainedOwner)) {
+        await recoverRetainedCleanup();
+      }
+    };
+  }
+
   /// Explicit cleanup of the original live owner, never current worker consent.
   Future<void> recoverRetainedCleanup() async {
     if (!canRecoverRetainedCleanup) return;
