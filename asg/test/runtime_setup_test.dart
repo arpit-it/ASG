@@ -1434,6 +1434,27 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  test('setup Stop belongs to the displayed connection test', () async {
+    final probes = [SetupProbe(), SetupProbe()];
+    var next = 0;
+    final c = await controller(
+      FakeRuntimeHost(),
+      createProvider: (_) => probes[next++],
+    );
+    addTearDown(c.dispose);
+    final first = c.test(const LocalModelConfig());
+    final stopFirst = c.stopTest;
+    stopFirst();
+    await first;
+    final second = c.test(const LocalModelConfig());
+    expect(c.testing, isTrue);
+    stopFirst();
+    expect(c.testing, isTrue);
+    c.stopTest();
+    await second;
+    expect(c.testing, isFalse);
+  });
+
   test('setup probe omits private output and bounds responses', () async {
     for (final outcome in ['success', 'error', 'large', 'stop', 'dispose']) {
       final probe = SetupProbe();

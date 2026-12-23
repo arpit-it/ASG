@@ -521,12 +521,15 @@ class ModelSettingsController extends BaseController {
     await completion.future;
   }
 
-  void stopTest() {
-    if (!testing || isDisposed) return;
-    runtimeMetrics = null;
-    _finish(
-      'Connection test stopped. App connection closed; server-side inference may continue.',
-    );
+  void Function() get stopTest {
+    final request = _request;
+    return () {
+      if (request != _request || !testing || isDisposed) return;
+      runtimeMetrics = null;
+      _finish(
+        'Connection test stopped. App connection closed; server-side inference may continue.',
+      );
+    };
   }
 
   void _finish(String message) {
