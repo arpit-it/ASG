@@ -121,8 +121,11 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
     onPressed: controller.busy
         ? null
         : () async {
+            final original = target.text;
             final path = await controller.chooseDirectory();
-            if (mounted && path != null) target.text = path;
+            if (mounted && path != null && target.text == original) {
+              target.text = path;
+            }
           },
     icon: const Icon(Icons.folder_open),
   );
@@ -355,8 +358,13 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                     onPressed: controller.busy
                         ? null
                         : () async {
+                            final original = python.text;
                             final path = await controller.choosePython();
-                            if (mounted && path != null) python.text = path;
+                            if (mounted &&
+                                path != null &&
+                                python.text == original) {
+                              python.text = path;
+                            }
                           },
                     icon: const Icon(Icons.folder_open),
                   ),
