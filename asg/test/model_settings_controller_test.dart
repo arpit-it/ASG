@@ -637,10 +637,14 @@ void main() {
       createProvider: (_) => probes[next++],
     );
     final first = c.test(const LocalModelConfig());
-    c.stopTest();
+    final stopFirst = c.stopTest;
+    stopFirst();
     await first;
     expect(c.status, contains('server-side inference may continue'));
     final second = c.test(const LocalModelConfig());
+    stopFirst();
+    expect(c.testing, isTrue);
+    expect(probes.last.cancelled, isFalse);
     probes.first.output.add('late secret');
     await probes.first.output.close();
     expect(c.testing, isTrue);

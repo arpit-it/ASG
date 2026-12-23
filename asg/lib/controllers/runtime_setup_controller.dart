@@ -111,7 +111,7 @@ class RuntimeSetupController extends BaseController {
     update();
   }
 
-  void stopTest() => _probe.stopTest();
+  void Function() get stopTest => _probe.stopTest;
   void initialize() {
     if (isDisposed) return;
     try {
