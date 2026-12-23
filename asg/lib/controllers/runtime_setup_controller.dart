@@ -76,6 +76,9 @@ class RuntimeSetupController extends BaseController {
       _transfer?.downloadProgress ?? const ModelDownloadProgress();
   bool get transferControls => _transfer != null;
   StreamSubscription<ModelDownloadProgress>? _downloadSubscription;
+  // A newer control or a setup action boundary retires pending control results.
+  int _controlGeneration = 0;
+
   Future<void> pauseDownload() =>
       _controlDownload((transfer) => transfer.pauseDownload());
 
@@ -88,12 +91,13 @@ class RuntimeSetupController extends BaseController {
     if (isDisposed) return;
     final transfer = _transfer;
     if (transfer == null) return;
+    final generation = ++_controlGeneration;
     try {
       await action(transfer);
-      if (isDisposed) return;
+      if (isDisposed || generation != _controlGeneration) return;
       _error = null;
     } catch (_) {
-      if (isDisposed) return;
+      if (isDisposed || generation != _controlGeneration) return;
       _error = 'Model download control failed. Check the transfer status before retrying.';
     }
     update();
@@ -180,6 +184,7 @@ class RuntimeSetupController extends BaseController {
 
   Future<void> _action(Future<void> Function() operation) async {
     if (busy || isDisposed) return;
+    _controlGeneration++;
     _busy = true;
     _error = null;
     update();
@@ -190,6 +195,7 @@ class RuntimeSetupController extends BaseController {
       if (isDisposed) return;
       _error = '$e';
     } finally {
+      _controlGeneration++;
       _busy = false;
       update();
     }
