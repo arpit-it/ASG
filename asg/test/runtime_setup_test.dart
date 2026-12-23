@@ -424,6 +424,67 @@ void main() {
     expect(legacy.revision, 'main');
   });
 
+  for (final fails in [false, true]) {
+    test(
+      'catalog observation cannot survive managed Stop fails=$fails',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final store = RuntimeSetupStore.fromPreferences(prefs);
+        final models = ModelSettingsStore.fromPreferences(prefs);
+        await store.save(const RuntimeSetup(modelPath: '/models/current'));
+        await models.save(const LocalModelConfig(model: 'current'));
+        final started = Completer<void>();
+        final pending = Completer<http.Response>();
+        http.Response ready() => http.Response(
+          jsonEncode({
+            'status': 'ready',
+            'phase': 'idle',
+            'model': 'current',
+            'model_path': '/models/current',
+            'backend': 'mlx',
+            'device': 'metal',
+          }),
+          200,
+        );
+        final host = CancelledLaunchHost()
+          ..ownsProcess = true
+          ..failStop = fails
+          ..stopGate = Completer<void>();
+        var delay = false;
+        final c = RuntimeSetupController(
+          store: store,
+          modelStore: models,
+          host: host,
+          connection: RuntimeConnection(
+            client: MockClient((_) async {
+              if (delay) {
+                delay = false;
+                started.complete();
+                return pending.future;
+              }
+              return ready();
+            }),
+          ),
+        );
+        addTearDown(c.dispose);
+        c.initialize();
+        await Future<void>.delayed(Duration.zero);
+        delay = true;
+        final observation = c.inspectRunningCatalogModel();
+        await started.future.timeout(const Duration(seconds: 1));
+        final stopping = c.stop();
+        await host.stopping.future.timeout(const Duration(seconds: 1));
+        expect(await c.inspectRunningCatalogModel(), isNull);
+        host.stopGate!.complete();
+        await stopping;
+        expect(c.error != null, fails);
+        pending.complete(ready());
+        expect(await observation, isNull);
+        expect((await c.inspectRunningCatalogModel())?.model, 'current');
+      },
+    );
+  }
   test('resident observation requires fresh idle local MLX and exact persisted identity', () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();

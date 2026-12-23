@@ -138,9 +138,14 @@ class RuntimeSetupController extends BaseController {
     );
   }
 
+  int _stopGeneration = 0;
+  int _pendingStops = 0;
+
   /// Observe a known runtime identity without assigning repository provenance.
   /// Download source fields describe the next launch and may have changed.
   Future<RunningCatalogModel?> inspectRunningCatalogModel() async {
+    if (_pendingStops != 0) return null;
+    final generation = _stopGeneration;
     final setup = _setup;
     final config = _connectionConfig;
     if (isDisposed || busy || _settingsLoadFailed) return null;
@@ -149,6 +154,7 @@ class RuntimeSetupController extends BaseController {
     final result = await connection.check(config);
     if (isDisposed ||
         busy ||
+        generation != _stopGeneration ||
         !identical(setup, _setup) ||
         !identical(config, _connectionConfig) ||
         !result.ready ||
@@ -661,7 +667,14 @@ class RuntimeSetupController extends BaseController {
     if (!isDisposed) _error = null;
     try {
       _stopRequested = true;
-      await host.stop();
+      // Stop can leave both saved identities unchanged.
+      _stopGeneration++;
+      _pendingStops++;
+      try {
+        await host.stop();
+      } finally {
+        _pendingStops--;
+      }
       if (isDisposed) return;
       _status = 'Managed runtime stopped.';
       // Supersede pre-stop checks and immediately observe the stopped runtime.
