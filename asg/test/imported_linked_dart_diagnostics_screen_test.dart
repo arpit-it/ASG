@@ -348,6 +348,40 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('retained recovery expires after another viewer retries', (
+    t,
+  ) async {
+    final records = ready();
+    final original = f.Host()
+      ..confirmsRecovery = false
+      ..disposing = () async => throw StateError('Uncertain cleanup');
+    await f.close(f.controller(records, original));
+    final c = f.controller(records, f.Host());
+    final other = f.controller(records, f.Host());
+    addTearDown(() => f.close(other));
+    await t.pumpWidget(
+      MaterialApp(home: ImportedLinkedDartDiagnosticsScreen(controller: c)),
+    );
+    await t.pumpAndSettle();
+    final button = find.widgetWithText(
+      OutlinedButton,
+      'Recover previous diagnostics cleanup',
+    );
+    final stale = t.widget<OutlinedButton>(button).onPressed!;
+    await other.recoverRetainedCleanup();
+    expect(original.recoveries, 1);
+    original.confirmsRecovery = true;
+    stale();
+    await t.pumpAndSettle();
+    expect(original.recoveries, 1);
+    expect(c.store.readBusy, isTrue);
+    await t.tap(button);
+    await t.pumpAndSettle();
+    expect(original.recoveries, 2);
+    expect(c.store.readBusy, isFalse);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('retained Stop cannot withdraw a later cleanup recovery', (
     t,
   ) async {

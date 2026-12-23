@@ -108,8 +108,11 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
   Future<void> Function()? get retainedRecoveryAction {
     if (!canRecoverRetainedCleanup) return null;
     final owner = _matchingRetainedOwner!;
+    // A different viewer can retry without changing this viewer's generation.
+    final attempt = owner._generation;
     return () async {
-      if (identical(owner, _matchingRetainedOwner)) {
+      if (identical(owner, _matchingRetainedOwner) &&
+          owner._generation == attempt) {
         await recoverRetainedCleanup();
       }
     };
