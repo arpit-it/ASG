@@ -287,6 +287,40 @@ void main() {
     expect(current, returnsNormally);
   });
 
+  testWidgets('retained recovery cannot release a replacement owner', (
+    t,
+  ) async {
+    final records = ready();
+    f.Host uncertain() =>
+        f.Host()..disposing = () async => throw StateError('Uncertain cleanup');
+    final original = uncertain();
+    await f.close(f.controller(records, original));
+    final c = f.controller(records, f.Host());
+    await t.pumpWidget(
+      MaterialApp(home: ImportedLinkedDartDiagnosticsScreen(controller: c)),
+    );
+    await t.pumpAndSettle();
+    final button = find.widgetWithText(
+      OutlinedButton,
+      'Recover previous diagnostics cleanup',
+    );
+    final stale = t.widget<OutlinedButton>(button).onPressed!;
+    await c.recoverRetainedCleanup();
+    expect(original.recoveries, 1);
+    final replacement = uncertain();
+    await f.close(f.controller(records, replacement));
+    expect(c.canRecoverRetainedCleanup, isTrue);
+    stale();
+    await t.pumpAndSettle();
+    expect(replacement.recoveries, 0);
+    expect(c.store.readBusy, isTrue);
+    await t.tap(button);
+    await t.pumpAndSettle();
+    expect(replacement.recoveries, 1);
+    expect(c.store.readBusy, isFalse);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('retained Stop cannot withdraw a later cleanup recovery', (
     t,
   ) async {

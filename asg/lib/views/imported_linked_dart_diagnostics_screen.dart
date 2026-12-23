@@ -404,9 +404,7 @@ class _ImportedLinkedDartDiagnosticsScreenState
               ),
             if (c.hasRetainedCleanup)
               OutlinedButton(
-                onPressed: c.canRecoverRetainedCleanup
-                    ? c.recoverRetainedCleanup
-                    : null,
+                onPressed: c.retainedRecoveryAction,
                 child: const Text('Recover previous diagnostics cleanup'),
               ),
             if (c.canRecover)
