@@ -409,7 +409,7 @@ class _ImportedLinkedDartDiagnosticsScreenState
               ),
             if (c.canRecover)
               OutlinedButton(
-                onPressed: c.recover,
+                onPressed: c.recoveryAction,
                 child: const Text('Recover owned cleanup'),
               ),
           ],
