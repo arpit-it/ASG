@@ -354,7 +354,7 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
             ],
           ],
           TextButton(
-            onPressed: c.canStop ? c.stop : null,
+            onPressed: owner.stopAction,
             child: const Text('Stop owned copy'),
           ),
           OutlinedButton(

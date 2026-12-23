@@ -414,6 +414,14 @@ class ImportedJointCommitCopyController extends BaseController {
     }
   }
 
+  Future<void> Function()? get stopAction {
+    if (!canStop) return null;
+    final generation = _generation;
+    return () async {
+      if (_generation == generation) await stop();
+    };
+  }
+
   Future<void> stop() async {
     if (!canStop) return;
     _stopped = true;
