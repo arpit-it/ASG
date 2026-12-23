@@ -582,6 +582,9 @@ void main() {
       await pending;
       expect(host.cancels, 1);
       expect(c.cleanupUncertain, true);
+      expect(c.error, contains('cleanup is unconfirmed'));
+      expect(c.error, isNot(contains('private')));
+      expect(c.canPrepare, isFalse);
       expect(store.readBusy, true);
       expect(store.acquire, throwsStateError);
       expect(records.values, before);

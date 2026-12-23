@@ -150,6 +150,20 @@ class _ImportedLinkedCommitProposalScreenState
     }
   }
 
+  VoidCallback? _prepareCopyAction(ImportedLinkedCommitProposalRecord saved) {
+    final owner = c;
+    final prepare = widget.onPrepareCopy;
+    if (owner.busy || prepare == null) return null;
+    return () {
+      if (_showing(owner) &&
+          !owner.busy &&
+          identical(owner.saved, saved) &&
+          identical(widget.onPrepareCopy, prepare)) {
+        prepare(saved);
+      }
+    };
+  }
+
   List<Widget> _history(ImportedLinkedCommitProposalRecord saved) => [
     const Divider(),
     const Text('Last saved linked historical comparison — unverified'),
@@ -178,7 +192,7 @@ class _ImportedLinkedCommitProposalScreenState
     SelectableText('Saved comparison SHA-256: ${saved.digest}'),
     if (widget.onPrepareCopy != null)
       OutlinedButton(
-        onPressed: c.busy ? null : () => widget.onPrepareCopy!(saved),
+        onPressed: _prepareCopyAction(saved),
         child: const Text('Review linked original-baseline copy'),
       ),
     SourceDiffView(diff: saved.proposal.diff),

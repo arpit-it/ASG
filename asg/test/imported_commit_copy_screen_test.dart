@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'package:asg/models/imported_commit_copy_record.dart';
 import 'package:asg/services/imported_commit_copy_store.dart';
 import 'package:asg/services/imported_plan_store.dart';
 import 'package:asg/services/imported_commit_proposal_store.dart';
@@ -30,6 +31,56 @@ Future<void> review(WidgetTester tester) async {
 }
 
 void main() {
+  for (final propose in [true, false]) {
+    final label = propose
+        ? 'Review isolated proposed copy'
+        : 'Review current copy recheck';
+    testWidgets('saved original action ignores obsolete handlers: $label', (
+      t,
+    ) async {
+      final owner = fixture.copyController(
+        await fixture.copyRecords(),
+        fixture.CopyHost(),
+      );
+      await owner.load();
+      await owner.review('/copies');
+      await owner.prepare(owner.draft!);
+      expect(owner.history!.lastPrepared, isNotNull);
+      final calls = <int>[];
+      Future<void> mount(int? id) async {
+        void open(ImportedCommitCopyRecord record) {
+          expect(record, same(owner.history));
+          calls.add(id!);
+        }
+
+        await t.pumpWidget(
+          MaterialApp(
+            home: ImportedCommitCopyScreen(
+              controller: owner,
+              onPropose: propose && id != null ? open : null,
+              onRecheck: !propose && id != null ? open : null,
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+      }
+
+      await mount(1);
+      final button = find.widgetWithText(OutlinedButton, label);
+      await reveal(t, button);
+      final old = t.widget<OutlinedButton>(button).onPressed!;
+      await mount(2);
+      old();
+      expect(calls, isEmpty);
+      final current = t.widget<OutlinedButton>(button).onPressed!;
+      current();
+      expect(calls, [2]);
+      await mount(null);
+      current();
+      expect(calls, [2]);
+    });
+  }
+
   for (final answer in ['Cancel', 'Create copy']) {
     testWidgets('dismissed $answer cannot answer another copy prompt', (
       t,

@@ -19,7 +19,116 @@ class _DelayedPicker implements FolderPicker {
   Future<String?> pick() => result.future;
 }
 
+class _DispatchStore extends ImportedJointCommitCopyStore {
+  _DispatchStore(ImportedJointCommitCopyStore source)
+    : super(source.records, original: source.original);
+  bool verified = false;
+  void Function()? duringCheck;
+  @override
+  void requireInputs(Map<String, String?> inputs) {
+    super.requireInputs(inputs);
+    final callback = duringCheck;
+    duringCheck = null;
+    callback?.call();
+  }
+
+  @override
+  Future<void> verify(
+    Map<String, String?> inputs,
+    void Function() alive, {
+    required Object lease,
+  }) async {
+    await super.verify(inputs, alive, lease: lease);
+    verified = true;
+  }
+}
+
 void main() {
+  test(
+    'destination reversal during final input check prevents dispatch',
+    () async {
+      final (_, joint, plan, parent, source) = await jointCopyFixture();
+      final store = _DispatchStore(source), host = JointCopyHost();
+      final c = activeJointCopy(store, parent, host);
+      addTearDown(() async {
+        c.dispose();
+        await c.cleanupFuture;
+        closeJointCopy(joint, plan, parent);
+      });
+      await c.load();
+      await c.review('/copies');
+      store.verified = false;
+
+      var edited = false;
+      await c.prepare(
+        c.draft!,
+        stillCurrent: () {
+          if (store.verified && !edited) {
+            store.duringCheck = () {
+              edited = true;
+              c.invalidateDraft();
+              c.invalidateDraft();
+            };
+          }
+          return true;
+        },
+      );
+      expect(edited, isTrue);
+      expect(host.calls, 0);
+      expect(c.history!.lastPrepared, isNull);
+      expect(c.history!.needsRecovery, isTrue);
+      expect(c.canPrepare, isFalse);
+      expect(store.readBusy, isFalse);
+    },
+  );
+
+  for (final input in ['runtime', 'pending record']) {
+    test(
+      '$input removal during final page check prevents copy dispatch',
+      () async {
+        final (r, joint, plan, parent, source) = await jointCopyFixture();
+        final store = _DispatchStore(source), host = JointCopyHost();
+        final c = activeJointCopy(store, parent, host);
+        addTearDown(() async {
+          c.dispose();
+          await c.cleanupFuture;
+          closeJointCopy(joint, plan, parent);
+        });
+        await c.load();
+        await c.review('/copies');
+        store.verified = false;
+        var changed = false;
+        await c.prepare(
+          c.draft!,
+          stillCurrent: () {
+            if (store.verified && !changed) {
+              changed = true;
+              r.values.remove(
+                input == 'runtime'
+                    ? 'studio.runtimeSetup.v1'
+                    : ImportedJointCommitCopyStore.key(c.root),
+              );
+            }
+            return true;
+          },
+        );
+        expect(changed, isTrue);
+        expect(host.calls, 0);
+        expect(c.history!.lastPrepared, isNull);
+        if (input == 'runtime') {
+          expect(c.history!.needsRecovery, isTrue);
+        } else {
+          expect(
+            r.values.containsKey(ImportedJointCommitCopyStore.key(c.root)),
+            isFalse,
+          );
+        }
+        expect(c.canPrepare, isFalse);
+        expect(store.readBusy, isFalse);
+      },
+    );
+  }
+
   for (final witness in ['stale', 'canPrepare']) {
     test(
       'restoring a changed journal cannot revive an original destination ($witness)',
@@ -146,6 +255,44 @@ void main() {
     },
   );
 
+  test('failed joint Stop retains warning after late worker failure', () async {
+    final (_, joint, plan, parent, store) = await jointCopyFixture();
+    final host = JointCopyHost();
+    final c = activeJointCopy(store, parent, host);
+    addTearDown(() async {
+      host.failCleanup = false;
+      c.dispose();
+      await c.cleanupFuture;
+      closeJointCopy(joint, plan, parent);
+    });
+    await c.load();
+    await c.review('/output');
+    await c.prepare(c.draft!);
+    final original = c.history!.lastPrepared!;
+    await c.load();
+    await c.review('/other-output');
+    host.gate = Completer<ImportedJointCommitCopyObservation>();
+    final entered = Completer<void>();
+    host.onPrepare = (_) => entered.complete();
+    final pending = c.prepare(c.draft!);
+    await entered.future;
+    host.failCleanup = true;
+    try {
+      await c.stop();
+    } finally {
+      host.gate!.completeError(StateError('private worker failure'));
+      await pending;
+    }
+    expect(c.history!.lastPrepared!.request.digest, original.request.digest);
+    expect(c.history!.needsRecovery, isTrue);
+    expect(c.cleanupUncertain, isTrue);
+    expect(store.acquire, throwsStateError);
+    expect(c.canReview, isFalse);
+    expect(c.canAcknowledge, isFalse);
+    expect(c.error, contains('cleanup is unconfirmed'));
+    expect(c.error, contains('destination'));
+    expect(c.error, isNot(contains('private')));
+  });
   test(
     'Stop owns cleanup while source lease excludes a replacement worker',
     () async {

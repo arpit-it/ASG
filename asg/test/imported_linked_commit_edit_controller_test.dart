@@ -2,6 +2,8 @@
 // Copyright 2026 Arpit Sinha
 import 'dart:async';
 
+import 'package:asg/services/folder_picker.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/foundation.dart' show FlutterError;
 import 'package:asg/services/record_storage.dart';
@@ -163,8 +165,9 @@ ImportedLinkedCommitEditController heldLinkedEdit(
   RecordStorage records,
   LinkedEditHost host,
   LinkedRecheckHost reader,
-  HeldLinkedEditStore store,
-) {
+  HeldLinkedEditStore store, {
+  FolderPicker? picker,
+}) {
   var id = 0;
   return ImportedLinkedCommitEditController(
     root: '/project',
@@ -172,6 +175,7 @@ ImportedLinkedCommitEditController heldLinkedEdit(
     store: store,
     host: host,
     reader: reader,
+    picker: picker,
     clock: () => DateTime.utc(2026),
     attemptId: () => (++id).toRadixString(16).padLeft(32, '0'),
   );
@@ -193,7 +197,95 @@ Future<void> waitHeld(bool Function() condition) async {
   fail('Original supplied frame not reached.');
 }
 
+class _DelayedPicker implements FolderPicker {
+  final result = Completer<String?>();
+  @override
+  bool get supported => true;
+  @override
+  Future<String?> pick() => result.future;
+}
+
 void main() {
+  for (final outcome in ['current', 'edited', 'reverted', 'failed']) {
+    test('delayed edit picker respects destination changes $outcome', () async {
+      final picker = _DelayedPicker();
+      final f = await readyOriginalCopy();
+      final c = heldLinkedEdit(
+        f.records,
+        LinkedEditHost(),
+        LinkedRecheckHost(),
+        HeldLinkedEditStore(f.records),
+        picker: picker,
+      );
+      addTearDown(() async {
+        c.dispose();
+        await c.cleanupFuture;
+      });
+      await c.load();
+      expect(c.canPick, isTrue);
+      final pending = c.pickDestination();
+      if (outcome != 'current') c.invalidateDraft();
+      if (outcome == 'reverted') c.invalidateDraft();
+      if (outcome == 'failed') {
+        picker.result.completeError(StateError('private picker'));
+      } else {
+        picker.result.complete('/chosen');
+      }
+      expect(await pending, outcome == 'current' ? '/chosen' : null);
+      expect(c.error, isNull);
+      expect(c.canPick, isTrue);
+    });
+  }
+
+  test('destination edit during original read requires fresh review', () async {
+    final f = await readyOriginalCopy(),
+        host = LinkedEditHost(),
+        reader = LinkedRecheckHost();
+    final store = HeldLinkedEditStore(f.records),
+        c = heldLinkedEdit(f.records, host, reader, store);
+    reader.onRead = c.invalidateDraft;
+    addTearDown(() async {
+      c.dispose();
+      await c.cleanupFuture;
+    });
+    await c.load();
+    await linkedReview(c);
+    expect(reader.calls, 1);
+    expect(c.canPrepare, isFalse);
+    expect(store.readBusy, isFalse);
+    reader.onRead = null;
+    await linkedReview(c);
+    expect(c.canPrepare, isTrue);
+  });
+  test('queued destination reversal prevents edit admission', () async {
+    final f = await readyOriginalCopy(),
+        host = LinkedEditHost(),
+        reader = LinkedRecheckHost();
+    final store = HeldLinkedEditStore(f.records),
+        c = heldLinkedEdit(f.records, host, reader, store);
+    await c.load();
+    await linkedReview(c);
+    final records = f.records;
+    addTearDown(() async {
+      c.dispose();
+      await c.cleanupFuture;
+    });
+    final before = Map.of(records.values);
+    void edit() {
+      if (!c.busy) return;
+      c.removeListener(edit);
+      c.invalidateDraft();
+      c.invalidateDraft();
+    }
+
+    c.addListener(edit);
+    await c.prepare(c.draft!);
+    expect(host.calls, 0);
+    expect(records.values, before);
+    expect(c.canPrepare, isFalse);
+    expect(store.readBusy, isFalse);
+  });
+
   for (final fromReview in [false, true]) {
     test(
       'retained Stop cannot cancel the next edited copy fromReview=$fromReview',
@@ -511,43 +603,48 @@ void main() {
       expect(store.readBusy, false);
     },
   );
-  test('receipt cleanup uncertainty retains ownership despite optimistic host flags', () async {
-    for (final phase in ['read', 'write']) {
-      final f = await readyOriginalCopy(),
-          store = ImportedLinkedCommitEditStore(f.records),
-          host = LinkedEditHost(),
-          reader = LinkedRecheckHost();
-      final c = ImportedLinkedCommitEditController(
-        root: '/project',
-        inspection: planningInspection(),
-        store: store,
-        host: host,
-        reader: reader,
-      );
-      await c.load();
-      if (phase == 'read') reader.refusal = 'cleanup_uncertain';
-      await c.review(
-        '/proposal-output',
-        readAuthorized: true,
-        expectedReview: c.readReview,
-      );
-      if (phase == 'write') {
-        host.onPrepare = (r) =>
-            host.gate = Completer()
-              ..complete(linkedEditReceipt(r, reason: 'cleanup_uncertain'));
-        await c.prepare(c.draft!);
-      }
-      expect(host.cleanupConfirmed, true);
-      expect(reader.cleanupConfirmed, true);
-      expect(c.cleanupUncertain, true);
-      expect(store.readBusy, true);
-      expect(c.canReview, false);
-      expect(c.canAcknowledge, false);
-      c.dispose();
-      await Future<void>.delayed(Duration.zero);
-      expect(store.readBusy, true);
-    }
-  });
+  for (final phase in ['read', 'write']) {
+    test(
+      'receipt cleanup uncertainty retains ownership despite optimistic host flags in $phase',
+      () async {
+        final f = await readyOriginalCopy(),
+            store = ImportedLinkedCommitEditStore(f.records),
+            host = LinkedEditHost(),
+            reader = LinkedRecheckHost();
+        final c = ImportedLinkedCommitEditController(
+          root: '/project',
+          inspection: planningInspection(),
+          store: store,
+          host: host,
+          reader: reader,
+        );
+        await c.load();
+        if (phase == 'read') reader.refusal = 'cleanup_uncertain';
+        await c.review(
+          '/proposal-output',
+          readAuthorized: true,
+          expectedReview: c.readReview,
+        );
+        if (phase == 'write') {
+          host.onPrepare = (r) =>
+              host.gate = Completer()
+                ..complete(linkedEditReceipt(r, reason: 'cleanup_uncertain'));
+          await c.prepare(c.draft!);
+        }
+        expect(host.cleanupConfirmed, true);
+        expect(reader.cleanupConfirmed, true);
+        expect(c.cleanupUncertain, true);
+        expect(store.readBusy, true);
+        expect(c.canReview, false);
+        expect(c.canAcknowledge, false);
+        expect(c.error, contains('cleanup is unconfirmed'));
+        if (phase == 'write') expect(c.error, contains('destination'));
+        c.dispose();
+        await Future<void>.delayed(Duration.zero);
+        expect(store.readBusy, true);
+      },
+    );
+  }
   test(
     'reloaded equal selection cannot inherit an earlier read confirmation',
     () async {

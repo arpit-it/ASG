@@ -52,6 +52,43 @@ class PublicLegacyRecords implements RecordStorage {
 }
 
 void main() {
+  for (final workspace in [true, false]) {
+    test(
+      'final page check cannot overwrite changed records workspace=$workspace',
+      () async {
+        final records = PublicRecords();
+        final store = PublicGitRefSelectionStore(records, '/workspace');
+        final key = PublicGitRefSelectionStore.key('/workspace');
+        var committing = false;
+        records.beforeAuthorize = () async {
+          committing = true;
+        };
+        await expectLater(
+          store.save(
+            publicObservation(),
+            store.capture(),
+            authorize: () {},
+            stillCurrent: () {
+              if (committing) {
+                if (workspace) {
+                  records.values[InspectedFolderStore.key] = '[]';
+                } else {
+                  records.values[key] = 'newer selection';
+                }
+              }
+              return true;
+            },
+          ),
+          throwsStateError,
+        );
+        expect(
+          records.values[key],
+          workspace ? isNull : equals('newer selection'),
+        );
+      },
+    );
+  }
+
   test(
     'nonconditional storage cannot publish or fall back to unsafe writes',
     () async {

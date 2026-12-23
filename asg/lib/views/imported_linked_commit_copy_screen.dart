@@ -31,10 +31,21 @@ class _ImportedLinkedCommitCopyScreenState
     extends State<ImportedLinkedCommitCopyScreen> {
   final _prompt = WorkspacePrompt();
   final _destination = TextEditingController();
+  String _lastDestination = '';
+  int _fieldRevision = 0;
+
+  void _destinationChanged() {
+    if (_destination.text == _lastDestination) return;
+    _lastDestination = _destination.text;
+    _fieldRevision++;
+    c.invalidateDraft();
+  }
+
   ImportedLinkedCommitCopyController get c => widget.controller;
   @override
   void initState() {
     super.initState();
+    _destination.addListener(_destinationChanged);
     unawaited(c.load());
   }
 
@@ -44,6 +55,7 @@ class _ImportedLinkedCommitCopyScreenState
     if (!identical(old.controller, c)) {
       _prompt.retire();
       old.controller.dispose();
+      _lastDestination = '';
       _destination.clear();
       unawaited(c.load());
     }
@@ -55,14 +67,6 @@ class _ImportedLinkedCommitCopyScreenState
     _destination.dispose();
     c.dispose();
     super.dispose();
-  }
-
-  Future<void> _pick() async {
-    final owner = c;
-    final value = await owner.pickDestination();
-    if (mounted && identical(owner, c) && !owner.isDisposed && value != null) {
-      _destination.text = value;
-    }
   }
 
   List<Widget> _identity(ImportedLinkedCommitCopyRequest request) => [
@@ -132,7 +136,7 @@ class _ImportedLinkedCommitCopyScreenState
       ),
     );
     if (confirmed == true && current()) {
-      await owner.prepare(request);
+      await owner.prepare(request, stillCurrent: current);
     }
   }
 
@@ -321,6 +325,29 @@ class _ImportedLinkedCommitCopyScreenState
       final history = owner.history,
           draft = owner.draft,
           proposal = owner.currentProposal;
+      bool currentField() => _showing(owner) && identical(owner.draft, draft);
+
+      Future<void> reload() async {
+        if (currentField() && identical(owner.history, history)) {
+          await owner.load();
+        }
+      }
+
+      Future<void> pick() async {
+        if (!currentField() || !owner.canPick) return;
+        final revision = _fieldRevision;
+        final value = await owner.pickDestination();
+        if (value != null && currentField() && revision == _fieldRevision) {
+          _destination.text = value;
+        }
+      }
+
+      Future<void> review() async {
+        if (currentField() && owner.canReview) {
+          await owner.review(_destination.text);
+        }
+      }
+
       return Scaffold(
         appBar: AppBar(
           title: Text(
@@ -360,7 +387,6 @@ class _ImportedLinkedCommitCopyScreenState
               TextField(
                 controller: _destination,
                 enabled: !c.busy && c.host.supported,
-                onChanged: (_) => c.invalidateDraft(),
                 decoration: const InputDecoration(
                   labelText: 'Existing destination folder',
                   helperText: 'Paste its full path. A fresh private run is created here.',
@@ -372,13 +398,11 @@ class _ImportedLinkedCommitCopyScreenState
                 runSpacing: 8,
                 children: [
                   OutlinedButton(
-                    onPressed: c.canPick ? _pick : null,
+                    onPressed: owner.canPick ? pick : null,
                     child: const Text('Choose folder'),
                   ),
                   FilledButton(
-                    onPressed: c.canReview
-                        ? () => c.review(_destination.text)
-                        : null,
+                    onPressed: owner.canReview ? review : null,
                     child: const Text('Review original copy'),
                   ),
                   FilledButton(
@@ -404,7 +428,7 @@ class _ImportedLinkedCommitCopyScreenState
               runSpacing: 8,
               children: [
                 OutlinedButton(
-                  onPressed: c.busy ? null : c.load,
+                  onPressed: owner.busy ? null : reload,
                   child: const Text('Reload copy inputs and history'),
                 ),
                 if (c.stopAction case final stop?)

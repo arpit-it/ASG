@@ -138,9 +138,12 @@ class PublicGitRefController extends BaseController {
       store.verify(snapshot);
       if (isDisposed || generation != _generation) return;
       // Busy listeners can navigate away before transport starts.
-      if (stillCurrent != null && !stillCurrent()) return;
-      // The page check itself can synchronously invalidate the reviewed inputs.
-      if (isDisposed || generation != _generation) return;
+      if (stillCurrent != null) {
+        if (!stillCurrent() || isDisposed || generation != _generation) return;
+        // The page check can change stored inputs without notifying this controller.
+        store.verify(snapshot);
+        if (isDisposed || generation != _generation) return;
+      }
       final value = await client.inspect(request);
       if (isDisposed || generation != _generation) return;
       store.verify(snapshot);
@@ -165,13 +168,19 @@ class PublicGitRefController extends BaseController {
   }
 
   void _settle() {
-    _stopping ??= Future<void>.sync(client.cancel).catchError((Object _) {
-      _cleanupUncertain = true;
-      if (!isDisposed) {
-        _error = 'Transport cleanup could not be confirmed. Reconcile before another public branch request.';
-        update();
-      }
-    });
+    if (_stopping != null) return;
+    // A client can request Stop synchronously from inside cancel().
+    final cleanup = Completer<void>();
+    _stopping = cleanup.future;
+    cleanup.complete(
+      Future<void>.sync(client.cancel).catchError((Object _) {
+        _cleanupUncertain = true;
+        if (!isDisposed) {
+          _error = 'Transport cleanup could not be confirmed. Reconcile before another public branch request.';
+          update();
+        }
+      }),
+    );
   }
 
   Future<void> Function()? get stopAction {

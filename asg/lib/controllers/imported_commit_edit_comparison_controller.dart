@@ -197,7 +197,7 @@ class ImportedCommitEditComparisonController extends BaseController {
       if (value.status == ImportedCommitEditComparisonStatus.refused) _error = 'No current copy observation was confirmed. Inspect its output or pending recovery before retrying.';
     } catch (_) {
       if (!isDisposed) {
-        _error = host.cleanupConfirmed
+        _error = !cleanupUncertain
             ? 'Comparison stopped, changed inputs or could not be confirmed. Any previous result is historical; saved copy history and outputs are unchanged.'
             : 'Comparison cleanup is unconfirmed. Shared ownership is retained; reconcile the worker before reopening.';
       }

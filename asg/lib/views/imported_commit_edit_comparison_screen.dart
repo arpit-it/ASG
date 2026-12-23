@@ -104,6 +104,51 @@ class _ImportedCommitEditComparisonScreenState
         'No complete current observation was confirmed. Inspect missing, changed or incomplete outputs and resolve recovery before retrying.',
       ),
   ];
+  VoidCallback? _compareAction() {
+    final owner = c;
+    final request = owner.request;
+    if (request == null || !owner.canCompare) return null;
+    return () {
+      if (mounted &&
+          identical(owner, c) &&
+          !owner.isDisposed &&
+          ModalRoute.of(context)?.isCurrent == true &&
+          identical(owner.request, request) &&
+          owner.canCompare) {
+        unawaited(owner.compare(request));
+      }
+    };
+  }
+
+  VoidCallback? _reviewAction() {
+    final owner = c;
+    final review = widget.onDiagnostics;
+    final request = owner.resultRequest;
+    final result = owner.result;
+    bool available() =>
+        !owner.busy &&
+        owner.resultCurrent &&
+        identical(owner.resultRequest, request) &&
+        identical(owner.result, result);
+    if (review == null ||
+        request == null ||
+        result == null ||
+        result.status != ImportedCommitEditComparisonStatus.matching ||
+        !available()) {
+      return null;
+    }
+    return () {
+      if (mounted &&
+          identical(owner, c) &&
+          !owner.isDisposed &&
+          ModalRoute.of(context)?.isCurrent == true &&
+          identical(widget.onDiagnostics, review) &&
+          available()) {
+        review(request, result);
+      }
+    };
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: c,
@@ -145,12 +190,7 @@ class _ImportedCommitEditComparisonScreenState
                 child: const Text('Reload comparison review'),
               ),
               FilledButton(
-                onPressed: c.canCompare
-                    ? () {
-                        final owner = c, request = c.request!;
-                        unawaited(owner.compare(request));
-                      }
-                    : null,
+                onPressed: _compareAction(),
                 child: const Text('Compare current copies'),
               ),
               if (c.stopAction case final stop?)
@@ -162,13 +202,7 @@ class _ImportedCommitEditComparisonScreenState
           ),
           if (widget.onDiagnostics != null)
             OutlinedButton(
-              onPressed:
-                  !c.busy &&
-                      c.resultCurrent &&
-                      c.result?.status ==
-                          ImportedCommitEditComparisonStatus.matching
-                  ? () => widget.onDiagnostics!(c.resultRequest!, c.result!)
-                  : null,
+              onPressed: _reviewAction(),
               child: const Text('Review isolated Dart diagnostics'),
             ),
           if (c.stale)

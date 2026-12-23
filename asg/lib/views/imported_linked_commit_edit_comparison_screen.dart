@@ -167,6 +167,36 @@ class _ImportedLinkedCommitEditComparisonScreenState
     };
   }
 
+  VoidCallback? _reviewAction() {
+    final owner = c;
+    final review = widget.onReviewSdk;
+    final request = owner.request;
+    final result = owner.result;
+    bool available() =>
+        !owner.busy &&
+        !owner.cleanupUncertain &&
+        owner.resultCurrent &&
+        identical(owner.request, request) &&
+        identical(owner.result, result);
+    if (review == null ||
+        request == null ||
+        result == null ||
+        result.status != ImportedLinkedCommitEditComparisonStatus.matching ||
+        !available()) {
+      return null;
+    }
+    return () {
+      if (mounted &&
+          identical(owner, c) &&
+          !owner.isDisposed &&
+          ModalRoute.of(context)?.isCurrent == true &&
+          identical(widget.onReviewSdk, review) &&
+          available()) {
+        review(request, result);
+      }
+    };
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: c,
@@ -213,15 +243,7 @@ class _ImportedLinkedCommitEditComparisonScreenState
               ),
               if (widget.onReviewSdk != null)
                 OutlinedButton(
-                  onPressed:
-                      c.resultCurrent &&
-                          c.result?.status ==
-                              ImportedLinkedCommitEditComparisonStatus
-                                  .matching &&
-                          !c.busy &&
-                          !c.cleanupUncertain
-                      ? () => widget.onReviewSdk!(c.request!, c.result!)
-                      : null,
+                  onPressed: _reviewAction(),
                   child: const Text('Review linked SDK read'),
                 ),
               if (c.stopAction case final stop?)

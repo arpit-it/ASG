@@ -16,6 +16,77 @@ import 'imported_commit_copy_screen_test.dart' show reveal;
 import 'imported_plan_test.dart' show finding;
 
 void main() {
+  testWidgets('old compare action cannot start a reloaded request', (t) async {
+    final host = fixture.ComparisonHost();
+    final c = fixture.comparisonController(
+      await fixture.comparisonRecords(),
+      host,
+    );
+    await t.pumpWidget(
+      MaterialApp(home: ImportedCommitEditComparisonScreen(controller: c)),
+    );
+    await t.pumpAndSettle();
+    final button = find.widgetWithText(FilledButton, 'Compare current copies');
+    await reveal(t, button);
+    final old = t.widget<FilledButton>(button).onPressed!;
+    final previous = c.request;
+    await c.load();
+    await t.pumpAndSettle();
+    expect(c.request, isNot(same(previous)));
+    old();
+    await t.pumpAndSettle();
+    expect(host.calls, 0);
+    await reveal(t, button);
+    await t.tap(button);
+    await t.pumpAndSettle();
+    expect(host.calls, 1);
+  });
+
+  testWidgets('review action cannot follow a later comparison', (t) async {
+    final c = fixture.comparisonController(
+      await fixture.comparisonRecords(),
+      fixture.ComparisonHost(),
+    );
+    var calls = 0;
+    await t.pumpWidget(
+      MaterialApp(
+        home: ImportedCommitEditComparisonScreen(
+          controller: c,
+          onDiagnostics: (request, result) {
+            expect(request, same(c.resultRequest));
+            expect(result, same(c.result));
+            calls++;
+          },
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    const label = 'Review isolated Dart diagnostics';
+    VoidCallback action() => t
+        .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, label))
+        .onPressed!;
+    await c.compare(c.request!);
+    await t.pumpAndSettle();
+    await reveal(t, find.text(label));
+    final previous = action();
+    final first = c.result;
+    await c.load();
+    await t.pumpAndSettle();
+    await c.compare(c.request!);
+    await t.pumpAndSettle();
+    expect(c.result, isNot(same(first)));
+    previous();
+    expect(calls, 0);
+    await reveal(t, find.text(label));
+    final current = action();
+    current();
+    expect(calls, 1);
+    await c.load();
+    await t.pumpAndSettle();
+    current();
+    expect(calls, 1);
+  });
+
   testWidgets('retained Stop cannot cancel a later direct comparison', (
     t,
   ) async {

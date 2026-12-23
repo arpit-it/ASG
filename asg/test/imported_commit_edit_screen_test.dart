@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:asg/services/folder_picker.dart';
 import 'package:asg/views/imported_commit_edit_screen.dart';
 import 'package:asg/views/imported_project_workspace.dart';
 import 'package:asg/services/imported_commit_edit_store.dart';
@@ -23,7 +24,164 @@ Future<void> review(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+class _Picker implements FolderPicker {
+  final result = Completer<String?>();
+  int calls = 0;
+  @override
+  bool get supported => true;
+  @override
+  Future<String?> pick() {
+    calls++;
+    return result.future;
+  }
+}
+
 void main() {
+  testWidgets('saved comparison ignores replaced and removed handlers', (
+    t,
+  ) async {
+    final records = await fixture.editRecords();
+    final owner = fixture.framedEdit(
+      records,
+      fixture.EditHost(),
+      RecheckHost(),
+      fixture.FramedEditStore(records),
+    );
+    await fixture.reviewEdit(owner);
+    await owner.prepare(owner.draft!);
+    expect(owner.history!.lastPrepared, isNotNull);
+    final calls = <int>[];
+    Future<void> mount(int? id) async {
+      await t.pumpWidget(
+        MaterialApp(
+          home: ImportedCommitEditScreen(
+            controller: owner,
+            onCompare: id == null
+                ? null
+                : (history) {
+                    expect(history, same(owner.history));
+                    calls.add(id);
+                  },
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+    }
+
+    await mount(1);
+    final label = find.text('Compare saved proposed copy');
+    await reveal(t, label);
+    VoidCallback action() => t
+        .widget<ButtonStyleButton>(
+          find.ancestor(
+            of: label,
+            matching: find.bySubtype<ButtonStyleButton>(),
+          ),
+        )
+        .onPressed!;
+    final old = action();
+    await mount(2);
+    old();
+    expect(calls, isEmpty);
+    final current = action();
+    current();
+    expect(calls, [2]);
+    await mount(null);
+    current();
+    expect(calls, [2]);
+  });
+
+  testWidgets('old controls cannot start or invalidate a replacement review', (
+    t,
+  ) async {
+    final records = await fixture.editRecords();
+    final first = fixture.editController(
+      records,
+      fixture.EditHost(),
+      RecheckHost(),
+    );
+    final next = fixture.editController(
+      records,
+      fixture.EditHost(),
+      RecheckHost(),
+    );
+    await t.pumpWidget(
+      MaterialApp(home: ImportedCommitEditScreen(controller: first)),
+    );
+    await t.pumpAndSettle();
+    final button = find.widgetWithText(FilledButton, 'Review proposed copy');
+    await reveal(t, button);
+    final oldEdit = t.widget<TextField>(find.byType(TextField)).onChanged!;
+    final stale = t.widget<FilledButton>(button).onPressed!;
+    await t.pumpWidget(
+      MaterialApp(home: ImportedCommitEditScreen(controller: next)),
+    );
+    await t.pumpAndSettle();
+    await reveal(t, find.byType(TextField));
+    await t.enterText(find.byType(TextField), '/output');
+    stale();
+    await t.pumpAndSettle();
+    expect(next.draft, isNull);
+    await reveal(t, button);
+    await t.tap(button);
+    await t.pumpAndSettle();
+    expect(next.draft, isNotNull);
+    expect(next.stale, isFalse);
+    oldEdit('/obsolete');
+    await t.pumpAndSettle();
+    expect(next.stale, isFalse);
+    await t.enterText(find.byType(TextField), '/new');
+    await t.pumpAndSettle();
+    expect(next.stale, isTrue);
+  });
+
+  for (final scenario in ['covered', 'replaced', 'visible']) {
+    testWidgets('direct picker respects $scenario screen', (t) async {
+      final records = await fixture.editRecords();
+      final picker = _Picker();
+      Widget app() => MaterialApp(
+        home: ImportedCommitEditScreen(
+          controller: fixture.framedEdit(
+            records,
+            fixture.EditHost(),
+            RecheckHost(),
+            fixture.FramedEditStore(records),
+            picker: picker,
+          ),
+        ),
+      );
+      await t.pumpWidget(app());
+      await t.pumpAndSettle();
+      final choose = find.widgetWithText(OutlinedButton, 'Choose folder');
+      await reveal(t, choose);
+      final callback = t.widget<OutlinedButton>(choose).onPressed!;
+      final nav = Navigator.of(t.element(choose));
+      if (scenario == 'replaced') {
+        await t.pumpWidget(app());
+        await t.pumpAndSettle();
+      }
+      callback();
+      if (scenario == 'covered') {
+        unawaited(
+          nav.push<void>(MaterialPageRoute(builder: (_) => const Scaffold())),
+        );
+        await t.pumpAndSettle();
+      }
+      picker.result.complete('/chosen');
+      await t.pumpAndSettle();
+      if (scenario == 'covered') {
+        nav.pop();
+        await t.pumpAndSettle();
+      }
+      expect(picker.calls, scenario == 'replaced' ? 0 : 1);
+      await reveal(t, find.byType(TextField));
+      expect(
+        t.widget<TextField>(find.byType(TextField)).controller!.text,
+        scenario == 'visible' ? '/chosen' : '',
+      );
+    });
+  }
+
   for (final answer in ['Cancel', 'Create proposed copy']) {
     testWidgets('dismissed $answer cannot answer another copy prompt', (
       t,

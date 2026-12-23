@@ -43,6 +43,69 @@ CheckboxListTile _inspection(WidgetTester t) =>
     t.widget<CheckboxListTile>(find.byType(CheckboxListTile));
 
 void main() {
+  testWidgets('saved comparison ignores replaced and removed handlers', (
+    t,
+  ) async {
+    final f = await readyOriginalCopy();
+    final owner = ImportedLinkedCommitEditController(
+      root: '/project',
+      inspection: planningInspection(),
+      store: ImportedLinkedCommitEditStore(
+        f.records,
+        journalRunner: (job) async => runLinkedEditJournalJob(job),
+      ),
+      host: LinkedEditHost(),
+      reader: LinkedRecheckHost(),
+    );
+    await owner.load();
+    await owner.review(
+      '/proposal-output',
+      readAuthorized: true,
+      expectedReview: owner.readReview,
+    );
+    await owner.prepare(owner.draft!);
+    expect(owner.history!.lastPrepared, isNotNull);
+    final calls = <int>[];
+    Future<void> mount(int? id) async {
+      await t.pumpWidget(
+        MaterialApp(
+          home: ImportedLinkedCommitEditScreen(
+            controller: owner,
+            onCompare: id == null
+                ? null
+                : (history, _) {
+                    expect(history, same(owner.history));
+                    calls.add(id);
+                  },
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+    }
+
+    await mount(1);
+    final label = find.text('Compare saved linked proposed copy');
+    await reveal(t, label);
+    VoidCallback action() => t
+        .widget<ButtonStyleButton>(
+          find.ancestor(
+            of: label,
+            matching: find.bySubtype<ButtonStyleButton>(),
+          ),
+        )
+        .onPressed!;
+    final old = action();
+    await mount(2);
+    old();
+    expect(calls, isEmpty);
+    final current = action();
+    current();
+    expect(calls, [2]);
+    await mount(null);
+    current();
+    expect(calls, [2]);
+  });
+
   for (final (open, approve) in const [
     ('Review proposed copy', 'Read original copy'),
     ('Prepare proposed copy', 'Create proposed copy'),

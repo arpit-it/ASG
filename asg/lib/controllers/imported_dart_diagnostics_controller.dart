@@ -67,6 +67,9 @@ class ImportedDartDiagnosticsController extends BaseController {
   Future<void>? _cancelFuture, _disposeFuture;
   Future<void>? get cleanupFuture => _disposeFuture ?? _cancelFuture;
   String? _error;
+  int _reviewInputRevision = 0;
+  int get reviewInputRevision => _reviewInputRevision;
+
   bool _includeCapturedSupport = false;
   bool get includeCapturedSupport => _includeCapturedSupport;
   bool get canIncludeCapturedSupport {
@@ -306,6 +309,7 @@ class ImportedDartDiagnosticsController extends BaseController {
 
   void clearReview() {
     if (isDisposed || busy) return;
+    _reviewInputRevision++;
     _request = null;
     _resultValid = false;
     _revokeSaveReview();
@@ -404,7 +408,7 @@ class ImportedDartDiagnosticsController extends BaseController {
     } catch (_) {
       _request = null;
       if (!isDisposed) {
-        _error = host.cleanupConfirmed
+        _error = !cleanupUncertain
             ? 'Diagnostics stopped, inputs changed or the result could not be confirmed. Previous evidence is historical; saved outputs are unchanged.'
             : 'Worker cleanup is unconfirmed. Shared ownership remains held until reconciled.';
       }

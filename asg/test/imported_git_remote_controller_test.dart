@@ -47,10 +47,14 @@ class SetupFixture extends RuntimeSetupStore {
   SetupFixture() : super(NoWriteRecords());
   String python = '/trusted/python';
   bool fail = false;
+  void Function()? onLoad;
   int loads = 0;
   @override
   RuntimeSetup load() {
     loads++;
+    final callback = onLoad;
+    onLoad = null;
+    callback?.call();
     if (fail) throw StateError('private-sentinel');
     return RuntimeSetup(python: python);
   }
@@ -92,6 +96,120 @@ ImportedGitRemoteController controllerFixture(
 );
 
 void main() {
+  test(
+    'interpreter change during page check prevents remote inspection',
+    () async {
+      final host = MetadataHostFixture(), setup = SetupFixture();
+      final c = controllerFixture(host, setup);
+      addTearDown(c.dispose);
+      await c.inspect(c.prepare()!, confirmed: true);
+      final previous = c.observation!;
+      await c.inspect(
+        c.prepare()!,
+        confirmed: true,
+        stillCurrent: () {
+          setup.python = '/changed/python';
+          return true;
+        },
+      );
+      expect(host.requests, hasLength(1));
+      expect(c.observation, same(previous));
+      expect(c.stale, isTrue);
+      expect(c.busy, isFalse);
+    },
+  );
+
+  test('setup reentry preserves the newer confirmation', () async {
+    final setup = SetupFixture();
+    final host = MetadataHostFixture();
+    final controller = controllerFixture(host, setup);
+    addTearDown(controller.dispose);
+    GitRemoteReadRequest? nested;
+    setup.onLoad = () {
+      nested = controller.prepare();
+    };
+    final outer = controller.prepare();
+    expect(nested, isNotNull);
+    expect(outer, isNull);
+    await controller.inspect(nested!, confirmed: false);
+    expect(controller.confirming, isFalse);
+    expect(host.requests, isEmpty);
+  });
+  test('setup reentry disposal prevents confirmation', () {
+    final setup = SetupFixture();
+    final controller = controllerFixture(MetadataHostFixture(), setup);
+    setup.onLoad = controller.dispose;
+    expect(controller.prepare(), isNull);
+    expect(controller.confirming, isFalse);
+  });
+
+  for (final stop in [true, false]) {
+    test('interrupted timestamp retains prior reading (stop=$stop)', () async {
+      final host = MetadataHostFixture();
+      final first = DateTime.utc(2026);
+      var interrupt = false;
+      late final ImportedGitRemoteController controller;
+      controller = ImportedGitRemoteController(
+        root: '/selected/folder',
+        host: host,
+        setupStore: SetupFixture(),
+        now: () {
+          if (!interrupt) return first;
+          if (!stop) throw StateError('timestamp unavailable');
+          unawaited(controller.cancel());
+          return DateTime.utc(2027);
+        },
+      );
+      addTearDown(controller.dispose);
+      await controller.inspect(controller.prepare()!, confirmed: true);
+      final previous = controller.observation!;
+      interrupt = true;
+      await controller.inspect(controller.prepare()!, confirmed: true);
+      expect(controller.observation, same(previous));
+      expect(controller.readAt, first);
+      expect(controller.stale, isTrue);
+      expect(controller.error, isNotNull);
+      expect(controller.busy, isFalse);
+    });
+  }
+
+  test('reentrant Stop during failure cleanup cancels only once', () async {
+    final host = MetadataHostFixture();
+    final controller = controllerFixture(host, SetupFixture());
+    addTearDown(controller.dispose);
+    final cleanup = Completer<void>();
+    final entered = Completer<void>();
+    host.read = () => Future.error(StateError('fixture'));
+    String? failure;
+    host.stop = () {
+      if (!entered.isCompleted) {
+        failure = controller.error;
+        entered.complete();
+        unawaited(controller.cancel());
+      }
+      return cleanup.future;
+    };
+    final work = controller.inspect(controller.prepare()!, confirmed: true);
+    await entered.future;
+    try {
+      expect(failure, isNotNull);
+      expect(controller.error, failure);
+      expect(controller.busy, isTrue);
+      expect(controller.stopping, isTrue);
+      expect(controller.stopAction, isNull);
+      expect(host.cancellations, 1);
+    } finally {
+      cleanup.complete();
+      await work;
+    }
+    expect(controller.busy, isFalse);
+    expect(controller.stopping, isFalse);
+    expect(controller.cleanupUncertain, isFalse);
+    host.read = null;
+    await controller.inspect(controller.prepare()!, confirmed: true);
+    expect(controller.observation, isNotNull);
+  });
+
   test('direct consent cannot accept a linked reading and linked late settings changes retain prior', () async {
     final h = MetadataHostFixture(),
         s = SetupFixture(),

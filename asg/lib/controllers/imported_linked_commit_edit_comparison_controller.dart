@@ -265,11 +265,11 @@ class ImportedLinkedCommitEditComparisonController extends BaseController {
       await host.cancel();
     } catch (_) {
       _cleanupBlocked = true;
-      if (!isDisposed) {
-        _error = 'Comparison cleanup is unconfirmed. New work remains blocked.';
-      }
     } finally {
       _observeCleanup(host.lastObservation);
+      if (!isDisposed && cleanupUncertain) {
+        _error = 'Comparison cleanup is unconfirmed. New work remains blocked.';
+      }
       _cancelPending = false;
       _releaseIfSafe();
       update();

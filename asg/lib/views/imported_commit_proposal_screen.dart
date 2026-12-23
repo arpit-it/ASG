@@ -150,6 +150,20 @@ class _ImportedCommitProposalScreenState
     }
   }
 
+  VoidCallback? _prepareCopyAction(ImportedCommitProposalRecord saved) {
+    final owner = c;
+    final prepare = widget.onPrepareCopy;
+    if (owner.busy || prepare == null) return null;
+    return () {
+      if (_showing(owner) &&
+          !owner.busy &&
+          identical(owner.saved, saved) &&
+          identical(widget.onPrepareCopy, prepare)) {
+        prepare(saved);
+      }
+    };
+  }
+
   List<Widget> _history(ImportedCommitProposalRecord saved) => [
     const Divider(),
     const Text('Last saved historical comparison — unverified'),
@@ -170,7 +184,7 @@ class _ImportedCommitProposalScreenState
     SourceDiffView(diff: saved.proposal.diff),
     if (widget.onPrepareCopy != null)
       OutlinedButton(
-        onPressed: c.busy ? null : () => widget.onPrepareCopy!(saved),
+        onPressed: _prepareCopyAction(saved),
         child: const Text('Prepare original commit copy'),
       ),
   ];

@@ -518,6 +518,38 @@ void main() {
       expect(records.writes, everyElement(isEmpty));
     },
   );
+  test('Stop receipt warns before the comparison settles', () async {
+    final records = ready(), host = Host();
+    final gate = Completer<ImportedLinkedCommitEditComparisonObservation>();
+    host.action = (_) => gate.future;
+    final store = TrackingComparisonStore(records);
+    final c = trackedController(records, host, store);
+    addTearDown(() async {
+      c.dispose();
+      await c.cleanupFuture;
+      if (store.readBusy) store.release(store.acquired!);
+    });
+    await c.load();
+    final request = c.request!;
+    host.cancellation = () async {
+      host.lastObservation = observed(request, 'cleanup_uncertain');
+    };
+    final pending = c.compare(request);
+    try {
+      await until(() => host.calls == 1);
+      await c.stop();
+      expect(c.cleanupUncertain, isTrue);
+      expect(store.readBusy, isTrue);
+      expect(c.error, contains('cleanup is unconfirmed'));
+    } finally {
+      gate.complete(observed(request));
+      await pending;
+    }
+    expect(c.error, contains('cleanup is unconfirmed'));
+    expect(c.result, isNull);
+    expect(c.canCompare, isFalse);
+    expect(store.readBusy, isTrue);
+  });
   test(
     'failed original cancellation is not erased by later clean disposal',
     () async {

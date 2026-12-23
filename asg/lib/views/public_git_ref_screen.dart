@@ -6,6 +6,7 @@ import '../controllers/public_git_ref_controller.dart';
 import '../services/public_git_ref_client_factory.dart';
 import '../services/public_git_ref_selection_store.dart';
 import '../services/record_storage.dart';
+import 'git_review_route.dart';
 
 class PublicGitRefScreen extends StatefulWidget {
   const PublicGitRefScreen({
@@ -33,6 +34,7 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
     input.addListener(() {
       if (text == input.text) return;
       text = input.text;
+      if (identical(current, controller)) _retirePrompt();
       current.inputsChanged();
     });
     return input;
@@ -76,6 +78,11 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
   @override
   void didUpdateWidget(covariant PublicGitRefScreen old) {
     super.didUpdateWidget(old);
+    // A parent can withdraw consent without replacing this controller.
+    if (!_workspaceCurrent) {
+      _actionGeneration++;
+      _retirePrompt();
+    }
     if (old.root != widget.root ||
         !identical(old.records, widget.records) ||
         !identical(old.controller, widget.controller)) {
@@ -115,15 +122,18 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
   bool get _workspaceCurrent =>
       mounted && (widget.workspaceCurrent?.call() ?? true);
 
-  VoidCallback _onCurrentPage(
+  VoidCallback? _onCurrentPage(
     PublicGitRefController current,
     VoidCallback action,
   ) {
+    if (!_workspaceCurrent) return null;
     final route = ModalRoute.of(context);
+    final generation = _actionGeneration;
     return () {
       if (_workspaceCurrent &&
+          generation == _actionGeneration &&
           identical(current, controller) &&
-          route?.isCurrent == true) {
+          gitReviewRouteIsCurrent(route)) {
         action();
       }
     };
@@ -135,28 +145,54 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
     return stop == null ? null : _onCurrentPage(current, stop);
   }
 
-  int _saveGeneration = 0;
+  int _actionGeneration = 0;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Returning to this page cannot renew an earlier Save authorization.
-    if (ModalRoute.isCurrentOf(context) != true) _saveGeneration++;
+    // Returning to this page cannot reactivate previously displayed actions.
+    if (ModalRoute.isCurrentOf(context) != true) _actionGeneration++;
   }
 
   VoidCallback? get _saveAction {
     final current = controller;
-    if (!current.canSave) return null;
+    if (!current.canSave || !_workspaceCurrent) return null;
     final page = ModalRoute.of(context);
     if (page?.isCurrent != true) return null;
-    final generation = _saveGeneration;
-    return current.saveAction(
-      stillCurrent: () =>
-          _workspaceCurrent &&
-          generation == _saveGeneration &&
-          identical(controller, current) &&
-          page?.isCurrent == true,
-    );
+    final generation = _actionGeneration;
+    var withdrawn = false;
+    bool active() =>
+        !withdrawn &&
+        _workspaceCurrent &&
+        generation == _actionGeneration &&
+        identical(controller, current) &&
+        gitReviewRouteIsCurrent(page);
+    final save = current.saveAction(stillCurrent: active);
+    return () async {
+      if (!active()) return;
+      // Parent ownership and enclosing routes can change without a local
+      // navigation event. Observe existing frames only until storage settles.
+      // Once withdrawn, this consent cannot be restored by returning.
+      var pending = true;
+      void checkVisibility(Duration _) {
+        if (!pending || !mounted || generation != _actionGeneration) return;
+        if (!active()) {
+          withdrawn = true;
+          return;
+        }
+        WidgetsBinding.instance.addPostFrameCallback(checkVisibility);
+      }
+
+      if (widget.workspaceCurrent != null ||
+          Navigator.of(context) != Navigator.of(context, rootNavigator: true)) {
+        WidgetsBinding.instance.addPostFrameCallback(checkVisibility);
+      }
+      try {
+        await save();
+      } finally {
+        pending = false;
+      }
+    };
   }
 
   VoidCallback? get _reviewAction {
@@ -182,7 +218,7 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
         _workspaceCurrent &&
         identical(current, controller) &&
         !current.isDisposed &&
-        page?.isCurrent == true;
+        gitReviewRouteIsCurrent(page);
     final request = current.prepare(
       owner: owner.text,
       repository: repository.text,
@@ -229,10 +265,11 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
       context,
       rootNavigator: true,
     ).push(prompt);
-    if (identical(_prompt, prompt)) _prompt = null;
+    final owned = identical(_prompt, prompt);
+    if (owned) _prompt = null;
     await current.inspect(
       request,
-      confirmed: consent == true && active(),
+      confirmed: owned && consent == true && active(),
       stillCurrent: active,
     );
   }

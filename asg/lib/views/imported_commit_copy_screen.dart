@@ -27,10 +27,21 @@ class ImportedCommitCopyScreen extends StatefulWidget {
 class _ImportedCommitCopyScreenState extends State<ImportedCommitCopyScreen> {
   final _prompt = WorkspacePrompt();
   final _destination = TextEditingController();
+  String _lastDestination = '';
+  int _fieldRevision = 0;
+
+  void _destinationChanged() {
+    if (_destination.text == _lastDestination) return;
+    _lastDestination = _destination.text;
+    _fieldRevision++;
+    c.invalidateDraft();
+  }
+
   ImportedCommitCopyController get c => widget.controller;
   @override
   void initState() {
     super.initState();
+    _destination.addListener(_destinationChanged);
     unawaited(c.load());
   }
 
@@ -40,6 +51,7 @@ class _ImportedCommitCopyScreenState extends State<ImportedCommitCopyScreen> {
     if (!identical(old.controller, c)) {
       _prompt.retire();
       old.controller.dispose();
+      _lastDestination = '';
       _destination.clear();
       unawaited(c.load());
     }
@@ -51,14 +63,6 @@ class _ImportedCommitCopyScreenState extends State<ImportedCommitCopyScreen> {
     _destination.dispose();
     c.dispose();
     super.dispose();
-  }
-
-  Future<void> _pick() async {
-    final owner = c;
-    final value = await owner.pickDestination();
-    if (mounted && identical(owner, c) && !owner.isDisposed && value != null) {
-      _destination.text = value;
-    }
   }
 
   List<Widget> _identity(ImportedCommitCopyRequest request) => [
@@ -128,7 +132,7 @@ class _ImportedCommitCopyScreenState extends State<ImportedCommitCopyScreen> {
       if (confirmed == true &&
           _current(owner) &&
           identical(owner.draft, request)) {
-        await owner.prepare(request);
+        await owner.prepare(request, stillCurrent: () => _current(owner));
       }
     };
   }
@@ -207,6 +211,24 @@ class _ImportedCommitCopyScreenState extends State<ImportedCommitCopyScreen> {
     };
   }
 
+  VoidCallback? _savedAction(
+    ImportedCommitCopyRecord history,
+    ValueChanged<ImportedCommitCopyRecord>? Function() handler,
+  ) {
+    final owner = c;
+    final open = handler();
+    bool available() =>
+        !owner.busy &&
+        !history.needsRecovery &&
+        identical(owner.history, history);
+    if (open == null || !available()) return null;
+    return () {
+      if (_current(owner) && identical(open, handler()) && available()) {
+        open(history);
+      }
+    };
+  }
+
   List<Widget> _history(ImportedCommitCopyRecord history) => [
     Text(
       'Retained copy attempts: ${history.attempts.length} / ${ImportedCommitCopyRecord.attemptLimit}',
@@ -226,16 +248,12 @@ class _ImportedCommitCopyScreenState extends State<ImportedCommitCopyScreen> {
       SelectableText('Original commit: ${saved.request.commit}'),
       if (widget.onPropose != null)
         OutlinedButton(
-          onPressed: c.busy || history.needsRecovery
-              ? null
-              : () => widget.onPropose!(history),
+          onPressed: _savedAction(history, () => widget.onPropose),
           child: const Text('Review isolated proposed copy'),
         ),
       if (widget.onRecheck != null)
         OutlinedButton(
-          onPressed: c.busy || history.needsRecovery
-              ? null
-              : () => widget.onRecheck!(history),
+          onPressed: _savedAction(history, () => widget.onRecheck),
           child: const Text('Review current copy recheck'),
         ),
     ],
@@ -290,7 +308,33 @@ class _ImportedCommitCopyScreenState extends State<ImportedCommitCopyScreen> {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: c,
     builder: (context, _) {
-      final history = c.history, draft = c.draft, proposal = c.currentProposal;
+      final owner = c;
+      final history = owner.history,
+          draft = owner.draft,
+          proposal = owner.currentProposal;
+      bool currentField() => _current(owner) && identical(owner.draft, draft);
+
+      Future<void> reload() async {
+        if (currentField() && identical(owner.history, history)) {
+          await owner.load();
+        }
+      }
+
+      Future<void> pick() async {
+        if (!currentField() || !owner.canPick) return;
+        final revision = _fieldRevision;
+        final value = await owner.pickDestination();
+        if (value != null && currentField() && revision == _fieldRevision) {
+          _destination.text = value;
+        }
+      }
+
+      Future<void> review() async {
+        if (currentField() && owner.canReview) {
+          await owner.review(_destination.text);
+        }
+      }
+
       return Scaffold(
         appBar: AppBar(
           title: Text(
@@ -330,7 +374,6 @@ class _ImportedCommitCopyScreenState extends State<ImportedCommitCopyScreen> {
               TextField(
                 controller: _destination,
                 enabled: !c.busy && c.host.supported,
-                onChanged: (_) => c.invalidateDraft(),
                 decoration: const InputDecoration(
                   labelText: 'Existing destination folder',
                   helperText: 'Paste its full path. A fresh private run is created here.',
@@ -342,13 +385,11 @@ class _ImportedCommitCopyScreenState extends State<ImportedCommitCopyScreen> {
                 runSpacing: 8,
                 children: [
                   OutlinedButton(
-                    onPressed: c.canPick ? _pick : null,
+                    onPressed: owner.canPick ? pick : null,
                     child: const Text('Choose folder'),
                   ),
                   FilledButton(
-                    onPressed: c.canReview
-                        ? () => c.review(_destination.text)
-                        : null,
+                    onPressed: owner.canReview ? review : null,
                     child: const Text('Review original copy'),
                   ),
                   FilledButton(
@@ -372,7 +413,7 @@ class _ImportedCommitCopyScreenState extends State<ImportedCommitCopyScreen> {
               runSpacing: 8,
               children: [
                 OutlinedButton(
-                  onPressed: c.busy ? null : c.load,
+                  onPressed: owner.busy ? null : reload,
                   child: const Text('Reload copy inputs and history'),
                 ),
                 if (c.stopAction case final stop?)

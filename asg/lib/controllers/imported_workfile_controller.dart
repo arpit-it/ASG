@@ -305,7 +305,7 @@ class ImportedWorkfileController extends BaseController {
         _journalUncertain = true;
       }
       if (!isDisposed) {
-        _error = host.cleanupConfirmed
+        _error = !cleanupUncertain
             ? 'Comparison stopped, inputs changed or the result could not be confirmed. Previous evidence is historical.'
             : 'Worker cleanup is unconfirmed. Shared ownership remains held until reconciled.';
       }

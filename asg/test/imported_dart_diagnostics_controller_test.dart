@@ -774,6 +774,40 @@ void main() {
       },
     );
   }
+  test(
+    'failed Stop keeps diagnostics cleanup warning after verification',
+    () async {
+      final r = await comparisonRecords(), h = DiagnosticHost();
+      final store = FramedDiagnosticsStore(r),
+          c = framedDiagnostics(r, h, store);
+      addTearDown(() async {
+        h.cancellation = null;
+        c.dispose();
+        await c.cleanupFuture;
+      });
+      await c.load();
+      await c.reviewSdk('/trusted/sdk');
+      store.verifies = 0;
+      store.hold = 'pre';
+      store.fence = Completer<void>();
+      h.cancellation = () async => throw StateError('private cancel');
+      final pending = c.diagnose(c.request!);
+      try {
+        await waitUntil(() => store.entered == 'pre');
+        await c.stop();
+      } finally {
+        store.fence!.complete();
+        await pending;
+      }
+      expect(h.calls, 0);
+      expect(h.cleanupConfirmed, isTrue);
+      expect(c.cleanupUncertain, isTrue);
+      expect(store.readBusy, isTrue);
+      expect(c.canReview, isFalse);
+      expect(c.error, contains('cleanup is unconfirmed'));
+      expect(c.error, isNot(contains('private')));
+    },
+  );
   for (final lateCancel in [false, true]) {
     test(
       'failed original diagnostics cleanup remains sticky lateCancel=$lateCancel',

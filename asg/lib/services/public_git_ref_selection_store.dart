@@ -110,6 +110,8 @@ class PublicGitRefSelectionStore {
       if (stillCurrent?.call() == false) {
         throw StateError('Public branch review is no longer active.');
       }
+      // Page callbacks can change the workspace or selection after the first read.
+      if (stillCurrent != null) verify(snapshot);
       // Workspace reads can retire the controller or withdraw consent.
       authorize();
     }

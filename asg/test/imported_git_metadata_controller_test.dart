@@ -42,10 +42,14 @@ class SetupFixture extends RuntimeSetupStore {
   SetupFixture() : super(NoWriteRecords());
   String python = '/trusted/python';
   bool fail = false;
+  void Function()? onLoad;
   int loads = 0;
   @override
   RuntimeSetup load() {
     loads++;
+    final callback = onLoad;
+    onLoad = null;
+    callback?.call();
     if (fail) throw StateError('private-sentinel');
     return RuntimeSetup(python: python);
   }
@@ -87,6 +91,60 @@ ImportedGitMetadataController controllerFixture(
 );
 
 void main() {
+  test('setup reentry preserves the newer confirmation', () async {
+    final setup = SetupFixture();
+    final host = MetadataHostFixture();
+    final controller = controllerFixture(host, setup);
+    addTearDown(controller.dispose);
+    GitMetadataReadRequest? nested;
+    setup.onLoad = () {
+      nested = controller.prepare();
+    };
+    final outer = controller.prepare();
+    expect(nested, isNotNull);
+    expect(outer, isNull);
+    await controller.inspect(nested!, confirmed: false);
+    expect(controller.confirming, isFalse);
+    expect(host.requests, isEmpty);
+  });
+  test('setup reentry disposal prevents confirmation', () {
+    final setup = SetupFixture();
+    final controller = controllerFixture(MetadataHostFixture(), setup);
+    setup.onLoad = controller.dispose;
+    expect(controller.prepare(), isNull);
+    expect(controller.confirming, isFalse);
+  });
+
+  for (final stop in [true, false]) {
+    test('interrupted timestamp retains prior reading (stop=$stop)', () async {
+      final host = MetadataHostFixture();
+      final first = DateTime.utc(2026);
+      var interrupt = false;
+      late final ImportedGitMetadataController controller;
+      controller = ImportedGitMetadataController(
+        root: '/selected/folder',
+        host: host,
+        setupStore: SetupFixture(),
+        now: () {
+          if (!interrupt) return first;
+          if (!stop) throw StateError('timestamp unavailable');
+          unawaited(controller.cancel());
+          return DateTime.utc(2027);
+        },
+      );
+      addTearDown(controller.dispose);
+      await controller.inspect(controller.prepare()!, confirmed: true);
+      final previous = controller.observation!;
+      interrupt = true;
+      await controller.inspect(controller.prepare()!, confirmed: true);
+      expect(controller.observation, same(previous));
+      expect(controller.readAt, first);
+      expect(controller.stale, isTrue);
+      expect(controller.error, isNotNull);
+      expect(controller.busy, isFalse);
+    });
+  }
+
   test(
     'synchronous Stop or disposal on busy notification prevents dispatch',
     () async {

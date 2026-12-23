@@ -48,10 +48,10 @@ class _ImportedCommitEditScreenState extends State<ImportedCommitEditScreen> {
     super.dispose();
   }
 
-  Future<void> _pick() async {
-    final owner = c;
+  Future<void> _pick(ImportedCommitEditController owner) async {
+    if (!_current(owner)) return;
     final value = await owner.pickDestination();
-    if (mounted && identical(owner, c) && !owner.isDisposed && value != null) {
+    if (_current(owner) && value != null) {
       _destination.text = value;
     }
   }
@@ -210,6 +210,23 @@ class _ImportedCommitEditScreenState extends State<ImportedCommitEditScreen> {
     };
   }
 
+  VoidCallback? _compareAction(ImportedCommitEditRecord history) {
+    final owner = c;
+    final compare = widget.onCompare;
+    bool available() =>
+        !owner.busy &&
+        !history.needsRecovery &&
+        identical(owner.history, history);
+    if (compare == null || !available()) return null;
+    return () {
+      if (_current(owner) &&
+          identical(compare, widget.onCompare) &&
+          available()) {
+        compare(history);
+      }
+    };
+  }
+
   List<Widget> _history(ImportedCommitEditRecord history) => [
     Text(
       'Retained copy attempts: ${history.attempts.length} / ${ImportedCommitEditRecord.attemptLimit}',
@@ -229,9 +246,7 @@ class _ImportedCommitEditScreenState extends State<ImportedCommitEditScreen> {
       SelectableText('Original commit: ${saved.request.commit}'),
       if (widget.onCompare != null)
         OutlinedButton.icon(
-          onPressed: !c.busy && !history.needsRecovery
-              ? () => widget.onCompare!(history)
-              : null,
+          onPressed: _compareAction(history),
           icon: const Icon(Icons.compare_arrows),
           label: const Text('Compare saved proposed copy'),
         ),
@@ -287,6 +302,7 @@ class _ImportedCommitEditScreenState extends State<ImportedCommitEditScreen> {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: c,
     builder: (context, _) {
+      final owner = c;
       final history = c.history, draft = c.draft, proposal = c.currentProposal;
       return Scaffold(
         appBar: AppBar(
@@ -328,7 +344,7 @@ class _ImportedCommitEditScreenState extends State<ImportedCommitEditScreen> {
               TextField(
                 controller: _destination,
                 enabled: !c.busy && c.host.supported,
-                onChanged: (_) => c.invalidateDraft(),
+                onChanged: (_) => owner.invalidateDraft(),
                 decoration: const InputDecoration(
                   labelText: 'Existing destination folder',
                   helperText: 'Paste its full path. A fresh private run is created here.',
@@ -340,12 +356,16 @@ class _ImportedCommitEditScreenState extends State<ImportedCommitEditScreen> {
                 runSpacing: 8,
                 children: [
                   OutlinedButton(
-                    onPressed: c.canPick ? _pick : null,
+                    onPressed: owner.canPick ? () => _pick(owner) : null,
                     child: const Text('Choose folder'),
                   ),
                   FilledButton(
-                    onPressed: c.canReview
-                        ? () => c.review(_destination.text)
+                    onPressed: owner.canReview
+                        ? () {
+                            if (_current(owner)) {
+                              unawaited(owner.review(_destination.text));
+                            }
+                          }
                         : null,
                     child: const Text('Review proposed copy'),
                   ),

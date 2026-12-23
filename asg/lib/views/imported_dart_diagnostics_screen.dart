@@ -18,6 +18,7 @@ class ImportedDartDiagnosticsScreen extends StatefulWidget {
 class _ImportedDartDiagnosticsScreenState
     extends State<ImportedDartDiagnosticsScreen> {
   final _sdk = TextEditingController();
+  int _displayedReviewRevision = 0;
   ImportedDartDiagnosticsController get c => widget.controller;
   @override
   void initState() {
@@ -244,6 +245,9 @@ class _ImportedDartDiagnosticsScreenState
 
   List<Widget> _controls() {
     final owner = c;
+    final revision = owner.reviewInputRevision;
+    // An edit and tap can arrive before the next frame replaces the button.
+    _displayedReviewRevision = revision;
     final request = owner.request;
     return [
       TextField(
@@ -274,7 +278,10 @@ class _ImportedDartDiagnosticsScreenState
           OutlinedButton(
             onPressed: owner.canReview
                 ? () async {
-                    if (_currentPage(owner)) await owner.reviewSdk(_sdk.text);
+                    if (_currentPage(owner) &&
+                        _displayedReviewRevision == revision) {
+                      await owner.reviewSdk(_sdk.text);
+                    }
                   }
                 : null,
             child: const Text('Review SDK identity'),

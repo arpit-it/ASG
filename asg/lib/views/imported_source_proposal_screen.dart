@@ -142,6 +142,23 @@ class _ImportedSourceProposalScreenState
     }
   }
 
+  VoidCallback? _savedAction(
+    ImportedSourceProposalRecord saved,
+    ValueChanged<ImportedSourceProposalRecord>? Function() handler,
+  ) {
+    final owner = c;
+    final open = handler();
+    if (open == null || owner.busy) return null;
+    return () {
+      if (_showing(owner) &&
+          !owner.busy &&
+          identical(owner.saved, saved) &&
+          identical(open, handler())) {
+        open(saved);
+      }
+    };
+  }
+
   List<Widget> _history(ImportedSourceProposalRecord saved) => [
     const Divider(),
     const Text('Last saved historical comparison — unverified'),
@@ -155,12 +172,12 @@ class _ImportedSourceProposalScreenState
     SourceDiffView(diff: saved.proposal.diff),
     if (widget.onBaseline != null)
       OutlinedButton(
-        onPressed: c.busy ? null : () => widget.onBaseline!(saved),
+        onPressed: _savedAction(saved, () => widget.onBaseline),
         child: const Text('Recheck captured files'),
       ),
     if (widget.onCommitComparison != null)
       OutlinedButton(
-        onPressed: c.busy ? null : () => widget.onCommitComparison!(saved),
+        onPressed: _savedAction(saved, () => widget.onCommitComparison),
         child: const Text('Compare with a commit'),
       ),
   ];
