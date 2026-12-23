@@ -30,6 +30,14 @@ class _Records implements RecordStorage {
 }
 
 class _Host implements RuntimeHost, ModelDownloadHost {
+  final control = Completer<void>();
+  final started = Completer<void>();
+  Completer<void>? finish;
+  @override
+  Future<void> stopDownload() => control.future;
+  @override
+  Future<void> pauseDownload() => control.future;
+
   int downloads = 0, resumes = 0, scans = 0;
   bool fail = false;
   @override
@@ -49,6 +57,8 @@ class _Host implements RuntimeHost, ModelDownloadHost {
   @override
   Future<String> download(RuntimeSetup setup) async {
     downloads++;
+    started.complete();
+    await finish?.future;
     if (fail) throw StateError('PRIVATE_DOWNLOAD');
     return '/fixed-owned-fixture';
   }
@@ -71,6 +81,43 @@ class _Host implements RuntimeHost, ModelDownloadHost {
 }
 
 void main() {
+  for (final fails in [false, true]) {
+    test(
+      'late transfer control preserves download failure fails=$fails',
+      () async {
+        final records = _Records();
+        final host = _Host()
+          ..fail = true
+          ..finish = Completer<void>();
+        final controller = RuntimeSetupController(
+          store: RuntimeSetupStore(records),
+          modelStore: ModelSettingsStore(records),
+          host: host,
+        );
+        addTearDown(controller.dispose);
+        final pending = controller.download(
+          const RuntimeSetup(repository: 'owner/model'),
+        );
+        records.release.complete();
+        await host.started.future;
+        final control = fails
+            ? controller.pauseDownload()
+            : controller.stopDownload();
+        host.finish!.complete();
+        await pending;
+        final failure = controller.error;
+        expect(failure, contains('Could not download'));
+        if (fails) {
+          host.control.completeError(StateError('PRIVATE'));
+        } else {
+          host.control.complete();
+        }
+        await control;
+        expect(controller.error, failure);
+      },
+    );
+  }
+
   for (final resume in [false, true]) {
     for (final failSave in [false, true]) {
       test(
