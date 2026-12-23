@@ -8,12 +8,13 @@ import '../models/git_remote_observation.dart';
 import '../services/git_remote_host_factory.dart';
 import '../services/record_storage.dart';
 import '../services/runtime_setup_store.dart';
+import 'git_review_route.dart';
 import 'public_git_ref_screen.dart';
 import 'workspace_prompt.dart';
 
 // A popped dialog remains mounted while its exit transition runs.
 bool _currentRoute(BuildContext context) =>
-    context.mounted && ModalRoute.of(context)?.isCurrent == true;
+    context.mounted && gitReviewRouteIsCurrent(ModalRoute.of(context));
 
 void _answer<T>(BuildContext dialog, T result) {
   if (_currentRoute(dialog)) Navigator.pop(dialog, result);
@@ -37,6 +38,7 @@ class _GitRemotePanelState extends State<GitRemotePanel> {
   late ImportedGitRemoteController controller;
   // A supplied controller can survive a change of workspace or record store.
   Object _panel = Object();
+  bool _choosingFolders = false;
 
   @override
   void initState() {
@@ -89,7 +91,19 @@ class _GitRemotePanelState extends State<GitRemotePanel> {
     if (!_available(local: local)) return null;
     final panel = _panel;
     return () {
-      if (_current(panel) && _available(local: local)) action();
+      // A root dialog need not cover the local navigator's current route.
+      if (!_choosingFolders && _current(panel) && _available(local: local)) {
+        action();
+      }
+    };
+  }
+
+  VoidCallback? get _stopAction {
+    final panel = _panel;
+    final stop = controller.stopAction;
+    if (stop == null) return null;
+    return () async {
+      if (_current(panel)) await stop();
     };
   }
 
@@ -97,6 +111,7 @@ class _GitRemotePanelState extends State<GitRemotePanel> {
   MaterialPageRoute<void>? _branch;
 
   void _retireRoutes() {
+    _choosingFolders = false;
     _prompt.retire();
     final route = _branch;
     _branch = null;
@@ -135,10 +150,15 @@ class _GitRemotePanelState extends State<GitRemotePanel> {
     final current = controller, panel = _panel;
     (String, String)? roots;
     if (linked) {
-      roots = await _prompt.show<(String, String)>(
-        context,
-        (_) => const _LinkedRemoteRootsDialog(),
-      );
+      _choosingFolders = true;
+      try {
+        roots = await _prompt.show<(String, String)>(
+          context,
+          (_) => const _LinkedRemoteRootsDialog(),
+        );
+      } finally {
+        if (identical(_panel, panel)) _choosingFolders = false;
+      }
       if (roots == null || !_current(panel)) return;
     }
     final request = current.prepare(
@@ -255,7 +275,7 @@ class _GitRemotePanelState extends State<GitRemotePanel> {
                 ),
                 if (controller.busy)
                   OutlinedButton(
-                    onPressed: controller.stopping ? null : controller.cancel,
+                    onPressed: _stopAction,
                     child: Text(
                       controller.stopping
                           ? 'Finishing cleanup…'

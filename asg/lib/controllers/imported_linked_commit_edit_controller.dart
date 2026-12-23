@@ -145,10 +145,13 @@ class ImportedLinkedCommitEditController extends BaseController {
     if (_stopped) throw StateError('Copy stopped.');
   }
 
+  int _destinationRevision = 0;
+
   void invalidateDraft() {
-    if (isDisposed || busy) return;
+    if (isDisposed) return;
+    _destinationRevision++;
     _stale = _draft != null;
-    update();
+    if (!busy) update();
   }
 
   Future<void> load() async {
@@ -210,6 +213,7 @@ class ImportedLinkedCommitEditController extends BaseController {
 
   Future<String?> pickDestination() async {
     if (!canPick) return null;
+    final revision = _destinationRevision;
     final generation = ++_generation;
     _busy = true;
     _stopped = false;
@@ -222,14 +226,17 @@ class ImportedLinkedCommitEditController extends BaseController {
       _success(generation);
       if (picked != null) _stale = _draft != null;
     } catch (_) {
-      if (!isDisposed) {
+      if (!isDisposed && revision == _destinationRevision) {
         _error = 'Destination selection failed. Your typed path is retained.';
       }
     } finally {
       _busy = false;
       update();
     }
-    return !isDisposed && generation == _generation && !_stopped
+    return !isDisposed &&
+            generation == _generation &&
+            !_stopped &&
+            revision == _destinationRevision
         ? picked
         : null;
   }
@@ -252,6 +259,7 @@ class ImportedLinkedCommitEditController extends BaseController {
       update();
       return;
     }
+    final revision = _destinationRevision;
     _operationPending = true;
     final generation = ++_generation;
     _busy = true;
@@ -286,6 +294,7 @@ class ImportedLinkedCommitEditController extends BaseController {
         python: selected.python,
         recheckId: _nonce(),
       );
+      if (revision != _destinationRevision) return;
       final observed = await reader.recheck(reviewed);
       if (observed.cleanupUncertain) _cleanupUncertain = true;
       _success(generation);
@@ -312,6 +321,7 @@ class ImportedLinkedCommitEditController extends BaseController {
       );
       store.requireInputs(selected.inputs);
       _success(generation);
+      if (revision != _destinationRevision) return;
       _selected = selected;
       _history = selected.history;
       _draft = request;
@@ -334,6 +344,12 @@ class ImportedLinkedCommitEditController extends BaseController {
     } else if (!host.cleanupConfirmed || !reader.cleanupConfirmed) {
       await _cancelOwned();
     }
+    // A receipt can retain ownership even when both hosts report clean.
+    if (!isDisposed && cleanupUncertain) {
+      _error = _copying
+          ? 'Copy worker cleanup is unconfirmed. Inspect the reported run or destination and reconcile the worker before reopening. New copies remain blocked.'
+          : 'Review worker cleanup is unconfirmed. Reconcile the worker before reopening. New reviews remain blocked.';
+    }
   }
 
   Future<void> prepare(ImportedLinkedCommitEditRequest expected) async {
@@ -353,6 +369,15 @@ class ImportedLinkedCommitEditController extends BaseController {
     }
     _operationPending = true;
     final generation = ++_generation;
+    final revision = _destinationRevision;
+    // After dispatch the worker must finish or recover against its original request.
+    void requireCurrentDestination() {
+      _success(generation);
+      if (revision != _destinationRevision) {
+        throw StateError('Edit destination changed.');
+      }
+    }
+
     _copying = true;
     _stale = true; // Consume this exact review before any admission await.
     _busy = true;
@@ -362,22 +387,22 @@ class ImportedLinkedCommitEditController extends BaseController {
     update();
     ImportedLinkedCommitEditSelection? pending;
     try {
-      _success(generation);
+      requireCurrentDestination();
       pending = await store.begin(
         _selected!,
         expected,
         _clock(),
-        () => _success(generation),
+        requireCurrentDestination,
         lease: _lease!,
       );
       _alive(generation);
       _history = pending.history;
       await store.verify(
         pending.inputs,
-        () => _success(generation),
+        requireCurrentDestination,
         lease: _lease!,
       );
-      _success(generation);
+      requireCurrentDestination();
       final result = await host.prepare(expected);
       if (result.cleanupUncertain) _cleanupUncertain = true;
       _alive(generation);

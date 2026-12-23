@@ -2,6 +2,8 @@
 // Copyright 2026 Arpit Sinha
 import 'dart:async';
 
+import 'package:asg/services/folder_picker.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/foundation.dart' show FlutterError;
 import 'package:asg/models/imported_commit_copy_recheck.dart';
@@ -278,8 +280,9 @@ ImportedCommitEditController framedEdit(
   EditRecords records,
   EditHost host,
   RecheckHost reader,
-  FramedEditStore store,
-) {
+  FramedEditStore store, {
+  FolderPicker? picker,
+}) {
   var id = 0;
   return ImportedCommitEditController(
     root: '/project',
@@ -287,12 +290,99 @@ ImportedCommitEditController framedEdit(
     store: store,
     host: host,
     reader: reader,
+    picker: picker,
     clock: () => DateTime.utc(2026),
     attemptId: () => (++id).toRadixString(16).padLeft(32, '0'),
   );
 }
 
+class _DelayedPicker implements FolderPicker {
+  final result = Completer<String?>();
+  @override
+  bool get supported => true;
+  @override
+  Future<String?> pick() => result.future;
+}
+
 void main() {
+  for (final outcome in ['current', 'edited', 'reverted', 'failed']) {
+    test('delayed edit picker respects destination changes $outcome', () async {
+      final picker = _DelayedPicker();
+      final records = await editRecords();
+      final c = framedEdit(
+        records,
+        EditHost(),
+        RecheckHost(),
+        FramedEditStore(records),
+        picker: picker,
+      );
+      addTearDown(() async {
+        c.dispose();
+        await c.cleanupFuture;
+      });
+      await c.load();
+      expect(c.canPick, isTrue);
+      final pending = c.pickDestination();
+      if (outcome != 'current') c.invalidateDraft();
+      if (outcome == 'reverted') c.invalidateDraft();
+      if (outcome == 'failed') {
+        picker.result.completeError(StateError('private picker'));
+      } else {
+        picker.result.complete('/chosen');
+      }
+      expect(await pending, outcome == 'current' ? '/chosen' : null);
+      expect(c.error, isNull);
+      expect(c.canPick, isTrue);
+    });
+  }
+
+  test('destination edit during original read requires fresh review', () async {
+    final records = await editRecords(),
+        host = EditHost(),
+        reader = RecheckHost();
+    final store = FramedEditStore(records),
+        c = framedEdit(records, host, reader, store);
+    reader.onRead = (_) => c.invalidateDraft();
+    addTearDown(() async {
+      c.dispose();
+      await c.cleanupFuture;
+    });
+    await c.load();
+    await c.review('/output');
+    expect(reader.calls, 1);
+    expect(c.canPrepare, isFalse);
+    expect(store.readBusy, isFalse);
+    reader.onRead = null;
+    await c.review('/output');
+    expect(c.canPrepare, isTrue);
+  });
+  test('queued destination reversal prevents edit admission', () async {
+    final records = await editRecords(),
+        host = EditHost(),
+        reader = RecheckHost();
+    final store = FramedEditStore(records),
+        c = framedEdit(records, host, reader, store);
+    await reviewEdit(c);
+    addTearDown(() async {
+      c.dispose();
+      await c.cleanupFuture;
+    });
+    final before = Map.of(records.values);
+    void edit() {
+      if (!c.busy) return;
+      c.removeListener(edit);
+      c.invalidateDraft();
+      c.invalidateDraft();
+    }
+
+    c.addListener(edit);
+    await c.prepare(c.draft!);
+    expect(host.calls, 0);
+    expect(records.values, before);
+    expect(c.canPrepare, isFalse);
+    expect(store.readBusy, isFalse);
+  });
+
   for (final fromReview in [false, true]) {
     test(
       'retained Stop cannot cancel the next edited copy fromReview=$fromReview',
@@ -887,6 +977,46 @@ void main() {
       await c.cleanupFuture;
     },
   );
+  for (final phase in ['pre', 'begin']) {
+    test('direct edit retains failed Stop warning during $phase', () async {
+      final records = await editRecords(),
+          host = EditHost(),
+          reader = RecheckHost();
+      final store = FramedEditStore(records),
+          c = framedEdit(records, host, reader, store);
+      addTearDown(() async {
+        host.cancellation = null;
+        c.dispose();
+        await c.cleanupFuture;
+      });
+      await reviewEdit(c);
+      await c.prepare(c.draft!);
+      final previous = c.history!.lastPrepared!.request.digest;
+      await c.load();
+      if (phase == 'begin') await c.review('/output');
+      store.verifies = 0;
+      store.hold = phase;
+      store.fence = Completer<void>();
+      host.cancellation = () async => throw StateError('private host');
+      final pending = phase == 'pre'
+          ? c.review('/output')
+          : c.prepare(c.draft!);
+      try {
+        await copy.waitUntil(() => store.entered == phase);
+        await c.stop();
+      } finally {
+        store.fence!.complete();
+        await pending;
+      }
+      expect(c.cleanupUncertain, isTrue);
+      expect(store.readBusy, isTrue);
+      expect(c.canReview, isFalse);
+      expect(c.canAcknowledge, isFalse);
+      expect(c.history!.lastPrepared!.request.digest, previous);
+      expect(c.error, contains('cleanup is unconfirmed'));
+      if (phase == 'begin') expect(c.error, contains('destination'));
+    });
+  }
   for (final phase in ['complete', 'recover']) {
     test(
       'edit Stop $phase preserves recovery authority and previous prepared output',

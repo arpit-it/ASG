@@ -52,6 +52,120 @@ void main() {
     );
   }
 
+  for (final stage in [submit, read]) {
+    testWidgets('nested workspace replacement retires $stage', (tester) async {
+      final previous = MetadataHostFixture(), next = MetadataHostFixture();
+      final setup = SetupFixture();
+      final selected = ValueNotifier(
+        controllerFixture(previous, SetupFixture()),
+      );
+      addTearDown(selected.dispose);
+      final records = NoWriteRecords();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Navigator(
+            onGenerateRoute: (_) => MaterialPageRoute<void>(
+              builder: (_) => Scaffold(
+                body: ValueListenableBuilder<ImportedGitRemoteController>(
+                  valueListenable: selected,
+                  builder: (_, owner, _) => GitRemotePanel(
+                    root: owner.root,
+                    records: records,
+                    controller: owner,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> folders() async {
+        await tester.tap(find.text(linked));
+        await tester.pumpAndSettle();
+        await fillFolders(tester);
+      }
+
+      await folders();
+      if (stage == read) {
+        await tester.tap(find.text(submit));
+        await tester.pumpAndSettle();
+      }
+      final old = action(tester, stage);
+      selected.value = ImportedGitRemoteController(
+        root: '/different/folder',
+        host: next,
+        setupStore: setup,
+      );
+      await tester.pump();
+      old();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(setup.loads, 0);
+      await folders();
+      old();
+      await tester.pumpAndSettle();
+      expect(find.text(submit), findsOneWidget);
+      await tester.tap(find.text(submit));
+      await tester.pumpAndSettle();
+      expect(previous.requests, isEmpty);
+      expect(next.requests, isEmpty);
+      expect(setup.loads, 1);
+      await tester.tap(find.text(read));
+      await tester.pumpAndSettle();
+      expect(next.requests.single.root, '/different/folder');
+      expect(previous.requests, isEmpty);
+    });
+  }
+
+  testWidgets('outer route covering nested workspace retires linked consent', (
+    tester,
+  ) async {
+    final host = MetadataHostFixture();
+    final owner = controllerFixture(host, SetupFixture());
+    final root = GlobalKey<NavigatorState>();
+    final records = NoWriteRecords();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: root,
+        home: Navigator(
+          onGenerateRoute: (_) => MaterialPageRoute<void>(
+            builder: (_) => Scaffold(
+              body: GitRemotePanel(
+                root: owner.root,
+                records: records,
+                controller: owner,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text(linked));
+    await tester.pumpAndSettle();
+    await fillFolders(tester);
+    await tester.tap(find.text(submit));
+    await tester.pumpAndSettle();
+    action(tester, read)();
+    unawaited(
+      root.currentState!.push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('Other workspace')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Other workspace'), findsOneWidget);
+    expect(host.requests, isEmpty);
+    expect(owner.confirming, isFalse);
+    root.currentState!.pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(direct));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(read));
+    await tester.pumpAndSettle();
+    expect(host.requests.single.linked, isFalse);
+  });
+
   for (final stage in ['preparation', 'answer', 'dispatch']) {
     testWidgets('a page covered during $stage retires pending approval', (
       tester,
@@ -191,6 +305,51 @@ void main() {
   }
 
   for (final label in [linked, direct, branch]) {
+    testWidgets('nested panel blocks queued $label until linked form closes', (
+      tester,
+    ) async {
+      final host = MetadataHostFixture(), setup = SetupFixture();
+      final owner = controllerFixture(host, setup);
+      final records = NoWriteRecords();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Navigator(
+            onGenerateRoute: (_) => MaterialPageRoute<void>(
+              builder: (_) => Scaffold(
+                body: GitRemotePanel(
+                  root: owner.root,
+                  records: records,
+                  controller: owner,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final open = action(tester, linked), delayed = action(tester, label);
+      open();
+      delayed();
+      await tester.pumpAndSettle();
+      expect(setup.loads, 0);
+      expect(
+        find.byType(PublicGitRefScreen, skipOffstage: false),
+        findsNothing,
+      );
+      expect(find.byType(AlertDialog, skipOffstage: false), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      await tester.tap(find.text(linked));
+      await tester.pumpAndSettle();
+      await fillFolders(tester);
+      await tester.tap(find.text(submit));
+      await tester.pumpAndSettle();
+      expect(find.text('Read linked-worktree common remotes?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(host.requests, isEmpty);
+    });
+
     testWidgets('queued $label cannot cover a linked form before redraw', (
       tester,
     ) async {
@@ -506,6 +665,70 @@ void main() {
     expect(setup.loads, 0);
     expect(host.requests, isEmpty);
   });
+  testWidgets('old Stop cannot cancel a later inspection of the same folder', (
+    tester,
+  ) async {
+    final host = MetadataHostFixture();
+    final controller = controllerFixture(host, SetupFixture());
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: GitRemotePanel(
+            root: controller.root,
+            records: NoWriteRecords(),
+            controller: controller,
+          ),
+        ),
+      ),
+    );
+
+    Future<VoidCallback> start(Completer<GitRemoteObservation> pending) async {
+      host.read = () => pending.future;
+      await tester.tap(find.text(direct));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(read));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      return tester
+          .widget<OutlinedButton>(
+            find.widgetWithText(OutlinedButton, 'Stop inspection'),
+          )
+          .onPressed!;
+    }
+
+    final first = Completer<GitRemoteObservation>();
+    final old = await start(first);
+    final saved = sampleObservation();
+    first.complete(saved);
+    await tester.pumpAndSettle();
+    expect(controller.observation, same(saved));
+    final second = Completer<GitRemoteObservation>();
+    final current = await start(second);
+    old();
+    expect(host.cancellations, 0);
+    expect(controller.stopping, isFalse);
+    final nav = Navigator.of(tester.element(find.text('Stop inspection')));
+    unawaited(
+      nav.push<void>(MaterialPageRoute<void>(builder: (_) => const Scaffold())),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    current();
+    final coveredCancellations = host.cancellations;
+    nav.pop();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    current();
+    current();
+    expect(host.cancellations, 1);
+    second.complete(sampleObservation());
+    await tester.pumpAndSettle();
+    expect(coveredCancellations, 0);
+    expect(controller.busy, isFalse);
+    expect(controller.observation, same(saved));
+    expect(controller.stale, isTrue);
+  });
+
   testWidgets('busy read has Stop and late cancelled data is discarded', (
     tester,
   ) async {

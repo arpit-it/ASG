@@ -152,6 +152,16 @@ class FramedCopyStore extends ImportedCommitCopyStore {
   FramedCopyStore(super.records);
   String? hold, entered;
   Completer<void>? fence;
+  bool verified = false;
+  void Function()? duringCheck;
+  @override
+  void requireInputs(Map<String, String?> inputs) {
+    super.requireInputs(inputs);
+    final callback = duringCheck;
+    duringCheck = null;
+    callback?.call();
+  }
+
   int verifies = 0;
   Object? acquired;
   @override
@@ -171,6 +181,7 @@ class FramedCopyStore extends ImportedCommitCopyStore {
     final frame = ++verifies == 1 ? 'pre' : 'post';
     await waitFrame(frame);
     await super.verify(inputs, alive);
+    verified = true;
     await waitFrame('${frame}Ack');
   }
 
@@ -245,6 +256,74 @@ ImportedCommitCopyController framedController(
 }
 
 void main() {
+  test(
+    'destination reversal during final input check prevents dispatch',
+    () async {
+      final r = await copyRecords(), host = CopyHost();
+      final store = FramedCopyStore(r), c = framedController(r, host, store);
+      addTearDown(() async {
+        c.dispose();
+        await c.cleanupFuture;
+      });
+      await c.load();
+      await c.review('/copies');
+      store.verified = false;
+
+      var edited = false;
+      await c.prepare(
+        c.draft!,
+        stillCurrent: () {
+          if (store.verified && !edited) {
+            store.duringCheck = () {
+              edited = true;
+              c.invalidateDraft();
+              c.invalidateDraft();
+            };
+          }
+          return true;
+        },
+      );
+      expect(edited, isTrue);
+      expect(host.calls, 0);
+      expect(c.history!.lastPrepared, isNull);
+      expect(c.history!.needsRecovery, isTrue);
+      expect(c.canPrepare, isFalse);
+      expect(store.readBusy, isFalse);
+    },
+  );
+
+  test(
+    'runtime change during final page check prevents copy dispatch',
+    () async {
+      final r = await copyRecords(), host = CopyHost();
+      final store = FramedCopyStore(r), c = framedController(r, host, store);
+      addTearDown(() async {
+        c.dispose();
+        await c.cleanupFuture;
+      });
+      await c.load();
+      await c.review('/copies');
+      store.verified = false;
+      var changed = false;
+      await c.prepare(
+        c.draft!,
+        stillCurrent: () {
+          if (store.verified && !changed) {
+            changed = true;
+            r.values.remove('studio.runtimeSetup.v1');
+          }
+          return true;
+        },
+      );
+      expect(changed, isTrue);
+      expect(host.calls, 0);
+      expect(c.history!.lastPrepared, isNull);
+      expect(c.history!.needsRecovery, isTrue);
+      expect(c.canPrepare, isFalse);
+      expect(store.readBusy, isFalse);
+    },
+  );
+
   for (final phase in ['begin', 'pre', 'post', 'complete', 'recover', 'ack']) {
     test(
       'clean disposal retains original copy operation through held $phase storage frame',
@@ -645,6 +724,43 @@ void main() {
       },
     );
   }
+  test(
+    'failed Stop preserves copy cleanup warning after verification',
+    () async {
+      final r = await copyRecords(), host = CopyHost();
+      final store = FramedCopyStore(r), c = framedController(r, host, store);
+      addTearDown(() async {
+        host.cancellation = null;
+        c.dispose();
+        await c.cleanupFuture;
+      });
+      await c.load();
+      await c.review('/copies');
+      await c.prepare(c.draft!);
+      final previous = c.history!.lastPrepared!.request.digest;
+      await c.load();
+      await c.review('/second-copies');
+      store.verifies = 0;
+      store.hold = 'pre';
+      store.fence = Completer<void>();
+      host.cancellation = () async => throw StateError('private cancel');
+      final pending = c.prepare(c.draft!);
+      try {
+        await waitUntil(() => store.entered == 'pre');
+        await c.stop();
+      } finally {
+        store.fence!.complete();
+        await pending;
+      }
+      expect(c.history!.lastPrepared!.request.digest, previous);
+      expect(host.calls, 1);
+      expect(store.readBusy, isTrue);
+      expect(c.canReview, isFalse);
+      expect(c.canAcknowledge, isFalse);
+      expect(c.error, contains('cleanup is unconfirmed'));
+      expect(c.error, contains('destination'));
+    },
+  );
   for (final lateCancelFailure in [false, true]) {
     test(
       'failed original copy cleanup ack stays sticky lateCancel=$lateCancelFailure',

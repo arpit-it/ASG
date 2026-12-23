@@ -287,6 +287,42 @@ void main() {
     c.store.release(next);
     expect(records.writes.every((writes) => writes.isEmpty), true);
   });
+  test('Stop reports uncertain SDK cleanup before late success', () async {
+    final h = SdkHost()..held = Completer();
+    final c = controller(ready(), h);
+    addTearDown(() async {
+      c.dispose();
+      await c.cleanupFuture;
+    });
+    await c.load('/sdk');
+    final req = c.request!;
+    final pending = c.reviewSdk(req);
+    try {
+      while (h.calls == 0) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      h.lastObservation = ImportedJointDartSdkReviewObservation.fromJson(
+        jsonEncode({...refusedSdk(req), 'reason': 'cleanup_uncertain'}),
+        request: req,
+      );
+      await c.stop();
+      expect(h.cancels, 1);
+      expect(c.cleanupUncertain, isTrue);
+      expect(c.store.acquire, throwsStateError);
+      expect(c.error, contains('cleanup is unconfirmed'));
+    } finally {
+      h.held!.complete(
+        ImportedJointDartSdkReviewObservation.fromJson(
+          jsonEncode(reviewedSdk(req)),
+          request: req,
+        ),
+      );
+      await pending;
+    }
+    expect(c.error, contains('cleanup is unconfirmed'));
+    expect(c.resultCurrent, isFalse);
+    expect(c.store.acquire, throwsStateError);
+  });
   test('Stop holds source lease until late frame settles and cannot publish current', () async {
     final r = ready(), h = SdkHost()..held = Completer(), c = controller(r, h);
     await c.load('/sdk');

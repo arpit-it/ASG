@@ -203,7 +203,9 @@ class ImportedCommitRelationController extends BaseController {
       }
       _valid = true;
     } catch (_) {
-      if (!isDisposed) _error = 'Relationship could not be confirmed. Previous evidence remains historical.';
+      if (!isDisposed && !_stopped) {
+        _error = 'Relationship could not be confirmed. Previous evidence remains historical.';
+      }
     } finally {
       if (_cancelPending) {
         await _cancelFuture;
@@ -247,6 +249,8 @@ class ImportedCommitRelationController extends BaseController {
     if (!canStop) return;
     _stopped = true;
     _valid = false;
+    _error =
+        'Relationship check stopped. Previous evidence remains historical.';
     await _cancelOwned();
   }
 
@@ -260,6 +264,9 @@ class ImportedCommitRelationController extends BaseController {
         _failedCleanup = true;
       } finally {
         _cancelPending = false;
+        if (!isDisposed && _stopped && cleanupUncertain) {
+          _error = 'Could not confirm that the relationship check stopped. Previous evidence remains historical.';
+        }
         _release();
         update();
       }

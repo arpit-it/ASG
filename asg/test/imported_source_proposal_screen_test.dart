@@ -30,6 +30,63 @@ VoidCallback _press(WidgetTester t, String label) => t
     .onPressed!;
 
 void main() {
+  for (final label in ['Recheck captured files', 'Compare with a commit']) {
+    testWidgets('saved source proposal ignores obsolete $label actions', (
+      t,
+    ) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(1100, 3000);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      final owner = fixture.proposalController(await fixture.proposalRecords());
+      final calls = <int>[];
+      Future<void> mount(int? id) async {
+        await t.pumpWidget(
+          MaterialApp(
+            home: ImportedSourceProposalScreen(
+              controller: owner,
+              onBaseline: id == null || label != 'Recheck captured files'
+                  ? null
+                  : (record) {
+                      expect(record, same(owner.saved));
+                      calls.add(id);
+                    },
+              onCommitComparison: id == null || label != 'Compare with a commit'
+                  ? null
+                  : (record) {
+                      expect(record, same(owner.saved));
+                      calls.add(id);
+                    },
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+      }
+
+      await mount(1);
+      await t.enterText(find.byType(TextField), 'Reviewed replacement');
+      await t.pumpAndSettle();
+      await t.tap(find.text('Preview read-only diff'));
+      await t.pumpAndSettle();
+      _press(t, 'Save comparison locally')();
+      await t.pumpAndSettle();
+      _press(t, 'Save comparison')();
+      await t.pumpAndSettle();
+      expect(owner.saved, isNotNull);
+
+      final old = _press(t, label);
+      await mount(2);
+      old();
+      expect(calls, isEmpty);
+      final current = _press(t, label);
+      current();
+      expect(calls, [2]);
+      await mount(null);
+      current();
+      expect(calls, [2]);
+    });
+  }
+
   const open = 'Save comparison locally';
   const save = 'Save comparison';
   for (final scenario in [

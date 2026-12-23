@@ -553,6 +553,44 @@ void main() {
       },
     );
   }
+  test(
+    'failed Stop acknowledgement keeps cleanup warning after verification',
+    () async {
+      final records = await baseline.indexRecords();
+      final workfile = await readyWorkfile(records);
+      final host = HeadIndexHost();
+      final c = headIndexController(records, host, workfile);
+      addTearDown(() async {
+        host.failCancel = false;
+        c.dispose();
+        await c.cleanupFuture;
+        closeWorkfile(workfile);
+      });
+      final request = (await c.prepare())!;
+      final count = records.updatesSeen.where((u) => u.isEmpty).length;
+      final fence = Completer<void>();
+      records.gate = fence;
+      host.failCancel = true;
+      final pending = c.inspect(request, confirmed: true);
+      try {
+        await waitUntil(
+          () => records.updatesSeen.where((u) => u.isEmpty).length > count,
+        );
+        await c.cancel();
+      } finally {
+        records.gate = null;
+        fence.complete();
+        await pending;
+      }
+      expect(host.calls, 0);
+      expect(host.cleanupConfirmed, isTrue);
+      expect(c.cleanupUncertain, isTrue);
+      expect(c.store.readBusy, isTrue);
+      expect(c.canPrepare, isFalse);
+      expect(c.error, contains('cleanup is unconfirmed'));
+      expect(c.error, isNot(contains('private')));
+    },
+  );
   for (final lateCancelFailure in [false, true]) {
     test(
       'failed original acknowledgment retains token lateCancelFailure=$lateCancelFailure',

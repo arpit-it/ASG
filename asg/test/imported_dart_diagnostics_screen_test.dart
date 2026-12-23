@@ -252,6 +252,49 @@ void _directDiagnosticsActions() {
 }
 
 void main() {
+  for (final change in [
+    'folder',
+    'folder reverted',
+    'support',
+    'support reverted',
+  ]) {
+    testWidgets('SDK identity ignores old action after $change', (t) async {
+      final f = await supportControllerFixture();
+      final c = f.controller;
+      await t.pumpWidget(
+        MaterialApp(home: ImportedDartDiagnosticsScreen(controller: c)),
+      );
+      await t.pumpAndSettle();
+      final field = find.byType(TextField);
+      await reveal(t, field);
+      await t.enterText(field, '/trusted/sdk');
+      await t.pumpAndSettle();
+      const label = 'Review SDK identity';
+      await reveal(t, find.text(label));
+      final old = _press(t, label);
+      if (change.startsWith('folder')) {
+        await t.enterText(field, '/another/sdk');
+        if (change.endsWith('reverted')) {
+          await t.enterText(field, '/trusted/sdk');
+        }
+      } else {
+        c.setIncludeCapturedSupport(true);
+        expect(c.includeCapturedSupport, isTrue);
+        if (change.endsWith('reverted')) c.setIncludeCapturedSupport(false);
+      }
+      await t.pumpAndSettle();
+      old();
+      await t.pumpAndSettle();
+      expect(f.host.reviews, 0);
+      await reveal(t, find.text(label));
+      await t.tap(find.text(label));
+      await t.pumpAndSettle();
+      expect(f.host.reviews, 1);
+      expect(c.request, isNotNull);
+      expect(f.host.calls, 0);
+    });
+  }
+
   group('direct diagnostics actions', _directDiagnosticsActions);
   testWidgets(
     'captured support opt-in has separate exact consent and historical scope without restored consent',

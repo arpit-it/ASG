@@ -102,6 +102,46 @@ void _linkedPromptTests() {
 }
 
 void main() {
+  for (final toggle in [false, true]) {
+    testWidgets('retired SDK input cannot change replacement toggle=$toggle', (
+      t,
+    ) async {
+      final fixture = Fixture(capturedSupport: true);
+      final records = recordsForDiagnosticFixture(fixture);
+      final old = f.controller(records, f.Host(), fixture: fixture);
+      final host = f.Host();
+      final next = f.controller(records, host, fixture: fixture);
+      await t.pumpWidget(
+        MaterialApp(home: ImportedLinkedDartDiagnosticsScreen(controller: old)),
+      );
+      await t.pumpAndSettle();
+      await reveal(t, find.text('Include captured Dart support files'));
+      final field = t.widget<TextField>(find.byType(TextField)).onChanged!;
+      final support = t
+          .widget<CheckboxListTile>(find.byType(CheckboxListTile))
+          .onChanged!;
+      await t.pumpWidget(
+        MaterialApp(
+          home: ImportedLinkedDartDiagnosticsScreen(controller: next),
+        ),
+      );
+      await t.pumpAndSettle();
+      await f.sdkReady(next);
+      await t.pumpAndSettle();
+      final request = next.diagnosticRequest;
+      expect(request, isNotNull);
+      if (toggle) {
+        support(true);
+      } else {
+        field('/obsolete');
+      }
+      await t.pumpAndSettle();
+      expect(next.includeCapturedSupport, isFalse);
+      expect(next.diagnosticRequest, same(request));
+      expect(host.analyses, 0);
+    });
+  }
+
   group('linked consent', _linkedPromptTests);
   VoidCallback stop(WidgetTester t) => t
       .widget<FilledButton>(

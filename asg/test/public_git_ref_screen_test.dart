@@ -71,12 +71,18 @@ void main() {
           .controller!;
       final original = field.text;
       await tap(tester, review);
+      final obsolete = action(tester, read);
       field.text = 'changed';
       field.text = original;
-      await tap(tester, read);
+      await tester.pumpAndSettle();
+      expect(find.text(read), findsNothing);
       expect(client.requests, isEmpty);
       expect(c.confirming, isFalse);
       await tap(tester, review);
+      obsolete();
+      await tester.pumpAndSettle();
+      expect(client.requests, isEmpty);
+      expect(c.confirming, isTrue);
       field.selection = const TextSelection.collapsed(offset: 1);
       await tap(tester, read);
       expect(client.requests, hasLength(1));
@@ -92,6 +98,36 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  testWidgets('an edit removes only the covered branch prompt', (tester) async {
+    final client = PublicClient();
+    final c = await showBranch(tester, client, PublicRecords());
+    final field = tester
+        .widget<TextField>(find.widgetWithText(TextField, 'Literal branch'))
+        .controller!;
+    final nav = Navigator.of(tester.element(find.byType(PublicGitRefScreen)));
+    await tap(tester, review);
+    final obsolete = action(tester, read);
+    nav.push(
+      MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(body: Text('Other page')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    field.text = 'feature/updated';
+    await tester.pumpAndSettle();
+    obsolete();
+    await tester.pumpAndSettle();
+    expect(find.text('Other page'), findsOneWidget);
+    expect(client.requests, isEmpty);
+    expect(c.confirming, isFalse);
+    nav.pop();
+    await tester.pumpAndSettle();
+    expect(find.text(read), findsNothing);
+    await tap(tester, review);
+    await tap(tester, read);
+    expect(client.requests.single.branch, 'feature/updated');
+  });
 
   testWidgets('a dismissed answer cannot approve a later branch prompt', (
     tester,

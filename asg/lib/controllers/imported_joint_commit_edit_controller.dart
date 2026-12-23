@@ -447,6 +447,12 @@ class ImportedJointCommitEditController extends BaseController {
     } else if (!host.cleanupConfirmed || !reader.cleanupConfirmed) {
       await _cancelOwned();
     }
+    // A receipt can retain ownership even when both hosts report clean.
+    if (!isDisposed && cleanupUncertain && (_reading || _copying)) {
+      _error = _copying
+          ? 'Copy worker cleanup is unconfirmed. Inspect the reported run or destination and reconcile the worker before reopening. New copies remain blocked.'
+          : 'Review worker cleanup is unconfirmed. Reconcile the worker before reopening. New reviews remain blocked.';
+    }
   }
 
   Future<void> prepare(ImportedJointCommitEditRequest expected) async {
@@ -466,6 +472,15 @@ class ImportedJointCommitEditController extends BaseController {
     }
     _operationPending = true;
     final generation = ++_generation;
+    final revision = _destinationRevision;
+    // After dispatch the worker must finish or recover against its original request.
+    void requireCurrentDestination() {
+      _success(generation);
+      if (revision != _destinationRevision) {
+        throw StateError('Edit destination changed.');
+      }
+    }
+
     _copying = true;
     _stale = true; // Consume this exact review before any admission await.
     _busy = true;
@@ -475,22 +490,22 @@ class ImportedJointCommitEditController extends BaseController {
     update();
     ImportedJointCommitEditSelection? pending;
     try {
-      _success(generation);
+      requireCurrentDestination();
       pending = await store.begin(
         _selected!,
         expected,
         _clock(),
-        () => _success(generation),
+        requireCurrentDestination,
         lease: _lease!,
       );
       _alive(generation);
       _history = pending.history;
       await store.verify(
         pending.inputs,
-        () => _success(generation),
+        requireCurrentDestination,
         lease: _lease!,
       );
-      _success(generation);
+      requireCurrentDestination();
       final result = await host.prepare(expected);
       if (result.cleanupUncertain) _cleanupUncertain = true;
       _alive(generation);

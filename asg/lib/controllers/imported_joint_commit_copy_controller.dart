@@ -293,7 +293,10 @@ class ImportedJointCommitCopyController extends BaseController {
     }
   }
 
-  Future<void> prepare(ImportedJointCommitCopyRequest expected) async {
+  Future<void> prepare(
+    ImportedJointCommitCopyRequest expected, {
+    bool Function()? stillCurrent,
+  }) async {
     if (isDisposed || busy) return;
     if (!canPrepare || !identical(expected, _draft)) {
       _error = 'Copy review changed. Review the exact destination again.';
@@ -307,6 +310,7 @@ class ImportedJointCommitCopyController extends BaseController {
       update();
       return;
     }
+    final destinationRevision = _destinationRevision;
     final generation = ++_generation;
     _operationPending = true;
     _copying = true;
@@ -317,20 +321,36 @@ class ImportedJointCommitCopyController extends BaseController {
     _stale =
         true; // Consume this exact one-use review before any async dispatch.
     update();
+    void requireCurrentPage() {
+      _success(generation);
+      if (stillCurrent?.call() == false ||
+          destinationRevision != _destinationRevision) {
+        throw StateError('Copy review is no longer active.');
+      }
+      _success(generation);
+    }
+
     ImportedJointCommitCopySelection? pending;
     try {
-      _success(generation);
+      requireCurrentPage();
       pending = await store.begin(
         _selected!,
         expected,
         _clock(),
-        () => _success(generation),
+        requireCurrentPage,
         lease: _lease!,
       );
       _alive(generation);
       _history = pending.history;
-      await _verify(pending.inputs, () => _success(generation));
+      await _verify(pending.inputs, requireCurrentPage);
+      requireCurrentPage();
+      // The original proposal can remain current after the pending copy changes.
+      store.requireInputs(pending.inputs);
       _success(generation);
+      // A synchronous input read can invalidate even a restored destination.
+      if (destinationRevision != _destinationRevision) {
+        throw StateError('Copy destination changed.');
+      }
       final result = await host.prepare(expected);
       _alive(generation);
       if (result.requestDigest != expected.digest) {
@@ -358,9 +378,9 @@ class ImportedJointCommitCopyController extends BaseController {
       if (!isDisposed) {
         final late = host.lastObservation;
         if (late?.requestDigest == expected.digest) _reported ??= late;
-        _error = host.cleanupConfirmed
+        _error = !cleanupUncertain
             ? 'Copy or its durable confirmation is uncertain. Inspect the reported run or destination; reload history before any new attempt.'
-            : 'Copy worker cleanup is unconfirmed. New copies remain blocked. Inspect the destination and reconcile the worker before reopening.';
+            : _cleanupWarning;
         _ready = false;
         _stale = true;
         if (pending != null) {
@@ -431,14 +451,16 @@ class ImportedJointCommitCopyController extends BaseController {
     return future;
   }
 
+  static const _cleanupWarning =
+      'Copy worker cleanup is unconfirmed. New copies remain blocked. Inspect the destination and reconcile the worker before reopening.';
+
   Future<void> _settleCancellation() async {
     try {
       await host.cancel();
     } catch (_) {
       _cleanupFailed = true;
       if (!isDisposed) {
-        _error =
-            'Copy worker cleanup is unconfirmed. New work remains blocked.';
+        _error = _cleanupWarning;
       }
     } finally {
       _cancelPending = false;

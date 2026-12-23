@@ -62,6 +62,67 @@ class _WithdrawingRecords extends PublicRecords {
 }
 
 void main() {
+  test(
+    'workspace removal during page check prevents public dispatch',
+    () async {
+      final client = PublicClient(), records = PublicRecords();
+      final c = publicController(client, records);
+      addTearDown(c.dispose);
+      await c.inspect(preparePublic(c), confirmed: true);
+      final previous = c.observation!;
+      await c.inspect(
+        preparePublic(c),
+        confirmed: true,
+        stillCurrent: () {
+          records.values.clear();
+          return true;
+        },
+      );
+      expect(client.requests, hasLength(1));
+      expect(c.observation, same(previous));
+      expect(c.canSave, isFalse);
+      expect(c.busy, isFalse);
+      expect(records.values, isEmpty);
+    },
+  );
+
+  test('reentrant Stop during failure cleanup cancels only once', () async {
+    final host = PublicClient();
+    final controller = publicController(host, PublicRecords());
+    addTearDown(controller.dispose);
+    final cleanup = Completer<void>();
+    final entered = Completer<void>();
+    host.read = (_) => Future.error(StateError('fixture'));
+    String? failure;
+    host.stop = () {
+      if (!entered.isCompleted) {
+        failure = controller.error;
+        entered.complete();
+        unawaited(controller.cancel());
+      }
+      return cleanup.future;
+    };
+    final work = controller.inspect(preparePublic(controller), confirmed: true);
+    await entered.future;
+    try {
+      expect(failure, isNotNull);
+      expect(controller.error, failure);
+      expect(controller.busy, isTrue);
+      expect(controller.stopping, isTrue);
+      expect(controller.stopAction, isNull);
+      expect(host.cancelled, 1);
+    } finally {
+      cleanup.complete();
+      await work;
+    }
+    expect(controller.busy, isFalse);
+    expect(controller.stopping, isFalse);
+    expect(controller.cleanupUncertain, isFalse);
+    host.read = null;
+    await controller.inspect(preparePublic(controller), confirmed: true);
+    expect(controller.observation, isNotNull);
+  });
+
   for (final dispose in [false, true]) {
     test(
       'final workspace read respects ${dispose ? 'disposal' : 'input withdrawal'}',

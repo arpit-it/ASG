@@ -60,9 +60,13 @@ class ImportedGitMetadataController extends BaseController {
   DateTime? get readAt => _readAt;
   String? get error => _error;
 
+  int _preparation = 0;
+
   /// Reads only application setup; the returned snapshot needs explicit consent.
   GitMetadataReadRequest? prepare() {
     if (isDisposed || busy || confirming || _cleanupUncertain) return null;
+    // Loading setup can synchronously start a newer confirmation or retire us.
+    final preparation = ++_preparation;
     if (!supported) {
       _error = 'Local metadata inspection is unavailable on this platform.';
       update();
@@ -70,6 +74,7 @@ class ImportedGitMetadataController extends BaseController {
     }
     try {
       final python = setupStore.load().python.trim();
+      if (isDisposed || preparation != _preparation) return null;
       if (!_absolute(root) || !_absolute(python)) {
         throw const FormatException();
       }
@@ -78,6 +83,7 @@ class ImportedGitMetadataController extends BaseController {
       update();
       return _confirmation;
     } catch (_) {
+      if (isDisposed || preparation != _preparation) return null;
       _error = 'Choose an existing absolute Python interpreter in Runtime setup before reading metadata. Saved settings have not been changed.';
       update();
       return null;
@@ -110,8 +116,10 @@ class ImportedGitMetadataController extends BaseController {
       if (isDisposed || _stopRequested) return;
       final result = await host.inspect(request);
       if (isDisposed || _stopRequested) return;
+      final readAt = _now();
+      if (isDisposed || _stopRequested) return;
       _observation = result;
-      _readAt = _now();
+      _readAt = readAt;
       _stale = false;
     } catch (_) {
       if (!isDisposed && !_stopRequested) {

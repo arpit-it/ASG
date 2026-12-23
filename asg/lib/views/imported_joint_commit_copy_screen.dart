@@ -113,7 +113,15 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
       ),
     );
     if (confirmed == true && current()) {
-      await owner.prepare(draft);
+      await owner.prepare(
+        draft,
+        stillCurrent: () =>
+            mounted &&
+            identical(owner, c) &&
+            ModalRoute.of(context)?.isCurrent == true &&
+            identical(owner.draft, draft) &&
+            destination.text == draft.destination,
+      );
     }
   }
 
@@ -263,6 +271,15 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
         !owner.isDisposed &&
         identical(owner.history, history);
 
+    Future<void> reload() async {
+      if (currentField() &&
+          identical(owner.draft, draft) &&
+          ModalRoute.of(context)?.isCurrent == true &&
+          !owner.cleanupUncertain) {
+        await owner.load();
+      }
+    }
+
     Future<void> pick() async {
       bool current() =>
           currentField() &&
@@ -341,7 +358,7 @@ class _CopyState extends State<ImportedJointCommitCopyScreen> {
             child: const Text('Stop owned copy'),
           ),
           OutlinedButton(
-            onPressed: !c.busy && !c.cleanupUncertain ? c.load : null,
+            onPressed: !owner.busy && !owner.cleanupUncertain ? reload : null,
             child: const Text('Reload saved history'),
           ),
           OutlinedButton(

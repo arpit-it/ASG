@@ -16,6 +16,48 @@ import 'imported_linked_commit_edit_comparison_store_test.dart' show ready;
 import 'imported_commit_copy_screen_test.dart' show reveal;
 
 void main() {
+  testWidgets('review action cannot follow a later comparison', (t) async {
+    final c = f.controller(ready(), f.Host());
+    var calls = 0;
+    await t.pumpWidget(
+      MaterialApp(
+        home: ImportedLinkedCommitEditComparisonScreen(
+          controller: c,
+          onReviewSdk: (request, result) {
+            expect(request, same(c.request));
+            expect(result, same(c.result));
+            calls++;
+          },
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    const label = 'Review linked SDK read';
+    VoidCallback action() => t
+        .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, label))
+        .onPressed!;
+    await c.compare(c.request!);
+    await t.pumpAndSettle();
+    await reveal(t, find.text(label));
+    final previous = action();
+    final first = c.result;
+    await c.load();
+    await t.pumpAndSettle();
+    await c.compare(c.request!);
+    await t.pumpAndSettle();
+    expect(c.result, isNot(same(first)));
+    previous();
+    expect(calls, 0);
+    await reveal(t, find.text(label));
+    final current = action();
+    current();
+    expect(calls, 1);
+    await c.load();
+    await t.pumpAndSettle();
+    current();
+    expect(calls, 1);
+  });
+
   for (final reply in ['Cancel', 'Allow one comparison read']) {
     testWidgets('dismissed $reply cannot answer a new linked read', (t) async {
       final records = ready(), host = f.Host();

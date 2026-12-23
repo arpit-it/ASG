@@ -23,6 +23,75 @@ class _DelayedPicker implements FolderPicker {
 }
 
 void main() {
+  test('queued destination reversal prevents edit admission', () async {
+    final (records, joint, plan, parent, copy, store) =
+        await jointEditFixture();
+    final host = JointEditHost(), reader = JointRecheckHost();
+    final c = activeJointEdit(store, parent, host, reader);
+    addTearDown(() async {
+      c.dispose();
+      await c.cleanupFuture;
+      await closeEditFixture(joint, plan, parent, copy);
+    });
+    await c.load();
+    await c.review(
+      '/proposed',
+      readAuthorized: true,
+      expectedReview: c.readReview,
+    );
+    final before = Map.of(records.values);
+    void edit() {
+      if (!c.busy) return;
+      c.removeListener(edit);
+      c.invalidateDraft();
+      c.invalidateDraft();
+    }
+
+    c.addListener(edit);
+    await c.prepare(c.draft!);
+    expect(host.calls, 0);
+    expect(records.values, before);
+    expect(c.canPrepare, isFalse);
+    expect(store.readBusy, isFalse);
+  });
+
+  for (final reading in [true, false]) {
+    test(
+      'joint edit uncertain cleanup blocks recovery reading=$reading',
+      () async {
+        final (_, joint, plan, parent, copy, store) = await jointEditFixture();
+        final host = JointEditHost(), reader = JointRecheckHost();
+        final active = activeJointEdit(store, parent, host, reader);
+        addTearDown(() async {
+          active.dispose();
+          await active.cleanupFuture;
+          await closeEditFixture(joint, plan, parent, copy);
+        });
+        await active.load();
+        if (reading) reader.refusal = 'cleanup_uncertain';
+        await active.review(
+          '/proposed',
+          readAuthorized: true,
+          expectedReview: active.readReview,
+        );
+        if (!reading) {
+          host.onPrepare = (r) =>
+              host.gate = Completer()
+                ..complete(jointEditReceipt(r, reason: 'cleanup_uncertain'));
+          await active.prepare(active.draft!);
+        }
+        expect(host.cleanupConfirmed, isTrue);
+        expect(reader.cleanupConfirmed, isTrue);
+        expect(active.cleanupUncertain, isTrue);
+        expect(store.readBusy, isTrue);
+        expect(active.canReview, isFalse);
+        expect(active.canAcknowledge, isFalse);
+        expect(active.error, contains('cleanup is unconfirmed'));
+        if (!reading) expect(active.error, contains('destination'));
+      },
+    );
+  }
+
   for (final reading in [true, false]) {
     test(
       'retained Stop cannot cancel a later joint edit reading=$reading',

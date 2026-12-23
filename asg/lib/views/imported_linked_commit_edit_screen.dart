@@ -283,6 +283,24 @@ class _ImportedLinkedCommitEditScreenState
     }
   }
 
+  VoidCallback? _compareAction(ImportedLinkedCommitEditRecord history) {
+    final owner = c;
+    final compare = widget.onCompare;
+    bool available() =>
+        !owner.busy &&
+        !owner.cleanupUncertain &&
+        !history.needsRecovery &&
+        identical(owner.history, history);
+    if (compare == null || !available()) return null;
+    return () {
+      if (_showing(owner) &&
+          identical(compare, widget.onCompare) &&
+          available()) {
+        compare(history, history.lastPrepared!.request.attemptId);
+      }
+    };
+  }
+
   List<Widget> _history(ImportedLinkedCommitEditRecord history) => [
     Text(
       'Retained copy attempts: ${history.attempts.length} / ${ImportedLinkedCommitEditRecord.attemptLimit}',
@@ -302,9 +320,7 @@ class _ImportedLinkedCommitEditScreenState
       SelectableText('Original commit: ${saved.request.commit}'),
       if (widget.onCompare != null)
         OutlinedButton(
-          onPressed: c.busy || c.cleanupUncertain || history.needsRecovery
-              ? null
-              : () => widget.onCompare!(history, saved.request.attemptId),
+          onPressed: _compareAction(history),
           child: const Text('Compare saved linked proposed copy'),
         ),
     ],

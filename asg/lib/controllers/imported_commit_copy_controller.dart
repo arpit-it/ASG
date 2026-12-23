@@ -129,10 +129,14 @@ class ImportedCommitCopyController extends BaseController {
     if (_stopped) throw StateError('Copy stopped.');
   }
 
+  int _destinationRevision = 0;
+
   void invalidateDraft() {
-    if (isDisposed || busy) return;
+    if (isDisposed) return;
+    // Remember edits even if the field changes back during verification.
+    _destinationRevision++;
     _stale = _draft != null;
-    update();
+    if (!busy) update();
   }
 
   Future<void> load() async {
@@ -173,6 +177,7 @@ class ImportedCommitCopyController extends BaseController {
 
   Future<String?> pickDestination() async {
     if (!canPick) return null;
+    final revision = _destinationRevision;
     final generation = ++_generation;
     _busy = true;
     _stopped = false;
@@ -185,20 +190,24 @@ class ImportedCommitCopyController extends BaseController {
       _success(generation);
       if (picked != null) _stale = _draft != null;
     } catch (_) {
-      if (!isDisposed) {
+      if (!isDisposed && revision == _destinationRevision) {
         _error = 'Destination selection failed. Your typed path is retained.';
       }
     } finally {
       _busy = false;
       update();
     }
-    return !isDisposed && generation == _generation && !_stopped
+    return !isDisposed &&
+            generation == _generation &&
+            !_stopped &&
+            revision == _destinationRevision
         ? picked
         : null;
   }
 
   Future<void> review(String destination) async {
     if (!canReview) return;
+    final destinationRevision = _destinationRevision;
     final generation = ++_generation;
     _busy = true;
     _stopped = false;
@@ -227,7 +236,7 @@ class ImportedCommitCopyController extends BaseController {
       _selected = selected;
       _history = selected.history;
       _draft = request;
-      _stale = false;
+      _stale = destinationRevision != _destinationRevision;
     } catch (_) {
       if (!isDisposed) _error = 'Copy review failed. Choose a canonical parent outside the source and trusted Python, with a current approved saved committed proposal. Reload if inputs changed.';
     } finally {
@@ -236,7 +245,10 @@ class ImportedCommitCopyController extends BaseController {
     }
   }
 
-  Future<void> prepare(ImportedCommitCopyRequest expected) async {
+  Future<void> prepare(
+    ImportedCommitCopyRequest expected, {
+    bool Function()? stillCurrent,
+  }) async {
     if (isDisposed || busy) return;
     if (!canPrepare || !identical(expected, _draft)) {
       _error = 'Copy review changed. Review the exact destination again.';
@@ -250,6 +262,7 @@ class ImportedCommitCopyController extends BaseController {
       update();
       return;
     }
+    final destinationRevision = _destinationRevision;
     final generation = ++_generation;
     _operationPending = true;
     _copying = true;
@@ -258,19 +271,35 @@ class ImportedCommitCopyController extends BaseController {
     _error = null;
     _reported = null;
     update();
+    void requireCurrentPage() {
+      _success(generation);
+      if (stillCurrent?.call() == false ||
+          destinationRevision != _destinationRevision) {
+        throw StateError('Copy review is no longer active.');
+      }
+      _success(generation);
+    }
+
     ImportedCommitCopySelection? pending;
     try {
-      _success(generation);
+      requireCurrentPage();
       pending = await store.begin(
         _selected!,
         expected,
         _clock(),
-        () => _success(generation),
+        requireCurrentPage,
       );
       _alive(generation);
       _history = pending.history;
-      await store.verify(pending.inputs, () => _success(generation));
+      await store.verify(pending.inputs, requireCurrentPage);
+      requireCurrentPage();
+      // The page callback may have changed saved inputs after verification.
+      store.requireInputs(pending.inputs);
       _success(generation);
+      // A synchronous input read can invalidate even a restored destination.
+      if (destinationRevision != _destinationRevision) {
+        throw StateError('Copy destination changed.');
+      }
       final result = await host.prepare(expected);
       _alive(generation);
       if (result.requestDigest != expected.digest) {
@@ -297,9 +326,9 @@ class ImportedCommitCopyController extends BaseController {
       if (!isDisposed) {
         final late = host.lastObservation;
         if (late?.requestDigest == expected.digest) _reported ??= late;
-        _error = host.cleanupConfirmed
+        _error = !cleanupUncertain
             ? 'Copy or its durable confirmation is uncertain. Inspect the reported run or destination; reload history before any new attempt.'
-            : 'Copy worker cleanup is unconfirmed. New copies remain blocked. Inspect the destination and reconcile the worker before reopening.';
+            : _cleanupWarning;
         _ready = false;
         _stale = true;
         if (pending != null) {
@@ -378,14 +407,16 @@ class ImportedCommitCopyController extends BaseController {
     return future;
   }
 
+  static const _cleanupWarning =
+      'Copy worker cleanup is unconfirmed. New copies remain blocked. Inspect the destination and reconcile the worker before reopening.';
+
   Future<void> _settleCancellation() async {
     try {
       await host.cancel();
     } catch (_) {
       _cleanupFailed = true;
       if (!isDisposed) {
-        _error =
-            'Copy worker cleanup is unconfirmed. New work remains blocked.';
+        _error = _cleanupWarning;
       }
     } finally {
       _cancelPending = false;

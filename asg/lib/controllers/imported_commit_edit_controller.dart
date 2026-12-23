@@ -144,10 +144,13 @@ class ImportedCommitEditController extends BaseController {
     if (_stopped) throw StateError('Copy stopped.');
   }
 
+  int _destinationRevision = 0;
+
   void invalidateDraft() {
-    if (isDisposed || busy) return;
+    if (isDisposed) return;
+    _destinationRevision++;
     _stale = _draft != null;
-    update();
+    if (!busy) update();
   }
 
   Future<void> load() async {
@@ -188,6 +191,7 @@ class ImportedCommitEditController extends BaseController {
 
   Future<String?> pickDestination() async {
     if (!canPick) return null;
+    final revision = _destinationRevision;
     final generation = ++_generation;
     _busy = true;
     _stopped = false;
@@ -200,14 +204,17 @@ class ImportedCommitEditController extends BaseController {
       _success(generation);
       if (picked != null) _stale = _draft != null;
     } catch (_) {
-      if (!isDisposed) {
+      if (!isDisposed && revision == _destinationRevision) {
         _error = 'Destination selection failed. Your typed path is retained.';
       }
     } finally {
       _busy = false;
       update();
     }
-    return !isDisposed && generation == _generation && !_stopped
+    return !isDisposed &&
+            generation == _generation &&
+            !_stopped &&
+            revision == _destinationRevision
         ? picked
         : null;
   }
@@ -221,6 +228,7 @@ class ImportedCommitEditController extends BaseController {
       update();
       return;
     }
+    final revision = _destinationRevision;
     _operationPending = true;
     final generation = ++_generation;
     _busy = true;
@@ -245,6 +253,7 @@ class ImportedCommitEditController extends BaseController {
         python: selected.python,
         recheckId: _nonce(),
       );
+      if (revision != _destinationRevision) return;
       final observed = await reader.recheck(reviewed);
       _success(generation);
       if (!reader.cleanupConfirmed ||
@@ -265,6 +274,7 @@ class ImportedCommitEditController extends BaseController {
       );
       store.requireInputs(selected.inputs);
       _success(generation);
+      if (revision != _destinationRevision) return;
       _selected = selected;
       _history = selected.history;
       _reviewed = reviewed;
@@ -289,6 +299,11 @@ class ImportedCommitEditController extends BaseController {
     } else if (!host.cleanupConfirmed || !reader.cleanupConfirmed) {
       await _cancelOwned();
     }
+    if (!isDisposed && cleanupUncertain && (_reading || _copying)) {
+      _error = _copying
+          ? 'Copy worker cleanup is unconfirmed. Inspect the reported run or destination and reconcile the worker before reopening. New copies remain blocked.'
+          : 'Review worker cleanup is unconfirmed. Reconcile the worker before reopening. New reviews remain blocked.';
+    }
   }
 
   Future<void> prepare(ImportedCommitEditRequest expected) async {
@@ -308,6 +323,15 @@ class ImportedCommitEditController extends BaseController {
     }
     _operationPending = true;
     final generation = ++_generation;
+    final revision = _destinationRevision;
+    // After dispatch the worker must finish or recover against its original request.
+    void requireCurrentDestination() {
+      _success(generation);
+      if (revision != _destinationRevision) {
+        throw StateError('Edit destination changed.');
+      }
+    }
+
     _copying = true;
     _busy = true;
     _stopped = false;
@@ -316,19 +340,19 @@ class ImportedCommitEditController extends BaseController {
     update();
     ImportedCommitEditSelection? pending;
     try {
-      _success(generation);
+      requireCurrentDestination();
       pending = await store.begin(
         _selected!,
         expected,
         _reviewed!,
         _observed!,
         _clock(),
-        () => _success(generation),
+        requireCurrentDestination,
       );
       _alive(generation);
       _history = pending.history;
-      await store.verify(pending.inputs, () => _success(generation));
-      _success(generation);
+      await store.verify(pending.inputs, requireCurrentDestination);
+      requireCurrentDestination();
       final result = await host.prepare(expected);
       _alive(generation);
       if (result.requestDigest != expected.digest) {

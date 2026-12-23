@@ -488,7 +488,7 @@ class ImportedLinkedCommitSourceController extends BaseController {
       _valid = true;
     } catch (_) {
       if (!isDisposed) {
-        _error = host.cleanupConfirmed
+        _error = !cleanupUncertain
             ? 'Source read stopped, inputs changed or the result could not be saved. Previous evidence is historical.'
             : 'Worker cleanup is unconfirmed. Shared ownership remains held until reconciled.';
       }

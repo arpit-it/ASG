@@ -4,20 +4,51 @@ import 'package:asg/views/public_git_ref_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'public_git_ref_controller_test.dart' show PublicClient;
-import 'public_git_ref_screen_test.dart' show showBranch;
+import 'public_git_ref_controller_test.dart'
+    show PublicClient, publicController;
+import 'public_git_ref_screen_test.dart' show showBranch, fillPublic;
 import 'public_git_ref_selection_store_test.dart' show PublicRecords;
 
 void main() {
-  for (final change in ['closing', 'covering', 'preparing', 'dispatching']) {
+  for (final change in [
+    'closing',
+    'covering',
+    'preparing',
+    'dispatching',
+    'covering the outer route of',
+  ]) {
     final closing = change == 'closing';
     testWidgets('$change the branch page after consent prevents dispatch', (
       t,
     ) async {
       final client = PublicClient(), records = PublicRecords();
-      final c = await showBranch(t, client, records);
+      final nested = change == 'covering the outer route of';
+      final root = GlobalKey<NavigatorState>();
+      final c = nested
+          ? publicController(client, records)
+          : await showBranch(t, client, records);
+      if (nested) {
+        await t.pumpWidget(
+          MaterialApp(
+            navigatorKey: root,
+            home: Navigator(
+              onGenerateRoute: (_) => MaterialPageRoute<void>(
+                builder: (_) => PublicGitRefScreen(
+                  root: c.root,
+                  records: records,
+                  controller: c,
+                ),
+              ),
+            ),
+          ),
+        );
+        await fillPublic(t);
+        await t.pumpAndSettle();
+      }
       final before = Map.of(records.values);
-      final nav = Navigator.of(t.element(find.byType(PublicGitRefScreen)));
+      final nav = nested
+          ? root.currentState!
+          : Navigator.of(t.element(find.byType(PublicGitRefScreen)));
       Future<void> review() async {
         final button = find.text('Review public branch');
         await t.ensureVisible(button);

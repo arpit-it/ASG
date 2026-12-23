@@ -36,6 +36,7 @@ import 'public_git_ref_local_source_selection_test.dart' show publicLocalRecord;
 
 class RelationHost implements ImportedCommitRelationHost {
   int calls = 0, cancels = 0;
+  bool failCancel = false;
   bool clean = true, unknown = false, fail = false;
   Completer<void>? gate;
   void Function()? onRead;
@@ -75,6 +76,7 @@ class RelationHost implements ImportedCommitRelationHost {
   @override
   Future<void> cancel() async {
     cancels++;
+    if (failCancel) throw StateError("private cancellation");
     clean = true;
     if (gate != null && !gate!.isCompleted) gate!.complete();
   }
@@ -262,6 +264,67 @@ void main() {
     },
   );
   test(
+    'failed relationship Stop retains warning and previous evidence',
+    () async {
+      final (records, _, host, c) = await relationFixture();
+      await c.inspect((await c.prepare())!, confirmed: true);
+      final previous = c.lastObserved!;
+      final request = (await c.prepare())!;
+      final gate = Completer<void>();
+      records.gate = gate;
+      host.failCancel = true;
+      final pending = c.inspect(request, confirmed: true);
+      try {
+        await c.cancel();
+        expect(
+          c.error,
+          contains('Could not confirm that the relationship check stopped'),
+        );
+      } finally {
+        host.failCancel = false;
+        gate.complete();
+        await pending;
+      }
+      expect(
+        c.error,
+        contains('Could not confirm that the relationship check stopped'),
+      );
+      expect(c.error, isNot(contains('private')));
+      expect(host.calls, 1);
+      expect(c.cleanupUncertain, isTrue);
+      expect(c.store.readBusy, isTrue);
+      expect(c.canPrepare, isFalse);
+      expect(c.lastObserved, same(previous));
+      expect(c.observationCurrent, isFalse);
+    },
+  );
+  test(
+    'Stop during verification prevents dispatch and permits retry',
+    () async {
+      final (records, _, host, c) = await relationFixture();
+      final request = (await c.prepare())!;
+      final gate = Completer<void>();
+      records.gate = gate;
+      final pending = c.inspect(request, confirmed: true);
+      try {
+        await c.cancel();
+        expect(c.error, contains('stopped'));
+        expect(c.store.readBusy, isTrue);
+      } finally {
+        gate.complete();
+        await pending;
+      }
+      expect(host.calls, 0);
+      expect(host.cancels, 1);
+      expect(c.error, contains('stopped'));
+      expect(c.store.readBusy, isFalse);
+      records.gate = null;
+      await c.inspect((await c.prepare())!, confirmed: true);
+      expect(c.error, isNull);
+      expect(c.observationCurrent, isTrue);
+    },
+  );
+  test(
     'Stop and reentrant disposal retain output and release only settled worker',
     () async {
       final (_, _, host, c) = await relationFixture();
@@ -275,6 +338,7 @@ void main() {
       }
       await c.cancel();
       await pending;
+      expect(c.error, contains('stopped'));
       expect(c.observation, same(old));
       expect(c.observationCurrent, false);
       expect(c.store.readBusy, false);

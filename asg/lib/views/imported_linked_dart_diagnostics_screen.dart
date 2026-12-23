@@ -316,156 +316,155 @@ class _ImportedLinkedDartDiagnosticsScreenState
   ];
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: c,
-    builder: (context, _) => Scaffold(
-      appBar: AppBar(title: const Text('Linked copy SDK review')),
-      body: ListView(
-        padding: const EdgeInsets.all(24),
-        children: [
-          const Text(
-            'Review an installed SDK against the current linked copy comparison. Opening this screen or preparing a review performs no SDK read.',
-          ),
-          SelectableText('Selected file: ${c.compared.selectedPath}'),
-          if (!c.host.supported)
-            const Text('Native SDK review is unavailable on this platform.'),
-          if (!c.host.analysisSupported)
-            const Text(
-              'Isolated analysis is unavailable pending native confinement and SDK trust verification.',
-            ),
-          if (c.busy) const LinearProgressIndicator(),
-          if (c.savedHistoryError != null) SelectableText(c.savedHistoryError!),
-          if (c.saveError != null) SelectableText(c.saveError!),
-          if (c.error != null) SelectableText(c.error!),
-          if (c.workerBlocked)
-            const Text(
-              'Another source worker owns cleanup. Wait for confirmed cleanup.',
-            ),
-          if (c.cleanupUncertain)
-            const Text(
-              'Cleanup is unconfirmed; shared ownership remains held. New work is blocked until recovery succeeds.',
-            ),
-          TextField(
-            controller: _sdk,
-            enabled: c.canPrepareSdkReview,
-            decoration: const InputDecoration(
-              labelText: 'Installed Dart SDK folder',
-              hintText: '/path/to/dart-sdk',
-            ),
-            onChanged: (_) => c.clearReview(),
-          ),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              if (c.capturedSupportManifest != null)
-                CheckboxListTile(
-                  value: c.includeCapturedSupport,
-                  onChanged: c.canIncludeCapturedSupport
-                      ? (value) => c.setIncludeCapturedSupport(value ?? false)
-                      : null,
-                  title: const Text('Include captured Dart support files'),
-                  subtitle: const Text(
-                    'Changing scope requires a new review. Default analysis includes only the selected replacement.',
-                  ),
-                  controlAffinity: ListTileControlAffinity.leading,
-                ),
-              OutlinedButton(
-                onPressed: c.canPrepareSdkReview ? _entry(_reviewSdk) : null,
-                child: const Text('Review SDK read scope'),
-              ),
-              FilledButton(
-                onPressed: c.canDiagnose ? _entry(_diagnose) : null,
-                child: const Text('Review isolated analysis scope'),
-              ),
-              OutlinedButton(
-                onPressed: c.canPrepareSave ? _entry(_saveObservation) : null,
-                child: const Text('Review observation save'),
-              ),
-              OutlinedButton(
-                onPressed: c.busy ? null : c.reloadSavedObservation,
-                child: const Text('Reload saved history'),
-              ),
-              if (c.withdrawSaveAction case final withdraw?)
-                OutlinedButton(
-                  onPressed: withdraw,
-                  child: const Text('Withdraw save confirmation'),
-                ),
+  Widget build(BuildContext context) =>
+      AnimatedBuilder(animation: c, builder: (context, _) => _screen(c));
 
-              OutlinedButton(
-                onPressed: c.busy || c.cleanupUncertain ? null : c.load,
-                child: const Text('Reload current comparison'),
-              ),
-              if (c.stopAction case final stop?)
-                FilledButton(
-                  onPressed: stop,
-                  child: const Text('Stop current work'),
-                ),
-              if (c.hasRetainedCleanup)
-                OutlinedButton(
-                  onPressed: c.canRecoverRetainedCleanup
-                      ? c.recoverRetainedCleanup
-                      : null,
-                  child: const Text('Recover previous diagnostics cleanup'),
-                ),
-              if (c.canRecover)
-                OutlinedButton(
-                  onPressed: c.recover,
-                  child: const Text('Recover owned cleanup'),
-                ),
-            ],
-          ),
-          if (c.sdkReview case final value?)
-            ..._review(value, current: c.sdkReviewCurrent),
-          if (c.lastSdkReview case final value?)
-            if (!identical(value, c.sdkReview))
-              ..._review(value, current: false),
-          if (c.result case final value?)
-            ..._result(value, current: c.resultCurrent),
-          if (c.lastObserved case final value?)
-            if (!identical(value, c.result)) ..._result(value, current: false),
-          if (c.savedObservation case final saved?) ...[
-            const Divider(),
-            const Text('Saved historical observation'),
-            const Text(
-              'Retained after separate save confirmation. Historical provenance does not restore review consent, SDK trust or execution authority.',
-            ),
-            ..._result(saved.observation, current: false),
-            OutlinedButton(
-              onPressed: c.busy || c.cleanupUncertain
-                  ? null
-                  : () {
-                      try {
-                        final advisory = c.advisoryForSavedObservation();
-                        if (advisory == null) throw StateError('Unavailable');
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) =>
-                                ImportedAdvisoryScreen(controller: advisory),
-                          ),
-                        );
-                      } catch (_) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Saved observation changed or exceeds the advisory limit. Reload history before trying again.',
-                            ),
-                          ),
-                        );
-                      }
-                    },
-              child: const Text('Ask about saved observation'),
-            ),
-          ],
-          if (c.stale)
-            const Text(
-              'Saved inputs changed or are unavailable. Reopen history and compare the copies again.',
-            ),
+  Widget _screen(ImportedLinkedDartDiagnosticsController owner) => Scaffold(
+    appBar: AppBar(title: const Text('Linked copy SDK review')),
+    body: ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        const Text(
+          'Review an installed SDK against the current linked copy comparison. Opening this screen or preparing a review performs no SDK read.',
+        ),
+        SelectableText('Selected file: ${c.compared.selectedPath}'),
+        if (!c.host.supported)
+          const Text('Native SDK review is unavailable on this platform.'),
+        if (!c.host.analysisSupported)
           const Text(
-            'Original source, both copies, journals and last working outputs are preserved. Reviews and results are not saved as approval.',
+            'Isolated analysis is unavailable pending native confinement and SDK trust verification.',
+          ),
+        if (c.busy) const LinearProgressIndicator(),
+        if (c.savedHistoryError != null) SelectableText(c.savedHistoryError!),
+        if (c.saveError != null) SelectableText(c.saveError!),
+        if (c.error != null) SelectableText(c.error!),
+        if (c.workerBlocked)
+          const Text(
+            'Another source worker owns cleanup. Wait for confirmed cleanup.',
+          ),
+        if (c.cleanupUncertain)
+          const Text(
+            'Cleanup is unconfirmed; shared ownership remains held. New work is blocked until recovery succeeds.',
+          ),
+        TextField(
+          controller: _sdk,
+          enabled: c.canPrepareSdkReview,
+          decoration: const InputDecoration(
+            labelText: 'Installed Dart SDK folder',
+            hintText: '/path/to/dart-sdk',
+          ),
+          onChanged: (_) => owner.clearReview(),
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            if (c.capturedSupportManifest != null)
+              CheckboxListTile(
+                value: c.includeCapturedSupport,
+                onChanged: c.canIncludeCapturedSupport
+                    ? (value) => owner.setIncludeCapturedSupport(value ?? false)
+                    : null,
+                title: const Text('Include captured Dart support files'),
+                subtitle: const Text(
+                  'Changing scope requires a new review. Default analysis includes only the selected replacement.',
+                ),
+                controlAffinity: ListTileControlAffinity.leading,
+              ),
+            OutlinedButton(
+              onPressed: c.canPrepareSdkReview ? _entry(_reviewSdk) : null,
+              child: const Text('Review SDK read scope'),
+            ),
+            FilledButton(
+              onPressed: c.canDiagnose ? _entry(_diagnose) : null,
+              child: const Text('Review isolated analysis scope'),
+            ),
+            OutlinedButton(
+              onPressed: c.canPrepareSave ? _entry(_saveObservation) : null,
+              child: const Text('Review observation save'),
+            ),
+            OutlinedButton(
+              onPressed: c.busy ? null : c.reloadSavedObservation,
+              child: const Text('Reload saved history'),
+            ),
+            if (c.withdrawSaveAction case final withdraw?)
+              OutlinedButton(
+                onPressed: withdraw,
+                child: const Text('Withdraw save confirmation'),
+              ),
+
+            OutlinedButton(
+              onPressed: c.busy || c.cleanupUncertain ? null : c.load,
+              child: const Text('Reload current comparison'),
+            ),
+            if (c.stopAction case final stop?)
+              FilledButton(
+                onPressed: stop,
+                child: const Text('Stop current work'),
+              ),
+            if (c.hasRetainedCleanup)
+              OutlinedButton(
+                onPressed: c.canRecoverRetainedCleanup
+                    ? c.recoverRetainedCleanup
+                    : null,
+                child: const Text('Recover previous diagnostics cleanup'),
+              ),
+            if (c.canRecover)
+              OutlinedButton(
+                onPressed: c.recover,
+                child: const Text('Recover owned cleanup'),
+              ),
+          ],
+        ),
+        if (c.sdkReview case final value?)
+          ..._review(value, current: c.sdkReviewCurrent),
+        if (c.lastSdkReview case final value?)
+          if (!identical(value, c.sdkReview)) ..._review(value, current: false),
+        if (c.result case final value?)
+          ..._result(value, current: c.resultCurrent),
+        if (c.lastObserved case final value?)
+          if (!identical(value, c.result)) ..._result(value, current: false),
+        if (c.savedObservation case final saved?) ...[
+          const Divider(),
+          const Text('Saved historical observation'),
+          const Text(
+            'Retained after separate save confirmation. Historical provenance does not restore review consent, SDK trust or execution authority.',
+          ),
+          ..._result(saved.observation, current: false),
+          OutlinedButton(
+            onPressed: c.busy || c.cleanupUncertain
+                ? null
+                : () {
+                    try {
+                      final advisory = c.advisoryForSavedObservation();
+                      if (advisory == null) throw StateError('Unavailable');
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              ImportedAdvisoryScreen(controller: advisory),
+                        ),
+                      );
+                    } catch (_) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Saved observation changed or exceeds the advisory limit. Reload history before trying again.',
+                          ),
+                        ),
+                      );
+                    }
+                  },
+            child: const Text('Ask about saved observation'),
           ),
         ],
-      ),
+        if (c.stale)
+          const Text(
+            'Saved inputs changed or are unavailable. Reopen history and compare the copies again.',
+          ),
+        const Text(
+          'Original source, both copies, journals and last working outputs are preserved. Reviews and results are not saved as approval.',
+        ),
+      ],
     ),
   );
 }
