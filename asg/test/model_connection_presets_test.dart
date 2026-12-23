@@ -15,12 +15,14 @@ import 'package:flutter_test/flutter_test.dart';
 
 class PresetRecords implements RecordStorage {
   final values = <String, String>{};
+  int writes = 0;
   bool fail = false;
   Completer<void>? held;
   @override
   String? getString(String key) => values[key];
   @override
   Future<bool> setString(String key, String value) async {
+    writes++;
     await held?.future;
     if (fail) return false;
     values[key] = value;
@@ -226,6 +228,56 @@ void main() {
       c.dispose();
     },
   );
+
+  for (final replace in [false, true]) {
+    testWidgets(
+      'stale preset mutation cannot target a new selection replace=$replace',
+      (tester) async {
+        final records = PresetRecords();
+        final store = ModelSettingsStore(records);
+        await store.savePresets([
+          const ModelConnectionPreset(name: 'First', config: first),
+          const ModelConnectionPreset(name: 'Second', config: second),
+        ]);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: ModelSettings(store: store)),
+          ),
+        );
+        Future<void> select(String name) async {
+          tester
+              .widget<DropdownButton<String>>(
+                find.byType(DropdownButton<String>),
+              )
+              .onChanged!(name);
+          await tester.pumpAndSettle();
+        }
+
+        VoidCallback action() => tester
+            .widget<ButtonStyleButton>(
+              find.widgetWithText(
+                replace ? OutlinedButton : TextButton,
+                replace ? 'Replace selected' : 'Remove selected',
+              ),
+            )
+            .onPressed!;
+        await select('First');
+        final stale = action();
+        await select('Second');
+        final before = records.writes;
+        stale();
+        await tester.pumpAndSettle();
+        expect(records.writes, before);
+        action()();
+        await tester.pumpAndSettle();
+        expect(records.writes, before + 1);
+        expect(
+          store.loadPresets().map((p) => p.name),
+          replace ? ['First', 'Second'] : ['First'],
+        );
+      },
+    );
+  }
 
   testWidgets(
     'restore updates all draft fields; only explicit Save applies them',
