@@ -37,6 +37,41 @@ void main() {
       )
       .onPressed!;
 
+  testWidgets('retired Stop cannot cancel the next metadata inspection', (
+    t,
+  ) async {
+    final host = MetadataHostFixture();
+    final owner = controllerFixture(host, SetupFixture());
+    await t.pumpWidget(panel(owner));
+    Future<VoidCallback> start(Completer<GitHeadObservation> pending) async {
+      host.read = () => pending.future;
+      await t.tap(find.text(review));
+      await t.pumpAndSettle();
+      await t.tap(find.text(read));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 250));
+      return action(t, 'Stop inspection');
+    }
+
+    final first = Completer<GitHeadObservation>();
+    final stale = await start(first);
+    first.complete(sampleObservation());
+    await t.pumpAndSettle();
+    final second = Completer<GitHeadObservation>();
+    final current = await start(second);
+    stale();
+    await t.pump();
+    expect(host.cancellations, 0);
+    expect(owner.busy, isTrue);
+    current();
+    await t.pump();
+    expect(host.cancellations, 1);
+    second.complete(sampleObservation());
+    await t.pumpAndSettle();
+    expect(owner.busy, isFalse);
+    expect(owner.observation, isNotNull);
+  });
+
   for (final reply in [read, 'Cancel']) {
     testWidgets('dismissed $reply cannot answer a later metadata prompt', (
       tester,
@@ -80,6 +115,53 @@ void main() {
     expect(cancel, returnsNormally);
     expect(host.requests, isEmpty);
     expect(host.disposals, 1);
+  });
+
+  testWidgets('covered nested metadata panel cannot open a new review', (
+    t,
+  ) async {
+    final host = MetadataHostFixture(), setup = SetupFixture();
+    final owner = controllerFixture(host, setup);
+    final records = NoWriteRecords();
+    await t.pumpWidget(
+      MaterialApp(
+        home: Navigator(
+          onGenerateRoute: (_) => MaterialPageRoute<void>(
+            builder: (_) => Scaffold(
+              body: ListView(
+                children: [
+                  GitMetadataPanel(
+                    root: owner.root,
+                    controller: owner,
+                    records: records,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    final page = t.element(find.byType(GitMetadataPanel));
+    final open = action(t, review);
+    final root = Navigator.of(page, rootNavigator: true);
+    unawaited(
+      root.push<void>(MaterialPageRoute(builder: (_) => const Scaffold())),
+    );
+    await t.pumpAndSettle();
+    open();
+    await t.pumpAndSettle();
+    expect(setup.loads, 0);
+    expect(owner.confirming, isFalse);
+    expect(host.requests, isEmpty);
+    root.pop();
+    await t.pumpAndSettle();
+    await t.tap(find.text(review));
+    await t.pumpAndSettle();
+    await t.tap(find.text(read));
+    await t.pumpAndSettle();
+    expect(host.requests, hasLength(1));
   });
 
   for (final stage in ['entry', 'preparation', 'approval']) {

@@ -62,6 +62,14 @@ class ImportedGitMetadataController extends BaseController {
 
   int _preparation = 0;
 
+  Future<void> Function()? get stopAction {
+    if (isDisposed || !busy || stopping) return null;
+    final preparation = _preparation;
+    return () async {
+      if (preparation == _preparation) await cancel();
+    };
+  }
+
   /// Reads only application setup; the returned snapshot needs explicit consent.
   GitMetadataReadRequest? prepare() {
     if (isDisposed || busy || confirming || _cleanupUncertain) return null;
