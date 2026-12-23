@@ -147,6 +147,22 @@ class _ModelSettingsState extends State<ModelSettings> {
     super.dispose();
   }
 
+  VoidCallback? presetAction(VoidCallback action) {
+    final selected = controller.selectedPreset;
+    final target = controller.presets
+        .where((p) => p.name == selected)
+        .firstOrNull;
+    if (target == null) return null;
+    return () {
+      if (!mounted ||
+          controller.selectedPreset != selected ||
+          !controller.presets.any((p) => identical(p, target))) {
+        return;
+      }
+      action();
+    };
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
     scrollable: true,
@@ -261,7 +277,9 @@ class _ModelSettingsState extends State<ModelSettings> {
           ),
           OutlinedButton(
             onPressed: controller.canSaveProfileNotes(config)
-                ? () => controller.saveProfileNotes(config, profileNotes)
+                ? presetAction(
+                    () => controller.saveProfileNotes(config, profileNotes),
+                  )
                 : null,
             child: const Text('Save profile notes only'),
           ),
@@ -291,11 +309,13 @@ class _ModelSettingsState extends State<ModelSettings> {
                         controller.settingsLoadFailed ||
                         controller.selectedPreset == null
                     ? null
-                    : () => controller.savePreset(
-                        controller.selectedPreset!,
-                        config,
-                        replace: true,
-                        profileNotes: profileNotes,
+                    : presetAction(
+                        () => controller.savePreset(
+                          controller.selectedPreset!,
+                          config,
+                          replace: true,
+                          profileNotes: profileNotes,
+                        ),
                       ),
                 child: const Text('Replace selected'),
               ),
@@ -306,7 +326,7 @@ class _ModelSettingsState extends State<ModelSettings> {
                         controller.settingsLoadFailed ||
                         controller.selectedPreset == null
                     ? null
-                    : controller.removePreset,
+                    : presetAction(controller.removePreset),
                 child: const Text('Remove selected'),
               ),
             ],
@@ -319,13 +339,13 @@ class _ModelSettingsState extends State<ModelSettings> {
           ),
           OutlinedButton(
             onPressed: controller.canSaveTestObservation(config)
-                ? () => controller.saveTestObservation(config)
+                ? presetAction(() => controller.saveTestObservation(config))
                 : null,
             child: const Text('Save test observation to selected preset'),
           ),
           OutlinedButton(
             onPressed: controller.canRemoveTestObservation
-                ? controller.removeTestObservation
+                ? presetAction(controller.removeTestObservation)
                 : null,
             child: const Text('Remove saved test observation only'),
           ),

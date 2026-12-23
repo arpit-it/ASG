@@ -324,7 +324,7 @@ void main() {
     final original = records.values[ModelSettingsStore.presetsKey];
     records.fail = true;
     await controller.saveTestObservation(config);
-    expect(controller.presetStatus, contains('could not be saved'));
+    expect(controller.presetStatus, contains('could not be confirmed'));
     expect(controller.presets.single.testObservation, isNull);
     expect(records.values[ModelSettingsStore.presetsKey], original);
     expect(controller.canSaveTestObservation(config), isTrue);
