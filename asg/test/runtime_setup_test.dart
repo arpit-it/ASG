@@ -302,12 +302,14 @@ class DelayedStartupHost extends FakeRuntimeHost {
 }
 
 class CancelledLaunchHost extends DelayedStartupHost {
+  int stopRequests = 0;
   bool failStop = true;
   Completer<void>? stopGate;
   final stopping = Completer<void>();
   @override
   Future<void> stop() async {
     if (!ownsProcess) return;
+    stopRequests++;
     if (!stopping.isCompleted) stopping.complete();
     await stopGate?.future;
     if (failStop) {
@@ -2214,6 +2216,35 @@ void main() {
       expect(host.launches, 1);
     },
   );
+
+  for (final fails in [true, false]) {
+    test(
+      'repeated Stop sends one request and permits retry fails=$fails',
+      () async {
+        final host = CancelledLaunchHost()
+          ..ownsProcess = true
+          ..failStop = fails
+          ..stopGate = Completer<void>();
+        final c = await controller(host, api: connection(ready: () => false));
+        addTearDown(c.dispose);
+        final first = c.stop();
+        await host.stopping.future.timeout(const Duration(seconds: 1));
+        final second = c.stop();
+        host.stopGate!.complete();
+        await Future.wait([first, second]);
+        expect(host.stopRequests, 1);
+        expect(host.ownsProcess, fails);
+        if (fails) {
+          expect(c.error, contains('retry Stop'));
+          host.failStop = false;
+          await c.stop();
+          expect(host.stopRequests, 2);
+          expect(host.ownsProcess, isFalse);
+        }
+        expect(c.error, isNull);
+      },
+    );
+  }
 
   test('Stop retires a pending Connect check before saving', () async {
     final started = Completer<void>();
