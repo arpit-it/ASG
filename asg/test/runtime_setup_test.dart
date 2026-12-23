@@ -721,6 +721,45 @@ void main() {
     },
   );
 
+  for (final picker in ['Choose folder', 'Choose Python executable']) {
+    for (final edited in [false, true]) {
+      testWidgets('pending $picker respects manual edits=$edited', (
+        tester,
+      ) async {
+        SharedPreferences.setMockInitialValues({});
+        final host = OrderedPickerHost();
+        final c = await controller(host);
+        await tester.pumpWidget(
+          MaterialApp(home: RuntimeSetupScreen(controller: c)),
+        );
+        await tester.pumpAndSettle();
+        final button = find.byTooltip(picker);
+        await tester.scrollUntilVisible(
+          button,
+          300,
+          maxScrolls: 40,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        final field = find.ancestor(
+          of: button,
+          matching: find.byType(TextField),
+        );
+        await tester.tap(button);
+        await tester.pump();
+        expect(host.requests, 1);
+        if (edited) await tester.enterText(field, '/manual');
+        host.first.complete('/picked');
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<TextField>(field).controller!.text,
+          edited ? '/manual' : '/picked',
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+        c.dispose();
+      });
+    }
+  }
   testWidgets('Prepare uses current unsaved backend selection', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final host = PrepareRuntimeHost()..fail = false;
