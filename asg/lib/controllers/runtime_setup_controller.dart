@@ -201,32 +201,38 @@ class RuntimeSetupController extends BaseController {
     }
   }
 
+  int _directoryRequest = 0;
+
   Future<String?> chooseDirectory() async {
     if (isDisposed) return null;
+    final request = ++_directoryRequest;
     try {
       final path = await host.chooseDirectory();
-      if (isDisposed) return null;
+      if (isDisposed || request != _directoryRequest) return null;
       _error = null;
       update();
       return path;
     } catch (_) {
-      if (isDisposed) return null;
+      if (isDisposed || request != _directoryRequest) return null;
       _error = 'The model folder picker could not be opened. Try again and check that file selection is available on this device.';
       update();
       return null;
     }
   }
 
+  int _pythonRequest = 0;
+
   Future<String?> choosePython() async {
     if (isDisposed) return null;
+    final request = ++_pythonRequest;
     try {
       final path = await host.choosePython();
-      if (isDisposed) return null;
+      if (isDisposed || request != _pythonRequest) return null;
       _error = null;
       update();
       return path;
     } catch (_) {
-      if (isDisposed) return null;
+      if (isDisposed || request != _pythonRequest) return null;
       _error = 'The Python interpreter picker could not be opened. Try again and check that file selection is available on this device.';
       update();
       return null;
