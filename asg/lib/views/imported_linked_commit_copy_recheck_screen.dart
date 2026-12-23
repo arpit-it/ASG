@@ -70,7 +70,15 @@ class _ImportedLinkedCommitCopyRecheckScreenState
           !owner.canRecheck) {
         return;
       }
-      unawaited(owner.recheck(request));
+      unawaited(
+        owner.recheck(
+          request,
+          stillCurrent: () =>
+              mounted &&
+              identical(owner, c) &&
+              ModalRoute.of(context)?.isCurrent == true,
+        ),
+      );
     };
   }
 

@@ -197,7 +197,10 @@ class ImportedJointCommitCopyRecheckController extends BaseController {
     }
   }
 
-  Future<void> recheck(ImportedJointCommitCopyRecheckRequest expected) async {
+  Future<void> recheck(
+    ImportedJointCommitCopyRecheckRequest expected, {
+    bool Function()? stillCurrent,
+  }) async {
     if (isDisposed || busy) return;
     if (!canRecheck || !identical(expected, request)) {
       _ready = false;
@@ -226,6 +229,11 @@ class ImportedJointCommitCopyRecheckController extends BaseController {
       _success(generation);
       final selected = _selected!;
       await store.verify(selected, () => _success(generation), lease: _lease!);
+      _success(generation);
+      // Verification can outlive the page that authorized this read.
+      if (stillCurrent?.call() == false) {
+        throw StateError('Copy review is no longer active.');
+      }
       _success(generation);
       final reported = await host.recheck(expected);
       final value = ImportedJointCommitCopyRecheckObservation.fromJson(

@@ -169,7 +169,10 @@ class ImportedLinkedCommitCopyRecheckController extends BaseController {
     }
   }
 
-  Future<void> recheck(ImportedLinkedCommitCopyRecheckRequest expected) async {
+  Future<void> recheck(
+    ImportedLinkedCommitCopyRecheckRequest expected, {
+    bool Function()? stillCurrent,
+  }) async {
     if (isDisposed || busy) return;
     if (!canRecheck || !identical(expected, request)) {
       _ready = false;
@@ -198,6 +201,11 @@ class ImportedLinkedCommitCopyRecheckController extends BaseController {
       _success(generation);
       final selected = _selected!;
       await store.verify(selected, () => _success(generation), lease: _lease!);
+      _success(generation);
+      // Verification can outlive the page that authorized this read.
+      if (stillCurrent?.call() == false) {
+        throw StateError('Copy review is no longer active.');
+      }
       _success(generation);
       final reported = await host.recheck(expected);
       final value = ImportedLinkedCommitCopyRecheckObservation.fromJson(

@@ -97,7 +97,13 @@ class _ImportedJointCommitCopyRecheckScreenState
         owner.checkRecheckAction(request) &&
         accepted == true &&
         ModalRoute.of(context)?.isCurrent == true) {
-      await owner.recheck(request);
+      await owner.recheck(
+        request,
+        stillCurrent: () =>
+            mounted &&
+            identical(owner, c) &&
+            ModalRoute.of(context)?.isCurrent == true,
+      );
     }
   }
 
