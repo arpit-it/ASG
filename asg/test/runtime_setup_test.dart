@@ -1446,6 +1446,31 @@ void main() {
     expect(c.health.detail, contains('processing'));
   });
 
+  test(
+    'Stop prevents a dispatched save from publishing connected status',
+    () async {
+      final prefs = await SharedPreferences.getInstance();
+      final ordinary = ModelSettingsStore.fromPreferences(prefs);
+      final delayed = PendingConnectionStore(ordinary.records);
+      final c = RuntimeSetupController(
+        store: RuntimeSetupStore.fromPreferences(prefs),
+        modelStore: delayed,
+        host: FakeRuntimeHost()..ownsProcess = true,
+        connection: connection(ready: () => true, model: 'Desired'),
+      );
+      addTearDown(c.dispose);
+      final initial = c.connectionConfig;
+      final pending = c.connect(const LocalModelConfig(model: 'Desired'));
+      await delayed.entered.future.timeout(const Duration(seconds: 1));
+      await c.stop();
+      delayed.release.complete();
+      await pending;
+      expect(ordinary.load().model, 'Desired');
+      expect(c.connectionConfig, same(initial));
+      expect(c.status, 'Managed runtime stopped.');
+    },
+  );
+
   test('Connect does not publish a dispatched save after disposal', () async {
     final prefs = await SharedPreferences.getInstance();
     final ordinary = ModelSettingsStore.fromPreferences(prefs);
@@ -2133,6 +2158,40 @@ void main() {
     expect(find.textContaining('PRIVATE_CONNECT_SENTINEL'), findsNothing);
     expect(find.textContaining('token=secret'), findsNothing);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  test('Stop retires a pending Connect check before saving', () async {
+    final started = Completer<void>();
+    final delayed = Completer<http.Response>();
+    http.Response ready() =>
+        http.Response('{"status":"ready","model":"Desired"}', 200);
+    final c = await controller(
+      FakeRuntimeHost()..ownsProcess = true,
+      api: RuntimeConnection(
+        client: MockClient((_) async {
+          if (!started.isCompleted) {
+            started.complete();
+            return delayed.future;
+          }
+          return ready();
+        }),
+      ),
+    );
+    addTearDown(c.dispose);
+    final store = ModelSettingsStore.fromPreferences(
+      await SharedPreferences.getInstance(),
+    );
+    final original = store.load().model;
+    const config = LocalModelConfig(model: 'Desired');
+    final pending = c.connect(config);
+    await started.future.timeout(const Duration(seconds: 1));
+    await c.stop();
+    delayed.complete(ready());
+    await pending;
+    expect(store.load().model, original);
+    expect(c.status, 'Managed runtime stopped.');
+    await c.connect(config);
+    expect(store.load().model, 'Desired');
   });
 
   test('connection mismatch cannot overwrite saved model settings', () async {

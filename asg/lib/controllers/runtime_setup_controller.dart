@@ -690,6 +690,8 @@ class RuntimeSetupController extends BaseController {
   }
 
   Future<void> connect(LocalModelConfig config) => _action(() async {
+    if (_pendingStops != 0) return;
+    final generation = _stopGeneration;
     try {
       config.endpoint;
     } on FormatException {
@@ -700,16 +702,16 @@ class RuntimeSetupController extends BaseController {
     }
     _loadSavedConnection();
     final result = await connection.check(config);
-    if (isDisposed) return;
+    if (isDisposed || generation != _stopGeneration) return;
     if (!result.ready || result.model != config.model) {
       throw StateError(
         'No ready runtime reporting this model ID. Check the URL and model ID.',
       );
     }
     final savedConfig = await _saveConnection(config);
-    // A write already dispatched before closure may complete; do not publish
-    // state to the closed setup controller.
-    if (isDisposed) return;
+    // A write already dispatched before Stop or disposal may complete.
+    // Its health check can no longer establish a live connection.
+    if (isDisposed || generation != _stopGeneration) return;
     _connectionConfig = savedConfig;
     _health = result;
     _status = 'Connected. Project chat uses ${config.model}.';
