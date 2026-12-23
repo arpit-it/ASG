@@ -230,6 +230,18 @@ class CpuLaunchRuntimeHost extends FakeRuntimeHost
   }
 }
 
+class OrderedPickerHost extends FakeRuntimeHost {
+  final first = Completer<String?>();
+  int requests = 0;
+  Future<String?> pick() =>
+      ++requests == 1 ? first.future : Future.value('/new');
+
+  @override
+  Future<String?> chooseDirectory() => pick();
+  @override
+  Future<String?> choosePython() => pick();
+}
+
 class PickerRuntimeHost extends FakeRuntimeHost {
   bool fail = true;
   bool cancel = false;
@@ -1036,6 +1048,25 @@ void main() {
   });
 
   for (final python in [false, true]) {
+    for (final fails in [false, true]) {
+      test('superseded picker python=$python fails=$fails', () async {
+        SharedPreferences.setMockInitialValues({});
+        final host = OrderedPickerHost();
+        final c = await controller(host);
+        addTearDown(c.dispose);
+        Future<String?> pick() =>
+            python ? c.choosePython() : c.chooseDirectory();
+        final earlier = pick();
+        expect(await pick(), '/new');
+        if (fails) {
+          host.first.completeError(StateError('PRIVATE'));
+        } else {
+          host.first.complete('/old');
+        }
+        expect(await earlier, isNull);
+        expect(c.error, isNull);
+      });
+    }
     test(
       '${python ? 'Python' : 'model folder'} picker errors are private and retryable',
       () async {
