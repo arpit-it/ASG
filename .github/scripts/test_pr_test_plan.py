@@ -56,6 +56,14 @@ class Fixture(unittest.TestCase):
 
 
 class SelectionTests(Fixture):
+    def test_settings_admission_runs_directly_in_flutter_vm(self):
+        path = 'asg/test/model_settings_admission_test.dart'
+        self.assertNotIn(path, planner.CANDIDATE_NATIVE_IMPORTERS)
+        self.assertNotIn(path, planner.NATIVE_ACCEPTANCE_BYTES)
+        self.write(path)
+        self.commit()
+        self.assertEqual(self.plan()['flutter_vm'], [path[4:]])
+
     def test_changed_helper_selects_direct_and_transitive_consumers(self):
         self.write('asg/test/shared.dart', 'const value = 1;\n')
         self.write('asg/test/middle.dart', "import 'shared.dart';\n")

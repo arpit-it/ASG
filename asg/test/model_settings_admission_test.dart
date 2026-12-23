@@ -8,7 +8,19 @@ import 'package:asg/models/local_model_config.dart';
 import 'package:asg/services/model_provider.dart';
 import 'package:asg/services/model_settings_store.dart';
 
-import 'source_candidate_native_acceptance_test.dart' show AtomicRecords;
+import 'package:asg/services/record_storage.dart';
+
+class AdmissionRecords implements RecordStorage {
+  final values = <String, String>{};
+  @override
+  String? getString(String key) => values[key];
+
+  @override
+  Future<bool> setString(String key, String value) async {
+    values[key] = value;
+    return true;
+  }
+}
 
 class AdmissionProvider implements ModelProvider {
   final output = StreamController<String>();
@@ -99,7 +111,7 @@ void main() {
     testWidgets('$cleanup cancellation cannot settle a fresh test completion', (
       tester,
     ) async {
-      final records = AtomicRecords();
+      final records = AdmissionRecords();
       late ModelSettingsController controller;
       Future<void>? retry;
       var factories = 0;
@@ -144,7 +156,7 @@ void main() {
     testWidgets('generate $action cannot subscribe its stale stream', (
       tester,
     ) async {
-      final records = AtomicRecords();
+      final records = AdmissionRecords();
       late ModelSettingsController controller;
       final provider = BoundaryAdmissionProvider(
         onGenerate: () {
@@ -174,7 +186,7 @@ void main() {
     testWidgets(
       'listen revocation cancels only the stale subscription replace=$replace',
       (tester) async {
-        final records = AtomicRecords();
+        final records = AdmissionRecords();
         late ModelSettingsController controller;
         Future<void>? retry;
         var factories = 0;
@@ -215,7 +227,7 @@ void main() {
     testWidgets('stale $boundary failure cannot terminate a newer request', (
       tester,
     ) async {
-      final records = AtomicRecords();
+      final records = AdmissionRecords();
       late ModelSettingsController controller;
       Future<void>? retry;
       var factories = 0;
@@ -261,7 +273,7 @@ void main() {
     testWidgets('factory $action refuses returned provider generation', (
       tester,
     ) async {
-      final records = AtomicRecords();
+      final records = AdmissionRecords();
       final provider = AdmissionProvider();
       late ModelSettingsController controller;
       controller = ModelSettingsController(
@@ -290,7 +302,7 @@ void main() {
   testWidgets('stale factory return cannot replace a newer test provider', (
     tester,
   ) async {
-    final records = AtomicRecords();
+    final records = AdmissionRecords();
     final stale = AdmissionProvider(), fresh = AdmissionProvider();
     var factories = 0;
     late ModelSettingsController controller;
@@ -325,7 +337,7 @@ void main() {
   testWidgets('disposal notification cannot admit a fresh connection test', (
     tester,
   ) async {
-    final records = AtomicRecords();
+    final records = AdmissionRecords();
     final before = Map.of(records.values);
     final provider = AdmissionProvider();
     var factories = 0;
@@ -354,7 +366,7 @@ void main() {
   test(
     'inventory refuses dispatch after its status update closes the controller',
     () async {
-      final records = AtomicRecords();
+      final records = AdmissionRecords();
       var requests = 0;
       final controller = AdmissionSettingsController(
         ModelSettingsStore(records),
@@ -378,7 +390,7 @@ void main() {
     testWidgets('initial connection status $action refuses provider dispatch', (
       tester,
     ) async {
-      final records = AtomicRecords();
+      final records = AdmissionRecords();
       final provider = AdmissionProvider();
       var factories = 0;
       final controller = AdmissionSettingsController(
@@ -390,7 +402,7 @@ void main() {
         inspectInventory: (_) async => 'unused',
       );
       controller.afterNotification = action == 'stop'
-          ? controller.stopTest
+          ? () => controller.stopTest()
           : controller.dispose;
       await controller.test(config);
       final dispatched = factories;
