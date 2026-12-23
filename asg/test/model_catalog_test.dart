@@ -49,12 +49,13 @@ Map<String, Object?> config({
 http.Response response(Object? value, [int status = 200]) =>
     http.Response(jsonEncode(value), status);
 ModelCatalogMetadata metadata({
+  String? pinnedRevision,
   int bytes = 5 * gib,
   String architecture = 'Qwen3_5ForConditionalGeneration',
   int bits = 4,
   int? declaredContextTokens,
 }) => ModelCatalogMetadata(
-  revision: revision,
+  revision: pinnedRevision ?? revision,
   license: 'apache-2.0',
   architecture: architecture,
   bits: bits,
@@ -79,8 +80,10 @@ ModelCatalogService service({
 );
 
 class WidgetCatalogService extends ModelCatalogService {
+  String? pinnedRevision;
   @override
   Future<ModelCatalogMetadata> check(ModelCatalogEntry entry) async => metadata(
+    pinnedRevision: pinnedRevision,
     bytes:
         entry.repository == ModelCatalogController.preferredRepositories.first
         ? 16 * gib
@@ -1201,8 +1204,9 @@ void main() {
           client: MockClient((r) async => http.Response('{}', 503)),
         ),
       );
+      final catalog = WidgetCatalogService();
       final c = ModelCatalogController(
-        service: WidgetCatalogService(),
+        service: catalog,
         probe: () async => host,
       );
       await tester.pumpWidget(
@@ -1230,7 +1234,19 @@ void main() {
       );
       final choose = find.byKey(ValueKey('choose-${preferred.repository}'));
       await reveal(tester, choose);
+      final stale = tester.widget<FilledButton>(choose).onPressed!;
+      final refreshed = 'b' * 40;
+      catalog.pinnedRevision = refreshed;
+      await c.check(preferred);
+      expect(c.metadata(preferred)?.revision, refreshed);
+      stale();
+      await tester.pumpAndSettle();
+      expect(choose, findsOneWidget);
+      await reveal(tester, choose);
+      final current = tester.widget<FilledButton>(choose).onPressed!;
       await tester.tap(choose);
+      // A queued second press must not dismiss Runtime Setup.
+      current();
       await tester.pumpAndSettle();
       for (final label in ['Model repository', 'Revision / branch']) {
         final input = find.byWidgetPredicate(
@@ -1239,7 +1255,7 @@ void main() {
         await reveal(tester, input);
         expect(
           tester.widget<TextField>(input).controller?.text,
-          label == 'Model repository' ? preferred.repository : revision,
+          label == 'Model repository' ? preferred.repository : refreshed,
         );
       }
       expect(runtimeHost.downloads, 0);
