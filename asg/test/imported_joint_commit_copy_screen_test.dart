@@ -67,6 +67,48 @@ void _largeView(WidgetTester tester) {
 }
 
 void main() {
+  testWidgets('retained Stop cannot cancel a later joint copy', (t) async {
+    _largeView(t);
+    final (records, joint, plan, parent, store) = await jointCopyFixture();
+    final host = JointCopyHost(), c = activeJointCopy(store, parent, host);
+    addTearDown(() {
+      closeJointCopy(joint, plan, parent);
+    });
+    await t.pumpWidget(
+      MaterialApp(home: ImportedJointCommitCopyScreen(controller: c)),
+    );
+    await t.pumpAndSettle();
+    await c.review('/output');
+    records.pendingGate = Completer<void>();
+    final first = c.prepare(c.draft!);
+    await t.pump();
+    final old = _press(t, 'Stop owned copy');
+    records.pendingGate!.complete();
+    await first;
+    await t.pumpAndSettle();
+    final completed = c.history!.lastPrepared!.request.digest;
+    await c.load();
+    await c.review('/other-output');
+    host.gate = Completer();
+    final second = c.prepare(c.draft!);
+    await t.pump();
+    expect(host.calls, 2);
+    final current = _press(t, 'Stop owned copy');
+    old();
+    await t.pump();
+    final staleCancels = host.cancels;
+    current();
+    await second;
+    await t.pumpAndSettle();
+    expect(staleCancels, 0);
+    expect(host.cancels, 1);
+    expect(c.history!.needsRecovery, isTrue);
+    expect(c.history!.lastPrepared!.request.digest, completed);
+    expect(store.readBusy, isFalse);
+    await t.pumpWidget(const SizedBox());
+    await c.cleanupFuture;
+  });
+
   for (final action in [
     'queued edit',
     'queued picker',
