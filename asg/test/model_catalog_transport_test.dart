@@ -9,9 +9,11 @@ import 'package:http/http.dart' as http;
 
 class _Client extends http.BaseClient {
   final headers = <Completer<http.StreamedResponse>>[];
+  final paths = <String>[];
   int closes = 0;
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) {
+    paths.add(request.url.path);
     final response = Completer<http.StreamedResponse>();
     headers.add(response);
     return response.future;
@@ -157,6 +159,85 @@ void main() {
       expect(client.closes, 1);
       service.close();
     });
+  }
+  for (final stopAtIndex in [true, false]) {
+    testWidgets(
+      stopAtIndex
+          ? 'closing a pinned index read prevents config dispatch'
+          : 'pinned config reader shares the original check deadline',
+      (tester) async {
+        final client = _Client();
+        final service = ModelCatalogService(client: client);
+        addTearDown(service.close);
+        final entry = codingModelCatalog.first;
+        final revision = 'a' * 40;
+        final prefix = '/${entry.repository}/resolve/$revision';
+        final failure = expectLater(
+          service.check(entry),
+          throwsA(isA<ModelCatalogFailure>()),
+        );
+        Future<void> respond(Object data) async {
+          await tester.pump(const Duration(seconds: 12));
+          client.headers.last.complete(
+            http.StreamedResponse(
+              Stream.value(utf8.encode(jsonEncode(data))),
+              200,
+            ),
+          );
+          await tester.pump();
+        }
+
+        await respond({
+          'id': entry.repository,
+          'sha': revision,
+          'siblings': [
+            for (final name in [
+              'config.json',
+              'tokenizer.json',
+              'model.safetensors.index.json',
+              'part.safetensors',
+            ])
+              {'rfilename': name, 'size': 100},
+          ],
+        });
+        final expected = [
+          '/api/models/${entry.repository}',
+          '$prefix/model.safetensors.index.json',
+        ];
+        expect(client.paths, expected);
+        if (!stopAtIndex) {
+          await respond({
+            'weight_map': {'layer': 'part.safetensors'},
+          });
+          expected.add('$prefix/config.json');
+          expect(client.paths, expected);
+        }
+        final body = _Body();
+        client.headers.last.complete(body.response());
+        await tester.pump();
+        expect(body.stream.hasListener, isTrue);
+        if (stopAtIndex) {
+          service.close();
+        } else {
+          // 24 seconds spent on prior stages. Neither local 15s timer
+          // should be responsible for cancelling the final reader.
+          await tester.pump(const Duration(seconds: 10));
+          expect(body.cancellations, 0);
+          expect(client.closes, 0);
+          await tester.pump(const Duration(seconds: 1));
+        }
+        await tester.pump();
+        expect(body.cancellations, 1);
+        expect(client.closes, 1);
+        await failure;
+        body.stream.add(
+          utf8.encode('{"weight_map":{"layer":"part.safetensors"}}'),
+        );
+        unawaited(body.stream.close());
+        await tester.pump();
+        expect(client.paths, expected);
+      },
+    );
   }
   testWidgets('idle and oversized bodies cancel; retry succeeds', (
     tester,
