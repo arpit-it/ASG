@@ -706,6 +706,14 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
     return ++_generation;
   }
 
+  Future<void> Function()? get recoveryAction {
+    if (!canRecover) return null;
+    final generation = _generation;
+    return () async {
+      if (generation == _generation) await recover();
+    };
+  }
+
   Future<void> Function()? get stopAction {
     if (!canStop) return null;
     final generation = _generation;

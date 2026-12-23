@@ -287,6 +287,33 @@ void main() {
     expect(current, returnsNormally);
   });
 
+  testWidgets('owned recovery requires a fresh retry after refusal', (t) async {
+    final host = f.Host()
+      ..review = (r) async => f.reviewed(r, reason: 'cleanup_uncertain');
+    host.confirmsRecovery = false;
+    final c = f.controller(ready(), host);
+    await t.pumpWidget(
+      MaterialApp(home: ImportedLinkedDartDiagnosticsScreen(controller: c)),
+    );
+    await t.pumpAndSettle();
+    await f.sdkReady(c);
+    await t.pumpAndSettle();
+    final button = find.widgetWithText(OutlinedButton, 'Recover owned cleanup');
+    final stale = t.widget<OutlinedButton>(button).onPressed!;
+    await c.recover();
+    expect(host.recoveries, 1);
+    host.confirmsRecovery = true;
+    stale();
+    await t.pumpAndSettle();
+    expect(host.recoveries, 1);
+    expect(c.store.readBusy, isTrue);
+    await t.tap(button);
+    await t.pumpAndSettle();
+    expect(host.recoveries, 2);
+    expect(c.store.readBusy, isFalse);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('retained recovery cannot release a replacement owner', (
     t,
   ) async {
