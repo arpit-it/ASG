@@ -476,6 +476,7 @@ class RuntimeSetupController extends BaseController {
         'A runtime is already running. Stop it before an experimental CPU launch.',
       );
     }
+    if (_pendingStops != 0) return;
     _stopRequested = false;
     invalidateCapabilities();
     _cpuLaunching = true;
@@ -577,6 +578,7 @@ class RuntimeSetupController extends BaseController {
   bool get _startupCancelled => isDisposed || _stopRequested;
 
   Future<void> start(RuntimeSetup values) => _action(() async {
+    if (_pendingStops != 0) return;
     _stopRequested = false;
     final candidate = _selected;
     if (candidate == null || !candidate.supported) {

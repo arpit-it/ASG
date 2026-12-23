@@ -230,6 +230,16 @@ class CpuLaunchRuntimeHost extends FakeRuntimeHost
   }
 }
 
+class DelayedCpuStopHost extends CpuLaunchRuntimeHost {
+  final release = Completer<void>();
+
+  @override
+  Future<void> stop() async {
+    await super.stop();
+    await release.future;
+  }
+}
+
 class OrderedPickerHost extends FakeRuntimeHost {
   final first = Completer<String?>();
   int requests = 0;
@@ -969,6 +979,23 @@ void main() {
     python: ' /python with spaces ',
     modelPath: ' /models/checkpoint ',
   );
+  test(
+    'CPU launch stays blocked until Stop finishes after ownership clears',
+    () async {
+      final host = DelayedCpuStopHost()..ownsProcess = true;
+      final c = await controller(host, api: connection(ready: () => false));
+      addTearDown(c.dispose);
+      final stopping = c.stop();
+      expect(host.ownsProcess, isFalse);
+      await c.startCpuRuntime(cpuValues, 'model', experimentalCpu: true);
+      expect(host.launches, 0);
+      host.release.complete();
+      await stopping;
+      await c.startCpuRuntime(cpuValues, 'model', experimentalCpu: true);
+      expect(host.launches, 1);
+    },
+  );
+
   test(
     'CPU launch validates consent, inputs and bounds before side effects',
     () async {
@@ -2159,6 +2186,34 @@ void main() {
     expect(find.textContaining('token=secret'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
+
+  test(
+    'Start waits for managed Stop before accepting a fresh launch',
+    () async {
+      final host = CancelledLaunchHost()
+        ..ownsProcess = true
+        ..failStop = false
+        ..stopGate = Completer<void>();
+      final c = await controller(
+        host,
+        api: connection(ready: () => host.launches > 0, path: '/models'),
+      );
+      addTearDown(c.dispose);
+      await c.inspect('/models');
+      final prefs = await SharedPreferences.getInstance();
+      final before = prefs.getString('studio.runtimeSetup.v1');
+      final stopping = c.stop();
+      await host.stopping.future.timeout(const Duration(seconds: 1));
+      const setup = RuntimeSetup(python: '/python');
+      await c.start(setup).timeout(const Duration(seconds: 2));
+      expect(host.launches, 0);
+      expect(prefs.getString('studio.runtimeSetup.v1'), before);
+      host.stopGate!.complete();
+      await stopping;
+      await c.start(setup).timeout(const Duration(seconds: 2));
+      expect(host.launches, 1);
+    },
+  );
 
   test('Stop retires a pending Connect check before saving', () async {
     final started = Completer<void>();
