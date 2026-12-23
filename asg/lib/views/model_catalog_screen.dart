@@ -253,7 +253,13 @@ class _ModelCatalogScreenState extends State<ModelCatalogScreen> {
                       ? null
                       : () {
                           final choice = controller.choose(entry);
-                          if (choice != null) Navigator.pop(context, choice);
+                          if (choice == null ||
+                              !identical(choice.metadata, info) ||
+                              !context.mounted ||
+                              ModalRoute.of(context)?.isCurrent != true) {
+                            return;
+                          }
+                          Navigator.pop(context, choice);
                         },
                   child: const Text('Use in download form'),
                 ),
