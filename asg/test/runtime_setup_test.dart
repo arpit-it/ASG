@@ -1255,6 +1255,27 @@ void main() {
       });
     }
     test(
+      'picker cancellation preserves discovery errors python=$python',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final host = PickerRuntimeHost()
+          ..fail = false
+          ..cancel = true;
+        final c = await controller(host);
+        addTearDown(c.dispose);
+        Future<String?> pick() =>
+            python ? c.choosePython() : c.chooseDirectory();
+        await c.discover('/python');
+        final error = c.error;
+        expect(error, contains('Could not inspect runtime capabilities'));
+        expect(await pick(), isNull);
+        expect(c.error, error);
+        host.cancel = false;
+        expect(await pick(), python ? '/python' : '/models');
+        expect(c.error, isNull);
+      },
+    );
+    test(
       '${python ? 'Python' : 'model folder'} picker errors are private and retryable',
       () async {
         SharedPreferences.setMockInitialValues({});
