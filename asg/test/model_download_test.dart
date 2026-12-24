@@ -63,6 +63,30 @@ class ControlledTransfer extends setup.FakeRuntimeHost
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  test('unsupported resume never starts a new transfer', () async {
+    final host = setup.DownloadRuntimeHost()..fail = false;
+    final c = await setup.controller(host);
+    addTearDown(c.dispose);
+    await c.inspect('/existing');
+    final selected = c.selected;
+    final saved = c.setup;
+    const values = RuntimeSetup(
+      repository: 'owner/model',
+      downloadParent: '/models',
+    );
+    await c.download(values, resume: true);
+    expect(host.downloads, 0);
+    expect(host.scans, 1);
+    expect(c.error, contains('Resume'));
+    expect(c.selected, same(selected));
+    expect(c.setup, same(saved));
+    expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+    await c.download(values);
+    expect(host.downloads, 1);
+    expect(c.error, isNull);
+    expect(c.selected?.path, '/models/downloaded');
+  });
+
   test(
     'controller interruption retains settings and never scans partial files',
     () async {
