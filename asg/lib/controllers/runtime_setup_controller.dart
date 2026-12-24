@@ -505,10 +505,13 @@ class RuntimeSetupController extends BaseController {
     if (_pendingStops != 0) return;
     _stopRequested = false;
     invalidateCapabilities();
+    if (_startupCancelled) return;
     _cpuLaunching = true;
     _status = 'Starting experimental CPU process…';
     update();
     try {
+      // A listener can stop or close setup during the starting notification.
+      if (_startupCancelled) return;
       await (target as CpuRuntimeLaunchHost).startCpuRuntime(
         RuntimeSetup(
           python: values.python.trim(),
