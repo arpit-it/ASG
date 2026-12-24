@@ -463,6 +463,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.ensureVisible(python);
       await tester.pumpAndSettle();
+      final input = tester.widget<TextField>(python).controller!;
+      input.selection = const TextSelection.collapsed(offset: 0);
+      await tester.pump();
+      expect(c.capabilities, isNotNull);
       await tester.enterText(python, '/changed python');
       await tester.pumpAndSettle();
       expect(c.capabilities, isNull);

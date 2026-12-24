@@ -192,6 +192,10 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Observed weight bytes on disk: 1234'), findsOneWidget);
       await reveal(t, field(label));
+      final input = t.widget<TextField>(field(label)).controller!;
+      input.selection = const TextSelection.collapsed(offset: 0);
+      await t.pump();
+      expect(find.text('Observed weight bytes on disk: 1234'), findsOneWidget);
       await t.enterText(
         field(label),
         label.startsWith('Optional') ? '2000' : '/changed',
