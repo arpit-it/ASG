@@ -129,6 +129,30 @@ void main() {
       });
     }
   }
+  test('Git resume preserves settings and never dispatches', () async {
+    final host = PrivateFailureTransfer();
+    addTearDown(host.updates.close);
+    final c = await setup.controller(host);
+    addTearDown(c.dispose);
+    await c.inspect('/existing');
+    final selected = c.selected;
+    final saved = c.setup;
+    await c.download(
+      const RuntimeSetup(repository: 'https://example.org/owner/model.git'),
+      resume: true,
+    );
+    expect(host.resumes, 0);
+    expect(c.error, contains('Hugging Face'));
+    expect(c.setup, same(saved));
+    expect(c.selected, same(selected));
+    expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+    await c.download(
+      const RuntimeSetup(repository: 'https://huggingface.co/owner/model'),
+      resume: true,
+    );
+    expect(host.resumes, 1);
+  });
+
   test('unsupported resume never starts a new transfer', () async {
     final host = setup.DownloadRuntimeHost()..fail = false;
     final c = await setup.controller(host);
