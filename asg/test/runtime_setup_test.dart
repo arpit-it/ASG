@@ -1932,6 +1932,35 @@ void main() {
     expect(host.downloads, 0);
     c.dispose();
   });
+  for (final phase in ['scan', 'save', 'transfer', 'rescan']) {
+    test('closing setup blocks new model work at $phase', () async {
+      final host = DownloadRuntimeHost()..fail = false;
+      final c = await controller(host);
+      addTearDown(c.dispose);
+      var notifications = 0;
+      c.addListener(() {
+        notifications++;
+        final close = switch (phase) {
+          'transfer' => c.status.startsWith('Downloading model artifacts'),
+          'rescan' => host.downloads == 1,
+          _ => notifications == 2, // Capability invalidation after busy.
+        };
+        if (close) c.dispose();
+      });
+      if (phase == 'scan') {
+        await c.inspect('/models');
+      } else {
+        await c.download(const RuntimeSetup(repository: 'owner/model'));
+      }
+      expect(c.isDisposed, isTrue);
+      expect(host.downloads, phase == 'rescan' ? 1 : 0);
+      expect(host.scans, 0);
+      if (phase == 'save') {
+        expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+      }
+    });
+  }
+
   test('download is explicit and validated before selection', () async {
     final host = FakeRuntimeHost();
     final c = await controller(host);

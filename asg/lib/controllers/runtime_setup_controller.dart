@@ -269,6 +269,7 @@ class RuntimeSetupController extends BaseController {
 
   Future<void> inspect(String path) => _action(() async {
     invalidateCapabilities();
+    if (isDisposed) return;
     final found = await _scan(path);
     if (isDisposed) return;
     _candidates = found;
@@ -564,6 +565,7 @@ class RuntimeSetupController extends BaseController {
     bool resume = false,
   }) => _action(() async {
     invalidateCapabilities();
+    if (isDisposed) return;
     ModelRepository.parse(values.repository);
     await _saveSetup(values);
     // The settings write may finish after closure; it grants no new transfer.
@@ -571,6 +573,7 @@ class RuntimeSetupController extends BaseController {
     _setup = values;
     _status = 'Downloading model artifacts. This may be a large transfer; see the log.';
     update();
+    if (isDisposed) return;
     final String path;
     try {
       path = resume && _transfer != null
@@ -599,6 +602,7 @@ class RuntimeSetupController extends BaseController {
     }
     if (isDisposed) return;
     invalidateCapabilities();
+    if (isDisposed) return;
     final found = await _scan(path);
     if (isDisposed) return;
     _candidates = found;
