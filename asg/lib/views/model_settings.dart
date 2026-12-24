@@ -147,6 +147,14 @@ class _ModelSettingsState extends State<ModelSettings> {
     super.dispose();
   }
 
+  bool get canEditPreference =>
+      mounted && !controller.busy && !controller.settingsLoadFailed;
+
+  void changePrototypeEdits(bool disabled) {
+    if (!canEditPreference) return;
+    setState(() => disablePrototypeEdits = disabled);
+  }
+
   VoidCallback? presetAction(VoidCallback action) {
     final selected = controller.selectedPreset;
     final target = controller.presets
@@ -193,7 +201,7 @@ class _ModelSettingsState extends State<ModelSettings> {
           SwitchListTile(
             title: const Text('Disable model-assisted prototype edits'),
             value: disablePrototypeEdits,
-            onChanged: (value) => setState(() => disablePrototypeEdits = value),
+            onChanged: canEditPreference ? changePrototypeEdits : null,
           ),
           DropdownButtonFormField<int>(
             key: ValueKey(chatOutputTokens),
@@ -206,10 +214,10 @@ class _ModelSettingsState extends State<ModelSettings> {
                       DropdownMenuItem(value: value, child: Text('$value')),
                 )
                 .toList(),
-            onChanged: controller.busy || controller.settingsLoadFailed
+            onChanged: !canEditPreference
                 ? null
                 : (value) {
-                    if (value != null) {
+                    if (canEditPreference && value != null) {
                       controller.connectionDraftChanged();
                       setState(() => chatOutputTokens = value);
                     }
