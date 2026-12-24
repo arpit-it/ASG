@@ -1069,6 +1069,36 @@ void main() {
     python: ' /python with spaces ',
     modelPath: ' /models/checkpoint ',
   );
+
+  for (final close in [false, true]) {
+    test(
+      'CPU dispatch honours synchronous cancellation close=$close',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final host = CpuLaunchRuntimeHost();
+        final c = await controller(host);
+        addTearDown(c.dispose);
+        var cancelled = false;
+        Future<void>? stopping;
+        c.addListener(() {
+          if (cancelled || !c.status.startsWith('Starting experimental CPU')) {
+            return;
+          }
+          cancelled = true;
+          if (close) {
+            c.dispose();
+          } else {
+            stopping = c.stop();
+          }
+        });
+        await c.startCpuRuntime(cpuValues, 'model', experimentalCpu: true);
+        await stopping;
+        expect(cancelled, isTrue);
+        expect(host.launches, 0);
+        expect(host.ownsProcess, isFalse);
+      },
+    );
+  }
   test(
     'CPU launch stays blocked until Stop finishes after ownership clears',
     () async {
