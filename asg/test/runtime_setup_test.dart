@@ -134,6 +134,30 @@ class StartRuntimeHost extends FakeRuntimeHost {
   }
 }
 
+class ChangingCheckpointHost extends FakeRuntimeHost {
+  String change = '';
+  int launches = 0;
+
+  @override
+  Future<List<ModelCandidate>> scan(String path) async => [
+    for (var i = 0; i < (change == 'duplicate' ? 2 : 1); i++)
+      ModelCandidate(
+        path: path,
+        name: change == 'name' ? 'replacement' : 'original',
+        quantized: change == 'quantization',
+        weightBytes: change == 'size' ? 2048 : 1024,
+        detail: 'Fixture',
+        supported: true,
+      ),
+  ];
+
+  @override
+  Future<void> start(RuntimeSetup setup, String modelId) async {
+    launches++;
+    throw StateError('Fixture stops before loading weights');
+  }
+}
+
 class ScanRuntimeHost extends FakeRuntimeHost {
   bool fail = false;
   Completer<void>? gate;
@@ -699,6 +723,39 @@ void main() {
       expect(host.ownsProcess, isFalse);
     },
   );
+
+  test('ambiguous checkpoint rescan cannot launch or write setup', () async {
+    SharedPreferences.setMockInitialValues({});
+    final host = ChangingCheckpointHost();
+    final c = await controller(host);
+    addTearDown(c.dispose);
+    await c.inspect('/models');
+    host.change = 'duplicate';
+    await c.start(const RuntimeSetup());
+    expect(host.launches, 0);
+    expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+    expect(c.error, contains('Scan'));
+  });
+
+  for (final change in ['name', 'quantization', 'size']) {
+    test('checkpoint metadata change blocks launch: $change', () async {
+      SharedPreferences.setMockInitialValues({});
+      final host = ChangingCheckpointHost();
+      final c = await controller(host);
+      addTearDown(c.dispose);
+      await c.inspect('/models');
+      final setup = c.setup;
+      host.change = change;
+      await c.start(const RuntimeSetup());
+      expect(host.launches, 0);
+      expect(c.setup, same(setup));
+      expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+      expect(c.error, contains('Scan'));
+      await c.inspect('/models');
+      await c.start(const RuntimeSetup());
+      expect(host.launches, 1);
+    });
+  }
 
   for (final action in ['inspect', 'download', 'start']) {
     test('scan failure is private and retryable during $action', () async {
