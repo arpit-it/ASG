@@ -195,6 +195,60 @@ void main() {
     },
   );
 
+  for (final name in [true, false]) {
+    testWidgets('overlong profile text remains editable name=$name', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: ModelSettings(store: store)),
+        ),
+      );
+      tester
+          .widget<DropdownButton<String>>(find.byType(DropdownButton<String>))
+          .onChanged!('Selected');
+      await tester.pumpAndSettle();
+      if (!name) {
+        final expand = find.text('Unverified model profile notes');
+        await tester.ensureVisible(expand);
+        await tester.tap(expand);
+        await tester.pumpAndSettle();
+      }
+      final field = name
+          ? find.byWidgetPredicate(
+              (w) =>
+                  w is TextField &&
+                  w.decoration?.labelText == 'New preset name',
+            )
+          : find.byKey(const ValueKey('Model revision note'));
+      final save = find.widgetWithText(
+        OutlinedButton,
+        name ? 'Save new preset' : 'Save profile notes only',
+      );
+      Future<void> submit(String value) async {
+        await tester.ensureVisible(field);
+        await tester.enterText(field, value);
+        await tester.ensureVisible(save);
+        await tester.tap(save);
+        await tester.pumpAndSettle();
+      }
+
+      final before = records.writes;
+      final boundary = 'a' * (name ? 64 : 256);
+      final invalid = '${boundary}b';
+      await submit(invalid);
+      expect(records.writes, before);
+      expect(tester.widget<TextField>(field).controller!.text, invalid);
+      await submit(boundary);
+      final presets = store.loadPresets();
+      expect(
+        name ? presets.last.name : presets.first.profileNotes!.revision,
+        boundary,
+      );
+      expect(presets.first.testObservation!.toJson(), observation.toJson());
+    });
+  }
+
   for (final invalid in ['10485760', '0x100', '0', '1048577', '1.5']) {
     testWidgets('declared context retains invalid input $invalid', (
       tester,

@@ -35,8 +35,8 @@ class ModelProfileNotesFields extends StatelessWidget {
           controller: fields[i],
           enabled: enabled,
           maxLength: i == 5 ? 7 : 256,
-          // Never truncate a pasted count into a different valid declaration.
-          maxLengthEnforcement: i == 5 ? MaxLengthEnforcement.none : null,
+          // Keep overlong input intact for validation and correction.
+          maxLengthEnforcement: MaxLengthEnforcement.none,
           keyboardType: i == 5 ? TextInputType.number : TextInputType.text,
           decoration: InputDecoration(labelText: labels[i]),
         ),
