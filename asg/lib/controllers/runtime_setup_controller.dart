@@ -570,9 +570,14 @@ class RuntimeSetupController extends BaseController {
         'Resume is unavailable on this host. No new download was started.',
       );
     }
+    final repository = ModelRepository.parse(values.repository);
+    if (resume && !repository.huggingFace) {
+      throw StateError(
+        'Resume is available for Hugging Face artifact downloads only.',
+      );
+    }
     invalidateCapabilities();
     if (isDisposed) return;
-    ModelRepository.parse(values.repository);
     await _saveSetup(values);
     // The settings write may finish after closure; it grants no new transfer.
     if (isDisposed) return;
