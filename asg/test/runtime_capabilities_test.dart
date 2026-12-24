@@ -344,6 +344,7 @@ void main() {
     expect(host.downloads, 0);
     c.invalidateCapabilities();
     expect(c.capabilities, isNull);
+    expect(c.status, contains('Inspection discarded'));
     await c.discover('/python');
     await c.inspect('/models');
     expect(c.capabilities, isNull);

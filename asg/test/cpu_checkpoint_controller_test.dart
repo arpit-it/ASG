@@ -167,6 +167,7 @@ void main() {
     expect(c.cpuCheckpointInspection, isNotNull);
     c.invalidateCapabilities();
     expect(c.cpuCheckpointInspection, isNull);
+    expect(c.status, contains('Inspection discarded'));
     await c.inspectCpuCheckpoint('/python', '/model', experimentalCpu: true);
     await c.inspect('/changed');
     expect(c.cpuCheckpointInspection, isNull);

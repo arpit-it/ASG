@@ -297,10 +297,17 @@ class RuntimeSetupController extends BaseController {
       'Inspecting host, dependencies and device availability without loading weights…';
   static const _checkpointInspection =
       'Inspecting experimental CPU checkpoint structure and disk bytes without loading weights…';
+  static const _hostInspected =
+      'Host, dependency and device inspection complete. Model loading and memory adequacy remain unverified.';
+  static const _checkpointInspected =
+      'Experimental CPU checkpoint inspected. ${CpuCheckpointInspection.scope}';
   int _discoveryEpoch = 0;
 
   void invalidateCapabilities() {
-    if (_status == _hostInspection || _status == _checkpointInspection) {
+    if (_status == _hostInspection ||
+        _status == _checkpointInspection ||
+        _status == _hostInspected ||
+        _status == _checkpointInspected) {
       _status =
           'Inspection discarded. Run the check again for the current inputs.';
     }
@@ -329,7 +336,7 @@ class RuntimeSetupController extends BaseController {
       if (isDisposed || epoch != _discoveryEpoch) return;
       _capabilities = report;
       _memory = memory;
-      _status = 'Host, dependency and device inspection complete. Model loading and memory adequacy remain unverified.';
+      _status = _hostInspected;
     } catch (_) {
       if (isDisposed || epoch != _discoveryEpoch) return;
       _status = 'Capability discovery failed.';
@@ -376,8 +383,7 @@ class RuntimeSetupController extends BaseController {
           );
       if (isDisposed || epoch != _discoveryEpoch) return;
       _cpuCheckpointInspection = report;
-      _status =
-          'Experimental CPU checkpoint inspected. ${CpuCheckpointInspection.scope}';
+      _status = _checkpointInspected;
     } catch (_) {
       if (isDisposed || epoch != _discoveryEpoch) return;
       _status = 'Experimental CPU checkpoint inspection failed.';
