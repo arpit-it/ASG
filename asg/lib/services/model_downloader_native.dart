@@ -21,6 +21,11 @@ class NativeModelDownloader {
     _events.add(value);
   }
 
+  void clearInactiveProgress() {
+    if (_reserved || progress.phase == DownloadPhase.idle) return;
+    _publish(const ModelDownloadProgress());
+  }
+
   Future<void> run(
     String python,
     String script,

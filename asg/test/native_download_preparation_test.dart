@@ -26,6 +26,29 @@ class _Records implements RecordStorage {
 }
 
 void main() {
+  test('Git preparation clears previous artifact failure', () async {
+    final host = NativeRuntimeHost();
+    await expectLater(
+      host.download(
+        const RuntimeSetup(repository: 'owner/model', downloadParent: ''),
+      ),
+      throwsFormatException,
+    );
+    expect(host.downloadProgress.problem, isNotNull);
+    final next = host.downloadEvents.first.timeout(const Duration(seconds: 2));
+    await expectLater(
+      host.download(
+        const RuntimeSetup(
+          repository: 'https://example.org/owner/model.git',
+          downloadParent: '',
+        ),
+      ),
+      throwsFormatException,
+    );
+    expect(host.downloadProgress.problem, isNull);
+    expect((await next).phase, DownloadPhase.idle);
+  }, skip: !Platform.isMacOS);
+
   for (final pause in [true, false]) {
     for (final fail in [true, false]) {
       test('terminal event preserves result pause=$pause fail=$fail', () async {
