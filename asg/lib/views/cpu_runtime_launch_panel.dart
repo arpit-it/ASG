@@ -79,6 +79,19 @@ class _CpuRuntimeLaunchPanelState extends State<CpuRuntimeLaunchPanel>
   Widget build(BuildContext context) {
     super.build(context);
     final c = widget.controller;
+    bool canLaunch() =>
+        mounted &&
+        !c.busy &&
+        !c.health.ready &&
+        !c.host.ownsProcess &&
+        consent &&
+        validCeiling &&
+        validDeadline &&
+        validThreads &&
+        widget.python.text.trim().isNotEmpty &&
+        checkpoint.text.trim().isNotEmpty &&
+        model.text.trim().isNotEmpty;
+
     return Card(
       child: ExpansionTile(
         title: const Text('Experimental CPU launch'),
@@ -171,29 +184,22 @@ class _CpuRuntimeLaunchPanelState extends State<CpuRuntimeLaunchPanel>
                 : (v) => setState(() => consent = v ?? false),
           ),
           OutlinedButton.icon(
-            onPressed:
-                c.busy ||
-                    c.health.ready ||
-                    c.host.ownsProcess ||
-                    !consent ||
-                    !validCeiling ||
-                    !validDeadline ||
-                    !validThreads ||
-                    widget.python.text.trim().isEmpty ||
-                    checkpoint.text.trim().isEmpty ||
-                    model.text.trim().isEmpty
+            onPressed: !canLaunch()
                 ? null
-                : () => c.startCpuRuntime(
-                    RuntimeSetup(
-                      python: widget.python.text,
-                      modelPath: checkpoint.text,
-                    ),
-                    model.text,
-                    experimentalCpu: consent,
-                    threads: threadCount!,
-                    maxWeightBytes: maxBytes,
-                    loadTimeout: Duration(seconds: loadSeconds!),
-                  ),
+                : () {
+                    if (!canLaunch()) return;
+                    c.startCpuRuntime(
+                      RuntimeSetup(
+                        python: widget.python.text,
+                        modelPath: checkpoint.text,
+                      ),
+                      model.text,
+                      experimentalCpu: consent,
+                      threads: threadCount!,
+                      maxWeightBytes: maxBytes,
+                      loadTimeout: Duration(seconds: loadSeconds!),
+                    );
+                  },
             icon: const Icon(Icons.play_arrow),
             label: const Text('Launch experimental CPU'),
           ),

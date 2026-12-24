@@ -59,6 +59,14 @@ class _CpuCheckpointInspectionPanelState
   Widget build(BuildContext context) {
     final controller = widget.controller;
     final report = controller.cpuCheckpointInspection;
+    bool canInspect() =>
+        mounted &&
+        !controller.busy &&
+        consent &&
+        widget.python.text.trim().isNotEmpty &&
+        checkpoint.text.trim().isNotEmpty &&
+        validCeiling;
+
     return Card(
       child: ExpansionTile(
         title: const Text('Experimental CPU checkpoint inspection'),
@@ -109,19 +117,17 @@ class _CpuCheckpointInspectionPanelState
                   },
           ),
           OutlinedButton.icon(
-            onPressed:
-                controller.busy ||
-                    !consent ||
-                    widget.python.text.trim().isEmpty ||
-                    checkpoint.text.trim().isEmpty ||
-                    !validCeiling
+            onPressed: !canInspect()
                 ? null
-                : () => controller.inspectCpuCheckpoint(
-                    widget.python.text,
-                    checkpoint.text,
-                    experimentalCpu: consent,
-                    maxWeightBytes: maxBytes,
-                  ),
+                : () {
+                    if (!canInspect()) return;
+                    controller.inspectCpuCheckpoint(
+                      widget.python.text,
+                      checkpoint.text,
+                      experimentalCpu: consent,
+                      maxWeightBytes: maxBytes,
+                    );
+                  },
             icon: const Icon(Icons.fact_check_outlined),
             label: const Text('Inspect CPU checkpoint'),
           ),

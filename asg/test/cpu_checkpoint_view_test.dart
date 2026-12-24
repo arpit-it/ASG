@@ -68,6 +68,34 @@ Future<void> consent(WidgetTester t) async {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets('retained inspect rejects invalid weight limit', (t) async {
+    final host = cpu.InspectionHost();
+    await open(t, host);
+    await inputs(t);
+    await consent(t);
+    final limit = field('Optional maximum weight bytes on disk');
+    await reveal(t, limit);
+    await t.enterText(limit, '123');
+    await t.pumpAndSettle();
+    final stale = t.widget<OutlinedButton>(inspect).onPressed!;
+    await t.enterText(limit, '1.5');
+    await t.pumpAndSettle();
+    stale();
+    await t.pumpAndSettle();
+    expect(host.inspections, 0);
+    await t.enterText(limit, '456');
+    await t.pumpAndSettle();
+    await consent(t);
+    stale();
+    await t.pumpAndSettle();
+    expect(host.inspections, 0);
+    await consent(t);
+    t.widget<OutlinedButton>(inspect).onPressed!();
+    await t.pumpAndSettle();
+    expect(host.inspections, 1);
+    expect(host.ceiling, 456);
+  });
+
   testWidgets(
     'consent and exact ceiling gate no-load inspection without changing setup',
     (t) async {

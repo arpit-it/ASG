@@ -61,6 +61,38 @@ Future<void> inputs(WidgetTester t) async {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets('retained launch rejects invalid weight limit', (t) async {
+    final host = fixture.CpuLaunchRuntimeHost();
+    await open(t, host);
+    await inputs(t);
+
+    final limit = field('CPU launch maximum weight bytes on disk (optional)');
+    await reveal(t, limit);
+    await t.enterText(limit, '123');
+    await t.pumpAndSettle();
+    final stale = t.widget<OutlinedButton>(launch).onPressed!;
+    await t.enterText(limit, '1.5');
+    await t.pumpAndSettle();
+    stale();
+    await t.pumpAndSettle();
+    expect(host.launches, 0);
+    await t.enterText(limit, '456');
+    await t.pumpAndSettle();
+    await reveal(t, consent);
+    await t.tap(consent);
+    await t.pumpAndSettle();
+    stale();
+    await t.pumpAndSettle();
+    expect(host.launches, 0);
+    await reveal(t, consent);
+    await t.tap(consent);
+    await t.pumpAndSettle();
+    t.widget<OutlinedButton>(launch).onPressed!();
+    await t.pumpAndSettle();
+    expect(host.launches, 1);
+    expect(host.ceiling, 456);
+  });
+
   testWidgets(
     'consent and independent inputs gate trimmed bounded launch without persistence',
     (t) async {
