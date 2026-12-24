@@ -724,6 +724,30 @@ void main() {
     },
   );
 
+  for (final duringScan in [false, true]) {
+    test(
+      'managed start preserves owned process duringScan=$duringScan',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final host = ChangingCheckpointHost();
+        final c = await controller(host);
+        addTearDown(c.dispose);
+        await c.inspect('/models');
+        final setup = c.setup;
+        host.ownsProcess = !duringScan;
+        final pending = c.start(const RuntimeSetup());
+        host.ownsProcess = true;
+        await pending;
+        expect(host.launches, 0);
+        expect(host.stops, 0);
+        expect(host.ownsProcess, isTrue);
+        expect(c.setup, same(setup));
+        expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+        expect(c.error, contains('already running'));
+      },
+    );
+  }
+
   test('ambiguous checkpoint rescan cannot launch or write setup', () async {
     SharedPreferences.setMockInitialValues({});
     final host = ChangingCheckpointHost();

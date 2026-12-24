@@ -603,6 +603,14 @@ class RuntimeSetupController extends BaseController {
   });
   bool get _startupCancelled => isDisposed || _stopRequested;
 
+  void _requireAvailableRuntime() {
+    if (_health.ready || host.ownsProcess) {
+      throw StateError(
+        'A runtime is already running. Use it or stop it before starting another. Externally started runtimes must be stopped in their terminal.',
+      );
+    }
+  }
+
   Future<void> start(RuntimeSetup values) => _action(() async {
     if (_pendingStops != 0) return;
     _stopRequested = false;
@@ -610,15 +618,12 @@ class RuntimeSetupController extends BaseController {
     if (candidate == null || !candidate.supported) {
       throw StateError('Scan and select a compatible checkpoint first.');
     }
-    if (_health.ready) {
-      throw StateError(
-        'A runtime is already running. Use it or stop it before starting another. Externally started runtimes must be stopped in their terminal.',
-      );
-    }
+    _requireAvailableRuntime();
     _loadSavedConnection();
     // Revalidate immediately before launch, in case files changed after scanning.
     final validated = await _scan(candidate.path);
     if (_startupCancelled) return;
+    _requireAvailableRuntime();
     final matches = validated
         .where((m) => m.path == candidate.path)
         .take(2)
@@ -644,6 +649,7 @@ class RuntimeSetupController extends BaseController {
     await _saveSetup(saved);
     if (_startupCancelled) return;
     _setup = saved;
+    _requireAvailableRuntime();
     final config = LocalModelConfig(
       baseUrl: 'http://127.0.0.1:8765/v1',
       model: candidate.name,
