@@ -274,7 +274,10 @@ class RuntimeSetupController extends BaseController {
         '${found.length} model folder(s) found. Select a compatible checkpoint.';
   });
   void select(ModelCandidate value) {
-    if (!busy && value.supported) {
+    if (!isDisposed &&
+        !busy &&
+        value.supported &&
+        _candidates.any((candidate) => identical(candidate, value))) {
       invalidateCapabilities();
       _selected = value;
       update();
