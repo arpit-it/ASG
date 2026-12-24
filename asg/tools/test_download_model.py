@@ -20,8 +20,32 @@ spec.loader.exec_module(module)
 
 class DownloadTests(unittest.TestCase):
     def hub(self, download):
-        info = types.SimpleNamespace(sha='pinned', siblings=[types.SimpleNamespace(rfilename=n, size=s) for n,s in [('model.safetensors',1024),('config.json',2),('bad.py',100),('../escape.json',1)]])
+        info = types.SimpleNamespace(sha='a' * 40, siblings=[types.SimpleNamespace(rfilename=n, size=s) for n,s in [('model.safetensors',1024),('config.json',2),('bad.py',100),('../escape.json',1)]])
         return types.SimpleNamespace(HfApi=lambda: types.SimpleNamespace(model_info=lambda *a,**kw: info), snapshot_download=download)
+
+    def test_invalid_resolution_never_prepares_or_downloads(self):
+        for resolved in (None, '', 'main', 'a' * 39, 'z' * 40, 'b' * 40):
+            with self.subTest(resolved=resolved), tempfile.TemporaryDirectory() as root:
+                target = Path(root) / 'model'
+                hub = self.hub(lambda **kw: self.fail('Unexpected transfer'))
+                hub.HfApi().model_info().sha = resolved
+                with self.assertRaisesRegex(ValueError, 'revision'):
+                    requested = 'a' * 40 if resolved == 'b' * 40 else 'main'
+                    module.transfer('owner/model', requested, target, False, hub)
+                self.assertFalse(target.exists())
+
+    def test_conflicting_pin_preserves_partial_download(self):
+        with tempfile.TemporaryDirectory() as root:
+            target = Path(root) / 'model'
+            module.prepare_destination(target, 'owner/model', 'a' * 40, False)
+            marker = (target / module.MARKER).read_bytes()
+            payload = target / 'model.safetensors'
+            payload.write_bytes(b'partial')
+            hub = self.hub(lambda **kw: self.fail('Unexpected transfer'))
+            with self.assertRaisesRegex(ValueError, 'revision'):
+                module.transfer('owner/model', 'b' * 40, target, True, hub)
+            self.assertEqual((target / module.MARKER).read_bytes(), marker)
+            self.assertEqual(payload.read_bytes(), b'partial')
 
     def test_real_partial_files_progress_and_pinned_resume(self):
         with tempfile.TemporaryDirectory() as root:
@@ -43,9 +67,9 @@ class DownloadTests(unittest.TestCase):
                 self.assertEqual((destination/'model.safetensors').stat().st_size,256)
                 (destination/'model.safetensors').write_bytes(b'x'*1024)
                 (destination/'config.json').write_text('{}')
-            module.transfer('owner/model','pinned',destination,True,self.hub(finish),emit=lambda s,**kw:events.append(json.loads(s)))
+            module.transfer('owner/model','a' * 40,destination,True,self.hub(finish),emit=lambda s,**kw:events.append(json.loads(s)))
             self.assertEqual(events[-1]['bytes'],1026)
-            self.assertEqual(calls[-1]['revision'],'pinned')
+            self.assertEqual(calls[-1]['revision'],'a' * 40)
             self.assertNotIn('bad.py',calls[-1]['allow_patterns'])
             self.assertNotIn('../escape.json',calls[-1]['allow_patterns'])
             self.assertNotIn(str(destination),json.dumps(events))
@@ -85,7 +109,7 @@ from types import SimpleNamespace
 import time
 class HfApi:
  def model_info(self,*a,**kw):
-  return SimpleNamespace(sha='pin',siblings=[SimpleNamespace(rfilename='model.safetensors',size=100)])
+  return SimpleNamespace(sha='b' * 40,siblings=[SimpleNamespace(rfilename='model.safetensors',size=100)])
 def snapshot_download(**kw):
  d=Path(kw['local_dir']);f=d/'model.safetensors'
  n=f.stat().st_size if f.exists() else 0
