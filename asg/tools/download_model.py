@@ -6,6 +6,7 @@ import argparse
 import fnmatch
 import json
 import os
+import re
 from pathlib import Path, PurePosixPath
 import threading
 import time
@@ -13,6 +14,7 @@ import time
 ALLOW = ['*.json', '*.safetensors', '*.txt', '*.model', '*.jinja', 'README.md', 'LICENSE*']
 IGNORE = ['*.py', '*.bin', '*.pt', '*.pth']
 MARKER = '.asg-download.json'
+COMMIT = re.compile(r'[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?')
 
 
 def allowed(name):
@@ -49,11 +51,17 @@ def prepare_destination(destination, repository, revision, resume):
 def transfer(repository, revision, destination, resume, hub, emit=print, interval=0.5):
     # Resolve a branch once and pin the whole transfer to that immutable revision.
     info = hub.HfApi().model_info(repository, revision=revision, files_metadata=True)
+    resolved = getattr(info, 'sha', None)
+    if not isinstance(resolved, str) or not COMMIT.fullmatch(resolved):
+        raise ValueError('Model revision did not resolve to a commit')
+    if COMMIT.fullmatch(revision) and revision.lower() != resolved.lower():
+        raise ValueError('Resolved model revision differs from the requested commit')
+    pinned = resolved.lower()
     files = {f.rfilename: f.size for f in info.siblings
              if allowed(f.rfilename) and isinstance(f.size, int) and f.size >= 0}
     if not files or not any(n.endswith('.safetensors') for n in files):
         raise ValueError('No downloadable model weights')
-    prepare_destination(destination, repository, info.sha, resume)
+    prepare_destination(destination, repository, pinned, resume)
     total = sum(files.values())
     stop = threading.Event()
     from tqdm.auto import tqdm
@@ -103,7 +111,7 @@ def transfer(repository, revision, destination, resume, hub, emit=print, interva
     worker = threading.Thread(target=monitor, daemon=True)
     worker.start()
     try:
-        hub.snapshot_download(repo_id=repository, revision=info.sha,
+        hub.snapshot_download(repo_id=repository, revision=pinned,
                               local_dir=str(destination), allow_patterns=list(files),
                               ignore_patterns=IGNORE, max_workers=4, tqdm_class=Progress)
         for name, size in files.items():
