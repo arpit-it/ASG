@@ -38,6 +38,83 @@ const second = LocalModelConfig(
 );
 
 void main() {
+  for (final fails in [false, true]) {
+    testWidgets(
+      'prototype edit switch stays consistent during save fails=$fails',
+      (tester) async {
+        final records = PresetRecords();
+        final store = ModelSettingsStore(records);
+        await store.save(first);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: ModelSettings(store: store)),
+          ),
+        );
+        SwitchListTile tile() =>
+            tester.widget<SwitchListTile>(find.byType(SwitchListTile));
+        tile().onChanged!(true);
+        await tester.pump();
+        final stale = tile().onChanged!;
+        records.fail = fails;
+        records.held = Completer<void>();
+        await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+        await tester.pump();
+        stale(false);
+        await tester.pump();
+        expect(tile().value, isTrue);
+        expect(tile().onChanged, isNull);
+        records.held!.complete();
+        await tester.pumpAndSettle();
+        expect(store.load().disablePrototypeEdits, !fails);
+        expect(tile().value, isTrue);
+        if (fails) {
+          expect(find.textContaining('could not be confirmed'), findsOneWidget);
+          records.fail = false;
+          await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+          await tester.pumpAndSettle();
+          expect(store.load().disablePrototypeEdits, isTrue);
+        }
+        tile().onChanged!(false);
+        await tester.pump();
+        expect(tile().value, isFalse);
+      },
+    );
+  }
+  testWidgets('pending save ignores a retained token selection', (
+    tester,
+  ) async {
+    final records = PresetRecords();
+    final store = ModelSettingsStore(records);
+    await store.save(first);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ModelSettings(store: store)),
+      ),
+    );
+    final dropdown = find.byType(DropdownButtonFormField<int>);
+    final stale = tester
+        .widget<DropdownButtonFormField<int>>(dropdown)
+        .onChanged!;
+    records.held = Completer<void>();
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pump();
+    stale(2048);
+    await tester.pump();
+    records.held!.complete();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<DropdownButtonFormField<int>>(dropdown).initialValue,
+      first.chatOutputTokens,
+    );
+    expect(store.load().chatOutputTokens, first.chatOutputTokens);
+    tester.widget<DropdownButtonFormField<int>>(dropdown).onChanged!(2048);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<DropdownButtonFormField<int>>(dropdown).initialValue,
+      2048,
+    );
+  });
+
   test('duplicate decoded preset keys refuse and preserve ambiguous storage', () async {
     final preset = jsonEncode(
       ModelConnectionPreset(name: 'First', config: first).toJson(),
