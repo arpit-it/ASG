@@ -129,6 +129,38 @@ void main() {
       });
     }
   }
+  testWidgets('Resume follows repository edits and programmatic fills', (
+    t,
+  ) async {
+    final host = ControlledTransfer();
+    addTearDown(host.updates.close);
+    final c = await setup.controller(host);
+    await t.pumpWidget(MaterialApp(home: RuntimeSetupScreen(controller: c)));
+    await t.pump();
+    await t.tap(find.text('Repository'));
+    await t.pump();
+    final field = find.widgetWithText(TextField, 'Model repository');
+    final resume = find.widgetWithText(OutlinedButton, 'Resume download');
+    bool enabled() => t.widget<OutlinedButton>(resume).onPressed != null;
+    expect(enabled(), isFalse);
+    await t.enterText(field, 'owner/model');
+    await t.pump();
+    expect(enabled(), isTrue);
+    await t.enterText(field, 'https://example.org/owner/model.git');
+    await t.pump();
+    expect(enabled(), isFalse);
+    final input = t.widget<TextField>(field).controller!;
+    input.text = 'https://huggingface.co/owner/model';
+    await t.pump();
+    expect(enabled(), isTrue);
+    input.text = 'invalid';
+    await t.pump();
+    expect(enabled(), isFalse);
+    expect(host.resumes, 0);
+    expect(host.pending, isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
   test('Git resume preserves settings and never dispatches', () async {
     final host = PrivateFailureTransfer();
     addTearDown(host.updates.close);

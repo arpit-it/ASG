@@ -317,12 +317,17 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                     label: const Text('Download model & validate'),
                   ),
                   if (controller.transferControls)
-                    ModelDownloadPanel(
-                      progress: controller.downloadProgress,
-                      busy: controller.busy,
-                      onPause: controller.pauseDownload,
-                      onStop: controller.stopDownload,
-                      onResume: () => controller.download(values, resume: true),
+                    ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: repository,
+                      builder: (context, draft, _) => ModelDownloadPanel(
+                        progress: controller.downloadProgress,
+                        busy: controller.busy,
+                        onPause: controller.pauseDownload,
+                        onStop: controller.stopDownload,
+                        onResume: controller.canResumeRepository(draft.text)
+                            ? () => controller.download(values, resume: true)
+                            : null,
+                      ),
                     ),
                   const SizedBox(height: 8),
                   const Text(
