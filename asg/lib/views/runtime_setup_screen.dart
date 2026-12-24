@@ -36,6 +36,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
       revision = TextEditingController(),
       endpoint = TextEditingController(),
       model = TextEditingController();
+  late String lastPythonText;
   ModelSource source = ModelSource.local;
   RuntimeBackend backend = RuntimeBackend.auto;
   LocalModelConfig? lastConnection;
@@ -54,7 +55,14 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
     lastConnection = controller.connectionConfig;
     endpoint.text = controller.connectionConfig.baseUrl;
     model.text = controller.connectionConfig.model;
-    python.addListener(controller.invalidateCapabilities);
+    lastPythonText = python.text;
+    python.addListener(pythonChanged);
+  }
+
+  void pythonChanged() {
+    if (python.text == lastPythonText) return;
+    lastPythonText = python.text;
+    controller.invalidateCapabilities();
   }
 
   void refresh() {
@@ -81,7 +89,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
       LocalModelConfig(baseUrl: endpoint.text.trim(), model: model.text.trim());
   @override
   void dispose() {
-    python.removeListener(controller.invalidateCapabilities);
+    python.removeListener(pythonChanged);
     controller.removeListener(refresh);
     controller.dispose();
     for (final input in [

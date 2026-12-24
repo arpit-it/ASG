@@ -26,6 +26,7 @@ class _CpuCheckpointInspectionPanelState
     extends State<CpuCheckpointInspectionPanel> {
   final checkpoint = TextEditingController();
   final ceiling = TextEditingController();
+  (String, String) lastInputs = ('', '');
   bool consent = false;
 
   int? get maxBytes => int.tryParse(ceiling.text.trim());
@@ -44,6 +45,9 @@ class _CpuCheckpointInspectionPanelState
   }
 
   void inputsChanged() {
+    final inputs = (checkpoint.text, ceiling.text);
+    if (inputs == lastInputs) return;
+    lastInputs = inputs;
     widget.controller.invalidateCapabilities();
     setState(() {});
   }
