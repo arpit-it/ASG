@@ -199,6 +199,7 @@ void main() {
             c.dispose();
           } else {
             c.invalidateCapabilities();
+            expect(c.status, contains('Inspection discarded'));
           }
           final status = c.status;
           host.gate!.complete();

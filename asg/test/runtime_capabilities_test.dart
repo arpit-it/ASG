@@ -323,6 +323,9 @@ void main() {
       backend: RuntimeBackend.mlx,
     );
     await c.saveSetup(saved);
+    final savedStatus = c.status;
+    c.invalidateCapabilities();
+    expect(c.status, savedStatus);
     final prefs = await SharedPreferences.getInstance();
     final keys = jsonEncode(prefs.getKeys().toList()..sort());
     final raw = prefs.getString('studio.runtimeSetup.v1');
@@ -378,6 +381,7 @@ void main() {
         c.dispose();
       } else {
         c.invalidateCapabilities();
+        expect(c.status, contains('Inspection discarded'));
       }
       host.gate!.complete();
       await pending;

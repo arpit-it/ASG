@@ -293,9 +293,17 @@ class RuntimeSetupController extends BaseController {
       _cpuCheckpointInspection;
   bool get canInspectCpuCheckpoint =>
       host.supported && host is CpuCheckpointInspectionHost;
+  static const _hostInspection =
+      'Inspecting host, dependencies and device availability without loading weights…';
+  static const _checkpointInspection =
+      'Inspecting experimental CPU checkpoint structure and disk bytes without loading weights…';
   int _discoveryEpoch = 0;
 
   void invalidateCapabilities() {
+    if (_status == _hostInspection || _status == _checkpointInspection) {
+      _status =
+          'Inspection discarded. Run the check again for the current inputs.';
+    }
     _discoveryEpoch++;
     _capabilities = null;
     _memory = null;
@@ -306,7 +314,7 @@ class RuntimeSetupController extends BaseController {
   Future<void> discover(String python) => _action(() async {
     invalidateCapabilities();
     final epoch = _discoveryEpoch;
-    _status = 'Inspecting host, dependencies and device availability without loading weights…';
+    _status = _hostInspection;
     update();
     try {
       final report = await host.discover(python.trim());
@@ -356,7 +364,7 @@ class RuntimeSetupController extends BaseController {
     }
     invalidateCapabilities();
     final epoch = _discoveryEpoch;
-    _status = 'Inspecting experimental CPU checkpoint structure and disk bytes without loading weights…';
+    _status = _checkpointInspection;
     update();
     try {
       final report = await (target as CpuCheckpointInspectionHost)
