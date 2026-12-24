@@ -26,6 +26,40 @@ class _Records implements RecordStorage {
 }
 
 void main() {
+  for (final pause in [true, false]) {
+    for (final fail in [true, false]) {
+      test('terminal event preserves result pause=$pause fail=$fail', () async {
+        final transfer = NativeModelDownloader();
+        final phase = fail ? DownloadPhase.failed : DownloadPhase.complete;
+        Future<void>? interrupt;
+        final observed = Completer<ModelDownloadProgress>();
+        final subscription = transfer.events.listen((event) {
+          if (event.phase == phase && !observed.isCompleted) {
+            observed.complete(event);
+            interrupt = transfer.interrupt(pause: pause);
+          }
+        });
+        addTearDown(subscription.cancel);
+        final run = transfer.run(
+          fail ? '/usr/bin/false' : '/usr/bin/true',
+          'unused',
+          'owner/model',
+          'pin',
+          'unused',
+        );
+        if (fail) {
+          await expectLater(run, throwsStateError);
+        } else {
+          await run;
+        }
+        final terminal = await observed.future.timeout(
+          const Duration(seconds: 2),
+        );
+        await interrupt;
+        expect(transfer.progress, same(terminal));
+      }, skip: Platform.isWindows);
+    }
+  }
   test(
     'invalid timeout refuses before preparation and preserves last progress',
     () async {

@@ -188,7 +188,7 @@ class NativeModelDownloader {
   }
 
   Future<void> interrupt({required bool pause}) async {
-    if (!_reserved || _interruption != null) return;
+    if (!_reserved || _interruption != null || !progress.canInterrupt) return;
     _interruption = pause ? DownloadPhase.paused : DownloadPhase.stopped;
     _publish(
       progress.withPhase(
