@@ -296,6 +296,23 @@ void main() {
       expect(tester.takeException(), isNull);
     }
   });
+  test('obsolete scan rows preserve current capability evidence', () async {
+    final c = await fixture.controller(DiscoveryHost());
+    addTearDown(c.dispose);
+    await c.inspect('/old');
+    final previous = c.candidates.single;
+    await c.inspect('/current');
+    final current = c.candidates.single;
+    await c.discover('/python');
+    final report = c.capabilities;
+    expect(report, isNotNull);
+    c.select(previous);
+    expect(c.selected, same(current));
+    expect(c.capabilities, same(report));
+    c.select(current);
+    expect(c.capabilities, isNull);
+  });
+
   test('discovery preserves saved setup, chat and running runtime', () async {
     final host = DiscoveryHost()..ownsProcess = true;
     final c = await fixture.controller(host);
