@@ -90,7 +90,7 @@ class NativeModelDownloader {
                   _publish(
                     progress.withPhase(
                       DownloadPhase.starting,
-                      problem: 'Selected Python needs huggingface_hub. Choose an existing MLX environment or install it in your selected environment.',
+                      problem: ModelDownloadProgress.missingDependency,
                     ),
                   );
                 }
@@ -163,7 +163,7 @@ class NativeModelDownloader {
       _publish(
         progress.withPhase(
           DownloadPhase.failed,
-          problem: progress.problem ?? 'Download failed. Check Python dependencies, network and destination. Resume retains matching partial files.',
+          problem: progress.problem ?? ModelDownloadProgress.transferFailure,
         ),
       );
       rethrow;
