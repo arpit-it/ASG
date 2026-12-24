@@ -619,8 +619,19 @@ class RuntimeSetupController extends BaseController {
     // Revalidate immediately before launch, in case files changed after scanning.
     final validated = await _scan(candidate.path);
     if (_startupCancelled) return;
-    if (!validated.any((m) => m.path == candidate.path && m.supported)) {
-      throw StateError('Selected checkpoint is no longer valid.');
+    final matches = validated
+        .where((m) => m.path == candidate.path)
+        .take(2)
+        .toList();
+    if (matches.length != 1 ||
+        !matches.single.supported ||
+        matches.single.name != candidate.name ||
+        matches.single.quantized != candidate.quantized ||
+        matches.single.weightBytes != candidate.weightBytes) {
+      invalidateCapabilities();
+      throw StateError(
+        'Selected checkpoint changed or is no longer valid. Scan and select it again before starting.',
+      );
     }
     final saved = RuntimeSetup(
       python: values.python.trim(),
