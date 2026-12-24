@@ -16,7 +16,8 @@ class ModelDownloadPanel extends StatelessWidget {
   });
   final ModelDownloadProgress progress;
   final bool busy;
-  final VoidCallback onPause, onResume, onStop;
+  final VoidCallback onPause, onStop;
+  final VoidCallback? onResume;
   static String size(num bytes) {
     const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
     var value = bytes.toDouble(), unit = 0;
@@ -93,7 +94,7 @@ class ModelDownloadPanel extends StatelessWidget {
             ],
           ),
           const Text(
-            'Pause and Stop end this transfer and retain partial files. Resume requires the same repository, pinned revision and destination. Leaving setup stops an active transfer. Inference is unchanged.',
+            'Pause and Stop end this transfer and retain partial files. Resume requires the same Hugging Face repository, pinned revision and destination. Leaving setup stops an active transfer. Inference is unchanged.',
           ),
         ],
       ),

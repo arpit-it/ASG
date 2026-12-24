@@ -560,6 +560,15 @@ class RuntimeSetupController extends BaseController {
     _status = 'Runtime setup saved for the next launch. The connected runtime is unchanged.';
   });
 
+  bool canResumeRepository(String input) {
+    if (!transferControls) return false;
+    try {
+      return ModelRepository.parse(input).huggingFace;
+    } on FormatException {
+      return false;
+    }
+  }
+
   Future<void> download(
     RuntimeSetup values, {
     bool resume = false,
