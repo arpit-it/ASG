@@ -40,7 +40,11 @@ class _ModelSettingsState extends State<ModelSettings> {
       architecture: profileFields[2].text.trim(),
       quantization: profileFields[3].text.trim(),
       backend: profileFields[4].text.trim(),
-      contextTokens: context.isEmpty ? null : int.tryParse(context) ?? -1,
+      contextTokens: context.isEmpty
+          ? null
+          : context.length <= 7 && RegExp(r'^[0-9]+$').hasMatch(context)
+          ? int.parse(context, radix: 10)
+          : -1,
     );
     return notes.isEmpty ? null : notes;
   }

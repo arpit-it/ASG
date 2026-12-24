@@ -2,6 +2,7 @@
 // Copyright 2026 Arpit Sinha
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/model_profile_notes.dart';
 
@@ -34,6 +35,8 @@ class ModelProfileNotesFields extends StatelessWidget {
           controller: fields[i],
           enabled: enabled,
           maxLength: i == 5 ? 7 : 256,
+          // Never truncate a pasted count into a different valid declaration.
+          maxLengthEnforcement: i == 5 ? MaxLengthEnforcement.none : null,
           keyboardType: i == 5 ? TextInputType.number : TextInputType.text,
           decoration: InputDecoration(labelText: labels[i]),
         ),
