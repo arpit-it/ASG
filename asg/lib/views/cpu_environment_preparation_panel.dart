@@ -28,6 +28,12 @@ class _CpuEnvironmentPreparationPanelState
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
+    bool canPrepare() =>
+        mounted &&
+        !controller.busy &&
+        consent &&
+        widget.python.text.trim().isNotEmpty;
+
     return Card(
       child: ExpansionTile(
         title: const Text('Experimental CPU dependency check'),
@@ -52,13 +58,15 @@ class _CpuEnvironmentPreparationPanelState
                 : (value) => setState(() => consent = value ?? false),
           ),
           OutlinedButton.icon(
-            onPressed:
-                controller.busy || !consent || widget.python.text.trim().isEmpty
+            onPressed: !canPrepare()
                 ? null
-                : () => controller.prepareCpuEnvironment(
-                    widget.python.text,
-                    experimentalCpu: consent,
-                  ),
+                : () {
+                    if (!canPrepare()) return;
+                    controller.prepareCpuEnvironment(
+                      widget.python.text,
+                      experimentalCpu: consent,
+                    );
+                  },
             icon: const Icon(Icons.fact_check_outlined),
             label: const Text('Check CPU dependencies'),
           ),

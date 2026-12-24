@@ -44,6 +44,36 @@ Future<void> allow(WidgetTester t) async {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets('stale dependency checks leave setup unchanged', (t) async {
+    final host = fixture.CpuPrepareRuntimeHost()..fail = false;
+    await open(t, host);
+    await allow(t);
+    final controller = t
+        .widget<RuntimeSetupScreen>(find.byType(RuntimeSetupScreen))
+        .controller;
+    final retained = t.widget<OutlinedButton>(check).onPressed!;
+    await t.tap(consent);
+    retained();
+    await t.pumpAndSettle();
+    expect(controller.error, isNull);
+    expect(host.preparations, 0);
+    await t.tap(consent);
+    await t.pumpAndSettle();
+    final python = field('Python executable');
+    await reveal(t, python);
+    await t.enterText(python, ' ');
+    retained();
+    await t.pumpAndSettle();
+    expect(controller.error, isNull);
+    expect(host.preparations, 0);
+    await t.enterText(python, '/python');
+    await reveal(t, check);
+    await t.tap(check);
+    await t.pumpAndSettle();
+    expect(host.preparations, 1);
+    expect(host.cpuPython, '/python');
+  });
+
   testWidgets('explicit consent and Python gate dependency-only action', (
     t,
   ) async {
