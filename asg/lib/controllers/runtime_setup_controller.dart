@@ -221,6 +221,7 @@ class RuntimeSetupController extends BaseController {
     final request = ++_directoryRequest;
     try {
       final path = await host.chooseDirectory();
+      if (path == null) return null;
       if (isDisposed || request != _directoryRequest) return null;
       _error = null;
       update();
@@ -240,6 +241,7 @@ class RuntimeSetupController extends BaseController {
     final request = ++_pythonRequest;
     try {
       final path = await host.choosePython();
+      if (path == null) return null;
       if (isDisposed || request != _pythonRequest) return null;
       _error = null;
       update();
