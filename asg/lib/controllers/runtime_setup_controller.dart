@@ -90,7 +90,7 @@ class RuntimeSetupController extends BaseController {
   ) async {
     if (isDisposed) return;
     final transfer = _transfer;
-    if (transfer == null) return;
+    if (transfer == null || !transfer.downloadProgress.canInterrupt) return;
     final generation = ++_controlGeneration;
     try {
       await action(transfer);
