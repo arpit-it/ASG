@@ -18,13 +18,21 @@ enum DownloadPhase {
 }
 
 class ModelDownloadProgress {
+  static const missingDependency =
+      'Selected Python needs huggingface_hub. Choose an existing MLX environment or install it in your selected environment.';
+  static const transferFailure =
+      'Download failed. Check Python dependencies, network and destination. Resume retains matching partial files.';
+
+  // Only built-in guidance may cross from a host into setup diagnostics.
   const ModelDownloadProgress({
     this.phase = DownloadPhase.idle,
     this.bytes = 0,
     this.total,
     this.bytesPerSecond = 0,
-    this.problem,
-  });
+    String? problem,
+  }) : problem = problem == null || problem == missingDependency
+           ? problem
+           : transferFailure;
   final DownloadPhase phase;
   final int bytes;
   final int? total;

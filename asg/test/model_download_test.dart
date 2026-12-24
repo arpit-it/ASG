@@ -61,8 +61,53 @@ class ControlledTransfer extends setup.FakeRuntimeHost
   }
 }
 
+class PrivateFailureTransfer extends ControlledTransfer {
+  @override
+  Future<String> download(RuntimeSetup values) async {
+    downloadProgress = const ModelDownloadProgress(
+      phase: DownloadPhase.failed,
+      problem: '/private/model token=PRIVATE_SENTINEL',
+    );
+    throw StateError('PRIVATE_SENTINEL');
+  }
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  test('only exact built-in dependency guidance survives', () {
+    const guidance = ModelDownloadProgress.missingDependency;
+    const known = ModelDownloadProgress(problem: guidance);
+    const altered = ModelDownloadProgress(problem: '$guidance PRIVATE');
+    expect(known.problem, contains('huggingface_hub'));
+    expect(altered.problem, ModelDownloadProgress.transferFailure);
+    expect(const ModelDownloadProgress().problem, isNull);
+  });
+
+  testWidgets('host diagnostics remain private in setup and panel', (t) async {
+    final host = PrivateFailureTransfer();
+    addTearDown(host.updates.close);
+    final c = await setup.controller(host);
+    addTearDown(c.dispose);
+    await c.download(const RuntimeSetup(repository: 'owner/model'));
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ModelDownloadPanel(
+            progress: host.downloadProgress,
+            busy: false,
+            onPause: () {},
+            onResume: () {},
+            onStop: () {},
+          ),
+        ),
+      ),
+    );
+    expect(find.textContaining('PRIVATE_SENTINEL'), findsNothing);
+    expect(c.error, isNot(contains('/private')));
+    expect(c.error, isNot(contains('PRIVATE_SENTINEL')));
+    expect(c.error, contains('Resume'));
+  });
+
   for (final phase in DownloadPhase.values) {
     if (phase == DownloadPhase.starting || phase == DownloadPhase.downloading) {
       continue;
