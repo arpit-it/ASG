@@ -69,6 +69,45 @@ class InspectionHost extends fixture.FakeRuntimeHost
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  for (final cpu in [true, false]) {
+    test('closing before inspection skips host dispatch cpu=$cpu', () async {
+      final checkpoint = InspectionHost();
+      final device = discovery.DiscoveryHost();
+      final c = await fixture.controller(cpu ? checkpoint : device);
+      addTearDown(c.dispose);
+      c.addListener(() {
+        if (c.status.startsWith('Inspecting')) c.dispose();
+      });
+      if (cpu) {
+        await c.inspectCpuCheckpoint(
+          '/python',
+          '/model',
+          experimentalCpu: true,
+        );
+      } else {
+        await c.discover('/python');
+      }
+      expect(c.isDisposed, isTrue);
+      expect(checkpoint.inspections, 0);
+      expect(device.calls, 0);
+    });
+
+    test('closing before preparation skips host dispatch cpu=$cpu', () async {
+      final host = fixture.CpuPrepareRuntimeHost()..fail = false;
+      final c = await fixture.controller(host);
+      addTearDown(c.dispose);
+      c.addListener(() {
+        if (c.status.startsWith('Checking')) c.dispose();
+      });
+      if (cpu) {
+        await c.prepareCpuEnvironment('/python', experimentalCpu: true);
+      } else {
+        await c.prepare('/python');
+      }
+      expect(c.isDisposed, isTrue);
+      expect(host.preparations, 0);
+    });
+  }
 
   test('inspection rejects invalid consent, paths and exact-byte bounds before host work', () async {
     final host = InspectionHost();
