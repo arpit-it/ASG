@@ -190,6 +190,8 @@ class RuntimeSetupController extends BaseController {
 
   Future<void> _action(Future<void> Function() operation) async {
     if (busy || isDisposed) return;
+    // A pending picker must not change inputs or errors after a newer action.
+    _invalidatePickers();
     _controlGeneration++;
     _busy = true;
     _error = null;
@@ -207,10 +209,15 @@ class RuntimeSetupController extends BaseController {
     }
   }
 
+  void _invalidatePickers() {
+    _directoryRequest++;
+    _pythonRequest++;
+  }
+
   int _directoryRequest = 0;
 
   Future<String?> chooseDirectory() async {
-    if (isDisposed) return null;
+    if (isDisposed || busy || _pendingStops != 0) return null;
     final request = ++_directoryRequest;
     try {
       final path = await host.chooseDirectory();
@@ -229,7 +236,7 @@ class RuntimeSetupController extends BaseController {
   int _pythonRequest = 0;
 
   Future<String?> choosePython() async {
-    if (isDisposed) return null;
+    if (isDisposed || busy || _pendingStops != 0) return null;
     final request = ++_pythonRequest;
     try {
       final path = await host.choosePython();
@@ -685,6 +692,7 @@ class RuntimeSetupController extends BaseController {
   }
 
   Future<void> _stopManaged() async {
+    _invalidatePickers();
     if (!isDisposed) _error = null;
     try {
       _stopRequested = true;
