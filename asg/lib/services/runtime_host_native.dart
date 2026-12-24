@@ -595,6 +595,8 @@ class NativeRuntimeHost
             },
           );
         } else {
+          // Git does not emit artifact progress, even if preparation fails.
+          _downloader.clearInactiveProgress();
           destination = await prepareDestination();
           if (resume) {
             throw const FormatException(
