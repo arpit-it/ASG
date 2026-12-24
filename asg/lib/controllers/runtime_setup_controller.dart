@@ -329,9 +329,11 @@ class RuntimeSetupController extends BaseController {
 
   Future<void> discover(String python) => _action(() async {
     invalidateCapabilities();
+    if (isDisposed) return;
     final epoch = _discoveryEpoch;
     _status = _hostInspection;
     update();
+    if (isDisposed || epoch != _discoveryEpoch) return;
     try {
       final report = await host.discover(python.trim());
       if (isDisposed || epoch != _discoveryEpoch) return;
@@ -379,9 +381,11 @@ class RuntimeSetupController extends BaseController {
       );
     }
     invalidateCapabilities();
+    if (isDisposed) return;
     final epoch = _discoveryEpoch;
     _status = _checkpointInspection;
     update();
+    if (isDisposed || epoch != _discoveryEpoch) return;
     try {
       final report = await (target as CpuCheckpointInspectionHost)
           .inspectCpuCheckpoint(
@@ -409,8 +413,10 @@ class RuntimeSetupController extends BaseController {
     RuntimeBackend backend = RuntimeBackend.auto,
   }) => _action(() async {
     invalidateCapabilities();
+    if (isDisposed) return;
     _status = 'Checking Python and preparing the helper…';
     update();
+    if (isDisposed) return;
     try {
       await host.prepare(python.trim(), backend: backend);
     } catch (_) {
@@ -447,8 +453,10 @@ class RuntimeSetupController extends BaseController {
       );
     }
     invalidateCapabilities();
+    if (isDisposed) return;
     _status = 'Checking installed experimental CPU dependencies without loading weights…';
     update();
+    if (isDisposed) return;
     try {
       await (target as CpuEnvironmentPreparationHost).prepareCpuEnvironment(
         python.trim(),
