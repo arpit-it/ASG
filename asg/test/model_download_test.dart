@@ -63,6 +63,27 @@ class ControlledTransfer extends setup.FakeRuntimeHost
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  for (final phase in DownloadPhase.values) {
+    if (phase == DownloadPhase.starting || phase == DownloadPhase.downloading) {
+      continue;
+    }
+    for (final pause in [false, true]) {
+      test('stale transfer control preserves $phase pause=$pause', () async {
+        final host = ControlledTransfer();
+        addTearDown(host.updates.close);
+        final c = await setup.controller(host);
+        addTearDown(c.dispose);
+        await c.discover('/python');
+        final diagnostic = c.error;
+        expect(diagnostic, isNotNull);
+        final progress = ModelDownloadProgress(phase: phase);
+        host.downloadProgress = progress;
+        await (pause ? c.pauseDownload() : c.stopDownload());
+        expect(c.error, diagnostic);
+        expect(host.downloadProgress, same(progress));
+      });
+    }
+  }
   test('unsupported resume never starts a new transfer', () async {
     final host = setup.DownloadRuntimeHost()..fail = false;
     final c = await setup.controller(host);

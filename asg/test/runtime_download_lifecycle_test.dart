@@ -53,7 +53,11 @@ class _Host implements RuntimeHost, ModelDownloadHost {
   @override
   Stream<ModelDownloadProgress> get downloadEvents => const Stream.empty();
   @override
-  ModelDownloadProgress get downloadProgress => const ModelDownloadProgress();
+  ModelDownloadProgress get downloadProgress => ModelDownloadProgress(
+    phase: started.isCompleted && finish != null && !finish!.isCompleted
+        ? DownloadPhase.downloading
+        : DownloadPhase.idle,
+  );
   @override
   Future<String> download(RuntimeSetup setup) async {
     downloads++;

@@ -30,10 +30,7 @@ class ModelDownloadPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final active = progress.active;
-    final canInterrupt = [
-      DownloadPhase.starting,
-      DownloadPhase.downloading,
-    ].contains(progress.phase);
+    final canInterrupt = progress.canInterrupt;
     final fraction = progress.fraction;
     final status = switch (progress.phase) {
       DownloadPhase.idle =>

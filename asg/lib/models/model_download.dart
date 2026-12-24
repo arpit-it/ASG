@@ -30,6 +30,8 @@ class ModelDownloadProgress {
   final int? total;
   final double bytesPerSecond;
   final String? problem;
+  bool get canInterrupt =>
+      phase == DownloadPhase.starting || phase == DownloadPhase.downloading;
   bool get active => [
     DownloadPhase.starting,
     DownloadPhase.downloading,
