@@ -252,6 +252,13 @@ class OrderedPickerHost extends FakeRuntimeHost {
   Future<String?> choosePython() => pick();
 }
 
+class PickerStopHost extends OrderedPickerHost {
+  final stopping = Completer<void>();
+
+  @override
+  Future<void> stop() => stopping.future;
+}
+
 class PickerRuntimeHost extends FakeRuntimeHost {
   bool fail = true;
   bool cancel = false;
@@ -1178,6 +1185,57 @@ void main() {
 
   for (final python in [false, true]) {
     for (final fails in [false, true]) {
+      test(
+        'new setup action supersedes picker python=$python fails=$fails',
+        () async {
+          SharedPreferences.setMockInitialValues({});
+          final host = OrderedPickerHost();
+          final c = await controller(host);
+          addTearDown(c.dispose);
+          Future<String?> pick() =>
+              python ? c.choosePython() : c.chooseDirectory();
+          final earlier = pick();
+          final discovery = c.discover('/python');
+          expect(await pick(), isNull);
+          expect(host.requests, 1);
+          await discovery;
+          final error = c.error;
+          expect(error, contains('Could not inspect runtime capabilities'));
+          if (fails) {
+            host.first.completeError(StateError('PRIVATE'));
+          } else {
+            host.first.complete('/old');
+          }
+          expect(await earlier, isNull);
+          expect(c.error, error);
+          expect(await pick(), '/new');
+          expect(c.error, isNull);
+        },
+      );
+      test('Stop supersedes picker python=$python fails=$fails', () async {
+        SharedPreferences.setMockInitialValues({});
+        final host = PickerStopHost();
+        final c = await controller(host);
+        addTearDown(c.dispose);
+        Future<String?> pick() =>
+            python ? c.choosePython() : c.chooseDirectory();
+        final earlier = pick();
+        final stopping = c.stop();
+        expect(await pick(), isNull);
+        expect(host.requests, 1);
+        host.stopping.completeError(StateError('PRIVATE'));
+        await stopping;
+        final error = c.error;
+        expect(error, contains('Could not stop'));
+        if (fails) {
+          host.first.completeError(StateError('PRIVATE'));
+        } else {
+          host.first.complete('/old');
+        }
+        expect(await earlier, isNull);
+        expect(c.error, error);
+        expect(await pick(), '/new');
+      });
       test('superseded picker python=$python fails=$fails', () async {
         SharedPreferences.setMockInitialValues({});
         final host = OrderedPickerHost();
