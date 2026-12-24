@@ -564,6 +564,12 @@ class RuntimeSetupController extends BaseController {
     RuntimeSetup values, {
     bool resume = false,
   }) => _action(() async {
+    final transfer = _transfer;
+    if (resume && transfer == null) {
+      throw StateError(
+        'Resume is unavailable on this host. No new download was started.',
+      );
+    }
     invalidateCapabilities();
     if (isDisposed) return;
     ModelRepository.parse(values.repository);
@@ -576,8 +582,8 @@ class RuntimeSetupController extends BaseController {
     if (isDisposed) return;
     final String path;
     try {
-      path = resume && _transfer != null
-          ? await _transfer!.resumeDownload(values)
+      path = resume
+          ? await transfer!.resumeDownload(values)
           : await host.download(values);
     } on DownloadInterrupted {
       if (!isDisposed) {
