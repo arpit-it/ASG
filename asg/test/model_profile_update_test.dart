@@ -195,6 +195,50 @@ void main() {
     },
   );
 
+  for (final invalid in ['10485760', '0x100', '0', '1048577', '1.5']) {
+    testWidgets('declared context retains invalid input $invalid', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: ModelSettings(store: store)),
+        ),
+      );
+      tester
+          .widget<DropdownButton<String>>(find.byType(DropdownButton<String>))
+          .onChanged!('Selected');
+      await tester.pumpAndSettle();
+      final expand = find.text('Unverified model profile notes');
+      await tester.ensureVisible(expand);
+      await tester.tap(expand);
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('Declared context tokens'));
+      final save = find.widgetWithText(
+        OutlinedButton,
+        'Save profile notes only',
+      );
+      Future<void> submit(String value) async {
+        await tester.ensureVisible(field);
+        await tester.enterText(field, value);
+        await tester.ensureVisible(save);
+        await tester.tap(save);
+        await tester.pumpAndSettle();
+      }
+
+      final before = records.writes;
+      await submit(invalid);
+      expect(records.writes, before);
+      expect(tester.widget<TextField>(field).controller!.text, invalid);
+      expect(store.loadPresets().first.profileNotes!.contextTokens, isNull);
+      await submit('1048576');
+      expect(store.loadPresets().first.profileNotes!.contextTokens, 1048576);
+      expect(
+        store.loadPresets().first.testObservation!.toJson(),
+        observation.toJson(),
+      );
+    });
+  }
+
   testWidgets('notes-only save and clear remain usable at 320px and 2x text', (
     tester,
   ) async {
