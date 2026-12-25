@@ -18,9 +18,16 @@ COMMIT = re.compile(r'[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?')
 
 
 def allowed(name):
+    # The hub interprets allow_patterns as globs, even for individual files.
+    if not isinstance(name, str) or not name or any(c in name for c in '*?['):
+        return False
     path = PurePosixPath(name)
+    if path.as_posix() != name or not path.parts:
+        return False
+    # Protect local state on case-insensitive volumes too.
+    if path.parts[0].casefold() in (MARKER, '.cache'):
+        return False
     return (not path.is_absolute() and '..' not in path.parts and '\\' not in name
-            and name != MARKER and not name.startswith('.cache/')
             and any(fnmatch.fnmatch(name, p) for p in ALLOW)
             and not any(fnmatch.fnmatch(name, p) for p in IGNORE))
 
@@ -77,6 +84,8 @@ def transfer(repository, revision, destination, resume, hub, emit=print, interva
     for artifact in info.siblings:
         name = artifact.rfilename
         if not allowed(name):
+            if isinstance(name, str) and name.endswith('.safetensors'):
+                raise ValueError('Unsupported model weight path')
             continue
         size = getattr(artifact, 'size', None)
         if name.endswith('.safetensors'):
