@@ -209,6 +209,7 @@ void main() {
       {'revision': 'incomplete'},
       {...const ModelProfileNotes().toJson(), 'contextTokens': 8192.0},
       {...const ModelProfileNotes().toJson(), 'revision': 'bad\nvalue'},
+      {...const ModelProfileNotes().toJson(), 'revision': 'bad\uDC00'},
       {...const ModelProfileNotes().toJson(), 'verified': true},
     ]) {
       final raw = jsonEncode({
