@@ -32,6 +32,25 @@ const preset = ModelConnectionPreset(
 );
 
 void main() {
+  test('profile text preserves Unicode pairs and rejects isolated halves', () {
+    for (final field in [
+      'revision',
+      'license',
+      'architecture',
+      'quantization',
+      'backend',
+    ]) {
+      final valid = {...notes.toJson(), field: '模型🚀'};
+      expect(ModelProfileNotes.fromJson(valid).toJson(), valid);
+      for (final text in ['bad\uD800', '\uDC00bad']) {
+        expect(
+          () => ModelProfileNotes.fromJson({...valid, field: text}),
+          throwsFormatException,
+        );
+      }
+    }
+  });
+
   test(
     'legacy presets retain exact old schema; notes survive preset snapshots',
     () {
@@ -183,6 +202,17 @@ void main() {
             name: 'Invalid',
             config: LocalModelConfig(),
             profileNotes: ModelProfileNotes(contextTokens: -1),
+          ),
+        ]),
+        throwsFormatException,
+      );
+      expect(records.values[ModelSettingsStore.presetsKey], original);
+      await expectLater(
+        store.savePresets([
+          const ModelConnectionPreset(
+            name: 'Invalid',
+            config: LocalModelConfig(),
+            profileNotes: ModelProfileNotes(backend: 'bad\uD800'),
           ),
         ]),
         throwsFormatException,

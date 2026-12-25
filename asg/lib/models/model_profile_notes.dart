@@ -34,7 +34,9 @@ class ModelProfileNotes {
     ]) {
       if (text.trim() != text ||
           text.length > 256 ||
-          RegExp(r'[\x00-\x1f\x7f]').hasMatch(text)) {
+          text.runes.any(
+            (r) => r < 32 || r == 127 || (r >= 0xd800 && r <= 0xdfff),
+          )) {
         throw const FormatException('Invalid model profile notes.');
       }
     }
