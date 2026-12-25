@@ -214,8 +214,8 @@ class RuntimeSetupController extends BaseController {
     _pythonRequest++;
   }
 
-  // A manual edit supersedes a picker even if the original text is restored.
-  void directoryEdited() => _directoryRequest++;
+  // A field edit or source switch supersedes an outstanding folder choice.
+  void invalidateDirectoryPicker() => _directoryRequest++;
   void pythonEdited() => _pythonRequest++;
 
   int _directoryRequest = 0;

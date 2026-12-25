@@ -62,6 +62,12 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
     python.addListener(pythonChanged);
   }
 
+  void changeSource(ModelSource next) {
+    if (source == next) return;
+    controller.invalidateDirectoryPicker();
+    source = next;
+  }
+
   void folderChanged() {
     final path = folder.text.trim();
     if (lastFolder == path) return;
@@ -259,7 +265,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                             return;
                           }
                           setState(() {
-                            source = ModelSource.remote;
+                            changeSource(ModelSource.remote);
                             repository.text = choice.entry.repository;
                             revision.text = choice.metadata.revision;
                           });
@@ -285,7 +291,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                   onSelectionChanged: controller.busy
                       ? null
                       : (selection) =>
-                            setState(() => source = selection.single),
+                            setState(() => changeSource(selection.single)),
                 ),
                 const SizedBox(height: 20),
                 if (source == ModelSource.local) ...[
@@ -296,7 +302,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                   field(
                     folder,
                     'Model folder / local repository',
-                    onEdit: controller.directoryEdited,
+                    onEdit: controller.invalidateDirectoryPicker,
                     suffix: browse(folder),
                   ),
                   FilledButton.tonalIcon(
@@ -321,7 +327,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                   field(
                     destination,
                     'Download parent folder',
-                    onEdit: controller.directoryEdited,
+                    onEdit: controller.invalidateDirectoryPicker,
                     suffix: browse(destination),
                   ),
                   FilledButton.tonalIcon(

@@ -1076,6 +1076,60 @@ void main() {
     });
   }
 
+  for (final remote in [false, true]) {
+    for (final fail in [false, true]) {
+      testWidgets('source switch retires picker remote=$remote fail=$fail', (
+        t,
+      ) async {
+        SharedPreferences.setMockInitialValues({});
+        final host = OrderedPickerHost();
+        final c = await controller(host);
+        await t.pumpWidget(
+          MaterialApp(home: RuntimeSetupScreen(controller: c)),
+        );
+        await t.pumpAndSettle();
+        Future<void> choose(bool repository) async {
+          final option = find.text(repository ? 'Repository' : 'Local files');
+          await t.ensureVisible(option);
+          await t.pumpAndSettle();
+          await t.tap(option);
+          await t.pumpAndSettle();
+        }
+
+        if (remote) await choose(true);
+        final button = find.byTooltip('Choose folder');
+        Future<void> browse() async {
+          await t.ensureVisible(button);
+          await t.pumpAndSettle();
+          await t.tap(button);
+          await t.pumpAndSettle();
+        }
+
+        final field = find.ancestor(
+          of: button,
+          matching: find.byType(TextField),
+        );
+        String path() => t.widget<TextField>(field).controller!.text;
+        final original = path();
+        await browse();
+        expect(host.requests, 1);
+        await choose(!remote);
+        await choose(remote);
+        if (fail) {
+          host.first.completeError(StateError('obsolete'));
+        } else {
+          host.first.complete('/stale');
+        }
+        await t.pumpAndSettle();
+        expect(path(), original);
+        expect(c.error, isNull);
+        await browse();
+        expect(path(), '/new');
+        await t.pumpWidget(const SizedBox.shrink());
+      });
+    }
+  }
+
   for (final picker in ['Choose folder', 'Choose Python executable']) {
     for (final fail in [false, true]) {
       testWidgets('restored path ignores old $picker fail=$fail', (t) async {
