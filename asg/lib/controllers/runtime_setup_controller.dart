@@ -276,7 +276,7 @@ class RuntimeSetupController extends BaseController {
   });
 
   void _applyScan(List<ModelCandidate> found, {required bool downloaded}) {
-    _candidates = found;
+    _candidates = List.unmodifiable(found);
     _selected = found.where((item) => item.supported).firstOrNull;
     final prefix = downloaded ? 'Download complete. ' : '';
     if (found.isEmpty) {
@@ -294,6 +294,11 @@ class RuntimeSetupController extends BaseController {
     }
   }
 
+  static const _selectionCleared =
+      'Checkpoint selection cleared. Scan again or select another checkpoint.';
+  static const _checkpointChanged =
+      'Selected checkpoint changed or is no longer valid. Scan and select it again before starting.';
+
   void select(ModelCandidate value) {
     if (!isDisposed &&
         !busy &&
@@ -301,6 +306,10 @@ class RuntimeSetupController extends BaseController {
         _candidates.any((candidate) => identical(candidate, value))) {
       invalidateCapabilities();
       _selected = value;
+      if (_error == _checkpointChanged) _error = null;
+      if (_status == _selectionCleared) {
+        _status = 'Checkpoint selected. Check compatibility before starting inference.';
+      }
       update();
     }
   }
@@ -671,10 +680,14 @@ class RuntimeSetupController extends BaseController {
         matches.single.name != candidate.name ||
         matches.single.quantized != candidate.quantized ||
         matches.single.weightBytes != candidate.weightBytes) {
+      _selected = null;
+      _candidates = _candidates
+          .where((item) => item.path != candidate.path)
+          .toList(growable: false);
+      _status = _selectionCleared;
+      _error = _checkpointChanged;
       invalidateCapabilities();
-      throw StateError(
-        'Selected checkpoint changed or is no longer valid. Scan and select it again before starting.',
-      );
+      return;
     }
     final saved = RuntimeSetup(
       python: values.python.trim(),
