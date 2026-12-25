@@ -63,6 +63,15 @@ class _PresetObservation extends StatelessWidget {
             Text(preset.name, style: Theme.of(context).textTheme.titleSmall),
             Text('Requested model ID: ${preset.config.model}'),
             Text('Requested connection: ${preset.config.baseUrl}'),
+            Text(
+              'Saved chat output limit is ${preset.config.chatOutputTokens} tokens.',
+            ),
+            if (preset.chatOutputConsumesDeclaredContext)
+              Text(
+                'Reserving that output leaves no room for a prompt within '
+                'the declared context of ${notes!.contextTokens} tokens. '
+                'Check the declaration or lower the chat limit.',
+              ),
             _DeclaredProfile(notes),
             if (observation == null)
               const Text('Historical test: unavailable (not saved).'),

@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:asg/controllers/model_settings_controller.dart';
 import 'package:asg/models/local_model_config.dart';
 import 'package:asg/models/model_connection_preset.dart';
+import 'package:asg/models/model_profile_notes.dart';
 import 'package:asg/services/model_settings_store.dart';
 import 'package:asg/services/record_storage.dart';
 import 'package:asg/views/model_settings.dart';
@@ -38,6 +39,21 @@ const second = LocalModelConfig(
 );
 
 void main() {
+  test('chat output conflict uses only the current declared context', () {
+    for (final limit in [null, 511, 512, 513]) {
+      final preset = ModelConnectionPreset(
+        name: 'Test',
+        config: first,
+        profileNotes: ModelProfileNotes(contextTokens: limit),
+      );
+      expect(
+        preset.chatOutputConsumesDeclaredContext,
+        limit == 511 || limit == 512,
+      );
+      expect(preset.config.chatOutputTokens, 512);
+    }
+  });
+
   for (final fails in [false, true]) {
     testWidgets(
       'prototype edit switch stays consistent during save fails=$fails',
