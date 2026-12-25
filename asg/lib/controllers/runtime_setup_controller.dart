@@ -305,9 +305,7 @@ class RuntimeSetupController extends BaseController {
     _selected = _candidates.where((item) => item.supported).firstOrNull;
     final prefix = downloaded ? 'Download complete. ' : '';
     if (found.isEmpty) {
-      _status =
-          '${prefix}No model folders found. Choose a folder containing '
-          'config.json and the model weights.';
+      _status = '$prefix$_emptyFolder';
     } else if (_selected == null) {
       _status =
           '${prefix}No supported checkpoint found. Review the folder '
@@ -319,13 +317,19 @@ class RuntimeSetupController extends BaseController {
     }
   }
 
+  static const _emptyFolder =
+      'No model folders found. Choose a folder containing '
+      'config.json and the model weights.';
   static const _selectionCleared =
       'Checkpoint selection cleared. Scan again or select another checkpoint.';
   static const _checkpointChanged =
       'Selected checkpoint changed or is no longer valid. Scan and select it again before starting.';
 
   void modelFolderChanged() {
-    if (isDisposed || (!_scanningFolder && _candidates.isEmpty)) return;
+    if (isDisposed) return;
+    if (!_scanningFolder && _candidates.isEmpty && _status != _emptyFolder) {
+      return;
+    }
     _folderEpoch++;
     _candidates = const [];
     _selected = null;

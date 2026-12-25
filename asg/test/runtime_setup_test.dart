@@ -936,6 +936,16 @@ void main() {
           contains(empty ? 'No model folders' : 'No supported checkpoint'),
         );
         expect(c.status.contains('Download complete'), download);
+        if (empty) {
+          final previous = c.status;
+          c.modelFolderChanged();
+          if (download) {
+            expect(c.status, previous);
+          } else {
+            expect(c.status, contains('Scan the new folder'));
+          }
+          expect(c.selected, isNull);
+        }
         host.result = null;
         await c.inspect('/retry');
         expect(c.selected?.path, '/retry');
