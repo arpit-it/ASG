@@ -132,6 +132,33 @@ class DownloadTests(unittest.TestCase):
             self.assertEqual(json.loads((target / module.MARKER).read_text())['repository'],
                              'owner/model')
 
+    def test_linked_artifacts_never_confirm_completion(self):
+        for linked_parent in (False, True):
+            with self.subTest(parent=linked_parent), tempfile.TemporaryDirectory() as root:
+                target = Path(root) / 'model'
+                other = Path(root) / 'other'
+                other.mkdir()
+                source = other / 'model.safetensors'
+                source.write_bytes(b'x' * 1024)
+                events = []
+
+                def download(**kwargs):
+                    (target / 'config.json').write_bytes(b'{}')
+                    nested = target / 'nested'
+                    if linked_parent:
+                        nested.symlink_to(other, target_is_directory=True)
+                    else:
+                        nested.mkdir()
+                        (nested / source.name).symlink_to(source)
+
+                hub = self.hub(download)
+                hub.HfApi().model_info().siblings[0].rfilename = 'nested/model.safetensors'
+                with self.assertRaises(ValueError):
+                    module.transfer('owner/model', 'main', target, False, hub,
+                                    emit=lambda line, **kw: events.append(json.loads(line)))
+                self.assertEqual(source.read_bytes(), b'x' * 1024)
+                self.assertFalse(any(e['bytes'] == e['total'] for e in events))
+
     def test_real_partial_files_progress_and_pinned_resume(self):
         with tempfile.TemporaryDirectory() as root:
             destination=Path(root)/'model'

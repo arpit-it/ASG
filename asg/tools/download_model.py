@@ -7,6 +7,7 @@ import fnmatch
 import json
 import os
 import re
+import stat
 from pathlib import Path, PurePosixPath
 import threading
 import time
@@ -69,6 +70,21 @@ def prepare_destination(destination, repository, revision, resume):
             raise ValueError('No partial download to resume')
         destination.mkdir()
         (destination / MARKER).write_text(json.dumps(identity))
+
+
+def _verify_artifact(destination, name, size):
+    # Inspect each component again after the transfer, without resolving links.
+    path = destination
+    parts = PurePosixPath(name).parts
+    for part in parts:
+        if not stat.S_ISDIR(path.lstat().st_mode):
+            raise ValueError('Invalid downloaded artifact directory')
+        path = path / part
+    metadata = path.lstat()
+    if not stat.S_ISREG(metadata.st_mode):
+        raise ValueError('Downloaded artifact must be a regular file')
+    if metadata.st_size != size:
+        raise ValueError('Downloaded artifact size mismatch')
 
 
 def transfer(repository, revision, destination, resume, hub, emit=print, interval=0.5):
@@ -150,8 +166,7 @@ def transfer(repository, revision, destination, resume, hub, emit=print, interva
                               local_dir=str(destination), allow_patterns=list(files),
                               ignore_patterns=IGNORE, max_workers=4, tqdm_class=Progress)
         for name, size in files.items():
-            if (destination / name).stat().st_size != size:
-                raise ValueError('Downloaded artifact size mismatch')
+            _verify_artifact(destination, name, size)
     finally:
         stop.set()
         worker.join(timeout=2)
