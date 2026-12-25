@@ -73,8 +73,18 @@ def transfer(repository, revision, destination, resume, hub, emit=print, interva
     if COMMIT.fullmatch(revision) and revision.lower() != resolved.lower():
         raise ValueError('Resolved model revision differs from the requested commit')
     pinned = resolved.lower()
-    files = {f.rfilename: f.size for f in info.siblings
-             if allowed(f.rfilename) and isinstance(f.size, int) and f.size >= 0}
+    files = {}
+    for artifact in info.siblings:
+        name = artifact.rfilename
+        if not allowed(name):
+            continue
+        size = getattr(artifact, 'size', None)
+        if name.endswith('.safetensors'):
+            if name in files or type(size) is not int or size <= 0:
+                raise ValueError('Invalid or duplicate model weight metadata')
+        elif type(size) is not int or size < 0:
+            continue
+        files[name] = size
     if not files or not any(n.endswith('.safetensors') for n in files):
         raise ValueError('No downloadable model weights')
     prepare_destination(destination, repository, pinned, resume)
