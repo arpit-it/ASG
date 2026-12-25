@@ -61,13 +61,16 @@ class ModelSettingsController extends BaseController {
     if (busy || settingsLoadFailed || isDisposed) return;
     busy = true;
     inventoryStatus = 'Checking draft model inventory (3 seconds maximum)…';
+    // Busy prevents a second request until this one settles. Clearing the
+    // status retires this observation without releasing the busy guard.
+    bool current() => !isDisposed && inventoryStatus != null;
     update();
     try {
-      if (isDisposed) return;
+      if (!current()) return;
       final result = await _inspectInventory(config);
-      if (!isDisposed) inventoryStatus = result;
+      if (current()) inventoryStatus = result;
     } catch (_) {
-      if (!isDisposed) {
+      if (current()) {
         inventoryStatus =
             'Model inventory check failed. Check the local server and retry.';
       }
