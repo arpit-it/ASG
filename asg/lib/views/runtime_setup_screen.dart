@@ -37,6 +37,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
       endpoint = TextEditingController(),
       model = TextEditingController();
   late String lastPythonText;
+  late String lastFolder;
   ModelSource source = ModelSource.local;
   RuntimeBackend backend = RuntimeBackend.auto;
   LocalModelConfig? lastConnection;
@@ -55,8 +56,17 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
     lastConnection = controller.connectionConfig;
     endpoint.text = controller.connectionConfig.baseUrl;
     model.text = controller.connectionConfig.model;
+    lastFolder = folder.text.trim();
+    folder.addListener(folderChanged);
     lastPythonText = python.text;
     python.addListener(pythonChanged);
+  }
+
+  void folderChanged() {
+    final path = folder.text.trim();
+    if (lastFolder == path) return;
+    lastFolder = path;
+    controller.modelFolderChanged();
   }
 
   void pythonChanged() {
@@ -89,6 +99,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
       LocalModelConfig(baseUrl: endpoint.text.trim(), model: model.text.trim());
   @override
   void dispose() {
+    folder.removeListener(folderChanged);
     python.removeListener(pythonChanged);
     controller.removeListener(refresh);
     controller.dispose();
