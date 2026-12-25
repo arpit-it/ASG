@@ -10,10 +10,12 @@ class ModelProfileNotesFields extends StatelessWidget {
   const ModelProfileNotesFields({
     super.key,
     required this.fields,
+    required this.chatOutputTokens,
     required this.enabled,
   });
   final List<TextEditingController> fields;
   final bool enabled;
+  final int chatOutputTokens;
   static const labels = [
     'Model revision note',
     'License note',
@@ -40,6 +42,23 @@ class ModelProfileNotesFields extends StatelessWidget {
           keyboardType: i == 5 ? TextInputType.number : TextInputType.text,
           decoration: InputDecoration(labelText: labels[i]),
         ),
+      ValueListenableBuilder<TextEditingValue>(
+        valueListenable: fields[5],
+        builder: (context, draft, _) {
+          final limit = ModelProfileNotes.parseContextDraft(draft.text);
+          if (limit == null || limit > chatOutputTokens) {
+            return const SizedBox.shrink();
+          }
+          return Semantics(
+            liveRegion: true,
+            child: Text(
+              limit < 1
+                  ? 'Enter a whole number from 1 to ${ModelProfileNotes.maxContextTokens} or leave this field blank.'
+                  : 'Reserving $chatOutputTokens chat output tokens leaves no room for a prompt within your declared context. Check the declaration or lower the chat limit.',
+            ),
+          );
+        },
+      ),
     ],
   );
 }

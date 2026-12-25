@@ -34,18 +34,13 @@ class _ModelSettingsState extends State<ModelSettings> {
   final presetName = TextEditingController();
   final profileFields = List.generate(6, (_) => TextEditingController());
   ModelProfileNotes? get profileNotes {
-    final context = profileFields[5].text.trim();
     final notes = ModelProfileNotes(
       revision: profileFields[0].text.trim(),
       license: profileFields[1].text.trim(),
       architecture: profileFields[2].text.trim(),
       quantization: profileFields[3].text.trim(),
       backend: profileFields[4].text.trim(),
-      contextTokens: context.isEmpty
-          ? null
-          : context.length <= 7 && RegExp(r'^[0-9]+$').hasMatch(context)
-          ? int.parse(context, radix: 10)
-          : -1,
+      contextTokens: ModelProfileNotes.parseContextDraft(profileFields[5].text),
     );
     return notes.isEmpty ? null : notes;
   }
@@ -284,6 +279,7 @@ class _ModelSettingsState extends State<ModelSettings> {
           ),
           ModelProfileNotesFields(
             fields: profileFields,
+            chatOutputTokens: chatOutputTokens,
             enabled:
                 !controller.busy &&
                 !controller.presetsLoadFailed &&

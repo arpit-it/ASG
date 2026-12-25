@@ -24,6 +24,17 @@ class ModelProfileNotes {
       ].every((s) => s.isEmpty) &&
       contextTokens == null;
 
+  static const maxContextTokens = 1048576;
+
+  /// Blank is optional. Invalid input must fail validation on save.
+  static int? parseContextDraft(String input) {
+    final text = input.trim();
+    if (text.isEmpty) return null;
+    if (text.length > 7 || !RegExp(r'^[0-9]+$').hasMatch(text)) return -1;
+    final value = int.parse(text, radix: 10);
+    return value >= 1 && value <= maxContextTokens ? value : -1;
+  }
+
   void validate() {
     for (final text in [
       revision,
@@ -41,7 +52,7 @@ class ModelProfileNotes {
       }
     }
     if (contextTokens != null &&
-        (contextTokens! < 1 || contextTokens! > 1048576)) {
+        (contextTokens! < 1 || contextTokens! > maxContextTokens)) {
       throw const FormatException('Invalid declared context limit.');
     }
   }
