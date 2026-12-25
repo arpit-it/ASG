@@ -87,6 +87,27 @@ class DownloadTests(unittest.TestCase):
             self.assertEqual((target / module.MARKER).read_bytes(), marker)
             module.prepare_destination(target, 'owner/model', 'a' * 40, True)
 
+    def test_invalid_weight_metadata_blocks_new_and_resumed_transfers(self):
+        cases = [('other.safetensors', size) for size in (None, -1, 0, True, 1.5)]
+        cases.append(('model.safetensors', 99))
+        for name, size in cases:
+            for resume in (False, True):
+                with self.subTest(name=name, size=size, resume=resume), tempfile.TemporaryDirectory() as root:
+                    target = Path(root) / 'model'
+                    payload = target / 'model.safetensors'
+                    if resume:
+                        module.prepare_destination(target, 'owner/model', 'a' * 40, False)
+                        payload.write_bytes(b'partial')
+                    hub = self.hub(lambda **kw: self.fail('Unexpected transfer'))
+                    info = hub.HfApi().model_info()
+                    info.siblings.append(types.SimpleNamespace(rfilename=name, size=size))
+                    with self.assertRaisesRegex(ValueError, 'weight'):
+                        module.transfer('owner/model', 'main', target, resume, hub)
+                    if resume:
+                        self.assertEqual(payload.read_bytes(), b'partial')
+                    else:
+                        self.assertFalse(target.exists())
+
     def test_real_partial_files_progress_and_pinned_resume(self):
         with tempfile.TemporaryDirectory() as root:
             destination=Path(root)/'model'
