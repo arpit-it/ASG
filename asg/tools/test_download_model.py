@@ -63,6 +63,30 @@ class DownloadTests(unittest.TestCase):
                 self.assertEqual(marker.read_text(), raw)
                 self.assertEqual(payload.read_bytes(), b'partial')
 
+    def test_incomplete_resume_scan_preserves_partial_download(self):
+        with tempfile.TemporaryDirectory() as root:
+            target = Path(root) / 'model'
+            module.prepare_destination(target, 'owner/model', 'a' * 40, False)
+            nested = target / 'nested'
+            nested.mkdir()
+            payload = nested / 'weights.safetensors'
+            payload.write_bytes(b'partial')
+            marker = (target / module.MARKER).read_bytes()
+            scan = module.os.scandir
+
+            def restricted(path):
+                if Path(path) == nested:
+                    raise PermissionError('Unreadable directory')
+                return scan(path)
+
+            hub = self.hub(lambda **kw: self.fail('Unexpected transfer'))
+            with patch.object(module.os, 'scandir', restricted):
+                with self.assertRaises(PermissionError):
+                    module.transfer('owner/model', 'main', target, True, hub)
+            self.assertEqual(payload.read_bytes(), b'partial')
+            self.assertEqual((target / module.MARKER).read_bytes(), marker)
+            module.prepare_destination(target, 'owner/model', 'a' * 40, True)
+
     def test_real_partial_files_progress_and_pinned_resume(self):
         with tempfile.TemporaryDirectory() as root:
             destination=Path(root)/'model'
