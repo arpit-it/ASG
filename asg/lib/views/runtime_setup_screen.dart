@@ -122,10 +122,12 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
     String label, {
     String? hint,
     Widget? suffix,
+    VoidCallback? onEdit,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 16),
     child: TextField(
       controller: input,
+      onChanged: onEdit == null ? null : (_) => onEdit(),
       enabled: !controller.busy,
       decoration: InputDecoration(
         labelText: label,
@@ -294,6 +296,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                   field(
                     folder,
                     'Model folder / local repository',
+                    onEdit: controller.directoryEdited,
                     suffix: browse(folder),
                   ),
                   FilledButton.tonalIcon(
@@ -318,6 +321,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                   field(
                     destination,
                     'Download parent folder',
+                    onEdit: controller.directoryEdited,
                     suffix: browse(destination),
                   ),
                   FilledButton.tonalIcon(
@@ -377,6 +381,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                   python,
                   'Python executable',
                   hint: '/path/to/venv/bin/python',
+                  onEdit: controller.pythonEdited,
                   suffix: IconButton(
                     tooltip: 'Choose Python executable',
                     onPressed: controller.busy

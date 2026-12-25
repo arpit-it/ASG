@@ -1077,6 +1077,47 @@ void main() {
   }
 
   for (final picker in ['Choose folder', 'Choose Python executable']) {
+    for (final fail in [false, true]) {
+      testWidgets('restored path ignores old $picker fail=$fail', (t) async {
+        SharedPreferences.setMockInitialValues({});
+        final host = OrderedPickerHost();
+        final c = await controller(host);
+        await t.pumpWidget(
+          MaterialApp(home: RuntimeSetupScreen(controller: c)),
+        );
+        await t.pumpAndSettle();
+        final button = find.byTooltip(picker);
+        await t.scrollUntilVisible(
+          button,
+          300,
+          maxScrolls: 40,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await t.pumpAndSettle();
+        final field = find.ancestor(
+          of: button,
+          matching: find.byType(TextField),
+        );
+        final input = t.widget<TextField>(field).controller!;
+        final original = input.text;
+        await t.tap(button);
+        await t.pump();
+        await t.enterText(field, '/manual');
+        await t.enterText(field, original);
+        if (fail) {
+          host.first.completeError(StateError('obsolete'));
+        } else {
+          host.first.complete('/stale');
+        }
+        await t.pumpAndSettle();
+        expect(input.text, original);
+        expect(c.error, isNull);
+        await t.tap(button);
+        await t.pumpAndSettle();
+        expect(input.text, '/new');
+        await t.pumpWidget(const SizedBox.shrink());
+      });
+    }
     for (final edited in [false, true]) {
       testWidgets('pending $picker respects manual edits=$edited', (
         tester,
