@@ -757,6 +757,39 @@ void main() {
     );
   }
 
+  test(
+    'rejected checkpoint requires fresh scan and keeps alternatives',
+    () async {
+      final host = ScanResultHost();
+      final c = await controller(host);
+      addTearDown(c.dispose);
+      const stale = ModelCandidate(
+        path: '/old',
+        name: 'Old',
+        supported: true,
+        detail: 'Fixture',
+      );
+      const other = ModelCandidate(
+        path: '/other',
+        name: 'Other',
+        supported: true,
+        detail: 'Fixture',
+      );
+      host.result = [stale, other];
+      await c.inspect('/models');
+      host.result = [];
+      await c.start(const RuntimeSetup());
+      expect(c.selected, isNull);
+      expect(c.candidates, [other]);
+      c.select(stale);
+      expect(c.selected, isNull);
+      c.select(other);
+      expect(c.selected, same(other));
+      expect(c.error, isNull);
+      expect(c.status, isNot(contains('selection cleared')));
+    },
+  );
+
   test('ambiguous checkpoint rescan cannot launch or write setup', () async {
     SharedPreferences.setMockInitialValues({});
     final host = ChangingCheckpointHost();
@@ -768,6 +801,8 @@ void main() {
     expect(host.launches, 0);
     expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
     expect(c.error, contains('Scan'));
+    expect(c.selected, isNull);
+    expect(c.candidates, isEmpty);
   });
 
   for (final change in ['name', 'quantization', 'size']) {
@@ -780,6 +815,11 @@ void main() {
       final setup = c.setup;
       host.change = change;
       await c.start(const RuntimeSetup());
+      expect(c.error, contains('Scan'));
+      host.change = '';
+      await c.start(const RuntimeSetup());
+      expect(c.selected, isNull);
+      host.change = change;
       expect(host.launches, 0);
       expect(c.setup, same(setup));
       expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
