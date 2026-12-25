@@ -396,6 +396,19 @@ class ModelSettingsController extends BaseController {
         !isDisposed &&
         request == _request &&
         identical(_completion, completion);
+    T? readMetadata<T>(T? Function() read) {
+      try {
+        return read();
+      } catch (_) {
+        if (current()) {
+          _finish(
+            'Connection test failed. Could not verify the model response. Check the runtime and retry.',
+          );
+        }
+        return null;
+      }
+    }
+
     status = 'Connection test active. Waiting for a completed model response…';
     update();
     final started = _elapsed();
@@ -456,8 +469,9 @@ class ModelSettingsController extends BaseController {
             return;
           }
           final responseModel = provider is ModelResponseIdentityProvider
-              ? provider.completedResponseModel
+              ? readMetadata<String>(() => provider.completedResponseModel)
               : null;
+          if (!current()) return;
           if (responseModel != null && responseModel != config.model) {
             _finish(
               'Connection test failed: the server reported a different model ID. Check the configured model ID and retry.',
@@ -470,8 +484,11 @@ class ModelSettingsController extends BaseController {
           final firstTextLatency = firstText;
           if (successful && firstTextLatency != null) {
             final metrics = provider is ModelMetricsProvider
-                ? provider.completedMetrics
+                ? readMetadata<ModelRuntimeMetrics>(
+                    () => provider.completedMetrics,
+                  )
                 : null;
+            if (!current()) return;
             final observation = ModelTestObservation(
               jsonFormat: jsonFormat,
               profileNotes: testedNotes,
