@@ -129,6 +129,45 @@ void main() {
       });
     }
   }
+  testWidgets('Only confirmed transfers show 100 percent', (t) async {
+    for (final (phase, bytes) in [
+      (DownloadPhase.downloading, 9999),
+      (DownloadPhase.downloading, 10000),
+      (DownloadPhase.failed, 10000),
+      (DownloadPhase.failed, 0),
+      (DownloadPhase.complete, 10000),
+    ]) {
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ModelDownloadPanel(
+              progress: ModelDownloadProgress(
+                phase: phase,
+                bytes: bytes,
+                total: 10000,
+              ),
+              busy: false,
+              onPause: () {},
+              onResume: () {},
+              onStop: () {},
+            ),
+          ),
+        ),
+      );
+      final done = phase == DownloadPhase.complete;
+      expect(
+        find.textContaining('100.0%'),
+        done ? findsOneWidget : findsNothing,
+      );
+      expect(find.textContaining('partial files retained'), findsNothing);
+      final bar = t.widget<LinearProgressIndicator>(
+        find.byType(LinearProgressIndicator),
+      );
+      expect(bar.value == 1, done);
+      expect(bar.semanticsValue == '100.0%', done);
+    }
+  });
+
   testWidgets('Resume follows repository edits and programmatic fills', (
     t,
   ) async {
