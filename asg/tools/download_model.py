@@ -32,6 +32,11 @@ def _unique_fields(pairs):
     return fields
 
 
+def _raise_scan_error(error):
+    # os.walk skips unreadable directories by default, hiding unchecked files.
+    raise error
+
+
 def prepare_destination(destination, repository, revision, resume):
     identity = {'version': 1, 'repository': repository, 'revision': revision}
     if destination.is_symlink():
@@ -48,7 +53,8 @@ def prepare_destination(destination, repository, revision, resume):
             raise ValueError('Invalid partial download marker version')
         if saved != identity:
             raise ValueError('Partial download belongs to another repository or revision')
-        for root, folders, files in os.walk(destination, followlinks=False):
+        for root, folders, files in os.walk(
+                destination, onerror=_raise_scan_error, followlinks=False):
             if any((Path(root) / name).is_symlink() for name in folders + files):
                 raise ValueError('Linked partial download files are not supported')
     else:
