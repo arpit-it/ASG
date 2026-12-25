@@ -214,6 +214,10 @@ class RuntimeSetupController extends BaseController {
     _pythonRequest++;
   }
 
+  // A manual edit supersedes a picker even if the original text is restored.
+  void directoryEdited() => _directoryRequest++;
+  void pythonEdited() => _pythonRequest++;
+
   int _directoryRequest = 0;
 
   Future<String?> chooseDirectory() async {
