@@ -89,7 +89,8 @@ class DownloadTests(unittest.TestCase):
 
     def test_invalid_weight_metadata_blocks_new_and_resumed_transfers(self):
         cases = [('other.safetensors', size) for size in (None, -1, 0, True, 1.5)]
-        cases.append(('model.safetensors', 99))
+        cases.extend([('model.safetensors', 99), ('part?.safetensors', 99),
+                      ('./weights.safetensors', 99)])
         for name, size in cases:
             for resume in (False, True):
                 with self.subTest(name=name, size=size, resume=resume), tempfile.TemporaryDirectory() as root:
@@ -107,6 +108,29 @@ class DownloadTests(unittest.TestCase):
                         self.assertEqual(payload.read_bytes(), b'partial')
                     else:
                         self.assertFalse(target.exists())
+
+    def test_download_selection_excludes_aliases_and_patterns(self):
+        with tempfile.TemporaryDirectory() as root:
+            target = Path(root) / 'model'
+
+            def download(**kwargs):
+                self.assertCountEqual(kwargs['allow_patterns'], [
+                    'model.safetensors', 'config.json', 'nested/tokenizer.json'])
+                (target / 'model.safetensors').write_bytes(b'x' * 1024)
+                (target / 'config.json').write_bytes(b'{}')
+                (target / 'nested').mkdir()
+                (target / 'nested/tokenizer.json').write_bytes(b'{}')
+
+            hub = self.hub(download)
+            info = hub.HfApi().model_info()
+            for name in ('./.asg-download.json', '.ASG-download.json',
+                         './.cache/config.json', '.Cache/config.json',
+                         'nested//config.json', '*.json', 'a?.txt',
+                         '[ab].json', 'nested/tokenizer.json'):
+                info.siblings.append(types.SimpleNamespace(rfilename=name, size=2))
+            module.transfer('owner/model', 'main', target, False, hub, emit=lambda *a, **kw: None)
+            self.assertEqual(json.loads((target / module.MARKER).read_text())['repository'],
+                             'owner/model')
 
     def test_real_partial_files_progress_and_pinned_resume(self):
         with tempfile.TemporaryDirectory() as root:
