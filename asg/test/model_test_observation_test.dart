@@ -34,6 +34,12 @@ class _IdentityProbe extends Probe implements ModelResponseIdentityProvider {
   String? completedResponseModel;
 }
 
+class _MetricsProbe extends _IdentityProbe implements ModelMetricsProvider {
+  _MetricsProbe(this.completedMetrics);
+  @override
+  final ModelRuntimeMetrics completedMetrics;
+}
+
 class _InterruptedProbe extends _IdentityProbe implements ModelMetricsProvider {
   _InterruptedProbe(this.metrics, this.interrupt);
   final bool metrics;
@@ -131,6 +137,42 @@ void main() {
         expect(controller.canSaveTestObservation(config), isTrue);
       });
     }
+  }
+
+  for (final invalidCount in [true, false]) {
+    test(
+      'provider metrics permit explicit save invalidCount=$invalidCount',
+      () async {
+        final before = records.values[ModelSettingsStore.presetsKey];
+        probe = _MetricsProbe(
+          ModelRuntimeMetrics(
+            promptTokens: 12,
+            completionTokens: invalidCount ? 257 : 2,
+            tokensPerSecond: double.nan,
+            peakMemoryGb: 4.5,
+          ),
+        )..completedResponseModel = config.model;
+        await complete();
+        expect(records.values[ModelSettingsStore.presetsKey], before);
+        expect(controller.canSaveTestObservation(config), isTrue);
+        await controller.saveTestObservation(config);
+        final saved = store.loadPresets().single.testObservation;
+        expect(saved?.responseModel, config.model);
+        for (final metrics in [
+          controller.runtimeMetrics,
+          saved!.runtimeMetrics,
+        ]) {
+          if (invalidCount) {
+            expect(metrics, isNull);
+          } else {
+            expect(metrics?.promptTokens, 12);
+            expect(metrics?.completionTokens, 2);
+            expect(metrics?.peakMemoryGb, 4.5);
+            expect(metrics?.tokensPerSecond, isNull);
+          }
+        }
+      },
+    );
   }
 
   test('mismatched response preserves a saved observation', () async {

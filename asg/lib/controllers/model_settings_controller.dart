@@ -488,7 +488,9 @@ class ModelSettingsController extends BaseController {
           if (successful && firstTextLatency != null) {
             final metrics = provider is ModelMetricsProvider
                 ? readMetadata<ModelRuntimeMetrics>(
-                    () => provider.completedMetrics,
+                    () => provider.completedMetrics?.forCompletedResponse(
+                      outputLimit: ModelTestObservation.outputTokens,
+                    ),
                   )
                 : null;
             if (!current()) return;

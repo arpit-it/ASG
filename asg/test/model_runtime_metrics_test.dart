@@ -50,6 +50,20 @@ String streamStart({String reason = 'stop'}) =>
     });
 
 void main() {
+  test('typed metrics omit invalid memory only for live responses', () {
+    const reported = ModelRuntimeMetrics(
+      promptTokens: 1,
+      completionTokens: 2,
+      tokensPerSecond: 12.5,
+      peakMemoryGb: double.infinity,
+    );
+    final live = reported.forCompletedResponse(outputLimit: 2);
+    expect(live?.tokensPerSecond, 12.5);
+    expect(live?.peakMemoryGb, isNull);
+    expect(reported.forCompletedResponse(outputLimit: 1), isNull);
+    expect(reported.toJson, throwsFormatException);
+  });
+
   test(
     'historical schema preserves legacy and strictly rejects damaged metrics',
     () {
