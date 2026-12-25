@@ -8,6 +8,7 @@ import 'package:asg/controllers/model_settings_controller.dart';
 import 'package:asg/models/local_model_config.dart';
 import 'package:asg/models/model_connection_preset.dart';
 import 'package:asg/models/model_test_observation.dart';
+import 'package:asg/models/model_runtime_metrics.dart';
 import 'package:asg/models/model_profile_notes.dart';
 import 'package:asg/services/model_settings_store.dart';
 import 'package:asg/services/model_provider.dart';
@@ -31,6 +32,24 @@ ModelTestObservation observation({bool json = false}) => ModelTestObservation(
 class _IdentityProbe extends Probe implements ModelResponseIdentityProvider {
   @override
   String? completedResponseModel;
+}
+
+class _InterruptedProbe extends _IdentityProbe implements ModelMetricsProvider {
+  _InterruptedProbe(this.metrics, this.interrupt);
+  final bool metrics;
+  final void Function() interrupt;
+
+  @override
+  String? get completedResponseModel {
+    if (!metrics) interrupt();
+    return config.model;
+  }
+
+  @override
+  ModelRuntimeMetrics? get completedMetrics {
+    if (metrics) interrupt();
+    return null;
+  }
 }
 
 void main() {
@@ -88,6 +107,30 @@ void main() {
         expect(controller.canSaveTestObservation(config), isTrue);
       },
     );
+  }
+
+  for (final metrics in [false, true]) {
+    for (final stop in [true, false]) {
+      test('metadata interruption metrics=$metrics stop=$stop', () async {
+        final saved = records.values[ModelSettingsStore.presetsKey];
+        probe = _InterruptedProbe(metrics, () {
+          if (stop) {
+            controller.stopTest();
+          } else {
+            throw StateError('private diagnostic');
+          }
+        });
+        await complete();
+        expect(controller.status, contains(stop ? 'stopped' : 'failed'));
+        expect(controller.status, isNot(contains('private diagnostic')));
+        expect(controller.busy, isFalse);
+        expect(controller.canSaveTestObservation(config), isFalse);
+        expect(records.values[ModelSettingsStore.presetsKey], saved);
+        probe = _IdentityProbe();
+        await complete();
+        expect(controller.canSaveTestObservation(config), isTrue);
+      });
+    }
   }
 
   test('mismatched response preserves a saved observation', () async {
