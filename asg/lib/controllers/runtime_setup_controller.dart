@@ -276,8 +276,19 @@ class RuntimeSetupController extends BaseController {
   });
 
   void _applyScan(List<ModelCandidate> found, {required bool downloaded}) {
-    _candidates = List.unmodifiable(found);
-    _selected = found.where((item) => item.supported).firstOrNull;
+    final byPath = <String, ModelCandidate>{};
+    for (final item in found) {
+      byPath[item.path] = byPath.containsKey(item.path)
+          ? ModelCandidate(
+              path: item.path,
+              name: 'Ambiguous checkpoint',
+              supported: false,
+              detail: 'Multiple scan results share this path. Check the folder and scan again.',
+            )
+          : item;
+    }
+    _candidates = List.unmodifiable(byPath.values);
+    _selected = _candidates.where((item) => item.supported).firstOrNull;
     final prefix = downloaded ? 'Download complete. ' : '';
     if (found.isEmpty) {
       _status =
@@ -290,7 +301,7 @@ class RuntimeSetupController extends BaseController {
     } else {
       _status = downloaded
           ? 'Download complete. Check compatibility before starting inference.'
-          : '${found.length} model folder(s) found. Select a compatible checkpoint.';
+          : '${_candidates.length} model folder(s) found. Select a compatible checkpoint.';
     }
   }
 

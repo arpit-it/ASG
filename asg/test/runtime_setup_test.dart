@@ -790,6 +790,53 @@ void main() {
     },
   );
 
+  for (final download in [false, true]) {
+    test(
+      'duplicate checkpoint path is unavailable download=$download',
+      () async {
+        final host = ScanResultHost()..fail = false;
+        final c = await controller(host);
+        addTearDown(c.dispose);
+        const first = ModelCandidate(
+          path: '/same',
+          name: 'A',
+          supported: true,
+          detail: 'Fixture',
+        );
+        const conflicting = ModelCandidate(
+          path: '/same',
+          name: 'B',
+          supported: false,
+          detail: 'Incomplete',
+        );
+        const other = ModelCandidate(
+          path: '/other',
+          name: 'Other',
+          supported: true,
+          detail: 'Fixture',
+        );
+        host.result = [first, first];
+        await c.inspect('/models');
+        expect(c.selected, isNull);
+        expect(c.candidates.single.supported, isFalse);
+        expect(c.candidates.single.detail, contains('Multiple'));
+        host.result = [first, other, conflicting, first];
+        if (download) {
+          await c.download(const RuntimeSetup(repository: 'owner/model'));
+        } else {
+          await c.inspect('/models');
+        }
+        expect(c.candidates, hasLength(2));
+        expect(c.selected, same(other));
+        c.select(first);
+        expect(c.selected, same(other));
+        host.result = [first];
+        await c.inspect('/models');
+        expect(c.selected, same(first));
+      },
+    );
+  }
+
   test('ambiguous checkpoint rescan cannot launch or write setup', () async {
     SharedPreferences.setMockInitialValues({});
     final host = ChangingCheckpointHost();
