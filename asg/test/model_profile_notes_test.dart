@@ -282,9 +282,41 @@ void main() {
       expect(field('Model revision note'), notes.revision);
       expect(field('Declared context tokens'), '32768');
       expect(find.text(ModelProfileNotes.guidance), findsOneWidget);
+      final writes = records.writes;
+      final contextField = find.byKey(
+        const ValueKey('Declared context tokens'),
+      );
+      await tester.ensureVisible(contextField);
+      for (final input in [
+        '1536',
+        '1',
+        '0',
+        '1e3',
+        '1048577',
+        '1537',
+        '1048576',
+        '',
+        '512',
+      ]) {
+        await tester.enterText(contextField, input);
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('no room for a prompt'),
+          ['1536', '1', '512'].contains(input) ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.textContaining('Enter a whole number'),
+          ['0', '1e3', '1048577'].contains(input)
+              ? findsOneWidget
+              : findsNothing,
+        );
+        expect(field('Declared context tokens'), input);
+        expect(records.writes, writes);
+      }
       await select('Legacy');
       expect(field('Model revision note'), '');
       expect(field('Declared context tokens'), '');
+      expect(find.textContaining('no room for a prompt'), findsNothing);
       await tester.ensureVisible(
         find.byKey(const ValueKey('Model revision note')),
       );
