@@ -47,6 +47,22 @@ class DownloadTests(unittest.TestCase):
             self.assertEqual((target / module.MARKER).read_bytes(), marker)
             self.assertEqual(payload.read_bytes(), b'partial')
 
+    def test_ambiguous_resume_markers_preserve_partial_files(self):
+        for fields in ('"version":true', '"version":1.0', '"version":0,"version":1',
+                       '"version":1,"revision":"other"', '"version":1,"repository":"other"'):
+            with self.subTest(fields=fields), tempfile.TemporaryDirectory() as root:
+                target = Path(root)
+                marker = target / module.MARKER
+                raw = '{' + fields + ',"repository":"owner/model","revision":"' + 'a' * 40 + '"}'
+                marker.write_text(raw)
+                payload = target / 'model.safetensors'
+                payload.write_bytes(b'partial')
+                hub = self.hub(lambda **kw: self.fail('Unexpected transfer'))
+                with self.assertRaises(ValueError):
+                    module.transfer('owner/model', 'main', target, True, hub)
+                self.assertEqual(marker.read_text(), raw)
+                self.assertEqual(payload.read_bytes(), b'partial')
+
     def test_real_partial_files_progress_and_pinned_resume(self):
         with tempfile.TemporaryDirectory() as root:
             destination=Path(root)/'model'

@@ -25,6 +25,13 @@ def allowed(name):
             and not any(fnmatch.fnmatch(name, p) for p in IGNORE))
 
 
+def _unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError('Duplicate partial download marker field')
+    return fields
+
+
 def prepare_destination(destination, repository, revision, resume):
     identity = {'version': 1, 'repository': repository, 'revision': revision}
     if destination.is_symlink():
@@ -35,7 +42,10 @@ def prepare_destination(destination, repository, revision, resume):
         marker = destination / MARKER
         if marker.is_symlink() or not marker.is_file() or marker.stat().st_size > 4096:
             raise ValueError('No matching ASG partial download')
-        saved = json.loads(marker.read_text())
+        saved = json.loads(marker.read_text(), object_pairs_hook=_unique_fields)
+        # JSON true and 1.0 compare equal to 1 in Python.
+        if not isinstance(saved, dict) or type(saved.get('version')) is not int:
+            raise ValueError('Invalid partial download marker version')
         if saved != identity:
             raise ValueError('Partial download belongs to another repository or revision')
         for root, folders, files in os.walk(destination, followlinks=False):
