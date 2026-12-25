@@ -322,6 +322,51 @@ void main() {
       }
     }
   });
+  test('inventory ID rejects malformed drafts before HTTP', () async {
+    var calls = 0;
+    final client = MockClient((_) async {
+      calls++;
+      return http.Response('{"data":[]}', 200);
+    });
+    addTearDown(client.close);
+    for (final model in [' padded', 'padded ', 'x\uD800', '\uDC00x']) {
+      final result = await ModelInventory.check(
+        LocalModelConfig(model: model),
+        client: client,
+      );
+      expect(result, contains('invalid'));
+    }
+    expect(calls, 0);
+  });
+
+  test(
+    'inventory ID accepts paired Unicode but rejects lone surrogates',
+    () async {
+      const draft = LocalModelConfig(model: 'model-🚀');
+      for (final other in ['valid', 'bad\uD800', '\uDC00bad']) {
+        final client = MockClient(
+          (_) async => http.Response.bytes(
+            utf8.encode(
+              jsonEncode({
+                'data': [
+                  {'id': draft.model},
+                  {'id': other},
+                ],
+              }),
+            ),
+            200,
+          ),
+        );
+        addTearDown(client.close);
+        final result = await ModelInventory.check(draft, client: client);
+        expect(
+          result,
+          contains(other == 'valid' ? 'advertises the exact' : 'invalid'),
+        );
+      }
+    },
+  );
+
   test('invalid draft budget refuses before inventory HTTP', () async {
     final client = MockClient((_) async => fail('must not send'));
     addTearDown(client.close);

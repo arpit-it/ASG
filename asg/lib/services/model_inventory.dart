@@ -15,6 +15,13 @@ class ModelInventory {
   static const timeout = Duration(seconds: 3);
   static const maxBytes = 65536;
 
+  static bool _validId(String id) =>
+      id.isNotEmpty &&
+      id.length <= 256 &&
+      id.trim() == id &&
+      // Runes combines valid pairs but leaves unpaired surrogates intact.
+      !id.runes.any((r) => r < 32 || r == 127 || (r >= 0xd800 && r <= 0xdfff));
+
   static Future<String> inspect(LocalModelConfig config) async {
     final client = http.Client();
     try {
@@ -33,7 +40,7 @@ class ModelInventory {
     try {
       config.validateChatLimit();
       final base = config.endpoint;
-      if (config.model.length > 256) throw const FormatException();
+      if (!_validId(config.model)) throw const FormatException();
       return await (() async {
         final request = http.AbortableRequest(
           'GET',
@@ -74,12 +81,7 @@ class ModelInventory {
         for (final entry in body['data'] as List) {
           if (entry is! Map<String, dynamic>) throw const FormatException();
           final id = entry['id'];
-          if (id is! String ||
-              id.isEmpty ||
-              id.length > 256 ||
-              id.trim() != id ||
-              id.runes.any((r) => r < 32 || r == 127) ||
-              !ids.add(id)) {
+          if (id is! String || !_validId(id) || !ids.add(id)) {
             throw const FormatException();
           }
           if (id == config.model && entry.containsKey('asg_request_limits')) {
