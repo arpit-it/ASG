@@ -19,13 +19,19 @@ class ModelConnectionPreset {
   final LocalModelConfig config;
   static const maxPresets = 20;
 
+  // Valid UTF-16 pairs are combined into one scalar by String.runes.
+  static bool _hasUnpairedSurrogate(String value) =>
+      value.runes.any((rune) => rune >= 0xd800 && rune <= 0xdfff);
+
   void validate() {
     if (name.trim() != name ||
         name.isEmpty ||
         name.length > 64 ||
         RegExp(r'[\x00-\x1f\x7f]').hasMatch(name) ||
         config.baseUrl.length > 512 ||
-        config.model.length > 256) {
+        config.model.length > 256 ||
+        _hasUnpairedSurrogate(name) ||
+        _hasUnpairedSurrogate(config.model)) {
       throw const FormatException('Invalid connection preset.');
     }
     config.endpoint;

@@ -195,6 +195,30 @@ void main() {
     },
   );
 
+  for (final field in ['name', 'model']) {
+    test('preset Unicode validation preserves records for $field', () async {
+      final records = PresetRecords();
+      final store = ModelSettingsStore(records);
+      const valid = ModelConnectionPreset(
+        name: 'Local 🚀',
+        config: LocalModelConfig(model: '模型-🚀'),
+      );
+      await store.savePresets([valid]);
+      final saved = records.values[ModelSettingsStore.presetsKey];
+      final restored = ModelSettingsStore(records).loadPresets().single;
+      expect(restored.name, valid.name);
+      expect(restored.config.model, valid.config.model);
+      for (final malformed in ['bad\uD800', '\uDC00bad']) {
+        final invalid = ModelConnectionPreset(
+          name: field == 'name' ? malformed : valid.name,
+          config: field == 'model' ? LocalModelConfig(model: malformed) : first,
+        );
+        await expectLater(store.savePresets([invalid]), throwsFormatException);
+        expect(records.values[ModelSettingsStore.presetsKey], saved);
+      }
+    });
+  }
+
   test(
     'invalid schema/config/duplicates/count preserve corrupt records',
     () async {
@@ -202,6 +226,13 @@ void main() {
       for (final value in [
         '{}',
         'not json',
+        for (final field in ['name', 'model'])
+          jsonEncode({
+            'version': 1,
+            'presets': [
+              {...good, field: 'bad\uD800'},
+            ],
+          }),
         jsonEncode({'version': 2, 'presets': []}),
         jsonEncode({'version': 1.0, 'presets': []}),
         jsonEncode({
