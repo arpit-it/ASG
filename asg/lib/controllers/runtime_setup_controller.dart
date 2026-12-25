@@ -272,17 +272,28 @@ class RuntimeSetupController extends BaseController {
     if (isDisposed) return;
     final found = await _scan(path);
     if (isDisposed) return;
-    _candidates = found;
-    _selected = null;
-    for (final item in found) {
-      if (item.supported) {
-        _selected = item;
-        break;
-      }
-    }
-    _status =
-        '${found.length} model folder(s) found. Select a compatible checkpoint.';
+    _applyScan(found, downloaded: false);
   });
+
+  void _applyScan(List<ModelCandidate> found, {required bool downloaded}) {
+    _candidates = found;
+    _selected = found.where((item) => item.supported).firstOrNull;
+    final prefix = downloaded ? 'Download complete. ' : '';
+    if (found.isEmpty) {
+      _status =
+          '${prefix}No model folders found. Choose a folder containing '
+          'config.json and the model weights.';
+    } else if (_selected == null) {
+      _status =
+          '${prefix}No supported checkpoint found. Review the folder '
+          'details below or choose another checkpoint.';
+    } else {
+      _status = downloaded
+          ? 'Download complete. Check compatibility before starting inference.'
+          : '${found.length} model folder(s) found. Select a compatible checkpoint.';
+    }
+  }
+
   void select(ModelCandidate value) {
     if (!isDisposed &&
         !busy &&
@@ -625,17 +636,9 @@ class RuntimeSetupController extends BaseController {
     if (isDisposed) return;
     final found = await _scan(path);
     if (isDisposed) return;
-    _candidates = found;
-    _selected = null;
-    for (final item in found) {
-      if (item.supported) {
-        _selected = item;
-        break;
-      }
-    }
-    _status =
-        'Download complete. Check compatibility before starting inference.';
+    _applyScan(found, downloaded: true);
   });
+
   bool get _startupCancelled => isDisposed || _stopRequested;
 
   void _requireAvailableRuntime() {
