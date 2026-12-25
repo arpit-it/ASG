@@ -13,13 +13,19 @@ class ModelRuntimeMetrics {
   final int promptTokens, completionTokens;
   final double? tokensPerSecond, peakMemoryGb;
 
+  Map<String, Object?> get _fields => {
+    'prompt_tokens': promptTokens,
+    'completion_tokens': completionTokens,
+    'tokens_per_second': tokensPerSecond,
+    'peak_memory_gb': peakMemoryGb,
+  };
+
+  /// Apply transport limits to typed providers before displaying or saving.
+  ModelRuntimeMetrics? forCompletedResponse({required int outputLimit}) =>
+      parse({..._fields, 'finish_reason': 'stop'}, outputLimit: outputLimit);
+
   Map<String, Object?> toJson() {
-    final value = <String, Object?>{
-      'prompt_tokens': promptTokens,
-      'completion_tokens': completionTokens,
-      'tokens_per_second': tokensPerSecond,
-      'peak_memory_gb': peakMemoryGb,
-    };
+    final value = _fields;
     ModelRuntimeMetrics.fromJson(value);
     return value;
   }
