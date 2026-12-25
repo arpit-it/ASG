@@ -642,6 +642,46 @@ void main() {
     expect(records.values, isEmpty);
     expect(tester.takeException(), isNull);
   });
+  for (final phase in ['before dispatch', 'success', 'failure']) {
+    test('cleared inventory stays clear on $phase and permits retry', () async {
+      final records = PresetRecords();
+      final pending = Completer<String>();
+      var calls = 0;
+      final c = ModelSettingsController(
+        ModelSettingsStore(records),
+        inspectInventory: (_) {
+          calls++;
+          return calls > 1 ? Future.value('fresh') : pending.future;
+        },
+      );
+      addTearDown(c.dispose);
+      const draft = LocalModelConfig();
+      if (phase == 'before dispatch') {
+        pending.complete('fresh');
+        c.addListener(c.clearInventory);
+        await c.inspectInventory(draft);
+        c.removeListener(c.clearInventory);
+        expect(calls, 0);
+      } else {
+        final active = c.inspectInventory(draft);
+        c.clearInventory();
+        expect(c.busy, isTrue);
+        if (phase == 'failure') {
+          pending.completeError(StateError('private'));
+        } else {
+          pending.complete('old');
+        }
+        await active;
+      }
+      expect(c.inventoryStatus, isNull);
+      expect(c.busy, isFalse);
+      expect(records.values, isEmpty);
+      await c.inspectInventory(draft);
+      expect(c.inventoryStatus, 'fresh');
+      expect(calls, phase == 'before dispatch' ? 1 : 2);
+    });
+  }
+
   test('disposal suppresses late observation', () async {
     final pending = Completer<String>();
     final c = ModelSettingsController(
