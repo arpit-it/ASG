@@ -254,10 +254,14 @@ class RuntimeSetupController extends BaseController {
     }
   }
 
-  Future<List<ModelCandidate>> _scan(String path) async {
+  int _folderEpoch = 0;
+  bool _scanningFolder = false;
+
+  Future<List<ModelCandidate>> _scan(String path, {int? folderEpoch}) async {
     try {
       return await host.scan(path);
     } catch (_) {
+      if (folderEpoch != null && folderEpoch != _folderEpoch) return const [];
       if (!isDisposed) _status = 'Model folder scan failed.';
       // Filesystem errors may embed private paths and host diagnostics.
       throw StateError(
@@ -268,11 +272,17 @@ class RuntimeSetupController extends BaseController {
   }
 
   Future<void> inspect(String path) => _action(() async {
-    invalidateCapabilities();
-    if (isDisposed) return;
-    final found = await _scan(path);
-    if (isDisposed) return;
-    _applyScan(found, downloaded: false);
+    final epoch = _folderEpoch;
+    _scanningFolder = true;
+    try {
+      invalidateCapabilities();
+      if (isDisposed || epoch != _folderEpoch) return;
+      final found = await _scan(path, folderEpoch: epoch);
+      if (isDisposed || epoch != _folderEpoch) return;
+      _applyScan(found, downloaded: false);
+    } finally {
+      _scanningFolder = false;
+    }
   });
 
   void _applyScan(List<ModelCandidate> found, {required bool downloaded}) {
@@ -309,6 +319,15 @@ class RuntimeSetupController extends BaseController {
       'Checkpoint selection cleared. Scan again or select another checkpoint.';
   static const _checkpointChanged =
       'Selected checkpoint changed or is no longer valid. Scan and select it again before starting.';
+
+  void modelFolderChanged() {
+    if (isDisposed || (!_scanningFolder && _candidates.isEmpty)) return;
+    _folderEpoch++;
+    _candidates = const [];
+    _selected = null;
+    _status = 'Model folder changed. Scan the new folder before starting.';
+    invalidateCapabilities();
+  }
 
   void select(ModelCandidate value) {
     if (!isDisposed &&

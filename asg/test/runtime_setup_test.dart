@@ -1015,6 +1015,67 @@ void main() {
     },
   );
 
+  for (final fail in [false, true]) {
+    test('folder change ignores pending scan fail=$fail', () async {
+      final host = ScanRuntimeHost()
+        ..gate = Completer<void>()
+        ..fail = fail;
+      final c = await controller(host);
+      addTearDown(c.dispose);
+      final pending = c.inspect('/old');
+      c.modelFolderChanged();
+      host.gate!.complete();
+      await pending;
+      expect(c.selected, isNull);
+      expect(c.candidates, isEmpty);
+      expect(c.error, isNull);
+      expect(c.status, contains('folder changed'));
+      host.fail = false;
+      await c.inspect('/new');
+      expect(c.selected?.path, '/new');
+    });
+  }
+
+  for (final pick in [false, true]) {
+    testWidgets('model folder change retires selection pick=$pick', (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final host = OrderedPickerHost();
+      final c = await controller(host);
+      await t.pumpWidget(MaterialApp(home: RuntimeSetupScreen(controller: c)));
+      await t.pumpAndSettle();
+      final button = find.byTooltip('Choose folder');
+      await t.scrollUntilVisible(
+        button,
+        300,
+        maxScrolls: 40,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pumpAndSettle();
+      final field = find.ancestor(of: button, matching: find.byType(TextField));
+      await t.enterText(field, '/old');
+      await c.inspect('/old');
+      await t.pumpAndSettle();
+      final input = t.widget<TextField>(field).controller!;
+      input.selection = const TextSelection.collapsed(offset: 1);
+      await t.pump();
+      expect(c.selected?.path, '/old');
+      if (pick) {
+        await t.tap(button);
+        await t.pump();
+        host.first.complete('/new');
+      } else {
+        await t.enterText(field, '/new');
+      }
+      await t.pumpAndSettle();
+      expect(input.text, '/new');
+      expect(c.selected, isNull);
+      expect(c.candidates, isEmpty);
+      await c.inspect(input.text);
+      expect(c.selected?.path, '/new');
+      await t.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   for (final picker in ['Choose folder', 'Choose Python executable']) {
     for (final edited in [false, true]) {
       testWidgets('pending $picker respects manual edits=$edited', (
