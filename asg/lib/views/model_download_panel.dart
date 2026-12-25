@@ -32,7 +32,13 @@ class ModelDownloadPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final active = progress.active;
     final canInterrupt = progress.canInterrupt;
-    final fraction = progress.fraction;
+    // Byte callbacks can reach the total before file verification finishes.
+    final fraction = progress.phase == DownloadPhase.complete
+        ? progress.fraction
+        : progress.fraction?.clamp(0.0, 0.999);
+    final percent = fraction == null
+        ? null
+        : '${(fraction * 100).toStringAsFixed(1)}%';
     final status = switch (progress.phase) {
       DownloadPhase.idle =>
         'Ready to start a new download or resume an ASG partial download.',
@@ -42,7 +48,7 @@ class ModelDownloadPanel extends StatelessWidget {
       DownloadPhase.paused => 'Download paused',
       DownloadPhase.stopping => 'Stopping download…',
       DownloadPhase.stopped => 'Download stopped',
-      DownloadPhase.failed => 'Download failed — partial files retained',
+      DownloadPhase.failed => 'Download failed',
       DownloadPhase.complete =>
         'Transfer complete — checkpoint validation follows',
     };
@@ -57,10 +63,11 @@ class ModelDownloadPanel extends StatelessWidget {
             LinearProgressIndicator(
               value: fraction ?? (active ? null : 0),
               semanticsLabel: 'Model download progress',
+              semanticsValue: percent,
             ),
             const SizedBox(height: 8),
             Text(
-              '${size(progress.bytes)} / ${progress.total == null ? 'unknown size' : size(progress.total!)}${fraction == null ? '' : ' · ${(fraction * 100).toStringAsFixed(1)}%'}',
+              '${size(progress.bytes)} / ${progress.total == null ? 'unknown size' : size(progress.total!)}${percent == null ? '' : ' · $percent'}',
             ),
             Text(
               progress.phase == DownloadPhase.downloading
