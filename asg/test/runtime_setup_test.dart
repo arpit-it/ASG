@@ -115,6 +115,15 @@ class DownloadRuntimeHost extends FakeRuntimeHost {
   }
 }
 
+class ScanResultHost extends DownloadRuntimeHost {
+  List<ModelCandidate>? result;
+
+  @override
+  Future<List<ModelCandidate>> scan(String path) async {
+    return result ?? await super.scan(path);
+  }
+}
+
 class StartRuntimeHost extends FakeRuntimeHost {
   bool fail = true;
   Completer<void>? gate;
@@ -811,6 +820,43 @@ void main() {
       expect(c.status, contains('found'));
     });
   }
+  for (final download in [false, true]) {
+    for (final empty in [false, true]) {
+      test('checkpoint guidance download=$download empty=$empty', () async {
+        final host = ScanResultHost()..fail = false;
+        final c = await controller(host);
+        addTearDown(c.dispose);
+        await c.inspect('/previous');
+        expect(c.selected, isNotNull);
+        host.result = [
+          if (!empty)
+            const ModelCandidate(
+              path: '/other',
+              name: 'Other',
+              supported: false,
+              detail: 'Incomplete',
+            ),
+        ];
+        if (download) {
+          await c.download(const RuntimeSetup(repository: 'owner/model'));
+        } else {
+          await c.inspect('/other');
+        }
+        expect(c.selected, isNull);
+        expect(c.candidates, hasLength(empty ? 0 : 1));
+        expect(
+          c.status,
+          contains(empty ? 'No model folders' : 'No supported checkpoint'),
+        );
+        expect(c.status.contains('Download complete'), download);
+        host.result = null;
+        await c.inspect('/retry');
+        expect(c.selected?.path, '/retry');
+        expect(c.error, isNull);
+      });
+    }
+  }
+
   test('disposed scan failure cannot publish diagnostics', () async {
     SharedPreferences.setMockInitialValues({});
     final host = ScanRuntimeHost()..fail = true;
