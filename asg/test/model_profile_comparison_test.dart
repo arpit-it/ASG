@@ -203,6 +203,26 @@ void main() {
     await tester.ensureVisible(find.text('Legacy'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    for (final limit in [1536, 512, 1537, null]) {
+      await show(
+        limit == null ? null : ModelProfileNotes(contextTokens: limit),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Saved chat output limit is 1536 tokens.'),
+        findsNWidgets(2),
+      );
+      expect(
+        find.textContaining('leaves no room for a prompt'),
+        limit != null && limit <= 1536 ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.text('Test-time declared context tokens: 8192'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('256-token output ceiling'), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+    }
     await show(testNotes);
     await tester.pumpAndSettle();
     expect(
@@ -246,7 +266,10 @@ void main() {
                     preset('JSON', metrics: true),
                     const ModelConnectionPreset(
                       name: 'Untested',
-                      config: LocalModelConfig(model: 'never-tested'),
+                      config: LocalModelConfig(
+                        model: 'never-tested',
+                        chatOutputTokens: 512,
+                      ),
                     ),
                   ],
                 ),
@@ -258,6 +281,10 @@ void main() {
       await tester.tap(find.text('Compare saved preset observations'));
       await tester.pumpAndSettle();
       expect(find.text(ModelProfileComparison.guidance), findsOneWidget);
+      expect(
+        find.text('Saved chat output limit is 512 tokens.'),
+        findsOneWidget,
+      );
       final textCard = find.ancestor(
         of: find.text('Text'),
         matching: find.byType(Card),

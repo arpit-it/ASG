@@ -19,6 +19,12 @@ class ModelConnectionPreset {
   final LocalModelConfig config;
   static const maxPresets = 20;
 
+  /// A declaration can flag a conflict, but cannot establish usable capacity.
+  bool get chatOutputConsumesDeclaredContext {
+    final context = profileNotes?.contextTokens;
+    return context != null && config.chatOutputTokens >= context;
+  }
+
   // Valid UTF-16 pairs are combined into one scalar by String.runes.
   static bool _hasUnpairedSurrogate(String value) =>
       value.runes.any((rune) => rune >= 0xd800 && rune <= 0xdfff);
