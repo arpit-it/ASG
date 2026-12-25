@@ -66,6 +66,30 @@ void main() {
     await pending;
   }
 
+  for (final json in [false, true]) {
+    test(
+      'late probe completion times out and permits retry json=$json',
+      () async {
+        final saved = records.values[ModelSettingsStore.presetsKey];
+        final pending = controller.test(config, jsonFormat: json);
+        probe.output.add(json ? '{"asg_probe":"ok"}' : 'private answer');
+        await Future<void>.delayed(Duration.zero);
+        elapsed +=
+            ModelSettingsController.probeTimeout +
+            const Duration(microseconds: 1);
+        await probe.output.close();
+        await pending;
+        expect(controller.status, contains('timed out'));
+        expect(controller.runtimeMetrics, isNull);
+        expect(controller.canSaveTestObservation(config), isFalse);
+        expect(records.values[ModelSettingsStore.presetsKey], saved);
+        probe = _IdentityProbe();
+        await complete(json: json);
+        expect(controller.canSaveTestObservation(config), isTrue);
+      },
+    );
+  }
+
   test('mismatched response preserves a saved observation', () async {
     await store.savePresets([
       ModelConnectionPreset(

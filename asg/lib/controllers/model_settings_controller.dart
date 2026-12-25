@@ -449,6 +449,12 @@ class ModelSettingsController extends BaseController {
         },
         onDone: () {
           if (!current()) return;
+          // Stream completion can run before an overdue deadline timer.
+          final completed = _elapsed() - started;
+          if (completed > probeTimeout) {
+            _finish('Connection test timed out. Check the runtime and retry.');
+            return;
+          }
           final responseModel = provider is ModelResponseIdentityProvider
               ? provider.completedResponseModel
               : null;
@@ -462,7 +468,6 @@ class ModelSettingsController extends BaseController {
               ? ModelFormatProbe.accepts(response.toString())
               : hasText;
           final firstTextLatency = firstText;
-          final completed = _elapsed() - started;
           if (successful && firstTextLatency != null) {
             final metrics = provider is ModelMetricsProvider
                 ? provider.completedMetrics
@@ -476,10 +481,8 @@ class ModelSettingsController extends BaseController {
               runtimeMetrics: metrics,
               responseModel: responseModel,
             );
-            // A late completion must never create an out-of-budget record.
             if (firstTextLatency >= Duration.zero &&
-                completed >= firstTextLatency &&
-                completed <= probeTimeout) {
+                completed >= firstTextLatency) {
               _pendingObservation = observation;
               _testedConfig = config;
               runtimeMetrics = metrics;
