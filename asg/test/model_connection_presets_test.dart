@@ -354,53 +354,56 @@ void main() {
   );
 
   for (final replace in [false, true]) {
-    testWidgets(
-      'stale preset mutation cannot target a new selection replace=$replace',
-      (tester) async {
-        final records = PresetRecords();
-        final store = ModelSettingsStore(records);
-        await store.savePresets([
-          const ModelConnectionPreset(name: 'First', config: first),
-          const ModelConnectionPreset(name: 'Second', config: second),
-        ]);
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(body: ModelSettings(store: store)),
-          ),
-        );
-        Future<void> select(String name) async {
-          tester
-              .widget<DropdownButton<String>>(
-                find.byType(DropdownButton<String>),
-              )
-              .onChanged!(name);
-          await tester.pumpAndSettle();
-        }
+    for (final path in ['different', 'same', 'return']) {
+      testWidgets(
+        'stale preset mutation cannot target selection path=$path replace=$replace',
+        (tester) async {
+          final records = PresetRecords();
+          final store = ModelSettingsStore(records);
+          await store.savePresets([
+            const ModelConnectionPreset(name: 'First', config: first),
+            const ModelConnectionPreset(name: 'Second', config: second),
+          ]);
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(body: ModelSettings(store: store)),
+            ),
+          );
+          Future<void> select(String name) async {
+            tester
+                .widget<DropdownButton<String>>(
+                  find.byType(DropdownButton<String>),
+                )
+                .onChanged!(name);
+            await tester.pumpAndSettle();
+          }
 
-        VoidCallback action() => tester
-            .widget<ButtonStyleButton>(
-              find.widgetWithText(
-                replace ? OutlinedButton : TextButton,
-                replace ? 'Replace selected' : 'Remove selected',
-              ),
-            )
-            .onPressed!;
-        await select('First');
-        final stale = action();
-        await select('Second');
-        final before = records.writes;
-        stale();
-        await tester.pumpAndSettle();
-        expect(records.writes, before);
-        action()();
-        await tester.pumpAndSettle();
-        expect(records.writes, before + 1);
-        expect(
-          store.loadPresets().map((p) => p.name),
-          replace ? ['First', 'Second'] : ['First'],
-        );
-      },
-    );
+          VoidCallback action() => tester
+              .widget<ButtonStyleButton>(
+                find.widgetWithText(
+                  replace ? OutlinedButton : TextButton,
+                  replace ? 'Replace selected' : 'Remove selected',
+                ),
+              )
+              .onPressed!;
+          await select('First');
+          final stale = action();
+          if (path != 'same') await select('Second');
+          if (path != 'different') await select('First');
+          final before = records.writes;
+          stale();
+          await tester.pumpAndSettle();
+          expect(records.writes, before);
+          action()();
+          await tester.pumpAndSettle();
+          expect(records.writes, before + 1);
+          expect(store.loadPresets().map((p) => p.name), [
+            if (path == 'different') 'First' else 'Second',
+            if (replace) path == 'different' ? 'Second' : 'First',
+          ]);
+        },
+      );
+    }
   }
 
   testWidgets(

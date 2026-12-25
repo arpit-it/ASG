@@ -154,7 +154,11 @@ class _ModelSettingsState extends State<ModelSettings> {
     setState(() => disablePrototypeEdits = disabled);
   }
 
+  // Restoring the same object still replaces the draft behind old buttons.
+  int _presetRestore = 0;
+
   VoidCallback? presetAction(VoidCallback action) {
+    final restore = _presetRestore;
     final selected = controller.selectedPreset;
     final target = controller.presets
         .where((p) => p.name == selected)
@@ -162,6 +166,7 @@ class _ModelSettingsState extends State<ModelSettings> {
     if (target == null) return null;
     return () {
       if (!mounted ||
+          restore != _presetRestore ||
           controller.selectedPreset != selected ||
           !controller.presets.any((p) => identical(p, target))) {
         return;
@@ -253,6 +258,7 @@ class _ModelSettingsState extends State<ModelSettings> {
                     final restored = controller.selectPreset(name);
                     if (restored == null) return;
                     setState(() {
+                      _presetRestore++;
                       url.text = restored.baseUrl;
                       model.text = restored.model;
                       chatOutputTokens = restored.chatOutputTokens;
