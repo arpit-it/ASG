@@ -283,6 +283,27 @@ void main() {
       expect(field('Declared context tokens'), '32768');
       expect(find.text(ModelProfileNotes.guidance), findsOneWidget);
       final writes = records.writes;
+      for (final entry in {
+        'New preset name': 64,
+        'Model revision note': 256,
+      }.entries) {
+        final target = find.byWidgetPredicate(
+          (w) => w is TextField && w.decoration?.labelText == entry.key,
+        );
+        await tester.ensureVisible(target);
+        final limit = entry.value;
+        final exact = '🚀' * (limit ~/ 2);
+        await tester.enterText(target, '$exact!');
+        await tester.pumpAndSettle();
+        expect(find.text('Over limit (${limit + 1}/$limit)'), findsOneWidget);
+        expect(tester.widget<TextField>(target).controller!.text, '$exact!');
+        await tester.enterText(target, ' $exact ');
+        await tester.pumpAndSettle();
+        expect(find.text('$limit/$limit'), findsOneWidget);
+        expect(find.textContaining('Over limit'), findsNothing);
+        expect(records.writes, writes);
+        expect(tester.takeException(), isNull);
+      }
       final contextField = find.byKey(
         const ValueKey('Declared context tokens'),
       );

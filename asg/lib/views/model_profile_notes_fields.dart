@@ -2,7 +2,6 @@
 // Copyright 2026 Arpit Sinha
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../models/model_profile_notes.dart';
 
@@ -36,11 +35,14 @@ class ModelProfileNotesFields extends StatelessWidget {
           key: ValueKey(labels[i]),
           controller: fields[i],
           enabled: enabled,
-          maxLength: i == 5 ? 7 : 256,
-          // Keep overlong input intact for validation and correction.
-          maxLengthEnforcement: MaxLengthEnforcement.none,
           keyboardType: i == 5 ? TextInputType.number : TextInputType.text,
-          decoration: InputDecoration(labelText: labels[i]),
+          decoration: InputDecoration(
+            labelText: labels[i],
+            counter: PresetLengthCounter(
+              controller: fields[i],
+              limit: i == 5 ? 7 : 256,
+            ),
+          ),
         ),
       ValueListenableBuilder<TextEditingValue>(
         valueListenable: fields[5],
@@ -61,4 +63,34 @@ class ModelProfileNotesFields extends StatelessWidget {
       ),
     ],
   );
+}
+
+/// Match the trimmed UTF-16 length used on save without truncating the draft.
+class PresetLengthCounter extends StatelessWidget {
+  const PresetLengthCounter({
+    super.key,
+    required this.controller,
+    required this.limit,
+  });
+  final TextEditingController controller;
+  final int limit;
+
+  @override
+  Widget build(BuildContext context) =>
+      ValueListenableBuilder<TextEditingValue>(
+        valueListenable: controller,
+        builder: (context, draft, _) {
+          final length = draft.text.trim().length;
+          final count = '$length/$limit';
+          final over = length > limit;
+          return Text(
+            over ? 'Over limit ($count)' : count,
+            semanticsLabel:
+                '$length of $limit UTF-16 units${over ? ', over limit' : ''}',
+            style: over
+                ? TextStyle(color: Theme.of(context).colorScheme.error)
+                : null,
+          );
+        },
+      );
 }

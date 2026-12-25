@@ -2,7 +2,6 @@
 // Copyright 2026 Arpit Sinha
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../services/model_settings_store.dart';
 import '../controllers/model_settings_controller.dart';
@@ -273,9 +272,10 @@ class _ModelSettingsState extends State<ModelSettings> {
                 !controller.busy &&
                 !controller.presetsLoadFailed &&
                 !controller.settingsLoadFailed,
-            maxLength: 64,
-            maxLengthEnforcement: MaxLengthEnforcement.none,
-            decoration: const InputDecoration(labelText: 'New preset name'),
+            decoration: InputDecoration(
+              labelText: 'New preset name',
+              counter: PresetLengthCounter(controller: presetName, limit: 64),
+            ),
           ),
           ModelProfileNotesFields(
             fields: profileFields,
