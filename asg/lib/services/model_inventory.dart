@@ -72,6 +72,8 @@ class ModelInventory {
         final body = jsonDecode(raw);
         rejectDuplicateJsonMembers(raw);
         if (body is! Map<String, dynamic> ||
+            body['error'] != null ||
+            body['code'] == 'request_token_limit' ||
             body['data'] is! List ||
             (body['data'] as List).length > 1000) {
           throw const FormatException();

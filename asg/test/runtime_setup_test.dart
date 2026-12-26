@@ -2871,6 +2871,44 @@ void main() {
     expect(store.load().model, 'Desired');
   });
 
+  test('explicit errors prevent Connect from saving until retry', () async {
+    const config = LocalModelConfig(model: 'Desired');
+    var retry = false;
+    final c = await controller(
+      FakeRuntimeHost(),
+      api: RuntimeConnection(
+        client: MockClient(
+          (_) async => http.Response(
+            jsonEncode({
+              'status': 'ready',
+              'model': config.model,
+              'error': retry ? null : 'private-sentinel',
+            }),
+            200,
+          ),
+        ),
+      ),
+    );
+    addTearDown(c.dispose);
+    await c.modelStore.save(const LocalModelConfig(model: 'Original'));
+    final saved = c.modelStore.loadForUpdate().record;
+    final previous = c.connectionConfig;
+
+    await c.connect(config);
+    expect(c.modelStore.loadForUpdate().record, saved);
+    expect(c.connectionConfig, same(previous));
+    expect(c.error, contains('No ready runtime'));
+    expect(c.error, isNot(contains('private-sentinel')));
+    expect(c.health.ready, isFalse);
+
+    retry = true;
+    await c.connect(config);
+    expect(c.error, isNull);
+    expect(c.health.ready, isTrue);
+    expect(c.modelStore.load().model, config.model);
+    expect(c.connectionConfig.model, config.model);
+  });
+
   test('connection mismatch cannot overwrite saved model settings', () async {
     final host = FakeRuntimeHost();
     final c = await controller(

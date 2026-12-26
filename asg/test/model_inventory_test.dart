@@ -242,6 +242,46 @@ void main() {
   );
 
   test(
+    'explicit errors suppress inventory membership and limits until retry',
+    () async {
+      const config = LocalModelConfig(model: 'chosen');
+      var failureFields = <String, Object?>{};
+      final client = MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            ...failureFields,
+            'data': [
+              {'id': config.model, 'asg_request_limits': limits()},
+            ],
+          }),
+          200,
+        ),
+      );
+      addTearDown(client.close);
+      for (final failure in <Map<String, Object?>>[
+        {
+          'error': {'message': 'private-sentinel'},
+        },
+        {'error': false},
+        {'error': 0},
+        {'error': ''},
+        {'error': null, 'code': 'request_token_limit'},
+      ]) {
+        failureFields = failure;
+        final result = await ModelInventory.check(config, client: client);
+        expect(result, contains('invalid'));
+        expect(result, isNot(contains('advertises the exact')));
+        expect(result, isNot(contains('8192')));
+        expect(result, isNot(contains('private-sentinel')));
+      }
+      failureFields = {'error': null};
+      final retry = await ModelInventory.check(config, client: client);
+      expect(retry, contains('advertises the exact'));
+      expect(retry, contains('total context: 8192'));
+    },
+  );
+
+  test(
     'exact selected inventory limits are assertions and never applied',
     () async {
       for (final context in [null, 8192]) {

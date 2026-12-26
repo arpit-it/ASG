@@ -191,7 +191,7 @@ class ProbeIdentityTest(unittest.TestCase):
     def probe(self, folder, stage=None, identity='other-model', omit=False, *, bridge_source=None, require_bridge_source=False,
               input_limit=False, refusal_status=400, require_response_model=False, refusal_body=None, actual_handler=False, near_input_limit=False, marker_failure=None, duplicate_stage=None, duplicate_key="model", duplicate_escaped=False, duplicate_identical=False, metadata_growth=False, metadata_size=None, weight_inventory_change=False, output_mode=None,
               checkpoint_files=CHECKPOINT_FILES, change=None, error_event=None,
-              compact_refusal=None):
+              compact_refusal=None, discovery=None):
         import json
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         from threading import Thread
@@ -216,8 +216,12 @@ class ProbeIdentityTest(unittest.TestCase):
                 return raw.encode()
 
             def respond(self, value, name=None):
+                status = 200
+                if discovery and name in ('health', 'models'):
+                    stage = seen[-1] if name == 'health' and seen else name
+                    status = discovery(stage, value)
                 body = self.encoded(value, name or getattr(self, 'response_stage', None))
-                self.send_response(200)
+                self.send_response(status)
                 self.send_header('Content-Length', str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
@@ -614,6 +618,64 @@ class ProbeIdentityTest(unittest.TestCase):
             checkpoint = Path(folder) / 'checkpoint'
             self.assertEqual(len(list(checkpoint.glob('*.safetensors'))), 1)
             self.assertEqual((checkpoint / 'weights.safetensors').read_text(), '{}')
+
+    def test_failed_discovery_stops_before_request_or_retry(self):
+        source = {name: hashlib.sha256(SCRIPT.with_name(name).read_bytes()).hexdigest()
+                  for name in ('qwen_server.py', 'qwen_backends.py')}
+        posts = ['input-limit', 'json', 'structured', 'disconnect']
+        checks = ['health', 'models', 'input-limit', 'disconnect']
+        for target, status, change in (
+            ('health', 200, {'model': 'PRIVATE_OTHER'}),
+            ('health', 200, {'status': 'loading'}),
+            ('health', 200, {'error': False}),
+            ('health', 200, {'code': 'request_token_limit'}),
+            ('models', 200, {'error': 'PRIVATE_ERROR'}),
+            ('models', 200, {'code': 'request_token_limit'}),
+            ('models', 200, {'status': 'failed'}),
+            ('input-limit', 200, {'error': 'PRIVATE_ERROR'}),
+            ('input-limit', 200, {'status': None}),
+            ('disconnect', 503, {}),
+            ('disconnect', 200, {'model': 'PRIVATE_OTHER'}),
+            ('disconnect', 200, {'device': 'cpu'}),
+            ('disconnect', 200, {'backend': 'torch'}),
+            ('disconnect', 200, {'code': 'request_token_limit'}),
+            ('disconnect', 200, {'bridge_source_sha256': {}}),
+        ):
+            with self.subTest(target=target, status=status, change=change), tempfile.TemporaryDirectory() as folder:
+                observed = []
+
+                def discovery(stage, value):
+                    observed.append(stage)
+                    if stage == target:
+                        value.update(change)
+                        return status
+                    return 200
+
+                result, output, seen = self.probe(folder, bridge_source=source,
+                    require_bridge_source=True, input_limit=True, discovery=discovery)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(output.exists())
+                self.assertEqual(observed, checks[:checks.index(target) + 1])
+                self.assertEqual(seen, posts[:posts.index(target) + 1] if target in posts else [])
+                self.assertNotIn(b'PRIVATE', result.stderr + result.stdout)
+                self.assertNotIn(b'Traceback', result.stderr)
+
+    def test_discovery_allows_null_errors_and_waits_for_idle(self):
+        observed = []
+
+        def discovery(stage, value):
+            observed.append(stage)
+            value.update(error=None, status='ready')
+            if stage == 'disconnect' and observed.count(stage) == 1:
+                value['phase'] = 'writing'
+            return 200
+
+        with tempfile.TemporaryDirectory() as folder:
+            result, output, seen = self.probe(folder, discovery=discovery)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(output.exists())
+            self.assertEqual(observed, ['health', 'models', 'disconnect', 'disconnect'])
+            self.assertEqual(seen, ['json', 'structured', 'disconnect', 'retry'])
 
     def test_contradictory_completions_do_not_publish_profiles(self):
         for options, posts in (

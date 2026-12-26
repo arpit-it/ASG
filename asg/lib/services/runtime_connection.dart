@@ -74,6 +74,8 @@ class RuntimeConnection {
       }
       final data = jsonDecode(raw);
       if (data is! Map<String, dynamic> ||
+          data['error'] != null ||
+          data['code'] == 'request_token_limit' ||
           !['ready', 'loading', 'error'].contains(data['status']) ||
           (data['model'] != null && data['model'] is! String) ||
           (data['model_path'] != null && data['model_path'] is! String)) {
