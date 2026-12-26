@@ -163,6 +163,36 @@ class HeldClosingCatalogClient extends http.BaseClient {
 }
 
 void main() {
+  for (final listed in [true, false]) {
+    test('native config byte limit listed=$listed', () async {
+      const limit = 1024 * 1024;
+      final doc = api();
+      final file = (doc['siblings'] as List).first as Map;
+      var extra = 1;
+      var reads = 0;
+      final source = ModelCatalogService(
+        client: MockClient((request) async {
+          if (request.url.path.startsWith('/api/')) return response(doc);
+          reads++;
+          return http.Response(
+            jsonEncode(config()).padRight(limit + (listed ? 0 : extra)),
+            200,
+          );
+        }),
+      );
+      addTearDown(source.close);
+      file['size'] = listed ? limit + 1 : limit;
+      await expectLater(
+        source.check(entry),
+        throwsA(isA<ModelCatalogFailure>()),
+      );
+      expect(reads, listed ? 0 : 1);
+      extra = 0;
+      file['size'] = limit;
+      expect((await source.check(entry)).runtimeCompatible, isTrue);
+    });
+  }
+
   for (final initialize in [true, false]) {
     test(
       'catalog refuses probe after status update closes initialize=$initialize',
