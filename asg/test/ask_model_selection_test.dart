@@ -90,12 +90,33 @@ void main() {
     expect(saved[AskStore.key], _pending(preset));
     expect(c.connectionPreset, isNull);
     expect(c.error, contains('confirmed'));
-    await c.retryAnswer();
+    expect(c.connectionOutcomeUncertain, true);
+    expect(c.canSend, false);
+    expect(c.canRetryAnswer, false);
+    expect(await c.retryAnswer(), isFalse);
+    expect(await c.send('Another question'), isFalse);
+    expect(records.checks, 0);
     expect(sent, isEmpty);
     expect(c.error, contains('Reopen'));
     expect(c.error, isNot(contains('Private')));
     expect(records.durable, saved);
     expect(c.unsavedReply, isNull);
+    final stale = records.values[AskStore.key]!;
+    records.values[AskStore.key] = '{broken';
+    c.load();
+    expect(c.ready, false);
+    expect(c.connectionOutcomeUncertain, true);
+    expect(c.canSend, false);
+    // Reloading a stale session cannot bypass the durable dispatch check.
+    records.values[AskStore.key] = stale;
+    c.load();
+    expect(c.connectionOutcomeUncertain, false);
+    expect(c.canRetryAnswer, true);
+    await c.retryAnswer();
+    expect(records.checks, 1);
+    expect(sent, isEmpty);
+    expect(c.error, contains('Reopen'));
+    expect(records.durable, saved);
     records.values.addAll(records.durable);
     c.load();
     expect(c.connectionPreset?.name, preset.name);
@@ -103,6 +124,86 @@ void main() {
     expect(sent, ['selected-model']);
     expect(c.messages.last.content, 'Answer');
   });
+
+  test(
+    'failed connection changes stay scoped through navigation and reselection',
+    () async {
+      final records = AskRecords();
+      await ModelSettingsStore(records).savePresets([preset]);
+      final original = records.values[AskStore.key] = AskStore.encode([
+        ...AskStore.decode(_pending()),
+        AskConversation(
+          id: 'ask-2',
+          messages: [
+            const ChatMessage(role: 'user', content: 'Second question'),
+          ],
+          connectionPreset: preset,
+        ),
+      ]);
+      final sent = <String>[];
+      final c = _open(records, sent);
+      addTearDown(c.dispose);
+
+      Future<void> failChange(ModelConnectionPreset? choice) async {
+        records.failWrite = records.writes + 1;
+        await c.choosePreset(choice);
+        expect(c.error, contains('confirmed'));
+        expect(c.canChangeConversation, true);
+        expect(c.connectionOutcomeUncertain, true);
+        expect(c.canSend, false);
+        expect(c.canRetryAnswer, false);
+        final writes = records.writes;
+        expect(await c.send('Must not be recorded'), false);
+        expect(await c.retryAnswer(), false);
+        expect(records.writes, writes);
+        expect(records.values[AskStore.key], original);
+        expect(sent, isEmpty);
+      }
+
+      await failChange(null);
+      c.select('ask-1');
+      expect(c.connectionOutcomeUncertain, false);
+      expect(c.canSend, true);
+      expect(c.canRetryAnswer, true);
+      expect(c.error, isNull);
+      await failChange(c.presets.single);
+      await failChange(c.presets.single);
+
+      c.select(null);
+      expect(c.error, isNull);
+      expect(c.connectionOutcomeUncertain, false);
+      expect(c.canSend, true);
+      await c.choosePreset(c.presets.single);
+      c.select('ask-2');
+      expect(c.connectionOutcomeUncertain, true);
+      expect(c.canSend, false);
+      expect(c.connectionPreset?.name, preset.name);
+      expect(c.error, contains('Reopen'));
+      expect(c.messages.single.content, 'Second question');
+      expect(c.canRetryAnswer, false);
+
+      records.failWrite = null;
+      await c.choosePreset(null);
+      expect(c.connectionOutcomeUncertain, false);
+      expect(c.canSend, true);
+      expect(c.error, isNull);
+      expect(c.canRetryAnswer, true);
+      expect(await c.retryAnswer(), true);
+      expect(sent, [LocalModelConfig.defaultModel]);
+      c.select('ask-1');
+      expect(c.connectionOutcomeUncertain, true);
+      expect(c.canSend, false);
+      expect(c.canRetryAnswer, false);
+      expect(c.error, contains('Reopen'));
+      await c.choosePreset(c.presets.single);
+      expect(c.connectionOutcomeUncertain, false);
+      expect(c.canSend, true);
+      expect(c.canRetryAnswer, true);
+      expect(await c.retryAnswer(), true);
+      expect(sent, [LocalModelConfig.defaultModel, 'selected-model']);
+      expect(c.messages.first.content, 'Private question');
+    },
+  );
 
   for (final replacement in [_pending(), '{broken', null]) {
     test(

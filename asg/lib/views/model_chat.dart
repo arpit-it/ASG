@@ -8,6 +8,7 @@ import '../models/project.dart';
 import '../models/conversation_mode.dart';
 import '../models/generation_event.dart';
 import '../controllers/chat_controller.dart';
+import 'chat_connection_snapshot.dart';
 import 'generation_status_view.dart';
 import '../services/conversation_store.dart';
 
@@ -52,6 +53,20 @@ class _ModelChatState extends State<ModelChat> {
     controller.dispose();
     input.dispose();
     super.dispose();
+  }
+
+  String get _connectionSubtitle {
+    if (!controller.ready) return 'No connection loaded';
+    final error = controller.connectionError;
+    if (error != null) return error;
+    final selected = controller.connectionPreset;
+    final label = selected == null
+        ? 'Global model settings'
+        : '${selected.name} · ${selected.config.model}';
+    if (controller.connectionOutcomeUncertain) {
+      return 'Last loaded: $label · saved selection unconfirmed';
+    }
+    return selected == null ? label : 'Selected: $label';
   }
 
   Widget history(bool compact) => ListView(
@@ -265,84 +280,85 @@ class _ModelChatState extends State<ModelChat> {
       ExpansionTile(
         key: const ValueKey('projectChatConnectionSettings'),
         title: const Text('Project advisory-chat connection'),
-        subtitle: Text(
-          controller.connectionError ??
-              (controller.connectionOutcomeUncertain
-                  ? 'Last loaded: ${controller.connectionPreset == null ? 'Global model settings' : '${controller.connectionPreset!.name} · ${controller.connectionPreset!.config.model}'} · saved selection unconfirmed'
-                  : controller.connectionPreset == null
-                  ? 'Global model settings'
-                  : 'Selected: ${controller.connectionPreset!.name} · ${controller.connectionPreset!.config.model}'),
-        ),
+        subtitle: Text(_connectionSubtitle),
         children: [
-          InputDecorator(
-            decoration: const InputDecoration(
-              labelText: 'Project advisory-chat connection',
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<Object>(
-                key: const ValueKey('projectChatConnection'),
-                value: controller.connectionPreset == null ? -1 : -2,
-                isExpanded: true,
-                items: [
-                  DropdownMenuItem(
-                    value: -1,
-                    child: Text(
-                      controller.connectionOutcomeUncertain &&
-                              controller.connectionPreset == null
-                          ? 'Last loaded: Global model settings'
-                          : 'Global model settings',
-                    ),
-                  ),
-                  if (controller.connectionPreset != null)
+          if (controller.ready && controller.connectionError == null) ...[
+            InputDecorator(
+              decoration: const InputDecoration(
+                labelText: 'Project advisory-chat connection',
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<Object>(
+                  key: const ValueKey('projectChatConnection'),
+                  value: controller.connectionPreset == null ? -1 : -2,
+                  isExpanded: true,
+                  items: [
                     DropdownMenuItem(
-                      value: -2,
+                      value: -1,
                       child: Text(
-                        '${controller.connectionOutcomeUncertain ? 'Last loaded' : 'Selected'}: ${controller.connectionPreset!.name}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        controller.connectionOutcomeUncertain &&
+                                controller.connectionPreset == null
+                            ? 'Last loaded: Global model settings'
+                            : 'Global model settings',
                       ),
                     ),
-                  for (final preset in controller.presets)
-                    DropdownMenuItem(
-                      value: preset,
-                      child: Text(
-                        preset.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                    if (controller.connectionPreset != null)
+                      DropdownMenuItem(
+                        value: -2,
+                        child: Text(
+                          '${controller.connectionOutcomeUncertain ? 'Last loaded' : 'Selected'}: ${controller.connectionPreset!.name}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                ],
-                onChanged: controller.canChooseConnection
-                    ? (selection) {
-                        if (selection == -1) {
-                          controller.choosePreset(null);
-                        } else if (selection is ModelConnectionPreset) {
-                          controller.choosePreset(selection);
+                    for (final preset in controller.presets)
+                      DropdownMenuItem(
+                        value: preset,
+                        child: Text(
+                          preset.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: controller.canChooseConnection
+                      ? (selection) {
+                          if (selection == -1) {
+                            controller.choosePreset(null);
+                          } else if (selection is ModelConnectionPreset) {
+                            controller.choosePreset(selection);
+                          }
                         }
-                      }
-                    : null,
+                      : null,
+                ),
               ),
             ),
-          ),
-          Text(
-            controller.connectionOutcomeUncertain
-                ? 'Last loaded choice only. The saved selection may differ. Reopen the project to review it before sending another request.'
-                : controller.connectionPreset == null
-                ? 'Discuss, Plan and Review use current global settings for each request.'
-                : 'Requested model: ${controller.connectionPreset!.config.model} · output ceiling ${controller.connectionPreset!.config.chatOutputTokens} tokens. This project chat retains a connection snapshot even if its preset changes.',
-          ),
-          const Text(
-            'Applies to this project’s Discuss, Plan and Review only. Build, source and repair keep their existing connections. Selection does not load or test a model, verify loaded weights, or change global settings.',
-          ),
-          TextButton(
-            onPressed: controller.canChooseConnection
-                ? controller.refreshPresets
-                : null,
-            child: const Text('Refresh saved connection presets'),
-          ),
-          if (controller.presetError != null) Text(controller.presetError!),
-          if (controller.connectionError != null)
-            Text(controller.connectionError!),
+            if (controller.connectionOutcomeUncertain)
+              const Text(
+                'Last loaded choice only. The saved selection may differ. Reopen the project to review it before sending another request.',
+              )
+            else if (controller.connectionPreset case final selection?)
+              ChatConnectionSnapshot(
+                selection: selection,
+                presets: controller.presetError == null
+                    ? controller.presets
+                    : null,
+              )
+            else
+              const Text(
+                'Discuss, Plan and Review use current global settings for each request.',
+              ),
+            const Text(
+              'Applies to this project’s Discuss, Plan and Review only. Build, source and repair keep their existing connections. Selection does not load or test a model, verify loaded weights, or change global settings.',
+            ),
+            TextButton(
+              onPressed: controller.canChooseConnection
+                  ? controller.refreshPresets
+                  : null,
+              child: const Text('Refresh saved connection presets'),
+            ),
+            if (controller.presetError != null) Text(controller.presetError!),
+          ],
         ],
       ),
     ],

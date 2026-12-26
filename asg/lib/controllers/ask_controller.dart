@@ -40,6 +40,15 @@ class AskController extends BaseController {
   List<ChatMessage> get messages => _selectedId == null
       ? const []
       : _history.firstWhere((c) => c.id == _selectedId).messages;
+  // A failed acknowledgment can leave this conversation's saved destination
+  // different from the last loaded choice, even after switching away and back.
+  final _unconfirmedConnections = <String>{};
+  bool get connectionOutcomeUncertain =>
+      _unconfirmedConnections.contains(_selectedId);
+  static const _connectionWarning =
+      'Model selection could not be confirmed. Previous selection is shown locally. '
+      'Reopen ASG to review the saved choice or select a connection again before sending.';
+
   ModelConnectionPreset? _newConversationPreset;
   ModelConnectionPreset? get connectionPreset => _selectedId == null
       ? _newConversationPreset
@@ -64,7 +73,8 @@ class AskController extends BaseController {
     if (!canChangeConversation || isDisposed) return;
     // Only an explicitly offered validated preset may change the destination.
     if (preset != null && !_presets.contains(preset)) return;
-    if (_selectedId == null) {
+    final id = _selectedId;
+    if (id == null) {
       _newConversationPreset = preset;
       error = null;
       update();
@@ -76,7 +86,7 @@ class AskController extends BaseController {
     try {
       final next = [
         for (final conversation in _history)
-          if (conversation.id == _selectedId)
+          if (conversation.id == id)
             AskConversation(
               id: conversation.id,
               messages: conversation.messages,
@@ -86,9 +96,15 @@ class AskController extends BaseController {
             conversation,
       ];
       await store.save(_history, next);
-      if (!isDisposed) _history = next;
+      if (!isDisposed) {
+        _history = next;
+        _unconfirmedConnections.remove(id);
+      }
     } catch (_) {
-      if (!isDisposed) error = 'Model selection could not be confirmed. Previous selection is shown locally. Reopen ASG to review the saved choice in Ask before retrying.';
+      if (!isDisposed) {
+        _unconfirmedConnections.add(id);
+        error = _connectionWarning;
+      }
     } finally {
       busy = saving = false;
       update();
@@ -102,10 +118,10 @@ class AskController extends BaseController {
   String? get unsavedAnswer => _unsavedReply?.content;
   ChatMessage? get unsavedReply => _unsavedReply;
   bool get canChangeConversation => ready && !busy && _unsavedReply == null;
+  bool get canSend =>
+      canChangeConversation && !isDisposed && !connectionOutcomeUncertain;
   bool get canRetryAnswer =>
-      canChangeConversation &&
-      messages.isNotEmpty &&
-      messages.last.role == 'user';
+      canSend && messages.isNotEmpty && messages.last.role == 'user';
   ModelProvider? _provider;
   StreamSubscription<String>? _subscription;
   Completer<void>? _completion;
@@ -116,6 +132,7 @@ class AskController extends BaseController {
     try {
       final saved = store.load();
       _history = saved;
+      _unconfirmedConnections.clear();
       _selectedId = saved.isEmpty ? null : saved.last.id;
       ready = true;
       error = null;
@@ -133,7 +150,7 @@ class AskController extends BaseController {
     _selectedId = id;
     _newConversationPreset = null;
     draft = '';
-    error = null;
+    error = connectionOutcomeUncertain ? _connectionWarning : null;
     update();
   }
 
@@ -168,7 +185,7 @@ class AskController extends BaseController {
   Future<bool> send(String input) => _request(input.trim());
   Future<bool> retryAnswer() async => canRetryAnswer ? _request(null) : false;
   Future<bool> _request(String? input) async {
-    if (!canChangeConversation || isDisposed) return false;
+    if (!canSend) return false;
     if (input != null && (input.isEmpty || input.length > inputLimit)) {
       error = 'Enter a question of 1–$inputLimit characters.';
       update();

@@ -5,6 +5,14 @@ import 'local_model_config.dart';
 import 'model_profile_notes.dart';
 import 'model_test_observation.dart';
 
+enum ChatPresetMatch {
+  matching,
+  changed,
+  missing,
+  unavailable,
+  invalidSelection,
+}
+
 /// A reusable connection draft, never evidence of model compatibility/readiness.
 class ModelConnectionPreset {
   const ModelConnectionPreset({
@@ -18,6 +26,37 @@ class ModelConnectionPreset {
   final String name;
   final LocalModelConfig config;
   static const maxPresets = 20;
+
+  /// Compare the saved chat destination and request limits. Profile notes,
+  /// past test observations and prototype controls do not affect chat requests.
+  ChatPresetMatch compareChatPresets(List<ModelConnectionPreset>? presets) {
+    try {
+      validate();
+    } on FormatException {
+      return ChatPresetMatch.invalidSelection;
+    }
+    if (presets == null || presets.length > maxPresets) {
+      return ChatPresetMatch.unavailable;
+    }
+    final names = <String>{};
+    ModelConnectionPreset? loaded;
+    for (final preset in presets) {
+      try {
+        preset.validate();
+      } on FormatException {
+        return ChatPresetMatch.unavailable;
+      }
+      if (!names.add(preset.name)) return ChatPresetMatch.unavailable;
+      if (preset.name == name) loaded = preset;
+    }
+    if (loaded == null) return ChatPresetMatch.missing;
+    final other = loaded.config;
+    return config.endpoint == other.endpoint &&
+            config.model == other.model &&
+            config.chatOutputTokens == other.chatOutputTokens
+        ? ChatPresetMatch.matching
+        : ChatPresetMatch.changed;
+  }
 
   /// A declaration can flag a conflict, but cannot establish usable capacity.
   bool get chatOutputConsumesDeclaredContext {
