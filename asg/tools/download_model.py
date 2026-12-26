@@ -104,10 +104,13 @@ def _has_checkpoint_layout(files, invalid_prefixes):
         prefix = ''
         for part in name.split('/', 3):
             index = files.get(prefix + WEIGHT_INDEX)
-            if (index is not None and index > 0) or (
+            # Match NativeRuntimeHost.scan without excluding valid siblings.
+            # An oversized index cannot authorize standalone fallback.
+            if (index is not None and 0 < index <= 8 * 1024 * 1024) or (
                     index is None and name == prefix + 'model.safetensors'):
-                if prefix not in invalid_prefixes and all(
-                        files.get(prefix + key, 0) > 0 for key in REQUIRED_METADATA):
+                if (prefix not in invalid_prefixes
+                        and files.get(prefix + 'config.json', 0) <= 1024 * 1024
+                        and all(files.get(prefix + key, 0) > 0 for key in REQUIRED_METADATA)):
                     return True
             if part.startswith('.'):
                 break
