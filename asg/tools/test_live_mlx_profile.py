@@ -10,6 +10,19 @@ import tempfile
 import unittest
 
 SCRIPT = Path(__file__).with_name('live_mlx_profile.py')
+INDEX = 'model.safetensors.index.json'
+CHECKPOINT_FILES = {
+    'config.json': '{}',
+    'tokenizer_config.json': '{}',
+    INDEX: json.dumps({'weight_map': {'layer': 'weights.safetensors'}}),
+    'weights.safetensors': '{}',
+}
+
+
+def write_checkpoint(checkpoint, files=CHECKPOINT_FILES):
+    checkpoint.mkdir()
+    for name, content in files.items():
+        (checkpoint / name).write_text(content)
 
 
 class ProbeRefusalTest(unittest.TestCase):
@@ -143,10 +156,7 @@ class ProbeDeadlineTest(unittest.TestCase):
                 worker.start()
                 try:
                     checkpoint = Path(folder) / 'checkpoint'
-                    checkpoint.mkdir()
-                    for name in ('config.json', 'tokenizer_config.json',
-                                 'model.safetensors.index.json', 'weights.safetensors'):
-                        (checkpoint / name).write_text('{}')
+                    write_checkpoint(checkpoint)
                     output = Path(folder) / 'report.json'
                     wrapper = ('import importlib.metadata,runpy,sys; '
                         'importlib.metadata.version=lambda _: "fixture-only"; '
@@ -179,7 +189,8 @@ class ProbeIdentityTest(unittest.TestCase):
     """Owned synthetic HTTP checks only; never evidence of real inference."""
 
     def probe(self, folder, stage=None, identity='other-model', omit=False, *, bridge_source=None, require_bridge_source=False,
-              input_limit=False, refusal_status=400, require_response_model=False, refusal_body=None, actual_handler=False, near_input_limit=False, marker_failure=None, duplicate_stage=None, duplicate_key="model", duplicate_escaped=False, duplicate_identical=False, metadata_growth=False, metadata_size=None, weight_inventory_change=False, output_mode=None):
+              input_limit=False, refusal_status=400, require_response_model=False, refusal_body=None, actual_handler=False, near_input_limit=False, marker_failure=None, duplicate_stage=None, duplicate_key="model", duplicate_escaped=False, duplicate_identical=False, metadata_growth=False, metadata_size=None, weight_inventory_change=False, output_mode=None,
+              checkpoint_files=CHECKPOINT_FILES):
         import json
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         from threading import Thread
@@ -329,10 +340,7 @@ class ProbeIdentityTest(unittest.TestCase):
             Handler = create_handler(SyntheticBackend(), executor, 'synthetic',
                                      Path(folder) / 'checkpoint')
         checkpoint = Path(folder) / 'checkpoint'
-        checkpoint.mkdir()
-        for name in ('config.json', 'tokenizer_config.json',
-                     'model.safetensors.index.json', 'weights.safetensors'):
-            (checkpoint / name).write_text('{}')
+        write_checkpoint(checkpoint, checkpoint_files)
         if metadata_size is not None:
             (checkpoint / 'config.json').write_bytes(b'x' * metadata_size)
         output = Path(folder) / 'report.json'
@@ -412,6 +420,42 @@ class ProbeIdentityTest(unittest.TestCase):
             worker.join(timeout=1)
             if executor is not None:
                 executor.shutdown()
+
+    def test_complete_index_counts_distinct_shards_once(self):
+        index = json.dumps({'weight_map': {'a': 'weights.safetensors',
+                                           'b': 'second.safetensors',
+                                           'c': 'weights.safetensors'}})
+        with tempfile.TemporaryDirectory() as folder:
+            result, output, seen = self.probe(folder, checkpoint_files={
+                **CHECKPOINT_FILES, INDEX: index, 'second.safetensors': 'xyz'})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(seen, ['json', 'structured', 'disconnect', 'retry'])
+            report = json.loads(output.read_text())
+            self.assertEqual(report['metadata_sha256'][INDEX], hashlib.sha256(index.encode()).hexdigest())
+            self.assertEqual(report['weights'], {'file_count': 2, 'disk_bytes': 5})
+
+    def test_refuse_incomplete_or_ambiguous_weight_inventory(self):
+        for change in (
+            {INDEX: '{"weight_map":{"a":"weights.safetensors","b":"PRIVATE.safetensors"}}'},
+            {INDEX: '{"weight_map":{"a":"PRIVATE.safetensors"}}'},
+            {'extra.safetensors': 'extra'},
+            {'weights.safetensors': ''},
+            {INDEX: '{}'},
+            {INDEX: '{"weight_map":{}}'},
+            {INDEX: '{"weight_map":{"":"weights.safetensors"}}'},
+            {INDEX: '{"weight_map":{"a":false}}'},
+            {INDEX: r'{"weight_map":{"a":"PRIVATE.safetensors","\u0061":"weights.safetensors"}}'},
+            {INDEX: '{"weight_map":{"a":"../weights.safetensors"}}'},
+        ):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as folder:
+                result, output, seen = self.probe(
+                    folder, checkpoint_files={**CHECKPOINT_FILES, **change})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(seen, [])
+                self.assertFalse(output.exists())
+                self.assertIn(b'weight', result.stderr)
+                for private in (b'PRIVATE', folder.encode(), b'Traceback'):
+                    self.assertNotIn(private, result.stdout + result.stderr)
 
     def test_report_uses_the_validated_weight_inventory(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -519,10 +563,8 @@ class ProbeIdentityTest(unittest.TestCase):
                 self.assertEqual(seen, ['json', 'structured', 'disconnect', 'retry']
                                  if mode == 'retarget' else [])
                 checkpoint = Path(folder) / 'checkpoint'
-                self.assertEqual(sorted(p.name for p in checkpoint.iterdir()),
-                    ['config.json', 'model.safetensors.index.json',
-                     'tokenizer_config.json', 'weights.safetensors'])
-                self.assertTrue(all(p.read_text() == '{}' for p in checkpoint.iterdir()))
+                self.assertEqual({p.name: p.read_text() for p in checkpoint.iterdir()},
+                                 CHECKPOINT_FILES)
                 self.assertNotIn(folder.encode(), result.stderr)
                 self.assertNotIn(b'Traceback', result.stderr)
 
@@ -540,10 +582,8 @@ class ProbeIdentityTest(unittest.TestCase):
                 self.assertEqual(seen, [] if mode == 'case-alias' else
                                  ['json', 'structured', 'disconnect', 'retry'])
                 checkpoint = Path(folder) / 'checkpoint'
-                self.assertEqual(sorted(p.name for p in checkpoint.iterdir()),
-                    ['config.json', 'model.safetensors.index.json',
-                     'tokenizer_config.json', 'weights.safetensors'])
-                self.assertTrue(all(p.read_text() == '{}' for p in checkpoint.iterdir()))
+                self.assertEqual({p.name: p.read_text() for p in checkpoint.iterdir()},
+                                 CHECKPOINT_FILES)
                 self.assertNotIn(folder.encode(), result.stderr)
 
     def test_outside_report_extension_does_not_change_checkpoint(self):

@@ -282,13 +282,15 @@ void main() {
   }
 
   for (final streaming in [false, true]) {
-    for (final (json, explicitError) in [
-      (false, false),
-      (true, false),
-      (true, true),
+    for (final (json, explicitError, limit, expected) in [
+      (false, false, null, 'failed'),
+      (true, false, null, 'failed'),
+      (true, true, null, 'failed'),
+      (false, false, 'input_ceiling', 'input token limit'),
+      (true, false, 'context_budget', 'context limit'),
     ]) {
       test(
-        'rejected completion preserves saved evidence until retry streaming=$streaming json=$json error=$explicitError',
+        'preserves saved evidence until retry streaming=$streaming json=$json error=$explicitError limit=$limit',
         () async {
           await complete(json: !json);
           await controller.saveTestObservation(config);
@@ -303,15 +305,23 @@ void main() {
               draft,
               streaming: streaming,
               finish: {
-                'finish_reason': retry || explicitError ? 'stop' : reason,
+                'finish_reason': retry || explicitError || limit != null
+                    ? 'stop'
+                    : reason,
               },
               explicitError: explicitError && !retry,
+              metadata: {
+                if (!retry && limit != null) ...{
+                  'code': 'request_token_limit',
+                  'reason': limit,
+                },
+              },
               text: json ? '{"asg_probe":"ok"}' : 'private response',
             ),
           )..selectPreset('Selected');
 
           await controller.test(config, jsonFormat: json);
-          expect(controller.status, contains('failed'));
+          expect(controller.status, contains(expected));
           expect(controller.status, isNot(contains(reason)));
           expect(controller.status, isNot(contains('private')));
           expect(controller.runtimeMetrics, isNull);
@@ -329,6 +339,7 @@ void main() {
           final updated = store.loadPresets().single.testObservation;
           expect(updated?.jsonFormat, json);
           expect(updated?.responseModel, config.model);
+          expect(updated?.runtimeMetrics?.promptTokens, 17);
           expect(records.writes, writes + 1);
         },
       );

@@ -205,11 +205,7 @@ class LocalModelProvider
             .join();
         try {
           final data = jsonDecode(body);
-          if (data is Map && data['code'] == 'request_token_limit') {
-            throw ModelRequestLimitFailure(
-              inputCeiling: data['reason'] == 'input_ceiling',
-            );
-          }
+          if (data is Map<String, dynamic>) _checkRequestLimit(data);
         } on FormatException {
           // Older endpoints may return a plain-text HTTP error.
         }
@@ -243,9 +239,6 @@ class LocalModelProvider
         rethrow;
       }
       final data = _decodeResponse(body);
-      // An explicit server error takes precedence over a plausible choice.
-      if (data['error'] != null) _rejectServerError(data);
-      _validateResponseModel(data);
       final choice = (data['choices'] as List).first as Map;
       _validateFinishReason(choice['finish_reason']);
       final content = (choice['message'] as Map)['content'] as String?;
@@ -291,11 +284,7 @@ class LocalModelProvider
         _transportSucceeded = true;
         return;
       }
-      final data = _decodeResponse(payload);
-      if (name == 'error' || data.containsKey('error')) {
-        _rejectServerError(data);
-      }
-      _validateResponseModel(data);
+      final data = _decodeResponse(payload, errorEvent: name == 'error');
       if (name == 'ping') continue;
       if (name == 'status') {
         if (data['phase'] == 'thinking') {
@@ -333,12 +322,15 @@ class LocalModelProvider
     }
   }
 
-  static Never _rejectServerError([Map<String, dynamic>? data]) {
-    if (data != null && data['code'] == 'request_token_limit') {
+  static void _checkRequestLimit(Map<String, dynamic> data) {
+    if (data['code'] == 'request_token_limit') {
       throw ModelRequestLimitFailure(
         inputCeiling: data['reason'] == 'input_ceiling',
       );
     }
+  }
+
+  static Never _rejectServerError() {
     throw _SafeModelFailure(
       'Local generation failed. Check the runtime and retry.',
     );
@@ -354,11 +346,16 @@ class LocalModelProvider
     );
   }
 
-  Map<String, dynamic> _decodeResponse(String raw) {
+  Map<String, dynamic> _decodeResponse(String raw, {bool errorEvent = false}) {
     final data = jsonDecode(raw) as Map<String, dynamic>;
     // The scanner requires validated JSON and decodes escaped member names.
     // Refuse ambiguity before accepting response identity, text or metrics.
     rejectDuplicateJsonMembers(raw);
+    // A null error field is compatible with success. Explicit refusals still
+    // take precedence over plausible choices in both JSON and SSE replies.
+    _checkRequestLimit(data);
+    if (errorEvent || data['error'] != null) _rejectServerError();
+    _validateResponseModel(data);
     return data;
   }
 

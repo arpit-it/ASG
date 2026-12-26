@@ -55,11 +55,12 @@ LocalModelProvider completionProvider(
   required Map<String, Object?> finish,
   String text = 'Ready',
   bool explicitError = false,
+  Map<String, Object?> metadata = const {},
 }) {
   final endEvent = explicitError ? 'event: error\n' : '';
   final terminal = {
-    if (!streaming)
-      'error': explicitError ? {'message': 'private error'} : null,
+    'error': !streaming && explicitError ? {'message': 'private error'} : null,
+    ...metadata,
     'model': config.model,
     'choices': [
       {
@@ -73,6 +74,7 @@ LocalModelProvider completionProvider(
     'metrics': metrics,
   };
   final content = {
+    'error': null,
     'choices': [
       {
         'delta': {'content': text},
@@ -99,6 +101,32 @@ LocalModelProvider completionProvider(
 void main() {
   for (final streaming in [false, true]) {
     const config = LocalModelConfig(model: 'selected');
+    test(
+      'non-null errors override a valid stop streaming=$streaming',
+      () async {
+        for (final error in [false, 0, '', {}, 'private error']) {
+          final provider = completionProvider(
+            config,
+            streaming: streaming,
+            finish: {'finish_reason': 'stop'},
+            metadata: {'error': error},
+          );
+          addTearDown(provider.cancel);
+          await expectLater(
+            provider.generate('test').join(),
+            throwsA(
+              isA<StateError>().having(
+                (e) => e.message,
+                'message',
+                isNot(contains('private')),
+              ),
+            ),
+          );
+          expect(provider.completedResponseModel, isNull);
+          expect(provider.completedMetrics, isNull);
+        }
+      },
+    );
     test(
       'rejects unsupported completion reasons privately streaming=$streaming',
       () async {
@@ -142,7 +170,7 @@ void main() {
     );
 
     test(
-      'preserves legacy, stopped and length outcomes streaming=$streaming',
+      'null error preserves legacy, stopped and length outcomes streaming=$streaming',
       () async {
         for (final finish in const <Map<String, Object?>>[
           {},
@@ -410,6 +438,7 @@ void main() {
         'data: [DONE]\n\n',
         '',
         event({'error': 'private'}),
+        'event: error\ndata: {"error":null}\n\ndata: [DONE]\n\n',
         '${lateRefusal}data: [DONE]\n\n',
         event({
           'choices': [
