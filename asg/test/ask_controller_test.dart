@@ -381,6 +381,66 @@ void main() {
     expect(controller.messages, isEmpty);
     await provider.stream.close();
   });
+  for (final status in [429, 503]) {
+    test(
+      'Ask keeps one saved question for manual retry after HTTP $status',
+      () async {
+        final store = AskStore(records);
+        final requests = <String>[];
+        final ask = AskController(
+          store,
+          createProvider: (config) => LocalModelProvider(
+            config,
+            client: MockClient((request) async {
+              requests.add(request.body);
+              if (requests.length == 1) {
+                return http.Response('HTTP 429 busy private-body', status);
+              }
+              return http.Response(
+                '{"choices":[{"message":{"content":"Recovered"},"finish_reason":"stop"}]}',
+                200,
+              );
+            }),
+          ),
+        )..load();
+        addTearDown(ask.dispose);
+
+        expect(await ask.send('private-question'), isTrue);
+        expect(requests, hasLength(1));
+        expect(ask.busy, isFalse);
+        expect(ask.canRetryAnswer, isTrue);
+        expect(ask.draft, isEmpty);
+        expect(ask.unsavedAnswer, isNull);
+        expect(store.load().single.messages.single.content, 'private-question');
+        expect(ask.error, isNot(contains('private-')));
+        expect(ask.error, contains('Retry answer'));
+        if (status == 429) {
+          expect(ask.error, contains('busy'));
+          expect(ask.error, contains('question is saved'));
+          expect(ask.error, isNot(contains('model settings')));
+        } else {
+          expect(ask.error, isNot(contains('busy')));
+          expect(ask.error, contains('model settings'));
+        }
+
+        records.failWrite = 2;
+        expect(await ask.retryAnswer(), isTrue);
+        expect(requests, hasLength(2));
+        expect(requests.last, requests.first);
+        expect(ask.error, contains('could not be saved'));
+        expect(ask.unsavedAnswer, 'Recovered');
+        expect(ask.canRetryAnswer, isFalse);
+        await ask.retrySaving();
+        expect(ask.error, isNull);
+        expect(requests, hasLength(2));
+        expect(store.load().single.messages.map((m) => m.content), [
+          'private-question',
+          'Recovered',
+        ]);
+      },
+    );
+  }
+
   test(
     'Ask explains a truncated stream and retries the saved question',
     () async {

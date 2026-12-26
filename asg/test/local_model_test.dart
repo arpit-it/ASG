@@ -30,6 +30,15 @@ class HeaderOnlyClient extends http.BaseClient {
   }
 }
 
+// On web, stream cancellation and async generator completion can cross
+// between browser tasks and the test clock. Leave elapsed test time unchanged.
+Future<void> drainResponse(WidgetTester tester, bool Function() settled) async {
+  for (var i = 0; i < 10 && !settled(); i++) {
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+  }
+}
+
 void main() {
   for (final fixture in <(String, bool)>[
     ('text/event-stream', true),
@@ -171,12 +180,7 @@ void main() {
           }
         }
         unawaited(body.close());
-        // Drain EOF/cancellation futures outside the fake-clock microtask queue.
-        // Progress, idle and total timing above remains clock-controlled.
-        await tester.runAsync(() async {
-          await Future<void>.delayed(Duration.zero);
-        });
-        await tester.pump();
+        await drainResponse(tester, () => finished);
         expect(
           finished,
           isTrue,
@@ -269,6 +273,8 @@ void main() {
       try {
         await expectLater(refused.generate('fixed').join(), throwsStateError);
         expect(refusedClient.closes, 1);
+        await refused.cancel();
+        expect(refusedClient.closes, 1);
         expect(acceptedClient.closes, 0);
         acceptedBody.add(
           utf8.encode(
@@ -331,6 +337,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 20));
       try {
+        await drainResponse(tester, () => finished);
         expect(finished, isTrue, reason: 'Refusal headers need no body');
         expect(listened, isFalse);
         expect(client.closes, 1);
@@ -343,6 +350,7 @@ void main() {
         expect(requestAborted, isTrue);
         expect(failure, isA<StateError>());
         expect('$failure', isNot(contains('PRIVATE_PROMPT')));
+        expect(failure is ModelBusyFailure, status == 429);
         expect('$failure', contains(status == 429 ? 'busy' : 'HTTP $status'));
         expect(provider.completedResponseModel, isNull);
         expect(provider.completedMetrics, isNull);

@@ -506,11 +506,13 @@ class ModelSettingsController extends BaseController {
         },
         onError: (Object error) {
           if (!current()) return;
-          _finish(
-            error is TimeoutException
-                ? 'Connection test timed out. Check the runtime and retry.'
-                : 'Connection test failed. Check the local server, model ID and streaming API, then retry.',
-          );
+          _finish(switch (error) {
+            ModelBusyFailure() =>
+              'Connection test failed. ${ModelBusyFailure.guidance}',
+            TimeoutException() =>
+              'Connection test timed out. Check the runtime and retry.',
+            _ => 'Connection test failed. Check the local server, model ID and streaming API, then retry.',
+          });
         },
         onDone: () {
           if (!current()) return;

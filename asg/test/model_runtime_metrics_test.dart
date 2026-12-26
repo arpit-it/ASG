@@ -49,7 +49,130 @@ String streamStart({String reason = 'stop'}) =>
       'metrics': metrics,
     });
 
+LocalModelProvider completionProvider(
+  LocalModelConfig config, {
+  required bool streaming,
+  required Map<String, Object?> finish,
+  String text = 'Ready',
+  bool explicitError = false,
+}) {
+  final endEvent = explicitError ? 'event: error\n' : '';
+  final terminal = {
+    if (!streaming)
+      'error': explicitError ? {'message': 'private error'} : null,
+    'model': config.model,
+    'choices': [
+      {
+        if (streaming)
+          'delta': <String, Object>{}
+        else
+          'message': {'content': text},
+        ...finish,
+      },
+    ],
+    'metrics': metrics,
+  };
+  final content = {
+    'choices': [
+      {
+        'delta': {'content': text},
+        'finish_reason': null,
+      },
+    ],
+  };
+  return LocalModelProvider(
+    config,
+    client: MockClient(
+      (_) async => http.Response(
+        streaming
+            ? '${event(content)}${event(terminal)}${endEvent}data: [DONE]\n\n'
+            : jsonEncode(terminal),
+        200,
+        headers: {
+          'content-type': streaming ? 'text/event-stream' : 'application/json',
+        },
+      ),
+    ),
+  );
+}
+
 void main() {
+  for (final streaming in [false, true]) {
+    const config = LocalModelConfig(model: 'selected');
+    test(
+      'rejects unsupported completion reasons privately streaming=$streaming',
+      () async {
+        for (final reason in [
+          'content_filter',
+          'tool_calls',
+          'private-reason',
+          'stop ',
+          '',
+          true,
+          {'private': 1},
+          0,
+        ]) {
+          final provider = completionProvider(
+            config,
+            streaming: streaming,
+            finish: {'finish_reason': reason},
+            text: 'private response',
+          );
+          addTearDown(provider.cancel);
+          await expectLater(
+            provider.generate('private prompt').join(),
+            throwsA(
+              isA<StateError>()
+                  .having(
+                    (error) => error is ModelOutputLimitFailure,
+                    'truncated',
+                    false,
+                  )
+                  .having(
+                    (error) => error.toString(),
+                    'message',
+                    isNot(contains('private')),
+                  ),
+            ),
+          );
+          expect(provider.completedResponseModel, isNull);
+          expect(provider.completedMetrics, isNull);
+        }
+      },
+    );
+
+    test(
+      'preserves legacy, stopped and length outcomes streaming=$streaming',
+      () async {
+        for (final finish in const <Map<String, Object?>>[
+          {},
+          {'finish_reason': null},
+          {'finish_reason': 'stop'},
+          {'finish_reason': 'length'},
+        ]) {
+          final provider = completionProvider(
+            config,
+            streaming: streaming,
+            finish: finish,
+          );
+          addTearDown(provider.cancel);
+          final result = provider.generate('test').join();
+          if (finish['finish_reason'] == 'length') {
+            await expectLater(result, throwsA(isA<ModelOutputLimitFailure>()));
+            expect(provider.completedResponseModel, isNull);
+          } else {
+            expect(await result, 'Ready');
+            expect(provider.completedResponseModel, config.model);
+          }
+          expect(
+            provider.completedMetrics?.promptTokens,
+            finish['finish_reason'] == 'stop' ? 17 : null,
+          );
+        }
+      },
+    );
+  }
+
   test('typed metrics omit invalid memory only for live responses', () {
     const reported = ModelRuntimeMetrics(
       promptTokens: 1,
@@ -278,10 +401,16 @@ void main() {
   test(
     'SSE holds telemetry until DONE and discards failures and truncation',
     () async {
+      final lateRefusal = event({
+        'choices': [
+          {'delta': {}, 'finish_reason': 'tool_calls'},
+        ],
+      });
       for (final end in [
         'data: [DONE]\n\n',
         '',
         event({'error': 'private'}),
+        '${lateRefusal}data: [DONE]\n\n',
         event({
           'choices': [
             {'delta': {}, 'finish_reason': 'length'},

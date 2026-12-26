@@ -18,6 +18,7 @@ import 'package:asg/models/local_model_config.dart';
 import 'package:asg/models/runtime_setup.dart';
 import 'package:asg/models/runtime_capabilities.dart';
 import 'package:asg/services/model_settings_store.dart';
+import 'package:asg/services/local_model.dart';
 import 'package:asg/services/model_provider.dart';
 import 'package:asg/services/runtime_connection.dart';
 import 'package:asg/services/runtime_host.dart';
@@ -2106,6 +2107,46 @@ void main() {
       damaged,
     );
     await tester.pumpWidget(const SizedBox());
+  });
+
+  test('setup HTTP 429 reports a busy worker without stopping it', () async {
+    final host = FakeRuntimeHost()..ownsProcess = true;
+    var requests = 0;
+    final c = await controller(
+      host,
+      api: RuntimeConnection(
+        client: MockClient(
+          (_) async => http.Response(
+            jsonEncode({
+              'status': 'ready',
+              'phase': 'writing',
+              'model': LocalModelConfig.defaultModel,
+            }),
+            200,
+          ),
+        ),
+      ),
+      createProvider: (config) => LocalModelProvider(
+        config,
+        client: MockClient((_) async {
+          requests++;
+          return http.Response('PRIVATE_BODY', 429);
+        }),
+      ),
+    );
+    addTearDown(c.dispose);
+    await c.refresh();
+    expect(c.health.ready, isTrue);
+    expect(c.health.idle, isFalse);
+    await c.test(c.connectionConfig);
+    expect(c.status, contains('busy'));
+    expect(c.status, contains('retry'));
+    expect(c.status, isNot(contains('model ID')));
+    expect(c.status, isNot(contains('PRIVATE_BODY')));
+    expect(c.testing, isFalse);
+    expect(c.busy, isFalse);
+    expect(requests, 1);
+    expect(host.stops, 0);
   });
 
   test('setup Stop belongs to the displayed connection test', () async {

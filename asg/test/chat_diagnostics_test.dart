@@ -7,10 +7,13 @@ import 'package:asg/controllers/chat_controller.dart';
 import 'package:asg/models/generation_event.dart';
 import 'package:asg/models/project.dart';
 import 'package:asg/services/conversation_store.dart';
+import 'package:asg/services/local_model.dart';
 import 'package:asg/services/model_provider.dart';
 import 'package:asg/views/model_chat.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const project = StudioProject(
@@ -83,6 +86,68 @@ void main() {
       controller.dispose();
     },
   );
+  for (final status in [429, 503]) {
+    test(
+      'chat preserves the message and waits for a new send after HTTP $status',
+      () async {
+        final store = ConversationStore.fromPreferences(
+          await SharedPreferences.getInstance(),
+        );
+        var requests = 0;
+        final controller = ChatController(
+          project,
+          openStore: () async => store,
+          createProvider: (config) => LocalModelProvider(
+            config,
+            client: MockClient((_) async {
+              if (++requests == 1) {
+                return http.Response('HTTP 429 busy private-body', status);
+              }
+              return http.Response(
+                '{"choices":[{"message":{"content":"Recovered"},"finish_reason":"stop"}]}',
+                200,
+              );
+            }),
+          ),
+        );
+        addTearDown(controller.dispose);
+        await controller.load();
+
+        expect(await controller.send('private-message'), isTrue);
+        expect(requests, 1);
+        expect(controller.canSend, isTrue);
+        expect(controller.draftResponse, isEmpty);
+        expect(controller.hasUnsavedResponse, isFalse);
+        expect(store.load(project.id).single.content, 'private-message');
+        expect(controller.requestDiagnostic, isNot(contains('private-')));
+        expect(controller.error, isNot(contains('private-')));
+        if (status == 429) {
+          expect(controller.error, contains('busy'));
+          expect(controller.error, contains('message is saved'));
+          expect(controller.error, contains('Wait'));
+          expect(controller.error, isNot(contains('model ID')));
+          expect(controller.error, isNot(contains('Retry answer')));
+        } else {
+          expect(controller.error, isNot(contains('busy')));
+          expect(controller.error, contains('model ID'));
+        }
+
+        expect(await controller.send('follow-up'), isTrue);
+        expect(requests, 2);
+        expect(controller.error, isNull);
+        expect(
+          controller.requestDiagnostic,
+          contains('No chat request active'),
+        );
+        expect(store.load(project.id).map((m) => m.content), [
+          'private-message',
+          'follow-up',
+          'Recovered',
+        ]);
+      },
+    );
+  }
+
   test(
     'provider failures stay private, retain outcome and reset on retry',
     () async {
@@ -163,6 +228,12 @@ void main() {
     await tester.pump();
     provider.events.addError(TimeoutException('private-timeout-sentinel'));
     await provider.events.close();
+    // On web the stream can close before its consumer finishes cleanup.
+    for (var i = 0; controller.busy && i < 10; i++) {
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+    }
+    expect(controller.busy, isFalse);
     await sending;
     await tester.pumpAndSettle();
     expect(find.textContaining('The model request timed out'), findsOneWidget);
