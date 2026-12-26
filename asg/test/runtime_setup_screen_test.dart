@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+import 'dart:async';
+
+import 'package:asg/controllers/runtime_setup_controller.dart';
+import 'package:asg/models/local_model_config.dart';
+import 'package:asg/services/model_settings_store.dart';
+import 'package:asg/services/runtime_setup_store.dart';
+import 'package:asg/views/runtime_setup_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'model_settings_save_confirmation_test.dart' show Probe;
+import 'runtime_setup_save_confirmation_test.dart' as fixture;
+
+class _ConnectOnlyHost extends fixture.SuppliedHost {
+  @override
+  bool get supported => false;
+}
+
+void main() {
+  for (final connect in [true, false]) {
+    final label = connect ? 'Connect & save' : 'Test inference';
+    for (final popping in [true, false]) {
+      testWidgets(
+        '$label ignores a ${popping ? 'popping' : 'covered'} setup route',
+        (tester) async {
+          tester.view.physicalSize = const Size(1000, 1600);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          final records = fixture.ConditionalRecords();
+          final settings = ModelSettingsStore(records);
+          await settings.save(const LocalModelConfig(model: 'saved'));
+          final before = Map.of(records.values);
+          records.writes = 0;
+          final connection = fixture.SuppliedConnection();
+          final host = _ConnectOnlyHost();
+          final probe = Probe();
+          addTearDown(() => unawaited(probe.output.close()));
+          final requests = <String>[];
+          final setup = RuntimeSetupController(
+            store: RuntimeSetupStore(records),
+            modelStore: settings,
+            host: host,
+            connection: connection,
+            createProvider: (config) {
+              requests.add(config.model);
+              return probe;
+            },
+          );
+          await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+          final navigator = tester.state<NavigatorState>(
+            find.byType(Navigator),
+          );
+          unawaited(
+            navigator.push<void>(
+              MaterialPageRoute(
+                builder: (_) => RuntimeSetupScreen(controller: setup),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(connection.checks, 1);
+          await tester.enterText(
+            find.byWidgetPredicate(
+              (w) =>
+                  w is TextField &&
+                  w.decoration?.labelText == 'Exact runtime model ID',
+            ),
+            'draft',
+          );
+          final button = find.widgetWithText(
+            connect ? FilledButton : OutlinedButton,
+            label,
+          );
+          final stale = tester.widget<ButtonStyleButton>(button).onPressed!;
+          if (popping) {
+            navigator.pop();
+          } else {
+            unawaited(
+              navigator.push<void>(
+                MaterialPageRoute(builder: (_) => const Scaffold()),
+              ),
+            );
+            await tester.pumpAndSettle();
+          }
+          expect(setup.isDisposed, isFalse);
+          final checks = connection.checks;
+          stale();
+          await tester.pump();
+          expect(connection.checks, checks);
+          expect(records.writes, 0);
+          expect(requests, isEmpty);
+          expect(probe.calls, 0);
+          expect(records.values, before);
+          if (!popping) {
+            navigator.pop();
+            await tester.pumpAndSettle();
+            final initialChecks = connection.checks;
+            await tester.tap(button);
+            await tester.pump();
+            if (connect) {
+              expect(connection.checks, initialChecks + 1);
+              expect(records.writes, 1);
+              expect(settings.load().model, 'draft');
+              expect(requests, isEmpty);
+            } else {
+              expect(requests, ['draft']);
+              expect(probe.calls, 1);
+              await tester.tap(find.text('Stop test'));
+              await tester.pumpAndSettle();
+              expect(probe.cancels, 1);
+              expect(records.values, before);
+            }
+          }
+          await tester.pumpWidget(const SizedBox());
+          expect(setup.isDisposed, isTrue);
+          expect(host.unexpected, 0);
+        },
+      );
+    }
+  }
+}

@@ -31,6 +31,8 @@ import 'package:asg/views/studio_app.dart';
 import 'package:asg/views/dashboard.dart';
 import 'package:asg/services/studio_store.dart';
 
+import 'model_settings_controller_test.dart' show probeLimitCases;
+
 // The filesystem-only scanner is portable; production managed setup stays macOS-only.
 class ScanningRuntimeHost extends NativeRuntimeHost {
   @override
@@ -2108,6 +2110,36 @@ void main() {
     );
     await tester.pumpWidget(const SizedBox());
   });
+
+  for (final failure in probeLimitCases()) {
+    test(
+      'setup fixed probe handles ${failure.expected} without stopping its worker',
+      () async {
+        final host = FakeRuntimeHost()..ownsProcess = true;
+        final limits = <int>[];
+        final c = await controller(
+          host,
+          createProvider: (config) => LocalModelProvider(
+            config,
+            client: MockClient((request) async {
+              limits.add(jsonDecode(request.body)['max_tokens'] as int);
+              return failure.reply;
+            }),
+          ),
+        );
+        addTearDown(c.dispose);
+        await c.test(const LocalModelConfig(chatOutputTokens: 2048));
+        expect(c.status, contains(failure.expected));
+        expect(c.status, isNot(contains('PRIVATE_DETAIL')));
+        expect(c.status, isNot(contains('model ID')));
+        expect(c.testing, isFalse);
+        expect(c.busy, isFalse);
+        expect(limits, [256]);
+        expect(host.stops, 0);
+        expect(host.ownsProcess, isTrue);
+      },
+    );
+  }
 
   test('setup HTTP 429 reports a busy worker without stopping it', () async {
     final host = FakeRuntimeHost()..ownsProcess = true;
