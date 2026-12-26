@@ -14,8 +14,9 @@ import time
 
 ALLOW = ['*.json', '*.safetensors', '*.txt', '*.model', '*.jinja', 'README.md', 'LICENSE*']
 IGNORE = ['*.py', '*.bin', '*.pt', '*.pth']
-CHECKPOINT_METADATA = {'config.json', 'tokenizer.json', 'tokenizer_config.json',
-                       'model.safetensors.index.json'}
+REQUIRED_METADATA = {'config.json', 'tokenizer.json', 'tokenizer_config.json'}
+WEIGHT_INDEX = 'model.safetensors.index.json'
+CHECKPOINT_METADATA = REQUIRED_METADATA | {WEIGHT_INDEX}
 MARKER = '.asg-download.json'
 COMMIT = re.compile(r'[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?')
 
@@ -93,6 +94,26 @@ def _verify_artifact(destination, name, size):
         raise ValueError('Downloaded artifact size mismatch')
 
 
+def _has_checkpoint_layout(files):
+    # Native discovery scans the root and three visible directory levels.
+    # A listed shard can live deeper than its index. Only the final local
+    # scan can verify the actual mapping, contents and architecture.
+    for name in files:
+        if not name.endswith('.safetensors'):
+            continue
+        prefix = ''
+        for part in name.split('/', 3):
+            index = files.get(prefix + WEIGHT_INDEX)
+            if (index is not None and index > 0) or (
+                    index is None and name == prefix + 'model.safetensors'):
+                if all(files.get(prefix + key, 0) > 0 for key in REQUIRED_METADATA):
+                    return True
+            if part.startswith('.'):
+                break
+            prefix += part + '/'
+    return False
+
+
 def transfer(repository, revision, destination, resume, hub, emit=print, interval=0.5):
     # Resolve a branch once and pin the whole transfer to that immutable revision.
     info = hub.HfApi().model_info(repository, revision=revision, files_metadata=True)
@@ -119,8 +140,8 @@ def transfer(repository, revision, destination, resume, hub, emit=print, interva
         elif type(size) is not int or size < 0:
             continue
         files[name] = size
-    if not files or not any(n.endswith('.safetensors') for n in files):
-        raise InvalidCheckpointMetadata('No downloadable model weights')
+    if not _has_checkpoint_layout(files):
+        raise InvalidCheckpointMetadata('Incomplete checkpoint layout')
     prepare_destination(destination, repository, pinned, resume)
     total = sum(files.values())
     stop = threading.Event()
