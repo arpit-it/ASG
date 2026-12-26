@@ -39,6 +39,39 @@ const second = LocalModelConfig(
 );
 
 void main() {
+  for (final action in ['select', 'edit', 'dispose']) {
+    test('preset restore yields to listener $action', () async {
+      final store = ModelSettingsStore(PresetRecords());
+      await store.savePresets([
+        const ModelConnectionPreset(name: 'First', config: first),
+        const ModelConnectionPreset(name: 'Second', config: second),
+      ]);
+      final controller = ModelSettingsController(store);
+      addTearDown(controller.dispose);
+      controller.inventoryStatus = 'prior inspection';
+      final seen = <String?>[];
+      controller.addListener(() {
+        seen.add(controller.selectedPreset);
+        expect(controller.inventoryStatus, isNull);
+        if (seen.length != 1) return;
+        switch (action) {
+          case 'select':
+            expect(controller.selectPreset('Second')?.model, second.model);
+          case 'edit':
+            controller.connectionDraftChanged();
+          case 'dispose':
+            controller.dispose();
+        }
+      });
+      expect(controller.selectPreset('First'), isNull);
+      expect(seen, [
+        'First',
+        if (action != 'dispose') action == 'select' ? 'Second' : 'First',
+      ]);
+      expect(controller.selectedPreset, seen.last);
+    });
+  }
+
   test('chat output conflict uses only the current declared context', () {
     for (final limit in [null, 511, 512, 513]) {
       final preset = ModelConnectionPreset(
