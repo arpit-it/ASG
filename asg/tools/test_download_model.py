@@ -109,6 +109,97 @@ class DownloadTests(unittest.TestCase):
                     else:
                         self.assertFalse(target.exists())
 
+    def test_invalid_checkpoint_metadata_refused_before_preparing_or_resuming(self):
+        names = ('config.json', 'tokenizer.json', 'tokenizer_config.json',
+                 'model.safetensors.index.json')
+        for resume in (False, True):
+            with tempfile.TemporaryDirectory() as root:
+                target = Path(root) / 'model'
+                payload = target / 'model.safetensors'
+                marker = target / module.MARKER
+                if resume:
+                    module.prepare_destination(target, 'owner/model', 'a' * 40, False)
+                    marker_bytes = marker.read_bytes()
+                    payload.write_bytes(b'partial')
+                events = []
+
+                def emit(line, **kwargs):
+                    events.append(json.loads(line))
+
+                hub = self.hub(lambda **kwargs: self.fail('Unexpected download'))
+                info = hub.HfApi().model_info()
+                weight = info.siblings[0]
+                for name in names:
+                    for sizes in ((None,), (-1,), (0,), (True,), (1.5,), (2, 2)):
+                        with self.subTest(name=name, sizes=sizes, resume=resume):
+                            info.siblings = [weight] + [
+                                types.SimpleNamespace(rfilename=name, size=size) for size in sizes]
+                            with patch.object(module, 'prepare_destination',
+                                              side_effect=AssertionError('Unexpected preparation')):
+                                with self.assertRaisesRegex(ValueError, 'metadata'):
+                                    module.transfer('owner/model', 'main', target, resume, hub, emit)
+                            self.assertEqual(events, [])
+                            if resume:
+                                self.assertEqual(marker.read_bytes(), marker_bytes)
+                                self.assertEqual(payload.read_bytes(), b'partial')
+                            else:
+                                self.assertFalse(target.exists())
+
+                # Corrected metadata can retry the same pinned selection. Nested
+                # metadata and optional documentation retain ordinary filtering.
+                files = {'model.safetensors': b'x' * 1024, 'README.md': b'',
+                         **{name: b'{}' for name in names}}
+                info.siblings = [types.SimpleNamespace(rfilename=name, size=len(data))
+                                 for name, data in files.items()]
+                info.siblings.append(types.SimpleNamespace(rfilename='nested/config.json', size=None))
+
+                def finish(**kwargs):
+                    self.assertEqual(kwargs['revision'], 'a' * 40)
+                    self.assertCountEqual(kwargs['allow_patterns'], files)
+                    for name, data in files.items():
+                        (target / name).write_bytes(data)
+
+                hub.snapshot_download = finish
+                module.transfer('owner/model', 'main', target, resume, hub, emit)
+                self.assertEqual(events[-1]['bytes'], 1032)
+                self.assertEqual(events[-1]['total'], 1032)
+                self.assertNotIn(root, json.dumps(events))
+
+    def test_cli_reports_only_fixed_preflight_event_for_invalid_metadata(self):
+        import os
+        import subprocess
+        with tempfile.TemporaryDirectory(prefix='PRIVATE ') as tmp:
+            root = Path(tmp)
+            (root / 'huggingface_hub.py').write_text("""
+from types import SimpleNamespace as Record
+class HfApi:
+    def model_info(self, repo, revision, **kwargs):
+        entries = [Record(rfilename='model.safetensors', size=1024)]
+        if revision == 'missing':
+            entries.clear()
+        elif revision == 'transport':
+            raise ValueError('Invalid or duplicate checkpoint metadata')
+        else:
+            entries.append(Record(rfilename=revision, size=0))
+        return Record(sha='a' * 40, siblings=entries)
+""")
+            target = root / 'model'
+            for revision in ['tokenizer_config.json', 'PRIVATE.safetensors',
+                             'PRIVATE?.safetensors', 'missing', 'transport']:
+                with self.subTest(revision=revision):
+                    result = subprocess.run([
+                        sys.executable, '-B', '-S', module.__file__, '--repository', 'owner/model',
+                        '--revision', revision, '--destination', str(target),
+                    ], env=dict(os.environ, PYTHONPATH=tmp), capture_output=True, timeout=10)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertFalse(target.exists())
+                    if revision == 'transport':
+                        self.assertEqual(result.stdout, b'')
+                    else:
+                        self.assertEqual(result.stdout.splitlines(), [
+                            b'{"v":1,"event":"invalid_checkpoint_metadata"}'])
+                        self.assertEqual(result.stderr, b'')
+
     def test_download_selection_excludes_aliases_and_patterns(self):
         with tempfile.TemporaryDirectory() as root:
             target = Path(root) / 'model'

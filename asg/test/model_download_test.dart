@@ -346,6 +346,82 @@ void main() {
       expect(ModelDownloadProgress.parse(line), isNull);
     }
   });
+  test('checkpoint metadata refusal offers a different revision and clears on retry', () async {
+    final root = await Directory.systemTemp.createTemp('asg metadata ');
+    addTearDown(() => root.delete(recursive: true));
+    final script = File('${root.path}/transfer.py');
+    await script.writeAsString('''
+import sys, time
+revision = sys.argv[sys.argv.index('--revision') + 1]
+if revision == 'interrupt':
+    print('{"v":1,"event":"invalid_checkpoint_metadata"}')
+    print('{"v":1,"event":"progress","bytes":1,"total":2,"speed":0}')
+    time.sleep(5)
+if revision != 'corrected':
+    print(revision)
+    print('PRIVATE destination', file=sys.stderr)
+    sys.exit(1)
+''');
+    final transfer = NativeModelDownloader();
+    Future<void> run(String revision) => transfer.run(
+      'python3',
+      script.path,
+      'owner/model',
+      revision,
+      root.path,
+    );
+    Matcher failsWith(Object message) => throwsA(
+      isA<StateError>().having((error) => error.message, 'message', message),
+    );
+    const refusal = '{"v":1,"event":"invalid_checkpoint_metadata"}';
+    const progress = '{"v":1,"event":"progress","bytes":0,"total":2,"speed":0}';
+    for (final line in [
+      '$progress\n$refusal',
+      '$refusal\n$progress',
+      '{"v":1,"event":"PRIVATE"}',
+      '{"v":1,"event":"invalid_checkpoint_metadata","detail":"PRIVATE"}',
+      '{"v":2,"event":"invalid_checkpoint_metadata"}',
+      '{"v":1,"event":"PRIVATE","event":"invalid_checkpoint_metadata"}',
+      '{"v":1,"event":"invalid_checkpoint_metadata"} PRIVATE',
+    ]) {
+      await expectLater(run(line), failsWith(isNot(contains('PRIVATE'))));
+      expect(transfer.progress.problem, ModelDownloadProgress.transferFailure);
+    }
+    await expectLater(
+      run('{"v":1,"event":"missing_dependency"}'),
+      throwsStateError,
+    );
+    expect(transfer.progress.problem, ModelDownloadProgress.missingDependency);
+
+    await expectLater(
+      run(refusal),
+      failsWith(ModelDownloadProgress.invalidCheckpointMetadata),
+    );
+    expect(transfer.progress.phase, DownloadPhase.failed);
+    final guidance = transfer.progress.problem!;
+    expect(guidance, contains('Checkpoint metadata is invalid'));
+    expect(guidance, contains('another revision'));
+    expect(guidance, isNot(contains('PRIVATE')));
+    expect(
+      ModelDownloadProgress(problem: '$guidance PRIVATE').problem,
+      ModelDownloadProgress.transferFailure,
+    );
+
+    await run('corrected');
+    expect(transfer.progress.phase, DownloadPhase.complete);
+    expect(transfer.progress.problem, isNull);
+
+    final started = transfer.events.firstWhere((event) => event.bytes == 1);
+    final stopped = expectLater(
+      run('interrupt'),
+      throwsA(isA<DownloadInterrupted>()),
+    );
+    await started.timeout(const Duration(seconds: 3));
+    await transfer.interrupt(pause: false);
+    await stopped;
+    expect(transfer.progress.phase, DownloadPhase.stopped);
+    expect(transfer.progress.problem, isNull);
+  }, skip: Platform.isWindows);
   test('actual process pause stop and resume retain partial bytes', () async {
     final root = await Directory.systemTemp.createTemp('asg transfer ');
     addTearDown(() => root.delete(recursive: true));
@@ -511,6 +587,15 @@ print(json.dumps(dict(v=1,event='progress',bytes=1,total=10,speed=1)),flush=True
     );
     await tester.tap(find.text('Resume download'));
     expect(resumes, 1);
+    await show(
+      const ModelDownloadProgress(
+        phase: DownloadPhase.failed,
+        problem: ModelDownloadProgress.invalidCheckpointMetadata,
+      ),
+      false,
+    );
+    expect(find.textContaining('Choose a complete model'), findsOneWidget);
+    expect(find.textContaining('Check Python dependencies'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }
