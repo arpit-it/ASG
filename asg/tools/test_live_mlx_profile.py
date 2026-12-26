@@ -190,7 +190,8 @@ class ProbeIdentityTest(unittest.TestCase):
 
     def probe(self, folder, stage=None, identity='other-model', omit=False, *, bridge_source=None, require_bridge_source=False,
               input_limit=False, refusal_status=400, require_response_model=False, refusal_body=None, actual_handler=False, near_input_limit=False, marker_failure=None, duplicate_stage=None, duplicate_key="model", duplicate_escaped=False, duplicate_identical=False, metadata_growth=False, metadata_size=None, weight_inventory_change=False, output_mode=None,
-              checkpoint_files=CHECKPOINT_FILES):
+              checkpoint_files=CHECKPOINT_FILES, change=None, error_event=None,
+              compact_refusal=None):
         import json
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         from threading import Thread
@@ -238,6 +239,10 @@ class ProbeIdentityTest(unittest.TestCase):
 
             def identified(self, value, name):
                 self.response_stage = name
+                if change and name == change[0]:
+                    _, field, replacement = change
+                    target = value['choices'][0] if field == 'finish_reason' else value
+                    target[field] = replacement
                 if not (omit is True or omit == name):
                     value['model'] = identity if stage == name else 'synthetic'
                 return value
@@ -272,15 +277,24 @@ class ProbeIdentityTest(unittest.TestCase):
                     self.respond(self.identified({'choices': [{'finish_reason': 'stop',
                         'message': {'content': 'READY'}}], 'metrics': metric}, name))
                     return
-                events = []
+
+                def frame(stage, value):
+                    prefix = b''
+                    if stage == error_event:
+                        prefix = b'event:error\n' if value is None else b'event: error\n'
+                    data = (b'[DONE]' if value is None else
+                            self.encoded(self.identified(value, stage), stage))
+                    return prefix + b'data: ' + data + b'\n\n'
+
                 parts = ('1',) if name == 'disconnect' else ('{"status":', '"ready","count":3}')
-                for index, part in enumerate(parts):
-                    event_name = name + '-late' if index else name
-                    events.append(self.identified({'choices': [{'delta': {'content': part}}]}, event_name))
-                events.append(self.identified({'choices': [{'delta': {}, 'finish_reason': 'stop'}],
-                    'metrics': metric}, name + '-finish'))
-                body = b''.join(b'data: ' + self.encoded(e, name + '-finish' if index == len(events) - 1 else name + '-late' if index else name) + b'\n\n' for index, e in enumerate(events))
-                body += b'data: [DONE]\n\n'
+                body = b''.join(frame(name + '-late' if index else name,
+                    {'choices': [{'delta': {'content': part}}]}) for index, part in enumerate(parts))
+                body += frame(name + '-finish', {'choices': [{'delta': {}, 'finish_reason': 'stop'}],
+                    'metrics': metric})
+                body += frame(name + '-done', None)
+                if name == compact_refusal:
+                    # A reader that only matches "data: " would skip this refusal.
+                    body = b'data:{"model":"synthetic","error":"PRIVATE_DETAIL"}\n\n' + body
                 self.send_response(200)
                 self.send_header('Content-Length', str(len(body)))
                 self.end_headers()
@@ -600,6 +614,39 @@ class ProbeIdentityTest(unittest.TestCase):
             checkpoint = Path(folder) / 'checkpoint'
             self.assertEqual(len(list(checkpoint.glob('*.safetensors'))), 1)
             self.assertEqual((checkpoint / 'weights.safetensors').read_text(), '{}')
+
+    def test_contradictory_completions_do_not_publish_profiles(self):
+        for options, posts in (
+            ({'change': ('json', 'error', 'PRIVATE_DETAIL')}, 1),
+            ({'change': ('structured', 'code', 'request_token_limit')}, 2),
+            ({'change': ('structured-late', 'finish_reason', 'length')}, 2),
+            ({'change': ('structured-finish', 'finish_reason', 'length')}, 2),
+            ({'error_event': 'structured-done'}, 2),
+            ({'compact_refusal': 'structured'}, 2),
+            ({'compact_refusal': 'disconnect'}, 3),
+            ({'error_event': 'disconnect'}, 3),
+            ({'change': ('disconnect', 'error', False)}, 3),
+            ({'change': ('disconnect', 'finish_reason', 'length')}, 3),
+            ({'change': ('retry', 'finish_reason', 'length')}, 4),
+            ({'change': ('retry', 'code', 'request_token_limit')}, 4),
+        ):
+            with self.subTest(options=options), tempfile.TemporaryDirectory() as folder:
+                result, output, seen = self.probe(folder, require_response_model=True, **options)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(output.exists())
+                self.assertEqual(seen, ['json', 'structured', 'disconnect', 'retry'][:posts])
+                self.assertNotIn(b'PRIVATE_DETAIL', result.stderr + result.stdout)
+                self.assertNotIn(b'Traceback', result.stderr)
+
+    def test_null_errors_and_intermediate_choices_are_accepted(self):
+        for change in (('structured', 'error', None),
+                       ('structured-finish', 'error', None),
+                       ('disconnect', 'finish_reason', None)):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as folder:
+                result, output, seen = self.probe(folder, change=change, omit=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(output.exists())
+                self.assertEqual(seen, ['json', 'structured', 'disconnect', 'retry'])
 
     def test_duplicate_response_members_cannot_publish_strict_profile(self):
         import hashlib

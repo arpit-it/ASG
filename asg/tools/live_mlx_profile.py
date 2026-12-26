@@ -201,7 +201,7 @@ def archive_marker_prompt(records):
     )
 
 
-def validate_response_identity(value):
+def validate_completion(value, *, streaming=False):
     # Legacy events may omit identity. A present identity must never contradict
     # the selected request; matching text still cannot authenticate the weights.
     if not isinstance(value, dict):
@@ -211,6 +211,37 @@ def validate_response_identity(value):
     if 'model' in value and (not isinstance(value['model'], str)
                              or value['model'] != args.model):
         raise ValueError('Invalid response identity')
+    if value.get('error') is not None or value.get('code') == 'request_token_limit':
+        raise ValueError('Completion refused')
+    for choice in value.get('choices', []):
+        reason = choice.get('finish_reason')
+        if reason != 'stop' and not (streaming and reason is None):
+            raise ValueError('Incomplete completion')
+    if value.get('metrics', {}).get('finish_reason') not in (None, 'stop'):
+        raise ValueError('Incomplete completion metrics')
+
+
+def completion_events(response, start):
+    total = 0
+    lines = []
+    for line in iter(lambda: response.readline(65537), b''):
+        total += len(line)
+        assert total <= 65536 and time.monotonic() - start < 90
+        # Inspect the entire SSE event before trusting text or the DONE marker.
+        if line.startswith(b'event:') and line[6:].strip() == b'error':
+            raise ValueError('Stream refused')
+        if line.startswith(b'data:'):
+            lines.append(line[5:].strip())
+        if line not in (b'\n', b'\r\n') or not lines:
+            continue
+        data = b'\n'.join(lines)
+        lines.clear()
+        if data == b'[DONE]':
+            return
+        value = decode_json(data)
+        validate_completion(value, streaming=True)
+        yield value
+    raise ValueError('Stream ended before completion')
 
 
 def safe_metrics(value, budget):
@@ -361,8 +392,8 @@ def run():
         assert len(json.dumps(payload).encode()) <= 32768
         start = time.monotonic()
         status, result = call('/v1/chat/completions', payload)
-        validate_response_identity(result)
-        assert status == 200 and result['choices'][0]['finish_reason'] == 'stop'
+        validate_completion(result)
+        assert status == 200
         assert result['choices'][0]['message']['content'].strip() == 'RUBY-739|CEDAR-416'
         metrics = safe_metrics(result['metrics'], 32)
         assert metrics['prompt_tokens'] >= 3900
@@ -375,8 +406,8 @@ def run():
     failure_stage = 'json'
     start = time.monotonic()
     status, result = call('/v1/chat/completions', request('Reply with exactly the single word READY.', 32))
-    validate_response_identity(result)
-    assert status == 200 and result['choices'][0]['finish_reason'] == 'stop'
+    validate_completion(result)
+    assert status == 200
     assert result['choices'][0]['message']['content'].strip() == 'READY'
     metrics = safe_metrics(result['metrics'], 32)
     assert type(metrics['prompt_tokens']) is int and metrics['prompt_tokens'] > 0 and (0 < metrics['completion_tokens'] <= 32)
@@ -391,30 +422,15 @@ def run():
     assert r.status == 200
     parts = []
     final = None
-    done = False
     start = time.monotonic()
-    total = 0
-    for line in iter(lambda: r.readline(65537), b''):
-        total += len(line)
-        assert total <= 65536
-        assert len(line) <= 65536 and time.monotonic() - start < 90
-        if not line.startswith(b'data: '):
-            continue
-        data = line[6:].strip()
-        if data == b'[DONE]':
-            done = True
-            break
-        value = decode_json(data)
-        validate_response_identity(value)
-        if 'error' in value:
-            raise AssertionError('Stream error')
+    for value in completion_events(r, start):
         for choice in value.get('choices', []):
             if choice.get('delta', {}).get('content'):
                 parts.append(choice['delta']['content'])
         if 'metrics' in value:
             final = safe_metrics(value['metrics'], 128)
     c.finish(check=True)
-    assert done and final['finish_reason'] == 'stop' and (len(parts) > 1)
+    assert final is not None and len(parts) > 1
     assert decode_json(''.join(parts).strip()) == {'status': 'ready', 'count': 3}
     report['checks']['structured_sse'] = {'seconds': round(time.monotonic() - start, 3), 'content_chunks': len(parts), 'metrics': final}
     failure_stage = 'disconnect'
@@ -424,17 +440,10 @@ def run():
     c.request('POST', '/v1/chat/completions', json.dumps(request('List the integers from 1 through 1000, one integer per line.', 4096, True)), {'Content-Type': 'application/json'})
     r = c.getresponse()
     assert r.status == 200
-    total = 0
-    for line in iter(lambda: r.readline(65537), b''):
-        total += len(line)
-        assert total <= 65536
-        assert len(line) <= 65536 and time.monotonic() - start < 90
-        if line.startswith(b'data: '):
-            v = decode_json(line[6:])
-            validate_response_identity(v)
-            if any((x.get('delta', {}).get('content') for x in v.get('choices', []))):
-                observed = True
-                break
+    for value in completion_events(r, start):
+        if any(choice.get('delta', {}).get('content') for choice in value.get('choices', [])):
+            observed = True
+            break
     r.close()
     c.finish(check=True)
     assert observed
@@ -448,7 +457,7 @@ def run():
     report['checks']['disconnect'] = {'idle_seconds': round(time.monotonic() - start, 3), 'scope': 'Client disconnect observed; not a native-kernel preemption or process-tree guarantee.'}
     failure_stage = 'retry'
     status, result = call('/v1/chat/completions', request('Reply with exactly the single word READY.', 32))
-    validate_response_identity(result)
+    validate_completion(result)
     assert status == 200 and result['choices'][0]['message']['content'].strip() == 'READY'
     report['checks']['retry'] = {'metrics': safe_metrics(result['metrics'], 32)}
     if args.observe_process_memory_pid is not None:
