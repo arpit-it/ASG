@@ -166,7 +166,7 @@ class ModelCatalogService {
       resetIdle();
       subscription = response.stream.listen(
         (chunk) {
-          if (body.isCompleted) return;
+          if (body.isCompleted || chunk.isEmpty) return;
           if (bytes.length + chunk.length > maxBytes) {
             fail(
               const ModelCatalogFailure(
