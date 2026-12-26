@@ -183,7 +183,11 @@ void main() {
     },
   );
   test('strict saved snapshot roundtrip preserves source identity and local-edit label', () {
-    for (final model in [null, 'Qwen3.8-27B-4bit']) {
+    for (final model in [
+      null,
+      'Qwen3.8-27B-4bit',
+      '\u{1F680}'.padLeft(256, 'm'),
+    ]) {
       final s = saved(model: model, edited: true);
       final decoded = SavedReviewedHtml.decode(s.encode());
       expect(decoded.proposal.files, s.proposal.files);
@@ -224,14 +228,53 @@ void main() {
       ),
       throwsFormatException,
     );
-    final bad = Map<String, dynamic>.from(original['proposal'] as Map)
-      ..['responseModel'] = '';
-    expect(
-      () =>
-          SavedReviewedHtml.decode(jsonEncode({...original, 'proposal': bad})),
-      throwsFormatException,
-    );
+    for (final model in [
+      false,
+      1,
+      '',
+      ' ',
+      'M\n',
+      '\u{1F680}'.padLeft(257, 'm'),
+    ]) {
+      if (model is String) {
+        expect(() => saved(model: model), throwsFormatException);
+      }
+      final bad = Map<String, dynamic>.from(original['proposal'] as Map)
+        ..['responseModel'] = model;
+      expect(
+        () => SavedReviewedHtml.decode(
+          jsonEncode({...original, 'proposal': bad}),
+        ),
+        throwsFormatException,
+      );
+    }
   });
+  for (final unit in [0xd800, 0xdfff]) {
+    test('new reviewed HTML rejects unmatched model ID unit $unit', () {
+      final model = 'M${String.fromCharCode(unit)}';
+      expect(() => saved(model: model), throwsFormatException);
+    });
+    test(
+      'restore rejects escaped model ID unit $unit and retains the record',
+      () async {
+        final records = Records();
+        final store = HtmlReviewedProjectStore(records);
+        final project = await store.register(
+          saved(),
+          'Saved',
+          authorize: () {},
+        );
+        final key = HtmlReviewedProjectStore.key(project.id);
+        records.values[key] = saved().encode().replaceFirst(
+          '"responseModel":null',
+          '"responseModel":"M\\u${unit.toRadixString(16)}"',
+        );
+        final before = Map.of(records.values);
+        expect(() => store.resolve(project), throwsFormatException);
+        expect(records.values, before);
+      },
+    );
+  }
   test('atomic registration preserves unrelated/fixed metadata and refuses duplicates or conflict without replacement', () async {
     final r = Records()..values['unrelated'] = 'preserve';
     final store = HtmlReviewedProjectStore(r);

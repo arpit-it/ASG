@@ -23,15 +23,23 @@ class LocalModelConfig {
     }
   }
 
-  // Runes combine valid surrogate pairs. Only unmatched halves remain in
-  // the surrogate range and would lose their identity during UTF-8 encoding.
+  // Runes combine valid pairs, leaving only unmatched UTF-16 halves in this range.
+  static bool _hasUnpairedSurrogate(String value) =>
+      value.runes.any((rune) => rune >= 0xd800 && rune <= 0xdfff);
+
   static bool isValidModelId(String value) =>
       value.length <= 4096 &&
       value.trim().isNotEmpty &&
       !RegExp(r'[\x00-\x1f\x7f]').hasMatch(value) &&
-      !value.runes.any((rune) => rune >= 0xd800 && rune <= 0xdfff);
+      !_hasUnpairedSurrogate(value);
 
   Uri get endpoint {
+    // Uri.parse can percent-encode a lone surrogate as invalid UTF-8.
+    if (_hasUnpairedSurrogate(baseUrl)) {
+      throw const FormatException(
+        'Use a local HTTP endpoint with valid Unicode.',
+      );
+    }
     final uri = Uri.parse(baseUrl);
     if (uri.scheme != 'http' ||
         !['localhost', '127.0.0.1', '::1', '10.0.2.2'].contains(uri.host) ||
