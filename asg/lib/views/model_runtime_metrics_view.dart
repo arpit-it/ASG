@@ -18,12 +18,7 @@ class ModelRuntimeMetricsView extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Text(
-        'Server-reported test tokens: ${metrics.promptTokens} prompt; '
-        '${metrics.completionTokens} completion.\n'
-        'Server-reported generation speed: ${metrics.tokensPerSecond?.toStringAsFixed(2) ?? 'unavailable'} tokens/s.\n'
-        'Server-reported process peak memory: ${metrics.peakMemoryGb?.toStringAsFixed(2) ?? 'unavailable'} GB.',
-      ),
+      ServerReportedMetrics(metrics: metrics),
       Text(
         historical
             ? ModelRuntimeMetrics.historicalGuidance
@@ -31,4 +26,38 @@ class ModelRuntimeMetricsView extends StatelessWidget {
       ),
     ],
   );
+}
+
+/// Shared readings for temporary tests, saved observations and comparisons.
+class ServerReportedMetrics extends StatelessWidget {
+  const ServerReportedMetrics({super.key, required this.metrics});
+
+  final ModelRuntimeMetrics? metrics;
+
+  static String _reading(double? value, String unit) =>
+      value == null ? 'unavailable' : '${value.toStringAsFixed(2)} $unit';
+
+  @override
+  Widget build(BuildContext context) {
+    final report = metrics;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          report == null
+              ? 'Server-reported test token counts: unavailable (not recorded).'
+              : 'Server-reported test tokens: ${report.promptTokens} prompt, '
+                    '${report.completionTokens} completion.',
+        ),
+        Text(
+          'Server-reported generation speed: '
+          '${_reading(report?.tokensPerSecond, 'tokens/s')}.',
+        ),
+        Text(
+          'Server-reported peak memory: '
+          '${_reading(report?.peakMemoryGb, 'GB')}.',
+        ),
+      ],
+    );
+  }
 }

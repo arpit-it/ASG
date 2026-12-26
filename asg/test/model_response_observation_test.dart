@@ -126,7 +126,16 @@ void main() {
             .responseModel,
         'requested',
       );
-      for (final value in [null, 1, '', ' ', 'bad\nvalue', 'x' * 257]) {
+      for (final value in [
+        null,
+        1,
+        '',
+        ' ',
+        'bad\nvalue',
+        'x' * 257,
+        String.fromCharCode(0xd800),
+        String.fromCharCode(0xdfff),
+      ]) {
         expect(
           () => ModelTestObservation.fromJson({
             ...legacy,

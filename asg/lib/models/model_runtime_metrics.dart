@@ -53,17 +53,19 @@ class ModelRuntimeMetrics {
     return parsed;
   }
 
+  static const measurementGuidance =
+      'Server figures cannot establish model identity, '
+      'context capacity or support. Peak memory scope is unverified. '
+      'ASG’s MLX backend reports peak MLX allocations. The reported peak '
+      'cannot establish total process memory or available headroom.';
+
   static const guidance =
       'Temporary server-reported metrics from this completed test only. '
-      'Token counts, generation speed and process peak memory are server '
-      'assertions, not independent app measurements or verified model identity, '
-      'context capacity, available memory or support. Saved only when you explicitly save the test observation.';
+      'Closing settings clears unsaved results. $measurementGuidance';
 
   static const historicalGuidance =
       'Historical server-reported metrics from the saved completed test. '
-      'The server and loaded weights may have changed. Token counts, speed and '
-      'process peak memory are unverified server assertions, not independent '
-      'measurements, available memory, context capacity or model support.';
+      'The server and loaded weights may have changed. $measurementGuidance';
 
   /// Malformed optional telemetry is unavailable; it cannot invalidate text.
   static ModelRuntimeMetrics? parse(Object? value, {required int outputLimit}) {

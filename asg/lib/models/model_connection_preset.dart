@@ -99,7 +99,7 @@ class ModelConnectionPreset {
         name.length > 64 ||
         RegExp(r'[\x00-\x1f\x7f]').hasMatch(name) ||
         config.baseUrl.length > 512 ||
-        config.model.length > 256 ||
+        config.model.length > ModelTestObservation.maxPresetModelIdUnits ||
         _hasUnpairedSurrogate(name) ||
         _hasUnpairedSurrogate(config.model)) {
       throw const FormatException('Invalid connection preset.');
