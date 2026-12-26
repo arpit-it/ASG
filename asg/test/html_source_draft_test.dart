@@ -58,8 +58,10 @@ class DelayedAuthorizationRecords extends Records {
     required Map<String, String> updates,
     required void Function() authorize,
   }) {
-    final elapsed = Stopwatch()..start();
-    while (elapsed.elapsedMilliseconds < 150) {}
+    if (updates.isNotEmpty) {
+      final elapsed = Stopwatch()..start();
+      while (elapsed.elapsedMilliseconds < 150) {}
+    }
     return super.commitRecords(
       expected: expected,
       updates: updates,

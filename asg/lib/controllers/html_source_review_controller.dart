@@ -316,6 +316,7 @@ class HtmlSourceReviewController extends BaseController {
   HtmlReferenceReport? get references => proposal == null ? null : _references;
   Map<String, String?>? _snapshot;
   Future<void>? _cleanup;
+  Completer<void>? _connectionCheck;
 
   Map<String, String?> _capture() {
     final draft = _creationDraft;
@@ -545,9 +546,18 @@ class HtmlSourceReviewController extends BaseController {
     _locallyEdited = false;
     _error = null;
     Timer? deadline;
+    final withdrawal = _connectionCheck = Completer<void>();
     try {
       _snapshot = _capture();
-      final config = ModelSettingsStore(records).load();
+      // Only creation binds ongoing consent to model settings. Registered
+      // reviews check the connection at dispatch without changing draft identity.
+      const key = ModelSettingsStore.activeKey;
+      final storage = records;
+      final raw = _creationDraft == null
+          ? storage.getString(key)
+          : _snapshot![key];
+      final config = ModelSettingsStore(storage).load();
+      if (storage.getString(key) != raw) throw StateError('Settings changed.');
       config.endpoint;
       final provenance = ModelRequestProvenance(
         model: config.model,
@@ -560,11 +570,30 @@ class HtmlSourceReviewController extends BaseController {
       deadline = _startDeadline(() {
         if (!_busy || isDisposed || _revoked) return;
         stop();
-        _status = _inspecting
+        _status = _connectionCheck != null
+            ? 'Review deadline reached before sending a model request.'
+            : _inspecting
             ? 'HTML diagnostics deadline reached. Waiting for analysis to settle. No files changed.'
             : 'Review deadline reached. Wait for transport cleanup before retrying.';
         update();
       });
+      if (storage is ConditionalRecordStorage) {
+        // The cache can outlive a change in another session. Compare without
+        // writing so Stop and the deadline can leave a stalled read behind.
+        await Future.any([
+          storage.commitRecords(
+            expected: {key: raw},
+            updates: const {},
+            authorize: () {},
+          ),
+          withdrawal.future,
+        ]);
+      }
+      _requireCurrent();
+      if (storage.getString(key) != raw) throw StateError('Settings changed.');
+      if (withdrawal.isCompleted) return;
+      _requireWithinDeadline();
+      _connectionCheck = null;
       final value = await _proposer.propose(
         config: config,
         instruction: _creationDraft == null
@@ -598,12 +627,17 @@ class HtmlSourceReviewController extends BaseController {
       _status = 'Untrusted proposal ready for review. No files changed.';
     } catch (_) {
       if (!isDisposed && !_revoked) {
-        _error = _creationDraft != null
+        _error = _connectionCheck != null
+            ? 'No request sent. Reopen ASG and check local model settings before retrying.'
+            : _creationDraft != null
             ? 'HTML idea review failed. Check the current idea and local model settings, then retry. No files changed.'
             : 'Review request failed or saved project context changed. Check local model settings and project records, then retry. No files changed.';
         try {
           _requireCurrent();
-          if (previous != null) {
+          // An unconfirmed connection must not renew creation consent.
+          // The last completed source remains available for reading.
+          if (previous != null &&
+              (_creationDraft == null || _connectionCheck == null)) {
             _proposal = HtmlSourceProposal.decode(
               jsonEncode({
                 'summary': previous.summary,
@@ -623,6 +657,7 @@ class HtmlSourceReviewController extends BaseController {
       }
     } finally {
       deadline?.cancel();
+      _connectionCheck = null;
       // A separately dispatched Stop cleanup may outlive the request itself.
       await _cleanup;
       if (_inspecting) {
@@ -721,6 +756,13 @@ class HtmlSourceReviewController extends BaseController {
     _discardPendingInspection();
     _retryEditBase = null;
     _proposal = null;
+    final check = _connectionCheck;
+    if (check != null) {
+      check.complete();
+      _status = 'Review stopped before sending a model request.';
+      update();
+      return;
+    }
     if (_saving) {
       _status = 'Draft save stopped. An already-committed write may remain; inspect the saved draft after the write returns.';
       update();
@@ -748,7 +790,12 @@ class HtmlSourceReviewController extends BaseController {
     _revoked = true;
     _discardPendingInspection();
     _retryEditBase = null;
-    unawaited(_proposer.cancel().catchError((Object _) {}));
+    final check = _connectionCheck;
+    if (check == null) {
+      unawaited(_proposer.cancel().catchError((Object _) {}));
+    } else if (!check.isCompleted) {
+      check.complete();
+    }
     _disposeNotifier();
   }
 }

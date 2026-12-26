@@ -5,13 +5,17 @@ import 'local_model_config.dart';
 import 'model_profile_notes.dart';
 import 'model_test_observation.dart';
 
-enum ChatPresetMatch {
+enum ConnectionPresetMatch {
   matching,
   changed,
   missing,
   unavailable,
   invalidSelection,
 }
+
+typedef ChatPresetMatch = ConnectionPresetMatch;
+
+enum RunConnectionUse { prototype, sourceRepair }
 
 /// A reusable connection draft, never evidence of model compatibility/readiness.
 class ModelConnectionPreset {
@@ -29,14 +33,35 @@ class ModelConnectionPreset {
 
   /// Compare the saved chat destination and request limits. Profile notes,
   /// past test observations and prototype controls do not affect chat requests.
-  ChatPresetMatch compareChatPresets(List<ModelConnectionPreset>? presets) {
+  ChatPresetMatch compareChatPresets(List<ModelConnectionPreset>? presets) =>
+      _comparePresets(
+        presets,
+        (other) => config.chatOutputTokens == other.chatOutputTokens,
+      );
+
+  /// These runs have fixed output limits. Only prototype runs inspect the
+  /// preset's permission to use the model for edits.
+  ConnectionPresetMatch compareRunPresets(
+    List<ModelConnectionPreset>? presets, {
+    required RunConnectionUse use,
+  }) => _comparePresets(
+    presets,
+    (other) =>
+        use == RunConnectionUse.sourceRepair ||
+        config.disablePrototypeEdits == other.disablePrototypeEdits,
+  );
+
+  ConnectionPresetMatch _comparePresets(
+    List<ModelConnectionPreset>? presets,
+    bool Function(LocalModelConfig other) matchesOptions,
+  ) {
     try {
       validate();
     } on FormatException {
-      return ChatPresetMatch.invalidSelection;
+      return ConnectionPresetMatch.invalidSelection;
     }
     if (presets == null || presets.length > maxPresets) {
-      return ChatPresetMatch.unavailable;
+      return ConnectionPresetMatch.unavailable;
     }
     final names = <String>{};
     ModelConnectionPreset? loaded;
@@ -44,18 +69,18 @@ class ModelConnectionPreset {
       try {
         preset.validate();
       } on FormatException {
-        return ChatPresetMatch.unavailable;
+        return ConnectionPresetMatch.unavailable;
       }
-      if (!names.add(preset.name)) return ChatPresetMatch.unavailable;
+      if (!names.add(preset.name)) return ConnectionPresetMatch.unavailable;
       if (preset.name == name) loaded = preset;
     }
-    if (loaded == null) return ChatPresetMatch.missing;
+    if (loaded == null) return ConnectionPresetMatch.missing;
     final other = loaded.config;
     return config.endpoint == other.endpoint &&
             config.model == other.model &&
-            config.chatOutputTokens == other.chatOutputTokens
-        ? ChatPresetMatch.matching
-        : ChatPresetMatch.changed;
+            matchesOptions(other)
+        ? ConnectionPresetMatch.matching
+        : ConnectionPresetMatch.changed;
   }
 
   /// A declaration can flag a conflict, but cannot establish usable capacity.

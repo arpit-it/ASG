@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../controllers/app_workspace_controller.dart';
 import '../models/model_connection_preset.dart';
+import 'run_connection_snapshot.dart';
 
 class PrototypeConnectionView extends StatelessWidget {
   const PrototypeConnectionView({super.key, required this.controller});
@@ -14,10 +15,10 @@ class PrototypeConnectionView extends StatelessWidget {
   Widget build(BuildContext context) => ExpansionTile(
     key: const ValueKey('prototypeConnectionSettings'),
     title: const Text('Prototype request connection'),
-    subtitle: Text(
-      controller.connectionPreset == null
-          ? 'Global model settings'
-          : 'Selected: ${controller.connectionPreset!.name} · ${controller.connectionPreset!.config.model}',
+    subtitle: RunConnectionSnapshot(
+      selection: controller.connectionPreset,
+      presets: controller.presetError == null ? controller.presets : null,
+      use: RunConnectionUse.prototype,
     ),
     children: [
       InputDecorator(
