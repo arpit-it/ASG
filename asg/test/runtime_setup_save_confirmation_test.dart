@@ -30,6 +30,27 @@ class Records implements RecordStorage {
   }
 }
 
+class ConditionalRecords extends Records implements ConditionalRecordStorage {
+  final entered = Completer<void>();
+  Completer<void>? gate;
+
+  @override
+  Future<void> commitRecords({
+    required Map<String, String?> expected,
+    required Map<String, String> updates,
+    required void Function() authorize,
+  }) async {
+    if (!entered.isCompleted) entered.complete();
+    await gate?.future;
+    if (expected.entries.any((e) => values[e.key] != e.value)) {
+      throw StateError('PRIVATE_CONFLICT');
+    }
+    authorize();
+    final update = updates.entries.single;
+    await super.setString(update.key, update.value);
+  }
+}
+
 class SuppliedHost implements RuntimeHost {
   int scans = 0, unexpected = 0;
   @override
@@ -55,6 +76,31 @@ class SuppliedHost implements RuntimeHost {
   }
 }
 
+class ManagedHost extends SuppliedHost {
+  @override
+  bool ownsProcess = false;
+
+  @override
+  Future<List<ModelCandidate>> scan(String path) async => [
+    ModelCandidate(
+      path: path,
+      name: config.model,
+      supported: true,
+      detail: 'supported',
+    ),
+  ];
+
+  @override
+  Future<void> start(RuntimeSetup setup, String modelId) async {
+    ownsProcess = true;
+  }
+
+  @override
+  Future<void> stop() async {
+    ownsProcess = false;
+  }
+}
+
 class SuppliedConnection extends RuntimeConnection {
   SuppliedConnection()
     : super(
@@ -64,7 +110,12 @@ class SuppliedConnection extends RuntimeConnection {
   @override
   Future<RuntimeHealth> check(LocalModelConfig config) async {
     checks++;
-    return RuntimeHealth(ready: true, detail: 'supplied', model: config.model);
+    return RuntimeHealth(
+      ready: true,
+      detail: 'supplied',
+      model: config.model,
+      modelPath: setup.modelPath,
+    );
   }
 
   @override
@@ -104,7 +155,128 @@ class Fixture {
   };
 }
 
+RuntimeSetupController connectionController(
+  ConditionalRecords records,
+  ManagedHost host,
+) {
+  final controller = RuntimeSetupController(
+    store: RuntimeSetupStore(Records()),
+    modelStore: ModelSettingsStore(records),
+    host: host,
+    connection: SuppliedConnection(),
+  );
+  addTearDown(controller.dispose);
+  return controller;
+}
+
 void main() {
+  for (final managed in [false, true]) {
+    final action = managed ? 'managed start' : 'connect';
+    test('$action retains newer durable settings behind stale cache', () async {
+      final records = ConditionalRecords();
+      final store = ModelSettingsStore(records);
+      await store.save(config);
+      final cached = Map.of(records.cache);
+      await store.save(
+        LocalModelConfig(
+          model: config.model,
+          baseUrl: 'http://127.0.0.1:8766/v1',
+          chatOutputTokens: 512,
+          disablePrototypeEdits: true,
+        ),
+      );
+      records.cache.addAll(cached);
+      records.writes = 0;
+      final latest = Map.of(records.values);
+      final host = ManagedHost();
+      final controller = connectionController(records, host);
+      final prior = controller.connectionConfig;
+      if (managed) {
+        await controller.inspect(setup.modelPath);
+        await controller.start(setup);
+      } else {
+        await controller.connect(config);
+      }
+      expect(records.values, latest);
+      expect(records.writes, 0);
+      expect(controller.error, contains('could not be confirmed'));
+      expect(controller.error, isNot(contains('PRIVATE')));
+      expect(controller.connectionConfig, same(prior));
+      expect(controller.health.ready, isFalse);
+      if (managed) {
+        expect(host.ownsProcess, isTrue);
+        await controller.stop();
+        expect(host.ownsProcess, isFalse);
+      }
+      records.cache.addAll(latest);
+      await controller.connect(config);
+      expect(controller.error, isNull);
+      expect(records.writes, 1);
+      expect(store.load().model, config.model);
+      expect(store.load().baseUrl, config.baseUrl);
+      expect(store.load().chatOutputTokens, 512);
+      expect(store.load().disablePrototypeEdits, isTrue);
+      expect(controller.connectionConfig.disablePrototypeEdits, isTrue);
+      expect(records.values['unrelated'], 'preserved');
+    });
+
+    for (final event in ['Stop', 'dispose', if (managed) 'process exit']) {
+      test('$action withdraws before commit on $event', () async {
+        final records = ConditionalRecords()..gate = Completer<void>();
+        final host = ManagedHost()..ownsProcess = !managed;
+        final controller = connectionController(records, host);
+        final prior = controller.connectionConfig;
+        if (managed) await controller.inspect(setup.modelPath);
+        final pending = managed
+            ? controller.start(setup)
+            : controller.connect(config);
+        await records.entered.future.timeout(const Duration(seconds: 2));
+        if (event == 'Stop') {
+          await controller.stop();
+        } else if (event == 'dispose') {
+          controller.dispose();
+        } else {
+          host.ownsProcess = false;
+        }
+        final status = controller.status;
+        records.gate!.complete();
+        await pending;
+        expect(records.writes, 0);
+        expect(records.values, {'unrelated': 'preserved'});
+        expect(controller.connectionConfig, same(prior));
+        expect(controller.status, status);
+        if (event == 'process exit') {
+          expect(controller.error, contains('Runtime exited'));
+        } else {
+          expect(controller.error, isNull);
+        }
+        if (event == 'Stop') expect(status, 'Managed runtime stopped.');
+      });
+    }
+  }
+
+  test(
+    'lost connection acknowledgement does not replay a stale save',
+    () async {
+      final records = ConditionalRecords()
+        ..fail = true
+        ..stale = true;
+      final controller = connectionController(records, ManagedHost());
+      final prior = controller.connectionConfig;
+      await controller.connect(config);
+      expect(records.writes, 1);
+      expect(controller.error, contains('may already have been saved'));
+      expect(controller.error, isNot(contains('PRIVATE')));
+      expect(controller.connectionConfig, same(prior));
+      records.fail = false;
+      await controller.connect(const LocalModelConfig());
+      expect(records.writes, 1);
+      expect(controller.error, contains('could not be confirmed'));
+      expect(controller.health.ready, isFalse);
+      expect(controller.connectionConfig, same(prior));
+    },
+  );
+
   for (final kind in ['save', 'connect']) {
     for (final stale in [false, true]) {
       test('$kind unconfirmed save stale=$stale', () async {

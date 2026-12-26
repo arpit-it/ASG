@@ -76,6 +76,7 @@ class ModelSettingsStore {
   Future<void> savePresets(
     List<ModelConnectionPreset> presets, {
     List<ModelConnectionPreset>? expected,
+    void Function()? authorize,
   }) async {
     _validatePresets(presets);
     final raw = records.getString(presetsKey);
@@ -94,10 +95,13 @@ class ModelSettingsStore {
       await storage.commitRecords(
         expected: {presetsKey: raw},
         updates: {presetsKey: value},
-        authorize: () {},
+        authorize: authorize ?? () {},
       );
-    } else if (!await storage.setString(presetsKey, value)) {
-      throw StateError('Unable to save connection presets.');
+    } else {
+      authorize?.call();
+      if (!await storage.setString(presetsKey, value)) {
+        throw StateError('Unable to save connection presets.');
+      }
     }
   }
 

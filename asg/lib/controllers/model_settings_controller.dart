@@ -349,7 +349,15 @@ class ModelSettingsController extends BaseController {
     update();
     try {
       if (isDisposed) return;
-      await store.savePresets(next, expected: _presets);
+      await store.savePresets(
+        next,
+        expected: _presets,
+        authorize: () {
+          if (isDisposed || !busy || settingsLoadFailed || presetsLoadFailed) {
+            throw StateError('Preset save authority changed.');
+          }
+        },
+      );
       if (isDisposed) return;
       _presets = List.unmodifiable(next);
       if (clearPendingObservation) {
