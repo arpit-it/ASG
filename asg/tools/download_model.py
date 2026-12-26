@@ -27,7 +27,7 @@ class InvalidCheckpointMetadata(ValueError):
 
 def allowed(name):
     # The hub interprets allow_patterns as globs, even for individual files.
-    if not isinstance(name, str) or not name or any(c in name for c in '*?['):
+    if not isinstance(name, str) or not name or any(c in name for c in '*?[\x00'):
         return False
     path = PurePosixPath(name)
     if path.as_posix() != name or not path.parts:

@@ -93,7 +93,7 @@ class DownloadTests(unittest.TestCase):
     def test_invalid_weight_metadata_blocks_new_and_resumed_transfers(self):
         cases = [('other.safetensors', size) for size in (None, -1, 0, True, 1.5)]
         cases.extend([('model.safetensors', 99), ('part?.safetensors', 99),
-                      ('./weights.safetensors', 99)])
+                      ('./weights.safetensors', 99), ('bad\x00/shard.safetensors', 99)])
         for name, size in cases:
             for resume in (False, True):
                 with self.subTest(name=name, size=size, resume=resume), tempfile.TemporaryDirectory() as root:
@@ -105,8 +105,10 @@ class DownloadTests(unittest.TestCase):
                     hub = self.hub(lambda **kw: self.fail('Unexpected transfer'))
                     info = hub.HfApi().model_info()
                     info.siblings.append(types.SimpleNamespace(rfilename=name, size=size))
-                    with self.assertRaisesRegex(ValueError, 'weight'):
-                        module.transfer('owner/model', 'main', target, resume, hub)
+                    with patch.object(module, 'prepare_destination') as prepare:
+                        with self.assertRaisesRegex(ValueError, 'weight'):
+                            module.transfer('owner/model', 'main', target, resume, hub)
+                        prepare.assert_not_called()
                     if resume:
                         self.assertEqual(payload.read_bytes(), b'partial')
                     else:
@@ -155,6 +157,7 @@ class DownloadTests(unittest.TestCase):
                 info.siblings = [types.SimpleNamespace(rfilename=name, size=len(data))
                                  for name, data in files.items()]
                 info.siblings.append(types.SimpleNamespace(rfilename='nested/config.json', size=None))
+                info.siblings.append(types.SimpleNamespace(rfilename='bad\x00.json', size=2))
 
                 def finish(**kwargs):
                     self.assertEqual(kwargs['revision'], 'a' * 40)

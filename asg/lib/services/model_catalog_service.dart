@@ -491,7 +491,7 @@ class ModelCatalogService {
     return root != '.CACHE' &&
         root != '.ASG-DOWNLOAD.JSON' &&
         !parts.any((part) => part.isEmpty || part == '.' || part == '..') &&
-        !const ['\\', '*', '?', '['].any(name.contains);
+        !const ['\\', '*', '?', '[', '\x00'].any(name.contains);
   }
 
   // Partial mirrors at the root or in text_config can rule out a layout
