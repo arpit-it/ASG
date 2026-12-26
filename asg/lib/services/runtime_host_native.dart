@@ -250,15 +250,27 @@ class NativeRuntimeHost
             architecture.single == 'Qwen3_5ForConditionalGeneration';
         String? problem;
         if (!known) problem = 'Unsupported architecture. Initial managed runtime supports Qwen3.5 Transformers checkpoints.';
-        final indexFile = File('$folder/model.safetensors.index.json');
+        final indexPath = '$folder/model.safetensors.index.json';
         final files = <String>[];
-        if (await indexFile.exists()) {
-          if (!(await indexFile.resolveSymbolicLinks()).startsWith(
-            '$folder/',
-          )) {
+        // Only an absent entry permits standalone weights. File.exists() also
+        // returns false for a dangling link or a directory at the index path.
+        final entry = await FileSystemEntity.type(
+          indexPath,
+          followLinks: false,
+        );
+        if (entry != FileSystemEntityType.notFound) {
+          final resolved = await File(indexPath).resolveSymbolicLinks();
+          if (!resolved.startsWith('$folder/')) {
             throw const _ExternalCheckpointMetadata();
           }
-          final index = await _checkpointMetadata(indexFile, 8 * 1024 * 1024);
+          if (await FileSystemEntity.type(resolved, followLinks: false) !=
+              FileSystemEntityType.file) {
+            throw const FormatException('Expected a regular weight index.');
+          }
+          final index = await _checkpointMetadata(
+            File(resolved),
+            8 * 1024 * 1024,
+          );
           final weights = index['weight_map'];
           if (weights is! Map<String, dynamic> ||
               weights.keys.any((name) => name.isEmpty)) {

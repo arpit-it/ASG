@@ -60,7 +60,240 @@ class _SetupConnection extends fixture.SuppliedConnection {
       : const RuntimeHealth(ready: false, detail: 'Offline');
 }
 
+class _SelectionHost extends _SetupHost {
+  final records = fixture.ConditionalRecords();
+  int folders = 0, interpreters = 0;
+  Completer<String?>? pending;
+
+  @override
+  Future<List<ModelCandidate>> scan(String path) {
+    scans++;
+    return super.scan(path);
+  }
+
+  @override
+  Future<String?> chooseDirectory() {
+    folders++;
+    return pending?.future ?? Future.value('/picked/folder');
+  }
+
+  @override
+  Future<String?> choosePython() {
+    interpreters++;
+    return pending?.future ?? Future.value('/picked/python');
+  }
+}
+
+Future<RuntimeSetupController> _showSelection(
+  WidgetTester t,
+  _SelectionHost host,
+) async {
+  t.view.physicalSize = const Size(1000, 3000);
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.resetPhysicalSize);
+  addTearDown(t.view.resetDevicePixelRatio);
+  final store = RuntimeSetupStore(host.records);
+  await store.save(
+    const RuntimeSetup(modelPath: '/local', repository: 'owner/model'),
+  );
+  host.records.writes = 0;
+  final setup = RuntimeSetupController(
+    store: store,
+    modelStore: ModelSettingsStore(host.records),
+    host: host,
+    connection: _SetupConnection(host),
+  );
+  await t.pumpWidget(const MaterialApp(home: Scaffold()));
+  final navigator = t.state<NavigatorState>(find.byType(Navigator));
+  unawaited(
+    navigator.push<void>(
+      MaterialPageRoute(builder: (_) => RuntimeSetupScreen(controller: setup)),
+    ),
+  );
+  await t.pumpAndSettle();
+  await t.tap(find.text('Find local models'));
+  await t.pumpAndSettle();
+  expect(setup.selected?.path, '/local');
+  return setup;
+}
+
+VoidCallback _scanAction(WidgetTester t) => t
+    .widget<ButtonStyleButton>(
+      find.ancestor(
+        of: find.text('Find local models'),
+        matching: find.bySubtype<ButtonStyleButton>(),
+      ),
+    )
+    .onPressed!;
+
+VoidCallback _picker(WidgetTester t, String tooltip) => t
+    .widget<IconButton>(
+      find.byWidgetPredicate((w) => w is IconButton && w.tooltip == tooltip),
+    )
+    .onPressed!;
+
 void main() {
+  for (final closing in [true, false]) {
+    for (final pending in [true, false]) {
+      testWidgets(
+        'setup ${closing ? 'closing' : 'covered'} ignores ${pending ? 'late picker results' : 'queued scan and pickers'}',
+        (t) async {
+          final host = _SelectionHost();
+          final setup = await _showSelection(t, host);
+          final selected = setup.selected!;
+          final scan = _scanAction(t);
+          final folder = _picker(t, 'Choose folder');
+          final python = _picker(t, 'Choose Python executable');
+          final input = t
+              .widget<TextField>(
+                find.widgetWithText(TextField, 'Python executable'),
+              )
+              .controller!;
+          final original = input.text;
+          if (pending) {
+            host.pending = Completer<String?>();
+            folder();
+            python();
+            await t.pump();
+          }
+          final navigator = t.state<NavigatorState>(find.byType(Navigator));
+          if (closing) {
+            navigator.pop();
+          } else {
+            unawaited(
+              navigator.push<void>(
+                MaterialPageRoute(builder: (_) => const Scaffold()),
+              ),
+            );
+            await t.pumpAndSettle();
+          }
+          expect(setup.isDisposed, isFalse);
+          if (pending) {
+            host.pending!.complete('/obsolete');
+            host.pending = null;
+          } else {
+            scan();
+            await t.pump();
+            folder();
+            python();
+          }
+          await t.pump();
+          expect((
+            host.scans,
+            host.folders,
+            host.interpreters,
+          ), pending ? (1, 1, 1) : (1, 0, 0));
+          expect(setup.selected, same(selected));
+          expect(input.text, original);
+          expect(host.records.writes, 0);
+          if (!closing) {
+            navigator.pop();
+            await t.pumpAndSettle();
+            await t.tap(find.byTooltip('Choose folder'));
+            await t.pumpAndSettle();
+            expect(setup.selected, isNull);
+            await t.tap(find.byTooltip('Choose Python executable'));
+            await t.pumpAndSettle();
+            expect(input.text, '/picked/python');
+            await t.tap(find.text('Find local models'));
+            await t.pumpAndSettle();
+            expect(setup.selected?.path, '/picked/folder');
+            expect(host.scans, 2);
+          }
+          await t.pumpWidget(const SizedBox());
+          scan();
+          folder();
+          python();
+          expect(host.records.writes, 0);
+        },
+      );
+    }
+  }
+
+  for (final failed in [false, true]) {
+    testWidgets('source round trip retires the Python picker failed=$failed', (
+      t,
+    ) async {
+      final host = _SelectionHost()..pending = Completer<String?>();
+      final setup = await _showSelection(t, host);
+      final picker = find.byTooltip('Choose Python executable');
+      final input = t
+          .widget<TextField>(
+            find.widgetWithText(TextField, 'Python executable'),
+          )
+          .controller!;
+      final original = input.text;
+      await t.tap(picker);
+      await t.pump();
+      expect(host.interpreters, 1);
+      for (final source in ['Repository', 'Local files']) {
+        await t.tap(find.text(source));
+        await t.pumpAndSettle();
+      }
+      if (failed) {
+        host.pending!.completeError(StateError('obsolete'));
+      } else {
+        host.pending!.complete('/obsolete');
+      }
+      host.pending = null;
+      await t.pumpAndSettle();
+      expect(input.text, original);
+      expect(setup.error, isNull);
+      await t.tap(picker);
+      await t.pumpAndSettle();
+      expect(host.interpreters, 2);
+      expect(input.text, '/picked/python');
+      expect(host.records.writes, 0);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets(
+    'hidden local scan and pickers preserve a repository checkpoint',
+    (t) async {
+      final host = _SelectionHost();
+      final setup = await _showSelection(t, host);
+      final scan = _scanAction(t);
+      final localFolder = _picker(t, 'Choose folder');
+      final localPython = _picker(t, 'Choose Python executable');
+      host.pending = Completer<String?>();
+      localPython();
+      await t.pump();
+      await t.tap(find.text('Repository'));
+      await t.pumpAndSettle();
+      host.pending!.complete('/obsolete');
+      host.pending = null;
+      await t.pumpAndSettle();
+      expect(find.text('/obsolete'), findsNothing);
+      await t.tap(find.text('Download model & validate'));
+      await t.pumpAndSettle();
+      final selected = setup.selected!;
+      expect(selected.path, fixture.setup.modelPath);
+      final destination = _picker(t, 'Choose folder');
+      scan();
+      await t.pump();
+      localFolder();
+      localPython();
+      await t.pumpAndSettle();
+      expect((host.scans, host.folders, host.interpreters), (2, 0, 1));
+      expect(setup.selected, same(selected));
+      await t.tap(find.byTooltip('Choose folder'));
+      await t.pumpAndSettle();
+      expect(find.text('/picked/folder'), findsOneWidget);
+      await t.tap(find.byTooltip('Choose Python executable'));
+      await t.pumpAndSettle();
+      expect(find.text('/picked/python'), findsOneWidget);
+      await t.tap(find.text('Local files'));
+      await t.pumpAndSettle();
+      destination();
+      await t.pumpAndSettle();
+      expect((host.folders, host.interpreters), (1, 2));
+      expect(setup.selected, same(selected));
+      expect(host.records.writes, 1);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
   for (final popping in [true, false]) {
     testWidgets(
       'managed actions ignore a ${popping ? 'closing' : 'covered'} setup route',

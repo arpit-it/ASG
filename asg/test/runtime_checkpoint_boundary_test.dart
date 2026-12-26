@@ -9,6 +9,57 @@ import 'package:flutter_test/flutter_test.dart';
 import 'runtime_setup_test.dart' show ScanningRuntimeHost;
 
 void main() {
+  for (final dangling in [true, false]) {
+    test(
+      '${dangling ? 'dangling link' : 'directory'} at weight index blocks standalone fallback',
+      () async {
+        final root = await Directory.systemTemp.createTemp(
+          'asg private index ',
+        );
+        addTearDown(() => root.delete(recursive: true));
+        await File('${root.path}/config.json').writeAsString(
+          jsonEncode({
+            'architectures': ['Qwen3_5ForConditionalGeneration'],
+          }),
+        );
+        for (final name in ['tokenizer.json', 'tokenizer_config.json']) {
+          await File('${root.path}/$name').writeAsString('{}');
+        }
+        await File('${root.path}/model.safetensors')
+            .writeAsBytes(List.filled(1024, 0));
+        final host = ScanningRuntimeHost();
+        expect((await host.scan(root.path)).single.weightBytes, 1024);
+
+        final index = '${root.path}/model.safetensors.index.json';
+        final target = dangling ? '${root.path}/private-target' : index;
+        if (dangling) {
+          await Link(index).create(target);
+        } else {
+          await Directory(index).create();
+        }
+        final rejected = (await host.scan(root.path)).single;
+        expect(rejected.supported, isFalse);
+        expect(rejected.weightBytes, isNull);
+        expect(rejected.detail, contains('weight index'));
+        expect(rejected.detail, isNot(contains('private')));
+
+        if (!dangling) await Directory(index).delete();
+        await File('${root.path}/shard.safetensors')
+            .writeAsBytes(List.filled(2048, 0));
+        await File(target).writeAsString(
+          jsonEncode({
+            'weight_map': {'weight': 'shard.safetensors'},
+          }),
+        );
+        final repaired = (await host.scan(root.path)).single;
+        expect(repaired.supported, isTrue);
+        expect(repaired.weightBytes, 2048);
+        expect(host.ownsProcess, isFalse);
+      },
+      skip: dangling && Platform.isWindows,
+    );
+  }
+
   for (final metadata in [
     'config.json',
     'model.safetensors.index.json',
