@@ -295,7 +295,11 @@ class NativeRuntimeHost
         ]) {
           final metadata = File('$folder/$name');
           if (await metadata.exists()) {
-            metadataPaths.add(await metadata.resolveSymbolicLinks());
+            final resolved = await metadata.resolveSymbolicLinks();
+            if (!resolved.startsWith('$folder/')) {
+              throw const _ExternalCheckpointMetadata();
+            }
+            metadataPaths.add(resolved);
           }
         }
         final weightPaths = <String>{};
@@ -319,17 +323,23 @@ class NativeRuntimeHost
             problem = 'Linked model files outside the checkpoint folder are not supported. Select a self-contained downloaded checkpoint.';
             break;
           }
-          if (files.contains(name) && metadataPaths.contains(resolved)) {
-            throw const FormatException(
-              'Weight shard aliases checkpoint metadata.',
-            );
+          final isWeight = files.contains(name);
+          if (isWeight) {
+            // Hard links have different paths but identify the same file.
+            for (final metadata in metadataPaths) {
+              if (await FileSystemEntity.identical(resolved, metadata)) {
+                throw const FormatException(
+                  'Weight shard aliases checkpoint metadata.',
+                );
+              }
+            }
           }
           final length = await file.length();
           if (length < 512 && name.endsWith('.safetensors')) {
             problem = 'Weights are empty or Git LFS pointers. Download actual model weights.';
             break;
           }
-          if (files.contains(name) && weightPaths.add(resolved)) {
+          if (isWeight && weightPaths.add(resolved)) {
             weightBytes += length;
           }
         }
