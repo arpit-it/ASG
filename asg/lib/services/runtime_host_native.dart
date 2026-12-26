@@ -273,7 +273,7 @@ class NativeRuntimeHost
           );
           final weights = index['weight_map'];
           if (weights is! Map<String, dynamic> ||
-              weights.keys.any((name) => name.isEmpty)) {
+              weights.keys.any((name) => name.trim().isEmpty)) {
             throw const FormatException('Invalid weight index mapping.');
           }
           files.addAll(weights.values.cast<String>().toSet());
