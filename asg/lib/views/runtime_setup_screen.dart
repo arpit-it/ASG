@@ -509,8 +509,16 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                 ),
               ]),
             section('Connect project chat', [
-              field(endpoint, 'Local API base URL'),
-              field(model, 'Exact runtime model ID'),
+              field(
+                endpoint,
+                'Local API base URL',
+                onEdit: controller.connectionDraftChanged,
+              ),
+              field(
+                model,
+                'Exact runtime model ID',
+                onEdit: controller.connectionDraftChanged,
+              ),
               Wrap(
                 spacing: 12,
                 runSpacing: 8,

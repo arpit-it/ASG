@@ -95,7 +95,7 @@ class _ModelCatalogScreenState extends State<ModelCatalogScreen> {
                       TextButton.icon(
                         onPressed: controller.busy
                             ? null
-                            : controller.initialize,
+                            : _onCurrentRoute(controller.initialize),
                         icon: const Icon(Icons.refresh),
                         label: const Text('Refresh current model'),
                       ),
