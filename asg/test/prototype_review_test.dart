@@ -12,6 +12,8 @@ import 'package:asg/models/project.dart';
 import 'package:asg/models/source_generation.dart';
 import 'package:asg/services/application_store.dart';
 import 'package:asg/services/conversation_store.dart';
+import 'package:asg/services/local_model.dart';
+import 'package:asg/services/model_provider.dart';
 import 'package:asg/services/prototype_review_evidence.dart';
 import 'package:asg/services/source_generation_store.dart';
 import 'package:asg/views/model_chat.dart';
@@ -22,7 +24,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'dashboard_build_status_test.dart' as build;
 import 'planning_conversation_test.dart'
     show project, ControlledRecords, PlanningProvider, tick, chat;
+import 'initial_request_live_readiness_test.dart' show readyLiveMetadataClient;
 import 'live_model_config.dart';
+import 'streaming_model_test.dart' show frame, sseClient;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -191,44 +195,106 @@ void main() {
     },
   );
 
+  const unverifiedModel = 'Prototype review response model was not verified.';
+
+  Future<void> exerciseReview({ProviderFactory? createProvider}) async {
+    final records = ControlledRecords();
+    await selectLiveModel(
+      records,
+      createMetadataClient: createProvider == null
+          ? null
+          : readyLiveMetadataClient,
+    );
+    await ApplicationStore(records)
+        .save(project.id, const ApplicationSnapshot(build.definition, [], 3));
+    final before = records.values['studio.application.v1.planning'];
+    final controller = ChatController(
+      project,
+      openStore: () async => ConversationStore(records),
+      createProvider: createProvider,
+    );
+    addTearDown(controller.dispose);
+    await controller.load();
+    controller.selectMode(ConversationMode.review);
+    final drafts = <String>{};
+    controller.addListener(() {
+      if (controller.draftResponse.isNotEmpty) {
+        drafts.add(controller.draftResponse);
+      }
+    });
+    expect(
+      await controller.send(
+        'Briefly review whether the supplied counter prototype satisfies weekly task tracking. Use one short line per section.',
+      ),
+      true,
+    );
+    expect(controller.error, isNull);
+    expect(drafts.length, greaterThan(1));
+    final report = controller.messages.last;
+    expect(report.content, startsWith('[Advisory prototype review'));
+    expect(report.content.toLowerCase(), contains('counter'));
+    expect(report.content.toLowerCase(), contains('task'));
+    final reopened = ConversationStore(records).load(project.id).last;
+    expect(reopened.content, report.content);
+    expect(records.values['studio.application.v1.planning'], before);
+    expect(report.modelRequest?.model, liveModelId);
+    expect(reopened.modelRequest?.model, liveModelId);
+    if (report.modelRequest?.responseModel != liveModelId ||
+        reopened.modelRequest?.responseModel != liveModelId) {
+      throw StateError(unverifiedModel);
+    }
+  }
+
+  ProviderFactory suppliedReview(String? model) => (config) {
+    expect(config.model, liveModelId);
+    final chunks = [
+      for (final text in ['A counter ', 'does not track weekly tasks.'])
+        utf8.encode(
+          frame('message', {
+            'model': ?model,
+            'choices': [
+              {
+                'delta': {'content': text},
+              },
+            ],
+          }),
+        ),
+      utf8.encode('data: [DONE]\n\n'),
+    ];
+    return LocalModelProvider(
+      config,
+      client: sseClient(Stream.fromIterable(chunks)),
+      maxTokens: config.chatOutputTokens,
+    );
+  };
+
+  test('prototype review accepts a reopened report with the exact model', () {
+    return exerciseReview(createProvider: suppliedReview(liveModelId));
+  });
+
+  test(
+    'prototype review refuses valid text without a response model',
+    () async {
+      await expectLater(
+        exerciseReview(createProvider: suppliedReview(null)),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            unverifiedModel,
+          ),
+        ),
+      );
+    },
+  );
+
   test(
     'real Qwen review streams an advisory report from supplied prototype',
     () async {
       final previous = HttpOverrides.current;
       HttpOverrides.global = null;
       addTearDown(() => HttpOverrides.global = previous);
-      final records = ControlledRecords();
-      await selectLiveModel(records);
-      await ApplicationStore(records)
-          .save(project.id, const ApplicationSnapshot(build.definition, [], 3));
-      final before = records.values['studio.application.v1.planning'];
-      final controller = ChatController(
-        project,
-        openStore: () async => ConversationStore(records),
-      );
-      addTearDown(controller.dispose);
-      await controller.load();
-      controller.selectMode(ConversationMode.review);
-      final drafts = <String>{};
-      controller.addListener(() {
-        if (controller.draftResponse.isNotEmpty) {
-          drafts.add(controller.draftResponse);
-        }
-      });
-      expect(
-        await controller.send(
-          'Briefly review whether the supplied counter prototype satisfies weekly task tracking. Use one short line per section.',
-        ),
-        true,
-      );
-      expect(controller.error, isNull);
-      expect(drafts.length, greaterThan(1));
-      final report = controller.messages.last.content;
-      expect(report, startsWith('[Advisory prototype review'));
-      expect(report.toLowerCase(), contains('counter'));
-      expect(report.toLowerCase(), contains('task'));
-      expect(ConversationStore(records).load(project.id).last.content, report);
-      expect(records.values['studio.application.v1.planning'], before);
+      await exerciseReview();
     },
     skip: !const bool.fromEnvironment('ASG_REAL_INFERENCE'),
     timeout: const Timeout(Duration(minutes: 3)),

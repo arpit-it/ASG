@@ -74,6 +74,7 @@ class ModelInventory {
         if (body is! Map<String, dynamic> ||
             body['error'] != null ||
             body['code'] == 'request_token_limit' ||
+            (body.containsKey('status') && body['status'] != 'ready') ||
             body['data'] is! List ||
             (body['data'] as List).length > 1000) {
           throw const FormatException();

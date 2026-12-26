@@ -11,23 +11,18 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'ask_controller_test.dart' show AskRecords;
-import 'initial_request_live_readiness.dart';
 import 'live_model_config.dart';
 
 void main() {
   Future<void> exercise(
     AskRecords records, {
-    Future<void> Function()? readiness,
+    http.Client Function()? createMetadataClient,
     required LiveResponseModelProvider Function(LocalModelConfig)
     createProvider,
     bool reportLive = false,
   }) async {
     // The operator assigns the exclusive runtime before the real opt-in run.
-    await (readiness ??
-        () => checkSourceRequestLiveReadiness(
-          timeout: const Duration(seconds: 3),
-        ))();
-    await selectLiveModel(records);
+    await selectLiveModel(records, createMetadataClient: createMetadataClient);
     late LiveResponseModelProvider liveProvider;
     final controller = AskController(
       AskStore(records),
@@ -90,6 +85,7 @@ void main() {
     if (request.url.path == '/health') {
       metadata = {
         'status': 'ready',
+        if (mode == 'health-error') 'error': 'private-sentinel',
         'phase': mode == 'busy' ? 'busy' : 'idle',
         'backend': 'mlx',
         'device': 'metal',
@@ -99,6 +95,8 @@ void main() {
     } else {
       expect(request.url.path, '/v1/models');
       metadata = {
+        if (mode == 'inventory-limit') 'code': 'request_token_limit',
+        if (mode == 'inventory-failed') 'status': 'failed',
         'data': [
           {
             'id': mode == 'wrong-model' ? 'supplied-other-model' : liveModelId,
@@ -153,9 +151,7 @@ void main() {
     addTearDown(client.close);
     await exercise(
       AskRecords(),
-      readiness: () => checkSourceRequestLiveReadiness(
-        createClient: () => metadataClient('ready', paths),
-      ),
+      createMetadataClient: () => metadataClient('ready', paths),
       createProvider: (config) => LiveResponseModelProvider(
         config,
         client: client,
@@ -166,7 +162,14 @@ void main() {
     expect(completions, 1);
   });
 
-  for (final mode in ['unavailable', 'busy', 'wrong-model']) {
+  for (final mode in [
+    'unavailable',
+    'busy',
+    'wrong-model',
+    'health-error',
+    'inventory-limit',
+    'inventory-failed',
+  ]) {
     test(
       'Ask acceptance harness refuses $mode before provider or storage',
       () async {
@@ -175,9 +178,7 @@ void main() {
         await expectLater(
           exercise(
             records,
-            readiness: () => checkSourceRequestLiveReadiness(
-              createClient: () => metadataClient(mode, paths),
-            ),
+            createMetadataClient: () => metadataClient(mode, paths),
             createProvider: (_) {
               factories++;
               throw StateError('Provider must not be constructed.');

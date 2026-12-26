@@ -5,16 +5,28 @@ import 'package:asg/models/local_model_config.dart';
 import 'package:asg/services/model_settings_store.dart';
 import 'package:asg/services/local_model.dart';
 import 'package:asg/services/record_storage.dart';
+import 'package:http/http.dart' as http;
 
-const liveModelId = 'Qwen3.8-27B-4bit';
+import 'initial_request_live_readiness.dart';
 
-Future<void> selectLiveModel(RecordStorage records) =>
-    ModelSettingsStore(records).save(
-      const LocalModelConfig(
-        baseUrl: 'http://127.0.0.1:8765/v1',
-        model: liveModelId,
-      ),
-    );
+const liveModelId = requiredLiveModelId;
+
+/// All opt-in callers must verify the fixed bridge before changing settings.
+Future<void> selectLiveModel(
+  RecordStorage records, {
+  http.Client Function()? createMetadataClient,
+}) async {
+  await checkSourceRequestLiveReadiness(
+    createClient: createMetadataClient,
+    timeout: const Duration(seconds: 3),
+  );
+  await ModelSettingsStore(records).save(
+    const LocalModelConfig(
+      baseUrl: 'http://127.0.0.1:8765/v1',
+      model: liveModelId,
+    ),
+  );
+}
 
 class LiveResponseModelProvider extends LocalModelProvider {
   LiveResponseModelProvider(
