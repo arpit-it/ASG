@@ -15,9 +15,11 @@ class ModelCatalogScreen extends StatefulWidget {
 
 class _ModelCatalogScreenState extends State<ModelCatalogScreen> {
   ModelCatalogController get controller => widget.controller;
+  late final TextEditingController _search;
   @override
   void initState() {
     super.initState();
+    _search = TextEditingController(text: controller.query);
     controller.addListener(refresh);
     controller.initialize();
   }
@@ -28,6 +30,7 @@ class _ModelCatalogScreenState extends State<ModelCatalogScreen> {
 
   @override
   void dispose() {
+    _search.dispose();
     controller.removeListener(refresh);
     controller.dispose();
     super.dispose();
@@ -36,6 +39,7 @@ class _ModelCatalogScreenState extends State<ModelCatalogScreen> {
   @override
   Widget build(BuildContext context) {
     final host = controller.hardware;
+    final discover = controller.discoveryAction;
     final entries = controller.entries;
     final reasons = controller.preferredCheckReasons;
     return Scaffold(
@@ -125,6 +129,7 @@ class _ModelCatalogScreenState extends State<ModelCatalogScreen> {
               ],
               const SizedBox(height: 16),
               TextField(
+                controller: _search,
                 decoration: const InputDecoration(
                   labelText: 'Search coding models',
                   border: OutlineInputBorder(),
@@ -135,7 +140,15 @@ class _ModelCatalogScreenState extends State<ModelCatalogScreen> {
                 Align(
                   alignment: Alignment.centerLeft,
                   child: OutlinedButton.icon(
-                    onPressed: controller.busy ? null : controller.discover,
+                    onPressed: discover == null
+                        ? null
+                        : () async {
+                            if (!mounted ||
+                                ModalRoute.of(context)?.isCurrent != true) {
+                              return;
+                            }
+                            await discover();
+                          },
                     icon: const Icon(Icons.search),
                     label: const Text('Search Hugging Face · MLX 4-bit'),
                   ),

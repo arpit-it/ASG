@@ -180,13 +180,14 @@ class ModelCatalogService {
     }
   }
 
+  static const invalidSearchTerm =
+      'Enter 2–80 letters, numbers, spaces, periods, underscores or hyphens.';
+
   Future<List<ModelCatalogEntry>> search(String query) async {
     if (_closed) throw const ModelCatalogFailure('Catalog is closed.');
     final term = query.trim();
     if (!RegExp(r'^[A-Za-z0-9 ._-]{2,80}$').hasMatch(term)) {
-      throw const ModelCatalogFailure(
-        'Enter 2–80 letters, numbers, spaces or model-name punctuation.',
-      );
+      throw const ModelCatalogFailure(invalidSearchTerm);
     }
     final request = _CatalogRequest(_createClient());
     _active.add(request);
