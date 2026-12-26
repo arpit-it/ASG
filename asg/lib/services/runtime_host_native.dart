@@ -205,6 +205,18 @@ class NativeRuntimeHost
     return value;
   }
 
+  // Tokenizers can be large. Only read enough to recognize a Git LFS
+  // pointer, after the caller has verified containment within the checkpoint.
+  Future<bool> _missingTokenizerData(File file) async {
+    const pointer = 'version https://git-lfs.github.com/spec/v1';
+    final header = BytesBuilder(copy: false);
+    await for (final chunk in file.openRead(0, pointer.length)) {
+      header.add(chunk);
+    }
+    return header.isEmpty ||
+        String.fromCharCodes(header.takeBytes()) == pointer;
+  }
+
   @override
   Future<List<ModelCandidate>> scan(String path) => _job(() async {
     final root = Directory(path.trim());
@@ -323,23 +335,29 @@ class NativeRuntimeHost
             problem = 'Linked model files outside the checkpoint folder are not supported. Select a self-contained downloaded checkpoint.';
             break;
           }
-          final isWeight = files.contains(name);
-          if (isWeight) {
-            // Hard links have different paths but identify the same file.
-            for (final metadata in metadataPaths) {
-              if (await FileSystemEntity.identical(resolved, metadata)) {
-                throw const FormatException(
-                  'Weight shard aliases checkpoint metadata.',
-                );
-              }
+          if (!files.contains(name)) {
+            if (await FileSystemEntity.type(resolved, followLinks: false) !=
+                    FileSystemEntityType.file ||
+                await _missingTokenizerData(File(resolved))) {
+              problem = 'A tokenizer file is missing, empty or a Git LFS pointer. Download the complete tokenizer files and scan again.';
+              break;
+            }
+            continue;
+          }
+          // Hard links have different paths but identify the same file.
+          for (final metadata in metadataPaths) {
+            if (await FileSystemEntity.identical(resolved, metadata)) {
+              throw const FormatException(
+                'Weight shard aliases checkpoint metadata.',
+              );
             }
           }
           final length = await file.length();
-          if (length < 512 && name.endsWith('.safetensors')) {
+          if (length < 512) {
             problem = 'Weights are empty or Git LFS pointers. Download actual model weights.';
             break;
           }
-          if (isWeight && weightPaths.add(resolved)) {
+          if (weightPaths.add(resolved)) {
             weightBytes += length;
           }
         }
