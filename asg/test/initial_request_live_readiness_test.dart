@@ -4,11 +4,13 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:asg/services/model_settings_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
+import 'ask_controller_test.dart' show AskRecords;
 import 'initial_request_live_readiness.dart';
-import 'live_model_config.dart' show liveModelId;
+import 'live_model_config.dart' show liveModelId, selectLiveModel;
 
 Map<String, Object?> _health() => {
   'status': 'ready',
@@ -48,7 +50,41 @@ class _Client extends http.BaseClient {
 http.StreamedResponse _reply(Object? value, {int status = 200}) =>
     http.StreamedResponse(Stream.value(utf8.encode(jsonEncode(value))), status);
 
+http.Client readyLiveMetadataClient() => _Client(
+  (r) async => _reply(r.url.path == '/health' ? _health() : _inventory()),
+);
+
 void main() {
+  test(
+    'live selection verifies both routes before saving and retries safely',
+    () async {
+      final records = AskRecords()
+        ..values[ModelSettingsStore.activeKey] = 'previous';
+      final failed = _Client(
+        (r) async => _reply(
+          r.url.path == '/health'
+              ? _health()
+              : (_inventory()..['status'] = 'failed'),
+        ),
+      );
+      await expectLater(
+        http.runWithClient(() => selectLiveModel(records), () => failed),
+        throwsStateError,
+      );
+      expect(failed.closed, isTrue);
+      expect(failed.requests.map((r) => r.url.path), ['/health', '/v1/models']);
+      expect(records.writes, 0);
+      expect(records.values[ModelSettingsStore.activeKey], 'previous');
+
+      await http.runWithClient(
+        () => selectLiveModel(records),
+        readyLiveMetadataClient,
+      );
+      expect(records.writes, 1);
+      expect(ModelSettingsStore(records).load().model, liveModelId);
+    },
+  );
+
   test('malformed raw source metadata has fixed private diagnostics', () async {
     for (final bytes in [
       utf8.encode('"unterminated private-sentinel'),
@@ -205,6 +241,54 @@ void main() {
     'accepts exact idle bridge assertions with the source request budget',
     () {
       requireInitialRequestLiveReadiness(_health(), _inventory());
+    },
+  );
+
+  for (final (path, field, value) in [
+    ('/health', 'error', false),
+    ('/health', 'code', 'request_token_limit'),
+    ('/v1/models', 'error', 'private-sentinel'),
+    ('/v1/models', 'code', 'request_token_limit'),
+    ('/v1/models', 'status', 'failed'),
+    ('/v1/models', 'status', null),
+  ]) {
+    test(
+      'refuses $path $field=$value despite matching identity and limits',
+      () async {
+        final health = _health(), inventory = _inventory();
+        (path == '/health' ? health : inventory)[field] = value;
+        final client = _Client(
+          (r) async => _reply(r.url.path == '/health' ? health : inventory),
+        );
+        await expectLater(
+          checkInitialRequestLiveReadiness(createClient: () => client),
+          throwsA(
+            isA<StateError>().having(
+              (error) => error.message,
+              'private diagnostic',
+              isNot(contains('private-sentinel')),
+            ),
+          ),
+        );
+        expect(client.closed, isTrue);
+        expect(
+          client.requests.every((r) => r.method == 'GET' && !r.followRedirects),
+          isTrue,
+        );
+      },
+    );
+  }
+
+  test(
+    'null errors preserve valid metadata with or without inventory status',
+    () {
+      final health = _health()..['error'] = null;
+      final inventory = _inventory()..['error'] = null;
+      requireSourceRequestLiveReadiness(health, inventory);
+      requireInitialRequestLiveReadiness(
+        health,
+        inventory..['status'] = 'ready',
+      );
     },
   );
 

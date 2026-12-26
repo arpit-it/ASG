@@ -242,14 +242,14 @@ void main() {
   );
 
   test(
-    'explicit errors suppress inventory membership and limits until retry',
+    'errors and invalid statuses suppress model identity and limits',
     () async {
       const config = LocalModelConfig(model: 'chosen');
-      var failureFields = <String, Object?>{};
+      var metadata = <String, Object?>{};
       final client = MockClient(
         (_) async => http.Response(
           jsonEncode({
-            ...failureFields,
+            ...metadata,
             'data': [
               {'id': config.model, 'asg_request_limits': limits()},
             ],
@@ -266,18 +266,31 @@ void main() {
         {'error': 0},
         {'error': ''},
         {'error': null, 'code': 'request_token_limit'},
+        {'status': 'failed'},
+        {'status': 'loading'},
+        {'status': 'ready '},
+        {'status': null},
+        {'status': false},
+        {
+          'status': {'message': 'private-sentinel'},
+        },
       ]) {
-        failureFields = failure;
+        metadata = failure;
         final result = await ModelInventory.check(config, client: client);
         expect(result, contains('invalid'));
         expect(result, isNot(contains('advertises the exact')));
         expect(result, isNot(contains('8192')));
         expect(result, isNot(contains('private-sentinel')));
       }
-      failureFields = {'error': null};
-      final retry = await ModelInventory.check(config, client: client);
-      expect(retry, contains('advertises the exact'));
-      expect(retry, contains('total context: 8192'));
+      for (final success in <Map<String, Object?>>[
+        {'error': null},
+        {'error': null, 'status': 'ready'},
+      ]) {
+        metadata = success;
+        final retry = await ModelInventory.check(config, client: client);
+        expect(retry, contains('advertises the exact'));
+        expect(retry, contains('total context: 8192'));
+      }
     },
   );
 
