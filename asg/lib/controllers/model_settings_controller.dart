@@ -43,12 +43,19 @@ class ModelSettingsController extends BaseController {
 
   void connectionDraftChanged() {
     if (busy || settingsLoadFailed || isDisposed) return;
+    _invalidateDraftEvidence();
+    update();
+  }
+
+  int _draftRevision = 0;
+
+  void _invalidateDraftEvidence() {
+    _draftRevision++;
     inventoryStatus = null;
     runtimeMetrics = null;
     _pendingObservation = null;
     _testedConfig = null;
     status = draftChangedGuidance;
-    update();
   }
 
   void clearInventory() {
@@ -275,10 +282,13 @@ class ModelSettingsController extends BaseController {
     }
     for (final preset in _presets) {
       if (preset.name == name) {
-        connectionDraftChanged();
+        _invalidateDraftEvidence();
+        final revision = _draftRevision;
         selectedPreset = name;
         presetStatus = 'Preset restored into the draft. Choose Save to apply it or Test model to check the connection.';
         update();
+        // Listeners may have edited or replaced the draft during notification.
+        if (isDisposed || busy || revision != _draftRevision) return null;
         return preset.config;
       }
     }
