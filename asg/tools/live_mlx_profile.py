@@ -272,7 +272,18 @@ def validate_completion(value, *, streaming=False):
     if 'model' in value and (not isinstance(value['model'], str)
                              or value['model'] != args.model):
         raise ValueError('Invalid response identity')
-    for choice in value.get('choices', []):
+    # A single-answer probe cannot join fragments from different choices.
+    # Stream metadata may omit choices, and legacy bridges omit index.
+    choices = value.get('choices', [])
+    if not isinstance(choices, list) or len(choices) > 1 or (not streaming and not choices):
+        raise ValueError('Expected one completion choice')
+    if choices:
+        choice = choices[0]
+        if not isinstance(choice, dict):
+            raise ValueError('Invalid completion choice')
+        index = choice.get('index', 0)
+        if type(index) is not int or index != 0:
+            raise ValueError('Unexpected completion choice index')
         reason = choice.get('finish_reason')
         if reason != 'stop' and not (streaming and reason is None):
             raise ValueError('Incomplete completion')

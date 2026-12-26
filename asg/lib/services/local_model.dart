@@ -239,7 +239,7 @@ class LocalModelProvider
         rethrow;
       }
       final data = _decodeResponse(body);
-      final choice = (data['choices'] as List).first as Map;
+      final choice = _singleChoice(data['choices']);
       _validateFinishReason(choice['finish_reason']);
       final content = (choice['message'] as Map)['content'] as String?;
       if (content == null || content.trim().isEmpty) {
@@ -285,6 +285,12 @@ class LocalModelProvider
         return;
       }
       final data = _decodeResponse(payload, errorEvent: name == 'error');
+      final choices = data['choices'];
+      // Usage-only events may omit choices or send an empty array.
+      final choice =
+          !data.containsKey('choices') || (choices is List && choices.isEmpty)
+          ? null
+          : _singleChoice(choices);
       if (name == 'ping') continue;
       if (name == 'status') {
         if (data['phase'] == 'thinking') {
@@ -295,9 +301,7 @@ class LocalModelProvider
         }
         continue;
       }
-      final choices = data['choices'];
-      if (choices is! List || choices.isEmpty) continue;
-      final choice = choices.first as Map;
+      if (choice == null) continue;
       _validateFinishReason(choice['finish_reason']);
       final content = (choice['delta'] as Map?)?['content'];
       // Only the terminal successful choice can provide telemetry. It remains
@@ -320,6 +324,23 @@ class LocalModelProvider
         'The model stream ended before completion. Your application was not changed.',
       );
     }
+  }
+
+  // We request a single answer. Never splice deltas from other choices
+  // into that answer, even when each event contains just one delta.
+  static Map<String, dynamic> _singleChoice(Object? choices) {
+    if (choices is List && choices.length == 1) {
+      final choice = choices.single;
+      if (choice is Map<String, dynamic>) {
+        final index = choice['index'];
+        if (!choice.containsKey('index') || (index is int && index == 0)) {
+          return choice;
+        }
+      }
+    }
+    throw _SafeModelFailure(
+      'Expected one local model reply. Check the local server and retry.',
+    );
   }
 
   static void _checkRequestLimit(Map<String, dynamic> data) {
