@@ -26,7 +26,11 @@ class ModelSettingsController extends BaseController {
        _elapsed = elapsed ?? _monotonicClock(),
        _inspectInventory = inspectInventory ?? ModelInventory.inspect,
        _createProvider =
-           createProvider ?? ((config) => LocalModelProvider(config)) {
+           createProvider ??
+           ((config) => LocalModelProvider(
+             config,
+             maxTokens: ModelTestObservation.outputTokens,
+           )) {
     try {
       _presets = store.loadPresets();
     } catch (_) {
@@ -209,7 +213,7 @@ class ModelSettingsController extends BaseController {
   static const probeTimeout = Duration(seconds: 30);
   static const probeOutputLimit = 4096;
   static const requestLimits =
-      'Connection test: 30 seconds total, 4096 text characters, 256 output tokens. '
+      'Connection test: 30 seconds total, 4096 text characters, ${ModelTestObservation.outputTokens} output tokens. '
       'Transport startup: 15 seconds; inactivity: 30 seconds. '
       'Stop closes this app connection; server-side inference may continue.';
   bool settingsLoadFailed = false;
@@ -413,6 +417,30 @@ class ModelSettingsController extends BaseController {
     }
   }
 
+  // Both screens send a fixed test prompt and output budget. Chat settings
+  // cannot correct a refusal, and a server may enforce a lower output limit.
+  static String _probeFailure(
+    Object error, {
+    required String fallback,
+  }) => switch (error) {
+    ModelRequestLimitFailure(inputCeiling: true) =>
+      'The fixed test prompt exceeds the server’s input token limit. '
+          'Choose a model that accepts a longer input.',
+    ModelRequestLimitFailure() =>
+      'The server rejected the test’s token budget. Check the model’s '
+          'context limit for the fixed prompt plus ${ModelTestObservation.outputTokens} '
+          'output tokens. Chat settings do not change this test.',
+    ModelOutputLimitFailure() =>
+      'The test reply was truncated at the model’s output limit. '
+          'This test requests up to ${ModelTestObservation.outputTokens} output tokens '
+          'regardless of chat settings. Retry the test or choose another model.',
+    ModelBusyFailure() =>
+      'Connection test failed. ${ModelBusyFailure.guidance}',
+    TimeoutException() =>
+      'Connection test timed out. Check the runtime and retry.',
+    _ => fallback,
+  };
+
   Future<void> test(LocalModelConfig config, {bool jsonFormat = false}) async {
     if (busy || settingsLoadFailed || isDisposed) return;
     busy = true;
@@ -506,13 +534,12 @@ class ModelSettingsController extends BaseController {
         },
         onError: (Object error) {
           if (!current()) return;
-          _finish(switch (error) {
-            ModelBusyFailure() =>
-              'Connection test failed. ${ModelBusyFailure.guidance}',
-            TimeoutException() =>
-              'Connection test timed out. Check the runtime and retry.',
-            _ => 'Connection test failed. Check the local server, model ID and streaming API, then retry.',
-          });
+          _finish(
+            _probeFailure(
+              error,
+              fallback: 'Connection test failed. Check the local server, model ID and streaming API, then retry.',
+            ),
+          );
         },
         onDone: () {
           if (!current()) return;
@@ -607,10 +634,13 @@ class ModelSettingsController extends BaseController {
           'Invalid connection settings. Use a local HTTP URL without credentials, query or fragment, a nonempty model ID and a supported chat token limit.',
         );
       }
-    } catch (_) {
+    } catch (error) {
       if (current()) {
         _finish(
-          'Connection test failed. Check the local server and model ID, then retry.',
+          _probeFailure(
+            error,
+            fallback: 'Connection test failed. Check the local server and model ID, then retry.',
+          ),
         );
       }
     }

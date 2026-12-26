@@ -19,6 +19,42 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+List<({String expected, http.Response reply})> probeLimitCases() {
+  const refusal = {'code': 'request_token_limit', 'error': 'PRIVATE_DETAIL'};
+  final contextError = jsonEncode({...refusal, 'reason': 'context_budget'});
+  return [
+    (
+      expected: 'input token limit',
+      reply: http.Response(
+        jsonEncode({...refusal, 'reason': 'input_ceiling'}),
+        400,
+      ),
+    ),
+    (
+      expected: 'context limit',
+      reply: http.Response(
+        'event: error\ndata: $contextError\n\n',
+        200,
+        headers: {'content-type': 'text/event-stream'},
+      ),
+    ),
+    (
+      expected: 'truncated',
+      reply: http.Response(
+        jsonEncode({
+          'choices': [
+            {
+              'message': {'content': '{"asg_probe":"ok"}'},
+              'finish_reason': 'length',
+            },
+          ],
+        }),
+        200,
+      ),
+    ),
+  ];
+}
+
 class Probe implements ModelProvider {
   final output = StreamController<String>();
   bool cancelled = false;
@@ -642,78 +678,133 @@ void main() {
     expect(find.text(ModelFormatProbe.guidance), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-  for (final json in [false, true]) {
+  for (final (error, guidance) in [
+    (ModelRequestLimitFailure(inputCeiling: true), 'input token limit'),
+    (ModelRequestLimitFailure(), 'context limit'),
+    (ModelOutputLimitFailure(), 'truncated'),
+    (TimeoutException('PRIVATE_DETAIL'), 'timed out'),
+    (StateError('request_token_limit PRIVATE_DETAIL'), 'model ID'),
+  ]) {
     test(
-      'HTTP 429 preserves saved observations and permits retry json=$json',
+      'synchronous probe refusal uses safe guidance for $guidance',
       () async {
-        const draft = LocalModelConfig(model: 'selected');
-        final records = RecoveryRecords();
-        final settings = ModelSettingsStore(records);
-        await settings.save(draft);
-        var requests = 0;
         final c = ModelSettingsController(
-          settings,
-          createProvider: (config) => LocalModelProvider(
-            config,
-            client: MockClient((_) async {
-              if (++requests == 2) return http.Response('PRIVATE_BODY', 429);
-              return http.Response(
-                jsonEncode({
-                  'model': config.model,
-                  'choices': [
-                    {
-                      'message': {
-                        'content': json ? '{"asg_probe":"ok"}' : 'ok',
-                      },
-                      'finish_reason': 'stop',
-                    },
-                  ],
-                  'metrics': {
-                    'finish_reason': 'stop',
-                    'prompt_tokens': 17,
-                    'completion_tokens': 2,
-                  },
-                }),
-                200,
-              );
-            }),
-          ),
+          store,
+          createProvider: (_) => throw error,
         );
         addTearDown(c.dispose);
-        await c.savePreset('Selected', draft);
-        c.selectPreset('Selected');
-        await c.test(draft, jsonFormat: json);
-        await c.saveTestObservation(draft);
-        expect(settings.loadPresets().single.testObservation?.jsonFormat, json);
-        expect(c.runtimeMetrics?.promptTokens, 17);
-        final saved = Map.of(records.values);
-
-        await c.test(draft, jsonFormat: json);
-        expect(requests, 2);
-        expect(c.busy, isFalse);
+        const draft = LocalModelConfig();
+        await c.test(draft);
+        expect(c.status, contains(guidance));
+        expect(c.status, isNot(contains('PRIVATE_DETAIL')));
         expect(c.testing, isFalse);
-        expect(c.status, contains('busy'));
-        expect(c.status, contains('limiting requests'));
-        expect(c.status, contains('Wait'));
-        expect(c.status, contains('retry'));
-        expect(c.status, isNot(contains('model ID')));
-        expect(c.status, isNot(contains('PRIVATE_BODY')));
-        expect(c.runtimeMetrics, isNull);
+        expect(c.busy, isFalse);
         expect(c.canSaveTestObservation(draft), isFalse);
-        expect(records.values, saved);
-
-        await c.test(draft, jsonFormat: json);
-        expect(requests, 3);
-        expect(c.canSaveTestObservation(draft), isTrue);
-        expect(c.status, isNot(contains('busy')));
-        expect(records.values, saved);
       },
     );
   }
 
+  for (final json in [false, true]) {
+    for (final failure in [
+      (expected: 'busy', reply: http.Response('PRIVATE_BODY', 429)),
+      ...probeLimitCases(),
+    ]) {
+      final busy = failure.reply.statusCode == 429;
+      test(
+        busy
+            ? 'HTTP 429 preserves saved observations and permits retry json=$json'
+            : 'fixed probe handles ${failure.expected} and permits retry json=$json',
+        () async {
+          const draft = LocalModelConfig(
+            model: 'selected',
+            chatOutputTokens: 2048,
+          );
+          final records = RecoveryRecords();
+          final settings = ModelSettingsStore(records);
+          await settings.save(draft);
+          final limits = <int>[];
+          final c = ModelSettingsController(
+            settings,
+            createProvider: (config) => LocalModelProvider(
+              config,
+              client: MockClient((request) async {
+                limits.add(jsonDecode(request.body)['max_tokens'] as int);
+                if (limits.length == 2) return failure.reply;
+                return http.Response(
+                  jsonEncode({
+                    'model': config.model,
+                    'choices': [
+                      {
+                        'message': {
+                          'content': json ? '{"asg_probe":"ok"}' : 'ok',
+                        },
+                        'finish_reason': 'stop',
+                      },
+                    ],
+                    'metrics': {
+                      'finish_reason': 'stop',
+                      'prompt_tokens': 17,
+                      'completion_tokens': 2,
+                    },
+                  }),
+                  200,
+                );
+              }),
+            ),
+          );
+          addTearDown(c.dispose);
+          await c.savePreset('Selected', draft);
+          c.selectPreset('Selected');
+          await c.test(draft, jsonFormat: json);
+          await c.saveTestObservation(draft);
+          expect(
+            settings.loadPresets().single.testObservation?.jsonFormat,
+            json,
+          );
+          expect(c.runtimeMetrics?.promptTokens, 17);
+          final saved = Map.of(records.values);
+
+          await c.test(draft, jsonFormat: json);
+          expect(c.status, contains(failure.expected));
+          if (busy) {
+            expect(c.status, contains('limiting requests'));
+            expect(c.status, contains('Wait'));
+            expect(c.status, contains('retry'));
+          } else if (failure.expected != 'input token limit') {
+            expect(c.status, contains('256 output tokens'));
+          }
+          for (final misleading in [
+            'model ID',
+            'streaming API',
+            '2048',
+            'asg_probe',
+            'PRIVATE_BODY',
+            'PRIVATE_DETAIL',
+          ]) {
+            expect(c.status, isNot(contains(misleading)));
+          }
+          expect(limits, [256, 256]);
+          expect(c.testing, isFalse);
+          expect(c.busy, isFalse);
+          expect(c.runtimeMetrics, isNull);
+          expect(c.canSaveTestObservation(draft), isFalse);
+          await c.saveTestObservation(draft);
+          expect(records.values, saved);
+
+          await c.test(draft, jsonFormat: json);
+          expect(limits, [256, 256, 256]);
+          expect(c.canSaveTestObservation(draft), isTrue);
+          expect(c.status, isNot(contains(failure.expected)));
+          expect(records.values, saved);
+        },
+      );
+    }
+  }
+
   for (final source in ['HTTP 503', 'provider error']) {
     test('$source cannot forge busy guidance with error text', () async {
-      const detail = 'HTTP 429: The local model is busy. PRIVATE_DETAIL';
+      const detail =
+          'HTTP 429: The local model is busy. request_token_limit input_ceiling PRIVATE_DETAIL';
       final forged = Probe();
       final c = ModelSettingsController(
         store,

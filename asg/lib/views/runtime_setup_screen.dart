@@ -103,6 +103,23 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
   );
   LocalModelConfig get connection =>
       LocalModelConfig(baseUrl: endpoint.text.trim(), model: model.text.trim());
+
+  VoidCallback? _connectionAction(
+    Future<void> Function(LocalModelConfig) action,
+  ) {
+    final owner = controller;
+    if (owner.busy) return null;
+    return () async {
+      // A covered or closing setup route can still be mounted.
+      if (!mounted ||
+          !identical(owner, controller) ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      await action(connection);
+    };
+  }
+
   @override
   void dispose() {
     folder.removeListener(folderChanged);
@@ -499,15 +516,11 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                 runSpacing: 8,
                 children: [
                   FilledButton(
-                    onPressed: controller.busy
-                        ? null
-                        : () => controller.connect(connection),
+                    onPressed: _connectionAction(controller.connect),
                     child: const Text('Connect & save'),
                   ),
                   OutlinedButton(
-                    onPressed: controller.busy
-                        ? null
-                        : () => controller.test(connection),
+                    onPressed: _connectionAction(controller.test),
                     child: const Text('Test inference'),
                   ),
                   if (controller.testing)
