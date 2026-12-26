@@ -53,6 +53,52 @@ void main() {
     },
   );
 
+  for (final blank in ['   ', '\t\n', '\u00a0']) {
+    test(
+      'blank tensor name ${blank.codeUnits} blocks scan until fixed',
+      () async {
+        final root = await Directory.systemTemp.createTemp('asg PRIVATE ');
+        addTearDown(() => root.delete(recursive: true));
+        await File('${root.path}/config.json').writeAsString(
+          jsonEncode({
+            'architectures': ['Qwen3_5ForConditionalGeneration'],
+          }),
+        );
+        for (final name in ['tokenizer.json', 'tokenizer_config.json']) {
+          await File('${root.path}/$name').writeAsString('{}');
+        }
+        await File('${root.path}/one.safetensors')
+            .writeAsBytes(List.filled(1024, 0));
+        await File('${root.path}/two.safetensors')
+            .writeAsBytes(List.filled(2048, 0));
+        final index = File('${root.path}/model.safetensors.index.json');
+        Future<void> writeIndex(String key) async {
+          await index.writeAsString(
+            jsonEncode({
+              'weight_map': {
+                'PRIVATE': 'one.safetensors',
+                key: 'two.safetensors',
+              },
+            }),
+          );
+        }
+
+        final host = ScanningRuntimeHost();
+        await writeIndex(blank);
+        final rejected = (await host.scan(root.path)).single;
+        expect(rejected.supported, isFalse);
+        expect(rejected.weightBytes, isNull);
+        expect(rejected.detail, isNot(contains('PRIVATE')));
+
+        await writeIndex(' PRIVATE ');
+        final repaired = (await host.scan(root.path)).single;
+        expect(repaired.supported, isTrue);
+        expect(repaired.weightBytes, 3072);
+        expect(host.ownsProcess, isFalse);
+      },
+    );
+  }
+
   test('non-weight index entries never become trusted weight bytes', () async {
     final root = await Directory.systemTemp.createTemp('asg malformed index ');
     addTearDown(() => root.delete(recursive: true));

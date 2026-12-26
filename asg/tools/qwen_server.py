@@ -489,7 +489,7 @@ def _cpu_checkpoint_details(folder, max_weight_bytes=None):
             manifest = metadata(index.name, 8 * 1024 * 1024)
             weights = manifest.get('weight_map') if isinstance(manifest, dict) else None
             if not isinstance(weights, dict) or not weights or any(
-                    not isinstance(key, str) or not key or not isinstance(value, str) or
+                    not isinstance(key, str) or not key.strip() or not isinstance(value, str) or
                     not value or Path(value).is_absolute() or
                     '..' in Path(value).parts or not value.endswith('.safetensors')
                     for key, value in weights.items()):

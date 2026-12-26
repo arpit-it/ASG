@@ -396,6 +396,33 @@ class CPUCheckpointTests(unittest.TestCase):
                 {'weight_map': {'a': 'model.safetensors', 'b': 'alias.safetensors'}}))
             self.assertEqual(validate_cpu_checkpoint(folder), CONFIG)
 
+    def test_blank_tensor_names_refused_before_preflight_or_inspection_and_retry(self):
+        from qwen_server import CPUCheckpointError, inspect_cpu_checkpoint, validate_cpu_checkpoint
+        with tempfile.TemporaryDirectory(prefix='PRIVATE ') as tmp:
+            folder = Path(tmp)
+            (folder / 'config.json').write_text(json.dumps(CONFIG))
+            (folder / 'one.safetensors').write_bytes(b'12345')
+            (folder / 'two.safetensors').write_bytes(b'678')
+            index = folder / 'model.safetensors.index.json'
+
+            def write_index(key):
+                index.write_text(json.dumps({'weight_map': {
+                    'PRIVATE': 'one.safetensors', key: 'two.safetensors'}}))
+
+            for blank in ('   ', '\t\n', '\u00a0'):
+                write_index(blank)
+                for check in (validate_cpu_checkpoint, inspect_cpu_checkpoint):
+                    with self.subTest(blank=blank, check=check.__name__):
+                        with self.assertRaises(CPUCheckpointError) as refusal:
+                            check(folder, 8)
+                        self.assertNotIn('PRIVATE', str(refusal.exception))
+
+            write_index(' PRIVATE ')
+            self.assertEqual(validate_cpu_checkpoint(folder, 8), CONFIG)
+            report = inspect_cpu_checkpoint(folder, 8)
+            self.assertEqual((report['weight_bytes'], report['weight_file_count']), (8, 2))
+            self.assertNotIn('PRIVATE', json.dumps(report))
+
     def test_cpu_metadata_aliases_refused_before_inspection_or_startup_and_retry(self):
         import qwen_server
         cases = [(indexed, name) for indexed in (False, True)
@@ -482,8 +509,13 @@ class CPUCheckpointTests(unittest.TestCase):
             loop = root / 'PRIVATE loop'; loop.symlink_to(loop)
             config = folder / 'config.json'
             weights = folder / 'model.safetensors'
-            for case in ('missing', 'broken', 'loop', 'json', 'weights', 'ceiling', 'architecture', 'quantized'):
+            index = folder / 'model.safetensors.index.json'
+            for case in ('missing', 'broken', 'loop', 'json', 'weights', 'ceiling',
+                         'architecture', 'quantized', 'blank-tensor'):
                 with self.subTest(case=case):
+                    index.unlink(missing_ok=True)
+                    if case == 'blank-tensor':
+                        index.write_text(json.dumps({'weight_map': {'   ': weights.name}}))
                     config.write_text(json.dumps(CONFIG))
                     weights.write_bytes(b'fixture')
                     selected = {'missing': missing, 'broken': broken, 'loop': loop}.get(case, folder)
