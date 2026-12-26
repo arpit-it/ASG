@@ -163,6 +163,35 @@ class HeldClosingCatalogClient extends http.BaseClient {
 }
 
 void main() {
+  test('listed index over budget stops reads until corrected', () async {
+    const limit = 2 * 1024 * 1024;
+    final doc = api();
+    final index = {
+      'rfilename': 'model.safetensors.index.json',
+      'size': limit + 1,
+    };
+    (doc['siblings'] as List).add(index);
+    var reads = 0;
+    final source = ModelCatalogService(
+      client: MockClient((request) async {
+        if (request.url.path.startsWith('/api/')) return response(doc);
+        reads++;
+        if (request.url.path.endsWith('/model.safetensors.index.json')) {
+          return response({
+            'weight_map': {'layer': 'model.safetensors'},
+          });
+        }
+        return response(config());
+      }),
+    );
+    addTearDown(source.close);
+    await expectLater(source.check(entry), throwsA(isA<ModelCatalogFailure>()));
+    expect(reads, 0);
+    index['size'] = limit;
+    expect((await source.check(entry)).runtimeCompatible, isTrue);
+    expect(reads, 2);
+  });
+
   for (final listed in [true, false]) {
     test('native config byte limit listed=$listed', () async {
       const limit = 1024 * 1024;

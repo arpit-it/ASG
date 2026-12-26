@@ -93,12 +93,13 @@ class ModelCatalogService {
   }
 
   // Native checkpoint discovery reads at most 1 MiB of config.json.
+  static const _metadataLimit = 2 * 1024 * 1024;
   static const _configLimit = 1024 * 1024;
 
   Future<Object?> _json(
     _CatalogRequest request,
     Uri uri, {
-    int maxBytes = 2 * 1024 * 1024,
+    int maxBytes = _metadataLimit,
   }) async {
     request.ensureOpen();
     // Keep ownership after a send deadline: late headers still need their body
@@ -341,6 +342,11 @@ class ModelCatalogService {
         if (name == 'config.json' && size > _configLimit) {
           throw const ModelCatalogFailure(
             'Model configuration exceeds the 1 MiB setup limit.',
+          );
+        }
+        if (name == 'model.safetensors.index.json' && size > _metadataLimit) {
+          throw const ModelCatalogFailure(
+            'Model weight index exceeds the 2 MiB catalog limit.',
           );
         }
         final requiredArtifact =
