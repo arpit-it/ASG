@@ -776,6 +776,7 @@ class RuntimeSetupController extends BaseController {
       return;
     }
     // Persist chat configuration only after the runtime reports the selected path.
+    var waitingForIdle = false;
     _status = 'Loading selected model…';
     update();
     final deadline = DateTime.now().add(const Duration(minutes: 3));
@@ -785,7 +786,16 @@ class RuntimeSetupController extends BaseController {
       final result = await connection.check(config);
       if (_startupCancelled) return;
       if (!host.ownsProcess) break;
+      // Legacy servers may omit phase. Once a request is observed, only
+      // explicit idle on the selected model can confirm that work ended.
+      if (result.requestActive && !waitingForIdle) {
+        waitingForIdle = true;
+        _status = 'The runtime is busy. Waiting for the selected model to report idle before connecting.';
+        update();
+        if (_startupCancelled) return;
+      }
       if (result.ready &&
+          (!waitingForIdle || result.idle) &&
           result.model == candidate.name &&
           result.modelPath == candidate.path) {
         final savedConfig = await _saveConnection(config, managed: true);
@@ -799,6 +809,12 @@ class RuntimeSetupController extends BaseController {
       await Future<void>.delayed(const Duration(seconds: 1));
     }
     if (isDisposed || _stopRequested) return;
+    if (host.ownsProcess && waitingForIdle) {
+      _status = 'Project chat connection unchanged.';
+      throw StateError(
+        'The selected model has not confirmed it is idle. Check its status before connecting. Stop is available.',
+      );
+    }
     throw StateError(
       host.ownsProcess
           ? 'Model is still loading. Refresh status; Stop is available if needed.'
@@ -857,6 +873,11 @@ class RuntimeSetupController extends BaseController {
     if (!result.ready || result.model != config.model) {
       throw StateError(
         'No ready runtime reporting this model ID. Check the URL and model ID.',
+      );
+    }
+    if (result.requestActive) {
+      throw StateError(
+        'The runtime is busy. Wait for its current request to finish, then retry Connect & save.',
       );
     }
     final savedConfig = await _saveConnection(config);

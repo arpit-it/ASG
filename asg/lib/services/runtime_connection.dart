@@ -84,15 +84,16 @@ class RuntimeConnection {
       // Health text is locally authored. Server fields can contain private data.
       // Identity is retained only for matching the selected model during startup.
       final ready = data['status'] == 'ready';
-      final phase = switch (data['phase']) {
-        'idle' => 'No model request active.',
-        'thinking' => 'A model request is processing.',
-        'writing' => 'A model response is streaming.',
-        _ => 'Active request state is unavailable.',
+      final (phase, requestActive) = switch (data['phase']) {
+        'idle' => ('No model request active.', false),
+        'thinking' => ('A model request is processing.', true),
+        'writing' => ('A model response is streaming.', true),
+        _ => ('Active request state is unavailable.', false),
       };
       return RuntimeHealth(
         ready: ready,
         idle: ready && data['phase'] == 'idle',
+        requestActive: ready && requestActive,
         detail: switch (data['status']) {
           'ready' => 'Runtime reports ready. $phase',
           'loading' =>
