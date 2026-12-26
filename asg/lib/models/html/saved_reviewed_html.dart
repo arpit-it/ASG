@@ -2,6 +2,7 @@
 // Copyright 2026 Arpit Sinha
 import 'dart:convert';
 
+import '../local_model_config.dart';
 import '../structured_proposal_json.dart';
 import 'html_source_proposal.dart';
 
@@ -15,9 +16,7 @@ class SavedReviewedHtml {
   }) {
     final model = proposal.responseModel;
     if (model != null &&
-        (model.trim().isEmpty ||
-            model.length > 256 ||
-            model.runes.any((r) => r < 32 || r == 127))) {
+        (model.length > 256 || !LocalModelConfig.isValidModelId(model))) {
       throw const FormatException('Invalid reported source model.');
     }
     if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$').hasMatch(projectId) ||
@@ -88,11 +87,7 @@ class SavedReviewedHtml {
       throw const FormatException('Invalid saved reviewed proposal.');
     }
     final model = source['responseModel'];
-    if (model != null &&
-        (model is! String ||
-            model.trim().isEmpty ||
-            model.length > 256 ||
-            model.runes.any((r) => r < 32 || r == 127))) {
+    if (model != null && model is! String) {
       throw const FormatException('Invalid reported source model.');
     }
     return SavedReviewedHtml(
