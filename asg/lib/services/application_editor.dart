@@ -9,6 +9,8 @@ import '../models/local_model_config.dart';
 import '../models/model_request_provenance.dart';
 import 'local_model.dart';
 import 'model_provider.dart';
+import 'model_settings_store.dart';
+import 'record_storage.dart';
 import 'local_application_actions.dart';
 import '../models/generation_event.dart';
 import 'streamed_summary.dart';
@@ -24,6 +26,10 @@ class PrototypeEditsDisabled implements Exception {
   const PrototypeEditsDisabled();
 }
 
+class PrototypeConnectionUnconfirmed implements Exception {
+  const PrototypeConnectionUnconfirmed();
+}
+
 class ApplicationEditor {
   ApplicationEditor({
     ProviderFactory? createProvider,
@@ -35,18 +41,88 @@ class ApplicationEditor {
   final ProviderFactory _createProvider;
   final bool allowBuiltInEdits;
   ModelProvider? _provider;
+  Completer<void>? _stopCheck;
+  void Function()? _checkDispatch;
+
+  // Keep the injected apply entry point. Only model-backed workspace edits
+  // need a destination, and a session preset never depends on global settings.
+  Future<ApplicationUpdate> applyInWorkspace(
+    RecordStorage records,
+    LocalModelConfig? selected,
+    AppDefinition current,
+    String instruction, {
+    required bool Function() isActive,
+    required void Function(GenerationEvent) onProgress,
+  }) async {
+    if (_checkDispatch != null || _stopCheck != null || _provider != null) {
+      throw StateError('Editor is busy.');
+    }
+    final direct = _builtIn(current, instruction, onProgress);
+    if (direct != null) return direct;
+
+    const key = ModelSettingsStore.activeKey;
+    final raw = selected == null ? records.getString(key) : null;
+    final config = selected ?? ModelSettingsStore(records).load();
+    void check() {
+      if (!isActive() || (selected == null && records.getString(key) != raw)) {
+        throw const PrototypeConnectionUnconfirmed();
+      }
+    }
+
+    try {
+      if (selected == null &&
+          !config.disablePrototypeEdits &&
+          records is ConditionalRecordStorage) {
+        final stop = _stopCheck = Completer<void>();
+        try {
+          await Future.any([
+            records.commitRecords(
+              expected: {key: raw},
+              updates: const {},
+              authorize: check,
+            ),
+            stop.future,
+          ]).timeout(const Duration(seconds: 15));
+          if (stop.isCompleted) throw const PrototypeConnectionUnconfirmed();
+        } catch (_) {
+          throw const PrototypeConnectionUnconfirmed();
+        } finally {
+          _stopCheck = null;
+        }
+      }
+      check();
+      _checkDispatch = check;
+      return await apply(config, current, instruction, onProgress: onProgress);
+    } finally {
+      _checkDispatch = null;
+    }
+  }
+
+  ApplicationUpdate? _builtIn(
+    AppDefinition current,
+    String instruction,
+    void Function(GenerationEvent)? onProgress,
+  ) {
+    if (!allowBuiltInEdits) return null;
+    final direct = LocalApplicationActions().apply(current, instruction);
+    if (direct == null) return null;
+    onProgress?.call(const GenerationEvent.phase(GenerationPhase.applying));
+    return ApplicationUpdate(direct.definition, direct.summary);
+  }
+
   Future<ApplicationUpdate> apply(
     LocalModelConfig config,
     AppDefinition current,
     String instruction, {
     void Function(GenerationEvent)? onProgress,
   }) async {
-    final direct = allowBuiltInEdits
-        ? LocalApplicationActions().apply(current, instruction)
-        : null;
-    if (direct != null) {
-      onProgress?.call(const GenerationEvent.phase(GenerationPhase.applying));
-      return ApplicationUpdate(direct.definition, direct.summary);
+    if (_stopCheck != null || _provider != null) {
+      throw StateError('Editor is busy.');
+    }
+    final check = _checkDispatch;
+    if (check == null) {
+      final direct = _builtIn(current, instruction, onProgress);
+      if (direct != null) return direct;
     }
     if (config.disablePrototypeEdits) {
       throw const PrototypeEditsDisabled();
@@ -82,6 +158,7 @@ class ApplicationEditor {
       final buffer = StringBuffer();
       final activeProvider = _provider!;
       if (activeProvider is StreamingModelProvider) {
+        check?.call();
         await for (final event in activeProvider.generateEvents(prompt)) {
           if (event.text.isEmpty) {
             onProgress?.call(event);
@@ -94,6 +171,7 @@ class ApplicationEditor {
         }
       } else {
         onProgress?.call(const GenerationEvent.phase(GenerationPhase.thinking));
+        check?.call();
         await for (final chunk in activeProvider.generate(prompt)) {
           buffer.write(chunk);
           onProgress?.call(
@@ -181,6 +259,8 @@ class ApplicationEditor {
   }
 
   void cancel() {
+    final stop = _stopCheck;
+    if (stop != null && !stop.isCompleted) stop.complete();
     final provider = _provider;
     if (provider == null) return;
     // Entry-point cancellation must not expose provider cleanup errors or wait.

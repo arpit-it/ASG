@@ -172,9 +172,10 @@ class AppWorkspaceController extends BaseController {
       return false;
     }
     _busy = true;
+    _cancelRequested = false;
     _phase = GenerationPhase.applying;
     update();
-    if (!await saveInteractions() || isDisposed) {
+    if (!await saveInteractions() || isDisposed || _cancelRequested) {
       _busy = false;
       _phase = GenerationPhase.idle;
       update();
@@ -182,7 +183,6 @@ class AppWorkspaceController extends BaseController {
     }
     final current = _state!;
     final expectedRecord = _stateRecord;
-    _cancelRequested = false;
     _phase = GenerationPhase.thinking;
     _draftResponse = '';
     _pendingInstruction = text;
@@ -190,10 +190,12 @@ class AppWorkspaceController extends BaseController {
     update();
     try {
       if (_cancelRequested || isDisposed) return false;
-      final change = await _editor.apply(
-        _connectionPreset?.config ?? ModelSettingsStore(store.records).load(),
+      final change = await _editor.applyInWorkspace(
+        store.records,
+        _connectionPreset?.config,
         _runtimeDefinition ?? current.definition,
         text,
+        isActive: () => !_cancelRequested && !isDisposed,
         onProgress: (event) {
           if (isDisposed || _cancelRequested) return;
           _phase = event.phase;
@@ -229,6 +231,14 @@ class AppWorkspaceController extends BaseController {
       _stateRecord = record;
       _runtimeDefinition = null;
       return true;
+    } on PrototypeConnectionUnconfirmed {
+      if (!isDisposed && !_cancelRequested) {
+        _error =
+            'The saved model connection could not be confirmed. '
+            'Reopen ASG and review your settings before retrying. '
+            'Your last working version is unchanged.';
+      }
+      return false;
     } on PrototypeEditsDisabled {
       if (!isDisposed) {
         _error =
