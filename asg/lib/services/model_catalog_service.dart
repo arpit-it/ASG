@@ -296,6 +296,8 @@ class ModelCatalogService {
     if (files is! List || files.length > 2000) {
       throw const FormatException('Invalid files');
     }
+    // Match the native scanner's minimum for required weight files.
+    final undersized = <String>{};
     var weights = 0, download = 0;
     final names = <String>{};
     for (final value in files) {
@@ -343,7 +345,10 @@ class ModelCatalogService {
           );
         }
         download += size;
-        if (weight) weights += size;
+        if (weight) {
+          weights += size;
+          if (size < 512) undersized.add(name);
+        }
       }
     }
     if (weights == 0 || !names.contains('config.json')) {
@@ -355,6 +360,10 @@ class ModelCatalogService {
         !names.contains('tokenizer_config.json')) {
       throw const ModelCatalogFailure(ModelCatalogFailure.missingTokenizer);
     }
+    const smallWeight = ModelCatalogFailure(
+      'Required model weights are too small. Choose a complete checkpoint.',
+    );
+    if (undersized.contains('model.safetensors')) throw smallWeight;
     if (names.contains('model.safetensors.index.json')) {
       final index = await _json(
         request,
@@ -374,6 +383,7 @@ class ModelCatalogService {
           )) {
         throw const ModelCatalogFailure(ModelCatalogFailure.invalidShards);
       }
+      if (map.values.any(undersized.contains)) throw smallWeight;
       if (map.keys.any((name) => name.trim().isEmpty)) {
         throw const ModelCatalogFailure(ModelCatalogFailure.blankTensorName);
       }
