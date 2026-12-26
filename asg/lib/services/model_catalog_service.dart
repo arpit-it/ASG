@@ -405,11 +405,12 @@ class ModelCatalogService {
     // Do not equate AWQ/GPTQ's bits field with MLX's quantization layout.
     final mlx = config['quantization'];
     final mlxFormat =
-        mlx is Map &&
+        mlx is Map<String, dynamic> &&
         mlx['group_size'] is int &&
         [32, 64, 128].contains(mlx['group_size']) &&
         (mlx['mode'] == null || mlx['mode'] == 'affine') &&
-        (mlx['quant_method'] == null || mlx['quant_method'] == 'mlx');
+        (mlx['quant_method'] == null || mlx['quant_method'] == 'mlx') &&
+        _consistentQuantization(mlx, config['quantization_config']);
     final card = raw['cardData'];
     final license = card is Map ? card['license'] : null;
     if (license is! String ||
@@ -427,6 +428,24 @@ class ModelCatalogService {
       checkedAt: _now().toUtc(),
       declaredContextTokens: declaredContextTokens,
     );
+  }
+
+  // Some checkpoints mirror MLX settings in a second, partial declaration.
+  // That declaration may rule out a layout but cannot establish one by itself.
+  static bool _consistentQuantization(
+    Map<String, dynamic> mlx,
+    Object? alternate,
+  ) {
+    if (alternate == null) return true;
+    if (alternate is! Map<String, dynamic>) return false;
+    for (final key in ['bits', 'group_size']) {
+      if (!alternate.containsKey(key)) continue;
+      final value = alternate[key];
+      if (value is! int || value != mlx[key]) return false;
+    }
+    return (alternate['mode'] == null || alternate['mode'] == 'affine') &&
+        (alternate['quant_method'] == null ||
+            alternate['quant_method'] == 'mlx');
   }
 }
 

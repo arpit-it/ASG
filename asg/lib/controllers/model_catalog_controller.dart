@@ -74,6 +74,34 @@ class ModelCatalogController extends BaseController {
     return const [];
   }
 
+  /// Explain rejected new loads even when the picker shows only the fallback.
+  /// Keep runtime identity and the set of selectable cards independent.
+  List<String> get preferredCheckReasons {
+    if (!_preferredOnly || busy) return const [];
+    final reasons = <String>[];
+    for (final repository in preferredRepositories) {
+      final entry = _entries.firstWhere((e) => e.repository == repository);
+      final info = metadata(entry);
+      final failure = error(entry);
+      if (failure != null) {
+        reasons.add('${entry.name} — $failure');
+        continue;
+      }
+      if (info == null) continue;
+      final result = assessment(entry);
+      if (result.fit == ModelFit.estimatedFit) continue;
+      final detail = switch (result.fit) {
+        ModelFit.runtimeUnsupported when !info.mlxFormat => 'MLX layout could not be confirmed. Choose a checkpoint with verified MLX packaging.',
+        ModelFit.runtimeUnsupported when info.bits != 4 => 'Unsupported or unknown quantization. Choose a compatible 4-bit MLX checkpoint.',
+        ModelFit.runtimeUnsupported when !info.runtimeCompatible => 'Unsupported architecture. Choose a model enabled in the current runtime.',
+        ModelFit.runtimeUnsupported => 'A new local MLX load requires Apple Silicon. Check this device or use a compatible runtime connection.',
+        _ => result.detail,
+      };
+      reasons.add('${entry.name} — $detail');
+    }
+    return List.unmodifiable(reasons);
+  }
+
   void showPreferredOnly(bool value) {
     _preferredOnly = value;
     update();

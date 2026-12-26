@@ -53,13 +53,14 @@ ModelCatalogMetadata metadata({
   int bytes = 5 * gib,
   String architecture = 'Qwen3_5ForConditionalGeneration',
   int bits = 4,
+  bool mlxFormat = true,
   int? declaredContextTokens,
 }) => ModelCatalogMetadata(
   revision: pinnedRevision ?? revision,
   license: 'apache-2.0',
   architecture: architecture,
   bits: bits,
-  mlxFormat: true,
+  mlxFormat: mlxFormat,
   weightBytes: bytes,
   downloadBytes: bytes + 300,
   checkedAt: now,
@@ -106,8 +107,10 @@ Future<void> reveal(WidgetTester tester, Finder target) async {
 class PreferredCatalogService extends ModelCatalogService {
   PreferredCatalogService(this.values);
   final Map<String, ModelCatalogMetadata?> values;
+  int calls = 0;
   @override
   Future<ModelCatalogMetadata> check(ModelCatalogEntry entry) async {
+    calls++;
     final value = values[entry.repository];
     if (value == null) throw const ModelCatalogFailure('Offline');
     return value;
@@ -615,6 +618,140 @@ void main() {
     },
   );
 
+  testWidgets(
+    'preferred checks explain memory and source failures then show a fallback',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repos = ModelCatalogController.preferredRepositories;
+      final service = PreferredCatalogService({
+        repos.first: metadata(bytes: 17 * gib),
+        repos.last: null,
+      });
+      final c = ModelCatalogController(
+        service: service,
+        probe: () async => host,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: ModelCatalogScreen(controller: c),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final check = find.text('Check preferred models');
+      await reveal(tester, check);
+      expect(service.calls, 0);
+      await tester.tap(check);
+      await tester.pumpAndSettle();
+      expect(c.entries, isEmpty);
+      final pressure = find.textContaining(
+        'Qwen3.8 27B · 4-bit — Estimated total-memory fit',
+      );
+      final failure = find.textContaining(
+        'Qwen3.5 27B · 4-bit — Source check failed',
+      );
+      await reveal(tester, pressure);
+      expect(pressure, findsOneWidget);
+      await reveal(tester, failure);
+      expect(failure, findsOneWidget);
+      expect(find.textContaining('Offline'), findsNothing);
+      expect(find.text('Use in download form'), findsNothing);
+      expect(service.calls, 2);
+
+      service.values[repos.first] = metadata(bits: 8);
+      service.values[repos.last] = metadata();
+      await tester.scrollUntilVisible(
+        check,
+        -300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(check);
+      await tester.pumpAndSettle();
+      expect(c.entries.single.repository, repos.last);
+      final unsupported = find.textContaining(
+        'Qwen3.8 27B · 4-bit — Unsupported',
+      );
+      await reveal(tester, unsupported);
+      expect(unsupported, findsOneWidget);
+      expect(pressure, findsNothing);
+      expect(failure, findsNothing);
+      await reveal(tester, find.byKey(ValueKey('choose-${repos.last}')));
+      expect(find.byKey(ValueKey('choose-${repos.first}')), findsNothing);
+      expect(service.calls, 4);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'preferred search distinguishes a hidden match from a failed check',
+    (tester) async {
+      final repos = ModelCatalogController.preferredRepositories;
+      final service = PreferredCatalogService({
+        for (final repo in repos) repo: metadata(),
+      });
+      final c = ModelCatalogController(
+        service: service,
+        probe: () async => host,
+      );
+      await tester.pumpWidget(
+        MaterialApp(home: ModelCatalogScreen(controller: c)),
+      );
+      await tester.pumpAndSettle();
+      await c.refreshPreferred();
+      await tester.pumpAndSettle();
+      await reveal(tester, find.byType(TextField));
+      await tester.enterText(find.byType(TextField), '3.5 27B');
+      await tester.pumpAndSettle();
+      expect(c.entries, isEmpty);
+      expect(find.textContaining('Clear the search'), findsOneWidget);
+      expect(find.textContaining('No preferred model'), findsNothing);
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pumpAndSettle();
+      expect(c.entries.single.repository, repos.first);
+      expect(find.textContaining('Clear the search'), findsNothing);
+      expect(service.calls, 2);
+    },
+  );
+
+  test(
+    'preferred feedback separates unconfirmed layout from architecture',
+    () async {
+      final repos = ModelCatalogController.preferredRepositories;
+      final service = PreferredCatalogService({
+        repos.first: metadata(mlxFormat: false),
+        repos.last: metadata(architecture: 'Other'),
+      });
+      final c = ModelCatalogController(
+        service: service,
+        probe: () async => host,
+      );
+      addTearDown(c.dispose);
+      await c.initialize();
+      expect(c.preferredCheckReasons, isEmpty);
+      await c.refreshPreferred();
+      expect(c.entries, isEmpty);
+      expect(
+        c.preferredCheckReasons.first,
+        contains('MLX layout could not be confirmed'),
+      );
+      expect(
+        c.preferredCheckReasons.last,
+        contains('Unsupported architecture'),
+      );
+      c.showPreferredOnly(false);
+      expect(c.preferredCheckReasons, isEmpty);
+      expect(service.calls, 2);
+    },
+  );
+
   test('preferred selects one model, falls back under pressure and removes stale failures', () async {
     final repositories = ModelCatalogController.preferredRepositories;
     final s = PreferredCatalogService({
@@ -1057,6 +1194,42 @@ void main() {
       expect(c.hardware.detail, isNot(contains('PRIVATE')));
     },
   );
+  test('conflicting quantization declarations prevent MLX selection', () async {
+    for (final alternate in <Object>[
+      {'bits': 8},
+      {'bits': 4, 'group_size': 32},
+      {'bits': 4, 'quant_method': 'awq'},
+      {'bits': 4, 'mode': 'mxfp4'},
+      {'bits': '4'},
+      {'group_size': 64.5},
+      'unrecognized',
+    ]) {
+      final source = service(
+        modelConfig: {...config(), 'quantization_config': alternate},
+      );
+      addTearDown(source.close);
+      final checked = await source.check(entry);
+      expect(checked.mlxFormat, isFalse, reason: alternate.toString());
+      expect(ModelAssessment.assess(host, checked).canChoose, isFalse);
+    }
+  });
+
+  test('consistent MLX declarations retain an eligible choice', () async {
+    for (final alternate in [
+      null,
+      {'bits': 4, 'group_size': 64, 'mode': 'affine'},
+      {'quant_method': 'mlx'},
+    ]) {
+      final source = service(
+        modelConfig: {...config(), 'quantization_config': alternate},
+      );
+      addTearDown(source.close);
+      final checked = await source.check(entry);
+      expect(checked.runtimeCompatible, isTrue);
+      expect(ModelAssessment.assess(host, checked).canChoose, isTrue);
+    }
+  });
+
   test(
     'AWQ/GPTQ and unknown quantization layout never enable MLX selection',
     () async {
