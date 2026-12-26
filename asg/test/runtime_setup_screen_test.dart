@@ -298,6 +298,86 @@ void main() {
     },
   );
 
+  for (final label in ['Download model & validate', 'Resume download']) {
+    for (final change in [
+      'Model repository',
+      'Revision / branch',
+      'Download parent folder',
+      'Python executable',
+      'reverted edit',
+      'source round trip',
+    ]) {
+      testWidgets('$label rejects a replaced target after $change', (t) async {
+        final host = _SelectionHost();
+        final setup = await _showSelection(t, host);
+        Future<void> pane(String name) async {
+          await t.tap(find.text(name));
+          await t.pumpAndSettle();
+        }
+
+        await pane('Repository');
+        VoidCallback action() => t
+            .widget<ButtonStyleButton>(
+              find.ancestor(
+                of: find.text(label),
+                matching: find.bySubtype<ButtonStyleButton>(),
+              ),
+            )
+            .onPressed!;
+        TextEditingController input(String name) => t
+            .widget<TextField>(
+              find.byWidgetPredicate(
+                (w) => w is TextField && w.decoration?.labelText == name,
+              ),
+            )
+            .controller!;
+        final before = Map.of(host.records.values);
+        final old = action();
+        if (change == 'source round trip') {
+          await pane('Local files');
+          await pane('Repository');
+        } else if (change == 'reverted edit') {
+          final revision = input('Revision / branch');
+          final original = revision.text;
+          revision.text = 'other';
+          revision.text = original;
+        } else {
+          input(change).text = switch (change) {
+            'Model repository' => 'another/model',
+            'Revision / branch' => 'a' * 40,
+            'Download parent folder' => '/picked/folder',
+            _ => '/picked/python',
+          };
+        }
+        await t.pumpAndSettle();
+        old();
+        await t.pumpAndSettle();
+        expect((host.downloads, host.resumes, host.records.writes), (0, 0, 0));
+        expect(host.records.values, before);
+        expect(setup.error, isNull);
+
+        final current = action();
+        final repo = input('Model repository');
+        repo.selection = const TextSelection.collapsed(offset: 1);
+        await t.pumpAndSettle();
+        current();
+        await t.pumpAndSettle();
+        final resume = label == 'Resume download';
+        expect((host.downloads, host.resumes), resume ? (0, 1) : (1, 0));
+        expect(host.records.writes, 1);
+        expect(setup.setup.repository, repo.text);
+        expect(setup.setup.revision, input('Revision / branch').text);
+        expect(
+          setup.setup.downloadParent,
+          input('Download parent folder').text,
+        );
+        expect(setup.setup.python, input('Python executable').text);
+        expect(setup.error, isNull);
+        await t.pumpWidget(const SizedBox());
+      });
+    }
+  }
+
   for (final popping in [true, false]) {
     testWidgets(
       'managed actions ignore a ${popping ? 'closing' : 'covered'} setup route',
