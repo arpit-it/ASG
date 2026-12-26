@@ -2,12 +2,142 @@
 // Copyright 2026 Arpit Sinha
 import 'dart:async';
 
+import 'package:asg/models/local_model_config.dart';
+import 'package:asg/models/model_connection_preset.dart';
+import 'package:asg/services/model_settings_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/foundation.dart';
 
 import 'fixtures/source_review_fixture.dart';
 
+class _CachedRecords extends RecoveryRecords {
+  bool stale = true;
+
+  @override
+  String? getString(String key) => stale && key == ModelSettingsStore.activeKey
+      ? null
+      : super.getString(key);
+}
+
 void main() {
+  test('stale global settings refuse source capture until refreshed', () async {
+    final data = await seed();
+    final records = _CachedRecords()..values.addAll(data.records.values);
+    await ModelSettingsStore(records)
+        .save(const LocalModelConfig(baseUrl: 'http://127.0.0.1:9876/private'));
+    final f = ReviewFixture(records, data.basis);
+    addTearDown(f.controller.dispose);
+    final before = Map.of(records.values);
+    await f.request();
+    expect(f.provider.requests, 0);
+    expect(f.reads, 0);
+    expect(f.controller.proposal, isNull);
+    expect(f.controller.error, contains('Reopen ASG'));
+    expect(f.controller.error, isNot(contains('private')));
+    expect(records.values, before);
+
+    records.stale = false;
+    await f.request();
+    expect(f.provider.requests, 1);
+    expect(
+      f.controller.proposal!.modelRequest!.model,
+      LocalModelConfig.defaultModel,
+    );
+    expect(records.values, before);
+  });
+  test('explicit preset is independent of a stale global record', () async {
+    final data = await seed();
+    final records = _CachedRecords()..values.addAll(data.records.values);
+    final settings = ModelSettingsStore(records);
+    await settings.save(const LocalModelConfig(model: 'other-model'));
+    await settings.savePresets([
+      const ModelConnectionPreset(
+        name: 'Coding',
+        config: LocalModelConfig(baseUrl: 'http://127.0.0.1:9876/v1'),
+      ),
+    ]);
+    final f = ReviewFixture(records, data.basis);
+    addTearDown(f.controller.dispose);
+    f.controller.choosePreset(f.controller.presets.single);
+    final before = Map.of(records.values);
+    await f.request();
+    expect(f.provider.requests, 1);
+    expect(
+      f.controller.proposal!.modelRequest!.model,
+      LocalModelConfig.defaultModel,
+    );
+    expect(records.values, before);
+  });
+  test('approval refresh cannot overlap two connection checks', () async {
+    final f = await fixture();
+    addTearDown(f.controller.dispose);
+    late Future<void> second;
+    void requestAgain() {
+      f.controller.removeListener(requestAgain);
+      second = f.request();
+    }
+
+    f.controller.addListener(requestAgain);
+    await f.request();
+    await second;
+    expect(f.reads, 1);
+    expect(f.provider.requests, 1);
+    expect(f.controller.error, isNull);
+  });
+  for (final action in ['Stop', 'dispose', 'approval']) {
+    test('held connection check respects $action before capture', () async {
+      final f = await fixture();
+      final entered = f.records.entered = Completer<void>();
+      final admission = f.records.admission = Completer<void>();
+      final pending = f.request();
+      try {
+        await entered.future.timeout(const Duration(seconds: 2));
+        expect(f.controller.busy, true);
+        expect(f.controller.canChooseConnection, false);
+        if (action == 'Stop') await f.controller.cancel();
+        if (action == 'dispose') f.controller.dispose();
+        if (action == 'approval') {
+          f.records.values['studio.planApproval.v1.${project.id}'] = 'changed';
+          admission.complete();
+        }
+        final before = Map.of(f.records.values);
+        await pending.timeout(const Duration(seconds: 2));
+        expect(f.controller.busy, false);
+        if (!admission.isCompleted) admission.complete();
+        await Future<void>.delayed(Duration.zero);
+        expect(f.reads, 0);
+        expect(f.provider.requests, 0);
+        expect(f.controller.proposal, isNull);
+        expect(f.records.values, before);
+      } finally {
+        if (!admission.isCompleted) admission.complete();
+        await pending;
+        if (!f.controller.isDisposed) f.controller.dispose();
+      }
+    });
+  }
+  test('a later global edit preserves the already admitted request', () async {
+    final f = await fixture();
+    addTearDown(f.controller.dispose);
+    final committed = f.records.committed = Completer<void>();
+    final acknowledgment = f.records.acknowledgment = Completer<void>();
+    final pending = f.request();
+    try {
+      await committed.future.timeout(const Duration(seconds: 2));
+      expect(f.reads, 0);
+      await ModelSettingsStore(f.records)
+          .save(const LocalModelConfig(model: 'later-model'));
+    } finally {
+      acknowledgment.complete();
+      await pending;
+    }
+    expect(f.provider.requests, 1);
+    expect(
+      f.controller.proposal!.modelRequest!.model,
+      LocalModelConfig.defaultModel,
+    );
+    expect(ModelSettingsStore(f.records).load().model, 'later-model');
+  });
   test(
     'actual approved proposer binds current task path approval and model',
     () async {

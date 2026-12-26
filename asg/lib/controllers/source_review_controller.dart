@@ -171,8 +171,52 @@ class SourceReviewController extends BaseController {
     update();
   }
 
-  LocalModelConfig _requestConfig() =>
-      _connectionPreset?.config ?? ModelSettingsStore(records).load();
+  Completer<void>? _connectionStop;
+  static const _connectionError =
+      'The saved model connection could not be confirmed. Reopen ASG and '
+      'check model settings before retrying. Working output is retained.';
+
+  void _stopConnectionCheck() {
+    final stop = _connectionStop;
+    if (stop != null && !stop.isCompleted) stop.complete();
+  }
+
+  /// Confirm global settings once, before capturing any source. A selected
+  /// preset and an admitted automatic session already own a frozen connection.
+  Future<LocalModelConfig> _requestConfig() async {
+    final preset = _connectionPreset;
+    if (preset != null) return preset.config;
+    final storage = records;
+    const key = ModelSettingsStore.activeKey;
+    final raw = storage.getString(key);
+    final config = ModelSettingsStore(storage).load();
+    if (storage.getString(key) != raw) {
+      throw StateError('Saved model settings changed.');
+    }
+    if (storage is ConditionalRecordStorage) {
+      _status = 'Checking saved model connection…';
+      update();
+      if (_cancelled || _loopCancelled || isDisposed) {
+        throw StateError('Source request cancelled.');
+      }
+      final stop = _connectionStop = Completer<void>();
+      try {
+        // This comparison has no writes. Stop can withdraw without waiting
+        // for storage, and the caller rechecks consent before proceeding.
+        await Future.any([
+          storage.commitRecords(
+            expected: {key: raw},
+            updates: const {},
+            authorize: () {},
+          ),
+          stop.future,
+        ]).timeout(const Duration(seconds: 30));
+      } finally {
+        _connectionStop = null;
+      }
+    }
+    return config;
+  }
 
   bool get candidateSupported => _folderPicker.supported;
   String? _candidateParent;
@@ -685,15 +729,6 @@ class SourceReviewController extends BaseController {
     final selection = List<String>.unmodifiable(selected);
     final approval = proposal!.approval;
     final taskId = proposal!.boardTaskId;
-    // One connection for all attempts, even if global settings change mid-loop.
-    late final LocalModelConfig config;
-    try {
-      config = _requestConfig();
-    } catch (_) {
-      _error = 'Source/repair connection could not be read. Restore valid model settings before retrying.';
-      update();
-      return;
-    }
     _repairLoopActive = true;
     _loopCancelled = false;
     _cancelled = false;
@@ -710,7 +745,11 @@ class SourceReviewController extends BaseController {
       }
     }
 
+    var checkingConnection = true;
     try {
+      // One connection for all attempts, even if global settings change mid-loop.
+      final config = await _requestConfig();
+      checkingConnection = false;
       // Three supported categories, each with at most three durable reservations.
       // The extra bound prevents a non-progressing integration from looping.
       for (var iteration = 0; iteration < 9; iteration++) {
@@ -754,7 +793,11 @@ class SourceReviewController extends BaseController {
       );
     } catch (_) {
       if (!isDisposed) {
-        _error = _loopCancelled ? null : repairBlockedReason ?? 'Automatic repair stopped. Check the current Plan approval and local model connection, then inspect saved attempts and exits before retrying. Working output is retained.';
+        _error = _loopCancelled
+            ? null
+            : checkingConnection
+            ? _connectionError
+            : repairBlockedReason ?? 'Automatic repair stopped. Check the current Plan approval and local model connection, then inspect saved attempts and exits before retrying. Working output is retained.';
         _status = _loopCancelled
             ? 'Automatic repair cancelled; working output retained.'
             : 'Automatic repair stopped; inspect saved attempts and exits. Working output retained.';
@@ -831,7 +874,8 @@ class SourceReviewController extends BaseController {
     final repairCandidate = repair ? _candidateSession?.result : null;
     if (repair && (!_hasRepairFailure || repairBlockedReason != null)) return;
     refreshApproval();
-    if (isDisposed || _error != null) return;
+    // A refresh listener may already have started a competing request.
+    if (isDisposed || _error != null || (!automatic && busy)) return;
     if (!_tasks.any((task) => task.id == taskId)) {
       _error = 'Select a task in the current approved Plan.';
       update();
@@ -848,12 +892,10 @@ class SourceReviewController extends BaseController {
     }
     // Bind the entire request, including asynchronous source capture, to approval.
     late final PlanApproval started;
-    late final LocalModelConfig requestConfig;
     try {
       _requireWorking();
       _requireSessionTask(taskId);
       started = PlanApprovalStore(records).requireCurrentApproval(project);
-      requestConfig = config ?? _requestConfig();
     } catch (_) {
       if (!isDisposed) {
         _error = 'Source review approval or model connection could not be read. Restore valid local model settings and approve a current Plan before retrying. Working output is retained.';
@@ -863,16 +905,8 @@ class SourceReviewController extends BaseController {
     }
     _busy = true;
     _cancelled = false;
-    if (!repair) {
-      _candidateSession?.removeListener(_sessionChanged);
-      _candidateSession?.dispose();
-      _candidateSession = null;
-    }
-    if (!repair) _proposal = null;
-    _candidateParent = null;
     _error = null;
-    _status = 'Reading recorded source…';
-    update();
+    var checkingConnection = config == null;
     try {
       void authorizeRequest() {
         if (_cancelled || _loopCancelled || isDisposed) {
@@ -887,6 +921,18 @@ class SourceReviewController extends BaseController {
         }
       }
 
+      final requestConfig = config ?? await _requestConfig();
+      checkingConnection = false;
+      authorizeRequest();
+      if (!repair) {
+        _candidateSession?.removeListener(_sessionChanged);
+        _candidateSession?.dispose();
+        _candidateSession = null;
+        _proposal = null;
+      }
+      _candidateParent = null;
+      _status = 'Reading recorded source…';
+      update();
       // Progress listeners can Stop, dispose or change durable inputs. Check
       // again after notifying them, before starting capture or inference.
       authorizeRequest();
@@ -937,7 +983,10 @@ class SourceReviewController extends BaseController {
       _status = 'Proposal ready for review. No files changed.';
     } catch (error) {
       if (!isDisposed && !_cancelled) {
-        if (error is SourceProposalNoChangesFailure) {
+        if (checkingConnection) {
+          _error = _connectionError;
+          _status = 'No source request sent.';
+        } else if (error is SourceProposalNoChangesFailure) {
           _error = SourceProposalNoChangesFailure().message;
           _status = 'No source changes proposed. Previous candidate and working output retained.';
         } else {
@@ -955,6 +1004,7 @@ class SourceReviewController extends BaseController {
   }
 
   Future<void> cancel() async {
+    _stopConnectionCheck();
     if (_repairLoopActive) {
       _loopCancelled = true;
     }
@@ -1010,6 +1060,7 @@ class SourceReviewController extends BaseController {
     if (isDisposed) return;
     _retired = true;
     _cancelled = true;
+    _stopConnectionCheck();
     try {
       _candidateSession?.removeListener(_sessionChanged);
       _candidateSession?.dispose();
