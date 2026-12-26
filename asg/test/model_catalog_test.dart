@@ -1846,6 +1846,34 @@ void main() {
     },
   );
   for (final indexed in [false, true]) {
+    test('required weight size boundary (indexed: $indexed)', () async {
+      final doc = api();
+      final files = doc['siblings'] as List;
+      final name = indexed ? 'part.safetensors' : 'model.safetensors';
+      files[2]['rfilename'] = name;
+      files[2]['size'] = 511;
+      files.add({'rfilename': 'unrelated.safetensors', 'size': gib});
+      if (indexed) {
+        files.add({'rfilename': 'model.safetensors.index.json', 'size': 20});
+      }
+      final s = ModelCatalogService(
+        client: MockClient(
+          (r) async => response(
+            r.url.path.startsWith('/api/')
+                ? doc
+                : r.url.path.endsWith('index.json')
+                ? {
+                    'weight_map': {'weight': name},
+                  }
+                : config(),
+          ),
+        ),
+      );
+      addTearDown(s.close);
+      await expectLater(s.check(entry), throwsA(isA<ModelCatalogFailure>()));
+      files[2]['size'] = 512;
+      expect((await s.check(entry)).runtimeCompatible, isTrue);
+    });
     test(
       'zero-byte required weights cannot hide behind unrelated weights (indexed: $indexed)',
       () async {

@@ -198,7 +198,7 @@ void main() {
               'model.safetensors.index.json',
               'part.safetensors',
             ])
-              {'rfilename': name, 'size': 100},
+              {'rfilename': name, 'size': 512},
           ],
         });
         final expected = [
