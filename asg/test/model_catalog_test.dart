@@ -1320,6 +1320,7 @@ void main() {
           'weights//part.safetensors',
           'weights/./part.safetensors',
           r'weights\part.safetensors',
+          'weights/pa\x00rt.safetensors',
           'part*.safetensors',
           'part?.safetensors',
           'part[1].safetensors',
