@@ -513,6 +513,88 @@ void main() {
     ('Exact runtime model ID', 'revised'),
     ('Local API base URL', 'http://127.0.0.1:8766/v1'),
   ]) {
+    for (final connect in [true, false]) {
+      final label = connect ? 'Connect & save' : 'Test inference';
+      for (final revert in [false, true]) {
+        testWidgets('queued $label ignores edits to $field revert=$revert', (
+          tester,
+        ) async {
+          tester.view.physicalSize = const Size(1000, 1600);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          final records = fixture.ConditionalRecords();
+          final settings = ModelSettingsStore(records);
+          await settings.save(const LocalModelConfig(model: 'saved'));
+          final before = Map.of(records.values);
+          records.writes = 0;
+          final connection = fixture.SuppliedConnection();
+          final probe = Probe();
+          addTearDown(() => unawaited(probe.output.close()));
+          final requests = <LocalModelConfig>[];
+          final setup = RuntimeSetupController(
+            store: RuntimeSetupStore(records),
+            modelStore: settings,
+            host: _ConnectOnlyHost(),
+            connection: connection,
+            createProvider: (config) {
+              requests.add(config);
+              return probe;
+            },
+          );
+          await tester.pumpWidget(
+            MaterialApp(home: RuntimeSetupScreen(controller: setup)),
+          );
+          await tester.pumpAndSettle();
+          final input = tester
+              .widget<TextField>(find.widgetWithText(TextField, field))
+              .controller!;
+          final button = find.widgetWithText(
+            connect ? FilledButton : OutlinedButton,
+            label,
+          );
+          VoidCallback action() =>
+              tester.widget<ButtonStyleButton>(button).onPressed!;
+          final queued = action();
+          final checks = connection.checks;
+          final original = input.text;
+          input.text = value;
+          if (revert) input.text = original;
+          queued();
+          await tester.pump();
+          expect(connection.checks, checks);
+          expect(records.writes, 0);
+          expect(records.values, before);
+          expect(requests, isEmpty);
+          expect(probe.calls, 0);
+          expect(setup.error, isNull);
+
+          final current = action();
+          input.selection = const TextSelection.collapsed(offset: 1);
+          await tester.pump();
+          current();
+          await tester.pump();
+          if (connect) {
+            expect(connection.checks, checks + 1);
+            expect(records.writes, 1);
+            expect(requests, isEmpty);
+          } else {
+            expect(probe.calls, 1);
+            await tester.tap(find.text('Stop test'));
+            await tester.pumpAndSettle();
+            expect(probe.cancels, 1);
+            expect(records.values, before);
+          }
+          final target = connect ? settings.load() : requests.single;
+          expect(
+            field == 'Exact runtime model ID' ? target.model : target.baseUrl,
+            revert ? original : value,
+          );
+          await tester.pumpWidget(const SizedBox());
+        });
+      }
+    }
+
     for (final failed in [false, true]) {
       testWidgets('editing $field retires the previous test failed=$failed', (
         tester,
@@ -652,6 +734,7 @@ void main() {
     model = 'new-model';
     phase = 'writing';
     await tester.enterText(input, model);
+    await tester.pump(); // Use the Connect action for the edited model.
     await tester.tap(connect);
     await tester.pumpAndSettle();
     expect(records.writes, 0);

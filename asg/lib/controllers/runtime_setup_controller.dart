@@ -718,7 +718,7 @@ class RuntimeSetupController extends BaseController {
       throw StateError('Scan and select a compatible checkpoint first.');
     }
     _requireAvailableRuntime();
-    _loadSavedConnection();
+    final initial = _loadSavedConnection().config;
     // Revalidate immediately before launch, in case files changed after scanning.
     final validated = await _scan(candidate.path);
     if (_startupCancelled) return;
@@ -798,7 +798,11 @@ class RuntimeSetupController extends BaseController {
           (!waitingForIdle || result.idle) &&
           result.model == candidate.name &&
           result.modelPath == candidate.path) {
-        final savedConfig = await _saveConnection(config, managed: true);
+        final savedConfig = await _saveConnection(
+          config,
+          initial: initial,
+          managed: true,
+        );
         if (_startupCancelled) return;
         if (savedConfig == null || !host.ownsProcess) break;
         _connectionConfig = savedConfig;
@@ -867,7 +871,7 @@ class RuntimeSetupController extends BaseController {
         'Invalid connection settings. Use a local HTTP URL without credentials, query or fragment and a nonempty model ID.',
       );
     }
-    _loadSavedConnection();
+    final initial = _loadSavedConnection().config;
     final result = await connection.check(config);
     if (isDisposed || generation != _stopGeneration) return;
     if (!result.ready || result.model != config.model) {
@@ -880,7 +884,7 @@ class RuntimeSetupController extends BaseController {
         'The runtime is busy. Wait for its current request to finish, then retry Connect & save.',
       );
     }
-    final savedConfig = await _saveConnection(config);
+    final savedConfig = await _saveConnection(config, initial: initial);
     // A write already dispatched before Stop or disposal may complete.
     // Its health check can no longer establish a live connection.
     if (savedConfig == null || isDisposed || generation != _stopGeneration) {
@@ -919,6 +923,7 @@ class RuntimeSetupController extends BaseController {
 
   Future<LocalModelConfig?> _saveConnection(
     LocalModelConfig config, {
+    required LocalModelConfig initial,
     bool managed = false,
   }) async {
     final generation = _stopGeneration;
@@ -928,9 +933,17 @@ class RuntimeSetupController extends BaseController {
         _pendingStops != 0 ||
         (managed && !host.ownsProcess);
 
-    // Setup changes only the connection. Reload at save time to retain settings
-    // changed during health verification or model loading.
+    // Merge newer preferences, but never replace a connection another action
+    // selected while this one was launching or checking the runtime.
     final previous = _loadSavedConnection();
+    if (withdrawn()) return null;
+    if (previous.config.baseUrl != initial.baseUrl ||
+        previous.config.model != initial.model) {
+      _status = 'Project chat connection unchanged.';
+      const message =
+          'The saved model connection changed. Reopen setup to review the current settings before retrying.';
+      throw StateError(managed ? '$message Stop is available.' : message);
+    }
     final saved = LocalModelConfig(
       baseUrl: config.baseUrl,
       model: config.model,
@@ -938,7 +951,6 @@ class RuntimeSetupController extends BaseController {
       disablePrototypeEdits: previous.config.disablePrototypeEdits,
     );
     try {
-      if (withdrawn()) return null;
       if (modelStore.records is ConditionalRecordStorage) {
         // The session cache may lag another writer. Compare the exact record
         // and recheck runtime ownership inside the storage transaction.
