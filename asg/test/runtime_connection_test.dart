@@ -12,7 +12,7 @@ import 'package:http/testing.dart';
 
 void main() {
   test(
-    'duplicate raw health metadata fails closed without leaking values',
+    'duplicate keys or explicit errors invalidate health metadata privately',
     () async {
       for (final raw in [
         '{"status":"loading","status":"ready","model":"private-sentinel"}',
@@ -22,6 +22,22 @@ void main() {
         '{"status":"ready","model_path":"/wrong","model_path":"/private-sentinel"}',
         '{"status":"ready","phase":"thinking","phase":"idle"}',
         '{"status":"ready","metadata":{"id":"private-sentinel","id":"private-sentinel"}}',
+        '{"status":"ready","model":"private-sentinel","code":"request_token_limit"}',
+        for (final error in [
+          {'message': 'private-sentinel'},
+          false,
+          0,
+          '',
+        ])
+          jsonEncode({
+            'error': error,
+            'status': 'ready',
+            'phase': 'idle',
+            'model': 'private-sentinel',
+            'model_path': '/private-sentinel',
+            'backend': 'mlx',
+            'device': 'metal',
+          }),
       ]) {
         var requests = 0;
         final connection = RuntimeConnection(

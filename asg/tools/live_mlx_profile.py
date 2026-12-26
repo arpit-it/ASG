@@ -201,18 +201,43 @@ def archive_marker_prompt(records):
     )
 
 
+def validate_success_envelope(value):
+    if not isinstance(value, dict):
+        raise ValueError('Invalid response envelope')
+    if value.get('error') is not None or value.get('code') == 'request_token_limit':
+        raise ValueError('Request refused')
+
+
+def discover(path):
+    status, value = call(path)
+    validate_success_envelope(value)
+    # Legacy bridges can omit status. An explicit failure is never readiness.
+    if status != 200 or value.get('status', 'ready') != 'ready':
+        raise ValueError('Runtime discovery failed')
+    return value
+
+
+def selected_health(*, allow_busy=False):
+    health = discover('/health')
+    if (health.get('model'), health.get('backend'), health.get('device')) != (
+            args.model, 'mlx', 'metal'):
+        raise ValueError('Unexpected runtime')
+    if not allow_busy and health.get('phase') != 'idle':
+        raise ValueError('Runtime is not idle')
+    if args.require_bridge_source:
+        require_matching_bridge_source(health)
+    return health
+
+
 def validate_completion(value, *, streaming=False):
     # Legacy events may omit identity. A present identity must never contradict
     # the selected request; matching text still cannot authenticate the weights.
-    if not isinstance(value, dict):
-        raise ValueError('Invalid response envelope')
+    validate_success_envelope(value)
     if args.require_response_model and 'model' not in value:
         raise ValueError('Missing required response identity')
     if 'model' in value and (not isinstance(value['model'], str)
                              or value['model'] != args.model):
         raise ValueError('Invalid response identity')
-    if value.get('error') is not None or value.get('code') == 'request_token_limit':
-        raise ValueError('Completion refused')
     for choice in value.get('choices', []):
         reason = choice.get('finish_reason')
         if reason != 'stop' and not (streaming and reason is None):
@@ -316,12 +341,10 @@ def run():
     if not __debug__:
         raise RuntimeError('Assertions must be enabled')
     report = {'schema_version': 1, 'scope': 'Observed isolated selected-checkpoint MLX regression only; no verified total context, model identity authentication, app/manual acceptance, larger model or other platform support.', 'source_revision': args.source_revision, 'host': platform.mac_ver()[0], 'architecture': platform.machine(), 'dependencies': {n: importlib.metadata.version(n) for n in ['mlx', 'mlx-lm', 'transformers', 'tokenizers']}, 'checks': {}}
-    status, h = call('/health')
-    assert status == 200 and h['backend'] == 'mlx' and (h['device'] == 'metal') and (h['phase'] == 'idle')
+    h = selected_health()
     if args.require_bridge_source:
-        report['bridge_source_sha256'] = require_matching_bridge_source(h)
-    status, inv = call('/v1/models')
-    assert status == 200
+        report['bridge_source_sha256'] = h['bridge_source_sha256']
+    inv = discover('/v1/models')
     assert inv['data'][0]['id'] == args.model
     require_limits = inv['data'][0]['asg_request_limits']
     assert require_limits == {'schema_version': 1, 'max_input_tokens': 4096, 'max_output_tokens': 4096, 'checkpoint_context_tokens': require_limits['checkpoint_context_tokens']}
@@ -331,7 +354,6 @@ def run():
     report['advertised_limits'] = require_limits
     folder = args.checkpoint
     assert folder.is_dir() and (not folder.is_symlink())
-    assert h['model'] == args.model
     report['requested_model'] = args.model
     report['response_identity_policy'] = 'required-exact' if args.require_response_model else 'legacy-optional'
     report['response_identity_scope'] = (
@@ -372,11 +394,7 @@ def run():
             {**expected_refusal, 'code': 'request_token_limit', 'reason': 'input_ceiling'},
         )
         refusal_seconds = round(time.monotonic() - start, 3)
-        status, health_after = call('/health')
-        assert status == 200 and (health_after.get('model'), health_after.get('backend'),
-                                  health_after.get('device'), health_after.get('phase')) == (
-            args.model, 'mlx', 'metal', 'idle')
-        require_matching_bridge_source(health_after)
+        selected_health()
         report['checks']['input_limit'] = {
             'http_status': 400, 'seconds': refusal_seconds,
             'prompt_sha256': hashlib.sha256(prompt.encode()).hexdigest(),
@@ -449,7 +467,7 @@ def run():
     assert observed
     start = time.monotonic()
     while time.monotonic() - start < 15:
-        status, h = call('/health')
+        h = selected_health(allow_busy=True)
         if h['phase'] == 'idle':
             break
         time.sleep(0.1)
