@@ -353,6 +353,57 @@ void main() {
     },
   );
 
+  for (final label in ['Save', 'Inspect draft model ID', 'Close']) {
+    testWidgets('retired settings ignores $label after reopening', (
+      tester,
+    ) async {
+      final records = PresetRecords();
+      var inspections = 0;
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      final host = tester.element(find.byType(Scaffold));
+      void open() {
+        showDialog<void>(
+          context: host,
+          builder: (_) => ModelSettings(
+            store: ModelSettingsStore(records),
+            inspectInventory: (_) async {
+              inspections++;
+              return 'checked';
+            },
+          ),
+        );
+      }
+
+      VoidCallback button(String text) => tester
+          .widget<ButtonStyleButton>(
+            find.ancestor(
+              of: find.text(text),
+              matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+            ),
+          )
+          .onPressed!;
+      open();
+      await tester.pumpAndSettle();
+      final stale = button(label);
+      button('Close')();
+      open();
+      await tester.pump();
+      stale();
+      await tester.pumpAndSettle();
+      expect(records.writes, 0);
+      expect(inspections, 0);
+      expect(find.byType(ModelSettings), findsOneWidget);
+      button(label)();
+      await tester.pumpAndSettle();
+      expect(inspections, label == 'Inspect draft model ID' ? 1 : 0);
+      expect(records.writes, label == 'Save' ? 1 : 0);
+      expect(
+        find.byType(ModelSettings),
+        label == 'Close' ? findsNothing : findsOneWidget,
+      );
+    });
+  }
+
   for (final replace in [false, true]) {
     for (final path in ['different', 'same', 'return']) {
       testWidgets(
