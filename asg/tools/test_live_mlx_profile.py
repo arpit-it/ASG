@@ -662,10 +662,11 @@ class ProbeIdentityTest(unittest.TestCase):
         source = {name: hashlib.sha256(SCRIPT.with_name(name).read_bytes()).hexdigest()
                   for name in ('qwen_server.py', 'qwen_backends.py')}
         posts = ['input-limit', 'json', 'structured', 'disconnect']
-        checks = ['health', 'models', 'input-limit', 'disconnect']
+        checks = ['health', 'models', 'input-limit', 'models', 'disconnect']
         for target, status, change in (
             ('health', 200, {'model': 'PRIVATE_OTHER'}),
             ('health', 200, {'status': 'loading'}),
+            ('health', 200, {'streaming': False}),
             ('health', 200, {'error': False}),
             ('health', 200, {'code': 'request_token_limit'}),
             ('models', 200, {'error': 'PRIVATE_ERROR'}),
@@ -673,7 +674,10 @@ class ProbeIdentityTest(unittest.TestCase):
             ('models', 200, {'status': 'failed'}),
             ('input-limit', 200, {'error': 'PRIVATE_ERROR'}),
             ('input-limit', 200, {'status': None}),
+            ('input-limit', 200, {'streaming': None}),
             ('disconnect', 503, {}),
+            ('disconnect', 200, {'streaming': 1}),
+            ('disconnect', 200, {'streaming': 'false'}),
             ('disconnect', 200, {'model': 'PRIVATE_OTHER'}),
             ('disconnect', 200, {'device': 'cpu'}),
             ('disconnect', 200, {'backend': 'torch'}),
@@ -698,6 +702,40 @@ class ProbeIdentityTest(unittest.TestCase):
                 self.assertEqual(seen, posts[:posts.index(target) + 1] if target in posts else [])
                 self.assertNotIn(b'PRIVATE', result.stderr + result.stdout)
                 self.assertNotIn(b'Traceback', result.stderr)
+
+    def test_recovery_rechecks_model_and_typed_limits_before_retry(self):
+        source = {name: hashlib.sha256(SCRIPT.with_name(name).read_bytes()).hexdigest()
+                  for name in ('qwen_server.py', 'qwen_backends.py')}
+        for target, change, limits in (
+            ('input-limit', {'error': 'PRIVATE_FAILURE'}, {}),
+            ('input-limit', {}, {'schema_version': True}),
+            ('input-limit', {}, {'max_input_tokens': 7}),
+            ('disconnect', {'id': 'PRIVATE_OTHER'}, {}),
+            ('disconnect', {'status': 'loading'}, {}),
+            ('disconnect', {}, {'max_output_tokens': 4096.0}),
+            ('disconnect', {}, {'checkpoint_context_tokens': 8192}),
+        ):
+            with self.subTest(target=target, change=change, limits=limits), tempfile.TemporaryDirectory() as folder:
+                observed = []
+
+                def discovery(stage, value):
+                    if stage == 'models' and observed[-1] == target:
+                        entry = value['data'][0]
+                        entry.update(change)
+                        entry['asg_request_limits'].update(limits)
+                    observed.append(stage)
+                    return 200
+
+                result, output, seen = self.probe(folder, bridge_source=source, input_limit=True,
+                    require_bridge_source=True, require_response_model=True, discovery=discovery)
+                self.assertEqual(seen, ['input-limit'] if target == 'input-limit' else
+                                 ['input-limit', 'json', 'structured', 'disconnect'])
+                self.assertEqual(observed[-2:], [target, 'models'])
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(output.exists())
+                self.assertIn(f"failed at {target.replace('-', '_')};".encode(), result.stderr)
+                for private in (b'PRIVATE', folder.encode(), b'Traceback'):
+                    self.assertNotIn(private, result.stdout + result.stderr)
 
     def test_profile_requires_one_ready_model_before_completions(self):
         def conflicting(entry):
@@ -739,6 +777,8 @@ class ProbeIdentityTest(unittest.TestCase):
             value.update(error=None, status='ready')
             if stage == 'models':
                 value['data'][0].update(error=None, status='ready')
+            else:
+                value['streaming'] = True
             if stage == 'disconnect' and observed.count(stage) == 1:
                 value['phase'] = 'writing'
             return 200
@@ -747,7 +787,7 @@ class ProbeIdentityTest(unittest.TestCase):
             result, output, seen = self.probe(folder, discovery=discovery)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue(output.exists())
-            self.assertEqual(observed, ['health', 'models', 'disconnect', 'disconnect'])
+            self.assertEqual(observed, ['health', 'models', 'disconnect', 'disconnect', 'models'])
             self.assertEqual(seen, ['json', 'structured', 'disconnect', 'retry'])
 
     def test_contradictory_completions_do_not_publish_profiles(self):

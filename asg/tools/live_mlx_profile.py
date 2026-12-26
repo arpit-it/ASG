@@ -223,7 +223,7 @@ def discover(path):
     return value
 
 
-def selected_model():
+def selected_limits(expected=None):
     # This probe targets a single-model bridge. Never choose among records
     # that could disagree about the selected model or its request limits.
     records = discover('/v1/models').get('data')
@@ -233,7 +233,20 @@ def selected_model():
     validate_discovery(entry)
     if entry.get('id') != args.model:
         raise ValueError('Unexpected model')
-    return entry
+    limits = entry.get('asg_request_limits')
+    if not isinstance(limits, dict):
+        raise ValueError('Missing model limits')
+    # Validate types on every read. Dict equality alone treats True as 1
+    # and accepts floating-point values for integer token counts.
+    fixed = {'schema_version': 1, 'max_input_tokens': 4096, 'max_output_tokens': 4096}
+    context = limits.get('checkpoint_context_tokens')
+    if (limits != {**fixed, 'checkpoint_context_tokens': context}
+            or any(type(limits[key]) is not int for key in fixed)
+            or (context is not None and (type(context) is not int or not 0 < context <= 9007199254740991))):
+        raise ValueError('Invalid model limits')
+    if expected is not None and limits != expected:
+        raise ValueError('Model limits changed during recovery')
+    return limits
 
 
 def selected_health(*, allow_busy=False):
@@ -241,6 +254,8 @@ def selected_health(*, allow_busy=False):
     if (health.get('model'), health.get('backend'), health.get('device')) != (
             args.model, 'mlx', 'metal'):
         raise ValueError('Unexpected runtime')
+    if health.get('streaming', True) is not True:
+        raise ValueError('Runtime does not confirm streaming')
     if not allow_busy and health.get('phase') != 'idle':
         raise ValueError('Runtime is not idle')
     if args.require_bridge_source:
@@ -381,12 +396,7 @@ def run():
     h = selected_health()
     if args.require_bridge_source:
         report['bridge_source_sha256'] = h['bridge_source_sha256']
-    require_limits = selected_model()['asg_request_limits']
-    assert require_limits == {'schema_version': 1, 'max_input_tokens': 4096, 'max_output_tokens': 4096, 'checkpoint_context_tokens': require_limits['checkpoint_context_tokens']}
-    assert all(type(require_limits[k]) is int for k in ('schema_version', 'max_input_tokens', 'max_output_tokens'))
-    context = require_limits['checkpoint_context_tokens']
-    assert context is None or (type(context) is int and 0 < context <= 9007199254740991)
-    report['advertised_limits'] = require_limits
+    report['advertised_limits'] = selected_limits()
     folder = args.checkpoint
     assert folder.is_dir() and (not folder.is_symlink())
     report['requested_model'] = args.model
@@ -434,6 +444,7 @@ def run():
         )
         refusal_seconds = round(time.monotonic() - start, 3)
         selected_health()
+        selected_limits(expected=report['advertised_limits'])
         report['checks']['input_limit'] = {
             'http_status': 400, 'seconds': refusal_seconds,
             'prompt_sha256': hashlib.sha256(prompt.encode()).hexdigest(),
@@ -512,6 +523,7 @@ def run():
         time.sleep(0.1)
     assert h['phase'] == 'idle' and time.monotonic() - start < 15
     report['checks']['disconnect'] = {'idle_seconds': round(time.monotonic() - start, 3), 'scope': 'Client disconnect observed; not a native-kernel preemption or process-tree guarantee.'}
+    selected_limits(expected=report['advertised_limits'])
     failure_stage = 'retry'
     status, result = call('/v1/chat/completions', request('Reply with exactly the single word READY.', 32))
     validate_completion(result)

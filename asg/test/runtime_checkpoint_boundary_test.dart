@@ -4,11 +4,109 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:asg/models/runtime_setup.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-import 'runtime_setup_test.dart' show ScanningRuntimeHost;
+import 'runtime_setup_test.dart'
+    show FakeRuntimeHost, ScanningRuntimeHost, controller;
+
+const _pointer =
+    'version https://git-lfs.github.com/spec/v1\n'
+    'oid sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n'
+    'size 2048\n';
+
+Future<Directory> _completeCheckpoint() async {
+  final root = await Directory.systemTemp.createTemp('asg-private-tokenizer-');
+  addTearDown(() => root.delete(recursive: true));
+  await File('${root.path}/config.json').writeAsString(
+    jsonEncode({
+      'architectures': ['Qwen3_5ForConditionalGeneration'],
+    }),
+  );
+  for (final name in ['tokenizer.json', 'tokenizer_config.json']) {
+    await File('${root.path}/$name').writeAsString('{}');
+  }
+  await File('${root.path}/model.safetensors')
+      .writeAsBytes(List.filled(1024, 0));
+  return root;
+}
+
+class _ScanOnlyHost extends FakeRuntimeHost {
+  final _scanner = ScanningRuntimeHost();
+  int scans = 0, starts = 0;
+
+  @override
+  Future<List<ModelCandidate>> scan(String path) {
+    scans++;
+    return _scanner.scan(path);
+  }
+
+  @override
+  Future<void> start(RuntimeSetup setup, String modelId) async {
+    starts++;
+  }
+}
 
 void main() {
+  for (final name in ['tokenizer.json', 'tokenizer_config.json']) {
+    for (final (kind, content) in [('empty', ''), ('Git LFS', _pointer)]) {
+      test(
+        'tokenizer placeholder in $name ($kind) blocks selection until repaired',
+        () async {
+          final root = await _completeCheckpoint();
+          final file = File('${root.path}/$name');
+          await file.writeAsString(content);
+          final host = ScanningRuntimeHost();
+          final rejected = (await host.scan(root.path)).single;
+          expect(rejected.supported, isFalse);
+          expect(rejected.weightBytes, isNull);
+          expect(rejected.detail.toLowerCase(), contains('tokenizer'));
+          expect(rejected.detail, isNot(contains('asg-private-tokenizer')));
+          expect(rejected.detail, isNot(contains('0123456789abcdef')));
+          expect(await file.readAsString(), content);
+
+          // A real tokenizer can be much larger than the header check.
+          await file.writeAsString(jsonEncode({'data': 'x' * 65536}));
+          final repaired = (await host.scan(root.path)).single;
+          expect(repaired.supported, isTrue);
+          expect(repaired.weightBytes, 1024);
+          expect(host.ownsProcess, isFalse);
+        },
+      );
+    }
+  }
+
+  test(
+    'Start rescans a tokenizer placeholder before saving or launching',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final root = await _completeCheckpoint();
+      final host = _ScanOnlyHost();
+      final setup = await controller(host);
+      addTearDown(setup.dispose);
+      await setup.inspect(root.path);
+      expect(setup.selected?.weightBytes, 1024);
+
+      final file = File('${root.path}/tokenizer.json');
+      await file.writeAsString(_pointer);
+      await setup.start(const RuntimeSetup(python: '/python'));
+      expect((host.scans, host.starts, prefs.getKeys().length), (2, 0, 0));
+      expect(setup.selected, isNull);
+      expect(setup.candidates, isEmpty);
+      expect(setup.error, contains('Scan'));
+      expect(await file.readAsString(), _pointer);
+
+      await file.writeAsString('{}');
+      await setup.inspect(root.path);
+      expect(setup.error, isNull);
+      expect(setup.selected?.weightBytes, 1024);
+      expect(host.starts, 0);
+      expect(prefs.getKeys(), isEmpty);
+    },
+  );
+
   for (final dangling in [true, false]) {
     test(
       '${dangling ? 'dangling link' : 'directory'} at weight index blocks standalone fallback',
