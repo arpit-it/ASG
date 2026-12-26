@@ -17,18 +17,13 @@ class ModelRequestProvenance {
   final String? responseModel;
 
   ModelRequestProvenance withResponseModel(String? value) {
-    if (value == null || !_validModelId(value)) return this;
+    if (value == null || !LocalModelConfig.isValidModelId(value)) return this;
     return ModelRequestProvenance(
       model: model,
       outputTokens: outputTokens,
       responseModel: value,
     );
   }
-
-  static bool _validModelId(String value) =>
-      value.trim().isNotEmpty &&
-      value.length <= 4096 &&
-      !RegExp(r'[\x00-\x1f\x7f]').hasMatch(value);
 
   factory ModelRequestProvenance.fromConfig(LocalModelConfig config) {
     config.endpoint;
@@ -42,10 +37,9 @@ class ModelRequestProvenance {
   }
 
   void validate() {
-    if ((responseModel != null && !_validModelId(responseModel!)) ||
-        model.trim().isEmpty ||
-        model.length > 4096 ||
-        RegExp(r'[\x00-\x1f\x7f]').hasMatch(model) ||
+    final response = responseModel;
+    if (!LocalModelConfig.isValidModelId(model) ||
+        (response != null && !LocalModelConfig.isValidModelId(response)) ||
         ![
           ...LocalModelConfig.chatTokenOptions,
           sourceOutputTokens,
@@ -60,8 +54,7 @@ class ModelRequestProvenance {
         !(value['version'] == 1 && value.length == 3 ||
             value['version'] == 2 &&
                 value.length == 4 &&
-                value['responseModel'] is String &&
-                _validModelId(value['responseModel'] as String)) ||
+                value['responseModel'] is String) ||
         value['model'] is! String ||
         value['outputTokens'] is! int) {
       throw const FormatException('Invalid saved model request provenance.');
