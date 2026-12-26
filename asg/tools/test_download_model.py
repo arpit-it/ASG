@@ -206,6 +206,54 @@ class DownloadTests(unittest.TestCase):
                         else:
                             self.assertFalse(target.exists())
 
+    def test_native_metadata_limits_before_preparing_new_or_resumed_download(self):
+        class Prepared(Exception):
+            pass
+
+        for prefix in ('', 'one/two/three/'):
+            for field, limit in [('config.json', 1024 ** 2),
+                                 ('model.safetensors.index.json', 8 * 1024 ** 2)]:
+                for resume in (False, True):
+                    with (self.subTest(prefix=prefix, field=field, resume=resume),
+                          tempfile.TemporaryDirectory() as root):
+                        target = Path(root) / 'model'
+                        payload = target / 'model.safetensors'
+                        marker = target / module.MARKER
+                        if resume:
+                            module.prepare_destination(target, 'owner/model', 'a' * 40, False)
+                            saved = marker.read_bytes()
+                            payload.write_bytes(b'partial')
+                        hub = self.hub(lambda **kw: self.fail('Unexpected transfer'))
+                        info = hub.HfApi().model_info()
+                        names = ['model.safetensors', 'config.json', 'tokenizer.json',
+                                 'tokenizer_config.json']
+                        info.siblings = [types.SimpleNamespace(rfilename=prefix + n, size=1024)
+                                         for n in names if n != field]
+                        record = types.SimpleNamespace(rfilename=prefix + field, size=limit + 1)
+                        info.siblings.append(record)
+
+                        def attempt():
+                            module.transfer('owner/model', 'main', target, resume, hub,
+                                            emit=lambda *a, **kw: self.fail('Unexpected progress'))
+
+                        with patch.object(module, 'prepare_destination', side_effect=Prepared) as prepare:
+                            with self.assertRaises(module.InvalidCheckpointMetadata):
+                                attempt()
+                            prepare.assert_not_called()
+                            if resume:
+                                self.assertEqual(marker.read_bytes(), saved)
+                                self.assertEqual(payload.read_bytes(), b'partial')
+                            else:
+                                self.assertFalse(target.exists())
+                            record.size = limit
+                            with self.assertRaises(Prepared):
+                                attempt()
+                            record.size = limit + 1
+                            info.siblings.extend(types.SimpleNamespace(rfilename='valid/' + n, size=1024)
+                                                 for n in names)
+                            with self.assertRaises(Prepared):
+                                attempt()
+
     def test_nested_metadata_refusal_preserves_destination_and_retry(self):
         prefix = 'PRIVATE/variant/'
         metadata = ('config.json', 'tokenizer.json', 'tokenizer_config.json',
