@@ -840,6 +840,88 @@ void main() {
     }
   }
 
+  for (final (preferred, change) in [
+    (true, 'covered'),
+    (false, 'covered'),
+    (true, 'mode changed'),
+    (false, 'mode changed'),
+    (false, 'filtered out'),
+    (false, 'filter restored'),
+    (true, 'mode restored'),
+  ]) {
+    final label = preferred ? 'Check preferred models' : 'Check source';
+    testWidgets('$label ignores a stale button when $change', (tester) async {
+      tester.view.physicalSize = const Size(900, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final repos = ModelCatalogController.preferredRepositories;
+      final service = PreferredCatalogService({
+        for (final repo in repos) repo: metadata(),
+      });
+      var probes = 0;
+      final c = ModelCatalogController(
+        service: service,
+        probe: () async {
+          probes++;
+          return host;
+        },
+      );
+      await tester.pumpWidget(
+        MaterialApp(home: ModelCatalogScreen(controller: c)),
+      );
+      await tester.pumpAndSettle();
+      expect(service.calls, 0);
+      final selected = codingModelCatalog.firstWhere(
+        (e) => e.repository == repos.first,
+      );
+      await c.check(selected);
+      await tester.pumpAndSettle();
+      expect(c.entries.single, same(selected));
+      final known = c.metadata(selected)!;
+      final action = find.widgetWithText(OutlinedButton, label);
+      final stale = tester.widget<OutlinedButton>(action).onPressed!;
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      switch (change) {
+        case 'covered':
+          unawaited(
+            navigator.push<void>(
+              MaterialPageRoute(builder: (_) => const Scaffold()),
+            ),
+          );
+          await tester.pumpAndSettle();
+        case 'mode changed':
+          c.showPreferredOnly(false);
+          expect(c.entries, contains(selected));
+        case 'filtered out':
+          c.search('no matches anywhere');
+          expect(c.entries, isEmpty);
+        case 'filter restored':
+          c.search('no matches anywhere');
+          c.search('');
+        case 'mode restored':
+          c.showPreferredOnly(false);
+          c.showPreferredOnly(true);
+      }
+      service.values[repos.first] = metadata(pinnedRevision: 'b' * 40);
+      stale();
+      expect(c.metadata(selected), same(known));
+      await tester.pumpAndSettle();
+      expect(service.calls, 1);
+      expect(probes, 1);
+      expect(c.metadata(selected), same(known));
+
+      if (change == 'covered') navigator.pop();
+      c.showPreferredOnly(true);
+      c.search('');
+      await tester.pumpAndSettle();
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(service.calls, preferred ? 3 : 2);
+      expect(c.metadata(selected)?.revision, 'b' * 40);
+    });
+  }
+
   testWidgets('only an explicit current search submits the visible text', (
     tester,
   ) async {
@@ -1596,6 +1678,36 @@ void main() {
       await tester.pumpAndSettle();
       expect(choose, findsOneWidget);
       await reveal(tester, choose);
+      final known = c.metadata(preferred)!;
+      for (final (filter, restore) in [
+        (true, false),
+        (false, false),
+        (true, true),
+        (false, true),
+      ]) {
+        final previous = tester.widget<FilledButton>(choose).onPressed!;
+        if (filter) {
+          c.search('no matches anywhere');
+          expect(c.entries, isEmpty);
+          if (restore) c.search('');
+        } else {
+          c.showPreferredOnly(false);
+          expect(c.entries, contains(preferred));
+          if (restore) c.showPreferredOnly(true);
+        }
+        expect(c.metadata(preferred), same(known));
+        previous();
+        await tester.pumpAndSettle();
+        expect(
+          find.byType(ModelCatalogScreen),
+          findsOneWidget,
+          reason: 'filter=$filter, restore=$restore',
+        );
+        c.search('');
+        c.showPreferredOnly(true);
+        await tester.pumpAndSettle();
+        await reveal(tester, choose);
+      }
       final current = tester.widget<FilledButton>(choose).onPressed!;
       await tester.tap(choose);
       // A queued second press must not dismiss Runtime Setup.

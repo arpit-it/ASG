@@ -36,6 +36,20 @@ class _ModelCatalogScreenState extends State<ModelCatalogScreen> {
     super.dispose();
   }
 
+  bool _currentRoute(ModelCatalogController owner) =>
+      mounted &&
+      identical(owner, controller) &&
+      ModalRoute.of(context)?.isCurrent == true;
+
+  VoidCallback? _onCurrentRoute(Future<void> Function()? action) {
+    if (action == null) return null;
+    final owner = controller;
+    return () async {
+      if (!_currentRoute(owner)) return;
+      await action();
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final host = controller.hardware;
@@ -118,9 +132,7 @@ class _ModelCatalogScreenState extends State<ModelCatalogScreen> {
               ),
               if (controller.preferredOnly) ...[
                 OutlinedButton(
-                  onPressed: controller.busy
-                      ? null
-                      : controller.refreshPreferred,
+                  onPressed: _onCurrentRoute(controller.sourceCheckAction()),
                   child: const Text('Check preferred models'),
                 ),
                 const Text(
@@ -140,15 +152,7 @@ class _ModelCatalogScreenState extends State<ModelCatalogScreen> {
                 Align(
                   alignment: Alignment.centerLeft,
                   child: OutlinedButton.icon(
-                    onPressed: discover == null
-                        ? null
-                        : () async {
-                            if (!mounted ||
-                                ModalRoute.of(context)?.isCurrent != true) {
-                              return;
-                            }
-                            await discover();
-                          },
+                    onPressed: _onCurrentRoute(discover),
                     icon: const Icon(Icons.search),
                     label: const Text('Search Hugging Face · MLX 4-bit'),
                   ),
@@ -207,9 +211,10 @@ class _ModelCatalogScreenState extends State<ModelCatalogScreen> {
   }
 
   Widget card(BuildContext context, ModelCatalogEntry entry) {
-    final info = controller.metadata(entry),
-        assessment = controller.assessment(entry);
-    final error = controller.error(entry);
+    final owner = controller;
+    final info = owner.metadata(entry), assessment = owner.assessment(entry);
+    final error = owner.error(entry);
+    final choose = owner.choiceAction(entry);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(20),
@@ -274,9 +279,9 @@ class _ModelCatalogScreenState extends State<ModelCatalogScreen> {
               children: [
                 OutlinedButton(
                   key: ValueKey('check-${entry.repository}'),
-                  onPressed: controller.busy
-                      ? null
-                      : () => controller.check(entry),
+                  onPressed: _onCurrentRoute(
+                    controller.sourceCheckAction(entry: entry),
+                  ),
                   child: Text(
                     controller.checking == entry.repository
                         ? 'Checking source…'
@@ -288,11 +293,10 @@ class _ModelCatalogScreenState extends State<ModelCatalogScreen> {
                   onPressed: controller.busy || !assessment.canChoose
                       ? null
                       : () {
-                          final choice = controller.choose(entry);
+                          final choice = choose();
                           if (choice == null ||
                               !identical(choice.metadata, info) ||
-                              !context.mounted ||
-                              ModalRoute.of(context)?.isCurrent != true) {
+                              !_currentRoute(owner)) {
                             return;
                           }
                           Navigator.pop(context, choice);
