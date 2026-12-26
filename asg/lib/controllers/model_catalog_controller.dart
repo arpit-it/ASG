@@ -284,7 +284,8 @@ class ModelCatalogController extends BaseController {
               when const {
                 'Required model artifacts are empty. Choose a complete checkpoint.',
                 'This repository has no complete model artifacts. Documentation-only GitHub projects are not downloadable checkpoints.',
-                'Weight index references missing or invalid shards.',
+                ModelCatalogFailure.invalidShards,
+                ModelCatalogFailure.blankTensorName,
                 'Missing weight index or standalone model.safetensors.',
               }.contains(message) =>
             message,

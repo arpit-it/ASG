@@ -47,6 +47,7 @@ class NativeModelDownloader {
     final done = Completer<void>();
     _finished = done.future;
     StreamSubscription<List<int>>? output, errors;
+    String? failure;
     try {
       if (prepare != null) {
         try {
@@ -82,6 +83,7 @@ class NativeModelDownloader {
       _process = process;
       // Bounded incremental framing: arbitrary output cannot grow a line buffer.
       var line = '', overflow = false;
+      var metadataRefused = false, receivedProgress = false;
       final outputDone = Completer<void>(), errorsDone = Completer<void>();
       output = process.stdout.listen(
         (chunk) {
@@ -90,7 +92,12 @@ class NativeModelDownloader {
               if (!overflow && _interruption == null) {
                 final parsed = ModelDownloadProgress.parse(line);
                 if (parsed != null) {
+                  receivedProgress = true;
                   _publish(parsed);
+                } else if (line ==
+                    '{"v":1,"event":"invalid_checkpoint_metadata"}') {
+                  // Wait for a failed exit so Stop or a timeout takes priority.
+                  metadataRefused = true;
                 } else if (line == '{"v":1,"event":"missing_dependency"}') {
                   _publish(
                     progress.withPhase(
@@ -151,8 +158,12 @@ class NativeModelDownloader {
         throw const DownloadInterrupted();
       }
       if (code != 0) {
+        // Only a pre-transfer refusal can promise partial files are unchanged.
+        failure = metadataRefused && !receivedProgress
+            ? ModelDownloadProgress.invalidCheckpointMetadata
+            : progress.problem;
         throw StateError(
-          progress.problem ?? 'Download failed. Verify Python dependencies, network, permissions and the matching partial-download destination, then Resume.',
+          failure ?? 'Download failed. Verify Python dependencies, network, permissions and the matching partial-download destination, then Resume.',
         );
       }
       _publish(
@@ -168,7 +179,10 @@ class NativeModelDownloader {
       _publish(
         progress.withPhase(
           DownloadPhase.failed,
-          problem: progress.problem ?? ModelDownloadProgress.transferFailure,
+          problem:
+              failure ??
+              progress.problem ??
+              ModelDownloadProgress.transferFailure,
         ),
       );
       rethrow;

@@ -20,6 +20,8 @@ enum DownloadPhase {
 class ModelDownloadProgress {
   static const missingDependency =
       'Selected Python needs huggingface_hub. Choose an existing MLX environment or install it in your selected environment.';
+  static const invalidCheckpointMetadata =
+      'Checkpoint metadata is invalid. Choose a complete model or another revision. Any partial files are unchanged.';
   static const transferFailure =
       'Download failed. Check Python dependencies, network and destination. Resume retains matching partial files.';
 
@@ -30,7 +32,10 @@ class ModelDownloadProgress {
     this.total,
     this.bytesPerSecond = 0,
     String? problem,
-  }) : problem = problem == null || problem == missingDependency
+  }) : problem =
+           problem == null ||
+               problem == missingDependency ||
+               problem == invalidCheckpointMetadata
            ? problem
            : transferFailure;
   final DownloadPhase phase;

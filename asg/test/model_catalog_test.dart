@@ -1221,6 +1221,77 @@ void main() {
       expect(seen.any((r) => r.url.path.endsWith('.safetensors')), false);
     },
   );
+  const blankName =
+      'Weight index contains a blank tensor name. Choose a complete checkpoint.';
+  for (final (label, name, shard, guidance) in [
+    ('empty name', '', 'model.safetensors', blankName),
+    ('whitespace name', ' \t ', 'model.safetensors', blankName),
+    (
+      'missing shard',
+      'key',
+      'private.safetensors',
+      'Weight index references missing or invalid shards.',
+    ),
+  ]) {
+    test(
+      'invalid weight index retires the old choice until corrected: $label',
+      () async {
+        final doc = api();
+        (doc['siblings'] as List).add({
+          'rfilename': 'model.safetensors.index.json',
+          'size': 120,
+        });
+        final paths = <String>[];
+        final pinned = '/${entry.repository}/resolve/$revision';
+        final indexReads = [
+          '/api/models/${entry.repository}',
+          '$pinned/model.safetensors.index.json',
+        ];
+        var invalid = false;
+        final service = ModelCatalogService(
+          client: MockClient((r) async {
+            paths.add(r.url.path);
+            if (r.url.path.startsWith('/api/')) return response(doc);
+            if (r.url.path.endsWith('index.json')) {
+              return response({
+                'weight_map': {
+                  'private.tensor': 'model.safetensors',
+                  if (invalid)
+                    name: shard
+                  else
+                    ' private.tensor ': 'model.safetensors',
+                },
+              });
+            }
+            return response(config());
+          }),
+        );
+        final catalog = ModelCatalogController(
+          service: service,
+          probe: () async => host,
+        );
+        addTearDown(catalog.dispose);
+        await catalog.initialize();
+        await catalog.check(entry);
+        expect(catalog.choose(entry), isNotNull);
+
+        invalid = true;
+        paths.clear();
+        await catalog.check(entry);
+        expect(catalog.metadata(entry), isNull);
+        expect(catalog.choose(entry), isNull);
+        expect(paths, indexReads);
+        expect(catalog.error(entry), guidance);
+
+        invalid = false;
+        paths.clear();
+        await catalog.check(entry);
+        expect(catalog.error(entry), isNull);
+        expect(catalog.choose(entry), isNotNull);
+        expect(paths, [...indexReads, '$pinned/config.json']);
+      },
+    );
+  }
   test(
     'missing indexed shard is rejected; complete index is pinned and accepted',
     () async {
@@ -1622,12 +1693,13 @@ void main() {
   for (final name in [
     'config.json',
     'tokenizer.json',
+    'tokenizer_config.json',
     'model.safetensors.index.json',
   ]) {
     test('zero-byte required metadata is rejected: $name', () async {
       final doc = api();
       final files = doc['siblings'] as List;
-      if (name.endsWith('index.json')) {
+      if (!files.any((file) => file['rfilename'] == name)) {
         files.add({'rfilename': name, 'size': 0});
       } else {
         (files.firstWhere((f) => f['rfilename'] == name) as Map)['size'] = 0;

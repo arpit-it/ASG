@@ -62,6 +62,10 @@ const codingModelCatalog = [
 
 class ModelCatalogFailure implements Exception {
   const ModelCatalogFailure(this.message);
+  static const invalidShards =
+      'Weight index references missing or invalid shards.';
+  static const blankTensorName =
+      'Weight index contains a blank tensor name. Choose a complete checkpoint.';
   final String message;
   @override
   String toString() => message;
@@ -321,6 +325,7 @@ class ModelCatalogService {
             [
               'config.json',
               'tokenizer.json',
+              'tokenizer_config.json',
               'model.safetensors.index.json',
             ].contains(name);
         if (requiredArtifact && size == 0) {
@@ -356,9 +361,10 @@ class ModelCatalogService {
                 !value.endsWith('.safetensors') ||
                 !names.contains(value),
           )) {
-        throw const ModelCatalogFailure(
-          'Weight index references missing or invalid shards.',
-        );
+        throw const ModelCatalogFailure(ModelCatalogFailure.invalidShards);
+      }
+      if (map.keys.any((name) => name.trim().isEmpty)) {
+        throw const ModelCatalogFailure(ModelCatalogFailure.blankTensorName);
       }
     } else if (!names.contains('model.safetensors')) {
       throw const ModelCatalogFailure(

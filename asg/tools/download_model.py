@@ -14,8 +14,14 @@ import time
 
 ALLOW = ['*.json', '*.safetensors', '*.txt', '*.model', '*.jinja', 'README.md', 'LICENSE*']
 IGNORE = ['*.py', '*.bin', '*.pt', '*.pth']
+CHECKPOINT_METADATA = {'config.json', 'tokenizer.json', 'tokenizer_config.json',
+                       'model.safetensors.index.json'}
 MARKER = '.asg-download.json'
 COMMIT = re.compile(r'[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?')
+
+
+class InvalidCheckpointMetadata(ValueError):
+    """A checkpoint listing was refused before touching the destination."""
 
 
 def allowed(name):
@@ -101,17 +107,20 @@ def transfer(repository, revision, destination, resume, hub, emit=print, interva
         name = artifact.rfilename
         if not allowed(name):
             if isinstance(name, str) and name.endswith('.safetensors'):
-                raise ValueError('Unsupported model weight path')
+                raise InvalidCheckpointMetadata('Unsupported model weight path')
             continue
         size = getattr(artifact, 'size', None)
-        if name.endswith('.safetensors'):
+        # Listed checkpoint metadata must not be silently skipped, counted
+        # as empty or overwritten by a second entry before a pinned transfer.
+        if name.endswith('.safetensors') or name in CHECKPOINT_METADATA:
             if name in files or type(size) is not int or size <= 0:
-                raise ValueError('Invalid or duplicate model weight metadata')
+                kind = 'checkpoint' if name in CHECKPOINT_METADATA else 'model weight'
+                raise InvalidCheckpointMetadata(f'Invalid or duplicate {kind} metadata')
         elif type(size) is not int or size < 0:
             continue
         files[name] = size
     if not files or not any(n.endswith('.safetensors') for n in files):
-        raise ValueError('No downloadable model weights')
+        raise InvalidCheckpointMetadata('No downloadable model weights')
     prepare_destination(destination, repository, pinned, resume)
     total = sum(files.values())
     stop = threading.Event()
@@ -185,7 +194,11 @@ def main():
     except ImportError:
         print('{"v":1,"event":"missing_dependency"}', flush=True)
         raise
-    transfer(args.repository, args.revision, Path(args.destination), args.resume, hub)
+    try:
+        transfer(args.repository, args.revision, Path(args.destination), args.resume, hub)
+    except InvalidCheckpointMetadata:
+        print('{"v":1,"event":"invalid_checkpoint_metadata"}', flush=True)
+        raise SystemExit(2) from None
 
 
 if __name__ == '__main__':
