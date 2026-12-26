@@ -64,7 +64,9 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
 
   void changeSource(ModelSource next) {
     if (source == next) return;
+    // Retire both pending choices even if the user switches straight back.
     controller.invalidateDirectoryPicker();
+    controller.pythonEdited();
     source = next;
   }
 
@@ -104,22 +106,23 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
   LocalModelConfig get connection =>
       LocalModelConfig(baseUrl: endpoint.text.trim(), model: model.text.trim());
 
+  // A covered or closing setup route can still be mounted.
+  bool _currentSetup(RuntimeSetupController owner) =>
+      mounted &&
+      identical(owner, controller) &&
+      !owner.isDisposed &&
+      !owner.busy &&
+      ModalRoute.of(context)?.isCurrent == true;
+
   VoidCallback? _setupAction(
     Future<void> Function() action, {
     bool Function()? enabled,
   }) {
     final owner = controller;
-    bool available() =>
-        !owner.isDisposed && !owner.busy && (enabled?.call() ?? true);
-    if (!available()) return null;
+    bool allowed() => enabled?.call() ?? true;
+    if (owner.isDisposed || owner.busy || !allowed()) return null;
     return () async {
-      // A covered or closing setup route can still be mounted.
-      if (!mounted ||
-          !identical(owner, controller) ||
-          ModalRoute.of(context)?.isCurrent != true ||
-          !available()) {
-        return;
-      }
+      if (!_currentSetup(owner) || !allowed()) return;
       await action();
     };
   }
@@ -184,19 +187,29 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
       ),
     ),
   );
-  Widget browse(TextEditingController target) => IconButton(
-    tooltip: 'Choose folder',
-    onPressed: controller.busy
-        ? null
-        : () async {
-            final original = target.text;
-            final path = await controller.chooseDirectory();
-            if (mounted && path != null && target.text == original) {
-              target.text = path;
-            }
-          },
-    icon: const Icon(Icons.folder_open),
-  );
+
+  Widget browse(TextEditingController target) {
+    final owner = controller;
+    final pane = source;
+    final interpreter = identical(target, python);
+    return IconButton(
+      tooltip: interpreter ? 'Choose Python executable' : 'Choose folder',
+      onPressed: _setupAction(() async {
+        final original = target.text;
+        final path = await (interpreter
+            ? owner.choosePython()
+            : owner.chooseDirectory());
+        if (path != null &&
+            _currentSetup(owner) &&
+            source == pane &&
+            target.text == original) {
+          target.text = path;
+        }
+      }, enabled: () => source == pane),
+      icon: const Icon(Icons.folder_open),
+    );
+  }
+
   Widget section(String title, List<Widget> children) => Card(
     child: Padding(
       padding: const EdgeInsets.all(24),
@@ -347,9 +360,10 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                     suffix: browse(folder),
                   ),
                   FilledButton.tonalIcon(
-                    onPressed: controller.busy
-                        ? null
-                        : () => controller.inspect(folder.text.trim()),
+                    onPressed: _setupAction(
+                      () => controller.inspect(folder.text.trim()),
+                      enabled: () => source == ModelSource.local,
+                    ),
                     icon: const Icon(Icons.search),
                     label: const Text('Find local models'),
                   ),
@@ -425,21 +439,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                   'Python executable',
                   hint: '/path/to/venv/bin/python',
                   onEdit: controller.pythonEdited,
-                  suffix: IconButton(
-                    tooltip: 'Choose Python executable',
-                    onPressed: controller.busy
-                        ? null
-                        : () async {
-                            final original = python.text;
-                            final path = await controller.choosePython();
-                            if (mounted &&
-                                path != null &&
-                                python.text == original) {
-                              python.text = path;
-                            }
-                          },
-                    icon: const Icon(Icons.folder_open),
-                  ),
+                  suffix: browse(python),
                 ),
                 DropdownButtonFormField<RuntimeBackend>(
                   initialValue: backend,
