@@ -36,6 +36,8 @@ class _ModelCatalogScreenState extends State<ModelCatalogScreen> {
   @override
   Widget build(BuildContext context) {
     final host = controller.hardware;
+    final entries = controller.entries;
+    final reasons = controller.preferredCheckReasons;
     return Scaffold(
       appBar: AppBar(title: const Text('Choose a coding model')),
       body: Center(
@@ -149,25 +151,46 @@ class _ModelCatalogScreenState extends State<ModelCatalogScreen> {
                   value: controller.compatibleOnly,
                   onChanged: controller.showCompatibleOnly,
                 ),
-              Text('${controller.entries.length} candidates shown'),
+              Text('${entries.length} candidates shown'),
               if (controller.busy) const LinearProgressIndicator(),
-              if (controller.entries.isEmpty)
+              if (reasons.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Why these models were skipped for a new load',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                for (final reason in reasons)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(reason),
+                  ),
+              ],
+              if (!controller.busy && entries.isEmpty)
                 Padding(
                   padding: const EdgeInsets.all(20),
-                  child: Text(
-                    controller.preferredOnly
-                        ? controller.preferredRunningEntry != null
-                              ? 'The preferred model is already running. No additional model needs to be loaded. Public source checks below apply only to preparing a new download.'
-                              : 'No preferred model yet. Check preferred models; unsupported hosts, unknown memory, memory pressure or failed source checks cannot produce a recommendation. Free memory and reopen this page to refresh device estimates, or use advanced discovery by turning off Preferred models only.'
-                        : 'No matching candidates. Change the search or architecture filter.',
-                  ),
+                  child: Text(_emptyResults(reasons.isNotEmpty)),
                 ),
-              for (final entry in controller.entries) card(context, entry),
+              for (final entry in entries) card(context, entry),
             ],
           ),
         ),
       ),
     );
+  }
+
+  String _emptyResults(bool hasReasons) {
+    if (!controller.preferredOnly) {
+      return 'No matching candidates. Change the search or architecture filter.';
+    }
+    if (controller.preferredEntries.isNotEmpty) {
+      return 'The search hides the preferred model. Clear the search to show it.';
+    }
+    if (controller.preferredRunningEntry != null) {
+      return 'The preferred model is already running. No additional model needs to be loaded.';
+    }
+    return hasReasons
+        ? 'Check again or turn off “Preferred models only” to explore other candidates.'
+        : 'Check preferred models to assess a new load, or turn off “Preferred models only” to explore other candidates.';
   }
 
   Widget card(BuildContext context, ModelCatalogEntry entry) {
