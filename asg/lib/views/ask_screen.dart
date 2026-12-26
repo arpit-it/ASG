@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../models/model_connection_preset.dart';
 import '../controllers/ask_controller.dart';
 import '../models/model_request_provenance.dart';
+import 'chat_connection_snapshot.dart';
 
 class AskScreen extends StatefulWidget {
   const AskScreen({super.key, required this.controller});
@@ -115,67 +116,85 @@ class _AskScreenState extends State<AskScreen> {
                           }
                         : null,
                   ),
-                  const SizedBox(height: 12),
-                  InputDecorator(
-                    decoration: const InputDecoration(
-                      labelText: 'Conversation model connection',
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<Object>(
-                        value: controller.connectionPreset == null ? -1 : -2,
-                        isExpanded: true,
-                        items: [
-                          const DropdownMenuItem(
-                            value: -1,
-                            child: Text('Global model settings'),
-                          ),
-                          if (controller.connectionPreset != null)
+                  if (controller.ready) ...[
+                    const SizedBox(height: 12),
+                    InputDecorator(
+                      decoration: const InputDecoration(
+                        labelText: 'Conversation model connection',
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<Object>(
+                          value: controller.connectionPreset == null ? -1 : -2,
+                          isExpanded: true,
+                          items: [
                             DropdownMenuItem(
-                              value: -2,
+                              value: -1,
                               child: Text(
-                                'Selected: ${controller.connectionPreset!.name}',
+                                controller.connectionOutcomeUncertain &&
+                                        controller.connectionPreset == null
+                                    ? 'Last loaded: Global model settings'
+                                    : 'Global model settings',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                          for (final preset in controller.presets)
-                            DropdownMenuItem(
-                              value: preset,
-                              child: Text(
-                                preset.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                            if (controller.connectionPreset != null)
+                              DropdownMenuItem(
+                                value: -2,
+                                child: Text(
+                                  '${controller.connectionOutcomeUncertain ? 'Last loaded' : 'Selected'}: ${controller.connectionPreset!.name}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
-                            ),
-                        ],
-                        onChanged: controller.canChangeConversation
-                            ? (selection) {
-                                if (selection == -1) {
-                                  controller.choosePreset(null);
-                                } else if (selection is ModelConnectionPreset) {
-                                  controller.choosePreset(selection);
+                            for (final preset in controller.presets)
+                              DropdownMenuItem(
+                                value: preset,
+                                child: Text(
+                                  preset.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                          ],
+                          onChanged: controller.canChangeConversation
+                              ? (selection) {
+                                  if (selection == -1) {
+                                    controller.choosePreset(null);
+                                  } else if (selection
+                                      is ModelConnectionPreset) {
+                                    controller.choosePreset(selection);
+                                  }
                                 }
-                              }
-                            : null,
+                              : null,
+                        ),
                       ),
                     ),
-                  ),
-                  Text(
-                    controller.connectionPreset == null
-                        ? 'Uses current global settings for each request. New conversations start here.'
-                        : 'Requested model: ${controller.connectionPreset!.config.model} · output ceiling ${controller.connectionPreset!.config.chatOutputTokens} tokens. This conversation retains a connection snapshot even if its preset changes.',
-                  ),
-                  const Text(
-                    'Selection does not load or test a model, verify loaded weights, or change global settings. New conversation choices are saved with the first question.',
-                  ),
-                  TextButton(
-                    onPressed: controller.canChangeConversation
-                        ? controller.refreshPresets
-                        : null,
-                    child: const Text('Refresh saved connection presets'),
-                  ),
-                  if (controller.presetError != null)
-                    Text(controller.presetError!),
+                    if (controller.connectionOutcomeUncertain)
+                      const Text('Sending is paused for this conversation.')
+                    else if (controller.connectionPreset case final selection?)
+                      ChatConnectionSnapshot(
+                        selection: selection,
+                        presets: controller.presetError == null
+                            ? controller.presets
+                            : null,
+                      )
+                    else
+                      const Text(
+                        'Uses current global settings for each request. New conversations start here.',
+                      ),
+                    const Text(
+                      'Selection does not load or test a model, verify loaded weights, or change global settings. New conversation choices are saved with the first question.',
+                    ),
+                    TextButton(
+                      onPressed: controller.canChangeConversation
+                          ? controller.refreshPresets
+                          : null,
+                      child: const Text('Refresh saved connection presets'),
+                    ),
+                    if (controller.presetError != null)
+                      Text(controller.presetError!),
+                  ],
                   if (controller.error != null)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -242,18 +261,18 @@ class _AskScreenState extends State<AskScreen> {
                         LogicalKeyboardKey.enter,
                         control: true,
                       ): () {
-                        if (controller.canChangeConversation) send();
+                        if (controller.canSend) send();
                       },
                       const SingleActivator(
                         LogicalKeyboardKey.enter,
                         meta: true,
                       ): () {
-                        if (controller.canChangeConversation) send();
+                        if (controller.canSend) send();
                       },
                     },
                     child: TextField(
                       controller: input,
-                      enabled: controller.canChangeConversation,
+                      enabled: controller.canSend,
                       minLines: 3,
                       maxLines: 8,
                       maxLength: AskController.inputLimit,
@@ -270,9 +289,7 @@ class _AskScreenState extends State<AskScreen> {
                     runSpacing: 8,
                     children: [
                       FilledButton.icon(
-                        onPressed: controller.canChangeConversation
-                            ? send
-                            : null,
+                        onPressed: controller.canSend ? send : null,
                         icon: const Icon(Icons.send),
                         label: const Text('Ask model'),
                       ),

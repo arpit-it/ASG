@@ -5,9 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/controllers/ask_controller.dart';
+import 'package:asg/models/ask_conversation.dart';
+import 'package:asg/models/chat_message.dart';
+import 'package:asg/models/local_model_config.dart';
+import 'package:asg/models/model_connection_preset.dart';
 import 'package:asg/models/project.dart';
 import 'package:asg/models/model_request_provenance.dart';
 import 'package:asg/services/ask_store.dart';
+import 'package:asg/services/model_settings_store.dart';
 import 'package:asg/services/studio_store.dart';
 import 'package:asg/views/ask_screen.dart';
 import 'package:asg/views/studio_app.dart';
@@ -16,6 +21,231 @@ import 'package:asg/views/studio_home.dart';
 import 'ask_controller_test.dart' show AskRecords, AskProvider;
 
 void main() {
+  const retained = ModelConnectionPreset(
+    name: 'Coding',
+    config: LocalModelConfig(
+      model: 'retained-model',
+      baseUrl: 'http://localhost:8765/private-path/v1',
+      chatOutputTokens: 512,
+    ),
+  );
+  final history = AskStore.encode([
+    AskConversation(
+      id: 'ask-1',
+      messages: [const ChatMessage(role: 'user', content: 'Existing question')],
+      connectionPreset: retained,
+    ),
+  ]);
+
+  for (final global in [false, true]) {
+    testWidgets(
+      'Ask qualifies a failed selection after switching away and back (global=$global)',
+      (tester) async {
+        tester.view.physicalSize = const Size(900, 1600);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final records = AskRecords();
+        await ModelSettingsStore(records).savePresets([retained]);
+        records.values[AskStore.key] = global
+            ? AskStore.encode([
+                AskConversation(
+                  id: 'ask-1',
+                  messages: [
+                    const ChatMessage(
+                      role: 'user',
+                      content: 'Existing question',
+                    ),
+                  ],
+                ),
+              ])
+            : history;
+        final before = records.values[AskStore.key];
+        final controller = AskController(AskStore(records));
+        await tester.pumpWidget(
+          MaterialApp(home: AskScreen(controller: controller)),
+        );
+        records.failWrite = records.writes + 1;
+        await controller.choosePreset(
+          global ? controller.presets.single : null,
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Previous selection'), findsOneWidget);
+        controller.select(null);
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Uses current global settings'),
+          findsOneWidget,
+        );
+        controller.select('ask-1');
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Last loaded:'), findsOneWidget);
+        expect(
+          find.textContaining('Sending is paused for this conversation.'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Chat server'), findsNothing);
+        expect(
+          find.textContaining('Uses current global settings'),
+          findsNothing,
+        );
+        expect(find.text('Retry answer'), findsNothing);
+        expect(tester.widget<TextField>(find.byType(TextField)).enabled, false);
+        final send = find.byWidgetPredicate((widget) => widget is FilledButton);
+        expect(tester.widget<FilledButton>(send).onPressed, isNull);
+        expect(records.values[AskStore.key], before);
+        records.failWrite = null;
+        await tester.tap(find.byType(DropdownButton<Object>));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.text(global ? retained.name : 'Global model settings').last,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Sending is paused for this conversation.'),
+          findsNothing,
+        );
+        expect(find.text('Retry answer'), findsOneWidget);
+        expect(tester.widget<FilledButton>(send).onPressed, isNotNull);
+        expect(tester.widget<TextField>(find.byType(TextField)).enabled, true);
+        expect(
+          AskStore(records).load().single.connectionPreset?.name,
+          global ? retained.name : null,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'narrow Ask retains its connection until the changed preset is selected again',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const replacement = ModelConnectionPreset(
+        name: 'Coding',
+        config: LocalModelConfig(
+          model: 'replacement-model',
+          baseUrl: 'http://localhost:9000/other-path/v1',
+        ),
+      );
+      final records = AskRecords();
+      records.values[AskStore.key] = history;
+      await ModelSettingsStore(records).savePresets([replacement]);
+      final savedPresets = records.values[ModelSettingsStore.presetsKey]!;
+      final initialWrites = records.writes;
+      final controller = AskController(AskStore(records));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.5)),
+            child: AskScreen(controller: controller),
+          ),
+        ),
+      );
+      final refresh = find.text('Refresh saved connection presets');
+      final scrollable = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(refresh, 180, scrollable: scrollable);
+      await Scrollable.ensureVisible(tester.element(refresh), alignment: 0.9);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Requested model: retained-model'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('http://localhost:8765'), findsOneWidget);
+      expect(find.textContaining('private-path'), findsNothing);
+      expect(find.textContaining('replacement-model'), findsNothing);
+      expect(find.textContaining('Choose the preset again'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      records.values[ModelSettingsStore.presetsKey] = '{broken';
+      await tester.tap(refresh);
+      await tester.pumpAndSettle();
+      expect(controller.presetError, isNotNull);
+      expect(
+        find.textContaining('Could not compare saved presets'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('missing from'), findsNothing);
+      expect(find.textContaining('http://localhost:8765'), findsOneWidget);
+      expect(records.values[AskStore.key], history);
+      expect(records.writes, initialWrites);
+
+      records.values[ModelSettingsStore.presetsKey] = savedPresets;
+      await Scrollable.ensureVisible(tester.element(refresh), alignment: 0.9);
+      await tester.pumpAndSettle();
+      await tester.tap(refresh);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Choose the preset again'), findsOneWidget);
+      expect(records.writes, initialWrites);
+      expect(records.values[AskStore.key], history);
+
+      final dropdown = find.byType(DropdownButton<Object>);
+      await tester.scrollUntilVisible(dropdown, -180, scrollable: scrollable);
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(replacement.name).last);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Requested model: replacement-model'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('http://localhost:9000'), findsOneWidget);
+      expect(find.textContaining('other-path'), findsNothing);
+      expect(find.textContaining('Choose the preset again'), findsNothing);
+      expect(records.writes, initialWrites + 1);
+      final saved = AskStore(records).load().single;
+      expect(
+        saved.connectionPreset!.config.baseUrl,
+        replacement.config.baseUrl,
+      );
+      expect(saved.messages.single.content, 'Existing question');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'unreadable Ask history makes no current connection claim until reloaded',
+    (tester) async {
+      final records = AskRecords();
+      final controller = AskController(AskStore(records));
+      records.values[AskStore.key] = '{broken';
+      await tester.pumpWidget(
+        MaterialApp(home: AskScreen(controller: controller)),
+      );
+      expect(find.text('Retry loading Ask history'), findsOneWidget);
+      expect(find.textContaining('Uses current global settings'), findsNothing);
+      expect(find.byType(DropdownButton<Object>), findsNothing);
+
+      records.values[AskStore.key] = history;
+      await tester.tap(find.text('Retry loading Ask history'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Requested model: retained-model'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('missing from the last loaded list'),
+        findsOneWidget,
+      );
+
+      records.values[AskStore.key] = '{broken again';
+      controller.load();
+      await tester.pumpAndSettle();
+      expect(find.text('Retry loading Ask history'), findsOneWidget);
+      expect(find.textContaining('Selected: Coding'), findsNothing);
+      expect(
+        find.textContaining('Requested model: retained-model'),
+        findsNothing,
+      );
+      expect(find.textContaining('Uses current global settings'), findsNothing);
+      expect(records.writes, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'Ask cards show requested versus unknown identity at narrow enlarged width',
     (tester) async {

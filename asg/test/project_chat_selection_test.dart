@@ -483,6 +483,50 @@ void main() {
       }
     },
   );
+  testWidgets('a failed project load has no selected destination', (
+    tester,
+  ) async {
+    final c = ChatController(
+      project,
+      openStore: () async => throw StateError('Unavailable'),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ModelChat(project: project, controller: c),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('No connection loaded'), findsOneWidget);
+    expect(find.text('Global model settings'), findsNothing);
+    expect(find.byKey(const ValueKey('projectChatConnection')), findsNothing);
+  });
+
+  testWidgets(
+    'an unreadable project connection does not imply global routing',
+    (tester) async {
+      final records = AskRecords();
+      final key = '${ConversationStore.selectionPrefix}${project.id}';
+      records.values[key] = '{broken';
+      final chat = await open(records);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ModelChat(project: project, controller: chat),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Project advisory-chat connection'));
+      await tester.tap(find.text('Project advisory-chat connection'));
+      await tester.pumpAndSettle();
+      expect(chat.connectionError, isNotNull);
+      expect(find.textContaining('could not be loaded'), findsWidgets);
+      expect(find.textContaining('use current global settings'), findsNothing);
+      expect(find.byKey(const ValueKey('projectChatConnection')), findsNothing);
+      expect(find.textContaining('Chat server'), findsNothing);
+      expect(records.values[key], '{broken');
+      expect(records.writes, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets('320px 2x selector handles reselection and preset removal', (
     tester,
   ) async {
@@ -510,7 +554,7 @@ void main() {
     await tester.tap(find.text('Project advisory-chat connection'));
     await tester.pumpAndSettle();
     final dropdown = find.byKey(const ValueKey('projectChatConnection'));
-    for (var i = 0; i < 2; i++) {
+    Future<void> selectCoding() async {
       await tester.ensureVisible(dropdown);
       await tester.tap(dropdown);
       await tester.pumpAndSettle();
@@ -518,10 +562,64 @@ void main() {
       await tester.pumpAndSettle();
       expect(c.connectionPreset, isNotNull);
     }
+
+    await selectCoding();
+    const replacement = ModelConnectionPreset(
+      name: 'Local coding',
+      config: LocalModelConfig(
+        model: 'selected',
+        chatOutputTokens: 512,
+        baseUrl: 'http://127.0.0.1:9123/private-path',
+      ),
+    );
+    await ModelSettingsStore(r).savePresets([replacement]);
+    final saved = Map.of(r.values);
+    final writes = r.writes;
+    c.refreshPresets();
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Chat server http://127.0.0.1:8765'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Choose the preset again'), findsOneWidget);
+    expect(find.textContaining('9123'), findsNothing);
+    expect(r.values, saved);
+    expect(r.writes, writes);
+    r.values[ModelSettingsStore.presetsKey] = '{broken';
+    c.refreshPresets();
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Could not compare saved presets'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('missing from'), findsNothing);
+    expect(r.writes, writes);
+    r.values.addAll(saved);
+    c.refreshPresets();
+    await tester.pumpAndSettle();
+    await selectCoding();
+    expect(
+      find.textContaining('Chat server http://127.0.0.1:9123'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('private-path'), findsNothing);
+    expect(find.textContaining('Choose the preset again'), findsNothing);
+    expect(
+      ConversationStore(r).loadConnection(project.id)!.config.baseUrl,
+      replacement.config.baseUrl,
+    );
     await ModelSettingsStore(r).savePresets([]);
     c.refreshPresets();
     await tester.pumpAndSettle();
     expect(tester.widget<DropdownButton<Object>>(dropdown).value, -2);
+    expect(
+      find.textContaining('missing from the last loaded list'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Chat server http://127.0.0.1:9123'),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
     await tester.ensureVisible(dropdown);
     await tester.tap(dropdown);
