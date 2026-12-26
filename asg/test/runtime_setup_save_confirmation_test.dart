@@ -125,6 +125,23 @@ class SuppliedConnection extends RuntimeConnection {
   }
 }
 
+class PendingHealth extends SuppliedConnection {
+  PendingHealth(this.managedHost);
+  final ManagedHost? managedHost;
+  final entered = Completer<void>();
+  final resume = Completer<void>();
+
+  @override
+  Future<RuntimeHealth> check(LocalModelConfig config) async {
+    if (managedHost?.ownsProcess == false) {
+      return const RuntimeHealth(ready: false, detail: 'stopped');
+    }
+    if (!entered.isCompleted) entered.complete();
+    await resume.future;
+    return super.check(config);
+  }
+}
+
 const setup = RuntimeSetup(
   python: '/supplied/python',
   modelPath: '/supplied/model',
@@ -157,13 +174,14 @@ class Fixture {
 
 RuntimeSetupController connectionController(
   ConditionalRecords records,
-  ManagedHost host,
-) {
+  ManagedHost host, {
+  RuntimeConnection? connection,
+}) {
   final controller = RuntimeSetupController(
     store: RuntimeSetupStore(Records()),
     modelStore: ModelSettingsStore(records),
     host: host,
-    connection: SuppliedConnection(),
+    connection: connection ?? SuppliedConnection(),
   );
   addTearDown(controller.dispose);
   return controller;
@@ -172,6 +190,71 @@ RuntimeSetupController connectionController(
 void main() {
   for (final managed in [false, true]) {
     final action = managed ? 'managed start' : 'connect';
+    for (final change in ['model', 'URL', 'preferences']) {
+      test('$action preserves newer $change during health check', () async {
+        final records = ConditionalRecords();
+        final store = ModelSettingsStore(records);
+        const initial = LocalModelConfig(model: 'previous');
+        await store.save(initial);
+        final host = ManagedHost();
+        final health = PendingHealth(managed ? host : null);
+        final controller = connectionController(
+          records,
+          host,
+          connection: health,
+        );
+        final prior = controller.connectionConfig;
+        if (managed) await controller.inspect(setup.modelPath);
+        final pending = managed
+            ? controller.start(setup)
+            : controller.connect(config);
+        await health.entered.future.timeout(const Duration(seconds: 2));
+        await store.save(
+          LocalModelConfig(
+            model: change == 'model' ? 'PRIVATE_MODEL' : initial.model,
+            baseUrl: change == 'URL'
+                ? 'http://127.0.0.1:8766/PRIVATE_PATH/v1'
+                : initial.baseUrl,
+            chatOutputTokens: 512,
+            disablePrototypeEdits: true,
+          ),
+        );
+        records.writes = 0;
+        final latest = Map.of(records.values);
+        health.resume.complete();
+        await pending;
+
+        if (change != 'preferences') {
+          expect(records.writes, 0);
+          expect(records.values, latest);
+          expect(controller.connectionConfig, same(prior));
+          expect(controller.health.ready, isFalse);
+          expect(controller.status, 'Project chat connection unchanged.');
+          expect(controller.error, contains('saved model connection changed'));
+          expect(controller.error, isNot(contains('PRIVATE')));
+          if (managed) {
+            expect(host.ownsProcess, isTrue);
+            expect(controller.error, contains('Stop'));
+            await controller.stop();
+            expect(host.ownsProcess, isFalse);
+            await controller.start(setup);
+          } else {
+            await controller.connect(config);
+          }
+        }
+        expect(controller.error, isNull);
+        expect(controller.health.ready, isTrue);
+        expect(records.writes, 1);
+        final saved = store.load();
+        expect(saved.model, config.model);
+        expect(saved.baseUrl, config.baseUrl);
+        expect(saved.chatOutputTokens, 512);
+        expect(saved.disablePrototypeEdits, isTrue);
+        expect(controller.connectionConfig.chatOutputTokens, 512);
+        expect(controller.connectionConfig.disablePrototypeEdits, isTrue);
+      });
+    }
+
     test('$action retains newer durable settings behind stale cache', () async {
       final records = ConditionalRecords();
       final store = ModelSettingsStore(records);

@@ -37,6 +37,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
       endpoint = TextEditingController(),
       model = TextEditingController();
   final _downloadDraft = ValueNotifier<int>(0);
+  final _connectionDraft = ValueNotifier<int>(0);
   late String lastPythonText;
   late String lastFolder;
   ModelSource source = ModelSource.local;
@@ -61,13 +62,21 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
     folder.addListener(folderChanged);
     lastPythonText = python.text;
     python.addListener(pythonChanged);
-    // Include picker and catalog fills. A caret move leaves the draft intact.
-    for (final input in [repository, revision, destination, python]) {
+    _watchDraft(_downloadDraft, [repository, revision, destination, python]);
+    _watchDraft(_connectionDraft, [endpoint, model]);
+  }
+
+  // Include programmatic fills and reverted edits, but ignore caret moves.
+  void _watchDraft(
+    ValueNotifier<int> draft,
+    List<TextEditingController> inputs,
+  ) {
+    for (final input in inputs) {
       var previous = input.text;
       input.addListener(() {
         if (input.text == previous) return;
         previous = input.text;
-        _downloadDraft.value++;
+        draft.value++;
       });
     }
   }
@@ -165,6 +174,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
     folder.removeListener(folderChanged);
     python.removeListener(pythonChanged);
     _downloadDraft.dispose();
+    _connectionDraft.dispose();
     controller.removeListener(refresh);
     controller.dispose();
     for (final input in [
@@ -550,26 +560,33 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                 'Exact runtime model ID',
                 onEdit: controller.connectionDraftChanged,
               ),
-              Wrap(
-                spacing: 12,
-                runSpacing: 8,
-                children: [
-                  FilledButton(
-                    onPressed: _setupAction(
-                      () => controller.connect(connection),
+              ValueListenableBuilder<int>(
+                valueListenable: _connectionDraft,
+                builder: (context, draft, _) => Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton(
+                      onPressed: _setupAction(
+                        () => controller.connect(connection),
+                        enabled: () => draft == _connectionDraft.value,
+                      ),
+                      child: const Text('Connect & save'),
                     ),
-                    child: const Text('Connect & save'),
-                  ),
-                  OutlinedButton(
-                    onPressed: _setupAction(() => controller.test(connection)),
-                    child: const Text('Test inference'),
-                  ),
-                  if (controller.testing)
                     OutlinedButton(
-                      onPressed: controller.stopTest,
-                      child: const Text('Stop test'),
+                      onPressed: _setupAction(
+                        () => controller.test(connection),
+                        enabled: () => draft == _connectionDraft.value,
+                      ),
+                      child: const Text('Test inference'),
                     ),
-                ],
+                    if (controller.testing)
+                      OutlinedButton(
+                        onPressed: controller.stopTest,
+                        child: const Text('Stop test'),
+                      ),
+                  ],
+                ),
               ),
               const SizedBox(height: 12),
               const Text(RuntimeSetupController.requestLimits),
