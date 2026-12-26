@@ -526,7 +526,7 @@ class ModelSettingsController extends BaseController {
             if (!current()) return;
             final observedAt = readMetadata<DateTime>(() => _now().toUtc());
             if (!current() || observedAt == null) return;
-            _pendingObservation = ModelTestObservation(
+            final observation = ModelTestObservation(
               jsonFormat: jsonFormat,
               profileNotes: testedNotes,
               observedAt: observedAt,
@@ -535,6 +535,12 @@ class ModelSettingsController extends BaseController {
               runtimeMetrics: metrics,
               responseModel: responseModel,
             );
+            // Apply the same validation as storage before enabling Save.
+            final validated = readMetadata<ModelTestObservation>(
+              () => observation..validate(),
+            );
+            if (!current() || validated == null) return;
+            _pendingObservation = validated;
             _testedConfig = config;
             runtimeMetrics = metrics;
           }

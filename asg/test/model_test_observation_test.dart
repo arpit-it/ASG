@@ -93,6 +93,42 @@ void main() {
 
   for (final json in [false, true]) {
     test(
+      'unsavable observation time preserves history and permits retry json=$json',
+      () async {
+        await complete();
+        await controller.saveTestObservation(config);
+        final writes = records.writes;
+        final previous = Map.of(records.values);
+        controller.dispose();
+        var time = DateTime.utc(1969);
+        controller = ModelSettingsController(
+          store,
+          createProvider: (_) => probe,
+          elapsed: () => elapsed,
+          now: () => time,
+        );
+        controller.selectPreset('Selected');
+        probe = _IdentityProbe();
+        await complete(json: json);
+        expect(controller.busy, isFalse);
+        expect(controller.canSaveTestObservation(config), isFalse);
+        expect(controller.status, contains('failed'));
+        expect(controller.status, isNot(contains('private answer')));
+        await controller.saveTestObservation(config);
+        expect(records.writes, writes);
+        expect(records.values, previous);
+        time = DateTime.utc(1970);
+        probe = _IdentityProbe();
+        await complete(json: json);
+        expect(controller.canSaveTestObservation(config), isTrue);
+        await controller.saveTestObservation(config);
+        expect(store.loadPresets().single.testObservation!.observedAt, time);
+      },
+    );
+  }
+
+  for (final json in [false, true]) {
+    test(
       'late probe completion times out and permits retry json=$json',
       () async {
         final saved = records.values[ModelSettingsStore.presetsKey];
