@@ -203,6 +203,19 @@ void main() {
     expect((await host.scan(checkpoint.path)).single.weightBytes, 1024);
     final external = await File('${root.path}/PRIVATE')
         .writeAsBytes(List.filled(4096, 0));
+    final standalone = Link('${checkpoint.path}/model.safetensors');
+    for (final target in [external.path, '${root.path}/PRIVATE-MISSING']) {
+      await standalone.create(target);
+      final invalid = (await host.scan(checkpoint.path)).single;
+      expect(invalid.supported, isFalse);
+      expect(invalid.weightBytes, isNull);
+      expect(invalid.detail, isNot(contains('PRIVATE')));
+      await standalone.delete();
+    }
+    await standalone.create(alias.path);
+    expect((await host.scan(checkpoint.path)).single.weightBytes, 1024);
+    await standalone.delete();
+
     await alias.delete();
     await alias.create(external.path);
     final rejected = (await host.scan(checkpoint.path)).single;

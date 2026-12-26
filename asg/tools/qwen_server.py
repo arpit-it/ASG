@@ -496,7 +496,12 @@ def _cpu_checkpoint_details(folder, max_weight_bytes=None):
                 raise CPUCheckpointError()
             shards = set(weights.values())
         else:
-            shards = {'model.safetensors'}
+            shards = set()
+        # The loader receives the directory and can see the standalone
+        # candidate even when the index only names other shards.
+        standalone = folder / 'model.safetensors'
+        if not shards or standalone.is_symlink() or standalone.exists():
+            shards.add(standalone.name)
         # Tokenizers are optional here. Only compare their file identities,
         # without reading their contents or counting them as weights.
         for name in ('tokenizer.json', 'tokenizer_config.json'):
