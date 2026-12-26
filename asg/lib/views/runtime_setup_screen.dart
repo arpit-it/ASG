@@ -104,20 +104,44 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
   LocalModelConfig get connection =>
       LocalModelConfig(baseUrl: endpoint.text.trim(), model: model.text.trim());
 
-  VoidCallback? _connectionAction(
-    Future<void> Function(LocalModelConfig) action,
-  ) {
+  VoidCallback? _setupAction(
+    Future<void> Function() action, {
+    bool Function()? enabled,
+  }) {
     final owner = controller;
-    if (owner.busy) return null;
+    bool available() =>
+        !owner.isDisposed && !owner.busy && (enabled?.call() ?? true);
+    if (!available()) return null;
     return () async {
       // A covered or closing setup route can still be mounted.
       if (!mounted ||
           !identical(owner, controller) ||
-          ModalRoute.of(context)?.isCurrent != true) {
+          ModalRoute.of(context)?.isCurrent != true ||
+          !available()) {
         return;
       }
-      await action(connection);
+      await action();
     };
+  }
+
+  VoidCallback? _downloadAction({bool resume = false}) => _setupAction(
+    () => controller.download(values, resume: resume),
+    enabled: () =>
+        source == ModelSource.remote &&
+        !controller.downloadProgress.active &&
+        (!resume || controller.canResumeRepository(repository.text)),
+  );
+
+  VoidCallback? _startAction() {
+    final selected = controller.selected;
+    if (selected == null) return null;
+    return _setupAction(
+      () => controller.start(values),
+      enabled: () =>
+          identical(selected, controller.selected) &&
+          !controller.health.ready &&
+          !controller.host.ownsProcess,
+    );
   }
 
   @override
@@ -348,23 +372,19 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                     suffix: browse(destination),
                   ),
                   FilledButton.tonalIcon(
-                    onPressed: controller.busy
-                        ? null
-                        : () => controller.download(values),
+                    onPressed: _downloadAction(),
                     icon: const Icon(Icons.download),
                     label: const Text('Download model & validate'),
                   ),
                   if (controller.transferControls)
                     ValueListenableBuilder<TextEditingValue>(
                       valueListenable: repository,
-                      builder: (context, draft, _) => ModelDownloadPanel(
+                      builder: (context, _, _) => ModelDownloadPanel(
                         progress: controller.downloadProgress,
                         busy: controller.busy,
                         onPause: controller.pauseDownload,
                         onStop: controller.stopDownload,
-                        onResume: controller.canResumeRepository(draft.text)
-                            ? () => controller.download(values, resume: true)
-                            : null,
+                        onResume: _downloadAction(resume: true),
                       ),
                     ),
                   const SizedBox(height: 8),
@@ -462,28 +482,22 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                       child: const Text('Inspect capabilities'),
                     ),
                     OutlinedButton(
-                      onPressed: controller.busy
-                          ? null
-                          : () => controller.saveSetup(values),
+                      onPressed: _setupAction(
+                        () => controller.saveSetup(values),
+                      ),
                       child: const Text('Save runtime setup'),
                     ),
                     OutlinedButton(
-                      onPressed: controller.busy
-                          ? null
-                          : () => controller.prepare(
-                              python.text.trim(),
-                              backend: backend,
-                            ),
+                      onPressed: _setupAction(
+                        () => controller.prepare(
+                          python.text.trim(),
+                          backend: backend,
+                        ),
+                      ),
                       child: const Text('Prepare runtime helper'),
                     ),
                     FilledButton.icon(
-                      onPressed:
-                          controller.busy ||
-                              controller.selected == null ||
-                              controller.health.ready ||
-                              controller.host.ownsProcess
-                          ? null
-                          : () => controller.start(values),
+                      onPressed: _startAction(),
                       icon: const Icon(Icons.play_arrow),
                       label: const Text('Start selected model'),
                     ),
@@ -524,11 +538,13 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                 runSpacing: 8,
                 children: [
                   FilledButton(
-                    onPressed: _connectionAction(controller.connect),
+                    onPressed: _setupAction(
+                      () => controller.connect(connection),
+                    ),
                     child: const Text('Connect & save'),
                   ),
                   OutlinedButton(
-                    onPressed: _connectionAction(controller.test),
+                    onPressed: _setupAction(() => controller.test(connection)),
                     child: const Text('Test inference'),
                   ),
                   if (controller.testing)

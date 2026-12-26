@@ -5,6 +5,9 @@ import 'dart:async';
 import 'package:asg/controllers/model_settings_controller.dart';
 import 'package:asg/controllers/runtime_setup_controller.dart';
 import 'package:asg/models/local_model_config.dart';
+import 'package:asg/models/model_download.dart';
+import 'package:asg/models/runtime_setup.dart';
+import 'package:asg/services/model_download_host.dart';
 import 'package:asg/services/model_settings_store.dart';
 import 'package:asg/services/runtime_setup_store.dart';
 import 'package:asg/views/runtime_setup_screen.dart';
@@ -19,7 +22,176 @@ class _ConnectOnlyHost extends fixture.SuppliedHost {
   bool get supported => false;
 }
 
+class _SetupHost extends fixture.ManagedHost implements ModelDownloadHost {
+  int downloads = 0, resumes = 0, preparations = 0;
+  @override
+  ModelDownloadProgress downloadProgress = const ModelDownloadProgress();
+  @override
+  Stream<ModelDownloadProgress> get downloadEvents => const Stream.empty();
+
+  @override
+  Future<String> download(RuntimeSetup setup) async {
+    downloads++;
+    return fixture.setup.modelPath;
+  }
+
+  @override
+  Future<String> resumeDownload(RuntimeSetup setup) async {
+    resumes++;
+    return fixture.setup.modelPath;
+  }
+
+  @override
+  Future<void> prepare(
+    String python, {
+    RuntimeBackend backend = RuntimeBackend.auto,
+  }) async {
+    preparations++;
+  }
+}
+
+class _SetupConnection extends fixture.SuppliedConnection {
+  _SetupConnection(this.host);
+  final _SetupHost host;
+
+  @override
+  Future<RuntimeHealth> check(LocalModelConfig config) async => host.ownsProcess
+      ? super.check(config)
+      : const RuntimeHealth(ready: false, detail: 'Offline');
+}
+
 void main() {
+  for (final popping in [true, false]) {
+    testWidgets(
+      'managed actions ignore a ${popping ? 'closing' : 'covered'} setup route',
+      (tester) async {
+        tester.view.physicalSize = const Size(1000, 3000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final records = fixture.ConditionalRecords();
+        final store = RuntimeSetupStore(records);
+        await store.save(const RuntimeSetup(repository: 'owner/model'));
+        records.writes = 0;
+        final host = _SetupHost();
+        final setup = RuntimeSetupController(
+          store: store,
+          modelStore: ModelSettingsStore(records),
+          host: host,
+          connection: _SetupConnection(host),
+        );
+        await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+        final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+        unawaited(
+          navigator.push<void>(
+            MaterialPageRoute(
+              builder: (_) => RuntimeSetupScreen(controller: setup),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await setup.inspect(fixture.setup.modelPath);
+        await tester.tap(find.text('Repository'));
+        await tester.pumpAndSettle();
+        const labels = [
+          'Download model & validate',
+          'Resume download',
+          'Save runtime setup',
+          'Prepare runtime helper',
+          'Start selected model',
+        ];
+        final queued = [
+          for (final label in labels)
+            tester
+                .widget<ButtonStyleButton>(
+                  find.ancestor(
+                    of: find.text(label),
+                    matching: find.bySubtype<ButtonStyleButton>(),
+                  ),
+                )
+                .onPressed!,
+        ];
+        if (popping) {
+          navigator.pop();
+        } else {
+          unawaited(
+            navigator.push<void>(
+              MaterialPageRoute(builder: (_) => const Scaffold()),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+        for (final action in queued) {
+          expect(setup.isDisposed, isFalse);
+          action();
+          await tester.pump();
+        }
+
+        void expectNoActions() {
+          expect(host.downloads, 0);
+          expect(host.resumes, 0);
+          expect(host.preparations, 0);
+          expect(host.ownsProcess, isFalse);
+          expect(records.writes, 0);
+          expect(setup.error, isNull);
+        }
+
+        expectNoActions();
+        await tester.pumpAndSettle();
+        if (popping) {
+          expect(setup.isDisposed, isTrue);
+          for (final action in queued) {
+            action();
+          }
+          expectNoActions();
+          return;
+        }
+        navigator.pop();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Local files'));
+        await tester.pumpAndSettle();
+        for (final action in queued.take(2)) {
+          action();
+          await tester.pump();
+        }
+        expectNoActions();
+        await tester.tap(find.text('Repository'));
+        await tester.pumpAndSettle();
+
+        host.downloadProgress = const ModelDownloadProgress(
+          phase: DownloadPhase.downloading,
+        );
+        for (final action in queued.take(2)) {
+          action();
+          await tester.pump();
+        }
+        host.downloadProgress = const ModelDownloadProgress();
+        host.ownsProcess = true;
+        queued.last();
+        await tester.pump();
+        host.ownsProcess = false;
+        expectNoActions();
+
+        await setup.inspect('/supplied/new-selection');
+        queued.last();
+        await tester.pump();
+        expectNoActions();
+        await tester.pumpAndSettle();
+        for (final label in labels) {
+          await tester.tap(find.text(label));
+          await tester.pumpAndSettle();
+        }
+        expect(host.downloads, 1);
+        expect(host.resumes, 1);
+        expect(host.preparations, 1);
+        expect(host.ownsProcess, isTrue);
+        expect(records.writes, 5);
+        expect(setup.error, isNull);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
   for (final (field, value) in [
     ('Exact runtime model ID', 'revised'),
     ('Local API base URL', 'http://127.0.0.1:8766/v1'),
