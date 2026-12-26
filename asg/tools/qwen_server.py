@@ -462,9 +462,12 @@ def _cpu_checkpoint_details(folder, max_weight_bytes=None):
         except (OSError, RuntimeError, ValueError):
             raise CPUCheckpointError('CPU checkpoint requires nonempty contained regular files') from None
 
+    metadata_stats = []
+
     def metadata(name, limit):
         # Bound actual reads too: stat alone does not constrain a growing file.
         with local_file(name).open('rb') as source:
+            metadata_stats.append(os.fstat(source.fileno()))
             content = source.read(limit + 1)
         if len(content) > limit:
             raise CPUCheckpointError()
@@ -494,10 +497,25 @@ def _cpu_checkpoint_details(folder, max_weight_bytes=None):
             shards = set(weights.values())
         else:
             shards = {'model.safetensors'}
+        # Tokenizers are optional here. Only compare their file identities,
+        # without reading their contents or counting them as weights.
+        for name in ('tokenizer.json', 'tokenizer_config.json'):
+            try:
+                tokenizer = (folder / name).resolve(strict=True)
+            except FileNotFoundError:
+                continue
+            if tokenizer.is_relative_to(folder):
+                metadata_stats.append(tokenizer.stat())
         # Count canonical paths once; never open tensor files. This observed
         # disk footprint is not a loader allocation or post-inspection quota.
         paths = {local_file(shard) for shard in shards}
-        weight_bytes = sum(path.stat().st_size for path in paths)
+        weight_bytes = 0
+        for path in paths:
+            shard = path.stat()
+            # A hard link can disguise metadata even after resolving symlinks.
+            if any(os.path.samestat(shard, info) for info in metadata_stats):
+                raise CPUCheckpointError()
+            weight_bytes += shard.st_size
         if max_weight_bytes is not None and weight_bytes > max_weight_bytes:
             raise OverflowError()
         return config, weight_bytes, len(paths)

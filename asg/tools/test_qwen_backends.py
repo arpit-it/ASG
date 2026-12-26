@@ -396,6 +396,44 @@ class CPUCheckpointTests(unittest.TestCase):
                 {'weight_map': {'a': 'model.safetensors', 'b': 'alias.safetensors'}}))
             self.assertEqual(validate_cpu_checkpoint(folder), CONFIG)
 
+    def test_cpu_metadata_aliases_refused_before_inspection_or_startup_and_retry(self):
+        import qwen_server
+        cases = [(indexed, name) for indexed in (False, True)
+                 for name in ('config.json', 'tokenizer.json', 'tokenizer_config.json')]
+        cases.append((True, 'model.safetensors.index.json'))
+        for indexed, name in cases:
+            for link in (Path.symlink_to, Path.hardlink_to):
+                with (self.subTest(indexed=indexed, name=name, link=link.__name__),
+                      tempfile.TemporaryDirectory(prefix='PRIVATE ') as tmp):
+                    folder = Path(tmp)
+                    (folder / 'config.json').write_text(json.dumps(CONFIG))
+                    if name.startswith('tokenizer'):
+                        (folder / name).write_bytes(b'PRIVATE tokenizer')
+                    index = folder / 'model.safetensors.index.json'
+                    shard = folder / 'model.safetensors'
+                    if indexed:
+                        shard = folder / 'PRIVATE.safetensors'
+                        index.write_text(json.dumps({'weight_map': {'a': shard.name}}))
+                    link(shard, folder / name)
+                    with self.subTest(check='inspection'):
+                        with self.assertRaises(qwen_server.CPUCheckpointError) as refusal:
+                            qwen_server.inspect_cpu_checkpoint(folder)
+                        self.assertNotIn('PRIVATE', str(refusal.exception))
+                    argv = ['qwen_server.py', '--backend', 'cpu', '--experimental-cpu', '--model', tmp]
+                    with (self.subTest(check='startup'), patch.object(sys, 'argv', argv),
+                          patch.object(qwen_server, 'select_backend') as select,
+                          patch.object(qwen_server, 'ThreadPoolExecutor', side_effect=AssertionError('worker requested'))):
+                        with self.assertRaises(qwen_server.CPUCheckpointError) as refusal:
+                            qwen_server.main()
+                        self.assertNotIn('PRIVATE', str(refusal.exception))
+                        select.assert_not_called()
+
+                    shard.unlink()
+                    shard.write_bytes(b'12345')
+                    self.assertEqual(qwen_server.validate_cpu_checkpoint(folder, 5), CONFIG)
+                    report = qwen_server.inspect_cpu_checkpoint(folder, 5)
+                    self.assertEqual((report['weight_bytes'], report['weight_file_count']), (5, 1))
+
     def test_weight_ceiling_boundary_shards_and_canonical_aliases(self):
         from qwen_server import validate_cpu_checkpoint
         with tempfile.TemporaryDirectory() as temporary:
@@ -598,6 +636,8 @@ class CPUCheckpointTests(unittest.TestCase):
             (folder / 'config.json').write_bytes(config + b' ' * (1024 * 1024 - len(config)))
             (folder / 'model.safetensors.index.json').write_bytes(index + b' ' * (8 * 1024 * 1024 - len(index)))
             (folder / 'model.safetensors').write_bytes(b'fixture')
+            for name in ('tokenizer.json', 'tokenizer_config.json'):
+                (folder / name).write_bytes(b'not read during CPU preflight')
             original = Path.open
             readers = []
             def tracked(path, *args, **kwargs):

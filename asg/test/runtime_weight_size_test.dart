@@ -83,6 +83,55 @@ void main() {
     }
   });
 
+  for (final metadata in [
+    'config.json',
+    'model.safetensors.index.json',
+    'tokenizer.json',
+    'tokenizer_config.json',
+  ]) {
+    test('hard-linked $metadata cannot supply checkpoint weights', () async {
+      final root = await Directory.systemTemp.createTemp('asg private alias ');
+      addTearDown(() => root.delete(recursive: true));
+      final indexed =
+          metadata == 'model.safetensors.index.json' ||
+          metadata == 'tokenizer_config.json';
+      final shard = indexed ? 'shard.safetensors' : 'model.safetensors';
+      final documents = {
+        'config.json': {
+          'architectures': ['Qwen3_5ForConditionalGeneration'],
+        },
+        if (indexed)
+          'model.safetensors.index.json': {
+            'weight_map': {'tensor': shard},
+          },
+        'tokenizer.json': const <String, String>{},
+        'tokenizer_config.json': const <String, String>{},
+      };
+      for (final entry in documents.entries) {
+        await File('${root.path}/${entry.key}')
+            .writeAsString(jsonEncode(entry.value).padRight(1024));
+      }
+      final original = File('${root.path}/$metadata');
+      final contents = await original.readAsString();
+      final alias = File('${root.path}/$shard');
+      final link = await Process.run('/bin/ln', [original.path, alias.path]);
+      expect(link.exitCode, 0);
+      final host = ScanningRuntimeHost();
+      final rejected = (await host.scan(root.path)).single;
+      expect(rejected.supported, isFalse);
+      expect(rejected.weightBytes, isNull);
+      expect(rejected.detail, isNot(contains(root.path)));
+
+      await alias.delete();
+      await alias.writeAsBytes(List.filled(2048, 0));
+      final repaired = (await host.scan(root.path)).single;
+      expect(repaired.supported, isTrue);
+      expect(repaired.weightBytes, 2048);
+      expect(await original.readAsString(), contents);
+      expect(host.ownsProcess, isFalse);
+    }, skip: !Platform.isMacOS && !Platform.isLinux);
+  }
+
   test('internal aliases counted once, external links never trusted', () async {
     final root = await Directory.systemTemp.createTemp('asg weight alias ');
     addTearDown(() => root.delete(recursive: true));
