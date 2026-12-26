@@ -127,7 +127,11 @@ def validate_model_config(kind, config):
     declared_context_limit(config)
     if config.get('architectures') != ['Qwen3_5ForConditionalGeneration']:
         raise ValueError('Unsupported model architecture')
-    if kind in ('torch', 'cpu') and (config.get('quantization') is not None or config.get('quantization_config') is not None):
+    # Either the full checkpoint or its text weights can declare quantization.
+    if kind in ('torch', 'cpu') and any(
+            section.get(field) is not None
+            for section in (config, config.get('text_config', {}))
+            for field in ('quantization', 'quantization_config')):
         raise ValueError('Torch requires compatible unquantized weights; MLX/other quantized folders are not supported')
 
 

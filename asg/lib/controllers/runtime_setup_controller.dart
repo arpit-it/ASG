@@ -741,6 +741,12 @@ class RuntimeSetupController extends BaseController {
       invalidateCapabilities();
       return;
     }
+    if (values.backend == RuntimeBackend.torch && candidate.quantized == true) {
+      _status = 'Runtime setup unchanged.';
+      throw StateError(
+        'Torch/MPS requires unquantized weights. Select compatible weights or explicitly choose MLX.',
+      );
+    }
     final saved = RuntimeSetup(
       python: values.python.trim(),
       modelPath: candidate.path,

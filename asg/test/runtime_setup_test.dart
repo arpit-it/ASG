@@ -663,6 +663,49 @@ void main() {
     });
   }
 
+  test('Torch refuses quantized weights before saving or starting', () async {
+    SharedPreferences.setMockInitialValues({});
+    final host = ScanResultHost()
+      ..result = const [
+        ModelCandidate(
+          path: '/models',
+          name: 'quantized',
+          supported: true,
+          detail: 'Fixture',
+          quantized: true,
+        ),
+      ];
+    final c = await controller(
+      host,
+      api: connection(
+        ready: () => host.ownsProcess,
+        model: 'quantized',
+        path: '/models',
+      ),
+    );
+    addTearDown(c.dispose);
+    await c.saveSetup(const RuntimeSetup(python: '/previous'));
+    final saved = c.setup;
+    final prefs = await SharedPreferences.getInstance();
+    final before = {for (final key in prefs.getKeys()) key: prefs.get(key)};
+    await c.inspect('/models');
+    final selected = c.selected!;
+    await c.start(const RuntimeSetup(backend: RuntimeBackend.torch));
+    expect(host.ownsProcess, isFalse);
+    expect(c.error, contains('unquantized'));
+    expect(c.error, contains('MLX'));
+    expect(c.selected, same(selected));
+    expect(c.setup, same(saved));
+    expect({for (final key in prefs.getKeys()) key: prefs.get(key)}, before);
+
+    await c.start(const RuntimeSetup(backend: RuntimeBackend.mlx));
+    expect(c.error, isNull);
+    expect(c.health.ready, isTrue);
+    expect(host.ownsProcess, isTrue);
+    expect(c.store.load().backend, RuntimeBackend.mlx);
+    expect(c.modelStore.load().model, 'quantized');
+  });
+
   test('Start launch failure is private, terminal and retryable', () async {
     SharedPreferences.setMockInitialValues({});
     final host = StartRuntimeHost();

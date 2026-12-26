@@ -339,11 +339,15 @@ class CPUCheckpointTests(unittest.TestCase):
             (folder / 'model.safetensors').write_bytes(b'fixture')
             for config in ({'architectures': ['Other']}, {**CONFIG, 'quantization': {}},
                            {**CONFIG, 'quantization_config': {}},
+                           {**CONFIG, 'text_config': {'quantization': {}}},
+                           {**CONFIG, 'text_config': {'quantization_config': {'bits': 4}}},
                            {'architectures': ['Qwen3_5ForConditionalGeneration', 'Other']}):
                 with self.subTest(config=config):
                     (folder / 'config.json').write_text(json.dumps(config))
                     with patch.object(backends, 'discover_capabilities', side_effect=AssertionError('dependency discovery')), self.assertRaises(ValueError):
                         inspect_cpu_checkpoint(folder)
+            (folder / 'config.json').write_text(json.dumps({**CONFIG, 'text_config': {'quantization': None}}))
+            self.assertEqual(inspect_cpu_checkpoint(folder)['readiness'], 'unverified')
 
     def test_isolated_inspection_cli_success_failure_and_option_consent(self):
         with tempfile.TemporaryDirectory(prefix='PRIVATE CPU inspection ') as temporary:
@@ -511,7 +515,7 @@ class CPUCheckpointTests(unittest.TestCase):
             weights = folder / 'model.safetensors'
             index = folder / 'model.safetensors.index.json'
             for case in ('missing', 'broken', 'loop', 'json', 'weights', 'ceiling',
-                         'architecture', 'quantized', 'blank-tensor'):
+                         'architecture', 'quantized', 'text-quantized', 'blank-tensor'):
                 with self.subTest(case=case):
                     index.unlink(missing_ok=True)
                     if case == 'blank-tensor':
@@ -526,6 +530,9 @@ class CPUCheckpointTests(unittest.TestCase):
                         config.write_text(json.dumps({'architectures': ['PRIVATE architecture']}))
                     if case == 'quantized':
                         config.write_text(json.dumps({**CONFIG, 'quantization': {'PRIVATE': 'metadata'}}))
+                    if case == 'text-quantized':
+                        config.write_text(json.dumps({
+                            **CONFIG, 'text_config': {'quantization_config': {'PRIVATE': 'metadata'}}}))
                     if case == 'weights':
                         weights.unlink()
                     if case == 'ceiling':
@@ -808,6 +815,23 @@ class BackendTests(unittest.TestCase):
                     backends.select_backend('torch', {**CONFIG, field: quantization}, self.capabilities())
         with self.assertRaisesRegex(ValueError, 'Unsupported model architecture'):
             backends.select_backend('mlx', {'architectures': ['Other']}, self.capabilities())
+
+    def test_text_quantization_preserves_mlx_and_refuses_torch(self):
+        apple = backends.discover_capabilities('Darwin', 'arm64', lambda _: True, experimental_cpu=True)
+        mps_only = self.capabilities(missing=('mlx_lm',))
+        for field in ('quantization', 'quantization_config'):
+            config = {**CONFIG, field: None, 'text_config': {field: None}}
+            choices = (('cpu', apple, 'cpu'), ('torch', apple, 'torch'), ('auto', mps_only, 'torch'))
+            for marker in ({'bits': 4}, {}, False):
+                quantized = {**config, 'text_config': {field: marker}}
+                self.assertEqual(backends.select_backend('mlx', quantized, apple), 'mlx')
+                self.assertEqual(backends.select_backend('auto', quantized, apple), 'mlx')
+                for choice, caps, _ in choices:
+                    with self.subTest(field=field, marker=marker, choice=choice):
+                        with self.assertRaisesRegex(ValueError, 'unquantized weights'):
+                            backends.select_backend(choice, quantized, caps, experimental_cpu=True)
+            for choice, caps, expected in choices:
+                self.assertEqual(backends.select_backend(choice, config, caps, experimental_cpu=True), expected)
 
     def test_unavailable_devices_fail_before_model_import(self):
         from types import SimpleNamespace
