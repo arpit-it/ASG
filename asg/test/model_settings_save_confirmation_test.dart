@@ -18,11 +18,11 @@ const oldConfig = LocalModelConfig(model: 'old-model');
 const newConfig = LocalModelConfig(model: 'new-model');
 const oldPreset = ModelConnectionPreset(name: 'Saved', config: oldConfig);
 
-class Records implements ConditionalRecordStorage {
-  Records(this.durable, this.updateCache) : cache = Map.of(durable);
+class LegacyRecords implements RecordStorage {
+  LegacyRecords(this.durable, this.updateCache) : cache = Map.of(durable);
   final Map<String, String> durable, cache;
   final bool updateCache;
-  bool loseAck = false, failBefore = false, loseGlobalAck = false;
+  bool loseGlobalAck = false;
   int writes = 0;
   @override
   String? getString(String key) => cache[key];
@@ -37,6 +37,16 @@ class Records implements ConditionalRecordStorage {
     }
     return true;
   }
+}
+
+class Records extends LegacyRecords implements ModelSettingsRecoveryStorage {
+  Records(super.durable, super.updateCache);
+  bool loseAck = false, failBefore = false;
+  Completer<void>? gate;
+  void Function()? afterCommit;
+
+  @override
+  String? rawModelSettingsForRecovery() => cache[ModelSettingsStore.activeKey];
 
   @override
   Future<void> commitRecords({
@@ -44,6 +54,7 @@ class Records implements ConditionalRecordStorage {
     required Map<String, String> updates,
     required void Function() authorize,
   }) async {
+    if (gate != null) await gate!.future;
     if (expected.entries.any((e) => durable[e.key] != e.value)) {
       throw StateError('PRIVATE_CONFLICT');
     }
@@ -59,6 +70,7 @@ class Records implements ConditionalRecordStorage {
       loseAck = false;
       throw StateError('PRIVATE_ACK');
     }
+    afterCommit?.call();
   }
 }
 
@@ -73,11 +85,13 @@ Future<Records> seed(bool updated) async {
   return r;
 }
 
-ModelSettingsController pureOwner(Records records) => ModelSettingsController(
-  ModelSettingsStore(records),
-  createProvider: (_) => throw StateError('No provider may be created'),
-  inspectInventory: (_) => throw StateError('No inventory may be requested'),
-);
+ModelSettingsController pureOwner(RecordStorage records) =>
+    ModelSettingsController(
+      ModelSettingsStore(records),
+      createProvider: (_) => throw StateError('No provider may be created'),
+      inspectInventory: (_) =>
+          throw StateError('No inventory may be requested'),
+    );
 
 class Probe implements ModelProvider {
   final output = StreamController<String>();
@@ -95,7 +109,170 @@ class Probe implements ModelProvider {
 }
 
 void main() {
+  const active = ModelSettingsStore.activeKey;
+  const restricted = LocalModelConfig(
+    model: 'newer',
+    disablePrototypeEdits: true,
+  );
+
+  for (final empty in [true, false]) {
+    test(
+      'an older settings dialog cannot replace a newer connection, empty=$empty',
+      () async {
+        final records = empty
+            ? Records({'other': 'keep'}, true)
+            : await seed(true);
+        final older = pureOwner(records), newer = pureOwner(records);
+        addTearDown(older.dispose);
+        addTearDown(newer.dispose);
+        final initial = older.initial;
+        expect(newer.initial.model, initial.model);
+        await newer.save(restricted);
+        final saved = Map.of(records.durable);
+        await older.save(newConfig);
+        expect(records.durable, saved);
+        expect(records.writes, 1);
+        expect(older.status, contains('could not be confirmed'));
+        expect(older.status, isNot(contains('PRIVATE')));
+        expect(ModelSettingsStore(records).load().disablePrototypeEdits, true);
+        expect(older.initial.model, initial.model);
+      },
+    );
+  }
+
+  testWidgets(
+    'a legacy settings dialog keeps its draft after another owner saves',
+    (tester) async {
+      final records = LegacyRecords((await seed(true)).durable, true);
+      final store = ModelSettingsStore(records);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: ModelSettings(store: store)),
+        ),
+      );
+      final model = find.widgetWithText(TextField, 'Exact server model ID');
+      await tester.enterText(model, 'my-draft-model');
+      await store.save(restricted);
+      final saved = Map.of(records.durable);
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      expect(records.durable, saved);
+      expect(records.writes, 1);
+      expect(
+        tester.widget<TextField>(model).controller!.text,
+        'my-draft-model',
+      );
+      expect(find.textContaining('could not be confirmed'), findsOneWidget);
+      expect(store.load().disablePrototypeEdits, true);
+    },
+  );
+
+  test(
+    'changed durable bytes behind the same decoded cache refuse a stale save',
+    () async {
+      final records = await seed(false);
+      final c = pureOwner(records);
+      addTearDown(c.dispose);
+      expect(c.initial.model, oldConfig.model);
+      records.durable[active] = ' ${records.durable[active]}';
+      final saved = Map.of(records.durable);
+      await c.save(newConfig);
+      expect(records.durable, saved);
+      expect(records.writes, 0);
+      expect(c.status, contains('Reopen'));
+      expect(c.status, isNot(contains('PRIVATE')));
+    },
+  );
+
+  test('only confirmed writes advance the baseline, including after explicit recovery', () async {
+    final records = Records({
+      active: 'PRIVATE_UNREADABLE',
+      'other': 'keep',
+    }, true);
+    final c = pureOwner(records);
+    addTearDown(c.dispose);
+    c.initial;
+    expect(await c.recoverSettings(c.prepareSettingsRecovery()!), true);
+    expect(c.initial.disablePrototypeEdits, true);
+    final backup = Map.of(records.durable)..remove(active);
+    records.failBefore = true;
+    await c.save(oldConfig);
+    expect(records.writes, 1);
+    expect(c.status, contains('could not be confirmed'));
+    expect(c.initial.disablePrototypeEdits, true);
+    await c.save(oldConfig);
+    expect(c.initial.model, oldConfig.model);
+    await c.save(newConfig);
+    expect(c.status, contains('Settings saved'));
+    expect(c.initial.model, newConfig.model);
+    expect(records.writes, 3);
+    expect(Map.of(records.durable)..remove(active), backup);
+  });
+
+  test('a later update before acknowledgment is never adopted as this dialog’s own save', () async {
+    final records = await seed(true);
+    final c = pureOwner(records);
+    addTearDown(c.dispose);
+    expect(c.initial.model, oldConfig.model);
+    final other = LegacyRecords({}, true);
+    await ModelSettingsStore(other).save(restricted);
+    records.afterCommit = () {
+      records.cache.addAll(other.cache);
+      records.durable.addAll(other.cache);
+    };
+    await c.save(newConfig);
+    records.afterCommit = null;
+    expect(c.status, contains('Settings saved'));
+    final saved = Map.of(records.durable);
+    await c.save(oldConfig);
+    expect(records.durable, saved);
+    expect(records.writes, 1);
+    expect(c.status, contains('Reopen'));
+  });
+
+  test(
+    'closing before conditional admission revokes a pending global save',
+    () async {
+      final records = await seed(true);
+      final c = pureOwner(records);
+      final before = Map.of(records.durable);
+      final gate = records.gate = Completer<void>();
+      final pending = c.save(newConfig);
+      c.dispose();
+      final status = c.status;
+      gate.complete();
+      await pending;
+      expect(records.writes, 0);
+      expect(records.durable, before);
+      expect(c.status, status);
+    },
+  );
+
   for (final updated in [false, true]) {
+    test(
+      'a transactional lost acknowledgment cannot replay the global save, updated=$updated',
+      () async {
+        final records = await seed(updated);
+        final c = pureOwner(records);
+        addTearDown(c.dispose);
+        expect(c.initial.model, oldConfig.model);
+        records.loseAck = true;
+        await c.save(newConfig);
+        final saved = Map.of(records.durable);
+        expect(
+          ModelSettingsStore(Records(saved, true)).load().model,
+          newConfig.model,
+        );
+        expect(c.status, contains('may already'));
+        expect(c.status, isNot(contains('PRIVATE')));
+        expect(c.initial.model, oldConfig.model);
+        await c.save(newConfig);
+        await c.save(restricted);
+        expect(records.durable, saved);
+        expect(records.writes, 1);
+        expect(c.status, contains('Reopen'));
+      },
+    );
     testWidgets(
       'active preset lost ACK ${updated ? 'updated' : 'stale'} cache shows unconfirmed save',
       (tester) async {
@@ -161,7 +338,7 @@ void main() {
     test(
       'global legacy setString lost ACK ${updated ? 'updated' : 'stale'} cache is unconfirmed',
       () async {
-        final r = await seed(updated);
+        final r = LegacyRecords((await seed(updated)).durable, updated);
         final controller = pureOwner(r), before = Map.of(r.durable);
         r.loseGlobalAck = true;
         await controller.save(newConfig);

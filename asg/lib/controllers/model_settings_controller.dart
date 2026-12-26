@@ -213,13 +213,17 @@ class ModelSettingsController extends BaseController {
       'Transport startup: 15 seconds; inactivity: 30 seconds. '
       'Stop closes this app connection; server-side inference may continue.';
   bool settingsLoadFailed = false;
-  LocalModelConfig get initial {
+  ActiveSettingsSnapshot? _active;
+  LocalModelConfig get initial =>
+      _loadActive()?.config ?? const LocalModelConfig();
+
+  ActiveSettingsSnapshot? _loadActive() {
     try {
-      return store.load();
+      return _active ??= store.loadForUpdate();
     } catch (_) {
       settingsLoadFailed = true;
       status = 'Saved model settings could not be loaded. Records have not been overwritten. Restore valid settings before saving or testing.';
-      return const LocalModelConfig();
+      return null;
     }
   }
 
@@ -250,11 +254,12 @@ class ModelSettingsController extends BaseController {
     try {
       update();
       authorize();
-      await store.recoverActive(
+      final recovered = await store.recoverActive(
         expectedRaw: confirmedRaw,
         authorize: authorize,
       );
       authorize();
+      _active = recovered;
       settingsLoadFailed = false;
       status = 'Unreadable settings retained in a local recovery backup. Default connection settings saved with model-assisted prototype edits disabled. No model was started or tested.';
       return true;
@@ -367,12 +372,26 @@ class ModelSettingsController extends BaseController {
   bool busy = false;
   Future<void> save(LocalModelConfig config) async {
     if (busy || settingsLoadFailed || isDisposed) return;
+    final loaded = _loadActive();
+    if (loaded == null) {
+      update();
+      return;
+    }
     busy = true;
     update();
     try {
       if (isDisposed) return;
-      await store.save(config);
+      final saved = await store.saveExpected(
+        config,
+        expectedRecord: loaded.record,
+        authorize: () {
+          if (isDisposed || !busy || settingsLoadFailed) {
+            throw StateError('Settings save authority changed.');
+          }
+        },
+      );
       if (isDisposed) return;
+      _active = saved;
       status = 'Settings saved. Model availability has not been verified.';
     } on FormatException {
       if (!isDisposed) status = 'Invalid connection settings. Use a local HTTP URL without credentials, query or fragment, a nonempty model ID and a supported chat token limit.';
