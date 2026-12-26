@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'local_model_config.dart';
 import 'model_runtime_metrics.dart';
 import 'model_profile_notes.dart';
 
@@ -32,6 +33,7 @@ class ModelTestObservation {
       'Response model ID is an unverified server assertion from this completed '
       'historical test, not proof of loaded weights, revision or support.';
   static const outputTokens = 256;
+  static const maxPresetModelIdUnits = 256;
   static const guidance =
       'Historical app-observed test at the preset’s requested connection. '
       'The server or loaded weights may have changed. This does not verify '
@@ -40,13 +42,19 @@ class ModelTestObservation {
       'it is not token speed. Prompts and response text are not saved.';
 
   void validate() {
+    validateCompletedTest();
+    if ((responseModel?.length ?? 0) > maxPresetModelIdUnits) {
+      throw const FormatException('Invalid saved response model ID.');
+    }
+  }
+
+  /// An active connection can have a longer model ID than a saved preset.
+  void validateCompletedTest() {
     runtimeMetrics?.toJson();
     profileNotes?.validate();
-    if (responseModel != null &&
-        (responseModel!.trim().isEmpty ||
-            responseModel!.length > 256 ||
-            RegExp(r'[\x00-\x1f\x7f]').hasMatch(responseModel!))) {
-      throw const FormatException('Invalid saved response model ID.');
+    final id = responseModel;
+    if (id != null && !LocalModelConfig.isValidModelId(id)) {
+      throw const FormatException('Invalid response model ID.');
     }
     if (!observedAt.isUtc ||
         observedAt.millisecondsSinceEpoch < 0 ||

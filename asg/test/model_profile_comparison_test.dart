@@ -14,24 +14,24 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'model_connection_presets_test.dart' show PresetRecords;
 
-ModelConnectionPreset preset(String name, {bool metrics = false}) =>
+const _fullMetrics = ModelRuntimeMetrics(
+  promptTokens: 30,
+  completionTokens: 10,
+  tokensPerSecond: 12.34,
+  peakMemoryGb: 5.67,
+);
+
+ModelConnectionPreset preset(String name, {ModelRuntimeMetrics? metrics}) =>
     ModelConnectionPreset(
       name: name,
       config: LocalModelConfig(model: '$name-model'),
       testObservation: ModelTestObservation(
-        jsonFormat: metrics,
+        jsonFormat: metrics != null,
         observedAt: DateTime.utc(2026, 11, 2),
-        firstTextMilliseconds: metrics ? 20 : 50,
-        completedMilliseconds: metrics ? 200 : 100,
-        responseModel: metrics ? '$name-model' : null,
-        runtimeMetrics: metrics
-            ? const ModelRuntimeMetrics(
-                promptTokens: 30,
-                completionTokens: 10,
-                tokensPerSecond: 12.34,
-                peakMemoryGb: 5.67,
-              )
-            : null,
+        firstTextMilliseconds: metrics != null ? 20 : 50,
+        completedMilliseconds: metrics != null ? 200 : 100,
+        responseModel: metrics != null ? '$name-model' : null,
+        runtimeMetrics: metrics,
       ),
     );
 
@@ -263,7 +263,7 @@ void main() {
                 child: ModelProfileComparison(
                   presets: [
                     preset('Text'),
-                    preset('JSON', metrics: true),
+                    preset('JSON', metrics: _fullMetrics),
                     const ModelConnectionPreset(
                       name: 'Untested',
                       config: LocalModelConfig(
@@ -281,6 +281,14 @@ void main() {
       await tester.tap(find.text('Compare saved preset observations'));
       await tester.pumpAndSettle();
       expect(find.text(ModelProfileComparison.guidance), findsOneWidget);
+      expect(find.textContaining('process peak memory'), findsNothing);
+      expect(find.textContaining('peak MLX allocations'), findsOneWidget);
+      expect(
+        find.textContaining('total process memory or available headroom'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('unavailable GB'), findsNothing);
+      expect(find.textContaining('unavailable tokens/s'), findsNothing);
       expect(
         find.text('Saved chat output limit is 512 tokens.'),
         findsOneWidget,
@@ -337,7 +345,7 @@ void main() {
       expect(
         find.descendant(
           of: jsonCard,
-          matching: find.textContaining('process peak memory: 5.67 GB'),
+          matching: find.text('Server-reported peak memory: 5.67 GB.'),
         ),
         findsOneWidget,
       );
@@ -365,10 +373,45 @@ void main() {
         ),
       ),
     );
-    await show([preset('Before', metrics: true)]);
+    await show([preset('Before', metrics: _fullMetrics)]);
     await tester.tap(find.text('Compare saved preset observations'));
     await tester.pumpAndSettle();
     expect(find.textContaining('generation speed: 12.34'), findsOneWidget);
+    await show([
+      preset(
+        'Peak only',
+        metrics: const ModelRuntimeMetrics(
+          promptTokens: 5,
+          completionTokens: 1,
+          peakMemoryGb: 0,
+        ),
+      ),
+    ]);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Server-reported generation speed: unavailable.'),
+      findsOneWidget,
+    );
+    expect(find.text('Server-reported peak memory: 0.00 GB.'), findsOneWidget);
+    await show([
+      preset(
+        'Speed only',
+        metrics: const ModelRuntimeMetrics(
+          promptTokens: 5,
+          completionTokens: 1,
+          tokensPerSecond: 0,
+        ),
+      ),
+    ]);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Server-reported generation speed: 0.00 tokens/s.'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Server-reported peak memory: unavailable.'),
+      findsOneWidget,
+    );
     await show([preset('After')]);
     await tester.pumpAndSettle();
     expect(find.text('Before'), findsNothing);
@@ -387,7 +430,7 @@ void main() {
       final store = ModelSettingsStore(records);
       await store.savePresets([
         preset('First'),
-        preset('Second', metrics: true),
+        preset('Second', metrics: _fullMetrics),
       ]);
       final before = Map.of(records.values);
       var requests = 0;

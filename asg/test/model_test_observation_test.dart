@@ -81,8 +81,11 @@ void main() {
   tearDown(() {
     if (!controller.isDisposed) controller.dispose();
   });
-  Future<void> complete({bool json = false}) async {
-    final pending = controller.test(config, jsonFormat: json);
+  Future<void> complete({
+    bool json = false,
+    LocalModelConfig draft = config,
+  }) async {
+    final pending = controller.test(draft, jsonFormat: json);
     elapsed += const Duration(milliseconds: 50);
     probe.output.add(json ? '{"asg_probe":"ok"}' : 'private answer');
     await Future<void>.delayed(Duration.zero);
@@ -91,7 +94,73 @@ void main() {
     await pending;
   }
 
+  test('an exact 256-unit ID still saves its completed observation', () async {
+    final id = "${'m' * 254}\u{1f680}";
+    final draft = LocalModelConfig(model: id);
+    await controller.savePreset('Limit', draft);
+    controller.selectPreset('Limit');
+    probe.completedResponseModel = id;
+    await complete(draft: draft);
+    expect(controller.canSaveTestObservation(draft), isTrue);
+    await controller.saveTestObservation(draft);
+    final saved = store.loadPresets().singleWhere((p) => p.name == 'Limit');
+    expect(saved.testObservation?.responseModel, id);
+  });
+
   for (final json in [false, true]) {
+    for (final length in [257, 4096]) {
+      final id = 'm' * length;
+      final active = LocalModelConfig(model: id, chatOutputTokens: 512);
+      for (final matches in [true, false]) {
+        test(
+          'active-only ID length=$length matches=$matches json=$json',
+          () async {
+            await complete();
+            await controller.saveTestObservation(config);
+            await store.save(active);
+            final previous = Map.of(records.values);
+            final writes = records.writes;
+
+            probe = _IdentityProbe()
+              ..completedResponseModel = matches ? id : '${id.substring(1)}x';
+            await complete(json: json, draft: store.load());
+            expect(controller.busy, isFalse);
+            expect(controller.canSaveTestObservation(active), isFalse);
+            expect(controller.canSaveTestObservation(config), isFalse);
+            await controller.saveTestObservation(active);
+            expect(records.values, previous);
+            expect(records.writes, writes);
+            if (matches) {
+              expect(
+                controller.status,
+                contains(
+                  json
+                      ? 'expected JSON object in one completed response'
+                      : 'completed the connection test',
+                ),
+              );
+              expect(controller.status, contains('Requested model ID: $id.'));
+              expect(controller.status, contains('256'));
+              expect(controller.status, contains('temporary'));
+              expect(controller.status, contains('completed response: 100 ms'));
+              expect(controller.status, isNot(contains('private answer')));
+            } else {
+              expect(controller.status, contains('different model ID'));
+            }
+
+            probe = _IdentityProbe()..completedResponseModel = config.model;
+            await complete(json: json);
+            expect(controller.canSaveTestObservation(config), isTrue);
+            await controller.saveTestObservation(config);
+            expect(
+              store.loadPresets().single.testObservation?.responseModel,
+              config.model,
+            );
+          },
+        );
+      }
+    }
+
     test(
       'unsavable observation time preserves history and permits retry json=$json',
       () async {
@@ -285,7 +354,10 @@ void main() {
       null,
       {},
       {'revision': 'incomplete'},
-      {...const ModelProfileNotes().toJson(), 'contextTokens': 8192.0},
+      {...const ModelProfileNotes().toJson(), 'contextTokens': 8192.5},
+      // Some encoders write whole doubles as valid integer JSON tokens.
+      if (jsonEncode(8192.0) != jsonEncode(8192))
+        {...const ModelProfileNotes().toJson(), 'contextTokens': 8192.0},
       {...const ModelProfileNotes().toJson(), 'revision': 'bad\nvalue'},
       {...const ModelProfileNotes().toJson(), 'revision': 'bad\uDC00'},
       {...const ModelProfileNotes().toJson(), 'verified': true},
@@ -612,7 +684,10 @@ void main() {
           'observedAt': '2026-11-02T10:00:00.000+00:00',
         },
         {...observation().toJson(), 'response': 'private'},
-        {...observation().toJson(), 'firstTextMilliseconds': 50.0},
+        {...observation().toJson(), 'firstTextMilliseconds': 50.5},
+        // Some encoders write whole doubles as valid integer JSON tokens.
+        if (jsonEncode(50.0) != jsonEncode(50))
+          {...observation().toJson(), 'firstTextMilliseconds': 50.0},
       ]) {
         expect(
           () => ModelSettingsStore.decodePresets(

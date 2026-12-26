@@ -4,8 +4,10 @@
 import 'package:flutter/material.dart';
 
 import '../models/model_connection_preset.dart';
+import '../models/model_runtime_metrics.dart';
 import '../models/model_test_observation.dart';
 import '../models/model_profile_notes.dart';
+import 'model_runtime_metrics_view.dart';
 
 /// Read-only comparison of saved observations, never a model recommendation.
 class ModelProfileComparison extends StatelessWidget {
@@ -15,10 +17,9 @@ class ModelProfileComparison extends StatelessWidget {
 
   static const guidance =
       'Saved historical observations only. Tests may use different servers, '
-      'models, prompts, formats and dates; these are not controlled benchmarks '
-      'or a quality ranking. Client latency includes transport overhead. Speed '
-      'and process peak memory are unverified server assertions, not available '
-      'memory or proof of loaded identity, context capacity or support. '
+      'models, prompts, formats and dates. Avoid ranking models by these '
+      'results. Client latency includes transport overhead. '
+      '${ModelRuntimeMetrics.measurementGuidance} '
       'Opening this panel does not test, load or select a model.';
 
   @override
@@ -91,20 +92,7 @@ class _PresetObservation extends StatelessWidget {
                 'Historical response model ID: '
                 '${observation.responseModel ?? 'unavailable (not recorded)'}.',
               ),
-              Text(
-                metrics == null
-                    ? 'Server-reported test token counts: unavailable (not recorded).'
-                    : 'Server-reported test tokens: ${metrics.promptTokens} prompt, '
-                          '${metrics.completionTokens} completion.',
-              ),
-              Text(
-                'Server-reported generation speed: '
-                '${metrics?.tokensPerSecond?.toStringAsFixed(2) ?? 'unavailable'} tokens/s.',
-              ),
-              Text(
-                'Server-reported process peak memory: '
-                '${metrics?.peakMemoryGb?.toStringAsFixed(2) ?? 'unavailable'} GB.',
-              ),
+              ServerReportedMetrics(metrics: metrics),
             ],
           ],
         ),

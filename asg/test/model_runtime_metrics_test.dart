@@ -116,6 +116,51 @@ void main() {
     },
   );
 
+  for (final historical in [false, true]) {
+    testWidgets(
+      'zero and missing readings remain distinct historical=$historical',
+      (tester) async {
+        for (final (speed, peak, speedLabel, peakLabel) in [
+          (0.0, null, '0.00 tokens/s', 'unavailable'),
+          (null, 0.0, 'unavailable', '0.00 GB'),
+          (null, null, 'unavailable', 'unavailable'),
+        ]) {
+          final reading = ModelRuntimeMetrics(
+            promptTokens: 17,
+            completionTokens: 2,
+            tokensPerSecond: speed,
+            peakMemoryGb: peak,
+          );
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: ModelRuntimeMetricsView(
+                    metrics: historical
+                        ? ModelRuntimeMetrics.fromJson(reading.toJson())
+                        : reading,
+                    historical: historical,
+                  ),
+                ),
+              ),
+            ),
+          );
+          expect(
+            find.text('Server-reported generation speed: $speedLabel.'),
+            findsOneWidget,
+          );
+          expect(
+            find.text('Server-reported peak memory: $peakLabel.'),
+            findsOneWidget,
+          );
+          expect(find.textContaining('unavailable GB'), findsNothing);
+          expect(find.textContaining('unavailable tokens/s'), findsNothing);
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
+  }
+
   testWidgets(
     'reopened historical metrics remain explicitly unverified at 320px 2x',
     (tester) async {
@@ -152,6 +197,16 @@ void main() {
         ),
       );
       expect(find.textContaining('12.50 tokens/s'), findsOneWidget);
+      expect(
+        find.text('Server-reported peak memory: 6.25 GB.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('process peak memory'), findsNothing);
+      expect(find.textContaining('peak MLX allocations'), findsOneWidget);
+      expect(
+        find.textContaining('total process memory or available headroom'),
+        findsOneWidget,
+      );
       await tester.ensureVisible(
         find.text(ModelRuntimeMetrics.historicalGuidance),
       );
@@ -291,7 +346,13 @@ void main() {
     await tester.ensureVisible(guidance);
     expect(guidance, findsOneWidget);
     expect(find.textContaining('12.50 tokens/s'), findsOneWidget);
-    expect(find.textContaining('6.25 GB'), findsOneWidget);
+    expect(find.text('Server-reported peak memory: 6.25 GB.'), findsOneWidget);
+    expect(find.textContaining('process peak memory'), findsNothing);
+    expect(find.textContaining('peak MLX allocations'), findsOneWidget);
+    expect(
+      find.textContaining('total process memory or available headroom'),
+      findsOneWidget,
+    );
     expect(find.textContaining('never display'), findsNothing);
     expect(tester.takeException(), isNull);
   });

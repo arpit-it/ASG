@@ -542,6 +542,8 @@ class ModelSettingsController extends BaseController {
               ? ModelFormatProbe.accepts(response.toString())
               : hasText;
           final firstTextLatency = firstText;
+          final fitsPreset =
+              config.model.length <= ModelTestObservation.maxPresetModelIdUnits;
           if (successful && firstTextLatency != null) {
             final metrics = provider is ModelMetricsProvider
                 ? readMetadata<ModelRuntimeMetrics>(
@@ -562,13 +564,15 @@ class ModelSettingsController extends BaseController {
               runtimeMetrics: metrics,
               responseModel: responseModel,
             );
-            // Apply the same validation as storage before enabling Save.
             final validated = readMetadata<ModelTestObservation>(
-              () => observation..validate(),
+              () => observation..validateCompletedTest(),
             );
             if (!current() || validated == null) return;
-            _pendingObservation = validated;
-            _testedConfig = config;
+            // A matching ID can be valid for testing but too long for a preset.
+            if (fitsPreset) {
+              _pendingObservation = validated;
+              _testedConfig = config;
+            }
             runtimeMetrics = metrics;
           }
           final timing = successful && firstTextLatency != null
@@ -582,7 +586,11 @@ class ModelSettingsController extends BaseController {
                     : hasText
                     ? 'Local server completed the connection test. Response text is omitted.'
                     : 'Connection test failed: the server returned no text. Check the model ID and runtime.') +
-                timing,
+                timing +
+                (successful && !fitsPreset
+                    ? ' This result is temporary. Preset model IDs are limited to '
+                          '${ModelTestObservation.maxPresetModelIdUnits} UTF-16 units.'
+                    : ''),
           );
         },
       );
