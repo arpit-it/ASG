@@ -428,7 +428,13 @@ class ModelCatalogService {
         [32, 64, 128].contains(mlx['group_size']) &&
         (mlx['mode'] == null || mlx['mode'] == 'affine') &&
         (mlx['quant_method'] == null || mlx['quant_method'] == 'mlx') &&
-        _consistentQuantization(mlx, config['quantization_config']);
+        _consistentQuantization(mlx, config['quantization_config']) &&
+        (!config.containsKey('text_config') ||
+            (_consistentQuantization(mlx, textConfig['quantization']) &&
+                _consistentQuantization(
+                  mlx,
+                  textConfig['quantization_config'],
+                )));
     final card = raw['cardData'];
     final license = card is Map ? card['license'] : null;
     if (license is! String ||
@@ -459,8 +465,8 @@ class ModelCatalogService {
         !const ['\\', '*', '?', '['].any(name.contains);
   }
 
-  // Some checkpoints mirror MLX settings in a second, partial declaration.
-  // That declaration may rule out a layout but cannot establish one by itself.
+  // Partial mirrors at the root or in text_config can rule out a layout
+  // but cannot establish one without the primary MLX declaration.
   static bool _consistentQuantization(
     Map<String, dynamic> mlx,
     Object? alternate,

@@ -206,6 +206,68 @@ class DownloadTests(unittest.TestCase):
                         else:
                             self.assertFalse(target.exists())
 
+    def test_nested_metadata_refusal_preserves_destination_and_retry(self):
+        prefix = 'PRIVATE/variant/'
+        metadata = ('config.json', 'tokenizer.json', 'tokenizer_config.json',
+                    'model.safetensors.index.json')
+        paths = [prefix + name for name in (*metadata, 'model.safetensors')]
+
+        def entry(name, size=8):
+            return types.SimpleNamespace(rfilename=name, size=size)
+
+        for resume in (False, True):
+            with tempfile.TemporaryDirectory() as root:
+                target = Path(root) / 'model'
+                payload = target / paths[-1]
+                marker = target / module.MARKER
+                if resume:
+                    module.prepare_destination(target, 'owner/model', 'a' * 40, False)
+                    saved = marker.read_bytes()
+                    payload.parent.mkdir(parents=True)
+                    payload.write_bytes(b'partial')
+                events = []
+
+                def emit(line, **kw):
+                    events.append(json.loads(line))
+
+                hub = self.hub(lambda **kw: self.fail('Unexpected transfer'))
+                info = hub.HfApi().model_info()
+                for name in metadata:
+                    # A discarded index must not make the single-weight
+                    # fallback eligible, even with a complete tokenizer.
+                    for sizes in ((8, 8), (None, 8), (8, None), (0, 8),
+                                  (None,), (-1,), (0,), (True,), (1.5,)):
+                        with self.subTest(name=name, sizes=sizes, resume=resume):
+                            info.siblings = [entry(path) for path in paths if path != prefix + name]
+                            info.siblings.extend(entry(prefix + name, size) for size in sizes)
+                            with patch.object(module, 'prepare_destination',
+                                              side_effect=AssertionError('Unexpected preparation')):
+                                with self.assertRaises(module.InvalidCheckpointMetadata) as refusal:
+                                    module.transfer('owner/model', 'main', target, resume, hub, emit)
+                            self.assertNotIn('PRIVATE', str(refusal.exception))
+                            self.assertEqual(events, [])
+                            if resume:
+                                self.assertEqual(marker.read_bytes(), saved)
+                                self.assertEqual(payload.read_bytes(), b'partial')
+                            else:
+                                self.assertFalse(target.exists())
+
+                # Invalid auxiliary metadata in an ancestor does not
+                # disqualify the corrected nested model.
+                info.siblings = [entry(path) for path in paths] + [entry('PRIVATE/config.json', None)]
+
+                def finish(**kw):
+                    self.assertEqual(kw['revision'], 'a' * 40)
+                    self.assertCountEqual(kw['allow_patterns'], paths)
+                    payload.parent.mkdir(parents=True, exist_ok=True)
+                    for path in paths:
+                        (target / path).write_bytes(b'x' * 8)
+
+                hub.snapshot_download = finish
+                module.transfer('owner/model', 'main', target, resume, hub, emit)
+                self.assertEqual(events[-1]['bytes'], 8 * len(paths))
+                self.assertNotIn('PRIVATE', json.dumps(events))
+
     def test_complete_nested_checkpoint_can_retry_in_collection(self):
         for indexed in (False, True):
             with self.subTest(indexed=indexed), tempfile.TemporaryDirectory() as root:
@@ -258,6 +320,10 @@ class HfApi:
             if revision == 'no-index':
                 entries[0].rfilename = 'part.safetensors'
                 entries.append(Record(rfilename='tokenizer_config.json', size=2))
+        elif revision == 'nested':
+            entries = [Record(rfilename='PRIVATE/' + name, size=2) for name in (
+                'config.json', 'tokenizer.json', 'tokenizer_config.json', 'model.safetensors')]
+            entries.append(Record(rfilename='PRIVATE/model.safetensors.index.json', size=None))
         elif revision == 'transport':
             raise ValueError('Invalid or duplicate checkpoint metadata')
         else:
@@ -265,7 +331,7 @@ class HfApi:
         return Record(sha='a' * 40, siblings=entries)
 """)
             cases = ['tokenizer_config.json', 'PRIVATE.safetensors', 'PRIVATE?.safetensors',
-                     'missing', 'no-tokenizer', 'no-index', 'transport']
+                     'missing', 'no-tokenizer', 'no-index', 'nested', 'transport']
             for i, revision in enumerate(cases):
                 with self.subTest(revision=revision):
                     target = root / f'model-{i}'
