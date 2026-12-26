@@ -16,7 +16,8 @@ class SavedReviewedHtml {
   }) {
     final model = proposal.responseModel;
     if (model != null &&
-        (model.length > 256 || !LocalModelConfig.isValidModelId(model))) {
+        (model.length > maxResponseModelUnits ||
+            !LocalModelConfig.isValidModelId(model))) {
       throw const FormatException('Invalid reported source model.');
     }
     if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$').hasMatch(projectId) ||
@@ -31,6 +32,7 @@ class SavedReviewedHtml {
       throw const FormatException('Invalid reviewed HTML binding.');
     }
   }
+  static const maxResponseModelUnits = 256;
   static const prefix = 'studio.reviewedHtmlProject.v1.';
   static const adapterId = 'asg-reviewed-html-passive-v1';
   static const runnerId = 'asg-reviewed-html-passive';

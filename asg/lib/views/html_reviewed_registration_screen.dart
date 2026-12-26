@@ -35,11 +35,22 @@ class _RegistrationState extends State<HtmlReviewedRegistrationScreen> {
   Widget build(BuildContext context) {
     final c = widget.controller;
     final review = c.review;
+    final limitError = c.modelIdLimitError;
+    final model = c.proposal.responseModel;
+    final canEdit =
+        !c.busy && c.registeredProject == null && limitError == null;
     return Scaffold(
       appBar: AppBar(title: const Text('Register reviewed HTML')),
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [
+          if (limitError != null) ...[
+            Text(
+              limitError,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+            const Text('You can still review and export the source.'),
+          ],
           const Text(
             'Remember this exact untrusted source and export location in Projects. Confirmation reads exported bytes and saves a separate local registration. Existing projects and fixed-starter records are never replaced. Registration does not run scripts, approve Plans, verify safety or start a preview.',
           ),
@@ -48,19 +59,22 @@ class _RegistrationState extends State<HtmlReviewedRegistrationScreen> {
             const Text(
               'Locally edited source. This is not a new model observation.',
             ),
-          if (c.proposal.responseModel != null)
-            Text(
-              'Reported source model: ${c.proposal.responseModel}. Not a new verification.',
-            ),
+          if (model != null && limitError != null)
+            ExpansionTile(
+              title: const Text('Reported source model ID'),
+              children: [SelectableText(model)],
+            )
+          else if (model != null)
+            Text('Reported source model: $model. Not a new verification.'),
           TextField(
             controller: name,
-            enabled: !c.busy && c.registeredProject == null,
+            enabled: canEdit,
             maxLength: 120,
             decoration: const InputDecoration(labelText: 'Project name'),
             onChanged: c.editName,
           ),
           FilledButton(
-            onPressed: c.busy || c.registeredProject != null || !c.supported
+            onPressed: !canEdit || !c.supported
                 ? null
                 : () {
                     FocusScope.of(context).unfocus();
@@ -95,7 +109,7 @@ class _RegistrationState extends State<HtmlReviewedRegistrationScreen> {
               child: const Text('Stop registration'),
             ),
           ],
-          if (c.error != null) SelectableText(c.error!),
+          if (limitError == null && c.error != null) SelectableText(c.error!),
           if (c.registeredProject != null)
             Text(
               'Registered untrusted HTML project: ${c.registeredProject!.name}. Open it from Projects for a separately confirmed passive preview.',
