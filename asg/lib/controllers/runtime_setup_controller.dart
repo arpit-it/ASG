@@ -13,6 +13,7 @@ import '../models/runtime_capabilities.dart';
 import '../services/model_hardware.dart';
 import '../services/model_provider.dart';
 import '../services/model_settings_store.dart';
+import '../services/record_storage.dart';
 import '../services/runtime_setup_store.dart';
 import '../services/runtime_connection.dart';
 import '../services/runtime_host.dart';
@@ -774,9 +775,9 @@ class RuntimeSetupController extends BaseController {
       if (result.ready &&
           result.model == candidate.name &&
           result.modelPath == candidate.path) {
-        final savedConfig = await _saveConnection(config);
+        final savedConfig = await _saveConnection(config, managed: true);
         if (_startupCancelled) return;
-        if (!host.ownsProcess) break;
+        if (savedConfig == null || !host.ownsProcess) break;
         _connectionConfig = savedConfig;
         _health = result;
         _status = 'Runtime ready. Project chat now uses ${candidate.name}.';
@@ -848,7 +849,9 @@ class RuntimeSetupController extends BaseController {
     final savedConfig = await _saveConnection(config);
     // A write already dispatched before Stop or disposal may complete.
     // Its health check can no longer establish a live connection.
-    if (isDisposed || generation != _stopGeneration) return;
+    if (savedConfig == null || isDisposed || generation != _stopGeneration) {
+      return;
+    }
     _connectionConfig = savedConfig;
     _health = result;
     _status = 'Connected. Project chat uses ${config.model}.';
@@ -870,9 +873,9 @@ class RuntimeSetupController extends BaseController {
     }
   }
 
-  LocalModelConfig _loadSavedConnection() {
+  ActiveSettingsSnapshot _loadSavedConnection() {
     try {
-      return modelStore.load();
+      return modelStore.loadForUpdate();
     } catch (_) {
       throw StateError(
         'Saved model settings could not be loaded. Restore valid settings before connecting or starting a model. Records have not been overwritten.',
@@ -880,19 +883,43 @@ class RuntimeSetupController extends BaseController {
     }
   }
 
-  Future<LocalModelConfig> _saveConnection(LocalModelConfig config) async {
+  Future<LocalModelConfig?> _saveConnection(
+    LocalModelConfig config, {
+    bool managed = false,
+  }) async {
+    final generation = _stopGeneration;
+    bool withdrawn() =>
+        isDisposed ||
+        generation != _stopGeneration ||
+        _pendingStops != 0 ||
+        (managed && !host.ownsProcess);
+
     // Setup changes only the connection. Reload at save time to retain settings
     // changed during health verification or model loading.
     final previous = _loadSavedConnection();
     final saved = LocalModelConfig(
       baseUrl: config.baseUrl,
       model: config.model,
-      chatOutputTokens: previous.chatOutputTokens,
-      disablePrototypeEdits: previous.disablePrototypeEdits,
+      chatOutputTokens: previous.config.chatOutputTokens,
+      disablePrototypeEdits: previous.config.disablePrototypeEdits,
     );
     try {
-      await modelStore.save(saved);
+      if (withdrawn()) return null;
+      if (modelStore.records is ConditionalRecordStorage) {
+        // The session cache may lag another writer. Compare the exact record
+        // and recheck runtime ownership inside the storage transaction.
+        await modelStore.saveExpected(
+          saved,
+          expectedRecord: previous.record,
+          authorize: () {
+            if (withdrawn()) throw StateError('Connection retired.');
+          },
+        );
+      } else {
+        await modelStore.save(saved);
+      }
     } catch (_) {
+      if (withdrawn()) return null;
       // Storage errors may contain private paths or serialized record content.
       throw StateError(
         'Connection settings save could not be confirmed. Changes may already have been saved. Keep any unsaved connection details you need before closing. Reopen to check saved values before retrying. '

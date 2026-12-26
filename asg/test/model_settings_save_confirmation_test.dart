@@ -248,6 +248,73 @@ void main() {
     },
   );
 
+  for (final action in [
+    'add',
+    'replace',
+    'remove',
+    'notes',
+    'save test',
+    'remove test',
+  ]) {
+    test(
+      'closing before conditional admission revokes preset $action',
+      () async {
+        final records = await seed(true);
+        final store = ModelSettingsStore(records);
+        final probe = Probe();
+        final c = ModelSettingsController(store, createProvider: (_) => probe);
+        c.selectPreset('Saved');
+        if (action == 'save test' || action == 'remove test') {
+          final testRequest = c.test(oldConfig);
+          probe.output.add('supplied response');
+          await probe.output.close();
+          await testRequest;
+          expect(c.canSaveTestObservation(oldConfig), isTrue);
+          if (action == 'remove test') {
+            await c.saveTestObservation(oldConfig);
+            expect(c.canRemoveTestObservation, isTrue);
+          }
+        }
+        final before = Map.of(records.durable);
+        final writes = records.writes;
+        final gate = records.gate = Completer<void>();
+        final pending = switch (action) {
+          'add' => c.savePreset('Another', newConfig),
+          'replace' => c.savePreset('Saved', newConfig, replace: true),
+          'remove' => c.removePreset(),
+          'notes' => c.saveProfileNotes(
+            oldConfig,
+            const ModelProfileNotes(revision: 'new'),
+          ),
+          'save test' => c.saveTestObservation(oldConfig),
+          _ => c.removeTestObservation(),
+        };
+        expect(c.busy, isTrue);
+        c.dispose();
+        final status = c.presetStatus;
+        gate.complete();
+        await pending;
+        expect(records.writes, writes);
+        expect(records.durable, before);
+        expect(records.cache, before);
+        expect(c.presetStatus, status);
+      },
+    );
+  }
+
+  test('closing after admission keeps the committed preset removal', () async {
+    final records = await seed(true);
+    final c = pureOwner(records);
+    c.selectPreset('Saved');
+    final status = c.presetStatus;
+    records.afterCommit = c.dispose;
+    await c.removePreset();
+    expect(records.writes, 1);
+    expect(ModelSettingsStore(records).loadPresets(), isEmpty);
+    expect(c.presets.single.name, 'Saved');
+    expect(c.presetStatus, status);
+  });
+
   for (final updated in [false, true]) {
     test(
       'a transactional lost acknowledgment cannot replay the global save, updated=$updated',
