@@ -40,6 +40,89 @@ Future<void> drainResponse(WidgetTester tester, bool Function() settled) async {
 }
 
 void main() {
+  test('a null choice list cannot confirm a streamed answer', () async {
+    const wire =
+        'data: {"model":"selected","choices":[{"delta":{"content":"partial"}}]}\n\n'
+        'data: {"choices":null}\n\ndata: [DONE]\n\n';
+    final provider = LocalModelProvider(
+      const LocalModelConfig(model: 'selected'),
+      client: MockClient(
+        (_) async => http.Response(
+          wire,
+          200,
+          headers: {'content-type': 'text/event-stream'},
+        ),
+      ),
+    );
+    addTearDown(provider.cancel);
+    await expectLater(provider.generate('test').join(), throwsStateError);
+    expect(provider.completedResponseModel, isNull);
+    expect(provider.completedMetrics, isNull);
+  });
+
+  for (final streaming in [false, true]) {
+    for (final index in [0, 1, -1, 0.5, '0', null, false, 'multiple']) {
+      test(
+        'single choice index=${jsonEncode(index)} streaming=$streaming',
+        () async {
+          final choice = {
+            'index': index == 'multiple' ? 0 : index,
+            (streaming ? 'delta' : 'message'): {'content': 'PRIVATE_ANSWER'},
+            'finish_reason': 'stop',
+          };
+          final reply = jsonEncode({
+            'model': 'selected',
+            'choices': [
+              choice,
+              if (index == 'multiple') {...choice, 'index': 1},
+            ],
+            'metrics': {
+              'finish_reason': 'stop',
+              'prompt_tokens': 7,
+              'completion_tokens': 2,
+            },
+          });
+          final provider = LocalModelProvider(
+            const LocalModelConfig(model: 'selected'),
+            client: MockClient(
+              (_) async => http.Response(
+                streaming
+                    ? 'data: {"choices":[]}\n\ndata: $reply\n\ndata: [DONE]\n\n'
+                    : reply,
+                200,
+                headers: {
+                  'content-type': streaming
+                      ? 'text/event-stream'
+                      : 'application/json',
+                },
+              ),
+            ),
+          );
+          addTearDown(provider.cancel);
+          final answer = provider.generate('PRIVATE_PROMPT').join();
+          if (index == 0) {
+            expect(await answer, 'PRIVATE_ANSWER');
+            expect(provider.completedResponseModel, 'selected');
+            expect(provider.completedMetrics?.promptTokens, 7);
+          } else {
+            await expectLater(
+              answer,
+              throwsA(
+                isA<StateError>().having(
+                  (e) => e.message,
+                  'private diagnostic',
+                  isNot(contains('PRIVATE')),
+                ),
+              ),
+            );
+            expect(provider.completedResponseModel, isNull);
+            expect(provider.completedMetrics, isNull);
+          }
+        },
+      );
+    }
+  }
+
   for (final fixture in <(String, bool)>[
     ('text/event-stream', true),
     ('Text/Event-Stream; Charset=UTF-8', true),

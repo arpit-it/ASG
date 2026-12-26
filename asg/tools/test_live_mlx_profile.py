@@ -245,7 +245,7 @@ class ProbeIdentityTest(unittest.TestCase):
                 self.response_stage = name
                 if change and name == change[0]:
                     _, field, replacement = change
-                    target = value['choices'][0] if field == 'finish_reason' else value
+                    target = value['choices'][0] if field in ('finish_reason', 'index') else value
                     target[field] = replacement
                 if not (omit is True or omit == name):
                     value['model'] = identity if stage == name else 'synthetic'
@@ -812,6 +812,41 @@ class ProbeIdentityTest(unittest.TestCase):
                 self.assertEqual(seen, ['json', 'structured', 'disconnect', 'retry'][:posts])
                 self.assertNotIn(b'PRIVATE_DETAIL', result.stderr + result.stdout)
                 self.assertNotIn(b'Traceback', result.stderr)
+
+    def test_ambiguous_choices_do_not_publish_profiles(self):
+        ready = {'finish_reason': 'stop', 'message': {'content': 'READY'}}
+        # The split answer would match the expected JSON if choice indices
+        # were ignored. Neither individual choice supplies the whole answer.
+        fragments = [{'index': 0, 'delta': {'content': '{"status"'}},
+                     {'index': 1, 'delta': {'content': ':'}}]
+        for change, posts in (
+            (('json', 'choices', [ready, ready]), 1),
+            (('json', 'index', False), 1),
+            (('structured', 'choices', fragments), 2),
+            (('structured-late', 'index', 1), 2),
+            (('structured-finish', 'index', None), 2),
+            (('structured-finish', 'choices', {}), 2),
+            (('structured-finish', 'choices', None), 2),
+            (('disconnect', 'index', -1), 3),
+            (('retry', 'index', 0.0), 4),
+            (('retry', 'index', 'PRIVATE_INDEX'), 4),
+        ):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as folder:
+                result, output, seen = self.probe(folder, change=change, require_response_model=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(output.exists())
+                self.assertEqual(seen, ['json', 'structured', 'disconnect', 'retry'][:posts])
+                self.assertNotIn(b'PRIVATE_INDEX', result.stderr + result.stdout)
+                self.assertNotIn(b'Traceback', result.stderr)
+
+    def test_choice_zero_and_stream_metadata_are_accepted(self):
+        for change in (('json', 'index', 0), ('structured-late', 'index', 0),
+                       ('structured-finish', 'choices', []), ('retry', 'index', 0)):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as folder:
+                result, output, seen = self.probe(folder, change=change, require_response_model=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(output.exists())
+                self.assertEqual(seen, ['json', 'structured', 'disconnect', 'retry'])
 
     def test_null_errors_and_intermediate_choices_are_accepted(self):
         for change in (('structured', 'error', None),

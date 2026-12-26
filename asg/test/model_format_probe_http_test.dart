@@ -12,6 +12,67 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  test('a JSON observation cannot combine different choices', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = ModelSettingsStore.fromPreferences(
+      await SharedPreferences.getInstance(),
+    );
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    var mixed = false;
+    server.listen((request) async {
+      await request.drain<void>();
+      request.response.headers.set('content-type', 'text/event-stream');
+      for (final (index, text) in [
+        (0, '{"asg_probe":'),
+        (mixed ? 1 : 0, '"ok"}'),
+      ]) {
+        request.response.write(
+          'data: ${jsonEncode({
+            'model': 'selected',
+            'choices': [
+              {
+                'index': index,
+                'delta': {'content': text},
+              },
+            ],
+          })}\n\n',
+        );
+      }
+      request.response.write('data: [DONE]\n\n');
+      await request.response.close();
+    });
+    final draft = LocalModelConfig(
+      baseUrl: 'http://127.0.0.1:${server.port}/v1',
+      model: 'selected',
+    );
+    final controller = ModelSettingsController(store);
+    addTearDown(controller.dispose);
+    await controller.savePreset('Primary', draft);
+    controller.selectPreset('Primary');
+    await controller.test(draft);
+    await controller.saveTestObservation(draft);
+    final original = store.loadPresets().single.testObservation!;
+    expect(original.jsonFormat, isFalse);
+
+    mixed = true;
+    await controller.test(draft, jsonFormat: true);
+    expect(controller.canSaveTestObservation(draft), isFalse);
+    expect(controller.status, contains('failed'));
+    expect(controller.status, isNot(contains('asg_probe')));
+    await controller.saveTestObservation(draft);
+    expect(
+      store.loadPresets().single.testObservation!.toJson(),
+      original.toJson(),
+    );
+
+    mixed = false;
+    await controller.test(draft, jsonFormat: true);
+    expect(controller.canSaveTestObservation(draft), isTrue);
+    await controller.saveTestObservation(draft);
+    expect(store.loadPresets().single.testObservation!.jsonFormat, isTrue);
+  });
+
   test(
     'actual HTTP JSON format probe routes draft and fixed budget; retry',
     () async {
