@@ -424,7 +424,9 @@ class ModelSettingsController extends BaseController {
 
     status = 'Connection test active. Waiting for a completed model response…';
     update();
-    final started = _elapsed();
+    if (!current()) return;
+    final started = readMetadata<Duration>(_elapsed);
+    if (!current() || started == null) return;
     Duration? firstText;
     var characters = 0;
     var hasText = false;
@@ -454,7 +456,17 @@ class ModelSettingsController extends BaseController {
           if (!current()) return;
           characters += text.length;
           if (text.trim().isNotEmpty) {
-            firstText ??= _elapsed() - started;
+            if (firstText == null) {
+              final arrival = readMetadata<Duration>(_elapsed);
+              if (!current() || arrival == null) return;
+              if (arrival < started) {
+                _finish(
+                  'Connection test failed. Invalid response timing. Retry the test.',
+                );
+                return;
+              }
+              firstText = arrival - started;
+            }
             hasText = true;
           }
           if (characters > probeOutputLimit) {
@@ -476,7 +488,15 @@ class ModelSettingsController extends BaseController {
         onDone: () {
           if (!current()) return;
           // Stream completion can run before an overdue deadline timer.
-          final completed = _elapsed() - started;
+          final end = readMetadata<Duration>(_elapsed);
+          if (!current() || end == null) return;
+          final completed = end - started;
+          if (completed < (firstText ?? Duration.zero)) {
+            _finish(
+              'Connection test failed. Invalid response timing. Retry the test.',
+            );
+            return;
+          }
           if (completed > probeTimeout) {
             _finish('Connection test timed out. Check the runtime and retry.');
             return;
@@ -504,21 +524,19 @@ class ModelSettingsController extends BaseController {
                   )
                 : null;
             if (!current()) return;
-            final observation = ModelTestObservation(
+            final observedAt = readMetadata<DateTime>(() => _now().toUtc());
+            if (!current() || observedAt == null) return;
+            _pendingObservation = ModelTestObservation(
               jsonFormat: jsonFormat,
               profileNotes: testedNotes,
-              observedAt: _now().toUtc(),
+              observedAt: observedAt,
               firstTextMilliseconds: firstTextLatency.inMilliseconds,
               completedMilliseconds: completed.inMilliseconds,
               runtimeMetrics: metrics,
               responseModel: responseModel,
             );
-            if (firstTextLatency >= Duration.zero &&
-                completed >= firstTextLatency) {
-              _pendingObservation = observation;
-              _testedConfig = config;
-              runtimeMetrics = metrics;
-            }
+            _testedConfig = config;
+            runtimeMetrics = metrics;
           }
           final timing = successful && firstTextLatency != null
               ? ' Client-observed first text: ${firstTextLatency.inMilliseconds} ms; completed response: ${completed.inMilliseconds} ms. Requested model ID: ${config.model}. This observation is not saved automatically.'
