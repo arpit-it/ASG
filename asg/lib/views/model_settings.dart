@@ -86,7 +86,16 @@ class _ModelSettingsState extends State<ModelSettings> {
     controller.connectionDraftChanged();
   }
 
+  // A dismissed route can remain mounted throughout its exit animation.
+  bool get _currentDialog =>
+      mounted && ModalRoute.of(context)?.isCurrent == true;
+
+  VoidCallback _dialogAction(VoidCallback action) => () {
+    if (_currentDialog) action();
+  };
+
   Future<void> recoverSettings() async {
+    if (!_currentDialog) return;
     final raw = controller.prepareSettingsRecovery();
     if (raw == null) return;
     void answer(BuildContext dialog, bool accepted) {
@@ -116,7 +125,7 @@ class _ModelSettingsState extends State<ModelSettings> {
         ],
       ),
     );
-    if (!mounted || confirmed != true) return;
+    if (!_currentDialog || confirmed != true) return;
     if (!await controller.recoverSettings(raw) || !mounted) return;
     final restored = controller.initial;
     setState(() {
@@ -165,7 +174,7 @@ class _ModelSettingsState extends State<ModelSettings> {
         .firstOrNull;
     if (target == null) return null;
     return () {
-      if (!mounted ||
+      if (!_currentDialog ||
           restore != _presetRestore ||
           controller.selectedPreset != selected ||
           !controller.presets.any((p) => identical(p, target))) {
@@ -254,7 +263,7 @@ class _ModelSettingsState extends State<ModelSettings> {
                     controller.settingsLoadFailed
                 ? null
                 : (name) {
-                    if (name == null) return;
+                    if (!_currentDialog || name == null) return;
                     final restored = controller.selectPreset(name);
                     if (restored == null) return;
                     setState(() {
@@ -311,10 +320,12 @@ class _ModelSettingsState extends State<ModelSettings> {
                         controller.presetsLoadFailed ||
                         controller.settingsLoadFailed
                     ? null
-                    : () => controller.savePreset(
-                        presetName.text,
-                        config,
-                        profileNotes: profileNotes,
+                    : _dialogAction(
+                        () => controller.savePreset(
+                          presetName.text,
+                          config,
+                          profileNotes: profileNotes,
+                        ),
                       ),
                 child: const Text('Save new preset'),
               ),
@@ -374,7 +385,7 @@ class _ModelSettingsState extends State<ModelSettings> {
           OutlinedButton(
             onPressed: controller.busy || controller.settingsLoadFailed
                 ? null
-                : () => controller.inspectInventory(config),
+                : _dialogAction(() => controller.inspectInventory(config)),
             child: const Text('Inspect draft model ID'),
           ),
           if (controller.inventoryStatus != null)
@@ -405,7 +416,7 @@ class _ModelSettingsState extends State<ModelSettings> {
     ),
     actions: [
       TextButton(
-        onPressed: () => Navigator.pop(context),
+        onPressed: _dialogAction(() => Navigator.pop(context)),
         child: const Text('Close'),
       ),
       if (controller.testing)
@@ -416,19 +427,19 @@ class _ModelSettingsState extends State<ModelSettings> {
       OutlinedButton(
         onPressed: controller.busy || controller.settingsLoadFailed
             ? null
-            : () => controller.test(config),
+            : _dialogAction(() => controller.test(config)),
         child: const Text('Test model'),
       ),
       OutlinedButton(
         onPressed: controller.busy || controller.settingsLoadFailed
             ? null
-            : () => controller.test(config, jsonFormat: true),
+            : _dialogAction(() => controller.test(config, jsonFormat: true)),
         child: const Text('Test JSON format'),
       ),
       FilledButton(
         onPressed: controller.busy || controller.settingsLoadFailed
             ? null
-            : () => controller.save(config),
+            : _dialogAction(() => controller.save(config)),
         child: const Text('Save'),
       ),
     ],
