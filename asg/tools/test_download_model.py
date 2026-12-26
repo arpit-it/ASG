@@ -200,6 +200,17 @@ class HfApi:
                             b'{"v":1,"event":"invalid_checkpoint_metadata"}'])
                         self.assertEqual(result.stderr, b'')
 
+    def test_weight_paths_match_catalog_selection(self):
+        # Mirror the indexed and standalone cases in model_catalog_test.dart.
+        for name in ('weights/../part.safetensors', '/part.safetensors',
+                     'weights//part.safetensors', 'weights/./part.safetensors',
+                     r'weights\part.safetensors', 'part*.safetensors',
+                     'part?.safetensors', 'part[1].safetensors',
+                     '.Cache/part.safetensors', '.ASG-download.json/part.safetensors'):
+            with self.subTest(name=name):
+                self.assertFalse(module.allowed(name))
+        self.assertTrue(module.allowed('weights/part.safetensors'))
+
     def test_download_selection_excludes_aliases_and_patterns(self):
         with tempfile.TemporaryDirectory() as root:
             target = Path(root) / 'model'

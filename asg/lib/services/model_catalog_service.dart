@@ -62,6 +62,10 @@ const codingModelCatalog = [
 
 class ModelCatalogFailure implements Exception {
   const ModelCatalogFailure(this.message);
+  static const unsupportedWeightPath =
+      'Unsupported model weight path. Choose a complete checkpoint.';
+  static const missingTokenizer =
+      'Required tokenizer files are missing. Choose a complete checkpoint.';
   static const invalidShards =
       'Weight index references missing or invalid shards.';
   static const blankTensorName =
@@ -300,12 +304,17 @@ class ModelCatalogService {
       }
       final name = value['rfilename'];
       final size = value['size'];
-      if (name is! String ||
-          name.length > 300 ||
-          name.contains('..') ||
-          !names.add(name)) {
+      if (name is! String || name.length > 300 || !names.add(name)) {
         throw const FormatException('Invalid filename');
       }
+      final weight = name.endsWith('.safetensors');
+      if (weight && !_allowedWeightPath(name)) {
+        throw const ModelCatalogFailure(
+          ModelCatalogFailure.unsupportedWeightPath,
+        );
+      }
+      // Keep the catalog's stricter check for embedded double dots as well.
+      if (name.contains('..')) throw const FormatException('Invalid filename');
       final artifact =
           [
             '.json',
@@ -321,7 +330,7 @@ class ModelCatalogService {
           throw const FormatException('Unknown file size');
         }
         final requiredArtifact =
-            name.endsWith('.safetensors') ||
+            weight ||
             [
               'config.json',
               'tokenizer.json',
@@ -334,15 +343,17 @@ class ModelCatalogService {
           );
         }
         download += size;
-        if (name.endsWith('.safetensors')) weights += size;
+        if (weight) weights += size;
       }
     }
-    if (weights == 0 ||
-        !names.contains('config.json') ||
-        !names.contains('tokenizer.json')) {
+    if (weights == 0 || !names.contains('config.json')) {
       throw const ModelCatalogFailure(
         'This repository has no complete model artifacts. Documentation-only GitHub projects are not downloadable checkpoints.',
       );
+    }
+    if (!names.contains('tokenizer.json') ||
+        !names.contains('tokenizer_config.json')) {
+      throw const ModelCatalogFailure(ModelCatalogFailure.missingTokenizer);
     }
     if (names.contains('model.safetensors.index.json')) {
       final index = await _json(
@@ -435,6 +446,17 @@ class ModelCatalogService {
       checkedAt: _now().toUtc(),
       declaredContextTokens: declaredContextTokens,
     );
+  }
+
+  // Match tools/download_model.py allowed() for every listed weight. The hub
+  // interprets filenames as globs. The downloader reserves local state paths.
+  static bool _allowedWeightPath(String name) {
+    final parts = name.split('/');
+    final root = parts.first.toUpperCase();
+    return root != '.CACHE' &&
+        root != '.ASG-DOWNLOAD.JSON' &&
+        !parts.any((part) => part.isEmpty || part == '.' || part == '..') &&
+        !const ['\\', '*', '?', '['].any(name.contains);
   }
 
   // Some checkpoints mirror MLX settings in a second, partial declaration.

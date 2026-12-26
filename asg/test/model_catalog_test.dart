@@ -37,6 +37,7 @@ Map<String, Object?> api({String? repo, String? sha}) => {
     {'rfilename': 'config.json', 'size': 100},
     {'rfilename': 'tokenizer.json', 'size': 200},
     {'rfilename': 'model.safetensors', 'size': 5 * gib},
+    {'rfilename': 'tokenizer_config.json', 'size': 80},
   ],
 };
 Map<String, Object?> config({
@@ -1204,7 +1205,7 @@ void main() {
       );
       addTearDown(s.close);
       final m = await s.check(entry);
-      expect(m.downloadBytes, 5 * gib + 300);
+      expect(m.downloadBytes, 5 * gib + 380);
       expect(m.checkedAt, now);
       expect(m.revision, revision);
       expect(seen.length, 2);
@@ -1221,6 +1222,122 @@ void main() {
       expect(seen.any((r) => r.url.path.endsWith('.safetensors')), false);
     },
   );
+  for (final indexed in [true, false]) {
+    test(
+      'unsupported weight paths stop catalog checks (indexed: $indexed)',
+      () async {
+        final doc = api();
+        final files = doc['siblings'] as List;
+        final weight = {'rfilename': 'weights/part.safetensors', 'size': gib};
+        if (indexed) {
+          files[2] = weight;
+          files.add({'rfilename': 'model.safetensors.index.json', 'size': 120});
+        } else {
+          files.add(weight);
+        }
+        final paths = <String>[];
+        final service = ModelCatalogService(
+          client: MockClient((r) async {
+            paths.add(r.url.path);
+            if (r.url.path.startsWith('/api/')) return response(doc);
+            if (r.url.path.endsWith('index.json')) {
+              return response({
+                'weight_map': {'tensor': weight['rfilename']},
+              });
+            }
+            return response(config());
+          }),
+        );
+        final catalog = ModelCatalogController(
+          service: service,
+          probe: () async => host,
+        );
+        addTearDown(catalog.dispose);
+        await catalog.initialize();
+        final listing = '/api/models/${entry.repository}';
+        for (final name in [
+          'weights/../part.safetensors',
+          '/part.safetensors',
+          'weights//part.safetensors',
+          'weights/./part.safetensors',
+          r'weights\part.safetensors',
+          'part*.safetensors',
+          'part?.safetensors',
+          'part[1].safetensors',
+          '.Cache/part.safetensors',
+          '.ASG-download.json/part.safetensors',
+        ]) {
+          paths.clear();
+          weight['rfilename'] = name;
+          await catalog.check(entry);
+          expect(paths, [listing], reason: name);
+          expect(
+            catalog.error(entry),
+            'Unsupported model weight path. Choose a complete checkpoint.',
+          );
+          expect(catalog.choose(entry), isNull);
+        }
+
+        paths.clear();
+        weight['rfilename'] = 'weights/part.safetensors';
+        await catalog.check(entry);
+        final pinned = '/${entry.repository}/resolve/$revision';
+        expect(paths, [
+          listing,
+          if (indexed) '$pinned/model.safetensors.index.json',
+          '$pinned/config.json',
+        ]);
+        expect(catalog.choose(entry)?.metadata.revision, revision);
+      },
+    );
+  }
+  test('incomplete tokenizer retires a choice until a pinned retry', () async {
+    final doc = api();
+    final files = doc['siblings'] as List;
+    final tokenizer = files.firstWhere(
+      (file) => file['rfilename'] == 'tokenizer_config.json',
+    ) as Map;
+    final paths = <String>[];
+    final catalog = ModelCatalogController(
+      service: ModelCatalogService(
+        client: MockClient((request) async {
+          paths.add(request.url.path);
+          return response(
+            request.url.path.startsWith('/api/') ? doc : config(),
+          );
+        }),
+      ),
+      probe: () async => host,
+    );
+    addTearDown(catalog.dispose);
+    await catalog.initialize();
+    await catalog.check(entry);
+    expect(catalog.choose(entry)?.metadata.revision, revision);
+
+    paths.clear();
+    tokenizer['rfilename'] = 'nested/tokenizer_config.json';
+    await catalog.check(entry);
+    final listing = '/api/models/${entry.repository}';
+    expect(catalog.choose(entry), isNull);
+    expect(catalog.metadata(entry), isNull);
+    expect(paths, [listing]);
+    expect(
+      catalog.error(entry),
+      'Required tokenizer files are missing. Choose a complete checkpoint.',
+    );
+
+    paths.clear();
+    final repaired = 'b' * 40;
+    doc['sha'] = repaired;
+    tokenizer['rfilename'] = 'tokenizer_config.json';
+    await catalog.check(entry);
+    expect(paths, [
+      listing,
+      '/${entry.repository}/resolve/$repaired/config.json',
+    ]);
+    expect(catalog.error(entry), isNull);
+    expect(catalog.choose(entry)?.metadata.revision, repaired);
+  });
   const blankName =
       'Weight index contains a blank tensor name. Choose a complete checkpoint.';
   for (final (label, name, shard, guidance) in [

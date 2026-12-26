@@ -194,6 +194,7 @@ void main() {
             for (final name in [
               'config.json',
               'tokenizer.json',
+              'tokenizer_config.json',
               'model.safetensors.index.json',
               'part.safetensors',
             ])

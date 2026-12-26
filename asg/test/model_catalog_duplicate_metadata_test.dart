@@ -18,6 +18,7 @@ void main() {
     'siblings': [
       {'rfilename': 'config.json', 'size': 100},
       {'rfilename': 'tokenizer.json', 'size': 200},
+      {'rfilename': 'tokenizer_config.json', 'size': 80},
       {'rfilename': 'model.safetensors', 'size': 1000},
     ],
   });
