@@ -87,7 +87,25 @@ class ModelInventory {
           if (id is! String || !_validId(id) || !ids.add(id)) {
             throw const FormatException();
           }
-          if (id == config.model && entry.containsKey('asg_request_limits')) {
+          if (id != config.model) continue;
+          // Providers can report their own states such as loaded. Only an
+          // explicit failure on the selected record invalidates its claims.
+          final status = entry['status'];
+          const failures = {
+            'error',
+            'failed',
+            'failure',
+            'unavailable',
+            'refused',
+            'rejected',
+          };
+          if (entry['error'] != null ||
+              entry['code'] == 'request_token_limit' ||
+              (status is String &&
+                  failures.contains(status.trim().toLowerCase()))) {
+            throw const FormatException();
+          }
+          if (entry.containsKey('asg_request_limits')) {
             selectedLimits = AdvertisedRequestLimits.fromJson(
               entry['asg_request_limits'],
             );

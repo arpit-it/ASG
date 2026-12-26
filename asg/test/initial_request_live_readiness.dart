@@ -8,6 +8,11 @@ import 'package:http/http.dart' as http;
 
 const requiredLiveModelId = 'Qwen3.8-27B-4bit';
 
+bool _inventoryRefused(Map<String, Object?> value) =>
+    value['error'] != null ||
+    value['code'] == 'request_token_limit' ||
+    (value.containsKey('status') && value['status'] != 'ready');
+
 /// Checks the owner's fixed bridge, server identity and advertised budgets.
 /// This neither authenticates weights nor proves a later response's model ID.
 void requireSourceRequestLiveReadiness(Object? health, Object? inventory) {
@@ -22,10 +27,7 @@ void requireSourceRequestLiveReadiness(Object? health, Object? inventory) {
       health['streaming'] != true) {
     throw StateError('Source-request live runtime is not ready on MLX/Metal.');
   }
-  if (inventory is! Map<String, Object?> ||
-      inventory['error'] != null ||
-      inventory['code'] == 'request_token_limit' ||
-      (inventory.containsKey('status') && inventory['status'] != 'ready')) {
+  if (inventory is! Map<String, Object?> || _inventoryRefused(inventory)) {
     throw StateError('Source-request live model inventory is invalid.');
   }
   final data = inventory['data'];
@@ -35,6 +37,9 @@ void requireSourceRequestLiveReadiness(Object? health, Object? inventory) {
   final entry = data.single;
   if (entry is! Map<String, Object?> || entry['id'] != requiredLiveModelId) {
     throw StateError('Source-request live model identity does not match.');
+  }
+  if (_inventoryRefused(entry)) {
+    throw StateError('The selected live model is unavailable.');
   }
   final limits = entry['asg_request_limits'];
   if (limits is! Map<String, Object?> ||
