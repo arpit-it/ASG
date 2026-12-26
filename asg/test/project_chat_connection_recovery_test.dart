@@ -135,6 +135,8 @@ void main() {
         expect(records.durable, before);
         expect(records.writes, 0);
         expect(chat.error, isNotNull);
+        expect(await chat.send('Unconfirmed selection'), false);
+        expect(records.attempts, 1);
         expect(chat.canChooseConnection, true);
         await chat.choosePreset(chat.presets.single);
         await tester.pumpAndSettle();
@@ -181,6 +183,17 @@ void main() {
           records.loseNextSelectionAck = true;
           await chat.choosePreset(chat.presets.single);
           await tester.pumpAndSettle();
+          expect(await chat.send('Unconfirmed selection'), false);
+          expect(
+            tester.widget<TextField>(find.byType(TextField)).enabled,
+            false,
+          );
+          expect(
+            tester
+                .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.send))
+                .onPressed,
+            isNull,
+          );
           final committed = {...before, selectionKey: selection(next)};
           expect(records.lastUpdates!.keys, [selectionKey]);
           expect(records.durable, committed);
@@ -246,6 +259,16 @@ void main() {
           await tester.pumpAndSettle();
           expect(fresh.connectionPreset!.config.model, 'next-model');
           expect(fresh.error, isNull);
+          expect(
+            tester.widget<TextField>(find.byType(TextField)).enabled,
+            true,
+          );
+          expect(
+            tester
+                .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.send))
+                .onPressed,
+            isNotNull,
+          );
           expect(find.text('Selected: Next · next-model'), findsOneWidget);
           expect(freshRecords.durable, committed);
           expect(freshRecords.writes, 0);

@@ -423,11 +423,7 @@ class _ModelChatState extends State<ModelChat> {
                         maxLength: 2000,
                         minLines: 1,
                         maxLines: 4,
-                        enabled:
-                            controller.ready &&
-                            controller.connectionError == null &&
-                            !controller.busy &&
-                            !controller.hasUnsavedResponse,
+                        enabled: controller.canSend,
                         decoration: InputDecoration(
                           hintText: controller.mode == ConversationMode.plan
                               ? 'Ask Qwen for a draft plan'
@@ -441,13 +437,7 @@ class _ModelChatState extends State<ModelChat> {
                     const SizedBox(width: 12),
                     IconButton(
                       tooltip: 'Send',
-                      onPressed:
-                          controller.busy ||
-                              controller.hasUnsavedResponse ||
-                              !controller.ready ||
-                              controller.connectionError != null
-                          ? null
-                          : send,
+                      onPressed: controller.canSend ? send : null,
                       icon: const Icon(Icons.send),
                     ),
                   ],

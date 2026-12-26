@@ -6,10 +6,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:asg/controllers/ask_controller.dart';
+import 'package:asg/models/ask_conversation.dart';
+import 'package:asg/models/chat_message.dart';
 import 'package:asg/models/local_model_config.dart';
 import 'package:asg/models/model_connection_preset.dart';
 import 'package:asg/services/ask_store.dart';
 import 'package:asg/services/model_settings_store.dart';
+import 'package:asg/services/record_storage.dart';
 import 'package:asg/views/ask_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,7 +24,240 @@ const preset = ModelConnectionPreset(
   config: LocalModelConfig(model: 'selected-model', chatOutputTokens: 512),
 );
 
+class _DispatchRecords extends AskRecords implements ConditionalRecordStorage {
+  final durable = <String, String>{};
+  bool loseAck = false;
+  Completer<void>? checkGate;
+  int checks = 0;
+  void Function()? afterSave;
+  void Function()? afterCheck;
+
+  @override
+  Future<void> commitRecords({
+    required Map<String, String?> expected,
+    required Map<String, String> updates,
+    required void Function() authorize,
+  }) async {
+    if (updates.isEmpty) {
+      checks++;
+      await checkGate?.future;
+    }
+    if (expected.entries.any((entry) => durable[entry.key] != entry.value)) {
+      throw StateError('Private storage conflict');
+    }
+    authorize();
+    if (updates.isEmpty) {
+      afterCheck?.call();
+      return;
+    }
+    durable.addAll(updates);
+    if (loseAck) throw StateError('Private acknowledgment lost');
+    values.addAll(updates);
+    afterSave?.call();
+  }
+}
+
+String _pending([ModelConnectionPreset? selection]) => AskStore.encode([
+  AskConversation(
+    id: 'ask-1',
+    messages: [const ChatMessage(role: 'user', content: 'Private question')],
+    connectionPreset: selection,
+  ),
+]);
+
+AskController _open(AskRecords records, List<String> sent) => AskController(
+  AskStore(records),
+  createProvider: (config) {
+    sent.add(config.model);
+    return AskProvider()
+      ..stream.add('Answer')
+      ..stream.close();
+  },
+)..load();
+
 void main() {
+  test('lost selection acknowledgment blocks retry until the saved choice is reviewed', () async {
+    final records = _DispatchRecords();
+    records.values[AskStore.key] = records.durable[AskStore.key] = _pending();
+    await ModelSettingsStore(records).savePresets([preset]);
+    final sent = <String>[];
+    final c = _open(records, sent);
+    addTearDown(c.dispose);
+    records.loseAck = true;
+    await c.choosePreset(c.presets.single);
+    records.loseAck = false;
+    final saved = Map.of(records.durable);
+    expect(saved[AskStore.key], _pending(preset));
+    expect(c.connectionPreset, isNull);
+    expect(c.error, contains('confirmed'));
+    await c.retryAnswer();
+    expect(sent, isEmpty);
+    expect(c.error, contains('Reopen'));
+    expect(c.error, isNot(contains('Private')));
+    expect(records.durable, saved);
+    expect(c.unsavedReply, isNull);
+    records.values.addAll(records.durable);
+    c.load();
+    expect(c.connectionPreset?.name, preset.name);
+    await c.retryAnswer();
+    expect(sent, ['selected-model']);
+    expect(c.messages.last.content, 'Answer');
+  });
+
+  for (final replacement in [_pending(), '{broken', null]) {
+    test(
+      'retry refuses replaced, unreadable or missing Ask record: ${replacement?.length}',
+      () async {
+        final records = AskRecords();
+        records.values[AskStore.key] = _pending(preset);
+        final sent = <String>[];
+        final c = _open(records, sent);
+        addTearDown(c.dispose);
+        if (replacement == null) {
+          records.values.remove(AskStore.key);
+        } else {
+          records.values[AskStore.key] = replacement;
+        }
+        await c.retryAnswer();
+        expect(sent, isEmpty);
+        expect(records.writes, 0);
+        expect(records.values[AskStore.key], replacement);
+        expect(c.error, contains('Reopen'));
+      },
+    );
+  }
+
+  test(
+    'new question rechecks durable selection after save and before dispatch',
+    () async {
+      final records = _DispatchRecords();
+      final sent = <String>[];
+      final c = _open(records, sent);
+      addTearDown(c.dispose);
+      records.afterSave = () =>
+          records.durable[AskStore.key] = _pending(preset);
+      expect(await c.send('Private question'), isTrue);
+      expect(sent, isEmpty);
+      expect(records.durable[AskStore.key], _pending(preset));
+      expect(c.error, contains('Reopen'));
+      expect(c.messages.single.role, 'user');
+    },
+  );
+
+  test('stale global connection blocks dispatch but saved selection stays independent', () async {
+    final records = _DispatchRecords();
+    records.values[AskStore.key] = records.durable[AskStore.key] = _pending();
+    records.durable[ModelSettingsStore.activeKey] = '{unreadable';
+    final sent = <String>[];
+    final c = _open(records, sent);
+    addTearDown(c.dispose);
+    await c.retryAnswer();
+    expect(sent, isEmpty);
+    expect(c.error, contains('Reopen'));
+    await c.send('Another question');
+    expect(sent, isEmpty);
+    records.values[AskStore.key] = records.durable[AskStore.key] = _pending(
+      preset,
+    );
+    c.load();
+    expect(c.presets, isEmpty);
+    await c.retryAnswer();
+    expect(sent, ['selected-model']);
+  });
+
+  test(
+    'global settings changed during the final admission do not redirect retry',
+    () async {
+      final records = _DispatchRecords();
+      records.values[AskStore.key] = records.durable[AskStore.key] = _pending();
+      final sent = <String>[];
+      final c = _open(records, sent);
+      addTearDown(c.dispose);
+      records.afterCheck = () {
+        records.values[ModelSettingsStore.activeKey] =
+            records.durable[ModelSettingsStore.activeKey] = '{changed';
+      };
+      await c.retryAnswer();
+      expect(sent, isEmpty);
+      expect(c.error, contains('Reopen'));
+    },
+  );
+
+  test('unreadable global settings block retry until repaired', () async {
+    final records = AskRecords();
+    records.values[AskStore.key] = _pending();
+    records.values[ModelSettingsStore.activeKey] = '{Private settings';
+    final sent = <String>[];
+    final c = _open(records, sent);
+    addTearDown(c.dispose);
+    await c.retryAnswer();
+    expect(sent, isEmpty);
+    expect(c.error, contains('Reopen'));
+    expect(c.error, isNot(contains('Private')));
+    expect(records.writes, 0);
+    await ModelSettingsStore(records).save(preset.config);
+    await c.retryAnswer();
+    expect(sent, ['selected-model']);
+  });
+
+  test(
+    'changed selection in the provider factory cancels before sending',
+    () async {
+      final records = AskRecords();
+      records.values[AskStore.key] = _pending();
+      final provider = AskProvider();
+      addTearDown(() {
+        unawaited(provider.stream.close());
+      });
+      final c = AskController(
+        AskStore(records),
+        createProvider: (_) {
+          records.values[AskStore.key] = _pending(preset);
+          return provider;
+        },
+      )..load();
+      addTearDown(c.dispose);
+      await c.retryAnswer();
+      expect(provider.cancelled, isTrue);
+      expect(provider.prompts, isEmpty);
+      expect(c.error, contains('Reopen'));
+      expect(records.writes, 0);
+    },
+  );
+
+  for (final dispose in [false, true]) {
+    test(
+      'withdrawal while checking saved selection cancels retry dispose=$dispose',
+      () async {
+        final records = _DispatchRecords();
+        records.values[AskStore.key] = records.durable[AskStore.key] = _pending(
+          preset,
+        );
+        final sent = <String>[];
+        final c = _open(records, sent);
+        addTearDown(() {
+          if (!c.isDisposed) c.dispose();
+        });
+        final gate = records.checkGate = Completer<void>();
+        final pending = c.retryAnswer();
+        await tick();
+        expect(records.checks, 1);
+        if (dispose) {
+          c.dispose();
+        } else {
+          c.stop();
+        }
+        await pending.timeout(const Duration(seconds: 1));
+        expect(c.busy, isFalse);
+        gate.complete();
+        await tick();
+        expect(sent, isEmpty);
+        expect(records.durable[AskStore.key], _pending(preset));
+        if (!dispose) expect(c.error, contains('Ask stopped'));
+      },
+    );
+  }
+
   test(
     'chat snapshot survives preset deletion, global changes and reopen',
     () async {

@@ -4,8 +4,12 @@
 import 'dart:convert';
 
 import '../models/ask_conversation.dart';
+import '../models/local_model_config.dart';
 import '../models/structured_proposal_json.dart';
+import 'model_settings_store.dart';
 import 'record_storage.dart';
+
+typedef AskGlobalConnection = ({LocalModelConfig config, String? raw});
 
 class AskStore {
   AskStore(this.records);
@@ -41,14 +45,60 @@ class AskStore {
     'conversations': history.map((c) => c.toJson()).toList(),
   });
 
-  Future<void> save(
-    List<AskConversation> before,
-    List<AskConversation> after,
-  ) async {
+  String? _matchingHistory(List<AskConversation> before) {
     final raw = records.getString(key);
     if (encode(decode(raw)) != encode(before)) {
       throw StateError('Ask history changed. Reopen before saving.');
     }
+    return raw;
+  }
+
+  AskGlobalConnection captureGlobal() {
+    final raw = records.getString(ModelSettingsStore.activeKey);
+    final config = ModelSettingsStore(records).load();
+    if (records.getString(ModelSettingsStore.activeKey) != raw) {
+      throw StateError('Model settings changed.');
+    }
+    return (config: config, raw: raw);
+  }
+
+  /// Check the durable destination without writing, then return a synchronous
+  /// guard for the gap between transaction completion and provider dispatch.
+  Future<void Function()> verifyDispatch(
+    List<AskConversation> history, {
+    required AskGlobalConnection? global,
+    required bool retry,
+  }) async {
+    final storage = records;
+    final expected = {
+      key: _matchingHistory(history),
+      // Legacy session adapters keep the initial question's pre-save snapshot.
+      // A saved conversation preset is independent of both settings records.
+      if (global != null && (retry || storage is ConditionalRecordStorage))
+        ModelSettingsStore.activeKey: global.raw,
+    };
+    void check() {
+      if (expected.entries.any((e) => storage.getString(e.key) != e.value)) {
+        throw StateError('Saved Ask request changed.');
+      }
+    }
+
+    check();
+    if (storage is ConditionalRecordStorage) {
+      await storage.commitRecords(
+        expected: expected,
+        updates: const {},
+        authorize: check,
+      );
+    }
+    return check;
+  }
+
+  Future<void> save(
+    List<AskConversation> before,
+    List<AskConversation> after,
+  ) async {
+    final raw = _matchingHistory(before);
     final next = encode(after);
     decode(next);
     final storage = records;

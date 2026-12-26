@@ -5,16 +5,26 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'model_settings_store.dart';
 import 'record_storage.dart';
 import 'studio_database.dart';
 
 import '../models/chat_message.dart';
+import '../models/local_model_config.dart';
 import '../models/structured_proposal_json.dart';
 import '../models/model_connection_preset.dart';
 
 /// A changed durable history is never silently merged into an old request.
 class ConversationChanged implements Exception {
   const ConversationChanged();
+}
+
+/// Exact saved inputs for one request. An explicit project preset is already
+/// a complete snapshot, independent of global settings and the preset library.
+class ChatRequestConnection {
+  ChatRequestConnection._(this.config, this._expected);
+  final LocalModelConfig config;
+  final Map<String, String?> _expected;
 }
 
 class ConversationStore {
@@ -53,16 +63,18 @@ class ConversationStore {
     String projectId,
     List<ChatMessage> messages, {
     required String? expectedRecord,
+    ChatRequestConnection? promptConnection,
   }) async {
     final key = 'studio.chat.v1.$projectId';
-    if (records.getString(key) != expectedRecord) {
-      throw const ConversationChanged();
-    }
+    // A completed reply or a save retry belongs to the original request,
+    // even if the project now uses a different connection.
+    final expected = {key: expectedRecord, ...?promptConnection?._expected};
+    _checkCached(expected);
     final encoded = _encode(messages);
     final storage = records;
     if (storage is ConditionalRecordStorage) {
       await storage.commitRecords(
-        expected: {key: expectedRecord},
+        expected: expected,
         updates: {key: encoded},
         authorize: () {},
       );
@@ -70,6 +82,65 @@ class ConversationStore {
       await save(projectId, messages); // Keep legacy injected save overrides.
     }
     return encoded;
+  }
+
+  void _checkCached(Map<String, String?> expected) {
+    if (expected.entries.any((e) => records.getString(e.key) != e.value)) {
+      throw const ConversationChanged();
+    }
+  }
+
+  ChatRequestConnection requestConnection(
+    String projectId,
+    ModelConnectionPreset? preset,
+  ) {
+    final key = '$selectionPrefix$projectId';
+    final expected = {
+      key: records.getString(key),
+      if (preset == null)
+        ModelSettingsStore.activeKey: records.getString(
+          ModelSettingsStore.activeKey,
+        ),
+    };
+    checkConnection(projectId, preset);
+    final config = preset?.config ?? ModelSettingsStore(records).load();
+    _checkCached(expected);
+    return ChatRequestConnection._(config, expected);
+  }
+
+  /// Saving the prompt and notifying listeners can outlive a connection.
+  /// Compare the accepted history and route again without writing either.
+  Future<void> verifyDispatch(
+    String projectId,
+    String acceptedRecord,
+    ChatRequestConnection connection,
+  ) async {
+    final expected = {
+      'studio.chat.v1.$projectId': acceptedRecord,
+      ...connection._expected,
+    };
+    _checkCached(expected);
+    final storage = records;
+    if (storage is ConditionalRecordStorage) {
+      await storage.commitRecords(
+        expected: expected,
+        updates: const {},
+        authorize: () {},
+      );
+    }
+  }
+
+  /// Provider construction and notifications can synchronously change the
+  /// session after the read-only transaction, before the stream is started.
+  void checkCachedDispatch(
+    String projectId,
+    String acceptedRecord,
+    ChatRequestConnection connection,
+  ) {
+    _checkCached({
+      'studio.chat.v1.$projectId': acceptedRecord,
+      ...connection._expected,
+    });
   }
 
   Future<void> save(String projectId, List<ChatMessage> messages) async {
