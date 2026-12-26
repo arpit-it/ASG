@@ -69,7 +69,15 @@ class RuntimeSetupController extends BaseController {
   bool get busy => _busy || host.working;
   String? _error;
   String? get error => _error;
-  String _status = 'Choose local model files or download a repository.';
+  String _runtimeStatus = 'Choose local model files or download a repository.';
+  String? _probeStatus;
+  String get _status => _probeStatus ?? _runtimeStatus;
+  set _status(String value) {
+    // A newer setup action owns the message even if the draft changes later.
+    _probeStatus = null;
+    _runtimeStatus = value;
+  }
+
   String get status => _status;
   ModelDownloadHost? get _transfer =>
       host is ModelDownloadHost ? host as ModelDownloadHost : null;
@@ -112,8 +120,13 @@ class RuntimeSetupController extends BaseController {
 
   void _probeChanged() {
     if (isDisposed) return;
-    _status = _probe.status;
+    _probeStatus = _probe.status;
     update();
+  }
+
+  void connectionDraftChanged() {
+    if (isDisposed || busy || _probeStatus == null) return;
+    _probe.connectionDraftChanged();
   }
 
   void Function() get stopTest => _probe.stopTest;

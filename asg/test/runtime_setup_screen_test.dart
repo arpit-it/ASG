@@ -2,6 +2,7 @@
 // Copyright 2026 Arpit Sinha
 import 'dart:async';
 
+import 'package:asg/controllers/model_settings_controller.dart';
 import 'package:asg/controllers/runtime_setup_controller.dart';
 import 'package:asg/models/local_model_config.dart';
 import 'package:asg/services/model_settings_store.dart';
@@ -19,6 +20,104 @@ class _ConnectOnlyHost extends fixture.SuppliedHost {
 }
 
 void main() {
+  for (final (field, value) in [
+    ('Exact runtime model ID', 'revised'),
+    ('Local API base URL', 'http://127.0.0.1:8766/v1'),
+  ]) {
+    for (final failed in [false, true]) {
+      testWidgets('editing $field retires the previous test failed=$failed', (
+        tester,
+      ) async {
+        tester.view.physicalSize = const Size(1000, 1600);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final records = fixture.ConditionalRecords();
+        final settings = ModelSettingsStore(records);
+        await settings.save(const LocalModelConfig(model: 'saved'));
+        final before = Map.of(records.values);
+        records.writes = 0;
+        final connection = fixture.SuppliedConnection();
+        final probes = [Probe(), Probe()];
+        final requests = <LocalModelConfig>[];
+        final setup = RuntimeSetupController(
+          store: RuntimeSetupStore(records),
+          modelStore: settings,
+          host: _ConnectOnlyHost(),
+          connection: connection,
+          createProvider: (config) {
+            requests.add(config);
+            return probes[requests.length - 1];
+          },
+        );
+        await tester.pumpWidget(
+          MaterialApp(home: RuntimeSetupScreen(controller: setup)),
+        );
+        await tester.pumpAndSettle();
+        final input = find.byWidgetPredicate(
+          (w) => w is TextField && w.decoration?.labelText == field,
+        );
+        final testButton = find.text('Test inference');
+        final initial = setup.status;
+        await tester.enterText(
+          input,
+          field == 'Exact runtime model ID'
+              ? 'original'
+              : 'http://127.0.0.1:8767/v1',
+        );
+        await tester.pump();
+        expect(setup.status, initial);
+        await tester.tap(testButton);
+        await tester.pump();
+        if (failed) {
+          probes.first.output.addError(StateError('PRIVATE_DETAIL'));
+        } else {
+          probes.first.output.add('ok');
+        }
+        unawaited(probes.first.output.close());
+        await tester.pumpAndSettle();
+        expect(setup.status, contains(failed ? 'test failed' : 'first text'));
+        expect(setup.status, isNot(contains('PRIVATE_DETAIL')));
+        final checks = connection.checks;
+        await tester.enterText(input, value);
+        await tester.pump();
+        expect(
+          find.text(ModelSettingsController.draftChangedGuidance),
+          findsOneWidget,
+        );
+        expect(requests, hasLength(1));
+        expect(connection.checks, checks);
+        expect(records.writes, 0);
+        expect(records.values, before);
+
+        await tester.tap(testButton);
+        await tester.pump();
+        expect(requests, hasLength(2));
+        expect(
+          field == 'Exact runtime model ID'
+              ? requests.last.model
+              : requests.last.baseUrl,
+          value,
+        );
+        await tester.tap(find.text('Stop test'));
+        await tester.pumpAndSettle();
+        expect(probes.last.cancels, 1);
+        expect(setup.status, contains('test stopped'));
+        unawaited(probes.last.output.close());
+        await tester.tap(find.text('Connect & save'));
+        await tester.pumpAndSettle();
+        final connected = setup.status;
+        expect(connected, contains('Connected.'));
+        await tester.enterText(input, 'another draft');
+        await tester.pump();
+        expect(setup.status, connected);
+        expect(records.writes, 1);
+        expect(requests, hasLength(2));
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
+  }
+
   for (final connect in [true, false]) {
     final label = connect ? 'Connect & save' : 'Test inference';
     for (final popping in [true, false]) {

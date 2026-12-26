@@ -450,6 +450,71 @@ void main() {
     },
   );
 
+  for (final popping in [false, true]) {
+    testWidgets(
+      'Refresh current model ignores a ${popping ? 'closing' : 'covered'} catalog',
+      (tester) async {
+        final service = PreferredCatalogService({});
+        var probes = 0, observations = 0;
+        final c = ModelCatalogController(
+          service: service,
+          probe: () async {
+            probes++;
+            return host;
+          },
+          inspectRunning: () async => ++observations == 1
+              ? const RunningCatalogModel('Qwen3.8-27B-4bit')
+              : const RunningCatalogModel('Qwen3.5-27B-4bit'),
+        );
+        await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+        final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+        unawaited(
+          navigator.push<void>(
+            MaterialPageRoute(
+              builder: (_) => ModelCatalogScreen(controller: c),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final known = c.runningEntry!;
+        expect(known.name, 'Qwen3.8 27B · 4-bit');
+        expect((probes, observations), (1, 1));
+        final label = find.text('Refresh current model');
+        final button = find.ancestor(
+          of: label,
+          matching: find.bySubtype<TextButton>(),
+        );
+        final stale = tester.widget<TextButton>(button).onPressed!;
+        if (popping) {
+          navigator.pop();
+        } else {
+          unawaited(
+            navigator.push<void>(
+              MaterialPageRoute(builder: (_) => const Scaffold()),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+        expect(c.isDisposed, isFalse);
+        stale();
+        final retained = identical(c.runningEntry, known);
+        await tester.pump();
+        expect((retained, probes, observations), (true, 1, 1));
+        expect(c.runningEntry, same(known));
+        if (!popping) {
+          navigator.pop();
+          await tester.pumpAndSettle();
+          await tester.tap(label);
+          await tester.pumpAndSettle();
+          expect((probes, observations), (2, 2));
+          expect(c.runningEntry?.name, 'Qwen3.5 27B · 4-bit');
+        }
+        expect(service.calls, 0);
+        await tester.pumpAndSettle();
+      },
+    );
+  }
+
   test(
     'current runtime remains visible without giving any model memory credit',
     () async {
