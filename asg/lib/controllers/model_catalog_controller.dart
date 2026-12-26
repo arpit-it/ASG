@@ -16,11 +16,14 @@ class ModelCatalogController extends BaseController {
   RunningCatalogModel? _running;
   bool _retired = false, _notifierDisposed = false;
   int _notificationDepth = 0;
+  int _catalogRevision = 0;
   @override
   bool get isDisposed => _retired || super.isDisposed;
   @override
   void update() {
     if (isDisposed) return;
+    // Retire displayed actions immediately, before the next frame rebuilds.
+    _catalogRevision++;
     _notificationDepth++;
     try {
       super.update();
@@ -239,6 +242,25 @@ class ModelCatalogController extends BaseController {
     return entry;
   }
 
+  bool _displayed(int revision, ModelCatalogEntry? entry) =>
+      !isDisposed &&
+      revision == _catalogRevision &&
+      (entry == null ? _preferredOnly : entries.contains(entry));
+
+  /// Bind a card check, or the preferred batch, to the displayed catalog.
+  Future<void> Function()? sourceCheckAction({ModelCatalogEntry? entry}) {
+    if (isDisposed || busy || (entry == null && !_preferredOnly)) return null;
+    final revision = _catalogRevision;
+    return () async {
+      if (!_displayed(revision, entry)) return;
+      if (entry == null) {
+        await refreshPreferred();
+      } else {
+        await check(entry);
+      }
+    };
+  }
+
   Future<void> check(ModelCatalogEntry entry) async {
     if (isDisposed || busy) return;
     await _checkEntry(entry);
@@ -317,6 +339,11 @@ class ModelCatalogController extends BaseController {
       _discovering = false;
       update();
     }
+  }
+
+  ModelCatalogChoice? Function() choiceAction(ModelCatalogEntry entry) {
+    final revision = _catalogRevision;
+    return () => _displayed(revision, entry) ? choose(entry) : null;
   }
 
   ModelCatalogChoice? choose(ModelCatalogEntry entry) {
