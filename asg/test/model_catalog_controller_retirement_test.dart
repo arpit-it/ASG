@@ -93,6 +93,7 @@ void main() {
     addTearDown(() => FlutterError.onError = original);
     final service = Service();
     final controller = ModelCatalogController(service: service);
+    controller.showPreferredOnly(false);
     controller.addListener(controller.dispose);
     await controller.discover();
     expect(service.searches, 0);

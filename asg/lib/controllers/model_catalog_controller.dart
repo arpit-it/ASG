@@ -55,6 +55,14 @@ class ModelCatalogController extends BaseController {
       _refreshing || _initializing || _checking != null || _discovering;
   String? get checking => _checking;
   String _query = '';
+  String get query => _query;
+  int _searchRevision = 0;
+
+  void _retireSearch() {
+    _searchRevision++;
+    _searchError = null;
+  }
+
   bool _preferredOnly = true;
   bool get preferredOnly => _preferredOnly;
   bool _refreshing = false;
@@ -103,6 +111,8 @@ class ModelCatalogController extends BaseController {
   }
 
   void showPreferredOnly(bool value) {
+    if (_preferredOnly == value || isDisposed) return;
+    _retireSearch();
     _preferredOnly = value;
     update();
   }
@@ -165,7 +175,10 @@ class ModelCatalogController extends BaseController {
       ModelAssessment.assess(_hardware, metadata(entry));
 
   void search(String query) {
-    _query = query.trim().toLowerCase();
+    final next = query.trim().toLowerCase();
+    if (next == _query || isDisposed) return;
+    _retireSearch();
+    _query = next;
     update();
   }
 
@@ -263,15 +276,27 @@ class ModelCatalogController extends BaseController {
     }
   }
 
+  /// An old button must never submit a newly typed query.
+  Future<void> Function()? get discoveryAction {
+    if (busy || isDisposed || _preferredOnly) return null;
+    final revision = _searchRevision;
+    return () async {
+      if (revision == _searchRevision) await discover();
+    };
+  }
+
   Future<void> discover() async {
-    if (isDisposed || busy) return;
+    if (isDisposed || busy || _preferredOnly) return;
+    final term = _query.isEmpty ? 'coder' : _query;
+    final revision = ++_searchRevision;
+    bool current() => !isDisposed && revision == _searchRevision;
     _discovering = true;
     _searchError = null;
     update();
     try {
-      if (isDisposed) return;
-      final found = await service.search(_query.isEmpty ? 'coder' : _query);
-      if (isDisposed) return;
+      if (!current()) return;
+      final found = await service.search(term);
+      if (!current()) return;
       for (final entry in found) {
         if (!_entries.any((e) => e.repository == entry.repository)) {
           _entries.add(entry);
@@ -281,11 +306,13 @@ class ModelCatalogController extends BaseController {
         _searchError =
             'No matching MLX 4-bit candidates found. Try another model family.';
       }
-    } catch (_) {
-      if (!isDisposed) {
-        _searchError =
-            'Public search failed. Retry with a model name when online.';
-      }
+    } catch (failure) {
+      if (!current()) return;
+      _searchError = switch (failure) {
+        ModelCatalogFailure(message: ModelCatalogService.invalidSearchTerm) =>
+          ModelCatalogService.invalidSearchTerm,
+        _ => 'Public search failed. Retry with a model name when online.',
+      };
     } finally {
       _discovering = false;
       update();

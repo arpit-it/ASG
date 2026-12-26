@@ -752,6 +752,186 @@ void main() {
     },
   );
 
+  test(
+    'editing during the busy notification prevents public dispatch',
+    () async {
+      final terms = <String>[];
+      final c =
+          ModelCatalogController(
+              service: ModelCatalogService(
+                client: MockClient((request) async {
+                  terms.add(request.url.queryParameters['search']!);
+                  return response([]);
+                }),
+              ),
+            )
+            ..showPreferredOnly(false)
+            ..search('Coder');
+      addTearDown(c.dispose);
+      var edited = false;
+      c.addListener(() {
+        if (edited || !c.busy) return;
+        edited = true;
+        c.search('Private Draft');
+      });
+      await c.discover();
+      expect(terms, isEmpty);
+      expect(c.busy, isFalse);
+      expect(c.searchError, isNull);
+      c.search('  Qwen  ');
+      await c.discover();
+      expect(terms, ['qwen']);
+      expect(c.searchError, contains('No matching'));
+      c.search('Coder');
+      expect(c.searchError, isNull);
+    },
+  );
+
+  for (final changeMode in [false, true]) {
+    for (final outcome in ['failure', 'empty', 'match']) {
+      test(
+        'retire public search $outcome after ${changeMode ? "switching mode" : "editing"}',
+        () async {
+          final gate = Completer<http.Response>();
+          var calls = 0;
+          final c =
+              ModelCatalogController(
+                  service: ModelCatalogService(
+                    client: MockClient((request) async {
+                      if (++calls == 1) return gate.future;
+                      return response([
+                        {'id': 'mlx-community/Coder-Fresh-4bit'},
+                      ]);
+                    }),
+                  ),
+                )
+                ..showPreferredOnly(false)
+                ..search('Coder');
+          addTearDown(c.dispose);
+          final pending = c.discover();
+          await Future<void>.delayed(Duration.zero);
+          expect(calls, 1);
+          if (changeMode) {
+            c.showPreferredOnly(true);
+            c.showPreferredOnly(false);
+          } else {
+            c.search('Qwen');
+            c.search('Coder');
+          }
+          expect(c.busy, isTrue);
+          await c.discover();
+          expect(calls, 1);
+          gate.complete(switch (outcome) {
+            'failure' => response({'private': 'error'}, 503),
+            'empty' => response([]),
+            _ => response([
+              {'id': 'mlx-community/Coder-Stale-4bit'},
+            ]),
+          });
+          await pending;
+          expect(c.searchError, isNull);
+          expect(c.entries.any((e) => e.name.contains('Stale')), isFalse);
+          expect(c.busy, isFalse);
+          await c.discover();
+          expect(calls, 2);
+          expect(c.entries.any((e) => e.name.contains('Fresh')), isTrue);
+        },
+      );
+    }
+  }
+
+  testWidgets('only an explicit current search submits the visible text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final terms = <String>[];
+    final c = ModelCatalogController(
+      probe: () async => host,
+      service: ModelCatalogService(
+        client: MockClient((request) async {
+          terms.add(request.url.queryParameters['search']!);
+          return response([]);
+        }),
+      ),
+    )..showPreferredOnly(false);
+    await tester.pumpWidget(
+      MaterialApp(home: ModelCatalogScreen(controller: c)),
+    );
+    await tester.pumpAndSettle();
+    final action = find.ancestor(
+      of: find.text('Search Hugging Face · MLX 4-bit'),
+      matching: find.byWidgetPredicate((w) => w is OutlinedButton),
+    );
+    final field = find.byType(TextField);
+    await tester.enterText(field, 'Coder');
+    await tester.pumpAndSettle();
+    final stale = tester.widget<OutlinedButton>(action).onPressed!;
+    await tester.enterText(field, 'Qwen');
+    await tester.pumpAndSettle();
+    stale();
+    await tester.pumpAndSettle();
+    expect(terms, isEmpty);
+    final current = tester.widget<OutlinedButton>(action).onPressed!;
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    unawaited(
+      navigator.push<void>(MaterialPageRoute(builder: (_) => const Scaffold())),
+    );
+    await tester.pumpAndSettle();
+    current();
+    await tester.pumpAndSettle();
+    expect(terms, isEmpty);
+    navigator.pop();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(action);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    expect(terms, ['qwen']);
+    expect(c.searchError, isNotNull);
+    c.showPreferredOnly(true);
+    await tester.pumpAndSettle();
+    expect(c.searchError, isNull);
+    c.showPreferredOnly(false);
+    await tester.pumpAndSettle();
+    await reveal(tester, field);
+    expect(tester.widget<TextField>(field).controller?.text, 'Qwen');
+    expect(terms, ['qwen']);
+  });
+
+  test(
+    'invalid public terms give local guidance and never leave the device',
+    () async {
+      var calls = 0;
+      final c =
+          ModelCatalogController(
+              service: ModelCatalogService(
+                client: MockClient((request) async {
+                  calls++;
+                  return response([], 503);
+                }),
+              ),
+            )
+            ..showPreferredOnly(false)
+            ..search('private/path');
+      addTearDown(c.dispose);
+      await c.discover();
+      expect(calls, 0);
+      expect(c.searchError, contains('2–80'));
+      expect(c.searchError, isNot(contains('private')));
+      c.search('');
+      expect(c.searchError, isNull);
+      await c.discover();
+      expect(calls, 1);
+      expect(c.searchError, contains('Retry'));
+      c.showPreferredOnly(true);
+      expect(c.searchError, isNull);
+      await c.discover();
+      expect(calls, 1);
+    },
+  );
+
   test('preferred selects one model, falls back under pressure and removes stale failures', () async {
     final repositories = ModelCatalogController.preferredRepositories;
     final s = PreferredCatalogService({
