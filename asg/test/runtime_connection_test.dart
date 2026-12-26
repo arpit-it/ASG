@@ -99,6 +99,7 @@ void main() {
         final health = await connection.check(const LocalModelConfig());
         expect(health.detail, isNot(contains('sentinel')));
         expect(health.ready, status == 'ready');
+        expect(health.requestActive, isFalse);
         if (status == 'ready') {
           expect(health.model, 'private-model-sentinel');
           expect(health.modelPath, '/private/path-sentinel');
@@ -123,6 +124,7 @@ void main() {
         final health = await connection.check(const LocalModelConfig());
         expect(health.ready, isTrue);
         expect(health.idle, phase == 'idle');
+        expect(health.requestActive, phase == 'thinking' || phase == 'writing');
         expect(
           health.detail,
           contains(switch (phase) {
@@ -136,12 +138,14 @@ void main() {
       }
       final connection = RuntimeConnection(
         client: MockClient(
-          (_) async => http.Response('{"status":"loading"}', 200),
+          (_) async =>
+              http.Response('{"status":"loading","phase":"thinking"}', 200),
         ),
       );
       final health = await connection.check(const LocalModelConfig());
       expect(health.ready, isFalse);
       expect(health.idle, isFalse);
+      expect(health.requestActive, isFalse);
       expect(health.detail, contains('model loading'));
       expect(health.detail, isNot(contains('ready')));
       connection.close();

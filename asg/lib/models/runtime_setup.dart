@@ -95,9 +95,13 @@ class RuntimeHealth {
     this.modelPath,
     this.loadedDevice,
     this.idle = false,
+    this.requestActive = false,
   });
   final bool ready;
   final bool idle;
+
+  /// A ready server that omits its phase reports neither idle nor active.
+  final bool requestActive;
   final String detail;
   final String? model, modelPath;
   final LoadedRuntimeDevice? loadedDevice;

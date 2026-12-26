@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:asg/controllers/model_settings_controller.dart';
 import 'package:asg/controllers/runtime_setup_controller.dart';
@@ -9,10 +10,13 @@ import 'package:asg/models/model_download.dart';
 import 'package:asg/models/runtime_setup.dart';
 import 'package:asg/services/model_download_host.dart';
 import 'package:asg/services/model_settings_store.dart';
+import 'package:asg/services/runtime_connection.dart';
 import 'package:asg/services/runtime_setup_store.dart';
 import 'package:asg/views/runtime_setup_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'model_settings_save_confirmation_test.dart' show Probe;
 import 'runtime_setup_save_confirmation_test.dart' as fixture;
@@ -522,6 +526,75 @@ void main() {
       });
     }
   }
+
+  testWidgets('Connect & save keeps the draft while the runtime is busy', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final records = fixture.ConditionalRecords();
+    final settings = ModelSettingsStore(records);
+    await settings.save(const LocalModelConfig(model: 'saved'));
+    final before = Map.of(records.values);
+    records.writes = 0;
+    var model = 'saved';
+    var phase = 'idle';
+    final host = _ConnectOnlyHost();
+    final setup = RuntimeSetupController(
+      store: RuntimeSetupStore(records),
+      modelStore: settings,
+      host: host,
+      connection: RuntimeConnection(
+        client: MockClient((request) async {
+          expect(request.url.path, '/health');
+          return http.Response(
+            jsonEncode({
+              'status': 'ready',
+              'model': model,
+              'phase': phase,
+              'detail': 'PRIVATE_DETAIL',
+            }),
+            200,
+          );
+        }),
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: RuntimeSetupScreen(controller: setup)),
+    );
+    await tester.pumpAndSettle();
+    expect(setup.health.model, 'saved');
+
+    final input = find.widgetWithText(TextField, 'Exact runtime model ID');
+    final connect = find.text('Connect & save');
+    model = 'new-model';
+    phase = 'writing';
+    await tester.enterText(input, model);
+    await tester.tap(connect);
+    await tester.pumpAndSettle();
+    expect(records.writes, 0);
+    expect(records.values, before);
+    expect(setup.connectionConfig.model, 'saved');
+    expect(find.textContaining('runtime is busy'), findsOneWidget);
+    expect(find.textContaining('PRIVATE_DETAIL'), findsNothing);
+    final draft = tester.widget<TextField>(input);
+    expect(draft.controller!.text, model);
+    expect(draft.enabled, isNot(isFalse));
+
+    phase = 'idle';
+    await tester.tap(connect);
+    await tester.pumpAndSettle();
+    expect(records.writes, 1);
+    expect(settings.load().model, model);
+    expect(setup.connectionConfig.model, model);
+    expect(setup.error, isNull);
+    expect(find.textContaining('runtime is busy'), findsNothing);
+    expect(host.unexpected, 0);
+    await tester.pumpWidget(const SizedBox());
+    expect(tester.takeException(), isNull);
+  });
 
   for (final connect in [true, false]) {
     final label = connect ? 'Connect & save' : 'Test inference';

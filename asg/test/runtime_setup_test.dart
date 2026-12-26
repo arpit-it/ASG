@@ -368,6 +368,7 @@ RuntimeConnection connection({
   required bool Function() ready,
   String model = 'Qwen3.8-27B-4bit',
   String? path,
+  String? Function()? phase,
 }) => RuntimeConnection(
   client: MockClient(
     (_) async => http.Response(
@@ -375,6 +376,7 @@ RuntimeConnection connection({
         'status': ready() ? 'ready' : 'loading',
         'model': model,
         'model_path': path,
+        'phase': ?phase?.call(),
       }),
       200,
     ),
@@ -1794,6 +1796,7 @@ void main() {
             client: MockClient((request) {
               requests++;
               if (requests == 1) {
+                expect(request.url.port, 8765);
                 entered.complete();
                 return response.future;
               }
@@ -1803,7 +1806,7 @@ void main() {
                   jsonEncode({
                     'status': 'ready',
                     'model': 'selected',
-                    'phase': 'writing',
+                    'phase': requests == 2 ? 'idle' : 'writing',
                   }),
                   200,
                 ),
@@ -1836,12 +1839,13 @@ void main() {
         await pending;
         expect(c.health, same(verifiedHealth));
         expect(c.health.model, 'selected');
-        expect(c.health.detail, contains('streaming'));
+        expect(c.health.idle, isTrue);
         expect(c.connectionConfig.baseUrl, 'http://127.0.0.1:9876/v1');
         // Dropping an obsolete result must still release the polling guard.
         await c.refresh();
         expect(requests, 3);
         expect(c.health.model, 'selected');
+        expect(c.health.detail, contains('streaming'));
       },
     );
   }
@@ -2870,6 +2874,106 @@ void main() {
     await c.connect(config);
     expect(store.load().model, 'Desired');
   });
+
+  for (final active in ['thinking', 'writing']) {
+    test('busy runtime refuses Connect during $active until idle', () async {
+      var phase = active;
+      const desired = LocalModelConfig(model: 'Desired');
+      final host = FakeRuntimeHost();
+      final c = await controller(
+        host,
+        api: connection(
+          ready: () => true,
+          model: desired.model,
+          phase: () => phase,
+        ),
+      );
+      addTearDown(c.dispose);
+      await c.modelStore.save(const LocalModelConfig(model: 'Original'));
+      final before = c.modelStore.loadForUpdate().record;
+      final previous = c.connectionConfig;
+      await c.inspect('/models');
+      final selected = c.selected;
+      await c.refresh();
+      await c.connect(desired);
+      expect(c.modelStore.loadForUpdate().record, before);
+      expect(c.connectionConfig, same(previous));
+      expect(c.selected, same(selected));
+      expect(c.error, contains('busy'));
+      expect(c.error, contains('retry'));
+      expect(c.health.ready, isTrue);
+      expect(c.busy, isFalse);
+
+      await c.start(const RuntimeSetup(python: '/python'));
+      expect(c.error, contains('already running'));
+      expect(host.ownsProcess, isFalse);
+      expect(host.stops, 0);
+
+      phase = 'idle';
+      await c.connect(desired);
+      expect(c.error, isNull);
+      expect(c.modelStore.load().model, desired.model);
+      expect(c.connectionConfig.model, desired.model);
+      expect(host.stops, 0);
+    });
+  }
+
+  for (final next in ['idle', 'stop', 'dispose']) {
+    testWidgets('busy managed startup waits without saving before $next', (
+      tester,
+    ) async {
+      String? phase = 'thinking';
+      final host = FakeRuntimeHost();
+      final c = await controller(
+        host,
+        api: connection(
+          ready: () => host.ownsProcess,
+          path: '/models',
+          phase: () => phase,
+        ),
+      );
+      addTearDown(c.dispose);
+      await c.modelStore.save(const LocalModelConfig(model: 'Original'));
+      final before = c.modelStore.loadForUpdate().record;
+      final previous = c.connectionConfig;
+      await c.inspect('/models');
+      final pending = c.start(const RuntimeSetup(python: '/python'));
+      await tester.pump();
+      expect(c.modelStore.loadForUpdate().record, before);
+      expect(c.busy, isTrue);
+      expect(c.status, contains('busy'));
+      expect(host.ownsProcess, isTrue);
+
+      phase = 'writing';
+      await tester.pump(const Duration(seconds: 1));
+      expect(c.modelStore.loadForUpdate().record, before);
+      expect(c.connectionConfig, same(previous));
+      expect(host.stops, 0);
+
+      for (final unavailable in [null, 'private-sentinel']) {
+        phase = unavailable;
+        await tester.pump(const Duration(seconds: 1));
+        expect(c.modelStore.loadForUpdate().record, before);
+        expect(c.busy, isTrue);
+        expect(c.status, isNot(contains('private-sentinel')));
+      }
+      if (next == 'stop') await c.stop();
+      if (next == 'dispose') c.dispose();
+      phase = 'idle';
+      await tester.pump(const Duration(seconds: 1));
+      await pending;
+      expect(c.error, isNull);
+      if (next == 'idle') {
+        expect(c.modelStore.load().model, c.selected!.name);
+        expect(c.connectionConfig.model, c.selected!.name);
+        expect(c.health.idle, isTrue);
+      } else {
+        expect(c.modelStore.loadForUpdate().record, before);
+        expect(c.connectionConfig, same(previous));
+      }
+      expect(host.stops, next == 'stop' ? 1 : 0);
+    });
+  }
 
   test('explicit errors prevent Connect from saving until retry', () async {
     const config = LocalModelConfig(model: 'Desired');
