@@ -92,7 +92,14 @@ class ModelCatalogService {
     _active.clear();
   }
 
-  Future<Object?> _json(_CatalogRequest request, Uri uri) async {
+  // Native checkpoint discovery reads at most 1 MiB of config.json.
+  static const _configLimit = 1024 * 1024;
+
+  Future<Object?> _json(
+    _CatalogRequest request,
+    Uri uri, {
+    int maxBytes = 2 * 1024 * 1024,
+  }) async {
     request.ensureOpen();
     // Keep ownership after a send deadline: late headers still need their body
     // cancelled even when the transport no longer tracks that response.
@@ -159,7 +166,7 @@ class ModelCatalogService {
       subscription = response.stream.listen(
         (chunk) {
           if (body.isCompleted) return;
-          if (bytes.length + chunk.length > 2 * 1024 * 1024) {
+          if (bytes.length + chunk.length > maxBytes) {
             fail(
               const ModelCatalogFailure(
                 'Model metadata exceeds the supported size.',
@@ -331,6 +338,11 @@ class ModelCatalogService {
         if (size is! int || size < 0 || size > 1024 * gib) {
           throw const FormatException('Unknown file size');
         }
+        if (name == 'config.json' && size > _configLimit) {
+          throw const ModelCatalogFailure(
+            'Model configuration exceeds the 1 MiB setup limit.',
+          );
+        }
         final requiredArtifact =
             weight ||
             [
@@ -398,6 +410,7 @@ class ModelCatalogService {
         'huggingface.co',
         '/${entry.repository}/resolve/$revision/config.json',
       ),
+      maxBytes: _configLimit,
     );
     if (config is! Map<String, dynamic>) {
       throw const FormatException('Invalid configuration');
