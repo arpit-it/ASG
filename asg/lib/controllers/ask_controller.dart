@@ -88,7 +88,7 @@ class AskController extends BaseController {
       await store.save(_history, next);
       if (!isDisposed) _history = next;
     } catch (_) {
-      if (!isDisposed) error = 'Model selection could not be saved. Previous selection and messages remain; retry after checking local storage.';
+      if (!isDisposed) error = 'Model selection could not be confirmed. Previous selection is shown locally. Reopen ASG to review the saved choice in Ask before retrying.';
     } finally {
       busy = saving = false;
       update();
@@ -193,19 +193,22 @@ class AskController extends BaseController {
     update();
     var accepted = input == null;
     Timer? deadline;
+    var verifying = true;
     try {
-      final config =
-          connectionPreset?.config ?? ModelSettingsStore(store.records).load();
+      if (isDisposed || _stopped) return accepted;
+      final preset = connectionPreset;
+      final global = preset == null ? store.captureGlobal() : null;
+      final config = preset?.config ?? global!.config;
       config.endpoint;
       config.validateChatLimit();
       final request = ModelRequestProvenance.fromConfig(config);
       if (input != null) {
         await _save(updated);
         accepted = true;
+        if (isDisposed || _stopped) return accepted;
+        saving = false;
+        update();
       }
-      if (isDisposed || _stopped) return accepted;
-      saving = false;
-      _provider = _createProvider(config);
       if (isDisposed || _stopped) return accepted;
       final completion = _completion = Completer<void>();
       deadline = Timer(requestLimit, () {
@@ -213,6 +216,19 @@ class AskController extends BaseController {
           completion.completeError(TimeoutException('Ask deadline'));
         }
       });
+      // Stop and the request deadline also cover a stalled read-only check.
+      final check = await Future.any<void Function()?>([
+        store.verifyDispatch(_history, global: global, retry: input == null),
+        completion.future.then((_) => null),
+      ]);
+      if (check == null || isDisposed || _stopped) return accepted;
+      check();
+      if (isDisposed || _stopped) return accepted;
+      _provider = _createProvider(config);
+      if (isDisposed || _stopped) return accepted;
+      check();
+      if (isDisposed || _stopped) return accepted;
+      verifying = false;
       _subscription = _provider!
           .generate(_prompt(updated))
           .listen(
@@ -270,9 +286,11 @@ class AskController extends BaseController {
       if (!isDisposed && !_stopped) {
         error = _unsavedReply != null
             ? 'Answer completed but could not be saved. Retry saving without asking the model again, or discard the answer.'
+            : verifying && accepted
+            ? 'Ask could not prepare a reply with the saved conversation and model settings. Reopen ASG and review your connection before retrying.'
             : accepted
             ? 'Ask failed or timed out. Check the local runtime and saved model settings, then Retry answer. Saved messages remain.'
-            : 'Question could not be saved or prepared. Check local storage and model settings, then retry. Saved data remains.';
+            : 'Question could not be saved or prepared. Reopen ASG and check saved messages and model settings before retrying.';
       }
     } finally {
       deadline?.cancel();
