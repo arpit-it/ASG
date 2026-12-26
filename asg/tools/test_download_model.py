@@ -20,7 +20,10 @@ spec.loader.exec_module(module)
 
 class DownloadTests(unittest.TestCase):
     def hub(self, download):
-        info = types.SimpleNamespace(sha='a' * 40, siblings=[types.SimpleNamespace(rfilename=n, size=s) for n,s in [('model.safetensors',1024),('config.json',2),('bad.py',100),('../escape.json',1)]])
+        files = [('model.safetensors', 1024), ('config.json', 2), ('tokenizer.json', 2),
+                 ('tokenizer_config.json', 2), ('bad.py', 100), ('../escape.json', 1)]
+        info = types.SimpleNamespace(sha='a' * 40, siblings=[
+            types.SimpleNamespace(rfilename=name, size=size) for name, size in files])
         return types.SimpleNamespace(HfApi=lambda: types.SimpleNamespace(model_info=lambda *a,**kw: info), snapshot_download=download)
 
     def test_invalid_resolution_never_prepares_or_downloads(self):
@@ -165,6 +168,78 @@ class DownloadTests(unittest.TestCase):
                 self.assertEqual(events[-1]['total'], 1032)
                 self.assertNotIn(root, json.dumps(events))
 
+    def test_incomplete_layout_never_prepares_or_resumes(self):
+        required = ['config.json', 'tokenizer.json', 'tokenizer_config.json']
+        standalone = [*required, 'model.safetensors']
+        index = 'model.safetensors.index.json'
+        invalid = [[name for name in standalone if name != missing] for missing in required]
+        invalid.extend([
+            [*required, 'part.safetensors'],
+            ['config.json', 'tokenizer.json', 'elsewhere/tokenizer_config.json',
+             'model.safetensors'],
+            ['one/' + name for name in [*required, index]] + ['two/part.safetensors'],
+            ['.hidden/' + name for name in standalone],
+            ['one/two/three/four/' + name for name in standalone],
+        ])
+        for resume in (False, True):
+            with tempfile.TemporaryDirectory() as root:
+                target = Path(root) / 'model'
+                payload = target / 'model.safetensors'
+                marker = target / module.MARKER
+                if resume:
+                    module.prepare_destination(target, 'owner/model', 'a' * 40, False)
+                    payload.write_bytes(b'partial')
+                    saved = marker.read_bytes()
+                for names in invalid:
+                    with self.subTest(resume=resume, names=names):
+                        hub = self.hub(lambda **kw: self.fail('Unexpected download'))
+                        hub.HfApi().model_info().siblings = [
+                            types.SimpleNamespace(rfilename=name, size=8) for name in names]
+                        with patch.object(module, 'prepare_destination') as prepare:
+                            with self.assertRaises(module.InvalidCheckpointMetadata):
+                                module.transfer('owner/model', 'main', target, resume, hub,
+                                                emit=lambda *a, **kw: self.fail('Progress'))
+                            prepare.assert_not_called()
+                        if resume:
+                            self.assertEqual(marker.read_bytes(), saved)
+                            self.assertEqual(payload.read_bytes(), b'partial')
+                        else:
+                            self.assertFalse(target.exists())
+
+    def test_complete_nested_checkpoint_can_retry_in_collection(self):
+        for indexed in (False, True):
+            with self.subTest(indexed=indexed), tempfile.TemporaryDirectory() as root:
+                target = Path(root) / 'model'
+                prefix = 'one/two/three/'
+                names = ['config.json', 'tokenizer.json', 'tokenizer_config.json']
+                if indexed:
+                    names.extend(['model.safetensors.index.json', 'deep/weights/part.safetensors'])
+                else:
+                    names.append('model.safetensors')
+                paths = [prefix + name for name in names] + ['auxiliary/config.json']
+                events = []
+
+                def download(**kwargs):
+                    self.assertEqual(kwargs['revision'], 'a' * 40)
+                    self.assertCountEqual(kwargs['allow_patterns'], paths)
+                    for name in paths:
+                        file = target / name
+                        file.parent.mkdir(parents=True, exist_ok=True)
+                        file.write_bytes(b'{}')
+
+                hub = self.hub(download)
+                info = hub.HfApi().model_info()
+                info.siblings = [types.SimpleNamespace(rfilename=n, size=2) for n in paths]
+                missing = info.siblings.pop(0)
+                with self.assertRaises(module.InvalidCheckpointMetadata):
+                    module.transfer('owner/model', 'main', target, False, hub,
+                                    emit=lambda *a, **kw: self.fail('Progress'))
+                self.assertFalse(target.exists())
+                info.siblings.append(missing)
+                module.transfer('owner/model', 'main', target, False, hub,
+                                emit=lambda line, **kw: events.append(json.loads(line)))
+                self.assertEqual(events[-1]['bytes'], 2 * len(paths))
+
     def test_cli_reports_only_fixed_preflight_event_for_invalid_metadata(self):
         import os
         import subprocess
@@ -177,16 +252,23 @@ class HfApi:
         entries = [Record(rfilename='model.safetensors', size=1024)]
         if revision == 'missing':
             entries.clear()
+        elif revision in ('no-tokenizer', 'no-index'):
+            entries.extend([Record(rfilename='config.json', size=2),
+                            Record(rfilename='tokenizer.json', size=2)])
+            if revision == 'no-index':
+                entries[0].rfilename = 'part.safetensors'
+                entries.append(Record(rfilename='tokenizer_config.json', size=2))
         elif revision == 'transport':
             raise ValueError('Invalid or duplicate checkpoint metadata')
         else:
             entries.append(Record(rfilename=revision, size=0))
         return Record(sha='a' * 40, siblings=entries)
 """)
-            target = root / 'model'
-            for revision in ['tokenizer_config.json', 'PRIVATE.safetensors',
-                             'PRIVATE?.safetensors', 'missing', 'transport']:
+            cases = ['tokenizer_config.json', 'PRIVATE.safetensors', 'PRIVATE?.safetensors',
+                     'missing', 'no-tokenizer', 'no-index', 'transport']
+            for i, revision in enumerate(cases):
                 with self.subTest(revision=revision):
+                    target = root / f'model-{i}'
                     result = subprocess.run([
                         sys.executable, '-B', '-S', module.__file__, '--repository', 'owner/model',
                         '--revision', revision, '--destination', str(target),
@@ -217,9 +299,11 @@ class HfApi:
 
             def download(**kwargs):
                 self.assertCountEqual(kwargs['allow_patterns'], [
-                    'model.safetensors', 'config.json', 'nested/tokenizer.json'])
+                    'model.safetensors', 'config.json', 'tokenizer.json',
+                    'tokenizer_config.json', 'nested/tokenizer.json'])
                 (target / 'model.safetensors').write_bytes(b'x' * 1024)
-                (target / 'config.json').write_bytes(b'{}')
+                for name in ('config.json', 'tokenizer.json', 'tokenizer_config.json'):
+                    (target / name).write_bytes(b'{}')
                 (target / 'nested').mkdir()
                 (target / 'nested/tokenizer.json').write_bytes(b'{}')
 
@@ -244,8 +328,13 @@ class HfApi:
                 source.write_bytes(b'x' * 1024)
                 events = []
 
+                reached = []
+
                 def download(**kwargs):
-                    (target / 'config.json').write_bytes(b'{}')
+                    reached.append(True)
+                    for name in ('config.json', 'tokenizer.json', 'tokenizer_config.json',
+                                 'model.safetensors.index.json'):
+                        (target / name).write_bytes(b'{}')
                     nested = target / 'nested'
                     if linked_parent:
                         nested.symlink_to(other, target_is_directory=True)
@@ -254,10 +343,14 @@ class HfApi:
                         (nested / source.name).symlink_to(source)
 
                 hub = self.hub(download)
-                hub.HfApi().model_info().siblings[0].rfilename = 'nested/model.safetensors'
+                siblings = hub.HfApi().model_info().siblings
+                siblings[0].rfilename = 'nested/model.safetensors'
+                siblings.append(types.SimpleNamespace(
+                    rfilename='model.safetensors.index.json', size=2))
                 with self.assertRaises(ValueError):
                     module.transfer('owner/model', 'main', target, False, hub,
                                     emit=lambda line, **kw: events.append(json.loads(line)))
+                self.assertEqual(reached, [True])
                 self.assertEqual(source.read_bytes(), b'x' * 1024)
                 self.assertFalse(any(e['bytes'] == e['total'] for e in events))
 
@@ -280,9 +373,10 @@ class HfApi:
                 calls.append(kw)
                 self.assertEqual((destination/'model.safetensors').stat().st_size,256)
                 (destination/'model.safetensors').write_bytes(b'x'*1024)
-                (destination/'config.json').write_text('{}')
+                for name in ('config.json', 'tokenizer.json', 'tokenizer_config.json'):
+                    (destination / name).write_bytes(b'{}')
             module.transfer('owner/model','a' * 40,destination,True,self.hub(finish),emit=lambda s,**kw:events.append(json.loads(s)))
-            self.assertEqual(events[-1]['bytes'],1026)
+            self.assertEqual(events[-1]['bytes'],1030)
             self.assertEqual(calls[-1]['revision'],'a' * 40)
             self.assertNotIn('bad.py',calls[-1]['allow_patterns'])
             self.assertNotIn('../escape.json',calls[-1]['allow_patterns'])
@@ -323,7 +417,10 @@ from types import SimpleNamespace
 import time
 class HfApi:
  def model_info(self,*a,**kw):
-  return SimpleNamespace(sha='b' * 40,siblings=[SimpleNamespace(rfilename='model.safetensors',size=100)])
+  files = [SimpleNamespace(rfilename='model.safetensors',size=100)]
+  files.extend(SimpleNamespace(rfilename=n,size=2) for n in metadata)
+  return SimpleNamespace(sha='b' * 40,siblings=files)
+metadata = ('config.json', 'tokenizer.json', 'tokenizer_config.json')
 def snapshot_download(**kw):
  d=Path(kw['local_dir']);f=d/'model.safetensors'
  n=f.stat().st_size if f.exists() else 0
@@ -332,6 +429,7 @@ def snapshot_download(**kw):
  for i in range(n,100):
   with f.open('ab') as out: out.write(b'x')
   logical.update(1);network.update(1);time.sleep(.02)
+ for name in metadata: (d / name).write_bytes(b'{}')
 """)
             tqdm=root/'tqdm';tqdm.mkdir();(tqdm/'__init__.py').write_text('')
             (tqdm/'auto.py').write_text('class tqdm:\n def __init__(self,*a,**kw): pass\n def update(self,n): pass\n')
@@ -355,7 +453,7 @@ def snapshot_download(**kw):
             self.assertEqual(result.returncode,0,result.stderr)
             self.assertEqual((target/'model.safetensors').read_bytes(),b'x'*100)
             events=[json.loads(line) for line in result.stdout.splitlines()]
-            self.assertEqual(events[-1]['bytes'],100)
+            self.assertEqual(events[-1]['bytes'],106)
             self.assertNotIn(str(root),result.stdout)
 
 if __name__=='__main__': unittest.main()
