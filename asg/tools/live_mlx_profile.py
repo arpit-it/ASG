@@ -11,6 +11,7 @@ import http.client, json, time, hashlib, platform, importlib.metadata, sys
 from urllib.parse import urlsplit
 from pathlib import Path
 import socket
+import stat
 from threading import Lock, Timer
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--origin', required=True)
@@ -165,7 +166,7 @@ def connection():
     return result
 
 def decode_json(raw):
-    # Health, inventory and completion identity must have one interpretation.
+    # Server responses and the weight index must have one interpretation.
     def unique(pairs):
         value = {}
         for key, item in pairs:
@@ -251,6 +252,31 @@ def collect_memory_after(report):
     report['process_memory']['after'] = after
 
 
+def weight_inventory(folder, raw_index):
+    index = decode_json(raw_index.decode('utf-8'))
+    mapping = index.get('weight_map') if isinstance(index, dict) else None
+    if not isinstance(mapping, dict) or not mapping:
+        raise ValueError('Missing weight map')
+    expected = set()
+    for tensor, shard in mapping.items():
+        if (not tensor.strip() or not isinstance(shard, str)
+                or not shard.endswith('.safetensors') or '\\' in shard):
+            raise ValueError('Invalid weight map entry')
+        expected.add(shard)
+
+    # Match exact directory entries only. Never open a path from the index.
+    weights = list(folder.glob('*.safetensors'))
+    if {path.name for path in weights} != expected:
+        raise ValueError('Weight files do not match the index')
+    disk_bytes = 0
+    for path in weights:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_size <= 0:
+            raise ValueError('Expected nonempty regular weight files')
+        disk_bytes += info.st_size
+    return {'file_count': len(weights), 'disk_bytes': disk_bytes}
+
+
 failure_stage = 'metadata'
 
 
@@ -286,6 +312,8 @@ def run():
     report['provenance'] = 'Operator-selected source revision and local checkpoint metadata; weights counted but not hashed; HTTP backend/device/model remain server assertions, not authentication.'
     report['metadata_sha256'] = {}
     for name in ('config.json', 'tokenizer_config.json', 'model.safetensors.index.json'):
+        if name == 'model.safetensors.index.json':
+            failure_stage = 'checkpoint weights'
         metadata = folder / name
         assert metadata.is_file() and not metadata.is_symlink()
         # Bound the actual read; a path size check can be stale before opening.
@@ -294,9 +322,8 @@ def run():
         if len(data) > 1048576:
             raise ValueError('Checkpoint metadata exceeds the report limit')
         report['metadata_sha256'][name] = hashlib.sha256(data).hexdigest()
-    weights = list(folder.glob('*.safetensors'))
-    assert weights and all(p.is_file() and not p.is_symlink() for p in weights)
-    report['weights'] = {'file_count': len(weights), 'disk_bytes': sum(p.stat().st_size for p in weights)}
+        if name == 'model.safetensors.index.json':
+            report['weights'] = weight_inventory(folder, data)
     if args.observe_process_memory_pid is not None:
         failure_stage = 'process_memory_before'
         collect_memory_before(report, h)
@@ -440,7 +467,12 @@ if __name__ == '__main__':
         print('Bridge source fingerprints did not match. Check that the running bridge was started from the source next to this tool.', file=sys.stderr)
         sys.exit(1)
     except Exception:
-        print(f'Live regression failed at {failure_stage}; no passing report written. Check the owned runtime and retry with a new output path.', file=sys.stderr)
+        if failure_stage == 'checkpoint weights':
+            print('Check the checkpoint weight index and all listed shards. '
+                  'Each must be a nonempty regular file and no extra weight files may be present. '
+                  'No report written.', file=sys.stderr)
+        else:
+            print(f'Live regression failed at {failure_stage}; no passing report written. Check the owned runtime and retry with a new output path.', file=sys.stderr)
         sys.exit(1)
     finally:
         for connection in connections:
