@@ -100,6 +100,7 @@ void main() {
         'data': [
           {
             'id': mode == 'wrong-model' ? 'supplied-other-model' : liveModelId,
+            if (mode == 'failed-record') 'status': 'failed',
             'asg_request_limits': {
               'schema_version': 1,
               'max_input_tokens': 4096,
@@ -169,6 +170,7 @@ void main() {
     'health-error',
     'inventory-limit',
     'inventory-failed',
+    'failed-record',
   ]) {
     test(
       'Ask acceptance harness refuses $mode before provider or storage',

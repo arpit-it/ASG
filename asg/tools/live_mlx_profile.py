@@ -208,13 +208,32 @@ def validate_success_envelope(value):
         raise ValueError('Request refused')
 
 
-def discover(path):
-    status, value = call(path)
+def validate_discovery(value):
     validate_success_envelope(value)
     # Legacy bridges can omit status. An explicit failure is never readiness.
-    if status != 200 or value.get('status', 'ready') != 'ready':
+    if value.get('status', 'ready') != 'ready':
+        raise ValueError('Runtime is not ready')
+
+
+def discover(path):
+    status, value = call(path)
+    if status != 200:
         raise ValueError('Runtime discovery failed')
+    validate_discovery(value)
     return value
+
+
+def selected_model():
+    # This probe targets a single-model bridge. Never choose among records
+    # that could disagree about the selected model or its request limits.
+    records = discover('/v1/models').get('data')
+    if not isinstance(records, list) or len(records) != 1:
+        raise ValueError('Expected one model record')
+    entry = records[0]
+    validate_discovery(entry)
+    if entry.get('id') != args.model:
+        raise ValueError('Unexpected model')
+    return entry
 
 
 def selected_health(*, allow_busy=False):
@@ -308,7 +327,32 @@ def collect_memory_after(report):
     report['process_memory']['after'] = after
 
 
-def weight_inventory(folder, raw_index):
+def weight_sizes(folder, metadata_names):
+    # Check file identities before opening metadata. A hard link can make a
+    # regular-looking shard and a metadata file the same file on disk.
+    metadata = set()
+    for name in (*metadata_names, 'tokenizer.json'):
+        try:
+            info = (folder / name).lstat()
+        except FileNotFoundError:
+            # Required metadata is checked again when hashing it.
+            continue
+        if stat.S_ISLNK(info.st_mode):
+            # Do not follow a possible alias, even for the optional tokenizer.
+            raise ValueError('Checkpoint metadata must not be a symbolic link')
+        metadata.add((info.st_dev, info.st_ino))
+    sizes = {}
+    for path in folder.glob('*.safetensors'):
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_size <= 0:
+            raise ValueError('Expected nonempty regular weight files')
+        if (info.st_dev, info.st_ino) in metadata:
+            raise ValueError('Weight file aliases checkpoint metadata')
+        sizes[path.name] = info.st_size
+    return sizes
+
+
+def weight_inventory(sizes, raw_index):
     index = decode_json(raw_index.decode('utf-8'))
     mapping = index.get('weight_map') if isinstance(index, dict) else None
     if not isinstance(mapping, dict) or not mapping:
@@ -321,16 +365,9 @@ def weight_inventory(folder, raw_index):
         expected.add(shard)
 
     # Match exact directory entries only. Never open a path from the index.
-    weights = list(folder.glob('*.safetensors'))
-    if {path.name for path in weights} != expected:
+    if sizes.keys() != expected:
         raise ValueError('Weight files do not match the index')
-    disk_bytes = 0
-    for path in weights:
-        info = path.lstat()
-        if not stat.S_ISREG(info.st_mode) or info.st_size <= 0:
-            raise ValueError('Expected nonempty regular weight files')
-        disk_bytes += info.st_size
-    return {'file_count': len(weights), 'disk_bytes': disk_bytes}
+    return {'file_count': len(sizes), 'disk_bytes': sum(sizes.values())}
 
 
 failure_stage = 'metadata'
@@ -344,9 +381,7 @@ def run():
     h = selected_health()
     if args.require_bridge_source:
         report['bridge_source_sha256'] = h['bridge_source_sha256']
-    inv = discover('/v1/models')
-    assert inv['data'][0]['id'] == args.model
-    require_limits = inv['data'][0]['asg_request_limits']
+    require_limits = selected_model()['asg_request_limits']
     assert require_limits == {'schema_version': 1, 'max_input_tokens': 4096, 'max_output_tokens': 4096, 'checkpoint_context_tokens': require_limits['checkpoint_context_tokens']}
     assert all(type(require_limits[k]) is int for k in ('schema_version', 'max_input_tokens', 'max_output_tokens'))
     context = require_limits['checkpoint_context_tokens']
@@ -364,7 +399,11 @@ def run():
         'Missing legacy IDs remain unverified; matching IDs are server assertions, not weight authentication.')
     report['provenance'] = 'Operator-selected source revision and local checkpoint metadata; weights counted but not hashed; HTTP backend/device/model remain server assertions, not authentication.'
     report['metadata_sha256'] = {}
-    for name in ('config.json', 'tokenizer_config.json', 'model.safetensors.index.json'):
+    metadata_names = ('config.json', 'tokenizer_config.json', 'model.safetensors.index.json')
+    failure_stage = 'checkpoint weights'
+    sizes = weight_sizes(folder, metadata_names)
+    failure_stage = 'metadata'
+    for name in metadata_names:
         if name == 'model.safetensors.index.json':
             failure_stage = 'checkpoint weights'
         metadata = folder / name
@@ -376,7 +415,7 @@ def run():
             raise ValueError('Checkpoint metadata exceeds the report limit')
         report['metadata_sha256'][name] = hashlib.sha256(data).hexdigest()
         if name == 'model.safetensors.index.json':
-            report['weights'] = weight_inventory(folder, data)
+            report['weights'] = weight_inventory(sizes, data)
     if args.observe_process_memory_pid is not None:
         failure_stage = 'process_memory_before'
         collect_memory_before(report, h)
@@ -496,7 +535,8 @@ if __name__ == '__main__':
     except Exception:
         if failure_stage == 'checkpoint weights':
             print('Check the checkpoint weight index and all listed shards. '
-                  'Each must be a nonempty regular file and no extra weight files may be present. '
+                  'Each shard must be a nonempty regular file distinct from checkpoint metadata. '
+                  'Metadata symlinks and extra weight files are unsupported. '
                   'No report written.', file=sys.stderr)
         else:
             print(f'Live regression failed at {failure_stage}; no passing report written. Check the owned runtime and retry with a new output path.', file=sys.stderr)

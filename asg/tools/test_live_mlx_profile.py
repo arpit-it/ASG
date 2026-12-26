@@ -190,7 +190,7 @@ class ProbeIdentityTest(unittest.TestCase):
 
     def probe(self, folder, stage=None, identity='other-model', omit=False, *, bridge_source=None, require_bridge_source=False,
               input_limit=False, refusal_status=400, require_response_model=False, refusal_body=None, actual_handler=False, near_input_limit=False, marker_failure=None, duplicate_stage=None, duplicate_key="model", duplicate_escaped=False, duplicate_identical=False, metadata_growth=False, metadata_size=None, weight_inventory_change=False, output_mode=None,
-              checkpoint_files=CHECKPOINT_FILES, change=None, error_event=None,
+              checkpoint_files=CHECKPOINT_FILES, prepare_checkpoint=None, change=None, error_event=None,
               compact_refusal=None, discovery=None):
         import json
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -359,6 +359,8 @@ class ProbeIdentityTest(unittest.TestCase):
                                      Path(folder) / 'checkpoint')
         checkpoint = Path(folder) / 'checkpoint'
         write_checkpoint(checkpoint, checkpoint_files)
+        if prepare_checkpoint is not None:
+            prepare_checkpoint(checkpoint)
         if metadata_size is not None:
             (checkpoint / 'config.json').write_bytes(b'x' * metadata_size)
         output = Path(folder) / 'report.json'
@@ -411,6 +413,11 @@ class ProbeIdentityTest(unittest.TestCase):
                        "Path.open=grow_before_read\n" + wrapper)
         if weight_inventory_change:
             wrapper = ("from pathlib import Path\n"
+                       "original_open=Path.open\n"
+                       "def guard_open(self,*a,**k):\n"
+                       " if self.suffix=='.safetensors': raise AssertionError('weight read')\n"
+                       " return original_open(self,*a,**k)\n"
+                       "Path.open=guard_open\n"
                        "original_glob=Path.glob\n"
                        "calls=0\n"
                        "def change_inventory(self,pattern,*a,**k):\n"
@@ -445,12 +452,44 @@ class ProbeIdentityTest(unittest.TestCase):
                                            'c': 'weights.safetensors'}})
         with tempfile.TemporaryDirectory() as folder:
             result, output, seen = self.probe(folder, checkpoint_files={
-                **CHECKPOINT_FILES, INDEX: index, 'second.safetensors': 'xyz'})
+                **CHECKPOINT_FILES, INDEX: index, 'second.safetensors': 'xyz',
+                'tokenizer.json': 'PRIVATE tokenizer'})
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(seen, ['json', 'structured', 'disconnect', 'retry'])
             report = json.loads(output.read_text())
             self.assertEqual(report['metadata_sha256'][INDEX], hashlib.sha256(index.encode()).hexdigest())
             self.assertEqual(report['weights'], {'file_count': 2, 'disk_bytes': 5})
+
+    def test_weight_aliasing_metadata_refuses_before_completions(self):
+        files = {**CHECKPOINT_FILES, 'tokenizer.json': 'PRIVATE tokenizer'}
+        for name, symbolic in (('config.json', False), ('tokenizer_config.json', False),
+                               ('tokenizer.json', False), (INDEX, False), ('tokenizer.json', True)):
+            with self.subTest(name=name, symbolic=symbolic), tempfile.TemporaryDirectory() as folder:
+                def link_files(checkpoint):
+                    weight = checkpoint / 'weights.safetensors'
+                    metadata = checkpoint / name
+                    if symbolic:
+                        metadata.unlink()
+                        metadata.symlink_to(weight.name)
+                    else:
+                        weight.unlink()
+                        weight.hardlink_to(metadata)
+
+                retained = Path(folder) / 'previous.json'
+                retained.write_text('previous evidence')
+                result, output, seen = self.probe(
+                    folder, checkpoint_files=files, prepare_checkpoint=link_files)
+                self.assertEqual(seen, [])
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(output.exists())
+                self.assertEqual(retained.read_text(), 'previous evidence')
+                self.assertIn(b'weight', result.stderr)
+                for private in (b'PRIVATE', folder.encode(), name.encode(), b'Traceback'):
+                    self.assertNotIn(private, result.stdout + result.stderr)
+                checkpoint = Path(folder) / 'checkpoint'
+                self.assertTrue((checkpoint / 'weights.safetensors').samefile(checkpoint / name))
+                original = 'weights.safetensors' if symbolic else name
+                self.assertEqual((checkpoint / original).read_text(), files[original])
 
     def test_refuse_incomplete_or_ambiguous_weight_inventory(self):
         for change in (
@@ -660,12 +699,46 @@ class ProbeIdentityTest(unittest.TestCase):
                 self.assertNotIn(b'PRIVATE', result.stderr + result.stdout)
                 self.assertNotIn(b'Traceback', result.stderr)
 
+    def test_profile_requires_one_ready_model_before_completions(self):
+        def conflicting(entry):
+            limits = {**entry['asg_request_limits'], 'max_input_tokens': 7}
+            return [entry, {**entry, 'asg_request_limits': limits}]
+
+        for case, inventory in (
+            ('conflicting limits', conflicting),
+            ('repeated model', lambda entry: [entry, entry]),
+            ('additional malformed record', lambda entry: [entry, None]),
+            ('missing record', lambda entry: []),
+            ('malformed record', lambda entry: [None]),
+            ('wrong model', lambda entry: [{**entry, 'id': 'PRIVATE_MODEL'}]),
+            ('reported error', lambda entry: [{**entry, 'error': 'PRIVATE_ERROR'}]),
+            ('false error', lambda entry: [{**entry, 'error': False}]),
+            ('refusal', lambda entry: [{**entry, 'error': None, 'code': 'request_token_limit'}]),
+            ('not ready', lambda entry: [{**entry, 'status': 'loading'}]),
+            ('null status', lambda entry: [{**entry, 'status': None}]),
+        ):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                def discovery(stage, value):
+                    if stage == 'models':
+                        value['data'] = inventory(value['data'][0])
+                    return 200
+
+                result, output, seen = self.probe(
+                    folder, discovery=discovery, require_response_model=True)
+                self.assertEqual(seen, [])
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(output.exists())
+                for private in (b'PRIVATE', folder.encode(), b'Traceback'):
+                    self.assertNotIn(private, result.stdout + result.stderr)
+
     def test_discovery_allows_null_errors_and_waits_for_idle(self):
         observed = []
 
         def discovery(stage, value):
             observed.append(stage)
             value.update(error=None, status='ready')
+            if stage == 'models':
+                value['data'][0].update(error=None, status='ready')
             if stage == 'disconnect' and observed.count(stage) == 1:
                 value['phase'] = 'writing'
             return 200

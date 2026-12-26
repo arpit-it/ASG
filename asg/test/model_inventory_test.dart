@@ -294,6 +294,53 @@ void main() {
     },
   );
 
+  test('failed selected record cannot advertise identity or limits', () async {
+    const config = LocalModelConfig(model: 'chosen');
+    var selected = <String, Object?>{};
+    final client = MockClient(
+      (_) async => http.Response(
+        jsonEncode({
+          'status': 'ready',
+          'data': [
+            {'id': 'other', 'status': 'failed', 'error': 'private-sentinel'},
+            {'id': config.model, ...selected},
+          ],
+        }),
+        200,
+      ),
+    );
+    addTearDown(client.close);
+    for (final failure in <Map<String, Object?>>[
+      {'error': false},
+      {'error': 'private-sentinel'},
+      {'code': 'request_token_limit'},
+      {'status': 'failed'},
+      {'status': 'ERROR'},
+      {'status': 'unavailable'},
+    ]) {
+      selected = {...failure, 'asg_request_limits': limits()};
+      final result = await ModelInventory.check(config, client: client);
+      expect(result, contains('invalid'));
+      expect(result, isNot(contains('advertises the exact')));
+      expect(result, isNot(contains('8192')));
+      expect(result, isNot(contains('private-sentinel')));
+    }
+    selected = {'error': 'private-sentinel'};
+    expect(
+      await ModelInventory.check(config, client: client),
+      contains('invalid'),
+    );
+    selected = {
+      'status': 'loaded',
+      'error': null,
+      'asg_request_limits': limits(),
+    };
+    final retry = await ModelInventory.check(config, client: client);
+    expect(retry, contains('advertises the exact'));
+    expect(retry, contains('total context: 8192'));
+    expect(retry, isNot(contains('private-sentinel')));
+  });
+
   test(
     'exact selected inventory limits are assertions and never applied',
     () async {

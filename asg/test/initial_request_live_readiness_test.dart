@@ -280,6 +280,56 @@ void main() {
   }
 
   test(
+    'failed selected record blocks live model selection until retry',
+    () async {
+      final records = AskRecords()
+        ..values[ModelSettingsStore.activeKey] = 'previous';
+      Future<void> select(Map<String, Object?> fields) => selectLiveModel(
+        records,
+        createMetadataClient: () => _Client(
+          (request) async => _reply(
+            request.url.path == '/health'
+                ? _health()
+                : {
+                    'data': [
+                      {
+                        'id': liveModelId,
+                        'asg_request_limits': _limits(),
+                        ...fields,
+                      },
+                    ],
+                  },
+          ),
+        ),
+      );
+      for (final failure in <Map<String, Object?>>[
+        {'error': false},
+        {'error': 'private-sentinel'},
+        {'code': 'request_token_limit'},
+        {'status': 'failed'},
+        {'status': 'loaded'},
+        {'status': null},
+      ]) {
+        await expectLater(
+          select(failure),
+          throwsA(
+            isA<StateError>().having(
+              (error) => error.message,
+              'private diagnostic',
+              isNot(contains('private-sentinel')),
+            ),
+          ),
+        );
+        expect(records.writes, 0);
+        expect(records.values[ModelSettingsStore.activeKey], 'previous');
+      }
+      await select({'error': null, 'status': 'ready'});
+      expect(records.writes, 1);
+      expect(ModelSettingsStore(records).load().model, liveModelId);
+    },
+  );
+
+  test(
     'null errors preserve valid metadata with or without inventory status',
     () {
       final health = _health()..['error'] = null;

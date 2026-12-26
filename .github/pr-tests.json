@@ -21,5 +21,8 @@
   "browser": [
     "asg/test/browser_inventory_abort_test.dart"
   ],
-  "python": []
+  "python": [
+    "asg/tools/test_live_mlx_profile.py",
+    "asg/tools/test_live_process_memory.py"
+  ]
 }
