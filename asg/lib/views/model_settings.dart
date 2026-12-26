@@ -163,25 +163,36 @@ class _ModelSettingsState extends State<ModelSettings> {
     setState(() => disablePrototypeEdits = disabled);
   }
 
-  // Restoring the same object still replaces the draft behind old buttons.
+  // Even restoring the same preset retires the controls for the prior draft.
   int _presetRestore = 0;
 
-  VoidCallback? presetAction(VoidCallback action) {
+  VoidCallback _draftAction(VoidCallback action) {
     final restore = _presetRestore;
+    return _dialogAction(() {
+      if (restore == _presetRestore) action();
+    });
+  }
+
+  ValueChanged<T> _draftChange<T>(ValueChanged<T> change) {
+    final restore = _presetRestore;
+    return (value) {
+      if (_currentDialog && restore == _presetRestore) change(value);
+    };
+  }
+
+  VoidCallback? presetAction(VoidCallback action) {
     final selected = controller.selectedPreset;
     final target = controller.presets
         .where((p) => p.name == selected)
         .firstOrNull;
     if (target == null) return null;
-    return () {
-      if (!_currentDialog ||
-          restore != _presetRestore ||
-          controller.selectedPreset != selected ||
+    return _draftAction(() {
+      if (controller.selectedPreset != selected ||
           !controller.presets.any((p) => identical(p, target))) {
         return;
       }
       action();
-    };
+    });
   }
 
   @override
@@ -214,7 +225,9 @@ class _ModelSettingsState extends State<ModelSettings> {
           SwitchListTile(
             title: const Text('Disable model-assisted prototype edits'),
             value: disablePrototypeEdits,
-            onChanged: canEditPreference ? changePrototypeEdits : null,
+            onChanged: canEditPreference
+                ? _draftChange(changePrototypeEdits)
+                : null,
           ),
           DropdownButtonFormField<int>(
             key: ValueKey(chatOutputTokens),
@@ -229,12 +242,12 @@ class _ModelSettingsState extends State<ModelSettings> {
                 .toList(),
             onChanged: !canEditPreference
                 ? null
-                : (value) {
+                : _draftChange<int?>((value) {
                     if (canEditPreference && value != null) {
                       controller.connectionDraftChanged();
                       setState(() => chatOutputTokens = value);
                     }
-                  },
+                  }),
           ),
           const Text(
             'Applies to the next chat request after Save. This is a requested output ceiling; the server may impose a lower limit. Connection tests, source edits and repairs use separate fixed limits.',
@@ -262,8 +275,8 @@ class _ModelSettingsState extends State<ModelSettings> {
                     controller.presetsLoadFailed ||
                     controller.settingsLoadFailed
                 ? null
-                : (name) {
-                    if (!_currentDialog || name == null) return;
+                : _draftChange<String?>((name) {
+                    if (name == null) return;
                     final restored = controller.selectPreset(name);
                     if (restored == null) return;
                     setState(() {
@@ -279,7 +292,7 @@ class _ModelSettingsState extends State<ModelSettings> {
                             .profileNotes,
                       );
                     });
-                  },
+                  }),
           ),
           TextField(
             controller: presetName,
@@ -320,7 +333,7 @@ class _ModelSettingsState extends State<ModelSettings> {
                         controller.presetsLoadFailed ||
                         controller.settingsLoadFailed
                     ? null
-                    : _dialogAction(
+                    : _draftAction(
                         () => controller.savePreset(
                           presetName.text,
                           config,
@@ -385,7 +398,7 @@ class _ModelSettingsState extends State<ModelSettings> {
           OutlinedButton(
             onPressed: controller.busy || controller.settingsLoadFailed
                 ? null
-                : _dialogAction(() => controller.inspectInventory(config)),
+                : _draftAction(() => controller.inspectInventory(config)),
             child: const Text('Inspect draft model ID'),
           ),
           if (controller.inventoryStatus != null)
@@ -427,19 +440,19 @@ class _ModelSettingsState extends State<ModelSettings> {
       OutlinedButton(
         onPressed: controller.busy || controller.settingsLoadFailed
             ? null
-            : _dialogAction(() => controller.test(config)),
+            : _draftAction(() => controller.test(config)),
         child: const Text('Test model'),
       ),
       OutlinedButton(
         onPressed: controller.busy || controller.settingsLoadFailed
             ? null
-            : _dialogAction(() => controller.test(config, jsonFormat: true)),
+            : _draftAction(() => controller.test(config, jsonFormat: true)),
         child: const Text('Test JSON format'),
       ),
       FilledButton(
         onPressed: controller.busy || controller.settingsLoadFailed
             ? null
-            : _dialogAction(() => controller.save(config)),
+            : _draftAction(() => controller.save(config)),
         child: const Text('Save'),
       ),
     ],

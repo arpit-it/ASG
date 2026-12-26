@@ -36,6 +36,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
       revision = TextEditingController(),
       endpoint = TextEditingController(),
       model = TextEditingController();
+  final _downloadDraft = ValueNotifier<int>(0);
   late String lastPythonText;
   late String lastFolder;
   ModelSource source = ModelSource.local;
@@ -60,6 +61,15 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
     folder.addListener(folderChanged);
     lastPythonText = python.text;
     python.addListener(pythonChanged);
+    // Include picker and catalog fills. A caret move leaves the draft intact.
+    for (final input in [repository, revision, destination, python]) {
+      var previous = input.text;
+      input.addListener(() {
+        if (input.text == previous) return;
+        previous = input.text;
+        _downloadDraft.value++;
+      });
+    }
   }
 
   void changeSource(ModelSource next) {
@@ -67,6 +77,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
     // Retire both pending choices even if the user switches straight back.
     controller.invalidateDirectoryPicker();
     controller.pythonEdited();
+    _downloadDraft.value++;
     source = next;
   }
 
@@ -127,13 +138,15 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
     };
   }
 
-  VoidCallback? _downloadAction({bool resume = false}) => _setupAction(
-    () => controller.download(values, resume: resume),
-    enabled: () =>
-        source == ModelSource.remote &&
-        !controller.downloadProgress.active &&
-        (!resume || controller.canResumeRepository(repository.text)),
-  );
+  VoidCallback? _downloadAction(int draft, {bool resume = false}) =>
+      _setupAction(
+        () => controller.download(values, resume: resume),
+        enabled: () =>
+            draft == _downloadDraft.value &&
+            source == ModelSource.remote &&
+            !controller.downloadProgress.active &&
+            (!resume || controller.canResumeRepository(repository.text)),
+      );
 
   VoidCallback? _startAction() {
     final selected = controller.selected;
@@ -151,6 +164,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
   void dispose() {
     folder.removeListener(folderChanged);
     python.removeListener(pythonChanged);
+    _downloadDraft.dispose();
     controller.removeListener(refresh);
     controller.dispose();
     for (final input in [
@@ -385,20 +399,23 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                     onEdit: controller.invalidateDirectoryPicker,
                     suffix: browse(destination),
                   ),
-                  FilledButton.tonalIcon(
-                    onPressed: _downloadAction(),
-                    icon: const Icon(Icons.download),
-                    label: const Text('Download model & validate'),
+                  ValueListenableBuilder<int>(
+                    valueListenable: _downloadDraft,
+                    builder: (context, draft, _) => FilledButton.tonalIcon(
+                      onPressed: _downloadAction(draft),
+                      icon: const Icon(Icons.download),
+                      label: const Text('Download model & validate'),
+                    ),
                   ),
                   if (controller.transferControls)
-                    ValueListenableBuilder<TextEditingValue>(
-                      valueListenable: repository,
-                      builder: (context, _, _) => ModelDownloadPanel(
+                    ValueListenableBuilder<int>(
+                      valueListenable: _downloadDraft,
+                      builder: (context, draft, _) => ModelDownloadPanel(
                         progress: controller.downloadProgress,
                         busy: controller.busy,
                         onPause: controller.pauseDownload,
                         onStop: controller.stopDownload,
-                        onResume: _downloadAction(resume: true),
+                        onResume: _downloadAction(draft, resume: true),
                       ),
                     ),
                   const SizedBox(height: 8),

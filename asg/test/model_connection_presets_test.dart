@@ -437,6 +437,135 @@ void main() {
     });
   }
 
+  for (final path in ['different', 'same', 'return']) {
+    for (final action in [
+      'Save',
+      'Save new preset',
+      'Inspect draft model ID',
+      'Test model',
+      'Test JSON format',
+      'prototype preference',
+      'chat tokens',
+      'preset picker',
+    ]) {
+      testWidgets('restored draft rejects old $action callback ($path)', (
+        tester,
+      ) async {
+        final records = PresetRecords();
+        final store = ModelSettingsStore(records);
+        await store.savePresets([
+          const ModelConnectionPreset(name: 'First', config: first),
+          const ModelConnectionPreset(name: 'Second', config: second),
+        ]);
+        final inspections = <String>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ModelSettings(
+                store: store,
+                inspectInventory: (config) async {
+                  inspections.add(config.model);
+                  return 'checked';
+                },
+              ),
+            ),
+          ),
+        );
+        DropdownButton<String> picker() =>
+            tester.widget(find.byType(DropdownButton<String>));
+        DropdownButtonFormField<int> tokens() =>
+            tester.widget(find.byType(DropdownButtonFormField<int>));
+        SwitchListTile preference() =>
+            tester.widget(find.byType(SwitchListTile));
+        Future<void> select(String name) async {
+          picker().onChanged!(name);
+          await tester.pumpAndSettle();
+        }
+
+        final different = path == 'different';
+        final selected = different ? 'Second' : 'First';
+        final expected = different ? second : first;
+        final other = different ? 'First' : 'Second';
+        VoidCallback capture() {
+          switch (action) {
+            case 'prototype preference':
+              final change = preference().onChanged!;
+              return () => change(true);
+            case 'chat tokens':
+              final change = tokens().onChanged!;
+              return () => change(1024);
+            case 'preset picker':
+              final change = picker().onChanged!;
+              return () => change(other);
+            default:
+              return tester
+                  .widget<ButtonStyleButton>(
+                    find.widgetWithText(
+                      action == 'Save' ? FilledButton : OutlinedButton,
+                      action,
+                    ),
+                  )
+                  .onPressed!;
+          }
+        }
+
+        await select('First');
+        final stale = capture();
+        if (path != 'same') await select('Second');
+        if (!different) await select('First');
+        final fields = tester
+            .widgetList<TextField>(find.byType(TextField))
+            .toList();
+        // A fresh probe fails validation before any transport can be created.
+        if (action.startsWith('Test ')) {
+          fields.first.controller!.text = 'invalid';
+        }
+        if (action == 'Save new preset') fields[2].controller!.text = 'Copy';
+        await tester.pumpAndSettle();
+        final writes = records.writes;
+        stale();
+        await tester.pumpAndSettle();
+        expect(records.writes, writes);
+        expect(inspections, isEmpty);
+        expect(picker().value, selected);
+        expect(fields[1].controller!.text, expected.model);
+        expect(preference().value, isFalse);
+        expect(tokens().initialValue, expected.chatOutputTokens);
+        expect(
+          find.text(ModelSettingsController.draftChangedGuidance),
+          findsOneWidget,
+        );
+
+        capture()();
+        await tester.pumpAndSettle();
+        switch (action) {
+          case 'Save':
+            expect(store.load().model, expected.model);
+          case 'Save new preset':
+            final copy = store.loadPresets().singleWhere(
+              (p) => p.name == 'Copy',
+            );
+            expect(copy.config.model, expected.model);
+          case 'Inspect draft model ID':
+            expect(inspections, [expected.model]);
+          case 'Test model':
+          case 'Test JSON format':
+            expect(
+              find.textContaining('Invalid connection settings'),
+              findsOneWidget,
+            );
+          case 'prototype preference':
+            expect(preference().value, isTrue);
+          case 'chat tokens':
+            expect(tokens().initialValue, 1024);
+          case 'preset picker':
+            expect(picker().value, other);
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
   for (final replace in [false, true]) {
     for (final path in ['different', 'same', 'return']) {
       testWidgets(
