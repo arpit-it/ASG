@@ -32,6 +32,13 @@ HtmlReferenceReport report() =>
 HtmlCreationDraft idea([String text = 'A portfolio for local artists']) =>
     HtmlCreationDraft(idea: text, experience: 'Web', features: ['Gallery']);
 
+Future<void> _waitForDispatch(Provider provider) async {
+  if (provider.stream.hasListener) return;
+  final started = Completer<void>();
+  provider.stream.onListen = started.complete;
+  await started.future.timeout(const Duration(seconds: 2));
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test('typed wizard intent is transient and HTML remains planned', () {
@@ -98,6 +105,7 @@ void main() {
     );
     addTearDown(c.dispose);
     final pending = c.request('Make it responsive');
+    await _waitForDispatch(provider);
     expect(calls, 1);
     expect(used?.model, 'fixture-current');
     expect(provider.prompt, contains('A portfolio for local artists'));
@@ -143,6 +151,7 @@ void main() {
         final first = c.proposal!;
         provider = Provider();
         pending = c.request('Replacement');
+        await _waitForDispatch(provider);
         if (changed == 'settings') {
           await ModelSettingsStore(records)
               .save(const LocalModelConfig(model: 'changed-fixture'));
@@ -237,6 +246,7 @@ void main() {
     expect(records.values, isEmpty);
     unavailable = false;
     final pending = c.request('Explicit retry');
+    await _waitForDispatch(provider);
     expect(calls, 2);
     provider.stream.add(response());
     await provider.stream.close();
@@ -298,6 +308,7 @@ void main() {
       final first = c.proposal!;
       provider = Provider();
       pending = c.request('Replacement that will finish late');
+      await _waitForDispatch(provider);
       c.changeCreationIdea(invalid);
       expect(c.error, isNotNull);
       expect(c.creationIdeaInput, invalid);
@@ -670,6 +681,7 @@ void main() {
       expect(c.lastCompletedSource, same(first));
       provider = Provider();
       pending = c.request('x' * capacity);
+      await _waitForDispatch(provider);
       expect(calls, 2);
       provider.stream.add(response());
       await provider.stream.close();

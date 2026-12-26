@@ -41,9 +41,10 @@ class SuppliedProposer extends HtmlSourceProposer {
             throw StateError('unused provider must never be constructed'),
       );
   int calls = 0, cancels = 0;
+  LocalModelConfig? lastConfig;
   bool fail = false, failCancel = false, progress = false;
   Completer<HtmlSourceProposal>? pending;
-  Completer<void>? cleanup;
+  Completer<void>? cleanup, started;
   @override
   Future<HtmlSourceProposal> propose({
     required LocalModelConfig config,
@@ -52,6 +53,8 @@ class SuppliedProposer extends HtmlSourceProposer {
     void Function(int receivedChunks)? onProgress,
   }) async {
     calls++;
+    lastConfig = config;
+    started?.complete();
     if (progress) onProgress?.call(1);
     if (fail) throw StateError('private transport failure');
     return pending == null ? supplied() : pending!.future;
@@ -107,7 +110,7 @@ class DraftRecords implements ConditionalRecordStorage {
     }
     authorize();
     values.addAll(updates);
-    commits++;
+    if (updates.isNotEmpty) commits++;
     committed?.complete();
     await acknowledgment?.future;
   }
@@ -268,7 +271,9 @@ void main() {
     final errors = <FlutterErrorDetails>[], old = FlutterError.onError;
     FlutterError.onError = errors.add;
     try {
+      final started = p.started = Completer<void>();
       final pending = c.request('Supplied request');
+      await started.future.timeout(const Duration(seconds: 2));
       expect(p.calls, 1);
       c.addListener(() {
         if (c.status.startsWith('Review stopped.')) {
@@ -359,7 +364,9 @@ void main() {
             ..failCancel = true,
           i = Inspector();
       final c = owner(r, p, i);
+      final started = p.started = Completer<void>();
       final pending = c.request('Supplied');
+      await started.future.timeout(const Duration(seconds: 2));
       c.stop();
       expect(p.cancels, 1);
       expect(c.busy, true);
