@@ -23,6 +23,14 @@ class LocalModelConfig {
     }
   }
 
+  // Runes combine valid surrogate pairs. Only unmatched halves remain in
+  // the surrogate range and would lose their identity during UTF-8 encoding.
+  static bool isValidModelId(String value) =>
+      value.length <= 4096 &&
+      value.trim().isNotEmpty &&
+      !RegExp(r'[\x00-\x1f\x7f]').hasMatch(value) &&
+      !value.runes.any((rune) => rune >= 0xd800 && rune <= 0xdfff);
+
   Uri get endpoint {
     final uri = Uri.parse(baseUrl);
     if (uri.scheme != 'http' ||
@@ -34,9 +42,7 @@ class LocalModelConfig {
         'Use a local HTTP endpoint, for example http://127.0.0.1:8765/v1 (10.0.2.2 on Android Emulator).',
       );
     }
-    if (model.trim().isEmpty ||
-        model.length > 4096 ||
-        RegExp(r'[\x00-\x1f\x7f]').hasMatch(model)) {
+    if (!isValidModelId(model)) {
       throw const FormatException(
         'Enter the exact server model identifier (1–4096 characters, no control characters).',
       );
