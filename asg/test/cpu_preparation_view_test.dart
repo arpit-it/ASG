@@ -3,12 +3,13 @@
 
 import 'dart:async';
 
+import 'package:asg/views/cpu_environment_preparation_panel.dart';
 import 'package:asg/views/runtime_setup_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'cpu_checkpoint_view_test.dart' show field, reveal;
+import 'cpu_checkpoint_view_test.dart' show field, reveal, verifyCpuActionRoute;
 import 'runtime_setup_test.dart' as fixture;
 
 Finder get check =>
@@ -44,6 +45,25 @@ Future<void> allow(WidgetTester t) async {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  for (final closing in [false, true]) {
+    testWidgets(
+      'queued CPU preparation ignores a ${closing ? 'closing' : 'covered'} route',
+      (t) async {
+        final host = fixture.CpuPrepareRuntimeHost()..fail = false;
+        await verifyCpuActionRoute(
+          t,
+          host: host,
+          panel: (controller, python) => CpuEnvironmentPreparationPanel(
+            controller: controller,
+            python: python,
+          ),
+          button: check,
+          calls: () => host.preparations,
+          closing: closing,
+        );
+      },
+    );
+  }
   testWidgets('stale dependency checks leave setup unchanged', (t) async {
     final host = fixture.CpuPrepareRuntimeHost()..fail = false;
     await open(t, host);

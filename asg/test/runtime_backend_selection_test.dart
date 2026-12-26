@@ -151,7 +151,8 @@ void main() {
       await c.saveSetup(const RuntimeSetup(backend: RuntimeBackend.torch));
       expect(c.setup.backend, RuntimeBackend.auto);
       expect(store.load().backend, RuntimeBackend.auto);
-      expect(c.error, contains('could not be saved'));
+      expect(c.error, contains('Runtime setup save could not be confirmed'));
+      expect(c.error, contains('Reopen to check saved values before retrying'));
       expect(c.error, isNot(contains('PRIVATE')));
       store.fail = false;
       await c.saveSetup(const RuntimeSetup(backend: RuntimeBackend.torch));

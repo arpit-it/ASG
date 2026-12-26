@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:asg/models/model_catalog.dart' show ModelHardware;
 import 'package:asg/models/runtime_capabilities.dart';
 import 'package:asg/models/runtime_setup.dart';
 import 'package:asg/views/runtime_setup_screen.dart';
@@ -390,6 +391,78 @@ void main() {
       if (!dispose) c.dispose();
     }
   });
+  for (final closing in [false, true]) {
+    testWidgets(
+      'queued capability inspection preserves reports while ${closing ? 'closing' : 'covered'}',
+      (tester) async {
+        tester.view.physicalSize = const Size(1200, 3000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final host = DiscoveryHost();
+        var memoryChecks = 0;
+        final controller = await fixture.controller(
+          host,
+          inspectMemory: () async => ModelHardware(
+            appleSilicon: true,
+            detail: 'Snapshot ${++memoryChecks}',
+          ),
+        );
+        await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+        final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+        unawaited(
+          navigator.push<void>(
+            MaterialPageRoute(
+              builder: (_) => RuntimeSetupScreen(controller: controller),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final inspect = find.widgetWithText(
+          OutlinedButton,
+          'Inspect capabilities',
+        );
+        await tester.tap(inspect);
+        await tester.pumpAndSettle();
+        final capabilities = controller.capabilities!;
+        final memory = controller.memory!;
+        expect((host.calls, memoryChecks), (1, 1));
+        final queued = tester.widget<OutlinedButton>(inspect).onPressed!;
+        if (closing) {
+          navigator.pop();
+        } else {
+          unawaited(
+            navigator.push<void>(
+              MaterialPageRoute(builder: (_) => const Scaffold()),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+        expect(controller.isDisposed, isFalse);
+        queued();
+        final retained =
+            identical(controller.capabilities, capabilities) &&
+            identical(controller.memory, memory);
+        await tester.pump();
+        expect((retained, host.calls, memoryChecks), (true, 1, 1));
+        expect(controller.capabilities, same(capabilities));
+        expect(controller.memory, same(memory));
+        if (!closing) {
+          navigator.pop();
+          await tester.pumpAndSettle();
+          await tester.tap(inspect);
+          await tester.pumpAndSettle();
+          expect((host.calls, memoryChecks), (2, 2));
+          expect(controller.capabilities, isNot(same(capabilities)));
+          expect(controller.memory?.detail, 'Snapshot 2');
+        }
+        await tester.pumpWidget(const SizedBox());
+        queued();
+        expect(controller.isDisposed, isTrue);
+        expect((host.calls, memoryChecks), closing ? (1, 1) : (2, 2));
+      },
+    );
+  }
   testWidgets(
     '320px enlarged setup discovery invalidates on backend and Python edit',
     (tester) async {

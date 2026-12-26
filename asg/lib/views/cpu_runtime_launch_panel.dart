@@ -81,6 +81,9 @@ class _CpuRuntimeLaunchPanelState extends State<CpuRuntimeLaunchPanel>
     final c = widget.controller;
     bool canLaunch() =>
         mounted &&
+        identical(c, widget.controller) &&
+        !c.isDisposed &&
+        ModalRoute.of(context)?.isCurrent == true &&
         !c.busy &&
         !c.health.ready &&
         !c.host.ownsProcess &&

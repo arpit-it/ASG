@@ -476,9 +476,9 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                   runSpacing: 8,
                   children: [
                     OutlinedButton(
-                      onPressed: controller.busy
-                          ? null
-                          : () => controller.discover(python.text),
+                      onPressed: _setupAction(
+                        () => controller.discover(python.text),
+                      ),
                       child: const Text('Inspect capabilities'),
                     ),
                     OutlinedButton(
