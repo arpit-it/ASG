@@ -13,6 +13,8 @@ import '../models/structured_proposal_json.dart';
 import '../models/local_model_config.dart';
 import '../models/model_connection_preset.dart';
 
+typedef ActiveSettingsSnapshot = ({LocalModelConfig config, String? record});
+
 class ModelSettingsStore {
   ModelSettingsStore(this.records);
   ModelSettingsStore.fromPreferences(SharedPreferences preferences)
@@ -99,10 +101,15 @@ class ModelSettingsStore {
     }
   }
 
-  LocalModelConfig load() {
-    final raw = records.getString('studio.localModel.v1');
-    if (raw == null) return const LocalModelConfig();
-    return _decodeActive(raw);
+  LocalModelConfig load() => loadForUpdate().config;
+
+  /// Keep the exact bytes (including absence) that produced this draft.
+  ActiveSettingsSnapshot loadForUpdate() {
+    final raw = records.getString(activeKey);
+    return (
+      config: raw == null ? const LocalModelConfig() : _decodeActive(raw),
+      record: raw,
+    );
   }
 
   static LocalModelConfig _decodeActive(String raw) {
@@ -171,7 +178,7 @@ class ModelSettingsStore {
     }
   }
 
-  Future<void> recoverActive({
+  Future<ActiveSettingsSnapshot> recoverActive({
     required String expectedRaw,
     required void Function() authorize,
   }) async {
@@ -190,33 +197,62 @@ class ModelSettingsStore {
     if (previous != null && previous != backup) {
       throw StateError('Retained settings backup does not match.');
     }
+    const config = LocalModelConfig(disablePrototypeEdits: true);
+    final value = _encodeActive(config);
     await storage.commitRecords(
       expected: {activeKey: expectedRaw, backupKey: previous},
-      updates: {
-        backupKey: backup,
-        activeKey: jsonEncode({
-          'baseUrl': const LocalModelConfig().baseUrl,
-          'model': LocalModelConfig.defaultModel,
-          'chatOutputTokens': LocalModelConfig.defaultChatOutputTokens,
-          'disablePrototypeEdits': true,
-        }),
-      },
+      updates: {backupKey: backup, activeKey: value},
       authorize: authorize,
     );
+    return (config: config, record: value);
+  }
+
+  static String _encodeActive(LocalModelConfig config) {
+    config.endpoint;
+    config.validateChatLimit();
+    return jsonEncode({
+      'baseUrl': config.baseUrl,
+      'model': config.model,
+      'chatOutputTokens': config.chatOutputTokens,
+      if (config.disablePrototypeEdits) 'disablePrototypeEdits': true,
+    });
+  }
+
+  /// Dialog saves compare against their own last confirmed snapshot. A later
+  /// read could belong to a competing writer, so return only our written bytes.
+  Future<ActiveSettingsSnapshot> saveExpected(
+    LocalModelConfig config, {
+    required String? expectedRecord,
+    required void Function() authorize,
+  }) async {
+    final value = _encodeActive(config);
+    final storage = records;
+    try {
+      if (storage.getString(activeKey) != expectedRecord) {
+        throw StateError('Saved model settings changed.');
+      }
+      if (storage is ConditionalRecordStorage) {
+        await storage.commitRecords(
+          expected: {activeKey: expectedRecord},
+          updates: {activeKey: value},
+          authorize: authorize,
+        );
+      } else {
+        // Legacy adapters can only compare immediately before publication.
+        authorize();
+        if (!await storage.setString(activeKey, value)) {
+          throw StateError('Unable to save local model settings.');
+        }
+      }
+    } on FormatException {
+      // Storage failures must not be reported as invalid user input.
+      throw StateError('Saved model settings could not be confirmed.');
+    }
+    return (config: config, record: value);
   }
 
   Future<void> save(LocalModelConfig config) async {
-    config.endpoint;
-    config.validateChatLimit();
-    if (!await records.setString(
-      'studio.localModel.v1',
-      jsonEncode({
-        'baseUrl': config.baseUrl,
-        'model': config.model,
-        'chatOutputTokens': config.chatOutputTokens,
-        if (config.disablePrototypeEdits) 'disablePrototypeEdits': true,
-      }),
-    )) {
+    if (!await records.setString(activeKey, _encodeActive(config))) {
       throw StateError('Unable to save local model settings.');
     }
   }

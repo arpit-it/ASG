@@ -25,6 +25,66 @@ class _RealHttpOverrides extends HttpOverrides {}
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
+    'stale settings dialog cannot replace a newer connection on disk',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final dir = await Directory.systemTemp.createTemp(
+        'asg-settings-conflict-',
+      );
+      final path = '${dir.path}/records.db';
+      var db = await databaseFactoryIo.openDatabase(path);
+      try {
+        final first = await StudioDatabase.migrate(db, prefs);
+        const original = LocalModelConfig(
+          model: 'same-model',
+          baseUrl: 'http://localhost:8765/v1',
+        );
+        await ModelSettingsStore(first).save(original);
+        final stale = ModelSettingsController(ModelSettingsStore(first));
+        addTearDown(stale.dispose);
+        final shown = stale.initial;
+        expect(shown.baseUrl, original.baseUrl);
+        expect(shown.disablePrototypeEdits, isFalse);
+
+        final second = await StudioDatabase.migrate(db, prefs);
+        final current = ModelSettingsController(ModelSettingsStore(second));
+        addTearDown(current.dispose);
+        expect(current.initial.baseUrl, shown.baseUrl);
+        final newer = LocalModelConfig(
+          baseUrl: 'http://localhost:9000/v1',
+          model: shown.model,
+          disablePrototypeEdits: true,
+        );
+        await current.save(newer);
+        expect(current.status, startsWith('Settings saved.'));
+        final saved = second.getString(ModelSettingsStore.activeKey);
+        expect(saved, isNotNull);
+        expect(first.getString(ModelSettingsStore.activeKey), isNot(saved));
+
+        await stale.save(
+          LocalModelConfig(
+            baseUrl: shown.baseUrl,
+            model: shown.model,
+            chatOutputTokens: 2048,
+          ),
+        );
+        await db.close();
+        db = await databaseFactoryIo.openDatabase(path);
+        final reopened = await StudioDatabase.migrate(db, prefs);
+        expect(reopened.getString(ModelSettingsStore.activeKey), saved);
+        final restored = ModelSettingsStore(reopened).load();
+        expect(restored.baseUrl, newer.baseUrl);
+        expect(restored.disablePrototypeEdits, isTrue);
+        expect(stale.status, contains('Reopen'));
+      } finally {
+        await db.close();
+        await dir.delete(recursive: true);
+      }
+    },
+  );
+
+  test(
     'actual HTTP tests attach exact requested connection with fixed test ceiling',
     () => HttpOverrides.runWithHttpOverrides(() async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
