@@ -42,6 +42,37 @@ void main() {
     final name = check ? 'check' : 'search';
     Future<Object?> start(ModelCatalogService s) =>
         check ? s.check(codingModelCatalog.first) : s.search('Qwen');
+    testWidgets('$name only resets idle timeout on received bytes', (
+      tester,
+    ) async {
+      final client = _Client();
+      final service = ModelCatalogService(client: client);
+      final body = _Body();
+      final failure = expectLater(
+        start(service),
+        throwsA(isA<ModelCatalogFailure>()),
+      );
+      client.headers.single.complete(body.response());
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+      body.stream.add(utf8.encode(' '));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 14));
+      final beforeDeadline = body.cancellations;
+      body.stream.add(const <int>[]);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      final atDeadline = body.cancellations;
+
+      // Dispose even if the idle timer was incorrectly extended.
+      service.close();
+      unawaited(body.stream.close());
+      await tester.pump();
+      await failure;
+      expect(beforeDeadline, 0);
+      expect(atDeadline, 1);
+      expect(client.closes, 1);
+    });
     testWidgets('$name cancels dripping body at total deadline', (
       tester,
     ) async {
