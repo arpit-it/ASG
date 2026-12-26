@@ -3,12 +3,13 @@
 
 import 'dart:async';
 
+import 'package:asg/views/cpu_runtime_launch_panel.dart';
 import 'package:asg/views/runtime_setup_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'cpu_checkpoint_view_test.dart' show field, reveal;
+import 'cpu_checkpoint_view_test.dart' show field, reveal, verifyCpuActionRoute;
 import 'runtime_setup_test.dart' as fixture;
 
 Finder get launch =>
@@ -61,6 +62,27 @@ Future<void> inputs(WidgetTester t) async {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  for (final closing in [false, true]) {
+    testWidgets(
+      'queued CPU launch ignores a ${closing ? 'closing' : 'covered'} route',
+      (t) async {
+        final host = fixture.CpuLaunchRuntimeHost();
+        await verifyCpuActionRoute(
+          t,
+          host: host,
+          panel: (controller, python) =>
+              CpuRuntimeLaunchPanel(controller: controller, python: python),
+          button: launch,
+          calls: () => host.launches,
+          closing: closing,
+          fields: const {
+            'CPU launch checkpoint folder': '/supplied/checkpoint',
+            'CPU launch model ID': 'supplied-model',
+          },
+        );
+      },
+    );
+  }
   testWidgets('retained launch rejects invalid weight limit', (t) async {
     final host = fixture.CpuLaunchRuntimeHost();
     await open(t, host);

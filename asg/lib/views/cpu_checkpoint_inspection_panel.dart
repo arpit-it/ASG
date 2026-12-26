@@ -65,6 +65,9 @@ class _CpuCheckpointInspectionPanelState
     final report = controller.cpuCheckpointInspection;
     bool canInspect() =>
         mounted &&
+        identical(controller, widget.controller) &&
+        !controller.isDisposed &&
+        ModalRoute.of(context)?.isCurrent == true &&
         !controller.busy &&
         consent &&
         widget.python.text.trim().isNotEmpty &&

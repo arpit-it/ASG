@@ -30,6 +30,9 @@ class _CpuEnvironmentPreparationPanelState
     final controller = widget.controller;
     bool canPrepare() =>
         mounted &&
+        identical(controller, widget.controller) &&
+        !controller.isDisposed &&
+        ModalRoute.of(context)?.isCurrent == true &&
         !controller.busy &&
         consent &&
         widget.python.text.trim().isNotEmpty;

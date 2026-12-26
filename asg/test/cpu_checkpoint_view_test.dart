@@ -3,7 +3,9 @@
 
 import 'dart:async';
 
+import 'package:asg/controllers/runtime_setup_controller.dart';
 import 'package:asg/models/runtime_setup.dart';
+import 'package:asg/views/cpu_checkpoint_inspection_panel.dart';
 import 'package:asg/views/runtime_setup_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -66,8 +68,115 @@ Future<void> consent(WidgetTester t) async {
   await t.pumpAndSettle();
 }
 
+Future<void> verifyCpuActionRoute(
+  WidgetTester t, {
+  required fixture.FakeRuntimeHost host,
+  required Widget Function(RuntimeSetupController, TextEditingController) panel,
+  required Finder button,
+  required int Function() calls,
+  required bool closing,
+  Map<String, String> fields = const {},
+}) async {
+  t.view.physicalSize = const Size(1200, 2200);
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.resetPhysicalSize);
+  addTearDown(t.view.resetDevicePixelRatio);
+  final python = TextEditingController(text: '/supplied/python');
+  addTearDown(python.dispose);
+  final first = await fixture.controller(host);
+  final second = await fixture.controller(host);
+  addTearDown(first.dispose);
+  addTearDown(second.dispose);
+  final owner = ValueNotifier(first);
+  addTearDown(owner.dispose);
+  await t.pumpWidget(const MaterialApp(home: Scaffold()));
+  final navigator = t.state<NavigatorState>(find.byType(Navigator));
+  unawaited(
+    navigator.push<void>(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          body: SingleChildScrollView(
+            child: ValueListenableBuilder(
+              valueListenable: owner,
+              builder: (_, controller, _) => panel(controller, python),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await t.pumpAndSettle();
+  await t.tap(find.byType(ExpansionTile));
+  await t.pumpAndSettle();
+  for (final entry in fields.entries) {
+    await t.enterText(field(entry.key), entry.value);
+  }
+  await t.tap(find.byType(CheckboxListTile));
+  await t.pumpAndSettle();
+  final queued = t.widget<OutlinedButton>(button).onPressed!;
+  if (closing) {
+    navigator.pop();
+  } else {
+    unawaited(
+      navigator.push<void>(MaterialPageRoute(builder: (_) => const Scaffold())),
+    );
+    await t.pumpAndSettle();
+  }
+  queued();
+  await t.pump();
+  expect(calls(), 0);
+  await t.pumpAndSettle();
+  if (closing) {
+    queued();
+    expect(calls(), 0);
+    return;
+  }
+  navigator.pop();
+  await t.pumpAndSettle();
+  // Keep the original controller alive while its panel has a new owner.
+  owner.value = second;
+  await t.pumpAndSettle();
+  queued();
+  await t.pumpAndSettle();
+  expect(calls(), 0);
+  final retired = t.widget<OutlinedButton>(button).onPressed!;
+  second.dispose();
+  retired();
+  await t.pumpAndSettle();
+  expect(calls(), 0);
+  owner.value = first;
+  await t.pumpAndSettle();
+  await t.tap(button);
+  await t.pumpAndSettle();
+  expect(calls(), 1);
+  expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+  await t.pumpWidget(const SizedBox());
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  for (final closing in [false, true]) {
+    testWidgets(
+      'queued CPU checkpoint ignores a ${closing ? 'closing' : 'covered'} route',
+      (t) async {
+        final host = cpu.InspectionHost();
+        await verifyCpuActionRoute(
+          t,
+          host: host,
+          panel: (controller, python) => CpuCheckpointInspectionPanel(
+            controller: controller,
+            python: python,
+          ),
+          button: inspect,
+          calls: () => host.inspections,
+          closing: closing,
+          fields: const {
+            'Experimental CPU checkpoint folder': '/supplied/checkpoint',
+          },
+        );
+      },
+    );
+  }
   testWidgets('retained inspect rejects invalid weight limit', (t) async {
     final host = cpu.InspectionHost();
     await open(t, host);
