@@ -55,7 +55,16 @@ class HtmlReviewedRegistrationController extends BaseController {
   bool get busy => _busy;
   String get name => _name;
   String get reviewedName => _reviewedName;
-  String? get error => _error;
+
+  String? get modelIdLimitError {
+    const limit = SavedReviewedHtml.maxResponseModelUnits;
+    final id = proposal.responseModel;
+    if (id == null || id.length <= limit) return null;
+    return 'Registration allows $limit UTF-16 units per model ID. '
+        'This ID uses ${id.length}.';
+  }
+
+  String? get error => modelIdLimitError ?? _error;
   SavedReviewedHtml? get review => _review;
   StudioProject? get registeredProject => _registeredProject;
   String _name = '', _reviewedName = '';
@@ -75,7 +84,12 @@ class HtmlReviewedRegistrationController extends BaseController {
   }
 
   void prepareReview() {
-    if (isDisposed || _busy || _registeredProject != null) return;
+    if (isDisposed ||
+        _busy ||
+        _registeredProject != null ||
+        modelIdLimitError != null) {
+      return;
+    }
     final generation = ++_generation;
     _review = null;
     _error = null;

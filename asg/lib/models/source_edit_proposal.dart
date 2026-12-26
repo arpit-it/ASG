@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'local_model_config.dart';
 import 'source_line_diff.dart';
 
 /// A review artifact only. Constructing it grants no write or execution access.
@@ -27,6 +28,10 @@ class SourceEditProposal {
     required Map<String, String> originals,
     String? responseModel,
   }) {
+    if (responseModel != null &&
+        !LocalModelConfig.isValidModelId(responseModel)) {
+      throw const FormatException('Invalid source proposal response model ID.');
+    }
     if (raw is! Map ||
         raw.length != 2 ||
         !raw.containsKey('summary') ||
