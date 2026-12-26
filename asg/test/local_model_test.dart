@@ -170,6 +170,53 @@ void main() {
       }
     });
   }
+  for (final type in ['application/json', 'text/event-stream']) {
+    testWidgets('$type empty chunks cannot extend inactivity', (tester) async {
+      final body = StreamController<List<int>>();
+      final client = HeaderOnlyClient(
+        http.StreamedResponse(
+          body.stream,
+          200,
+          headers: {'content-type': type},
+        ),
+      );
+      final provider = LocalModelProvider(
+        const LocalModelConfig(model: 'selected'),
+        client: client,
+        idleTimeout: const Duration(seconds: 1),
+      );
+      Object? failure;
+      var done = false;
+      final work = provider
+          .generate('prompt')
+          .join()
+          .then<void>(
+            (_) => done = true,
+            onError: (Object error) {
+              failure = error;
+              done = true;
+            },
+          );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      body.add(utf8.encode(' '));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(body.hasListener, isTrue);
+      body.add(const <int>[]);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      unawaited(body.close());
+      await drainResponse(tester, () => done);
+      expect(done, isTrue);
+      await work;
+      expect(failure, isA<TimeoutException>());
+      expect(client.closes, greaterThanOrEqualTo(1));
+      expect(provider.completedResponseModel, isNull);
+      expect(provider.completedMetrics, isNull);
+    });
+  }
+
   for (final mode in ['progress', 'idle-gap', 'total-limit', 'cancel']) {
     testWidgets('nonstream JSON inactivity respects byte progress $mode', (
       tester,
