@@ -1729,6 +1729,66 @@ void main() {
     }
   });
 
+  for (final key in ['quantization', 'quantization_config']) {
+    test('conflicting text_config.$key blocks MLX selection', () async {
+      for (final alternate in <Object>[
+        {'bits': 8, 'quant_method': 'gptq'},
+        {'bits': 8},
+        {'group_size': 32},
+        {'mode': 'mxfp4'},
+        {'quant_method': 'awq'},
+        {'bits': '4'},
+        {'group_size': 64.5},
+        'unrecognized',
+      ]) {
+        final source = service(
+          modelConfig: {
+            ...config(),
+            'quantization_config': {'bits': 4},
+            'text_config': {
+              'quantization': key == 'quantization'
+                  ? alternate
+                  : {'group_size': 64},
+              'quantization_config': key == 'quantization_config'
+                  ? alternate
+                  : {'quant_method': 'mlx'},
+            },
+          },
+        );
+        addTearDown(source.close);
+        final checked = await source.check(entry);
+        expect(
+          ModelAssessment.assess(host, checked).canChoose,
+          isFalse,
+          reason: alternate.toString(),
+        );
+        expect(checked.mlxFormat, isFalse);
+      }
+    });
+  }
+
+  test('text_config mirrors can confirm but cannot establish MLX', () async {
+    for (final hasPrimary in [true, false]) {
+      final source = service(
+        modelConfig: {
+          ...config(),
+          if (!hasPrimary) 'quantization': null,
+          'quantization_config': {'bits': 4},
+          'text_config': {
+            'max_position_embeddings': 8192,
+            'quantization': {'bits': 4, 'group_size': 64},
+            'quantization_config': {'quant_method': 'mlx'},
+          },
+        },
+      );
+      addTearDown(source.close);
+      final checked = await source.check(entry);
+      expect(checked.declaredContextTokens, 8192);
+      expect(checked.mlxFormat, hasPrimary);
+      expect(ModelAssessment.assess(host, checked).canChoose, hasPrimary);
+    }
+  });
+
   test('consistent MLX declarations retain an eligible choice', () async {
     for (final alternate in [
       null,
@@ -1736,7 +1796,14 @@ void main() {
       {'quant_method': 'mlx'},
     ]) {
       final source = service(
-        modelConfig: {...config(), 'quantization_config': alternate},
+        modelConfig: {
+          ...config(),
+          'quantization_config': alternate,
+          'text_config': {
+            'quantization': alternate,
+            'quantization_config': alternate,
+          },
+        },
       );
       addTearDown(source.close);
       final checked = await source.check(entry);

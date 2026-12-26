@@ -94,7 +94,7 @@ def _verify_artifact(destination, name, size):
         raise ValueError('Downloaded artifact size mismatch')
 
 
-def _has_checkpoint_layout(files):
+def _has_checkpoint_layout(files, invalid_prefixes):
     # Native discovery scans the root and three visible directory levels.
     # A listed shard can live deeper than its index. Only the final local
     # scan can verify the actual mapping, contents and architecture.
@@ -106,7 +106,8 @@ def _has_checkpoint_layout(files):
             index = files.get(prefix + WEIGHT_INDEX)
             if (index is not None and index > 0) or (
                     index is None and name == prefix + 'model.safetensors'):
-                if all(files.get(prefix + key, 0) > 0 for key in REQUIRED_METADATA):
+                if prefix not in invalid_prefixes and all(
+                        files.get(prefix + key, 0) > 0 for key in REQUIRED_METADATA):
                     return True
             if part.startswith('.'):
                 break
@@ -124,6 +125,7 @@ def transfer(repository, revision, destination, resume, hub, emit=print, interva
         raise ValueError('Resolved model revision differs from the requested commit')
     pinned = resolved.lower()
     files = {}
+    invalid_prefixes = set()
     for artifact in info.siblings:
         name = artifact.rfilename
         if not allowed(name):
@@ -131,16 +133,21 @@ def transfer(repository, revision, destination, resume, hub, emit=print, interva
                 raise InvalidCheckpointMetadata('Unsupported model weight path')
             continue
         size = getattr(artifact, 'size', None)
-        # Listed checkpoint metadata must not be silently skipped, counted
-        # as empty or overwritten by a second entry before a pinned transfer.
-        if name.endswith('.safetensors') or name in CHECKPOINT_METADATA:
-            if name in files or type(size) is not int or size <= 0:
-                kind = 'checkpoint' if name in CHECKPOINT_METADATA else 'model weight'
-                raise InvalidCheckpointMetadata(f'Invalid or duplicate {kind} metadata')
-        elif type(size) is not int or size < 0:
+        if name in files or type(size) is not int or size <= 0:
+            if name.endswith('.safetensors'):
+                raise InvalidCheckpointMetadata('Invalid or duplicate model weight metadata')
+            if name in CHECKPOINT_METADATA:
+                raise InvalidCheckpointMetadata('Invalid or duplicate checkpoint metadata')
+            # Nested metadata can be auxiliary to a valid model elsewhere.
+            # Preserve filtering, but never let a dropped index or duplicate
+            # qualify its own folder, regardless of listing order.
+            folder, separator, basename = name.rpartition('/')
+            if basename in CHECKPOINT_METADATA:
+                invalid_prefixes.add(folder + separator)
+        if type(size) is not int or size < 0:
             continue
         files[name] = size
-    if not _has_checkpoint_layout(files):
+    if not _has_checkpoint_layout(files, invalid_prefixes):
         raise InvalidCheckpointMetadata('Incomplete checkpoint layout')
     prepare_destination(destination, repository, pinned, resume)
     total = sum(files.values())
