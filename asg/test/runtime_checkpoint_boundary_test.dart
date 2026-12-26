@@ -4,10 +4,12 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:asg/models/runtime_capabilities.dart';
 import 'package:asg/models/runtime_setup.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'runtime_capabilities_test.dart' show report;
 import 'runtime_setup_test.dart'
     show FakeRuntimeHost, ScanningRuntimeHost, controller;
 
@@ -16,14 +18,19 @@ const _pointer =
     'oid sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n'
     'size 2048\n';
 
-Future<Directory> _completeCheckpoint() async {
-  final root = await Directory.systemTemp.createTemp('asg-private-tokenizer-');
-  addTearDown(() => root.delete(recursive: true));
+Future<void> _writeConfig(Directory root, Map<String, Object?> fields) async {
   await File('${root.path}/config.json').writeAsString(
     jsonEncode({
       'architectures': ['Qwen3_5ForConditionalGeneration'],
+      ...fields,
     }),
   );
+}
+
+Future<Directory> _completeCheckpoint() async {
+  final root = await Directory.systemTemp.createTemp('asg-private-tokenizer-');
+  addTearDown(() => root.delete(recursive: true));
+  await _writeConfig(root, {});
   for (final name in ['tokenizer.json', 'tokenizer_config.json']) {
     await File('${root.path}/$name').writeAsString('{}');
   }
@@ -49,6 +56,81 @@ class _ScanOnlyHost extends FakeRuntimeHost {
 }
 
 void main() {
+  for (final key in ['quantization', 'quantization_config']) {
+    test('scanner checks root and text $key for Torch compatibility', () async {
+      final root = await _completeCheckpoint();
+      final host = ScanningRuntimeHost();
+      final caps = RuntimeCapabilities.fromJson(report());
+      const marker = {'bits': 4};
+      for (final (outer, inner) in [
+        (null, marker),
+        (marker, null),
+        (null, false),
+        (null, null),
+      ]) {
+        await _writeConfig(root, {
+          key: outer,
+          'text_config': {key: inner},
+        });
+        final model = (await host.scan(root.path)).single;
+        final quantized = outer != null || inner != null;
+        expect(model.supported, isTrue);
+        expect(model.quantized, quantized);
+        expect(
+          caps.backends.last.modelCompatibility(model),
+          contains(quantized ? 'Incompatible' : 'remain unverified'),
+        );
+        expect(
+          caps.backends.first.modelCompatibility(model),
+          contains('remain unverified'),
+        );
+      }
+    });
+  }
+
+  test('malformed text settings refuse selection until repaired', () async {
+    final root = await _completeCheckpoint();
+    final host = ScanningRuntimeHost();
+    for (final invalid in [null, [], 'PRIVATE']) {
+      await _writeConfig(root, {'text_config': invalid});
+      final model = (await host.scan(root.path)).single;
+      expect(model.supported, isFalse);
+      expect(model.quantized, isNull);
+      expect(model.detail, isNot(contains('PRIVATE')));
+    }
+    await _writeConfig(root, {'text_config': {}});
+    final repaired = (await host.scan(root.path)).single;
+    expect(repaired.supported, isTrue);
+    expect(repaired.quantized, isFalse);
+  });
+
+  test(
+    'Start rejects newly quantized text before saving or launching',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final root = await _completeCheckpoint();
+      final host = _ScanOnlyHost();
+      final setup = await controller(host);
+      addTearDown(setup.dispose);
+      await setup.inspect(root.path);
+      expect(setup.selected?.quantized, isFalse);
+
+      await _writeConfig(root, {
+        'text_config': {
+          'quantization_config': {'bits': 4},
+        },
+      });
+      await setup.start(const RuntimeSetup(backend: RuntimeBackend.torch));
+      expect((host.scans, host.starts, prefs.getKeys().length), (2, 0, 0));
+      expect(setup.selected, isNull);
+      expect(setup.error, contains('Scan'));
+      await setup.inspect(root.path);
+      expect(setup.selected?.quantized, isTrue);
+      expect(setup.error, isNull);
+    },
+  );
+
   for (final name in ['tokenizer.json', 'tokenizer_config.json']) {
     for (final (kind, content) in [('empty', ''), ('Git LFS', _pointer)]) {
       test(

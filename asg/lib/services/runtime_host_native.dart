@@ -255,6 +255,17 @@ class NativeRuntimeHost
           throw const _ExternalCheckpointMetadata();
         }
         final data = await _checkpointMetadata(config, 1024 * 1024);
+        // Torch requires unquantized weights in both the model and text tower.
+        final text = data['text_config'];
+        if (data.containsKey('text_config') && text is! Map<String, dynamic>) {
+          throw const FormatException('Invalid text configuration.');
+        }
+        final quantized =
+            data['quantization'] != null ||
+            data['quantization_config'] != null ||
+            (text is Map<String, dynamic> &&
+                (text['quantization'] != null ||
+                    text['quantization_config'] != null));
         final architecture = data['architectures'];
         final known =
             architecture is List &&
@@ -367,9 +378,7 @@ class NativeRuntimeHost
             name: folder.split(Platform.pathSeparator).last,
             supported: problem == null && known,
             weightBytes: problem == null && known ? weightBytes : null,
-            quantized:
-                data['quantization'] != null ||
-                data['quantization_config'] != null,
+            quantized: quantized,
             detail:
                 problem ?? 'Qwen3.5 · complete local Safetensors checkpoint',
           ),
