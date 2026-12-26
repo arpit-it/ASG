@@ -189,6 +189,42 @@ void main() {
     },
   );
 
+  test('a standalone file cannot repair an empty weight index', () async {
+    final root = await _completeCheckpoint();
+    final index = File('${root.path}/model.safetensors.index.json');
+    await index.writeAsString('{"weight_map":{}}');
+    final host = ScanningRuntimeHost();
+    final rejected = (await host.scan(root.path)).single;
+    expect(rejected.supported, isFalse);
+    expect(rejected.weightBytes, isNull);
+    expect(rejected.detail, contains('no shards'));
+  });
+
+  test('Start notices standalone weights added beside an index', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final root = await _completeCheckpoint();
+    final standalone = File('${root.path}/model.safetensors');
+    await standalone.rename('${root.path}/part.safetensors');
+    await File('${root.path}/model.safetensors.index.json')
+        .writeAsString('{"weight_map":{"a":"part.safetensors"}}');
+    final host = _ScanOnlyHost();
+    final setup = await controller(host);
+    addTearDown(setup.dispose);
+    await setup.inspect(root.path);
+    expect(setup.selected?.weightBytes, 1024);
+
+    await standalone.writeAsBytes(List.filled(2048, 0));
+    await setup.start(const RuntimeSetup(python: '/python'));
+    expect((host.scans, host.starts, prefs.getKeys().length), (2, 0, 0));
+    expect(setup.selected, isNull);
+    expect(setup.error, contains('Scan'));
+
+    await setup.inspect(root.path);
+    expect(setup.selected?.weightBytes, 3072);
+    expect(setup.error, isNull);
+  });
+
   for (final dangling in [true, false]) {
     test(
       '${dangling ? 'dangling link' : 'directory'} at weight index blocks standalone fallback',
@@ -233,7 +269,9 @@ void main() {
         );
         final repaired = (await host.scan(root.path)).single;
         expect(repaired.supported, isTrue);
-        expect(repaired.weightBytes, 2048);
+        expect(repaired.weightBytes, 3072);
+        await File('${root.path}/model.safetensors').delete();
+        expect((await host.scan(root.path)).single.weightBytes, 2048);
         expect(host.ownsProcess, isFalse);
       },
       skip: dangling && Platform.isWindows,

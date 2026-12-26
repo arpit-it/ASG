@@ -465,6 +465,74 @@ class CPUCheckpointTests(unittest.TestCase):
                     report = qwen_server.inspect_cpu_checkpoint(folder, 5)
                     self.assertEqual((report['weight_bytes'], report['weight_file_count']), (5, 1))
 
+    def test_mixed_checkpoint_counts_standalone_and_indexed_canonical_paths(self):
+        from qwen_server import inspect_cpu_checkpoint, validate_cpu_checkpoint
+        with tempfile.TemporaryDirectory(prefix='PRIVATE CPU ') as tmp:
+            folder = Path(tmp)
+            (folder / 'config.json').write_text(json.dumps(CONFIG))
+            part = folder / 'part.safetensors'
+            part.write_bytes(b'12345678')
+            (folder / 'model.safetensors.index.json').write_text(json.dumps(
+                {'weight_map': {'PRIVATE': part.name}}))
+            standalone = folder / 'model.safetensors'
+            standalone.write_bytes(b'x' * 4096)
+
+            def check(total, count):
+                self.assertEqual(validate_cpu_checkpoint(folder, total), CONFIG)
+                report = inspect_cpu_checkpoint(folder, total)
+                self.assertEqual((report['weight_bytes'], report['weight_file_count']), (total, count))
+                self.assertNotIn('PRIVATE', json.dumps(report))
+
+            check(4104, 2)
+            standalone.unlink()
+            standalone.hardlink_to(part)
+            check(16, 2)
+            standalone.unlink()
+            standalone.symlink_to(part)
+            check(8, 1)
+
+    def test_mixed_checkpoint_refuses_invalid_standalone_before_discovery_and_retries(self):
+        import qwen_server
+        with tempfile.TemporaryDirectory(prefix='PRIVATE CPU ') as tmp:
+            folder = Path(tmp) / 'model'
+            folder.mkdir()
+            (folder / 'config.json').write_text(json.dumps(CONFIG))
+            (folder / 'part.safetensors').write_bytes(b'12345678')
+            (folder / 'model.safetensors.index.json').write_text(json.dumps(
+                {'weight_map': {'PRIVATE': 'part.safetensors'}}))
+            outside = Path(tmp) / 'PRIVATE.safetensors'
+            outside.write_bytes(b'external')
+            standalone = folder / 'model.safetensors'
+            argv = ['qwen_server.py', '--backend', 'cpu', '--experimental-cpu', '--model', str(folder)]
+            for case in ('excess', 'empty', 'broken', 'outside', 'metadata'):
+                standalone.unlink(missing_ok=True)
+                flags = []
+                if case == 'excess':
+                    standalone.write_bytes(b'x' * 4096)
+                    flags = ['--cpu-max-weight-bytes', '8']
+                elif case == 'empty':
+                    standalone.touch()
+                elif case == 'broken':
+                    standalone.symlink_to('missing.safetensors')
+                elif case == 'outside':
+                    standalone.symlink_to(outside)
+                else:
+                    standalone.hardlink_to(folder / 'config.json')
+                message = 'exceeds configured weight byte ceiling' if flags else 'Invalid CPU checkpoint'
+                with self.subTest(case=case, check='inspection'):
+                    with self.assertRaisesRegex(qwen_server.CPUCheckpointError, message) as refusal:
+                        qwen_server.inspect_cpu_checkpoint(folder, 8 if flags else None)
+                    self.assertNotIn('PRIVATE', str(refusal.exception))
+                with (self.subTest(case=case, check='startup'), patch.object(sys, 'argv', argv + flags),
+                      patch.object(qwen_server, 'select_backend', side_effect=AssertionError('discovery reached'))):
+                    with self.assertRaisesRegex(qwen_server.CPUCheckpointError, message) as refusal:
+                        qwen_server.main()
+                    self.assertNotIn('PRIVATE', str(refusal.exception))
+
+            standalone.unlink()
+            standalone.write_bytes(b'9')
+            self.assertEqual(qwen_server.validate_cpu_checkpoint(folder, 9), CONFIG)
+
     def test_weight_ceiling_boundary_shards_and_canonical_aliases(self):
         from qwen_server import validate_cpu_checkpoint
         with tempfile.TemporaryDirectory() as temporary:
@@ -671,7 +739,8 @@ class CPUCheckpointTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary)
             config = json.dumps(CONFIG).encode()
-            index = b'{"weight_map":{"a":"model.safetensors"}}'
+            index = b'{"weight_map":{"a":"part.safetensors"}}'
+            (folder / 'part.safetensors').write_bytes(b'indexed fixture')
             (folder / 'config.json').write_bytes(config + b' ' * (1024 * 1024 - len(config)))
             (folder / 'model.safetensors.index.json').write_bytes(index + b' ' * (8 * 1024 * 1024 - len(index)))
             (folder / 'model.safetensors').write_bytes(b'fixture')

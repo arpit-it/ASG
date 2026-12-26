@@ -274,9 +274,8 @@ class NativeRuntimeHost
         String? problem;
         if (!known) problem = 'Unsupported architecture. Initial managed runtime supports Qwen3.5 Transformers checkpoints.';
         final indexPath = '$folder/model.safetensors.index.json';
-        final files = <String>[];
-        // Only an absent entry permits standalone weights. File.exists() also
-        // returns false for a dangling link or a directory at the index path.
+        final files = <String>{};
+        // A broken index cannot fall back to standalone weights.
         final entry = await FileSystemEntity.type(
           indexPath,
           followLinks: false,
@@ -299,11 +298,20 @@ class NativeRuntimeHost
               weights.keys.any((name) => name.trim().isEmpty)) {
             throw const FormatException('Invalid weight index mapping.');
           }
-          files.addAll(weights.values.cast<String>().toSet());
-        } else {
-          files.add('model.safetensors');
+          files.addAll(weights.values.cast<String>());
+          if (files.isEmpty) problem = 'Weight index contains no shards.';
         }
-        if (files.isEmpty) problem = 'Weight index contains no shards.';
+        // A loader can see standalone weights even beside an index. Include
+        // dangling links so they fail the same checks as indexed shards.
+        const standalone = 'model.safetensors';
+        if (entry == FileSystemEntityType.notFound ||
+            await FileSystemEntity.type(
+                  '$folder/$standalone',
+                  followLinks: false,
+                ) !=
+                FileSystemEntityType.notFound) {
+          files.add(standalone);
+        }
         if (files.any((name) => !name.endsWith('.safetensors'))) {
           throw const FormatException(
             'Weight index must reference Safetensors shards.',
