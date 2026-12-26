@@ -259,6 +259,65 @@ void main() {
       expect(legacy.disablePrototypeEdits, isFalse);
     },
   );
+  for (final fault in [
+    'start',
+    'first',
+    'end',
+    'date',
+    'negative',
+    'reversed',
+  ]) {
+    test(
+      'invalid probe timing fails safely and permits retry: $fault',
+      () async {
+        var provider = Probe();
+        var retry = false;
+        var reads = 0;
+        final c = ModelSettingsController(
+          store,
+          createProvider: (_) => provider,
+          elapsed: () {
+            if (retry) return Duration.zero;
+            final stage = ['start', 'first', 'end'][reads++];
+            if (fault == stage) throw StateError('private clock detail');
+            if (fault == 'negative' && stage == 'first') {
+              return const Duration(milliseconds: -1);
+            }
+            if (fault == 'reversed' && stage == 'end') return Duration.zero;
+            return Duration(milliseconds: reads);
+          },
+          now: () {
+            if (!retry && fault == 'date') {
+              throw StateError('private clock detail');
+            }
+            return DateTime.utc(2026);
+          },
+        );
+        addTearDown(c.dispose);
+        const config = LocalModelConfig(model: 'timed');
+        final pending = c.test(config);
+        if (fault != 'start') {
+          provider.output.add('private response');
+          await provider.output.close();
+        }
+        await pending.timeout(const Duration(seconds: 2));
+        expect(c.busy, isFalse);
+        expect(c.status, contains('failed'));
+        expect(c.status, isNot(contains('private')));
+        expect(c.status, isNot(contains('Client-observed')));
+        expect(c.runtimeMetrics, isNull);
+        if (fault != 'start') expect(provider.cancelled, isTrue);
+        retry = true;
+        provider = Probe();
+        final again = c.test(config);
+        provider.output.add('ok');
+        await provider.output.close();
+        await again;
+        expect(c.status, contains('Client-observed'));
+      },
+    );
+  }
+
   test(
     'completed tests measure first nonblank text and total elapsed per request',
     () async {
