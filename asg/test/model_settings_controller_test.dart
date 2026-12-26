@@ -10,10 +10,13 @@ import 'dart:convert';
 
 import 'package:asg/controllers/model_settings_controller.dart';
 import 'package:asg/models/local_model_config.dart';
+import 'package:asg/services/local_model.dart';
 import 'package:asg/services/model_provider.dart';
 import 'package:asg/services/model_settings_store.dart';
 import 'package:asg/services/record_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class Probe implements ModelProvider {
@@ -639,6 +642,101 @@ void main() {
     expect(find.text(ModelFormatProbe.guidance), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+  for (final json in [false, true]) {
+    test(
+      'HTTP 429 preserves saved observations and permits retry json=$json',
+      () async {
+        const draft = LocalModelConfig(model: 'selected');
+        final records = RecoveryRecords();
+        final settings = ModelSettingsStore(records);
+        await settings.save(draft);
+        var requests = 0;
+        final c = ModelSettingsController(
+          settings,
+          createProvider: (config) => LocalModelProvider(
+            config,
+            client: MockClient((_) async {
+              if (++requests == 2) return http.Response('PRIVATE_BODY', 429);
+              return http.Response(
+                jsonEncode({
+                  'model': config.model,
+                  'choices': [
+                    {
+                      'message': {
+                        'content': json ? '{"asg_probe":"ok"}' : 'ok',
+                      },
+                      'finish_reason': 'stop',
+                    },
+                  ],
+                  'metrics': {
+                    'finish_reason': 'stop',
+                    'prompt_tokens': 17,
+                    'completion_tokens': 2,
+                  },
+                }),
+                200,
+              );
+            }),
+          ),
+        );
+        addTearDown(c.dispose);
+        await c.savePreset('Selected', draft);
+        c.selectPreset('Selected');
+        await c.test(draft, jsonFormat: json);
+        await c.saveTestObservation(draft);
+        expect(settings.loadPresets().single.testObservation?.jsonFormat, json);
+        expect(c.runtimeMetrics?.promptTokens, 17);
+        final saved = Map.of(records.values);
+
+        await c.test(draft, jsonFormat: json);
+        expect(requests, 2);
+        expect(c.busy, isFalse);
+        expect(c.testing, isFalse);
+        expect(c.status, contains('busy'));
+        expect(c.status, contains('limiting requests'));
+        expect(c.status, contains('Wait'));
+        expect(c.status, contains('retry'));
+        expect(c.status, isNot(contains('model ID')));
+        expect(c.status, isNot(contains('PRIVATE_BODY')));
+        expect(c.runtimeMetrics, isNull);
+        expect(c.canSaveTestObservation(draft), isFalse);
+        expect(records.values, saved);
+
+        await c.test(draft, jsonFormat: json);
+        expect(requests, 3);
+        expect(c.canSaveTestObservation(draft), isTrue);
+        expect(c.status, isNot(contains('busy')));
+        expect(records.values, saved);
+      },
+    );
+  }
+
+  for (final source in ['HTTP 503', 'provider error']) {
+    test('$source cannot forge busy guidance with error text', () async {
+      const detail = 'HTTP 429: The local model is busy. PRIVATE_DETAIL';
+      final forged = Probe();
+      final c = ModelSettingsController(
+        store,
+        createProvider: (config) => source == 'provider error'
+            ? forged
+            : LocalModelProvider(
+                config,
+                client: MockClient((_) async => http.Response(detail, 503)),
+              ),
+      );
+      addTearDown(c.dispose);
+      final pending = c.test(const LocalModelConfig());
+      if (source == 'provider error') {
+        forged.output.addError(StateError(detail));
+      }
+      unawaited(forged.output.close());
+      await pending;
+      expect(c.status, contains('streaming API'));
+      expect(c.status, isNot(contains('busy')));
+      expect(c.status, isNot(contains('PRIVATE_DETAIL')));
+    });
+  }
+
   test('diagnostics omit response and errors; empty response fails', () async {
     for (final kind in ['success', 'empty', 'error', 'timeout', 'large']) {
       final p = Probe();

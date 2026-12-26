@@ -17,6 +17,14 @@ class _SafeModelFailure extends StateError {
   _SafeModelFailure(super.message);
 }
 
+/// HTTP 429 can indicate a busy worker or a request rate limit.
+final class ModelBusyFailure extends _SafeModelFailure {
+  ModelBusyFailure._() : super(guidance);
+
+  static const guidance =
+      'The local model is busy or limiting requests. Wait a moment and retry.';
+}
+
 /// The server ended a reply because its output budget was exhausted.
 final class ModelOutputLimitFailure extends _SafeModelFailure {
   ModelOutputLimitFailure()
@@ -55,6 +63,7 @@ class LocalModelProvider
   final http.Client _client;
   Completer<void>? _requestAbort;
   bool _cancelled = false;
+  bool _clientClosed = false;
   ModelRuntimeMetrics? _completedMetrics;
   @override
   ModelRuntimeMetrics? get completedMetrics => _completedMetrics;
@@ -209,10 +218,9 @@ class LocalModelProvider
         // can stall busy/failure reporting until the total generation deadline.
         _closeClient();
       }
+      if (response.statusCode == 429) throw ModelBusyFailure._();
       throw _SafeModelFailure(
-        response.statusCode == 429
-            ? 'The local model is busy. Cancel or wait for the current request.'
-            : 'Local model request failed (HTTP ${response.statusCode}). Check the model ID and streaming runtime.',
+        'Local model request failed (HTTP ${response.statusCode}). Check the model ID and streaming runtime.',
       );
     }
     if ((response.contentLength ?? 0) > maxResponseBytes) {
@@ -235,11 +243,11 @@ class LocalModelProvider
         rethrow;
       }
       final data = _decodeResponse(body);
+      // An explicit server error takes precedence over a plausible choice.
+      if (data['error'] != null) _rejectServerError(data);
       _validateResponseModel(data);
       final choice = (data['choices'] as List).first as Map;
-      if (choice['finish_reason'] == 'length') {
-        throw ModelOutputLimitFailure();
-      }
+      _validateFinishReason(choice['finish_reason']);
       final content = (choice['message'] as Map)['content'] as String?;
       if (content == null || content.trim().isEmpty) {
         throw _SafeModelFailure('Local model returned no text.');
@@ -276,6 +284,7 @@ class LocalModelProvider
       final name = eventName;
       eventName = 'message';
       if (payload == '[DONE]') {
+        if (name == 'error') _rejectServerError();
         if (!receivedText) {
           throw _SafeModelFailure('Local model returned no text.');
         }
@@ -284,14 +293,7 @@ class LocalModelProvider
       }
       final data = _decodeResponse(payload);
       if (name == 'error' || data.containsKey('error')) {
-        if (data['code'] == 'request_token_limit') {
-          throw ModelRequestLimitFailure(
-            inputCeiling: data['reason'] == 'input_ceiling',
-          );
-        }
-        throw _SafeModelFailure(
-          'Local generation failed. Check the runtime and retry.',
-        );
+        _rejectServerError(data);
       }
       _validateResponseModel(data);
       if (name == 'ping') continue;
@@ -307,9 +309,7 @@ class LocalModelProvider
       final choices = data['choices'];
       if (choices is! List || choices.isEmpty) continue;
       final choice = choices.first as Map;
-      if (choice['finish_reason'] == 'length') {
-        throw ModelOutputLimitFailure();
-      }
+      _validateFinishReason(choice['finish_reason']);
       final content = (choice['delta'] as Map?)?['content'];
       // Only the terminal successful choice can provide telemetry. It remains
       // private until DONE; errors, truncation and EOF never publish it.
@@ -331,6 +331,27 @@ class LocalModelProvider
         'The model stream ended before completion. Your application was not changed.',
       );
     }
+  }
+
+  static Never _rejectServerError([Map<String, dynamic>? data]) {
+    if (data != null && data['code'] == 'request_token_limit') {
+      throw ModelRequestLimitFailure(
+        inputCeiling: data['reason'] == 'input_ceiling',
+      );
+    }
+    throw _SafeModelFailure(
+      'Local generation failed. Check the runtime and retry.',
+    );
+  }
+
+  // Older servers omit this field and intermediate deltas may send null.
+  // A subsequent [DONE] cannot turn an explicit refusal into a completion.
+  static void _validateFinishReason(Object? reason) {
+    if (reason == null || reason == 'stop') return;
+    if (reason == 'length') throw ModelOutputLimitFailure();
+    throw _SafeModelFailure(
+      'The local model did not complete its reply. Check the server and retry.',
+    );
   }
 
   Map<String, dynamic> _decodeResponse(String raw) {
@@ -367,6 +388,9 @@ class LocalModelProvider
     // abort trigger retains ownership through response streaming as well.
     final abort = _requestAbort;
     if (abort != null && !abort.isCompleted) abort.complete();
+    // In some clients an error immediately cancels the subscription too.
+    if (_clientClosed) return;
+    _clientClosed = true;
     try {
       _client.close();
     } catch (_) {

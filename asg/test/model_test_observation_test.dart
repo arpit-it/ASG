@@ -18,6 +18,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'model_connection_presets_test.dart' show PresetRecords;
+import 'model_runtime_metrics_test.dart' show completionProvider;
 import 'model_settings_controller_test.dart' show Probe;
 
 const config = LocalModelConfig(model: 'requested', chatOutputTokens: 512);
@@ -278,6 +279,60 @@ void main() {
         }
       },
     );
+  }
+
+  for (final streaming in [false, true]) {
+    for (final (json, explicitError) in [
+      (false, false),
+      (true, false),
+      (true, true),
+    ]) {
+      test(
+        'rejected completion preserves saved evidence until retry streaming=$streaming json=$json error=$explicitError',
+        () async {
+          await complete(json: !json);
+          await controller.saveTestObservation(config);
+          final saved = Map.of(records.values);
+          final writes = records.writes;
+          controller.dispose();
+          var retry = false;
+          final reason = streaming ? 'tool_calls' : 'content_filter';
+          controller = ModelSettingsController(
+            store,
+            createProvider: (draft) => completionProvider(
+              draft,
+              streaming: streaming,
+              finish: {
+                'finish_reason': retry || explicitError ? 'stop' : reason,
+              },
+              explicitError: explicitError && !retry,
+              text: json ? '{"asg_probe":"ok"}' : 'private response',
+            ),
+          )..selectPreset('Selected');
+
+          await controller.test(config, jsonFormat: json);
+          expect(controller.status, contains('failed'));
+          expect(controller.status, isNot(contains(reason)));
+          expect(controller.status, isNot(contains('private')));
+          expect(controller.runtimeMetrics, isNull);
+          expect(controller.canSaveTestObservation(config), isFalse);
+          await controller.saveTestObservation(config);
+          expect(records.values, saved);
+          expect(records.writes, writes);
+
+          retry = true;
+          await controller.test(config, jsonFormat: json);
+          expect(controller.canSaveTestObservation(config), isTrue);
+          expect(controller.runtimeMetrics?.promptTokens, 17);
+          expect(records.values, saved);
+          await controller.saveTestObservation(config);
+          final updated = store.loadPresets().single.testObservation;
+          expect(updated?.jsonFormat, json);
+          expect(updated?.responseModel, config.model);
+          expect(records.writes, writes + 1);
+        },
+      );
+    }
   }
 
   test('mismatched response preserves a saved observation', () async {

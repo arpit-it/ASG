@@ -39,7 +39,9 @@ void main() {
       for (final (contentType, status) in [
         ('text/event-stream', 200),
         ('application/json', 200),
-        ('text/plain', 500),
+        // Only HTTP 400 reads the rejection body for token-limit details.
+        // Other refusals, including HTTP 500, close on headers.
+        ('application/json', 400),
       ]) {
         final chunks = StreamController<List<int>>();
         final client = TrackingClient(

@@ -269,7 +269,16 @@ class AskController extends BaseController {
             },
           );
       update();
-      await completion.future;
+      try {
+        await completion.future;
+      } on ModelBusyFailure {
+        if (!isDisposed && !_stopped) {
+          error =
+              'Your question is saved. The local model is busy or limiting requests. '
+              'Wait a moment, then select Retry answer.';
+        }
+        return accepted;
+      }
       if (isDisposed || _stopped) return accepted;
       if (draft.trim().isEmpty) throw StateError('Empty answer');
       final provider = _provider;
