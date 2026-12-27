@@ -49,6 +49,16 @@ class RuntimeSetup {
     this.backend = RuntimeBackend.auto,
   });
   final String python, modelPath, repository, downloadParent, revision;
+
+  void validateDownloadRevision() {
+    final value = revision.trim();
+    if (value.isEmpty || value.startsWith('-')) {
+      throw const FormatException(
+        'Enter a revision or branch that does not start with a dash.',
+      );
+    }
+  }
+
   final RuntimeBackend backend;
   Map<String, String> toJson() => {
     'python': python,

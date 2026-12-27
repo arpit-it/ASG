@@ -707,6 +707,7 @@ class RuntimeSetupController extends BaseController {
         'Resume is available for Hugging Face artifact downloads only.',
       );
     }
+    values.validateDownloadRevision();
     invalidateCapabilities();
     if (isDisposed) return;
     await _saveSetup(values);
