@@ -900,6 +900,69 @@ class BackendTests(unittest.TestCase):
                         self.assertEqual(handler.call_args.args[2:], (value, folder.resolve()))
                         select.reset_mock()
 
+    def test_managed_checkpoint_metadata_refused_before_selection_and_retry(self):
+        import qwen_server
+        config = json.dumps(CONFIG).encode()
+        index = b'{"weight_map":{"x":"model.safetensors","y":"model.safetensors"}}'
+        bad = [
+            (config[:-1] + b',"model_file":"PRIVATE","model_\\u0066ile":null}', index),
+            (config[:-1] + b',"nested":[{"a":1,"a":2}]}', index),
+            (config[:-1] + b',"n":NaN}', index),
+            (config, index[:-1] + b',"n":Infinity}'),
+            (config, b'{"weight_map":{"t":"missing","\\u0074":"model.safetensors"}}'),
+            (config, b'{"weight_map":{" ":"model.safetensors"}}'),
+            (config, b'{"weight_map":{}}'), (config, b'{"weight_map":{"x":1}}'),
+            (b'[]', index), (config, b'null'), (b'\xff', index), (config, b'\xff'),
+            (config.ljust(1024 ** 2 + 1), index), (config, index.ljust(8 * 1024 ** 2 + 1)),
+        ]
+        with tempfile.TemporaryDirectory(prefix='PRIVATE ') as temporary:
+            folder = Path(temporary)
+            (folder / 'model.safetensors').write_bytes(b'fixture')
+            cfg = folder / 'config.json'
+            manifest = folder / 'model.safetensors.index.json'
+            for kind in ('auto', 'mlx', 'torch'):
+                argv = ['qwen_server.py', '--backend', kind, '--model', temporary, '--parent-pid', '1']
+                with (self.subTest(kind=kind), patch.object(sys, 'argv', argv),
+                      patch.object(qwen_server, 'Thread') as monitor,
+                      patch.object(qwen_server, 'select_backend', return_value='mlx' if kind == 'auto' else kind) as select,
+                      patch.object(qwen_server, 'ThreadPoolExecutor') as worker,
+                      patch.object(qwen_server, 'load_backend') as load,
+                      patch.object(qwen_server, 'ThreadingHTTPServer') as http,
+                      patch('builtins.print') as log):
+                    for number, (first, second) in enumerate(bad):
+                        with self.subTest(case=number):
+                            cfg.write_bytes(first)
+                            manifest.write_bytes(second)
+                            with self.assertRaisesRegex(ValueError, '^Invalid checkpoint') as failure:
+                                qwen_server.main()
+                            self.assertNotIn('PRIVATE', str(failure.exception))
+                            self.assertEqual(cfg.read_bytes(), first)
+                            self.assertEqual(manifest.read_bytes(), second)
+                    for op in (monitor, select, worker, load, http, log):
+                        op.assert_not_called()
+                    # Exact byte limits, shared shard and corrected metadata.
+                    cfg.write_bytes(config.ljust(1024 ** 2))
+                    manifest.write_bytes(index.ljust(8 * 1024 ** 2))
+                    qwen_server.main()
+                    select.assert_called_once_with(kind, CONFIG, experimental_cpu=False)
+                    http.assert_called_once()
+
+    def test_managed_invalid_metadata_cli_is_private(self):
+        command = [sys.executable, '-B', '-S', str(Path(__file__).with_name('qwen_server.py'))]
+        with tempfile.TemporaryDirectory(prefix='PRIVATE ') as temporary:
+            folder = Path(temporary)
+            (folder / 'config.json').write_text(json.dumps(CONFIG))
+            (folder / 'model.safetensors.index.json').write_text('{"PRIVATE":')
+            for kind in ('auto', 'mlx', 'torch'):
+                with self.subTest(kind=kind):
+                    result = subprocess.run([*command, '--model', temporary, '--backend', kind],
+                                            capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertEqual(result.stdout, '')
+                    self.assertIn('Invalid checkpoint', result.stderr)
+                    self.assertNotIn('PRIVATE', result.stderr)
+                    self.assertNotIn('Traceback', result.stderr)
+
     def test_discovery_never_imports_optional_dependencies(self):
         with patch('builtins.__import__', side_effect=AssertionError('import during discovery')):
             result = self.capabilities()

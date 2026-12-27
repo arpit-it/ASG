@@ -436,7 +436,11 @@ class CPUStartupError(RuntimeError):
     """Bounded CPU loader failure safe for the CLI boundary."""
 
 
-class CPUCheckpointError(ValueError):
+class CheckpointError(ValueError):
+    """Fixed preflight diagnostic without filenames or checkpoint contents."""
+
+
+class CPUCheckpointError(CheckpointError):
     """Sanitized checkpoint failure safe for the explicit CPU CLI boundary."""
 
 
@@ -461,14 +465,22 @@ def _cpu_checkpoint_details(folder, max_weight_bytes=None):
     except (OSError, RuntimeError):
         raise CPUCheckpointError('CPU checkpoint folder is unavailable; no model was loaded') from None
 
+    try:
+        config, weight_bytes, file_count = _checkpoint_details(folder)
+    except CheckpointError:
+        raise CPUCheckpointError('Invalid CPU checkpoint: require contained config (up to 1 MiB), index (up to 8 MiB) and nonempty safetensors weights') from None
+    if max_weight_bytes is not None and weight_bytes > max_weight_bytes:
+        raise CPUCheckpointError('CPU checkpoint exceeds configured weight byte ceiling; no model was loaded')
+    return config, weight_bytes, file_count
+
+
+def _checkpoint_details(folder):
+    """Check the resolved folder before selecting a backend or starting workers."""
     def local_file(name):
-        try:
-            path = (folder / name).resolve(strict=True)
-            if not path.is_relative_to(folder) or not path.is_file() or path.stat().st_size == 0:
-                raise CPUCheckpointError()
-            return path
-        except (OSError, RuntimeError, ValueError):
-            raise CPUCheckpointError('CPU checkpoint requires nonempty contained regular files') from None
+        path = (folder / name).resolve(strict=True)
+        if not path.is_relative_to(folder) or not path.is_file() or path.stat().st_size == 0:
+            raise ValueError()
+        return path
 
     metadata_stats = []
 
@@ -478,18 +490,19 @@ def _cpu_checkpoint_details(folder, max_weight_bytes=None):
             metadata_stats.append(os.fstat(source.fileno()))
             content = source.read(limit + 1)
         if len(content) > limit:
-            raise CPUCheckpointError()
+            raise ValueError()
+
         def unique_metadata_fields(pairs):
             result = {}
             for key, value in pairs:
                 if key in result:
-                    raise CPUCheckpointError()
+                    raise ValueError()
                 result[key] = value
             return result
 
         def reject_constant(_):
             # Python accepts bare NaN and infinities outside the JSON grammar.
-            raise CPUCheckpointError()
+            raise ValueError()
 
         return json.loads(content.decode('utf-8'), object_pairs_hook=unique_metadata_fields,
                           parse_constant=reject_constant)
@@ -497,7 +510,7 @@ def _cpu_checkpoint_details(folder, max_weight_bytes=None):
     try:
         config = metadata('config.json', 1024 * 1024)
         if not isinstance(config, dict):
-            raise CPUCheckpointError()
+            raise ValueError()
         index = folder / 'model.safetensors.index.json'
         if index.exists() or index.is_symlink():
             manifest = metadata(index.name, 8 * 1024 * 1024)
@@ -507,7 +520,7 @@ def _cpu_checkpoint_details(folder, max_weight_bytes=None):
                     not value or Path(value).is_absolute() or
                     '..' in Path(value).parts or not value.endswith('.safetensors')
                     for key, value in weights.items()):
-                raise CPUCheckpointError()
+                raise ValueError()
             shards = set(weights.values())
         else:
             shards = set()
@@ -533,15 +546,11 @@ def _cpu_checkpoint_details(folder, max_weight_bytes=None):
             shard = path.stat()
             # A hard link can disguise metadata even after resolving symlinks.
             if any(os.path.samestat(shard, info) for info in metadata_stats):
-                raise CPUCheckpointError()
+                raise ValueError()
             weight_bytes += shard.st_size
-        if max_weight_bytes is not None and weight_bytes > max_weight_bytes:
-            raise OverflowError()
         return config, weight_bytes, len(paths)
-    except OverflowError:
-        raise CPUCheckpointError('CPU checkpoint exceeds configured weight byte ceiling; no model was loaded') from None
-    except (OSError, UnicodeError, ValueError, RuntimeError):
-        raise CPUCheckpointError('Invalid CPU checkpoint: require contained config (up to 1 MiB), index (up to 8 MiB) and nonempty safetensors weights') from None
+    except (OSError, ValueError, RuntimeError, OverflowError):
+        raise CheckpointError('Invalid checkpoint. Check the local config, weight index and Safetensors files.') from None
 
 
 def validate_cpu_checkpoint(folder, max_weight_bytes=None):
@@ -699,21 +708,16 @@ def main():
         if args.backend == 'cpu':
             raise CPUCheckpointError('Invalid CPU model ID. No model was loaded.')
         parser.error('Invalid model ID. No model was loaded.')
-    config = (validate_cpu_checkpoint(folder, max_weight_bytes=args.cpu_max_weight_bytes) if args.backend == 'cpu' else
-              json.loads((folder / 'config.json').read_text()))
     if args.backend == 'cpu':
+        config = validate_cpu_checkpoint(folder, max_weight_bytes=args.cpu_max_weight_bytes)
         try:
             validate_model_config('cpu', config)
         except ValueError as error:
             raise CPUCheckpointError(str(error)) from None
-    if 'Qwen3_5ForConditionalGeneration' not in config.get('architectures', []):
-        raise ValueError('Unsupported model architecture')
-    if args.backend != 'cpu':
-        index = folder / 'model.safetensors.index.json'
-        shards = set(json.loads(index.read_text())['weight_map'].values()) if index.exists() else {'model.safetensors'}
-        for shard in shards:
-            if not (folder / shard).resolve(strict=True).is_relative_to(folder):
-                raise ValueError('Shard outside model folder')
+    else:
+        config, _, _ = _checkpoint_details(folder)
+        if config.get('architectures') != ['Qwen3_5ForConditionalGeneration']:
+            raise CheckpointError('Invalid checkpoint. Unsupported model architecture.')
     if args.parent_pid:
         def watch_parent():
             while True:
@@ -762,6 +766,9 @@ if __name__ == '__main__':
         # Only allowlisted checkpoint messages cross this CLI boundary. Preserve
         # legacy failures and direct API ValueError behavior; omit tracebacks.
         sys.stderr.write(f'CPU checkpoint preflight failed: {error}\n')
+        sys.exit(2)
+    except CheckpointError as error:
+        sys.stderr.write(f'{error}\n')
         sys.exit(2)
     except CPUStartupError as error:
         sys.stderr.write(f'CPU startup failed: {error}\n')
