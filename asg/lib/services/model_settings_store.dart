@@ -126,11 +126,18 @@ class ModelSettingsStore {
     if (tokens is! int) {
       throw const FormatException('Invalid saved chat token limit.');
     }
+    // Only an absent flag may default to allowing model-assisted edits.
+    final disablePrototypeEdits = data.containsKey('disablePrototypeEdits')
+        ? data['disablePrototypeEdits']
+        : false;
+    if (disablePrototypeEdits is! bool) {
+      throw const FormatException('Invalid saved prototype edit setting.');
+    }
     final config = LocalModelConfig(
       baseUrl: data['baseUrl'] as String,
       model: data['model'] as String,
       chatOutputTokens: tokens,
-      disablePrototypeEdits: data['disablePrototypeEdits'] as bool? ?? false,
+      disablePrototypeEdits: disablePrototypeEdits,
     );
     config.endpoint;
     config.validateChatLimit();

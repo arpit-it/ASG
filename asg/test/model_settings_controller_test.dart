@@ -262,6 +262,51 @@ void main() {
     expect(find.text('Recover unreadable settings'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+  for (final flag in <Object?>[null, 'false', 0]) {
+    test('invalid active edit flag $flag needs confirmed recovery', () async {
+      final raw = jsonEncode({
+        'baseUrl': 'http://127.0.0.1:8765/v1',
+        'model': 'private-model',
+        'disablePrototypeEdits': flag,
+      });
+      final records = RecoveryRecords()
+        ..values[ModelSettingsStore.activeKey] = raw;
+      final saved = ModelSettingsStore(records);
+      expect(saved.load, throwsFormatException);
+      final controller = ModelSettingsController(saved);
+      addTearDown(controller.dispose);
+      controller.initial;
+      expect(controller.settingsLoadFailed, isTrue);
+      expect(controller.status, isNot(contains('private-model')));
+      await controller.save(const LocalModelConfig(model: 'replacement'));
+      final confirmed = controller.prepareSettingsRecovery();
+      expect(confirmed, raw);
+      expect(records.values, {ModelSettingsStore.activeKey: raw});
+
+      expect(await controller.recoverSettings(confirmed!), isTrue);
+      expect(saved.load().disablePrototypeEdits, isTrue);
+      final backup = records.values.entries.singleWhere(
+        (entry) => entry.key.startsWith(ModelSettingsStore.recoveryPrefix),
+      );
+      expect(jsonDecode(backup.value)['raw'], raw);
+    });
+  }
+
+  test('active edit flag accepts explicit booleans and legacy absence', () {
+    for (final flag in [true, false, null]) {
+      final raw = jsonEncode({
+        'baseUrl': 'http://127.0.0.1:8765/v1',
+        'model': 'active',
+        'disablePrototypeEdits': ?flag,
+      });
+      final records = RecoveryRecords()
+        ..values[ModelSettingsStore.activeKey] = raw;
+      final snapshot = ModelSettingsStore(records).loadForUpdate();
+      expect(snapshot.config.disablePrototypeEdits, flag ?? false);
+      expect(snapshot.record, raw);
+    }
+  });
+
   test(
     'ambiguous active settings fail closed and retain raw records',
     () async {
