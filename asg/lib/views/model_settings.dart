@@ -3,6 +3,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../services/model_provider.dart';
 import '../services/model_settings_store.dart';
 import '../controllers/model_settings_controller.dart';
 
@@ -15,8 +16,14 @@ import 'model_test_observation_view.dart';
 import 'model_profile_comparison.dart';
 
 class ModelSettings extends StatefulWidget {
-  const ModelSettings({super.key, required this.store, this.inspectInventory});
+  const ModelSettings({
+    super.key,
+    required this.store,
+    this.inspectInventory,
+    this.createProvider,
+  });
   final ModelSettingsStore store;
+  final ProviderFactory? createProvider;
   final Future<String> Function(LocalModelConfig)? inspectInventory;
   @override
   State<ModelSettings> createState() => _ModelSettingsState();
@@ -25,6 +32,7 @@ class ModelSettings extends StatefulWidget {
 class _ModelSettingsState extends State<ModelSettings> {
   late final controller = ModelSettingsController(
     widget.store,
+    createProvider: widget.createProvider,
     inspectInventory: widget.inspectInventory,
   );
   late final initial = controller.initial;
@@ -178,6 +186,12 @@ class _ModelSettingsState extends State<ModelSettings> {
     return (value) {
       if (_currentDialog && restore == _presetRestore) change(value);
     };
+  }
+
+  VoidCallback? _saveObservationAction() {
+    if (!controller.canSaveTestObservation(config)) return null;
+    final save = controller.saveTestObservation;
+    return presetAction(() => save(config));
   }
 
   VoidCallback? presetAction(VoidCallback action) {
@@ -378,9 +392,7 @@ class _ModelSettingsState extends State<ModelSettings> {
             'historical observation. Only the latest saved test is retained.',
           ),
           OutlinedButton(
-            onPressed: controller.canSaveTestObservation(config)
-                ? presetAction(() => controller.saveTestObservation(config))
-                : null,
+            onPressed: _saveObservationAction(),
             child: const Text('Save test observation to selected preset'),
           ),
           OutlinedButton(

@@ -65,7 +65,11 @@ class RuntimeConnection {
           detail: 'Runtime health endpoint did not respond successfully. Check the local server and connection URL.',
         );
       }
-      final raw = response.body;
+      // Without Content-Type, http defaults to Latin-1 and corrupts UTF-8
+      // identities used for exact model and path comparisons.
+      final raw = response.headers.containsKey('content-type')
+          ? response.body
+          : utf8.decode(response.bodyBytes);
       try {
         rejectDuplicateJsonMembers(raw);
       } catch (_) {
