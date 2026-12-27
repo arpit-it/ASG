@@ -1360,6 +1360,55 @@ void main() {
       expect(seen.any((r) => r.url.path.endsWith('.safetensors')), false);
     },
   );
+  test('pinned transfer estimate counts only downloadable artifacts', () async {
+    final doc = api();
+    final files = doc['siblings'] as List;
+    files.add({'rfilename': 'LICENSE.bin', 'size': gib});
+    files.add({'rfilename': '.cache/info.json', 'size': 73});
+    final catalog = ModelCatalogController(
+      service: service(modelApi: doc),
+      probe: () async => host,
+    );
+    addTearDown(catalog.dispose);
+    await catalog.initialize();
+    await catalog.check(entry);
+    expect(catalog.choose(entry)?.metadata.downloadBytes, 5 * gib + 380);
+
+    const included = [
+      'LICENSE',
+      'LICENSE-MIT',
+      'README.md',
+      'nested/options.json',
+      'notes.txt',
+      'tokenizer.model',
+      'templates/chat.jinja',
+    ];
+    for (final name in included) {
+      files.add({'rfilename': name, 'size': 17});
+    }
+    for (final name in [
+      'LICENSE.py',
+      'LICENSE-extra.pt',
+      'LICENSE/weights.pth',
+      '.CaChe/info.txt',
+      '.AsG-download.json',
+      'templates/chat[1].jinja',
+      'nested/*.json',
+      'LICENSE?',
+      '/notes.txt',
+      'nested//options.json',
+      'nested/./options.json',
+      r'nested\options.json',
+    ]) {
+      files.add({'rfilename': name, 'size': 103});
+    }
+    doc['sha'] = 'b' * 40;
+    await catalog.check(entry);
+    final choice = catalog.choose(entry)!.metadata;
+    expect(choice.revision, doc['sha']);
+    expect(choice.downloadBytes, 5 * gib + 380 + 17 * included.length);
+    expect(choice.weightBytes, 5 * gib);
+  });
   for (final indexed in [true, false]) {
     test(
       'unsupported weight paths stop catalog checks (indexed: $indexed)',
@@ -1630,6 +1679,8 @@ void main() {
     'revision',
     'license',
     'duplicate',
+    'ignored-size',
+    'ignored-traversal',
     'traversal',
     'no-index',
   ]) {
@@ -1652,6 +1703,10 @@ void main() {
           doc['cardData'] = {'license': '/PRIVATE/path'};
         case 'duplicate':
           files.add(files[2]);
+        case 'ignored-size':
+          files.add({'rfilename': 'LICENSE.bin', 'size': -1});
+        case 'ignored-traversal':
+          files.add({'rfilename': 'LICENSE/../weights.pt', 'size': 1});
         case 'traversal':
           files[2]['rfilename'] = '../model.safetensors';
         case 'no-index':

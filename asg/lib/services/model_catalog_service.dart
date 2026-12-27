@@ -328,7 +328,7 @@ class ModelCatalogService {
         throw const FormatException('Invalid filename');
       }
       final weight = name.endsWith('.safetensors');
-      if (weight && !_allowedWeightPath(name)) {
+      if (weight && !_allowedTransferPath(name)) {
         throw const ModelCatalogFailure(
           ModelCatalogFailure.unsupportedWeightPath,
         );
@@ -368,6 +368,9 @@ class ModelCatalogService {
             'Required model artifacts are empty. Choose a complete checkpoint.',
           );
         }
+        // Keep catalog metadata checks even for optional files that the
+        // downloader skips. Only transferable artifacts add to the estimate.
+        if (!requiredArtifact && !_allowedTransferPath(name)) continue;
         download += size;
         if (weight) {
           weights += size;
@@ -508,9 +511,10 @@ class ModelCatalogService {
       name.endsWith('.safetensors') &&
       !name.contains('/');
 
-  // Match tools/download_model.py allowed() for every listed weight. The hub
-  // interprets filenames as globs. The downloader reserves local state paths.
-  static bool _allowedWeightPath(String name) {
+  // Match tools/download_model.py allowed(). LICENSE* may also match an
+  // ignored code or binary suffix. The hub interprets filenames as globs.
+  static bool _allowedTransferPath(String name) {
+    if (const ['.py', '.bin', '.pt', '.pth'].any(name.endsWith)) return false;
     final parts = name.split('/');
     final root = parts.first.toUpperCase();
     return root != '.CACHE' &&
