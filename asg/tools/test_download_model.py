@@ -702,6 +702,57 @@ class HfApi:
             self.assertNotIn('../escape.json',calls[-1]['allow_patterns'])
             self.assertNotIn(str(destination),json.dumps(events))
 
+    def test_missing_resume_folder_stops_before_progress_or_transfer(self):
+        with tempfile.TemporaryDirectory() as root:
+            target = Path(root) / 'model'
+            hub = self.hub(lambda **kw: self.fail('Unexpected transfer'))
+            with self.assertRaisesRegex(ValueError, '^No partial download to resume$'):
+                module.transfer('owner/model', 'main', target, True, hub,
+                                emit=lambda *a, **kw: self.fail('Unexpected progress'))
+            self.assertFalse(target.exists())
+
+    def test_cli_missing_resume_folder_event_is_private_and_specific(self):
+        import os
+        import subprocess
+        with tempfile.TemporaryDirectory(prefix='PRIVATE ') as tmp:
+            root = Path(tmp)
+            (root / 'huggingface_hub.py').write_text("""
+from types import SimpleNamespace as Record
+class HfApi:
+    def model_info(self, repo, revision, **kwargs):
+        if revision == 'transport':
+            raise ValueError('No partial download to resume')
+        files = [Record(rfilename=name, size=512) for name in (
+            'config.json', 'tokenizer.json', 'tokenizer_config.json', 'model.safetensors')]
+        return Record(sha='a' * 40, siblings=files)
+""")
+            missing = root / 'PRIVATE absent'
+            unowned = root / 'unowned'
+            unowned.mkdir()
+            different = root / 'different'
+            module.prepare_destination(different, 'owner/model', 'b' * 40, False)
+            marker = (different / module.MARKER).read_bytes()
+            linked = root / 'linked'
+            linked.symlink_to(missing, target_is_directory=True)
+            for target, revision in ((missing, 'main'), (unowned, 'main'), (different, 'main'),
+                                     (linked, 'main'), (missing, 'transport')):
+                with self.subTest(folder=target.name, revision=revision):
+                    result = subprocess.run([
+                        sys.executable, '-B', '-S', module.__file__, '--repository', 'owner/model',
+                        '--revision', revision, '--destination', str(target), '--resume',
+                    ], env=dict(os.environ, PYTHONPATH=tmp), capture_output=True, timeout=10)
+                    self.assertNotEqual(result.returncode, 0)
+                    if target == missing and revision == 'main':
+                        self.assertEqual(result.returncode, 2)
+                        self.assertEqual(result.stdout, b'{"v":1,"event":"missing_resume_folder"}\n')
+                        self.assertEqual(result.stderr, b'')
+                    else:
+                        self.assertEqual(result.stdout, b'')
+                    self.assertFalse(missing.exists())
+                    self.assertTrue(linked.is_symlink())
+                    self.assertEqual(list(unowned.iterdir()), [])
+                    self.assertEqual((different / module.MARKER).read_bytes(), marker)
+
     def test_existing_unowned_mismatched_and_linked_destinations_refused(self):
         with tempfile.TemporaryDirectory() as root:
             target=Path(root)/'model'; target.mkdir()
