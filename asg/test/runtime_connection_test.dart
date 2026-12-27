@@ -180,6 +180,83 @@ void main() {
     },
   );
 
+  test(
+    'invalid health model IDs refuse evidence privately and allow retry',
+    () async {
+      for (final bad in [
+        'private-sentinel\u0000',
+        '\t',
+        'private-sentinel\u007f',
+        'private-sentinel\uD800',
+        '\uDC00private-sentinel',
+        'x' * 4097,
+        ' ' * 4097,
+      ]) {
+        const valid = ' 模型-🚀 ';
+        var requests = 0;
+        final connection = RuntimeConnection(
+          client: MockClient(
+            (_) async => http.Response.bytes(
+              utf8.encode(
+                jsonEncode({
+                  'status': 'ready',
+                  'phase': 'idle',
+                  'model': ++requests == 1 ? bad : valid,
+                  'model_path': '/private-sentinel',
+                  'backend': 'mlx',
+                  'device': 'metal',
+                }),
+              ),
+              200,
+            ),
+          ),
+        );
+        addTearDown(connection.close);
+
+        final invalid = await connection.check(const LocalModelConfig());
+        expect(invalid.ready, isFalse);
+        expect(invalid.idle, isFalse);
+        expect(invalid.model, isNull);
+        expect(invalid.modelPath, isNull);
+        expect(invalid.loadedDevice, isNull);
+        expect(invalid.detail, contains('invalid'));
+        expect(invalid.detail, isNot(contains('sentinel')));
+
+        final retry = await connection.check(const LocalModelConfig());
+        expect(retry.ready, isTrue);
+        expect(retry.idle, isTrue);
+        expect(retry.model, valid);
+        expect(retry.loadedDevice, isNotNull);
+        expect(requests, 2);
+      }
+    },
+  );
+
+  test(
+    'health keeps legacy missing IDs and exact maximum-length IDs',
+    () async {
+      final boundary = 'x' * 4096;
+      for (final record in <Map<String, Object?>>[
+        {},
+        {'model': null},
+        {'model': ''},
+        {'model': '  '},
+        {'model': boundary},
+      ]) {
+        final connection = RuntimeConnection(
+          client: MockClient(
+            (_) async =>
+                http.Response(jsonEncode({'status': 'ready', ...record}), 200),
+          ),
+        );
+        addTearDown(connection.close);
+        final health = await connection.check(const LocalModelConfig());
+        expect(health.ready, isTrue);
+        expect(health.model, record['model'] == boundary ? boundary : null);
+      }
+    },
+  );
+
   test('headerless health preserves UTF-8 model and path identity', () async {
     const body =
         '{"status":"ready","phase":"idle","model":"modèle","model_path":"/模型"}';
@@ -274,12 +351,25 @@ void main() {
       '{}',
       '{"status":"ready","model":42}',
       '{"status":"ready","model_path":[]}',
+      for (final status in ['ready', 'loading', 'error'])
+        jsonEncode({
+          'status': status,
+          'model': 'private-sentinel\n',
+          'model_path': '/private-sentinel',
+          'phase': 'writing',
+          'backend': 'mlx',
+          'device': 'metal',
+        }),
     ]) {
       final connection = RuntimeConnection(
         client: MockClient((_) async => http.Response(body, 200)),
       );
       final health = await connection.check(const LocalModelConfig());
       expect(health.ready, isFalse);
+      expect(health.requestActive, isFalse);
+      expect(health.model, isNull);
+      expect(health.modelPath, isNull);
+      expect(health.loadedDevice, isNull);
       expect(health.detail, contains('invalid'));
       expect(health.detail, isNot(contains('sentinel')));
       connection.close();

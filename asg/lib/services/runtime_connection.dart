@@ -15,6 +15,21 @@ class RuntimeConnection {
   RuntimeConnection({http.Client? client}) : _client = client ?? http.Client();
   static const _maxHealthBytes = 64 * 1024;
   final http.Client _client;
+
+  static String? _reportedModel(Object? value) {
+    if (value == null) return null;
+    if (value is String) {
+      if (LocalModelConfig.isValidModelId(value)) return value;
+      // Legacy servers may use an empty field or spaces for a missing ID.
+      // Do not trim a real ID or treat control characters as spaces.
+      if (value.length <= 4096 &&
+          value.codeUnits.every((unit) => unit == 0x20)) {
+        return null;
+      }
+    }
+    throw const FormatException('Invalid health model ID');
+  }
+
   Future<RuntimeHealth> check(LocalModelConfig config) async {
     final abort = Completer<void>();
     StreamIterator<List<int>>? responseBody;
@@ -81,7 +96,6 @@ class RuntimeConnection {
           data['error'] != null ||
           data['code'] == 'request_token_limit' ||
           !['ready', 'loading', 'error'].contains(data['status']) ||
-          (data['model'] != null && data['model'] is! String) ||
           (data['model_path'] != null && data['model_path'] is! String)) {
         throw const FormatException('Invalid health response');
       }
@@ -104,7 +118,7 @@ class RuntimeConnection {
             'Runtime reports model loading. Wait and refresh status.',
           _ => 'Runtime reports a failure. Check the runtime environment and retry.',
         },
-        model: data['model'] as String?,
+        model: _reportedModel(data['model']),
         modelPath: data['model_path'] as String?,
         loadedDevice: ready
             ? LoadedRuntimeDevice.reported(data['backend'], data['device'])
