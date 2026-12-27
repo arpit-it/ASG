@@ -122,9 +122,14 @@ class ModelCatalogService {
       timeout: const Duration(seconds: 15),
     );
     request.ensureOpen();
-    if (response.statusCode != 200) {
+    const oversized = ModelCatalogFailure(
+      'Model metadata exceeds the supported size.',
+    );
+    if (response.statusCode != 200 ||
+        (response.contentLength ?? 0) > maxBytes) {
       request.readers.remove(discardResponse);
       discardResponse?.call();
+      if (response.statusCode == 200) throw oversized;
       throw const ModelCatalogFailure(
         'Public model metadata is unavailable. Check connection/access and retry.',
       );
@@ -168,11 +173,7 @@ class ModelCatalogService {
         (chunk) {
           if (body.isCompleted || chunk.isEmpty) return;
           if (bytes.length + chunk.length > maxBytes) {
-            fail(
-              const ModelCatalogFailure(
-                'Model metadata exceeds the supported size.',
-              ),
-            );
+            fail(oversized);
             return;
           }
           bytes.addAll(chunk);
