@@ -163,6 +163,85 @@ class HeldClosingCatalogClient extends http.BaseClient {
 }
 
 void main() {
+  for (final (file, size, guidance) in [
+    ('config.json', 1024 * 1024 + 1, '1 MiB setup limit'),
+    (
+      'model.safetensors.index.json',
+      2 * 1024 * 1024 + 1,
+      '2 MiB catalog limit',
+    ),
+    ('model.safetensors', 511, 'too small'),
+    ('metadata', 2 * 1024 * 1024 + 1, 'exceeds the supported size'),
+  ]) {
+    test(
+      'catalog explains size refusal for $file and clears on retry',
+      () async {
+        var retry = false;
+        final catalog = ModelCatalogController(
+          probe: () async => host,
+          service: ModelCatalogService(
+            client: MockClient((request) async {
+              if (!request.url.path.startsWith('/api/')) {
+                return response(config());
+              }
+              final doc = api();
+              if (!retry) {
+                if (file == 'metadata') return http.Response('x' * size, 200);
+                final files = doc['siblings'] as List;
+                files.removeWhere((f) => f['rfilename'] == file);
+                files.add({'rfilename': file, 'size': size});
+              }
+              return response(doc);
+            }),
+          ),
+        );
+        addTearDown(catalog.dispose);
+        await catalog.initialize();
+        await catalog.check(entry);
+        expect(catalog.error(entry), contains(guidance));
+        expect(catalog.error(entry), contains('Choose'));
+        expect(catalog.preferredCheckReasons.single, contains(guidance));
+        expect(catalog.choose(entry), isNull);
+
+        retry = true;
+        await catalog.check(entry);
+        expect(catalog.error(entry), isNull);
+        expect(catalog.preferredCheckReasons, isEmpty);
+        expect(catalog.choose(entry), isNotNull);
+      },
+    );
+  }
+
+  test(
+    'public search explains size refusal without exposing server details',
+    () async {
+      var attempt = 0;
+      final catalog = ModelCatalogController(
+        service: ModelCatalogService(
+          client: MockClient(
+            (_) async => switch (attempt++) {
+              0 => http.Response('x' * (2 * 1024 * 1024 + 1), 200),
+              1 => throw const ModelCatalogFailure(
+                'Model metadata exceeds the supported size. PRIVATE',
+              ),
+              _ => response([
+                {'id': 'mlx-community/Example-Coder-4bit'},
+              ]),
+            },
+          ),
+        ),
+      )..showPreferredOnly(false);
+      addTearDown(catalog.dispose);
+      await catalog.discover();
+      expect(catalog.searchError, contains('narrower'));
+      await catalog.discover();
+      expect(catalog.searchError, contains('Retry'));
+      expect(catalog.searchError, isNot(contains('PRIVATE')));
+      await catalog.discover();
+      expect(catalog.searchError, isNull);
+    },
+  );
+
   test('listed index over budget stops reads until corrected', () async {
     const limit = 2 * 1024 * 1024;
     final doc = api();

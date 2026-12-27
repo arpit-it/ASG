@@ -277,13 +277,21 @@ class ModelCatalogController extends BaseController {
       if (!isDisposed) _metadata[entry.repository] = result;
     } catch (failure) {
       if (!isDisposed) {
-        // Only these fixed service messages describe incomplete checkpoints.
+        // Only these fixed service messages are safe to display.
         // Transport and unexpected failures can contain private details.
         final guidance = switch (failure) {
           ModelCatalogFailure(:final message)
               when const {
+                ModelCatalogFailure.oversizedConfig,
+                ModelCatalogFailure.oversizedIndex,
+                ModelCatalogFailure.oversizedMetadata,
+              }.contains(message) =>
+            '$message Choose a checkpoint with smaller metadata.',
+          ModelCatalogFailure(:final message)
+              when const {
                 'Required model artifacts are empty. Choose a complete checkpoint.',
                 'This repository has no complete model artifacts. Documentation-only GitHub projects are not downloadable checkpoints.',
+                ModelCatalogFailure.undersizedWeights,
                 ModelCatalogFailure.unsupportedWeightPath,
                 ModelCatalogFailure.missingTokenizer,
                 ModelCatalogFailure.invalidShards,
@@ -334,6 +342,7 @@ class ModelCatalogController extends BaseController {
     } catch (failure) {
       if (!current()) return;
       _searchError = switch (failure) {
+        ModelCatalogFailure(message: ModelCatalogFailure.oversizedMetadata) => 'Search results exceed the 2 MiB catalog limit. Try a narrower model name.',
         ModelCatalogFailure(message: ModelCatalogService.invalidSearchTerm) =>
           ModelCatalogService.invalidSearchTerm,
         _ => 'Public search failed. Retry with a model name when online.',
