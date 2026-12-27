@@ -107,6 +107,8 @@ void main() {
   testWidgets('selected chat limit saves and reopens in settings', (
     tester,
   ) async {
+    const exact = ' 模型 🚀 ';
+    await settings.save(const LocalModelConfig(model: exact));
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(body: ModelSettings(store: settings)),
@@ -121,6 +123,7 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(settings.load().chatOutputTokens, 512);
+    expect(settings.load().model, exact);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(
       MaterialApp(
@@ -128,8 +131,34 @@ void main() {
       ),
     );
     expect(find.text('512'), findsOneWidget);
+    expect(find.text(exact), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('settings save rejects controls at the edge of a model ID', (
+    tester,
+  ) async {
+    await settings.save(const LocalModelConfig(model: 'working'));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ModelSettings(store: settings)),
+      ),
+    );
+    final model = find.widgetWithText(TextField, 'Exact server model ID');
+    final input = tester.widget<TextField>(model).controller!;
+    input.text = '\tPRIVATE';
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(settings.load().model, 'working');
+    expect(find.textContaining('Invalid connection settings'), findsOneWidget);
+
+    input.text = ' 模型 🚀 ';
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(settings.load().model, ' 模型 🚀 ');
+  });
+
   testWidgets('corrupt saved token limit is visible and cannot be overwritten', (
     tester,
   ) async {
