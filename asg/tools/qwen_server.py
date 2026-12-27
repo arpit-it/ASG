@@ -478,7 +478,13 @@ def _cpu_checkpoint_details(folder, max_weight_bytes=None):
                     raise CPUCheckpointError()
                 result[key] = value
             return result
-        return json.loads(content.decode('utf-8'), object_pairs_hook=unique_metadata_fields)
+
+        def reject_constant(_):
+            # Python accepts bare NaN and infinities outside the JSON grammar.
+            raise CPUCheckpointError()
+
+        return json.loads(content.decode('utf-8'), object_pairs_hook=unique_metadata_fields,
+                          parse_constant=reject_constant)
 
     try:
         config = metadata('config.json', 1024 * 1024)
