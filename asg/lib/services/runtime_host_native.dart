@@ -691,9 +691,7 @@ class NativeRuntimeHost
             !await Directory(setup.downloadParent).exists()) {
           throw const InvalidDownloadParent();
         }
-        if (setup.revision.trim().isEmpty || setup.revision.startsWith('-')) {
-          throw const FormatException('Enter a revision or branch.');
-        }
+        setup.validateDownloadRevision();
         final parent = await Directory(setup.downloadParent)
             .resolveSymbolicLinks();
         final destination = Directory('$parent/${repo.name}');

@@ -2,6 +2,7 @@
 // Copyright 2026 Arpit Sinha
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:asg/controllers/runtime_setup_controller.dart';
 import 'package:asg/models/model_download.dart';
@@ -124,6 +125,43 @@ class _RecoveryHost extends _Host {
 }
 
 void main() {
+  for (final resume in [false, true]) {
+    test(
+      'invalid download revisions preserve settings resume=$resume',
+      () async {
+        final records = _Records()..release.complete();
+        records.values['studio.runtimeSetup.v1'] = jsonEncode(
+          const RuntimeSetup(revision: 'working').toJson(),
+        );
+        final store = RuntimeSetupStore(records);
+        final host = _Host();
+        final controller = RuntimeSetupController(
+          store: store,
+          modelStore: ModelSettingsStore(records),
+          host: host,
+        );
+        addTearDown(controller.dispose);
+        Future<void> submit(String revision) => controller.download(
+          RuntimeSetup(repository: 'owner/model', revision: revision),
+          resume: resume,
+        );
+        for (final invalid in ['  ', '-PRIVATE', '  --PRIVATE']) {
+          await submit(invalid);
+          expect(store.load().revision, 'working');
+          expect(records.writes, 0);
+          expect(host.downloads + host.resumes, 0);
+          expect(controller.error, contains('revision'));
+          expect(controller.error, isNot(contains('PRIVATE')));
+        }
+        await submit('release/v2');
+        expect(controller.error, isNull);
+        expect(store.load().revision, 'release/v2');
+        expect(records.writes, 1);
+        expect((host.downloads, host.resumes), resume ? (0, 1) : (1, 0));
+      },
+    );
+  }
+
   for (final change in ['select', 'draft', 'stop']) {
     test(
       'manual selection after a failed download scan respects $change',
