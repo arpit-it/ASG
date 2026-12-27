@@ -56,7 +56,9 @@ class NativeModelDownloader {
           destination = command.destination;
         } catch (error) {
           if (_interruption == null) {
-            if (error is DownloadDestinationExists) {
+            if (error is InvalidDownloadParent) {
+              failure = ModelDownloadProgress.invalidParent;
+            } else if (error is DownloadDestinationExists) {
               failure = ModelDownloadProgress.destinationExists;
             }
             rethrow;
