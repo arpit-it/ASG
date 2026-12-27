@@ -479,6 +479,10 @@ class RuntimeSetupController extends BaseController {
     }
   });
 
+  // A trailing space can distinguish two absolute macOS checkpoint paths.
+  static String _cpuCheckpointPath(String path) =>
+      path.startsWith('/') ? path : path.trim();
+
   /// Structural observation. Call invalidateCapabilities when input
   /// context changes; observations never establish compatibility or readiness.
   Future<void> inspectCpuCheckpoint(
@@ -512,7 +516,7 @@ class RuntimeSetupController extends BaseController {
       final report = await (target as CpuCheckpointInspectionHost)
           .inspectCpuCheckpoint(
             RuntimeSetup.pythonExecutable(python),
-            modelPath.trim(),
+            _cpuCheckpointPath(modelPath),
             experimentalCpu: true,
             maxWeightBytes: maxWeightBytes,
           );
@@ -648,7 +652,7 @@ class RuntimeSetupController extends BaseController {
       await (target as CpuRuntimeLaunchHost).startCpuRuntime(
         RuntimeSetup(
           python: RuntimeSetup.pythonExecutable(values.python),
-          modelPath: values.modelPath.trim(),
+          modelPath: _cpuCheckpointPath(values.modelPath),
         ),
         modelId.trim(),
         experimentalCpu: true,
