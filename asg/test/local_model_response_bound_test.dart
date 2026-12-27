@@ -33,12 +33,13 @@ TrackingClient clientFor(
   Stream<List<int>> body, {
   bool sse = false,
   int? length,
+  int status = 200,
 }) => TrackingClient(
   MockClient.streaming((_, request) async {
     await request.drain<void>();
     return http.StreamedResponse(
       body,
-      200,
+      status,
       contentLength: length,
       headers: sse ? {'content-type': 'text/event-stream'} : {},
     );
@@ -101,21 +102,26 @@ void main() {
       }
     },
   );
-  test('declared oversized body rejected before listening', () async {
-    var listened = false;
-    final body = Stream<List<int>>.multi((events) {
-      listened = true;
-      events.close();
-    });
-    final client = clientFor(body, length: limit + 1);
-    final provider = LocalModelProvider(
-      const LocalModelConfig(),
-      client: client,
+  for (final status in [200, 400]) {
+    test(
+      'HTTP $status declared oversized body rejected before listening',
+      () async {
+        var listened = false;
+        final body = Stream<List<int>>.multi((events) {
+          listened = true;
+          events.close();
+        });
+        final client = clientFor(body, length: limit + 1, status: status);
+        final provider = LocalModelProvider(
+          const LocalModelConfig(),
+          client: client,
+        );
+        await expectLater(provider.generate('PRIVATE').join(), oversized);
+        expect(listened, false);
+        expect(client.closed, true);
+      },
     );
-    await expectLater(provider.generate('PRIVATE').join(), oversized);
-    expect(listened, false);
-    expect(client.closed, true);
-  });
+  }
   test(
     'aggregate bytes bound JSON and newline-free SSE before decoding',
     () async {
