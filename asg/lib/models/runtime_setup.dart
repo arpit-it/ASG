@@ -68,6 +68,13 @@ class RuntimeSetup {
   );
 }
 
+// Python whitespace includes four separators and NEL beyond ECMAScript \s.
+final _nonBlankTensorCharacter = RegExp(r'[^\s\u001c-\u001f\u0085\ufeff]');
+
+/// A tensor key must contain something other than whitespace or a BOM.
+/// Test the original name so padded and interior characters stay distinct.
+bool isBlankTensorName(String name) => !_nonBlankTensorCharacter.hasMatch(name);
+
 /// A known MLX loader restriction, independent of Torch compatibility.
 enum MlxCheckpointIssue {
   customModelFile(

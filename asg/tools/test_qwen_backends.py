@@ -17,6 +17,10 @@ from types import SimpleNamespace
 import qwen_backends as backends
 
 CONFIG = {'architectures': ['Qwen3_5ForConditionalGeneration']}
+BLANK_TENSOR_NAMES = (
+    '', '   ', '\t\n', '\u00a0', '\ufeff', '\t\u00a0\ufeff\u3000 ',
+    '\x1c', '\x1d', '\x1e', '\x1f',
+)
 
 
 class DeclaredContextTests(unittest.TestCase):
@@ -444,19 +448,21 @@ class CPUCheckpointTests(unittest.TestCase):
                 index.write_text(json.dumps({'weight_map': {
                     'PRIVATE': 'one.safetensors', key: 'two.safetensors'}}))
 
-            for blank in ('   ', '\t\n', '\u00a0'):
+            for blank in BLANK_TENSOR_NAMES:
                 write_index(blank)
                 for check in (validate_cpu_checkpoint, inspect_cpu_checkpoint):
                     with self.subTest(blank=blank, check=check.__name__):
-                        with self.assertRaises(CPUCheckpointError) as refusal:
+                        with self.assertRaisesRegex(CPUCheckpointError, '^Invalid CPU checkpoint') as refusal:
                             check(folder, 8)
                         self.assertNotIn('PRIVATE', str(refusal.exception))
 
-            write_index(' PRIVATE ')
-            self.assertEqual(validate_cpu_checkpoint(folder, 8), CONFIG)
-            report = inspect_cpu_checkpoint(folder, 8)
-            self.assertEqual((report['weight_bytes'], report['weight_file_count']), (8, 2))
-            self.assertNotIn('PRIVATE', json.dumps(report))
+            for name in (' PRIVATE ', '\ufeffPRIVATE\ufeff', 'PRI\ufeffVATE'):
+                with self.subTest(name=name):
+                    write_index(name)
+                    self.assertEqual(validate_cpu_checkpoint(folder, 8), CONFIG)
+                    report = inspect_cpu_checkpoint(folder, 8)
+                    self.assertEqual((report['weight_bytes'], report['weight_file_count']), (8, 2))
+                    self.assertNotIn('PRIVATE', json.dumps(report))
 
     def test_cpu_metadata_aliases_refused_before_inspection_or_startup_and_retry(self):
         import qwen_server
@@ -903,7 +909,12 @@ class BackendTests(unittest.TestCase):
     def test_managed_checkpoint_metadata_refused_before_selection_and_retry(self):
         import qwen_server
         config = json.dumps(CONFIG).encode()
-        index = b'{"weight_map":{"x":"model.safetensors","y":"model.safetensors"}}'
+
+        def weight_index(name):
+            return json.dumps({'weight_map': {
+                'PRIVATE': 'model.safetensors', name: 'model.safetensors'}}).encode()
+
+        index = weight_index(' PRI\ufeffVATE ')
         bad = [
             (config[:-1] + b',"model_file":"PRIVATE","model_\\u0066ile":null}', index),
             (config[:-1] + b',"nested":[{"a":1,"a":2}]}', index),
@@ -911,6 +922,7 @@ class BackendTests(unittest.TestCase):
             (config, index[:-1] + b',"n":Infinity}'),
             (config, b'{"weight_map":{"t":"missing","\\u0074":"model.safetensors"}}'),
             (config, b'{"weight_map":{" ":"model.safetensors"}}'),
+            *((config, weight_index(name)) for name in BLANK_TENSOR_NAMES),
             (config, b'{"weight_map":{}}'), (config, b'{"weight_map":{"x":1}}'),
             (b'[]', index), (config, b'null'), (b'\xff', index), (config, b'\xff'),
             (config.ljust(1024 ** 2 + 1), index), (config, index.ljust(8 * 1024 ** 2 + 1)),

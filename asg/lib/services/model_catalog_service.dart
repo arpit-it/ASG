@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:http/http.dart' as http;
 
 import '../models/model_catalog.dart';
+import '../models/runtime_setup.dart' show isBlankTensorName;
 import '../models/structured_proposal_json.dart';
 
 const codingModelCatalog = [
@@ -419,7 +420,7 @@ class ModelCatalogService {
         throw const ModelCatalogFailure(ModelCatalogFailure.invalidShards);
       }
       if (map.values.any(undersized.contains)) throw smallWeight;
-      if (map.keys.any((name) => name.trim().isEmpty)) {
+      if (map.keys.any(isBlankTensorName)) {
         throw const ModelCatalogFailure(ModelCatalogFailure.blankTensorName);
       }
     } else if (!names.contains('model.safetensors')) {

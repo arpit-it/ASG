@@ -332,7 +332,7 @@ class NativeRuntimeHost
           );
           final weights = index['weight_map'];
           if (weights is! Map<String, dynamic> ||
-              weights.keys.any((name) => name.trim().isEmpty)) {
+              weights.keys.any(isBlankTensorName)) {
             throw const FormatException('Invalid weight index mapping.');
           }
           for (final name in weights.values) {

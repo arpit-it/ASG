@@ -1634,6 +1634,21 @@ void main() {
   for (final (label, name, shard, guidance) in [
     ('empty name', '', 'model.safetensors', blankName),
     ('whitespace name', ' \t ', 'model.safetensors', blankName),
+    for (final separator in [
+      '\u001c',
+      '\u001d',
+      '\u001e',
+      '\u001f',
+      '\u0085',
+      '\ufeff',
+      '\u3000\u001c\u0085\ufeff',
+    ])
+      (
+        'separator-only ${separator.codeUnits}',
+        separator,
+        'model.safetensors',
+        blankName,
+      ),
     (
       'missing shard',
       'key',
@@ -1661,15 +1676,18 @@ void main() {
             paths.add(r.url.path);
             if (r.url.path.startsWith('/api/')) return response(doc);
             if (r.url.path.endsWith('index.json')) {
-              return response({
+              final index = {
                 'weight_map': {
                   'private.tensor': 'model.safetensors',
                   if (invalid)
                     name: shard
-                  else
+                  else ...{
                     ' private.tensor ': 'model.safetensors',
+                    'private\ufeff.tensor': 'model.safetensors',
+                  },
                 },
-              });
+              };
+              return http.Response.bytes(utf8.encode(jsonEncode(index)), 200);
             }
             return response(config());
           }),
