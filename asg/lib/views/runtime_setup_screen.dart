@@ -118,7 +118,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
   }
 
   RuntimeSetup get values => RuntimeSetup(
-    python: python.text.trim(),
+    python: RuntimeSetup.pythonExecutable(python.text),
     modelPath: folder.text,
     repository: repository.text.trim(),
     downloadParent: destination.text,
@@ -519,7 +519,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                     OutlinedButton(
                       onPressed: _setupAction(
                         () => controller.prepare(
-                          python.text.trim(),
+                          RuntimeSetup.pythonExecutable(python.text),
                           backend: backend,
                         ),
                       ),

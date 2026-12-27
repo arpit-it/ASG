@@ -489,12 +489,10 @@ class NativeRuntimeHost
     }
     await _script('qwen_backends.py');
     final script = await _script('qwen_server.py');
-    final report = await _inspectionReport(python.trim(), [
-      '-B',
-      script,
-      '--capabilities',
-      '--probe-devices',
-    ]);
+    final report = await _inspectionReport(
+      RuntimeSetup.pythonExecutable(python),
+      ['-B', script, '--capabilities', '--probe-devices'],
+    );
     return RuntimeCapabilities.fromJson(report);
   });
 
@@ -522,7 +520,7 @@ class NativeRuntimeHost
       await _script('qwen_backends.py');
       final script = await _script('qwen_server.py');
       final report = CpuCheckpointInspection.fromJson(
-        await _inspectionReport(python.trim(), [
+        await _inspectionReport(RuntimeSetup.pythonExecutable(python), [
           '-B',
           script,
           '--inspect-cpu-checkpoint',
@@ -563,13 +561,10 @@ class NativeRuntimeHost
     }
     try {
       final script = await _script('qwen_backends.py');
-      final output = await _inspectionOutput(python.trim(), [
-        '-B',
-        script,
-        '--prepare',
-        'cpu',
-        '--experimental-cpu',
-      ]);
+      final output = await _inspectionOutput(
+        RuntimeSetup.pythonExecutable(python),
+        ['-B', script, '--prepare', 'cpu', '--experimental-cpu'],
+      );
       if (output.trim() !=
           'cpu runtime dependencies checked; model loading and memory adequacy remain unverified.') {
         throw const FormatException('Invalid CPU preparation report.');

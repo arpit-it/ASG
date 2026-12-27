@@ -436,7 +436,7 @@ void main() {
             'Model repository' => 'another/model',
             'Revision / branch' => 'a' * 40,
             'Download parent folder' => '/picked/folder ',
-            _ => '/picked/python',
+            _ => '/picked/python ',
           };
         }
         await t.pumpAndSettle();

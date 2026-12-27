@@ -457,7 +457,7 @@ class RuntimeSetupController extends BaseController {
     update();
     if (isDisposed || epoch != _discoveryEpoch) return;
     try {
-      final report = await host.discover(python.trim());
+      final report = await host.discover(RuntimeSetup.pythonExecutable(python));
       if (isDisposed || epoch != _discoveryEpoch) return;
       // A memory-only failure must not discard useful dependency/device results.
       ModelHardware memory;
@@ -511,7 +511,7 @@ class RuntimeSetupController extends BaseController {
     try {
       final report = await (target as CpuCheckpointInspectionHost)
           .inspectCpuCheckpoint(
-            python.trim(),
+            RuntimeSetup.pythonExecutable(python),
             modelPath.trim(),
             experimentalCpu: true,
             maxWeightBytes: maxWeightBytes,
@@ -540,7 +540,10 @@ class RuntimeSetupController extends BaseController {
     update();
     if (isDisposed) return;
     try {
-      await host.prepare(python.trim(), backend: backend);
+      await host.prepare(
+        RuntimeSetup.pythonExecutable(python),
+        backend: backend,
+      );
     } catch (_) {
       if (isDisposed) return;
       _status = 'Runtime helper preparation failed.';
@@ -581,7 +584,7 @@ class RuntimeSetupController extends BaseController {
     if (isDisposed) return;
     try {
       await (target as CpuEnvironmentPreparationHost).prepareCpuEnvironment(
-        python.trim(),
+        RuntimeSetup.pythonExecutable(python),
         experimentalCpu: true,
       );
     } catch (_) {
@@ -644,7 +647,7 @@ class RuntimeSetupController extends BaseController {
       if (_startupCancelled) return;
       await (target as CpuRuntimeLaunchHost).startCpuRuntime(
         RuntimeSetup(
-          python: values.python.trim(),
+          python: RuntimeSetup.pythonExecutable(values.python),
           modelPath: values.modelPath.trim(),
         ),
         modelId.trim(),
@@ -896,7 +899,7 @@ class RuntimeSetupController extends BaseController {
       throw StateError(issue);
     }
     final saved = RuntimeSetup(
-      python: values.python.trim(),
+      python: RuntimeSetup.pythonExecutable(values.python),
       modelPath: candidate.path,
       repository: values.repository,
       downloadParent: values.downloadParent,
