@@ -389,11 +389,7 @@ class ModelCatalogService {
     );
     // MLX loads every top-level model*.safetensors, including files
     // outside the index. The listing already gives us their sizes.
-    if (undersized.any(
-      (name) => name.startsWith('model') && !name.contains('/'),
-    )) {
-      throw smallWeight;
-    }
+    if (undersized.any(_mlxWeight)) throw smallWeight;
     if (names.contains('model.safetensors.index.json')) {
       final index = await _json(
         request,
@@ -487,7 +483,7 @@ class ModelCatalogService {
         !RegExp(r'^[a-z0-9.-]{1,80}$').hasMatch(license)) {
       throw const FormatException('Missing license');
     }
-    return ModelCatalogMetadata(
+    final metadata = ModelCatalogMetadata(
       revision: revision,
       license: license,
       architecture: architectures.single as String,
@@ -498,7 +494,19 @@ class ModelCatalogService {
       checkedAt: _now().toUtc(),
       declaredContextTokens: declaredContextTokens,
     );
+    // A valid index alone cannot supply the files MLX discovers by name.
+    if (metadata.runtimeCompatible && !names.any(_mlxWeight)) {
+      throw const ModelCatalogFailure(
+        ModelCatalogFailure.unsupportedWeightPath,
+      );
+    }
+    return metadata;
   }
+
+  static bool _mlxWeight(String name) =>
+      name.startsWith('model') &&
+      name.endsWith('.safetensors') &&
+      !name.contains('/');
 
   // Match tools/download_model.py allowed() for every listed weight. The hub
   // interprets filenames as globs. The downloader reserves local state paths.
