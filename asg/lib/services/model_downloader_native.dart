@@ -84,11 +84,19 @@ class NativeModelDownloader {
       // Bounded incremental framing: arbitrary output cannot grow a line buffer.
       var line = '', overflow = false;
       var metadataRefused = false, receivedProgress = false;
+      var firstLine = true, missingResumeFolder = false;
       final outputDone = Completer<void>(), errorsDone = Completer<void>();
       output = process.stdout.listen(
         (chunk) {
           for (final byte in chunk) {
             if (byte == 10) {
+              // Any second line, including an invalid one, rules this out.
+              missingResumeFolder =
+                  resume &&
+                  firstLine &&
+                  !overflow &&
+                  line == '{"v":1,"event":"missing_resume_folder"}';
+              firstLine = false;
               if (!overflow && _interruption == null) {
                 final parsed = ModelDownloadProgress.parse(line);
                 if (parsed != null) {
@@ -116,7 +124,10 @@ class NativeModelDownloader {
             }
           }
         },
-        onError: (_) {},
+        onError: (_) {
+          firstLine = false;
+          missingResumeFolder = false;
+        },
         onDone: outputDone.complete,
       );
       errors = process.stderr.listen(
@@ -158,10 +169,15 @@ class NativeModelDownloader {
         throw const DownloadInterrupted();
       }
       if (code != 0) {
-        // Only a pre-transfer refusal can promise partial files are unchanged.
-        failure = metadataRefused && !receivedProgress
-            ? ModelDownloadProgress.invalidCheckpointMetadata
-            : progress.problem;
+        // Require the helper's refusal exit and no trailing partial line.
+        if (code == 2 && missingResumeFolder && !overflow && line.isEmpty) {
+          failure = ModelDownloadProgress.missingResumeFolder;
+        } else {
+          // Only a pre-transfer refusal can promise partial files are unchanged.
+          failure = metadataRefused && !receivedProgress
+              ? ModelDownloadProgress.invalidCheckpointMetadata
+              : progress.problem;
+        }
         throw StateError(
           failure ?? 'Download failed. Verify Python dependencies, network, permissions and the matching partial-download destination, then Resume.',
         );

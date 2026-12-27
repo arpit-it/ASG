@@ -22,6 +22,9 @@ class ModelDownloadProgress {
       'Selected Python needs huggingface_hub. Choose an existing MLX environment or install it in your selected environment.';
   static const invalidCheckpointMetadata =
       'Checkpoint metadata is invalid. Choose a complete model or another revision. Any partial files are unchanged.';
+  static const missingResumeFolder =
+      'The partial download folder was not found. Check the Download parent folder '
+      'and repository before resuming. To start a new download, select Download model & validate.';
   static const transferFailure =
       'Download failed. Check Python dependencies, network and destination. Resume retains matching partial files.';
 
@@ -35,7 +38,8 @@ class ModelDownloadProgress {
   }) : problem =
            problem == null ||
                problem == missingDependency ||
-               problem == invalidCheckpointMetadata
+               problem == invalidCheckpointMetadata ||
+               problem == missingResumeFolder
            ? problem
            : transferFailure;
   final DownloadPhase phase;

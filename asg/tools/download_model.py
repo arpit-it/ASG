@@ -26,6 +26,10 @@ class InvalidCheckpointMetadata(ValueError):
     """A checkpoint listing was refused before touching the destination."""
 
 
+class MissingResumeFolder(ValueError):
+    """Resume found no destination, distinct from an existing unowned folder."""
+
+
 def allowed(name):
     # The hub interprets allow_patterns as globs, even for individual files.
     if not isinstance(name, str) or not name or any(c in name for c in '*?[\x00'):
@@ -91,7 +95,7 @@ def prepare_destination(destination, repository, revision, resume):
                 _single_link_file(directory / name)
     else:
         if resume:
-            raise ValueError('No partial download to resume')
+            raise MissingResumeFolder('No partial download to resume')
         destination.mkdir()
         (destination / MARKER).write_text(json.dumps(identity))
 
@@ -258,6 +262,9 @@ def main():
         raise
     try:
         transfer(args.repository, args.revision, Path(args.destination), args.resume, hub)
+    except MissingResumeFolder:
+        print('{"v":1,"event":"missing_resume_folder"}', flush=True)
+        raise SystemExit(2) from None
     except InvalidCheckpointMetadata:
         print('{"v":1,"event":"invalid_checkpoint_metadata"}', flush=True)
         raise SystemExit(2) from None
