@@ -440,13 +440,12 @@ class CPUCheckpointError(ValueError):
     """Sanitized checkpoint failure safe for the explicit CPU CLI boundary."""
 
 
-def _validate_cpu_model_id(value):
+def _is_valid_model_id(value):
     # Match LocalModelConfig.isValidModelId without changing the wire identity.
     # Dart trims the BOM and counts UTF-16 units, including two per astral scalar.
-    if (len(value) > 4096 or not re.search(r'[^\s\ufeff]', value)
-            or re.search(r'[\x00-\x1f\x7f\ud800-\udfff]', value)
-            or len(value.encode('utf-16-le')) > 2 * 4096):
-        raise CPUCheckpointError('Invalid CPU model ID. No model was loaded.')
+    return (len(value) <= 4096 and re.search(r'[^\s\ufeff]', value) is not None
+            and not re.search(r'[\x00-\x1f\x7f\ud800-\udfff]', value)
+            and len(value.encode('utf-16-le')) <= 2 * 4096)
 
 
 def _cpu_checkpoint_details(folder, max_weight_bytes=None):
@@ -696,8 +695,10 @@ def main():
             raise
         raise CPUCheckpointError('CPU checkpoint folder is unavailable; no model was loaded') from None
     model_id = args.model_id if args.model_id is not None else folder.name
-    if args.backend == 'cpu':
-        _validate_cpu_model_id(model_id)
+    if not _is_valid_model_id(model_id):
+        if args.backend == 'cpu':
+            raise CPUCheckpointError('Invalid CPU model ID. No model was loaded.')
+        parser.error('Invalid model ID. No model was loaded.')
     config = (validate_cpu_checkpoint(folder, max_weight_bytes=args.cpu_max_weight_bytes) if args.backend == 'cpu' else
               json.loads((folder / 'config.json').read_text()))
     if args.backend == 'cpu':

@@ -8,7 +8,45 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/models/runtime_setup.dart';
 import 'package:asg/services/runtime_host_native.dart';
 
+class _ManagedHost extends NativeRuntimeHost {
+  _ManagedHost({required super.port, required super.supportDirectory});
+
+  @override
+  bool get supported => true;
+}
+
 void main() {
+  test(
+    'managed model ID is checked before binding or extracting helpers',
+    () async {
+      final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(socket.close);
+      var writes = 0;
+      final host = _ManagedHost(
+        port: socket.port,
+        supportDirectory: () async {
+          writes++;
+          throw StateError('Unexpected helper access');
+        },
+      );
+      for (final id in [
+        ' ',
+        'PRIVATE\tmodel',
+        'model\n',
+        '\udfff',
+        'a' * 4097,
+      ]) {
+        await expectLater(
+          host.start(const RuntimeSetup(python: '/unused'), id),
+          throwsFormatException,
+        );
+      }
+      expect(writes, 0);
+      expect(host.working, isFalse);
+      expect(host.ownsProcess, isFalse);
+    },
+  );
+
   test('native launch forwards exact backend and paths with spaces', () async {
     final support = await Directory.systemTemp.createTemp(
       'asg backend arguments ',
@@ -30,7 +68,7 @@ void main() {
                   "assert args[args.index('--model') + 1] == '/unused model with spaces'\n"
                   "parser = argparse.ArgumentParser()\n"
                   "parser.add_argument('--model-id', required=True)\n"
-                  "assert parser.parse_known_args(args)[0].model_id == 'fixture model'\n"
+                  "assert parser.parse_known_args(args)[0].model_id == ' 模型 🚀 '\n"
                   "pathlib.Path(r'${marker.path}').write_text('validated')\n"
                   "print('validated', flush=True)\ntime.sleep(60)\n",
       );
@@ -46,7 +84,7 @@ void main() {
           modelPath: '/unused model with spaces',
           backend: backend,
         ),
-        'fixture model',
+        ' 模型 🚀 ',
       );
       await activity.timeout(const Duration(seconds: 10));
       expect(await marker.readAsString(), 'validated');

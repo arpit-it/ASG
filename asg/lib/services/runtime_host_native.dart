@@ -220,8 +220,10 @@ class NativeRuntimeHost
 
   @override
   Future<List<ModelCandidate>> scan(String path) => _job(() async {
-    final root = Directory(path.trim());
-    if (!await root.exists()) {
+    // A rescan must inspect the selected directory, even if its name ends
+    // in whitespace and a trimmed sibling exists.
+    final root = Directory(path);
+    if (path.trim().isEmpty || !await root.exists()) {
       throw const FormatException(
         'Select an existing model folder or repository.',
       );
@@ -249,6 +251,18 @@ class NativeRuntimeHost
     for (final folder in directories) {
       final config = File('$folder/config.json');
       if (!await config.exists()) continue;
+      final name = folder.split(Platform.pathSeparator).last;
+      if (!LocalModelConfig.isValidModelId(name)) {
+        result.add(
+          ModelCandidate(
+            path: folder,
+            name: 'Invalid checkpoint name',
+            supported: false,
+            detail: 'The folder name cannot be used as a model ID. Rename the folder and scan again.',
+          ),
+        );
+        continue;
+      }
       try {
         // Metadata follows the same checkpoint boundary as weights/tokenizers.
         // Check before reading: even valid external JSON is not this checkpoint.
@@ -402,7 +416,7 @@ class NativeRuntimeHost
         result.add(
           ModelCandidate(
             path: folder,
-            name: folder.split(Platform.pathSeparator).last,
+            name: name,
             supported: problem == null && known,
             weightBytes: problem == null && known ? weightBytes : null,
             quantized: quantized,
@@ -414,7 +428,7 @@ class NativeRuntimeHost
         result.add(
           ModelCandidate(
             path: folder,
-            name: folder.split(Platform.pathSeparator).last,
+            name: name,
             supported: false,
             detail: error is _ExternalCheckpointMetadata
                 ? 'Linked model metadata outside the checkpoint folder is not supported. Select a self-contained downloaded checkpoint.'
@@ -770,6 +784,9 @@ class NativeRuntimeHost
       throw StateError(
         'Stop the runtime started by this app before starting another.',
       );
+    }
+    if (!LocalModelConfig.isValidModelId(modelId)) {
+      throw const FormatException('Choose a valid model ID before launch.');
     }
     // Reserve/check the fixed managed port before loading any large weights.
     final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, port);

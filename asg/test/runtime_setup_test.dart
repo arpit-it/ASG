@@ -127,6 +127,15 @@ class ScanResultHost extends DownloadRuntimeHost {
   }
 }
 
+class _ManagedIdHost extends ScanResultHost {
+  String? launched;
+
+  @override
+  Future<void> start(RuntimeSetup setup, String modelId) async {
+    launched = modelId;
+  }
+}
+
 class StartRuntimeHost extends FakeRuntimeHost {
   bool fail = true;
   Completer<void>? gate;
@@ -804,6 +813,54 @@ void main() {
       },
     );
   }
+
+  test(
+    'managed model ID from an injected host must be valid before selection',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final host = _ManagedIdHost();
+      final c = await controller(host);
+      addTearDown(c.dispose);
+      ModelCandidate candidate(String id) => ModelCandidate(
+        path: '/same',
+        name: id,
+        supported: true,
+        weightBytes: 1024,
+        detail: 'Fixture',
+      );
+      final valid = candidate(' 模型 🚀 ');
+      for (final invalid in [
+        ' ',
+        '\tPRIVATE',
+        'model\n',
+        '\ud800',
+        'a' * 4097,
+      ]) {
+        final supplied = candidate(invalid);
+        host.result = [supplied];
+        await c.inspect('/models');
+        c.select(supplied);
+        expect(c.selected, isNull);
+        final rejected = c.candidates.single;
+        expect(rejected.supported, isFalse);
+        expect(rejected.weightBytes, isNull);
+        expect(rejected.detail, contains('model ID'));
+        expect(rejected.detail, isNot(contains('PRIVATE')));
+        await c.start(const RuntimeSetup(python: '/unused'));
+        expect(host.launched, isNull);
+        expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+      }
+      host.result = [candidate('bad\tid'), valid];
+      await c.inspect('/models');
+      expect(c.candidates.single.detail, contains('Multiple'));
+      expect(c.selected, isNull);
+      host.result = [valid];
+      await c.inspect('/models');
+      expect(c.selected, same(valid));
+      await c.start(const RuntimeSetup(python: '/unused'));
+      expect(host.launched, valid.name);
+    },
+  );
 
   test(
     'rejected checkpoint requires fresh scan and keeps alternatives',
