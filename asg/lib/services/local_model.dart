@@ -192,6 +192,10 @@ class LocalModelProvider
         .send(request)
         .timeout(const Duration(seconds: 15));
     if (_cancelled) return;
+    if ((response.statusCode == 200 || response.statusCode == 400) &&
+        (response.contentLength ?? 0) > maxResponseBytes) {
+      _responseTooLarge();
+    }
     if (response.statusCode != 200) {
       if (response.statusCode >= 300 && response.statusCode < 400) {
         // Do not await an untrusted redirect body before refusing it.
@@ -219,9 +223,6 @@ class LocalModelProvider
       throw _SafeModelFailure(
         'Local model request failed (HTTP ${response.statusCode}). Check the model ID and streaming runtime.',
       );
-    }
-    if ((response.contentLength ?? 0) > maxResponseBytes) {
-      _responseTooLarge();
     }
     final bodyStream = _boundedResponse(response.stream);
     final mediaType = (response.headers['content-type'] ?? '')
