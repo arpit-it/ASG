@@ -38,6 +38,8 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
       model = TextEditingController();
   final _downloadDraft = ValueNotifier<int>(0);
   final _connectionDraft = ValueNotifier<int>(0);
+  // A reverted edit must still retire queued preparation and launch actions.
+  int _runtimeDraft = 0;
   late String lastPythonText;
   late String lastFolder;
   ModelSource source = ModelSource.local;
@@ -102,6 +104,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
   void pythonChanged() {
     if (python.text == lastPythonText) return;
     lastPythonText = python.text;
+    _runtimeDraft++;
     controller.invalidateCapabilities();
   }
 
@@ -159,12 +162,25 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
             (!resume || controller.canResumeRepository(repository.text)),
       );
 
+  VoidCallback? _prepareAction() {
+    final draft = _runtimeDraft;
+    return _setupAction(
+      () => controller.prepare(
+        RuntimeSetup.pythonExecutable(python.text),
+        backend: backend,
+      ),
+      enabled: () => draft == _runtimeDraft,
+    );
+  }
+
   VoidCallback? _startAction() {
+    final draft = _runtimeDraft;
     final selected = controller.selected;
     if (selected == null) return null;
     return _setupAction(
       () => controller.start(values),
       enabled: () =>
+          draft == _runtimeDraft &&
           identical(selected, controller.selected) &&
           !controller.health.ready &&
           !controller.host.ownsProcess,
@@ -483,7 +499,8 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                   onChanged: controller.busy
                       ? null
                       : (value) {
-                          if (value != null) {
+                          if (value != null && value != backend) {
+                            _runtimeDraft++;
                             controller.invalidateCapabilities();
                             setState(() => backend = value);
                           }
@@ -517,12 +534,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                       child: const Text('Save runtime setup'),
                     ),
                     OutlinedButton(
-                      onPressed: _setupAction(
-                        () => controller.prepare(
-                          RuntimeSetup.pythonExecutable(python.text),
-                          backend: backend,
-                        ),
-                      ),
+                      onPressed: _prepareAction(),
                       child: const Text('Prepare runtime helper'),
                     ),
                     FilledButton.icon(

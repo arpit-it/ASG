@@ -142,6 +142,47 @@ VoidCallback _picker(WidgetTester t, String tooltip) => t
     .onPressed!;
 
 void main() {
+  for (final label in ['Prepare runtime helper', 'Start selected model']) {
+    for (final edit in ['python', 'reverted', 'backend']) {
+      testWidgets('queued runtime $label expires after $edit', (t) async {
+        final host = _SelectionHost();
+        final setup = await _showSelection(t, host);
+        await setup.inspect(fixture.setup.modelPath);
+        await t.pumpAndSettle();
+        final input = t
+            .widget<TextField>(
+              find.byWidgetPredicate(
+                (w) =>
+                    w is TextField &&
+                    w.decoration?.labelText == 'Python executable',
+              ),
+            )
+            .controller!;
+        final old = _scanAction(t, label);
+        if (edit == 'backend') {
+          await t.tap(find.byType(DropdownButtonFormField<RuntimeBackend>));
+          await t.pumpAndSettle();
+          await t.tap(find.text(RuntimeBackend.torch.label).last);
+          await t.pumpAndSettle();
+        } else {
+          final original = input.text;
+          input.text = '/new/python';
+          if (edit == 'reverted') input.text = original;
+        }
+        old();
+        await t.pumpAndSettle();
+        expect(host.preparations, 0);
+        expect(host.ownsProcess, isFalse);
+        final current = _scanAction(t, label);
+        input.selection = const TextSelection.collapsed(offset: 0);
+        current();
+        await t.pumpAndSettle();
+        expect(host.preparations, label.startsWith('Prepare') ? 1 : 0);
+        expect(host.ownsProcess, label.startsWith('Start'));
+      });
+    }
+  }
+
   for (final change in ['retry', 'draft', 'source', 'route']) {
     testWidgets('Retry folder scan respects $change', (t) async {
       final host = _SelectionHost();
