@@ -384,6 +384,15 @@ class ModelCatalogService {
         }
       }
     }
+    // A selected file cannot also be a parent directory. Check the full set
+    // so a child listed before its parent is rejected in the same way.
+    for (final path in transferPaths) {
+      for (final slash in '/'.allMatches(path)) {
+        if (transferPaths.contains(path.substring(0, slash.start))) {
+          throw const ModelCatalogFailure(ModelCatalogFailure.conflictingNames);
+        }
+      }
+    }
     if (weights == 0 || !names.contains('config.json')) {
       throw const ModelCatalogFailure(
         'This repository has no complete model artifacts. Documentation-only GitHub projects are not downloadable checkpoints.',

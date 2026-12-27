@@ -108,6 +108,15 @@ def _verify_artifact(destination, name, size):
         raise ValueError('Downloaded artifact size mismatch')
 
 
+def _has_conflicting_paths(files):
+    # Compare selected files without changing the paths sent to the Hub.
+    paths = {PurePosixPath(name.lower()) for name in files}
+    if len(paths) != len(files):
+        return True
+    # A selected file cannot also be a directory. Check only actual ancestors.
+    return any(parent in paths for path in paths for parent in path.parents)
+
+
 def _has_checkpoint_layout(files, invalid_prefixes):
     # Native discovery scans the root and three visible directory levels.
     # A listed shard can live deeper than its index. Only the final local
@@ -170,9 +179,7 @@ def transfer(repository, revision, destination, resume, hub, emit=print, interva
             if basename.startswith('model'):
                 invalid_prefixes.add(folder + separator)
         files[name] = size
-    # A case-insensitive destination can overwrite one artifact with another.
-    # Compare only selected paths and keep their original spelling for the Hub.
-    if len({name.lower() for name in files}) != len(files):
+    if _has_conflicting_paths(files):
         raise InvalidCheckpointMetadata('Conflicting model file paths')
     if not _has_checkpoint_layout(files, invalid_prefixes):
         raise InvalidCheckpointMetadata('Incomplete checkpoint layout')
