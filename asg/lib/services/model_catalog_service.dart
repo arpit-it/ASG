@@ -385,7 +385,13 @@ class ModelCatalogService {
     const smallWeight = ModelCatalogFailure(
       ModelCatalogFailure.undersizedWeights,
     );
-    if (undersized.contains('model.safetensors')) throw smallWeight;
+    // MLX loads every top-level model*.safetensors, including files
+    // outside the index. The listing already gives us their sizes.
+    if (undersized.any(
+      (name) => name.startsWith('model') && !name.contains('/'),
+    )) {
+      throw smallWeight;
+    }
     if (names.contains('model.safetensors.index.json')) {
       final index = await _json(
         request,

@@ -1985,6 +1985,57 @@ void main() {
     },
   );
   for (final indexed in [false, true]) {
+    test('extra top-level MLX weight size (indexed: $indexed)', () async {
+      final doc = api();
+      final files = doc['siblings'] as List;
+      final extra = {'rfilename': 'model-old.safetensors', 'size': 511};
+      files.add(extra);
+      files.add({'rfilename': 'other.safetensors', 'size': 1});
+      files.add({'rfilename': 'models/model-backup.safetensors', 'size': 1});
+      if (indexed) {
+        files[2]['rfilename'] = 'model-01.safetensors';
+        files.add({'rfilename': 'model.safetensors.index.json', 'size': 20});
+      }
+      final paths = <String>[];
+      final source = ModelCatalogService(
+        client: MockClient((request) async {
+          final path = request.url.path;
+          paths.add(path);
+          if (path.startsWith('/api/')) return response(doc);
+          if (path.endsWith('index.json')) {
+            return response({
+              'weight_map': {'a': 'model-01.safetensors'},
+            });
+          }
+          return response(config());
+        }),
+      );
+      addTearDown(source.close);
+      await expectLater(
+        source.check(entry),
+        throwsA(
+          isA<ModelCatalogFailure>().having(
+            (error) => error.message,
+            'message',
+            ModelCatalogFailure.undersizedWeights,
+          ),
+        ),
+      );
+      expect(paths, ['/api/models/${entry.repository}']);
+
+      paths.clear();
+      extra['size'] = 512;
+      final checked = await source.check(entry);
+      expect(checked.runtimeCompatible, isTrue);
+      expect(checked.weightBytes, 5 * gib + 514);
+      final prefix = '/${entry.repository}/resolve/$revision';
+      expect(paths, [
+        '/api/models/${entry.repository}',
+        if (indexed) '$prefix/model.safetensors.index.json',
+        '$prefix/config.json',
+      ]);
+    });
+
     test('required weight size boundary (indexed: $indexed)', () async {
       final doc = api();
       final files = doc['siblings'] as List;

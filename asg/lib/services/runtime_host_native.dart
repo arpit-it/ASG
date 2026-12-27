@@ -312,6 +312,20 @@ class NativeRuntimeHost
                 FileSystemEntityType.notFound) {
           files.add(standalone);
         }
+        // MLX reads every top-level model*.safetensors, even beside an
+        // index. Include links and non-files so invalid matches fail closed.
+        // Bound this additional listing like the catalog file inventory.
+        var entries = 0;
+        await for (final item in Directory(folder).list(followLinks: false)) {
+          if (++entries > 2000) {
+            problem = 'Too many checkpoint folder entries to verify weights. Select a model folder with at most 2000 entries.';
+            break;
+          }
+          final name = item.path.split(Platform.pathSeparator).last;
+          if (name.startsWith('model') && name.endsWith('.safetensors')) {
+            files.add(name);
+          }
+        }
         if (files.any((name) => !name.endsWith('.safetensors'))) {
           throw const FormatException(
             'Weight index must reference Safetensors shards.',
@@ -362,6 +376,10 @@ class NativeRuntimeHost
               break;
             }
             continue;
+          }
+          if (await FileSystemEntity.type(resolved, followLinks: false) !=
+              FileSystemEntityType.file) {
+            throw const FormatException('Expected a regular weight file.');
           }
           // Hard links have different paths but identify the same file.
           for (final metadata in metadataPaths) {
