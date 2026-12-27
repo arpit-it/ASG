@@ -56,6 +56,111 @@ class _ScanOnlyHost extends FakeRuntimeHost {
 }
 
 void main() {
+  test('a truncated folder listing cannot claim complete weights', () async {
+    final root = await _completeCheckpoint();
+    final host = ScanningRuntimeHost();
+    // Four checkpoint files plus these unrelated entries fill the scan budget.
+    for (var i = 0; i < 1996; i++) {
+      File('${root.path}/extra-$i').createSync();
+    }
+    expect((await host.scan(root.path)).single.weightBytes, 1024);
+    await File('${root.path}/one-more').create();
+    final rejected = (await host.scan(root.path)).single;
+    expect(rejected.supported, isFalse);
+    expect(rejected.weightBytes, isNull);
+    expect(rejected.detail, contains('2000'));
+  });
+
+  for (final indexed in [false, true]) {
+    test('count every top-level MLX weight once (indexed=$indexed)', () async {
+      final root = await _completeCheckpoint();
+      final standalone = File('${root.path}/model.safetensors');
+      if (indexed) {
+        await standalone.rename('${root.path}/model-01.safetensors');
+        await File('${root.path}/model.safetensors.index.json').writeAsString(
+          '{"weight_map":{"a":"model-01.safetensors","b":"model-01.safetensors"}}',
+        );
+      }
+      final extra = File('${root.path}/model-extra.safetensors');
+      await extra.writeAsBytes(List.filled(2048, 0));
+      await File('${root.path}/other.safetensors').writeAsString(_pointer);
+      await File('${root.path}/model.safetensors.tmp').writeAsString(_pointer);
+      final nested = await Directory('${root.path}/backup').create();
+      await File('${nested.path}/model-old.safetensors')
+          .writeAsString(_pointer);
+      final host = ScanningRuntimeHost();
+      final complete = (await host.scan(root.path)).single;
+      expect(complete.supported, isTrue);
+      expect(complete.weightBytes, 3072);
+
+      // Extra weights cannot stand in for the required file.
+      await File('${root.path}/${indexed ? 'model-01' : 'model'}.safetensors')
+          .delete();
+      final missing = (await host.scan(root.path)).single;
+      expect(missing.supported, isFalse);
+      expect(missing.weightBytes, isNull);
+    });
+  }
+
+  test('Start refuses an extra MLX placeholder until a new scan', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final root = await _completeCheckpoint();
+    final host = _ScanOnlyHost();
+    final setup = await controller(host);
+    addTearDown(setup.dispose);
+    await setup.inspect(root.path);
+    expect(setup.selected?.weightBytes, 1024);
+
+    final extra = File('${root.path}/model-old.safetensors');
+    await extra.writeAsString(_pointer);
+    await setup.start(const RuntimeSetup(python: '/python'));
+    expect((host.scans, host.starts, prefs.getKeys().length), (2, 0, 0));
+    expect(setup.selected, isNull);
+    expect(setup.error, contains('Scan'));
+    expect(await extra.readAsString(), _pointer);
+
+    await extra.writeAsBytes(List.filled(512, 0));
+    await setup.inspect(root.path);
+    expect(setup.selected?.weightBytes, 1536);
+    expect(setup.error, isNull);
+    expect(host.starts, 0);
+    expect(prefs.getKeys(), isEmpty);
+  });
+
+  test('an extra MLX directory cannot be a weight', () async {
+    final root = await _completeCheckpoint();
+    await Directory('${root.path}/model-old.safetensors').create();
+    final model = (await ScanningRuntimeHost().scan(root.path)).single;
+    expect(model.supported, isFalse);
+    expect(model.weightBytes, isNull);
+  });
+
+  test('extra MLX links respect containment and metadata boundaries', () async {
+    final root = await _completeCheckpoint();
+    final other = await _completeCheckpoint();
+    final host = ScanningRuntimeHost();
+    final link = Link('${root.path}/model-link.safetensors');
+    await File('${root.path}/tokenizer.json').writeAsString('x' * 1024);
+    for (final target in [
+      '${other.path}/model.safetensors',
+      '${root.path}/missing',
+      '${root.path}/tokenizer.json',
+    ]) {
+      await link.create(target);
+      final rejected = (await host.scan(root.path)).single;
+      expect(rejected.supported, isFalse);
+      expect(rejected.weightBytes, isNull);
+      expect(rejected.detail, isNot(contains('asg-private-tokenizer')));
+      expect(await link.target(), target);
+      await link.delete();
+    }
+    await link.create('${root.path}/model.safetensors');
+    final repaired = (await host.scan(root.path)).single;
+    expect(repaired.supported, isTrue);
+    expect(repaired.weightBytes, 1024);
+  }, skip: Platform.isWindows);
+
   for (final key in ['quantization', 'quantization_config']) {
     test('scanner checks root and text $key for Torch compatibility', () async {
       final root = await _completeCheckpoint();

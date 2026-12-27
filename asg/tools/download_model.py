@@ -16,6 +16,7 @@ ALLOW = ['*.json', '*.safetensors', '*.txt', '*.model', '*.jinja', 'README.md', 
 IGNORE = ['*.py', '*.bin', '*.pt', '*.pth']
 REQUIRED_METADATA = {'config.json', 'tokenizer.json', 'tokenizer_config.json'}
 WEIGHT_INDEX = 'model.safetensors.index.json'
+MIN_WEIGHT_BYTES = 512
 CHECKPOINT_METADATA = REQUIRED_METADATA | {WEIGHT_INDEX}
 MARKER = '.asg-download.json'
 COMMIT = re.compile(r'[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?')
@@ -98,8 +99,8 @@ def _has_checkpoint_layout(files, invalid_prefixes):
     # Native discovery scans the root and three visible directory levels.
     # A listed shard can live deeper than its index. Only the final local
     # scan can verify the actual mapping, contents and architecture.
-    for name in files:
-        if not name.endswith('.safetensors'):
+    for name, size in files.items():
+        if not name.endswith('.safetensors') or size < MIN_WEIGHT_BYTES:
             continue
         prefix = ''
         for part in name.split('/', 3):
@@ -149,6 +150,12 @@ def transfer(repository, revision, destination, resume, hub, emit=print, interva
                 invalid_prefixes.add(folder + separator)
         if type(size) is not int or size < 0:
             continue
+        # MLX sees every model*.safetensors in its own folder, including
+        # unindexed extras. A small file only rules out that candidate.
+        if name.endswith('.safetensors') and size < MIN_WEIGHT_BYTES:
+            folder, separator, basename = name.rpartition('/')
+            if basename.startswith('model'):
+                invalid_prefixes.add(folder + separator)
         files[name] = size
     if not _has_checkpoint_layout(files, invalid_prefixes):
         raise InvalidCheckpointMetadata('Incomplete checkpoint layout')
