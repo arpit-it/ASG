@@ -199,9 +199,12 @@ void main() {
       await store.save(const LocalModelConfig(model: 'active'));
       final c = ModelSettingsController(store);
       await c.savePreset(' First ', first);
+      expect(c.selectedPreset, 'First');
       await c.savePreset('Second', second);
+      expect(c.selectedPreset, 'Second');
       expect(c.presets.map((p) => p.name), ['First', 'Second']);
       await c.savePreset('First', second);
+      expect(c.selectedPreset, 'Second');
       expect(c.presets.first.config.model, 'first');
       expect(c.presetStatus, contains('already exists'));
       expect(c.selectPreset('First')?.model, 'first');
@@ -343,6 +346,9 @@ void main() {
       await c.savePreset('One', first);
       c.selectPreset('One');
       records.fail = true;
+      await c.savePreset('Two', second);
+      expect(c.selectedPreset, 'One');
+      expect(c.presets.single.name, 'One');
       await c.savePreset('One', second, replace: true);
       await c.removePreset();
       expect(c.presets.single.config.model, 'first');
@@ -361,6 +367,7 @@ void main() {
       records.held!.complete();
       await pending;
       expect(c.presets.length, 1); // No post-disposal state publication.
+      expect(c.selectedPreset, 'One');
       await c.savePreset('Three', first);
       expect(store.loadPresets().map((p) => p.name), ['One', 'Two']);
     },
@@ -695,6 +702,14 @@ void main() {
           find.widgetWithText(OutlinedButton, 'Save new preset'),
         );
         expect(store.loadPresets().single.config.model, 'draft');
+        expect(
+          tester
+              .widget<DropdownButton<String>>(
+                find.byType(DropdownButton<String>),
+              )
+              .value,
+          'x' * 64,
+        );
         await tapVisible(find.byType(DropdownButton<String>));
         await tester.tap(find.text('x' * 64).last);
         await tester.pumpAndSettle();
