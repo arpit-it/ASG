@@ -10,6 +10,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../models/local_model_config.dart';
 import '../models/runtime_setup.dart';
 import '../models/structured_proposal_json.dart';
 import '../models/runtime_capabilities.dart';
@@ -718,7 +719,7 @@ class NativeRuntimeHost
     if (!experimentalCpu ||
         setup.python.trim().isEmpty ||
         setup.modelPath.trim().isEmpty ||
-        modelId.trim().isEmpty ||
+        !LocalModelConfig.isValidModelId(modelId) ||
         threads < 1 ||
         threads > 32 ||
         (maxWeightBytes != null &&
@@ -786,8 +787,8 @@ class NativeRuntimeHost
       setup.modelPath,
       '--port',
       '$port',
-      '--model-id',
-      modelId,
+      // Keep IDs such as --help literal when argparse reads the launch options.
+      '--model-id=$modelId',
       '--parent-pid',
       '$pid',
     ], runInShell: false);

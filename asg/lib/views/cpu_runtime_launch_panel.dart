@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 
 import '../controllers/runtime_setup_controller.dart';
+import '../models/local_model_config.dart';
 import '../models/runtime_setup.dart';
 
 /// Session-only consent to a controlled CPU launch, separate from saved setup.
@@ -30,6 +31,8 @@ class _CpuRuntimeLaunchPanelState extends State<CpuRuntimeLaunchPanel>
   final deadline = TextEditingController(text: '180');
   final threads = TextEditingController(text: '2');
   bool consent = false;
+
+  bool get validModelId => LocalModelConfig.isValidModelId(model.text);
 
   int? get threadCount => int.tryParse(threads.text.trim());
   bool get validThreads =>
@@ -93,7 +96,7 @@ class _CpuRuntimeLaunchPanelState extends State<CpuRuntimeLaunchPanel>
         validThreads &&
         widget.python.text.trim().isNotEmpty &&
         checkpoint.text.trim().isNotEmpty &&
-        model.text.trim().isNotEmpty;
+        validModelId;
 
     return Card(
       child: ExpansionTile(
@@ -117,9 +120,11 @@ class _CpuRuntimeLaunchPanelState extends State<CpuRuntimeLaunchPanel>
           TextField(
             controller: model,
             enabled: !c.busy,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'CPU launch model ID',
-              border: OutlineInputBorder(),
+              errorText: model.text.isEmpty || validModelId ? null : 'Enter a valid model ID (1–4096 UTF-16 units, no control characters).',
+              errorMaxLines: 4,
+              border: const OutlineInputBorder(),
             ),
           ),
           const SizedBox(height: 12),

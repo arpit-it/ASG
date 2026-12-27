@@ -585,7 +585,7 @@ class RuntimeSetupController extends BaseController {
     if (!experimentalCpu ||
         values.python.trim().isEmpty ||
         values.modelPath.trim().isEmpty ||
-        modelId.trim().isEmpty ||
+        !LocalModelConfig.isValidModelId(modelId) ||
         threads < 1 ||
         threads > 32 ||
         (maxWeightBytes != null &&

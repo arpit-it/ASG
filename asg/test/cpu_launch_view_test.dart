@@ -83,6 +83,39 @@ void main() {
       },
     );
   }
+  testWidgets('CPU model ID blocks a retained launch until corrected', (
+    t,
+  ) async {
+    final host = fixture.CpuLaunchRuntimeHost();
+    await open(t, host);
+    await inputs(t);
+    final retained = t.widget<OutlinedButton>(launch).onPressed!;
+    final id = field('CPU launch model ID');
+    final model = t.widget<TextField>(id).controller!;
+    final panel = t.widget<CpuRuntimeLaunchPanel>(
+      find.byType(CpuRuntimeLaunchPanel),
+    );
+    for (final invalid in ['PRIVATE\tmodel', '\nmodel', ' ', 'a' * 4097]) {
+      model.text = invalid;
+      retained();
+      await t.pumpAndSettle();
+      expect(t.widget<OutlinedButton>(launch).onPressed, isNull);
+      final error = t.widget<TextField>(id).decoration!.errorText;
+      expect(error, contains('4096'));
+      expect(error, isNot(contains('PRIVATE')));
+      expect(panel.controller.error, isNull);
+      expect(host.launches, 0);
+    }
+
+    model.text = ' 模型 🚀 ';
+    await t.pumpAndSettle();
+    expect(t.widget<TextField>(id).decoration!.errorText, isNull);
+    await t.tap(launch);
+    await t.pumpAndSettle();
+    expect(host.launches, 1);
+    expect(host.model, '模型 🚀');
+  });
+
   testWidgets('retained launch rejects invalid weight limit', (t) async {
     final host = fixture.CpuLaunchRuntimeHost();
     await open(t, host);
