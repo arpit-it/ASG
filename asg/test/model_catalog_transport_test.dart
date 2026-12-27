@@ -271,6 +271,76 @@ void main() {
       },
     );
   }
+  for (final config in [false, true]) {
+    final stage = config ? 'pinned config' : 'search';
+    testWidgets('$stage discards declared overflow without waiting for bytes', (
+      tester,
+    ) async {
+      final client = _Client();
+      final service = ModelCatalogService(client: client);
+      addTearDown(service.close);
+      final entry = codingModelCatalog.first;
+      final failure = expectLater(
+        config ? service.check(entry) : service.search('Qwen'),
+        throwsA(
+          isA<ModelCatalogFailure>().having(
+            (error) => error.message,
+            'guidance',
+            'Model metadata exceeds the supported size.',
+          ),
+        ),
+      );
+      if (config) {
+        final listing = {
+          'id': entry.repository,
+          'sha': 'a' * 40,
+          'siblings': [
+            for (final name in [
+              'config.json',
+              'tokenizer.json',
+              'tokenizer_config.json',
+              'model.safetensors',
+            ])
+              {'rfilename': name, 'size': 512},
+          ],
+        };
+        client.headers.single.complete(
+          http.StreamedResponse(
+            Stream.value(utf8.encode(jsonEncode(listing))),
+            200,
+          ),
+        );
+        await tester.pump();
+        expect(client.paths.last, endsWith('/config.json'));
+      }
+      final body = _Body(failCancellation: true);
+      final limit = (config ? 1 : 2) * 1024 * 1024;
+      client.headers.last.complete(
+        http.StreamedResponse(
+          body.stream.stream,
+          200,
+          contentLength: limit + 1,
+        ),
+      );
+      await tester.pump();
+      final immediate = body.cancellations;
+      unawaited(body.stream.close());
+      await tester.pump();
+      await failure;
+      expect(immediate, 1);
+      expect(client.closes, 1);
+      final retry = service.search('Qwen');
+      client.headers.last.complete(
+        http.StreamedResponse(
+          Stream.value(utf8.encode('[]'.padRight(2 * 1024 * 1024))),
+          200,
+          contentLength: 2 * 1024 * 1024,
+        ),
+      );
+      await tester.pump();
+      expect(await retry, isEmpty);
+    });
+  }
   testWidgets('idle and oversized bodies cancel; retry succeeds', (
     tester,
   ) async {
