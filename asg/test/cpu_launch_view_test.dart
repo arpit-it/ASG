@@ -62,6 +62,51 @@ Future<void> inputs(WidgetTester t) async {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  for (final change in [
+    'checkpoint',
+    'python',
+    'reverted',
+    'consent',
+    'threads',
+  ]) {
+    testWidgets('queued CPU launch retires after $change', (t) async {
+      final host = fixture.CpuLaunchRuntimeHost();
+      await open(t, host);
+      await inputs(t);
+      final old = t.widget<OutlinedButton>(launch).onPressed!;
+      final panel = t.widget<CpuRuntimeLaunchPanel>(
+        find.byType(CpuRuntimeLaunchPanel),
+      );
+      final path = t
+          .widget<TextField>(field('CPU launch checkpoint folder'))
+          .controller!;
+      if (change == 'consent') {
+        await reveal(t, consent);
+        for (var i = 0; i < 2; i++) {
+          await t.tap(consent);
+          await t.pumpAndSettle();
+        }
+      } else if (change == 'python') {
+        panel.python.text = '/other/python';
+      } else if (change == 'threads') {
+        t.widget<TextField>(field('CPU launch threads')).controller!.text = '4';
+      } else {
+        final previous = path.text;
+        path.text = '/other/checkpoint';
+        if (change == 'reverted') path.text = previous;
+      }
+      old();
+      await t.pumpAndSettle();
+      expect(host.launches, 0);
+      await reveal(t, launch);
+      final current = t.widget<OutlinedButton>(launch).onPressed!;
+      path.selection = const TextSelection.collapsed(offset: 1);
+      current();
+      await t.pumpAndSettle();
+      expect(host.launches, 1);
+    });
+  }
+
   for (final closing in [false, true]) {
     testWidgets(
       'queued CPU launch ignores a ${closing ? 'closing' : 'covered'} route',

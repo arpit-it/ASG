@@ -59,17 +59,49 @@ class _CpuRuntimeLaunchPanelState extends State<CpuRuntimeLaunchPanel>
   @override
   void initState() {
     super.initState();
+    widget.python.addListener(refresh);
     checkpoint.addListener(refresh);
     model.addListener(refresh);
     ceiling.addListener(refresh);
     deadline.addListener(refresh);
     threads.addListener(refresh);
+    _previous = _inputs;
   }
 
-  void refresh() => setState(() {});
+  // A queued action belongs to the draft that displayed it. Edits followed
+  // by a revert still retire it, while caret movement leaves it usable.
+  int _generation = 0;
+  Object get _inputs => (
+    widget.python.text,
+    checkpoint.text,
+    model.text,
+    ceiling.text,
+    deadline.text,
+    threads.text,
+  );
+  late Object _previous;
+
+  void refresh() {
+    final current = _inputs;
+    if (_previous == current) return;
+    _previous = current;
+    setState(() => _generation++);
+  }
+
+  @override
+  void didUpdateWidget(CpuRuntimeLaunchPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.python != widget.python) {
+      oldWidget.python.removeListener(refresh);
+      widget.python.addListener(refresh);
+      _previous = _inputs;
+      _generation++;
+    }
+  }
 
   @override
   void dispose() {
+    widget.python.removeListener(refresh);
     checkpoint.dispose();
     model.dispose();
     ceiling.dispose();
@@ -82,7 +114,9 @@ class _CpuRuntimeLaunchPanelState extends State<CpuRuntimeLaunchPanel>
   Widget build(BuildContext context) {
     super.build(context);
     final c = widget.controller;
+    final generation = _generation;
     bool canLaunch() =>
+        generation == _generation &&
         mounted &&
         identical(c, widget.controller) &&
         !c.isDisposed &&
@@ -189,7 +223,10 @@ class _CpuRuntimeLaunchPanelState extends State<CpuRuntimeLaunchPanel>
             value: consent,
             onChanged: c.busy
                 ? null
-                : (v) => setState(() => consent = v ?? false),
+                : (v) => setState(() {
+                    consent = v ?? false;
+                    _generation++;
+                  }),
           ),
           OutlinedButton.icon(
             onPressed: !canLaunch()
