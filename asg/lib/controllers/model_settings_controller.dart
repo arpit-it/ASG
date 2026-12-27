@@ -323,11 +323,15 @@ class ModelSettingsController extends BaseController {
       update();
       return;
     }
-    await _writePresets([
-      for (final p in _presets)
-        if (p.name != preset.name) p,
-      preset,
-    ], 'Connection preset saved. Active settings are unchanged.');
+    await _writePresets(
+      [
+        for (final p in _presets)
+          if (p.name != preset.name) p,
+        preset,
+      ],
+      'Connection preset saved. Active settings are unchanged.',
+      selectNewPreset: replace ? null : preset.name,
+    );
   }
 
   Future<void> removePreset() async {
@@ -348,6 +352,7 @@ class ModelSettingsController extends BaseController {
     List<ModelConnectionPreset> next,
     String message, {
     bool clearPendingObservation = false,
+    String? selectNewPreset,
   }) async {
     busy = true;
     update();
@@ -364,6 +369,8 @@ class ModelSettingsController extends BaseController {
       );
       if (isDisposed) return;
       _presets = List.unmodifiable(next);
+      // Saving this draft does not restore it or discard a completed test.
+      if (selectNewPreset != null) selectedPreset = selectNewPreset;
       if (clearPendingObservation) {
         _pendingObservation = null;
         _testedConfig = null;

@@ -392,6 +392,42 @@ void main() {
     expect(cleared.profileNotes, isNull);
     expect(cleared.testObservation!.profileNotes!.toJson(), notes.toJson());
   });
+  test('a confirmed copy receives its own explicit observation', () async {
+    await store.save(const LocalModelConfig(model: 'active'));
+    await controller.saveProfileNotes(
+      config,
+      const ModelProfileNotes(revision: 'original'),
+    );
+    final original = store.loadPresets().single.toJson();
+    records.held = Completer<void>();
+    final seen = <(bool, int, String?)>[];
+    void observe() => seen.add((
+      controller.busy,
+      controller.presets.length,
+      controller.selectedPreset,
+    ));
+    controller.addListener(observe);
+    final saving = controller.savePreset(
+      ' Copy ',
+      config,
+      profileNotes: const ModelProfileNotes(revision: 'copy'),
+    );
+    expect(controller.selectedPreset, 'Selected');
+    records.held!.complete();
+    await saving;
+    controller.removeListener(observe);
+    expect(seen, [(true, 1, 'Selected'), (false, 2, 'Copy')]);
+
+    await complete();
+    expect(store.loadPresets().last.testObservation, isNull);
+    expect(controller.canSaveTestObservation(config), isTrue);
+    await controller.saveTestObservation(config);
+    final saved = store.loadPresets();
+    expect(saved.first.toJson(), original);
+    expect(saved.last.testObservation?.profileNotes?.revision, 'copy');
+    expect(store.load().model, 'active');
+  });
+
   test('unselected or unmatched draft cannot inherit preset notes', () async {
     await controller.saveProfileNotes(
       config,
@@ -409,7 +445,9 @@ void main() {
     await probe.output.close();
     await pending;
     await controller.savePreset('Different', other);
-    controller.selectedPreset = 'Different';
+    expect(controller.selectedPreset, 'Different');
+    expect(store.loadPresets().last.testObservation, isNull);
+    expect(controller.canSaveTestObservation(other), isTrue);
     await controller.saveTestObservation(other);
     expect(store.loadPresets().last.testObservation!.profileNotes, isNull);
   });
