@@ -49,10 +49,12 @@ Future<void> _writeCheckpointFiles(Directory root) async {
 class _ScanOnlyHost extends FakeRuntimeHost {
   final _scanner = ScanningRuntimeHost();
   int scans = 0, starts = 0;
+  void Function()? onScan;
 
   @override
   Future<List<ModelCandidate>> scan(String path) {
     scans++;
+    onScan?.call();
     return _scanner.scan(path);
   }
 
@@ -166,6 +168,160 @@ void main() {
       expect(missing.weightBytes, isNull);
     });
   }
+
+  for (final backend in [RuntimeBackend.mlx, RuntimeBackend.auto]) {
+    final launch = RuntimeSetup(python: '/unused', backend: backend);
+    final quantized = backend == RuntimeBackend.auto;
+    test(
+      'MLX admission rechecks model_file without changing setup for $backend',
+      () async {
+        const key = 'studio.runtimeSetup.v1';
+        final saved = jsonEncode(
+          const RuntimeSetup(modelPath: '/working').toJson(),
+        );
+        SharedPreferences.setMockInitialValues({key: saved});
+        final prefs = await SharedPreferences.getInstance();
+        final root = await _completeCheckpoint(folderName: 'selected');
+        final other = await Directory('${root.parent.path}/alternative')
+            .create();
+        await _writeCheckpointFiles(other);
+        final fields = {
+          'text_config': {
+            if (quantized) 'quantization_config': {'bits': 4},
+            'model_file': 'ignored',
+          },
+        };
+        await _writeConfig(root, fields);
+        final host = _ScanOnlyHost();
+        final setup = await controller(host);
+        addTearDown(setup.dispose);
+        final before = setup.setup;
+        await setup.inspect(root.parent.path);
+        setup.select(setup.candidates.singleWhere((m) => m.name == 'selected'));
+        expect(setup.selected?.quantized, quantized);
+
+        for (final marker in ['PRIVATE_module.py', false, '']) {
+          await _writeConfig(root, {...fields, 'model_file': marker});
+          await setup.start(launch);
+          expect(host.starts, 0);
+          expect(prefs.getString(key), saved);
+          expect(setup.setup, same(before));
+          expect(setup.selected?.mlxIssue, MlxCheckpointIssue.customModelFile);
+          expect(setup.error, contains('model_file'));
+          expect(setup.error, isNot(contains('PRIVATE')));
+          expect(
+            setup.candidates.any((m) => m.name == 'alternative' && m.supported),
+            isTrue,
+          );
+        }
+
+        await _writeConfig(root, {...fields, 'model_file': null});
+        await setup.inspect(root.path);
+        expect(setup.error, isNull);
+        expect(host.starts, 0);
+        await setup.start(launch);
+        expect(host.starts, 1);
+        expect(setup.setup.backend, backend);
+      },
+    );
+
+    test('MLX admission needs a real top-level weight for $backend', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final root = await _completeCheckpoint();
+      await _writeConfig(root, {
+        if (quantized) 'quantization': {'bits': 4},
+      });
+      final host = _ScanOnlyHost();
+      final setup = await controller(host);
+      addTearDown(setup.dispose);
+      await setup.inspect(root.path);
+      // An indexed path can match the prefix and suffix without matching the
+      // loader's directory listing. The weight size remains unchanged.
+      await Directory('${root.path}/model-parts').create();
+      final nested = await File('${root.path}/model.safetensors')
+          .rename('${root.path}/model-parts/model-1.safetensors');
+      final index = File('${root.path}/model.safetensors.index.json');
+      await index.writeAsString(
+        '{"weight_map":{"w":"model-parts/model-1.safetensors"}}',
+      );
+      await setup.start(launch);
+      expect((host.scans, host.starts, prefs.getKeys().length), (2, 0, 0));
+      expect(setup.selected?.mlxIssue, MlxCheckpointIssue.missingWeights);
+      expect(setup.error, contains('model*.safetensors'));
+      await nested.rename('${root.path}/model-1.safetensors');
+      await index.writeAsString('{"weight_map":{"w":"model-1.safetensors"}}');
+      await setup.inspect(root.path);
+      expect(setup.selected?.weightBytes, 1024);
+      await setup.start(launch);
+      expect(host.starts, 1);
+    });
+  }
+
+  test(
+    'MLX admission checks resolved parent folders for glob characters',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      for (final character in ['*', '?', '[']) {
+        final root = await _completeCheckpoint(folderName: 'PRIVATE$character');
+        final child = await Directory('${root.path}/model').create();
+        await _writeCheckpointFiles(child);
+        final alias = await Link('${root.parent.path}/alias')
+            .create(child.path);
+        final host = _ScanOnlyHost();
+        final setup = await controller(host);
+        addTearDown(setup.dispose);
+        await setup.inspect(alias.path);
+        expect(setup.selected?.name, 'model');
+        await setup.start(const RuntimeSetup(backend: RuntimeBackend.mlx));
+        expect((host.starts, prefs.getKeys().length), (0, 0));
+        expect(setup.selected?.mlxIssue, MlxCheckpointIssue.wildcardFolder);
+        expect(setup.error, contains('wildcard'));
+        expect(setup.error, isNot(contains('PRIVATE')));
+      }
+    },
+    skip: Platform.isWindows,
+  );
+
+  test(
+    'MLX admission leaves unquantized Torch and Auto choices intact',
+    () async {
+      final root = await _completeCheckpoint();
+      await _writeConfig(root, {'model_file': false});
+      for (final backend in [RuntimeBackend.torch, RuntimeBackend.auto]) {
+        SharedPreferences.setMockInitialValues({});
+        final host = _ScanOnlyHost();
+        final setup = await controller(host);
+        addTearDown(setup.dispose);
+        await setup.inspect(root.path);
+        expect(setup.selected?.quantized, isFalse);
+        await setup.start(RuntimeSetup(python: '/unused', backend: backend));
+        expect(host.starts, 1);
+        expect(setup.setup.backend, backend);
+      }
+    },
+  );
+
+  test(
+    'MLX admission cannot restore a selection retired during rescan',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final root = await _completeCheckpoint();
+      final host = _ScanOnlyHost();
+      final setup = await controller(host);
+      addTearDown(setup.dispose);
+      await setup.inspect(root.path);
+      await _writeConfig(root, {'model_file': false});
+      host.onScan = setup.modelFolderChanged;
+      await setup.start(const RuntimeSetup(backend: RuntimeBackend.mlx));
+      expect(setup.selected, isNull);
+      expect(setup.candidates, isEmpty);
+      expect(setup.status, contains('Scan the new folder'));
+      expect((host.starts, prefs.getKeys().length), (0, 0));
+    },
+  );
 
   test('Start refuses an extra MLX placeholder until a new scan', () async {
     SharedPreferences.setMockInitialValues({});

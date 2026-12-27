@@ -68,6 +68,22 @@ class RuntimeSetup {
   );
 }
 
+/// A known MLX loader restriction, independent of Torch compatibility.
+enum MlxCheckpointIssue {
+  customModelFile(
+    'MLX requires a built-in architecture. Choose a checkpoint without a custom model_file.',
+  ),
+  wildcardFolder(
+    'Choose an MLX checkpoint path without wildcard characters (*, ? or [) and scan again.',
+  ),
+  missingWeights(
+    'MLX requires top-level model*.safetensors weights. Select a complete checkpoint and scan again.',
+  );
+
+  const MlxCheckpointIssue(this.guidance);
+  final String guidance;
+}
+
 class ModelCandidate {
   const ModelCandidate({
     required this.path,
@@ -76,6 +92,7 @@ class ModelCandidate {
     required this.detail,
     this.quantized,
     this.weightBytes,
+    this.mlxIssue,
   });
   final String path, name, detail;
   final bool supported;
@@ -85,6 +102,21 @@ class ModelCandidate {
 
   /// Distinct validated weight files on disk, not runtime memory or model fit.
   final int? weightBytes;
+
+  /// Null also covers hosts that have not checked MLX-specific restrictions.
+  final MlxCheckpointIssue? mlxIssue;
+
+  /// Known format restrictions only. Auto picks by dependency availability,
+  /// so an MLX issue alone cannot rule out unquantized Torch weights.
+  String? formatIssue(RuntimeBackend backend) => switch (backend) {
+    RuntimeBackend.mlx => mlxIssue?.guidance,
+    RuntimeBackend.auto => quantized == true ? mlxIssue?.guidance : null,
+    RuntimeBackend.torch when quantized == true =>
+      mlxIssue == null
+          ? 'Torch/MPS requires unquantized weights. Select compatible weights or explicitly choose MLX.'
+          : 'Torch/MPS requires unquantized weights. Select a different checkpoint.',
+    RuntimeBackend.torch => null,
+  };
 }
 
 class RuntimeHealth {

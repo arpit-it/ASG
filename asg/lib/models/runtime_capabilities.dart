@@ -133,9 +133,8 @@ class BackendCapability {
     if (!model.supported || model.quantized == null) {
       return 'Model compatibility unknown: rescan a complete checkpoint.';
     }
-    if (backend == RuntimeBackend.torch && model.quantized!) {
-      return 'Incompatible metadata: Torch/MPS requires unquantized weights. Select compatible weights or explicitly choose MLX.';
-    }
+    final issue = model.formatIssue(backend);
+    if (issue != null) return 'Incompatible metadata. $issue';
     return 'Model metadata passes the backend format restriction. Actual model load and memory adequacy remain unverified.';
   }
 }
