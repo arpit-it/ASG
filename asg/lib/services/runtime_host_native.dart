@@ -270,17 +270,26 @@ class NativeRuntimeHost
           throw const _ExternalCheckpointMetadata();
         }
         final data = await _checkpointMetadata(config, 1024 * 1024);
-        // Torch requires unquantized weights in both the model and text tower.
-        final text = data['text_config'];
-        if (data.containsKey('text_config') && text is! Map<String, dynamic>) {
+        // Match declared_context_limit in qwen_backends.py. A missing text
+        // limit stays unknown even when the outer model declares one.
+        final text = data.containsKey('text_config')
+            ? data['text_config']
+            : data;
+        if (text is! Map<String, dynamic>) {
           throw const FormatException('Invalid text configuration.');
         }
+        if (text.containsKey('max_position_embeddings')) {
+          final limit = text['max_position_embeddings'];
+          if (limit is! int || limit < 1) {
+            throw const FormatException('Invalid declared context limit.');
+          }
+        }
+        // Torch requires unquantized weights in both the model and text tower.
         final quantized =
             data['quantization'] != null ||
             data['quantization_config'] != null ||
-            (text is Map<String, dynamic> &&
-                (text['quantization'] != null ||
-                    text['quantization_config'] != null));
+            text['quantization'] != null ||
+            text['quantization_config'] != null;
         final architecture = data['architectures'];
         final known =
             architecture is List &&
