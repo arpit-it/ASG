@@ -1451,15 +1451,22 @@ void main() {
     () async {
       final host = DelayedCpuStopHost()..ownsProcess = true;
       final c = await controller(host, api: connection(ready: () => false));
+      final other = await controller(host);
       addTearDown(c.dispose);
+      addTearDown(other.dispose);
       final stopping = c.stop();
       expect(host.ownsProcess, isFalse);
       await c.startCpuRuntime(cpuValues, 'model', experimentalCpu: true);
+      await other.startCpuRuntime(cpuValues, 'model', experimentalCpu: true);
       expect(host.launches, 0);
       host.release.complete();
       await stopping;
-      await c.startCpuRuntime(cpuValues, 'model', experimentalCpu: true);
+      await other.startCpuRuntime(cpuValues, 'model', experimentalCpu: true);
       expect(host.launches, 1);
+      await other.stop();
+      await c.startCpuRuntime(cpuValues, 'model', experimentalCpu: true);
+      expect(host.launches, 2);
+      await c.stop();
     },
   );
 
@@ -1954,6 +1961,51 @@ void main() {
     );
   }
 
+  for (final refreshAgain in [false, true]) {
+    test(
+      'Stop on another screen retires old health refreshAgain=$refreshAgain',
+      () async {
+        final host = FakeRuntimeHost()..ownsProcess = true;
+        final stopper = await controller(host);
+        final old = Completer<http.Response>();
+        final latest = Completer<http.Response>();
+        var requests = 0;
+        final observer = await controller(
+          host,
+          api: RuntimeConnection(
+            client: MockClient(
+              (_) => ++requests == 1 ? old.future : latest.future,
+            ),
+          ),
+        );
+        addTearDown(stopper.dispose);
+        addTearDown(observer.dispose);
+        final pending = observer.refresh();
+        await Future<void>.delayed(Duration.zero);
+        expect(requests, 1);
+        await stopper.stop();
+        expect(host.ownsProcess, isFalse);
+        final next = refreshAgain ? observer.refresh() : null;
+        await Future<void>.delayed(Duration.zero);
+        old.complete(
+          http.Response('{"status":"ready","model":"obsolete"}', 200),
+        );
+        await pending;
+        expect(observer.health.model, isNot('obsolete'));
+        expect(requests, refreshAgain ? 2 : 1);
+        final retry = observer.refresh();
+        latest.complete(
+          http.Response('{"status":"error","model":"stopped"}', 200),
+        );
+        if (next != null) await next;
+        await retry;
+        expect(requests, 2);
+        expect(observer.health.ready, isFalse);
+        expect(observer.health.model, 'stopped');
+      },
+    );
+  }
+
   test('failed Stop leaves current pending health check valid', () async {
     final response = Completer<http.Response>();
     var requests = 0;
@@ -2417,6 +2469,120 @@ void main() {
       c.dispose();
     },
   );
+  for (final cpu in [false, true]) {
+    for (final shared in [false, true]) {
+      test(
+        'retained Stop ignores replacement runtime cpu=$cpu shared=$shared',
+        () async {
+          final host = CpuLaunchRuntimeHost()..ownsProcess = true;
+          final c = await controller(
+            host,
+            api: connection(ready: () => host.ownsProcess, path: '/models'),
+          );
+          final other = await controller(host);
+          addTearDown(c.dispose);
+          addTearDown(other.dispose);
+          final retained = shared ? other.stop : c.stop;
+          await c.stop();
+          expect(host.stops, 1);
+
+          const setup = RuntimeSetup(python: '/python');
+          if (cpu) {
+            await c.startCpuRuntime(cpuValues, 'model', experimentalCpu: true);
+          } else {
+            await c.inspect('/models');
+            await c.start(setup);
+          }
+          expect(c.error, isNull);
+          expect(host.ownsProcess, isTrue);
+          final current = c.stop;
+          final status = c.status;
+          await retained();
+          expect(host.stops, 1);
+          expect(host.ownsProcess, isTrue);
+          expect(c.status, status);
+
+          // A competing launch refused while owned must leave Stop usable.
+          await other.inspect('/models');
+          await other.start(setup);
+          expect(other.error, contains('already running'));
+          await other.startCpuRuntime(
+            cpuValues,
+            'model',
+            experimentalCpu: true,
+          );
+          expect(other.error, contains('already running'));
+          await current();
+          expect(host.stops, 2);
+          expect(host.ownsProcess, isFalse);
+        },
+      );
+    }
+  }
+
+  for (final corrupt in [true, false]) {
+    test(
+      'pending CPU Stop survives another setup launch corrupt=$corrupt',
+      () async {
+        final host = CpuLaunchRuntimeHost()..gate = Completer<void>();
+        final c = await controller(host);
+        final other = await controller(
+          host,
+          api: connection(ready: () => host.ownsProcess, path: '/models'),
+        );
+        addTearDown(c.dispose);
+        addTearDown(other.dispose);
+        await other.inspect('/models');
+        final pending = c.startCpuRuntime(
+          cpuValues,
+          'model',
+          experimentalCpu: true,
+        );
+        final current = c.stop;
+        if (corrupt) {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('studio.localModel.v1', '{');
+        }
+        await other.start(const RuntimeSetup(python: '/python'));
+        await current();
+        host.gate!.complete();
+        await pending;
+        expect(host.ownsProcess, isFalse);
+        expect(host.stops, 1);
+        expect(
+          other.error,
+          contains(corrupt ? 'Restore valid settings' : 'already starting'),
+        );
+        await other.startCpuRuntime(cpuValues, 'model', experimentalCpu: true);
+        expect(host.ownsProcess, isTrue);
+        await other.stop();
+      },
+    );
+  }
+
+  test('retained Stop ignores replacement startup revalidation', () async {
+    final host = DelayedStartupHost()..ownsProcess = true;
+    final c = await controller(
+      host,
+      api: connection(ready: () => host.ownsProcess, path: '/models'),
+    );
+    addTearDown(c.dispose);
+    final retained = c.stop;
+    await c.stop();
+    await c.inspect('/models');
+    host.scanGate = Completer<void>();
+    final pending = c.start(const RuntimeSetup(python: '/python'));
+    await host.entered.future;
+    await retained();
+    host.scanGate!.complete();
+    await pending;
+    expect(host.launches, 1);
+    expect(host.ownsProcess, isTrue);
+    expect(c.health.ready, isTrue);
+    await c.stop();
+    expect(host.stops, 2);
+  });
+
   test('Stop during startup revalidation prevents a later launch', () async {
     final host = DelayedStartupHost();
     final c = await controller(host);
@@ -2865,11 +3031,20 @@ void main() {
           ..stopGate = Completer<void>();
         final c = await controller(host, api: connection(ready: () => false));
         addTearDown(c.dispose);
+        final other = await controller(host);
+        final independent = await controller(
+          FakeRuntimeHost()..ownsProcess = true,
+        );
+        addTearDown(other.dispose);
+        addTearDown(independent.dispose);
         final first = c.stop();
         await host.stopping.future.timeout(const Duration(seconds: 1));
         final second = c.stop();
+        final third = other.stop();
+        await independent.stop();
+        expect(independent.host.ownsProcess, isFalse);
         host.stopGate!.complete();
-        await Future.wait([first, second]);
+        await Future.wait([first, second, third]);
         expect(host.stopRequests, 1);
         expect(host.ownsProcess, fails);
         if (fails) {
@@ -2884,39 +3059,47 @@ void main() {
     );
   }
 
-  test('Stop retires a pending Connect check before saving', () async {
-    final started = Completer<void>();
-    final delayed = Completer<http.Response>();
-    http.Response ready() =>
-        http.Response('{"status":"ready","model":"Desired"}', 200);
-    final c = await controller(
-      FakeRuntimeHost()..ownsProcess = true,
-      api: RuntimeConnection(
-        client: MockClient((_) async {
-          if (!started.isCompleted) {
-            started.complete();
-            return delayed.future;
-          }
-          return ready();
-        }),
-      ),
+  for (final shared in [false, true]) {
+    test(
+      'Stop retires a pending Connect check before saving shared=$shared',
+      () async {
+        final started = Completer<void>();
+        final delayed = Completer<http.Response>();
+        http.Response ready() =>
+            http.Response('{"status":"ready","model":"Desired"}', 200);
+        final host = FakeRuntimeHost()..ownsProcess = true;
+        final c = await controller(
+          host,
+          api: RuntimeConnection(
+            client: MockClient((_) async {
+              if (!started.isCompleted) {
+                started.complete();
+                return delayed.future;
+              }
+              return ready();
+            }),
+          ),
+        );
+        addTearDown(c.dispose);
+        final stopper = shared ? await controller(host) : c;
+        if (shared) addTearDown(stopper.dispose);
+        final store = ModelSettingsStore.fromPreferences(
+          await SharedPreferences.getInstance(),
+        );
+        final original = store.load().model;
+        const config = LocalModelConfig(model: 'Desired');
+        final pending = c.connect(config);
+        await started.future.timeout(const Duration(seconds: 1));
+        await stopper.stop();
+        delayed.complete(ready());
+        await pending;
+        expect(store.load().model, original);
+        expect(stopper.status, 'Managed runtime stopped.');
+        await c.connect(config);
+        expect(store.load().model, 'Desired');
+      },
     );
-    addTearDown(c.dispose);
-    final store = ModelSettingsStore.fromPreferences(
-      await SharedPreferences.getInstance(),
-    );
-    final original = store.load().model;
-    const config = LocalModelConfig(model: 'Desired');
-    final pending = c.connect(config);
-    await started.future.timeout(const Duration(seconds: 1));
-    await c.stop();
-    delayed.complete(ready());
-    await pending;
-    expect(store.load().model, original);
-    expect(c.status, 'Managed runtime stopped.');
-    await c.connect(config);
-    expect(store.load().model, 'Desired');
-  });
+  }
 
   for (final active in ['thinking', 'writing']) {
     test('busy runtime refuses Connect during $active until idle', () async {

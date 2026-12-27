@@ -23,6 +23,15 @@ import '../services/cpu_runtime_launch_host.dart';
 import 'base_controller.dart';
 import 'model_settings_controller.dart';
 
+// All setup screens that use the same host control one managed process.
+class _RuntimeLifecycle {
+  Object attempt = Object();
+  RuntimeSetupController? starting;
+  bool stopRequested = false;
+  int stopGeneration = 0;
+  int pendingStops = 0;
+}
+
 class RuntimeSetupController extends BaseController {
   RuntimeSetupController({
     required this.store,
@@ -59,7 +68,7 @@ class RuntimeSetupController extends BaseController {
     detail: 'Checking runtime…',
   );
   RuntimeHealth get health => _health;
-  bool _busy = false, _stopRequested = false, _settingsLoadFailed = false;
+  bool _busy = false, _settingsLoadFailed = false;
   Object? _healthCheck;
   bool _cpuLaunching = false;
   bool get cpuLaunching => _cpuLaunching;
@@ -160,8 +169,10 @@ class RuntimeSetupController extends BaseController {
     );
   }
 
-  int _stopGeneration = 0;
-  int _pendingStops = 0;
+  static final _lifecycles = Expando<_RuntimeLifecycle>();
+  late final _runtime = _lifecycles[host] ??= _RuntimeLifecycle();
+  int get _stopGeneration => _runtime.stopGeneration;
+  int get _pendingStops => _runtime.pendingStops;
 
   /// Observe a known runtime identity without assigning repository provenance.
   /// Download source fields describe the next launch and may have changed.
@@ -191,8 +202,10 @@ class RuntimeSetupController extends BaseController {
   }
 
   Future<void> refresh() async {
-    if (_healthCheck != null || isDisposed) return;
-    final check = Object();
+    if (isDisposed) return;
+    // A different setup screen may have stopped or replaced this runtime.
+    final check = _runtime.attempt;
+    if (identical(check, _healthCheck)) return;
     _healthCheck = check;
     final checkedConfig = _connectionConfig;
     try {
@@ -200,7 +213,7 @@ class RuntimeSetupController extends BaseController {
       // A newly connected or started runtime owns its verified health. A late
       // poll of the previous connection must not replace that result.
       if (!isDisposed &&
-          identical(check, _healthCheck) &&
+          identical(check, _runtime.attempt) &&
           identical(checkedConfig, _connectionConfig)) {
         _health = result;
       }
@@ -225,6 +238,7 @@ class RuntimeSetupController extends BaseController {
       if (isDisposed) return;
       _error = '$e';
     } finally {
+      if (identical(_runtime.starting, this)) _runtime.starting = null;
       _controlGeneration++;
       _busy = false;
       update();
@@ -592,7 +606,7 @@ class RuntimeSetupController extends BaseController {
       );
     }
     if (_pendingStops != 0) return;
-    _stopRequested = false;
+    _beginRuntimeAttempt();
     invalidateCapabilities();
     if (_startupCancelled) return;
     _cpuLaunching = true;
@@ -715,7 +729,7 @@ class RuntimeSetupController extends BaseController {
     _applyScan(found, downloaded: true);
   });
 
-  bool get _startupCancelled => isDisposed || _stopRequested;
+  bool get _startupCancelled => isDisposed || _runtime.stopRequested;
 
   void _requireAvailableRuntime() {
     if (_health.ready || host.ownsProcess) {
@@ -727,13 +741,13 @@ class RuntimeSetupController extends BaseController {
 
   Future<void> start(RuntimeSetup values) => _action(() async {
     if (_pendingStops != 0) return;
-    _stopRequested = false;
     final candidate = _selected;
     if (candidate == null || !candidate.supported) {
       throw StateError('Scan and select a compatible checkpoint first.');
     }
     _requireAvailableRuntime();
     final initial = _loadSavedConnection().config;
+    _beginRuntimeAttempt();
     // Revalidate immediately before launch, in case files changed after scanning.
     final validated = await _scan(candidate.path);
     if (_startupCancelled) return;
@@ -793,7 +807,7 @@ class RuntimeSetupController extends BaseController {
     if (_startupCancelled) {
       // Stop may have run before the asynchronous launch acquired its process.
       // Reuse Stop's private failure/retry state for this late cleanup too.
-      if (_stopRequested && host.ownsProcess) await _stopManaged();
+      if (_runtime.stopRequested && host.ownsProcess) await _stopManaged();
       return;
     }
     // Persist chat configuration only after the runtime reports the selected path.
@@ -833,7 +847,7 @@ class RuntimeSetupController extends BaseController {
       }
       await Future<void>.delayed(const Duration(seconds: 1));
     }
-    if (isDisposed || _stopRequested) return;
+    if (isDisposed || _runtime.stopRequested) return;
     if (host.ownsProcess && waitingForIdle) {
       _status = 'Project chat connection unchanged.';
       throw StateError(
@@ -846,32 +860,49 @@ class RuntimeSetupController extends BaseController {
           : 'Runtime exited before becoming ready. Inspect the log and Python environment.',
     );
   });
-  Future<void> stop() async {
-    // Stop remains available during startup; it targets only the owned process.
-    // Ignore repeat clicks only while the host is terminating. Late launch
-    // cleanup still calls _stopManaged directly for newly acquired processes.
-    if (isDisposed || _pendingStops != 0) return;
-    await _stopManaged();
+
+  void _beginRuntimeAttempt() {
+    // Before process acquisition, another view can still see an idle host.
+    // Only the first launch may replace Stop until its action finishes.
+    if (_runtime.starting != null) {
+      throw StateError('A runtime is already starting. Wait for it to finish.');
+    }
+    _runtime.starting = this;
+    _runtime.stopRequested = false;
+    _runtime.attempt = Object();
+  }
+
+  Future<void> Function() get stop {
+    // A retained Stop must not cancel a replacement launch on the same host.
+    final attempt = _runtime.attempt;
+    return () async {
+      if (isDisposed || _pendingStops != 0 || attempt != _runtime.attempt) {
+        return;
+      }
+      // Stop remains available before the host acquires the process and
+      // after a failed stop. Late acquisition cleanup calls _stopManaged directly.
+      await _stopManaged();
+    };
   }
 
   Future<void> _stopManaged() async {
     _invalidatePickers();
     if (!isDisposed) _error = null;
     try {
-      _stopRequested = true;
+      _runtime.stopRequested = true;
       // Stop can leave both saved identities unchanged.
-      _stopGeneration++;
-      _pendingStops++;
+      _runtime.stopGeneration++;
+      _runtime.pendingStops++;
       try {
         await host.stop();
+        // Only a successful Stop retires pending health checks and controls
+        // on every screen. A failed Stop must leave the current retry usable.
+        _runtime.attempt = Object();
       } finally {
-        _pendingStops--;
+        _runtime.pendingStops--;
       }
       if (isDisposed) return;
       _status = 'Managed runtime stopped.';
-      // Supersede pre-stop checks and immediately observe the stopped runtime.
-      // Their late completion must not publish or release the new poll guard.
-      _healthCheck = null;
       await refresh();
     } catch (_) {
       if (isDisposed) return;
