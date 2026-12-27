@@ -40,6 +40,11 @@ enum LoadedRuntimeDevice {
 }
 
 class RuntimeSetup {
+  // macOS pickers return absolute paths. A trailing space can identify a
+  // different executable. Keep legacy trimming for padded command names.
+  static String pythonExecutable(String input) =>
+      input.startsWith('/') ? input : input.trim();
+
   const RuntimeSetup({
     this.python = 'python3',
     this.modelPath = '',
