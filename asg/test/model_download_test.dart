@@ -412,7 +412,8 @@ void main() {
       expect(controller.error, isNull);
       expect(controller.selected, isNull);
       expect(controller.setup.revision, 'pin');
-      expect(controller.status, contains('paused'));
+      expect(controller.downloadProgress.bytes, 1024);
+      final pausedStatus = controller.status;
       final resumed = controller.download(values, resume: true);
       await Future<void>.delayed(Duration.zero);
       expect(host.resumes, 1);
@@ -420,12 +421,19 @@ void main() {
       await resumed;
       expect(controller.error, isNull);
       expect(controller.downloadProgress.phase, DownloadPhase.stopped);
+      expect(controller.downloadProgress.bytes, 1024);
+      final stoppedStatus = controller.status;
       final disposed = controller.download(values);
       await Future<void>.delayed(Duration.zero);
       controller.dispose();
       await disposed;
       expect(host.downloadProgress.phase, DownloadPhase.stopped);
       await host.updates.close();
+      const guidance =
+          'Use Resume if a matching partial folder exists. '
+          'Otherwise start a new download.';
+      expect(pausedStatus, 'Download paused. $guidance');
+      expect(stoppedStatus, 'Download stopped. $guidance');
     },
   );
   testWidgets(
@@ -463,6 +471,17 @@ void main() {
       await running;
       expect(c.error, isNull);
       expect(find.text('Download paused'), findsOneWidget);
+      expect(
+        find.textContaining('Resume requires a partial download'),
+        findsOneWidget,
+      );
+      final guidance = find.textContaining('Otherwise start a new download.');
+      await tester.scrollUntilVisible(
+        guidance,
+        350,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(guidance, findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await host.updates.close();
     },

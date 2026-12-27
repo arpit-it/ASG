@@ -17,10 +17,12 @@ class _Records implements RecordStorage {
   final values = <String, String>{};
   final saving = Completer<void>(), release = Completer<void>();
   bool fail = false;
+  int writes = 0;
   @override
   String? getString(String key) => values[key];
   @override
   Future<bool> setString(String key, String value) async {
+    writes++;
     saving.complete();
     await release.future;
     if (fail) throw StateError('PRIVATE_PERSISTENCE');
@@ -84,7 +86,200 @@ class _Host implements RuntimeHost, ModelDownloadHost {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _RecoveryHost extends _Host {
+  final inspected = <String>[];
+  bool failScan = false;
+  Future<void>? scanGate;
+  int launches = 0;
+
+  @override
+  Future<void> stop() async => throw StateError('PRIVATE_STOP');
+
+  @override
+  Future<List<ModelCandidate>> scan(String path) async {
+    inspected.add(path);
+    await scanGate;
+    if (failScan) throw StateError('PRIVATE_SCAN $path');
+    return [
+      ModelCandidate(
+        path: path,
+        name: 'Fixture',
+        supported: true,
+        detail: 'Complete checkpoint',
+      ),
+      if (path == '/choices')
+        ModelCandidate(
+          path: '/alternative',
+          name: 'Alternative',
+          supported: true,
+          detail: 'Complete checkpoint',
+        ),
+    ];
+  }
+
+  @override
+  Future<void> start(RuntimeSetup setup, String modelId) async {
+    launches++;
+  }
+}
+
 void main() {
+  for (final change in ['select', 'draft', 'stop']) {
+    test(
+      'manual selection after a failed download scan respects $change',
+      () async {
+        final records = _Records()..release.complete();
+        final host = _RecoveryHost();
+        final controller = RuntimeSetupController(
+          store: RuntimeSetupStore(records),
+          modelStore: ModelSettingsStore(records),
+          host: host,
+        );
+        addTearDown(controller.dispose);
+        await controller.inspect('/choices');
+        final alternative = controller.candidates.last;
+        host.failScan = true;
+        await controller.download(
+          const RuntimeSetup(repository: 'owner/model'),
+        );
+        expect(controller.selected?.path, '/choices');
+        expect(controller.error, contains('Local files'));
+        final retry = controller.retryFolderScan!;
+        if (change == 'draft') controller.invalidateDownloadRetry();
+        if (change == 'stop') await controller.stop();
+        controller.select(alternative);
+        host.failScan = false;
+        await retry();
+        expect(controller.selected, same(alternative));
+        expect(controller.retryFolderScan, isNull);
+        expect(host.inspected, hasLength(2));
+        if (change == 'stop') {
+          expect(controller.error, contains('retry Stop'));
+          expect(controller.status, 'Managed runtime stop failed.');
+        } else {
+          expect(controller.error, isNull);
+          expect(controller.status, startsWith('Checkpoint selected.'));
+        }
+      },
+    );
+  }
+
+  test(
+    'draft replacement retires inspection but reports transfer completion',
+    () async {
+      final records = _Records()..release.complete();
+      final host = _Host()..finish = Completer<void>();
+      final controller = RuntimeSetupController(
+        store: RuntimeSetupStore(records),
+        modelStore: ModelSettingsStore(records),
+        host: host,
+      );
+      addTearDown(controller.dispose);
+      final pending = controller.download(
+        const RuntimeSetup(repository: 'owner/model'),
+      );
+      await host.started.future;
+      controller.invalidateDownloadRetry();
+      host.finish!.complete();
+      await pending;
+      expect(controller.status, contains('Download complete'));
+      expect(controller.retryFolderScan, isNull);
+      expect(host.scans, 0);
+    },
+  );
+
+  for (final resume in [false, true]) {
+    test('retry rechecks only the downloaded folder resume=$resume', () async {
+      final records = _Records()..release.complete();
+      final host = _RecoveryHost();
+      final controller = RuntimeSetupController(
+        store: RuntimeSetupStore(records),
+        modelStore: ModelSettingsStore(records),
+        host: host,
+      );
+      addTearDown(controller.dispose);
+      await controller.inspect('/before');
+      final previous = controller.selected;
+      host.failScan = true;
+      await controller.download(
+        const RuntimeSetup(repository: 'owner/model'),
+        resume: resume,
+      );
+      final first = controller.retryFolderScan!;
+      await first();
+      expect(controller.selected, same(previous));
+      expect(controller.error, contains('Local files'));
+      expect(controller.error, isNot(contains('PRIVATE_SCAN')));
+      final second = controller.retryFolderScan!;
+      host.failScan = false;
+      await first();
+      expect(host.inspected, hasLength(3));
+      await second();
+      await second();
+
+      const path = '/fixed-owned-fixture';
+      expect(host.inspected, ['/before', path, path, path]);
+      expect(controller.retryFolderScan, isNull);
+      expect(controller.error, isNull);
+      expect(controller.selected?.path, path);
+      expect(records.writes, 1);
+      expect(host.downloads, resume ? 0 : 1);
+      expect(host.resumes, resume ? 1 : 0);
+      expect(host.launches, 0);
+    });
+  }
+
+  for (final pending in [false, true]) {
+    for (final change in ['transfer', 'draft', 'stop', 'dispose']) {
+      test('retire downloaded scan on $change pending=$pending', () async {
+        final host = _RecoveryHost()..failScan = true;
+        RuntimeSetupController screen() {
+          final records = _Records()..release.complete();
+          final controller = RuntimeSetupController(
+            store: RuntimeSetupStore(records),
+            modelStore: ModelSettingsStore(records),
+            host: host,
+          );
+          addTearDown(controller.dispose);
+          return controller;
+        }
+
+        const values = RuntimeSetup(repository: 'owner/model');
+        final first = screen();
+        await first.download(values);
+        final retry = first.retryFolderScan!;
+        host.failScan = change == 'draft';
+        final gate = Completer<void>();
+        host.scanGate = gate.future;
+        final started = pending ? retry() : null;
+        expect(host.inspected, hasLength(pending ? 2 : 1));
+        host.scanGate = null;
+        if (change == 'transfer') {
+          await screen().download(values, resume: true);
+        } else if (change == 'draft') {
+          first.invalidateDownloadRetry();
+        } else if (change == 'stop') {
+          await first.stop();
+        } else {
+          first.dispose();
+        }
+        gate.complete();
+        await started;
+        await retry();
+        if (change == 'stop') {
+          expect(first.status, 'Managed runtime stop failed.');
+          expect(first.error, contains('retry Stop'));
+        } else if (pending) {
+          expect(first.error, isNull);
+        }
+        expect(first.selected, isNull);
+        expect(first.retryFolderScan, isNull);
+        expect(host.inspected, hasLength(1 + (pending ? 1 : 0) + host.resumes));
+        expect(host.launches, 0);
+      });
+    }
+  }
+
   for (final fails in [false, true]) {
     test(
       'late transfer control preserves download failure fails=$fails',
@@ -123,6 +318,65 @@ void main() {
   }
 
   for (final resume in [false, true]) {
+    for (final previous in [false, true]) {
+      test(
+        'downloaded folder scan recovery resume=$resume previous=$previous',
+        () async {
+          final records = _Records()..release.complete();
+          final host = _RecoveryHost();
+          final controller = RuntimeSetupController(
+            store: RuntimeSetupStore(records),
+            modelStore: ModelSettingsStore(records),
+            host: host,
+          );
+          addTearDown(controller.dispose);
+          if (previous) await controller.inspect('/previous');
+          final selected = controller.selected;
+          host.failScan = true;
+          await controller.download(
+            const RuntimeSetup(repository: 'owner/model'),
+            resume: resume,
+          );
+
+          const destination = '/fixed-owned-fixture';
+          expect(host.inspected, [if (previous) '/previous', destination]);
+          expect(controller.busy, isFalse);
+          expect(controller.selected, same(selected));
+          expect(controller.status, contains('Download complete'));
+          expect(controller.status, contains('scan failed'));
+          expect(
+            controller.status,
+            contains(
+              previous ? 'previous selection' : 'No checkpoint selected',
+            ),
+          );
+          expect(controller.error, contains('Local files'));
+          expect(controller.error, contains('newly downloaded model folder'));
+          expect(controller.error, contains('Find local models'));
+          final message = '${controller.status} ${controller.error}';
+          expect(message, isNot(contains('PRIVATE_SCAN')));
+          expect(message, isNot(contains(destination)));
+          expect(message, isNot(contains('/previous')));
+
+          final retry = controller.retryFolderScan!;
+          host.failScan = false;
+          await controller.inspect(destination);
+          await retry();
+          expect(host.inspected, [
+            if (previous) '/previous',
+            destination,
+            destination,
+          ]);
+          expect(controller.retryFolderScan, isNull);
+          expect(controller.selected?.path, destination);
+          expect(controller.status, contains('found'));
+          expect(controller.error, isNull);
+          expect(host.downloads, resume ? 0 : 1);
+          expect(host.resumes, resume ? 1 : 0);
+          expect(host.launches, 0);
+        },
+      );
+    }
     for (final failSave in [false, true]) {
       test(
         'closed setup admits no transfer after save resume=$resume fail=$failSave',
@@ -188,6 +442,7 @@ void main() {
             expect(controller.busy, isFalse);
             expect('${controller.error}', isNot(contains('PRIVATE')));
             expect(controller.error, failHost ? isNotNull : isNull);
+            expect(controller.retryFolderScan, isNull);
           } finally {
             controller.dispose();
           }

@@ -32,6 +32,14 @@ class _RuntimeLifecycle {
   int pendingStops = 0;
 }
 
+// Kept in memory only. Separate setup screens may share a download host.
+typedef _DownloadedFolder = ({
+  String path,
+  Object transfer,
+  int draft,
+  int stop,
+});
+
 class RuntimeSetupController extends BaseController {
   RuntimeSetupController({
     required this.store,
@@ -228,6 +236,7 @@ class RuntimeSetupController extends BaseController {
     // A pending picker must not change inputs or errors after a newer action.
     _invalidatePickers();
     _controlGeneration++;
+    _failedScan = null;
     _busy = true;
     _error = null;
     update();
@@ -259,6 +268,8 @@ class RuntimeSetupController extends BaseController {
   Future<String?> chooseDirectory() async {
     if (isDisposed || busy || _pendingStops != 0) return null;
     final request = ++_directoryRequest;
+    invalidateDownloadRetry();
+    if (isDisposed || request != _directoryRequest) return null;
     try {
       final path = await host.chooseDirectory();
       if (path == null) return null;
@@ -279,6 +290,8 @@ class RuntimeSetupController extends BaseController {
   Future<String?> choosePython() async {
     if (isDisposed || busy || _pendingStops != 0) return null;
     final request = ++_pythonRequest;
+    invalidateDownloadRetry();
+    if (isDisposed || request != _pythonRequest) return null;
     try {
       final path = await host.choosePython();
       if (path == null) return null;
@@ -372,6 +385,7 @@ class RuntimeSetupController extends BaseController {
 
   void modelFolderChanged() {
     if (isDisposed) return;
+    invalidateDownloadRetry();
     if (!_scanningFolder && _candidates.isEmpty && _status != _emptyFolder) {
       return;
     }
@@ -387,10 +401,14 @@ class RuntimeSetupController extends BaseController {
         !busy &&
         value.supported &&
         _candidates.any((candidate) => identical(candidate, value))) {
+      _failedScan = null;
       invalidateCapabilities();
       _selected = value;
-      if (_error == _checkpointChanged) _error = null;
-      if (_status == _selectionCleared) {
+      if (_error == _checkpointChanged || _error == _downloadScanGuidance) {
+        _error = null;
+      }
+      if (_status == _selectionCleared ||
+          _status.startsWith(_downloadScanFailed)) {
         _status = 'Checkpoint selected. Check compatibility before starting inference.';
       }
       update();
@@ -676,6 +694,7 @@ class RuntimeSetupController extends BaseController {
     RuntimeSetup values, {
     bool resume = false,
   }) => _action(() async {
+    final draft = _downloadDraft;
     final transfer = _transfer;
     if (resume && transfer == null) {
       throw StateError(
@@ -703,7 +722,8 @@ class RuntimeSetupController extends BaseController {
           'Download not started. A runtime operation is already in progress.';
       return;
     }
-    _transferAttempts[host] = Object();
+    final transferId = Object();
+    _transferAttempts[host] = transferId;
     final String path;
     try {
       path = resume
@@ -711,9 +731,13 @@ class RuntimeSetupController extends BaseController {
           : await host.download(values);
     } on DownloadInterrupted {
       if (!isDisposed) {
-        _status = downloadProgress.phase == DownloadPhase.paused
-            ? 'Download paused. Partial files retained; Resume continues this revision.'
-            : 'Download stopped. Partial files retained; Resume is available.';
+        // Preparation can be interrupted before the destination exists.
+        final result = downloadProgress.phase == DownloadPhase.paused
+            ? 'paused'
+            : 'stopped';
+        _status =
+            'Download $result. Use Resume if a matching partial folder exists. '
+            'Otherwise start a new download.';
       }
       return;
     } catch (_) {
@@ -731,12 +755,81 @@ class RuntimeSetupController extends BaseController {
       );
     }
     if (isDisposed) return;
-    invalidateCapabilities();
-    if (isDisposed) return;
-    final found = await _scan(path);
-    if (isDisposed) return;
-    _applyScan(found, downloaded: true);
+    // A changed draft can retire inspection after the transfer has succeeded.
+    _status = 'Download complete.';
+    await _scanDownloadedFolder((
+      path: path,
+      transfer: transferId,
+      draft: draft,
+      stop: _stopGeneration,
+    ));
   });
+
+  static const _downloadScanFailed =
+      'Download complete. Model folder scan failed.';
+  static const _downloadScanGuidance =
+      'Check read permissions, then retry the scan. You can also open '
+      'Local files, choose the newly downloaded model folder and select '
+      'Find local models.';
+
+  int _downloadDraft = 0;
+  _DownloadedFolder? _failedScan;
+
+  void invalidateDownloadRetry() {
+    _downloadDraft++;
+    if (_failedScan == null) return;
+    _failedScan = null;
+    update();
+  }
+
+  bool _currentDownload(_DownloadedFolder folder) =>
+      !isDisposed &&
+      folder.transfer == _transferAttempts[host] &&
+      folder.draft == _downloadDraft &&
+      folder.stop == _stopGeneration;
+
+  Future<void> Function()? get retryFolderScan {
+    final folder = _failedScan;
+    if (folder == null || !_currentDownload(folder)) return null;
+    // Even a repeated failure on the same folder requires a fresh action.
+    final generation = _controlGeneration;
+    return () async {
+      if (generation != _controlGeneration ||
+          _failedScan == null ||
+          !_currentDownload(folder) ||
+          downloadProgress.active) {
+        return;
+      }
+      await _action(() async {
+        if (!_currentDownload(folder)) return;
+        _status = 'Download complete.';
+        await _scanDownloadedFolder(folder);
+      });
+    };
+  }
+
+  Future<void> _scanDownloadedFolder(_DownloadedFolder folder) async {
+    if (!_currentDownload(folder)) return;
+    invalidateCapabilities();
+    if (!_currentDownload(folder)) return;
+    final List<ModelCandidate> found;
+    try {
+      found = await host.scan(folder.path);
+    } catch (_) {
+      if (!_currentDownload(folder)) return;
+      _failedScan = folder;
+      // The transfer succeeded. The selected folder may belong to an older
+      // checkpoint, and a new transfer cannot overwrite the download.
+      final selection = _selected == null
+          ? 'No checkpoint selected.'
+          : 'Your previous selection is unchanged.';
+      _status = '$_downloadScanFailed $selection';
+      _error = _downloadScanGuidance;
+      return;
+    }
+    if (!_currentDownload(folder)) return;
+    _applyScan(found, downloaded: true);
+  }
 
   bool get _startupCancelled => isDisposed || _runtime.stopRequested;
 
@@ -1091,6 +1184,7 @@ class RuntimeSetupController extends BaseController {
   void dispose() {
     if (isDisposed) return;
     _retired = true;
+    _failedScan = null;
     try {
       final transfer = _transfer;
       final stopTransfer = downloadProgress.active;

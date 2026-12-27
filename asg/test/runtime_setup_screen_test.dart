@@ -67,11 +67,13 @@ class _SetupConnection extends fixture.SuppliedConnection {
 class _SelectionHost extends _SetupHost {
   final records = fixture.ConditionalRecords();
   int folders = 0, interpreters = 0;
+  bool failScan = false;
   Completer<String?>? pending;
 
   @override
   Future<List<ModelCandidate>> scan(String path) {
     scans++;
+    if (failScan) throw StateError('PRIVATE_SCAN $path');
     return super.scan(path);
   }
 
@@ -121,10 +123,13 @@ Future<RuntimeSetupController> _showSelection(
   return setup;
 }
 
-VoidCallback _scanAction(WidgetTester t) => t
+VoidCallback _scanAction(
+  WidgetTester t, [
+  String label = 'Find local models',
+]) => t
     .widget<ButtonStyleButton>(
       find.ancestor(
-        of: find.text('Find local models'),
+        of: find.text(label),
         matching: find.bySubtype<ButtonStyleButton>(),
       ),
     )
@@ -137,6 +142,70 @@ VoidCallback _picker(WidgetTester t, String tooltip) => t
     .onPressed!;
 
 void main() {
+  for (final change in ['retry', 'draft', 'source', 'route']) {
+    testWidgets('Retry folder scan respects $change', (t) async {
+      final host = _SelectionHost();
+      final setup = await _showSelection(t, host);
+      final original = setup.selected;
+      const label = 'Retry folder scan';
+      final retry = find.text(label);
+      expect(retry, findsNothing);
+      await t.tap(find.text('Repository'));
+      await t.pumpAndSettle();
+      host.failScan = true;
+      await t.tap(find.text('Download model & validate'));
+      await t.pumpAndSettle();
+      expect(setup.selected, same(original));
+      expect(find.textContaining('PRIVATE'), findsNothing);
+      expect(find.textContaining(fixture.setup.modelPath), findsNothing);
+      expect(retry, findsOneWidget);
+      final saved = _scanAction(t, label);
+      host.failScan = false;
+
+      if (change == 'retry') {
+        await t.ensureVisible(retry);
+        await t.tap(retry);
+        await t.pumpAndSettle();
+        expect(setup.selected?.path, fixture.setup.modelPath);
+        expect(setup.error, isNull);
+      } else if (change == 'draft') {
+        final revision = t
+            .widget<TextField>(
+              find.widgetWithText(TextField, 'Revision / branch'),
+            )
+            .controller!;
+        final previous = revision.text;
+        revision.text = 'changed';
+        revision.text = previous;
+      } else if (change == 'source') {
+        for (final source in ['Local files', 'Repository']) {
+          await t.tap(find.text(source));
+          await t.pumpAndSettle();
+        }
+      } else {
+        final navigator = t.state<NavigatorState>(find.byType(Navigator));
+        unawaited(
+          navigator.push<void>(
+            MaterialPageRoute(builder: (_) => const Scaffold()),
+          ),
+        );
+        await t.pumpAndSettle();
+        saved();
+        await t.pump();
+        expect(host.scans, 2);
+        await t.pumpWidget(const SizedBox());
+      }
+      saved();
+      await t.pumpAndSettle();
+      expect(retry, findsNothing);
+      expect(host.scans, change == 'retry' ? 3 : 2);
+      if (change != 'retry') expect(setup.selected, same(original));
+      expect((host.downloads, host.resumes, host.records.writes), (1, 0, 1));
+      expect(host.ownsProcess, isFalse);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets('a folder picker preserves a distinct trailing space', (t) async {
     final host = _SelectionHost();
     final setup = await _showSelection(t, host);

@@ -101,7 +101,7 @@ class ModelDownloadPanel extends StatelessWidget {
             ],
           ),
           const Text(
-            'Pause and Stop end this transfer and retain partial files. Resume requires the same Hugging Face repository, pinned revision and destination. Leaving setup stops an active transfer. Inference is unchanged.',
+            'Pause and Stop keep any partial files. Resume requires a partial download with the same Hugging Face repository, pinned revision and destination. Leaving setup stops an active transfer. Inference is unchanged.',
           ),
         ],
       ),
