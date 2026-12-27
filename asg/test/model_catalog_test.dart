@@ -1414,9 +1414,13 @@ void main() {
     ('model.safetensors', 'MODEL.safetensors'),
     ('PRIVATE/É.safetensors', 'private/É.safetensors'),
     ('PRIVATE/É.safetensors', 'PRIVATE/é.safetensors'),
+    ('config.json', 'CONFIG.json/options.json'),
+    ('tokenizer.json', 'tokenizer.json/deep/options.json'),
+    ('parts/weights.safetensors', 'Parts/WEIGHTS.safetensors/chunk.json'),
+    ('parts/weights.safetensors', 'parts/weights.safetensors/deep/chunk.json'),
   ]) {
     for (final aliasFirst in [false, true]) {
-      test('catalog case conflict $alias first=$aliasFirst', () async {
+      test('catalog path conflict $alias first=$aliasFirst', () async {
         final doc = api();
         final files = doc['siblings'] as List;
         if (!files.any((file) => file['rfilename'] == original)) {
@@ -1464,6 +1468,9 @@ void main() {
         files.remove(conflict);
         files.add({'rfilename': 'CONFIG.JSON', 'size': 100});
         files.add({'rfilename': 'other/é.safetensors', 'size': 512});
+        files.add({'rfilename': 'parts/other.safetensors', 'size': 512});
+        files.add({'rfilename': 'config.json.old/options.json', 'size': 12});
+        files.add({'rfilename': 'config.json/ignored.bin', 'size': 12});
         doc['sha'] = 'c' * 40;
         await catalog.check(entry);
         expect(catalog.error(entry), isNull);

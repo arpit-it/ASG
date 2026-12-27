@@ -485,9 +485,10 @@ class DownloadTests(unittest.TestCase):
                                 emit=lambda line, **kw: events.append(json.loads(line)))
                 self.assertEqual(events[-1]['bytes'], 512 + 2 * (len(paths) - 1))
 
-    def test_case_collisions_refused_before_preparation_and_allow_corrected_retry(self):
+    def test_path_conflicts_refused_before_preparation_and_allow_corrected_retry(self):
         paths = ['config.json', 'tokenizer.json', 'tokenizer_config.json', 'model.safetensors',
-                 'PRIVATE/É.safetensors', 'other/É.safetensors', 'README.md']
+                 'PRIVATE/É.safetensors', 'other/É.safetensors', 'README.md',
+                 'parts/weights.safetensors', 'parts/other.safetensors', 'config.json.old/options.json']
 
         def entry(name):
             return types.SimpleNamespace(rfilename=name, size=artifact_size(name))
@@ -510,7 +511,9 @@ class DownloadTests(unittest.TestCase):
                                     emit=lambda line, **kw: events.append(json.loads(line)))
 
                 for alias in ('CONFIG.json', 'MODEL.safetensors', 'private/É.safetensors',
-                              'PRIVATE/é.safetensors'):
+                              'PRIVATE/é.safetensors', 'CONFIG.json/options.json',
+                              'tokenizer.json/deep/options.json', 'Parts/WEIGHTS.safetensors/chunk.json',
+                              'parts/weights.safetensors/deep/chunk.json'):
                     for first in (False, True):
                         with self.subTest(resume=resume, alias=alias, first=first):
                             names = [alias, *paths] if first else [*paths, alias]
@@ -528,7 +531,8 @@ class DownloadTests(unittest.TestCase):
                                 self.assertFalse(target.exists())
 
                 # Exact optional duplicates coalesce and ignored paths never compete.
-                info.siblings = [entry(name) for name in (*paths, 'README.md', 'readme.md', 'CONFIG.JSON')]
+                extras = ['README.md', 'readme.md', 'CONFIG.JSON', 'CONFIG.json/ignored.py']
+                info.siblings = [entry(name) for name in (*paths, *extras)]
 
                 def finish(**kw):
                     self.assertCountEqual(kw['allow_patterns'], paths)
@@ -561,11 +565,13 @@ class HfApi:
             if revision == 'no-index':
                 entries[0].rfilename = 'part.safetensors'
                 entries.append(Record(rfilename='tokenizer_config.json', size=2))
-        elif revision in ('nested', 'collision'):
+        elif revision in ('nested', 'collision', 'file-as-directory'):
             entries = [Record(rfilename='PRIVATE/' + name, size=512) for name in (
                 'config.json', 'tokenizer.json', 'tokenizer_config.json', 'model.safetensors')]
             if revision == 'collision':
                 entries.append(Record(rfilename='private/CONFIG.json', size=512))
+            elif revision == 'file-as-directory':
+                entries.append(Record(rfilename='private/CONFIG.json/options.json', size=2))
             else:
                 entries.append(Record(rfilename='PRIVATE/model.safetensors.index.json', size=None))
         elif revision == 'transport':
@@ -575,7 +581,7 @@ class HfApi:
         return Record(sha='a' * 40, siblings=entries)
 """)
             cases = ['tokenizer_config.json', 'PRIVATE.safetensors', 'PRIVATE?.safetensors',
-                     'missing', 'no-tokenizer', 'no-index', 'nested', 'collision', 'transport']
+                     'missing', 'no-tokenizer', 'no-index', 'nested', 'collision', 'file-as-directory', 'transport']
             for i, revision in enumerate(cases):
                 with self.subTest(revision=revision):
                     target = root / f'model-{i}'
