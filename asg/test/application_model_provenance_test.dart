@@ -85,6 +85,37 @@ void main() {
     expect(store.load(project).revision, revision);
   });
 
+  test('null active edit flag blocks model dispatch and preserves the prototype', () async {
+    const raw =
+        '{"baseUrl":"http://127.0.0.1:8765/v1","model":"private-model","disablePrototypeEdits":null}';
+    SharedPreferences.setMockInitialValues({ModelSettingsStore.activeKey: raw});
+    final store = ApplicationStore.fromPreferences(
+      await SharedPreferences.getInstance(),
+    );
+    var providerCalls = 0;
+    final controller = AppWorkspaceController(
+      project,
+      openStore: () async => store,
+      editor: ApplicationEditor(
+        allowBuiltInEdits: false,
+        createProvider: (_) {
+          providerCalls++;
+          throw StateError('Unexpected inference');
+        },
+      ),
+    );
+    addTearDown(controller.dispose);
+    await controller.load();
+    final revision = store.load(project).revision;
+
+    expect(await controller.apply('Insert a custom heading'), isFalse);
+    expect(providerCalls, 0);
+    expect(controller.error, contains('last working version is unchanged'));
+    expect(controller.error, isNot(contains('private-model')));
+    expect(store.load(project).revision, revision);
+    expect(store.records.getString(ModelSettingsStore.activeKey), raw);
+  });
+
   test(
     'saved prototype restriction refuses before provider creation',
     () async {
