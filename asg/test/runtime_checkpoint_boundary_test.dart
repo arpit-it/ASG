@@ -258,6 +258,111 @@ void main() {
     });
   }
 
+  const limit = 'max_position_embeddings';
+  for (final nested in [false, true]) {
+    test(
+      'declared context rejects malformed limits and retries, nested=$nested',
+      () async {
+        final root = await _completeCheckpoint();
+        final host = ScanningRuntimeHost();
+        Future<ModelCandidate> scan(Object? value) async {
+          await _writeConfig(
+            root,
+            nested
+                ? {
+                    limit: 4096,
+                    'text_config': {limit: value},
+                  }
+                : {limit: value},
+          );
+          return (await host.scan(root.path)).single;
+        }
+
+        for (final invalid in [
+          null,
+          true,
+          false,
+          0,
+          -1,
+          8.0,
+          1.5,
+          '8',
+          'PRIVATE',
+          [],
+          {},
+        ]) {
+          final rejected = await scan(invalid);
+          expect(rejected.supported, isFalse, reason: 'value=$invalid');
+          expect(rejected.weightBytes, isNull);
+          expect(rejected.detail, isNot(contains('PRIVATE')));
+        }
+        for (final valid in [1, 2147483648]) {
+          final repaired = await scan(valid);
+          expect(repaired.supported, isTrue);
+          expect(repaired.weightBytes, 1024);
+        }
+      },
+    );
+  }
+
+  test(
+    'declared context allows omission and gives the text tower precedence',
+    () async {
+      final root = await _completeCheckpoint();
+      final host = ScanningRuntimeHost();
+      for (final fields in <Map<String, Object?>>[
+        {},
+        {limit: null, 'text_config': {}},
+        {
+          limit: 'PRIVATE',
+          'text_config': {limit: 128},
+        },
+      ]) {
+        await _writeConfig(root, fields);
+        final result = (await host.scan(root.path)).single;
+        expect(result.supported, isTrue);
+        expect(result.detail, isNot(contains('PRIVATE')));
+      }
+    },
+  );
+
+  test('Start rechecks declared context before saving or launching', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final root = await _completeCheckpoint(folderName: 'selected');
+    final other = await Directory('${root.parent.path}/other').create();
+    await _writeCheckpointFiles(other);
+    final host = _ScanOnlyHost();
+    final setup = await controller(host);
+    addTearDown(setup.dispose);
+    final before = setup.setup;
+    await setup.inspect(root.parent.path);
+    setup.select(setup.candidates.singleWhere((m) => m.name == 'selected'));
+
+    await _writeConfig(root, {
+      limit: 4096,
+      'text_config': {limit: 'PRIVATE'},
+    });
+    await setup.start(const RuntimeSetup(python: '/unused'));
+    expect((host.scans, host.starts, prefs.getKeys().length), (2, 0, 0));
+    expect(setup.setup, same(before));
+    expect(setup.selected, isNull);
+    expect(setup.error, contains('Scan'));
+    expect(setup.error, isNot(contains('PRIVATE')));
+    expect(setup.candidates.single.name, 'other');
+    expect(setup.candidates.single.supported, isTrue);
+
+    await _writeConfig(root, {
+      'text_config': {limit: 4096},
+    });
+    await setup.inspect(root.path);
+    expect(setup.error, isNull);
+    expect(setup.selected?.name, 'selected');
+    expect(host.starts, 0);
+    await setup.start(const RuntimeSetup(python: '/unused'));
+    expect(host.starts, 1);
+  });
+
   test('malformed text settings refuse selection until repaired', () async {
     final root = await _completeCheckpoint();
     final host = ScanningRuntimeHost();

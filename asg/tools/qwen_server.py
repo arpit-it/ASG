@@ -3,6 +3,7 @@
 
 """Local Qwen inference bridge: MLX (preferred) or legacy Torch, with SSE."""
 import argparse
+import glob
 import hashlib
 import json
 import math
@@ -466,7 +467,7 @@ def _cpu_checkpoint_details(folder, max_weight_bytes=None):
         raise CPUCheckpointError('CPU checkpoint folder is unavailable; no model was loaded') from None
 
     try:
-        config, weight_bytes, file_count = _checkpoint_details(folder)
+        config, weight_bytes, file_count, _ = _checkpoint_details(folder)
     except CheckpointError:
         raise CPUCheckpointError('Invalid CPU checkpoint: require contained config (up to 1 MiB), index (up to 8 MiB) and nonempty safetensors weights') from None
     if max_weight_bytes is not None and weight_bytes > max_weight_bytes:
@@ -474,19 +475,29 @@ def _cpu_checkpoint_details(folder, max_weight_bytes=None):
     return config, weight_bytes, file_count
 
 
+def _checkpoint_file(folder, name):
+    path = (folder / name).resolve(strict=True)
+    if not path.is_relative_to(folder) or not path.is_file() or path.stat().st_size == 0:
+        raise ValueError()
+    return path
+
+
+def _weight_size(path, metadata_stats):
+    shard = path.stat()
+    # A hard link can disguise metadata even after resolving symlinks.
+    if any(os.path.samestat(shard, info) for info in metadata_stats):
+        raise ValueError()
+    return shard.st_size
+
+
 def _checkpoint_details(folder):
-    """Check the resolved folder before selecting a backend or starting workers."""
-    def local_file(name):
-        path = (folder / name).resolve(strict=True)
-        if not path.is_relative_to(folder) or not path.is_file() or path.stat().st_size == 0:
-            raise ValueError()
-        return path
+    """Check required files and retain metadata identities for the selected loader."""
 
     metadata_stats = []
 
     def metadata(name, limit):
         # Bound actual reads too: stat alone does not constrain a growing file.
-        with local_file(name).open('rb') as source:
+        with _checkpoint_file(folder, name).open('rb') as source:
             metadata_stats.append(os.fstat(source.fileno()))
             content = source.read(limit + 1)
         if len(content) > limit:
@@ -540,17 +551,36 @@ def _checkpoint_details(folder):
                 metadata_stats.append(tokenizer.stat())
         # Count canonical paths once; never open tensor files. This observed
         # disk footprint is not a loader allocation or post-inspection quota.
-        paths = {local_file(shard) for shard in shards}
-        weight_bytes = 0
-        for path in paths:
-            shard = path.stat()
-            # A hard link can disguise metadata even after resolving symlinks.
-            if any(os.path.samestat(shard, info) for info in metadata_stats):
-                raise ValueError()
-            weight_bytes += shard.st_size
-        return config, weight_bytes, len(paths)
+        paths = {_checkpoint_file(folder, shard) for shard in shards}
+        weight_bytes = sum(_weight_size(path, metadata_stats) for path in paths)
+        return config, weight_bytes, len(paths), metadata_stats
     except (OSError, ValueError, RuntimeError, OverflowError):
         raise CheckpointError('Invalid checkpoint. Check the local config, weight index and Safetensors files.') from None
+
+
+def _validate_mlx_weights(folder, metadata_stats):
+    """Mirror the native scanner for every top-level file MLX will try to load."""
+    # mlx-lm passes the full path to glob without escaping the directory.
+    if glob.escape(str(folder)) != str(folder):
+        raise CheckpointError('Choose an MLX checkpoint path without wildcard characters or brackets.')
+    try:
+        found = False
+        with os.scandir(folder) as entries:
+            for count, entry in enumerate(entries, 1):
+                if count > 2000:
+                    raise CheckpointError('Choose an MLX checkpoint folder with at most 2000 entries.')
+                if entry.name.startswith('model') and entry.name.endswith('.safetensors'):
+                    path = _checkpoint_file(folder, entry.name)
+                    if _weight_size(path, metadata_stats) < 512:
+                        raise ValueError()
+                    found = True
+        if not found:
+            raise ValueError()
+    except CheckpointError:
+        raise
+    except (OSError, ValueError, RuntimeError, OverflowError):
+        raise CheckpointError('Invalid MLX weights. Check all top-level model*.safetensors files '
+                              'and download complete weights before retrying.') from None
 
 
 def validate_cpu_checkpoint(folder, max_weight_bytes=None):
@@ -715,9 +745,12 @@ def main():
         except ValueError as error:
             raise CPUCheckpointError(str(error)) from None
     else:
-        config, _, _ = _checkpoint_details(folder)
+        config, _, _, metadata_stats = _checkpoint_details(folder)
         if config.get('architectures') != ['Qwen3_5ForConditionalGeneration']:
             raise CheckpointError('Invalid checkpoint. Unsupported model architecture.')
+    kind = select_backend(args.backend, config, experimental_cpu=args.experimental_cpu)
+    if kind == 'mlx':
+        _validate_mlx_weights(folder, metadata_stats)
     if args.parent_pid:
         def watch_parent():
             while True:
@@ -727,7 +760,6 @@ def main():
                     os._exit(0)
                 time.sleep(2)
         Thread(target=watch_parent, daemon=True).start()
-    kind = select_backend(args.backend, config, experimental_cpu=args.experimental_cpu)
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='qwen-inference')
     print(f'Loading {model_id} using {kind}. Local weights only.', flush=True)
     deadline = cpu_load_deadline(args.cpu_load_timeout_seconds if args.cpu_load_timeout_seconds is not None else 180) if kind == 'cpu' else nullcontext()

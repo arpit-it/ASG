@@ -126,7 +126,7 @@ print('WATCHDOG_REAPED', flush=True)
                 shutil.copyfile(Path(__file__).with_name(name), root / name)
             folder = root / 'PRIVATE checkpoint'; folder.mkdir()
             (folder / 'config.json').write_text(json.dumps(CONFIG))
-            (folder / 'model.safetensors').write_bytes(b'fixture')
+            (folder / 'model.safetensors').write_bytes(bytes(512))
             script = root / 'fixture.py'
             script.write_text("""
 import concurrent.futures, http.server, runpy, subprocess, sys
@@ -270,7 +270,7 @@ print('HELPER_REAPED_PIPES_CLOSED', flush=True)
         with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary)
             (folder / 'config.json').write_text(json.dumps(CONFIG))
-            (folder / 'model.safetensors').write_bytes(b'fixture')
+            (folder / 'model.safetensors').write_bytes(bytes(512))
             for kind, flags, seconds in (
                     ('cpu', [], 180), ('cpu', ['--cpu-load-timeout-seconds', '3600'], 3600),
                     ('mlx', ['--model-id', 'configured-mlx'], None), ('torch', [], None)):
@@ -867,7 +867,7 @@ class BackendTests(unittest.TestCase):
             folder = Path(temporary) / '\ufeff'
             folder.mkdir()
             (folder / 'config.json').write_text(json.dumps(CONFIG))
-            (folder / 'model.safetensors').write_bytes(b'fixture')
+            (folder / 'model.safetensors').write_bytes(bytes(512))
             alias = Path(temporary) / 'valid-alias'
             alias.symlink_to(folder, target_is_directory=True)
             for backend in ('auto', 'mlx', 'torch'):
@@ -917,7 +917,7 @@ class BackendTests(unittest.TestCase):
         ]
         with tempfile.TemporaryDirectory(prefix='PRIVATE ') as temporary:
             folder = Path(temporary)
-            (folder / 'model.safetensors').write_bytes(b'fixture')
+            (folder / 'model.safetensors').write_bytes(bytes(512))
             cfg = folder / 'config.json'
             manifest = folder / 'model.safetensors.index.json'
             for kind in ('auto', 'mlx', 'torch'):
@@ -946,6 +946,112 @@ class BackendTests(unittest.TestCase):
                     qwen_server.main()
                     select.assert_called_once_with(kind, CONFIG, experimental_cpu=False)
                     http.assert_called_once()
+
+    def _check_weight_launch(self, folder, requested='mlx', *, selected='mlx', refuse=False):
+        import qwen_server
+        missing = ('mlx_lm',) if requested == 'auto' and selected == 'torch' else ()
+        caps = backends.discover_capabilities('Darwin', 'arm64', lambda name: name not in missing,
+                                             experimental_cpu=selected == 'cpu')
+        argv = ['qwen_server.py', '--backend', requested, '--model', str(folder), '--parent-pid', '1']
+        if selected == 'cpu':
+            argv.extend(['--experimental-cpu', '--cpu-max-weight-bytes', '512'])
+        with (patch.object(sys, 'argv', argv), patch.object(backends, 'discover_capabilities', return_value=caps),
+              patch.object(qwen_server, 'Thread') as monitor, patch.object(qwen_server, 'cpu_load_deadline'),
+              patch.object(qwen_server, 'ThreadPoolExecutor') as worker,
+              patch.object(qwen_server, 'load_backend') as load,
+              patch.object(qwen_server, 'ThreadingHTTPServer') as server, patch('builtins.print') as log):
+            if refuse:
+                with self.assertRaises(qwen_server.CheckpointError) as failure:
+                    qwen_server.main()
+                self.assertNotIn('PRIVATE', str(failure.exception))
+                self.assertNotIn(str(folder), str(failure.exception))
+                for operation in (monitor, worker, load, server, log):
+                    operation.assert_not_called()
+            else:
+                qwen_server.main()
+                self.assertEqual(worker.return_value.submit.call_args.args[2], selected)
+                server.assert_called_once()
+
+    def test_mlx_visible_extra_weights_require_512_bytes_and_allow_retry(self):
+        for indexed in (False, True):
+            with self.subTest(indexed=indexed), tempfile.TemporaryDirectory(prefix='PRIVATE ') as temporary:
+                folder = Path(temporary)
+                (folder / 'config.json').write_text(json.dumps(CONFIG))
+                main = folder / ('model-01.safetensors' if indexed else 'model.safetensors')
+                main.write_bytes(bytes(512))
+                if indexed:
+                    (folder / 'model.safetensors.index.json').write_text(json.dumps(
+                        {'weight_map': {'a': main.name, 'b': main.name}}))
+                extra = folder / 'model-PRIVATE.safetensors'
+                (folder / 'other.safetensors').touch()
+                (folder / 'model.safetensors.tmp').touch()
+                (folder / 'backup').mkdir()
+                (folder / 'backup/model-old.safetensors').touch()
+                for backend in ('mlx', 'auto'):
+                    with self.subTest(backend=backend):
+                        extra.write_bytes(bytes(511))
+                        self._check_weight_launch(folder, backend, refuse=True)
+                        self.assertEqual(extra.stat().st_size, 511)
+                        extra.write_bytes(bytes(512))
+                        self._check_weight_launch(folder, backend)
+                main.unlink()
+                self._check_weight_launch(folder, refuse=True)
+
+    def test_mlx_visible_weights_reject_non_files_and_metadata_aliases(self):
+        with tempfile.TemporaryDirectory(prefix='PRIVATE ') as temporary:
+            root = Path(temporary)
+            folder = root / 'model'
+            folder.mkdir()
+            (folder / 'config.json').write_text(json.dumps(CONFIG))
+            primary = folder / 'model.safetensors'
+            primary.write_bytes(bytes(512))
+            extra = folder / 'model-PRIVATE.safetensors'
+            extra.mkdir()
+            self._check_weight_launch(folder, refuse=True)
+            extra.rmdir()
+            outside = root / 'outside'
+            outside.write_bytes(bytes(512))
+            tokenizer = folder / 'tokenizer.json'
+            tokenizer.write_bytes(bytes(512))
+            for target in (outside, folder / 'missing', tokenizer):
+                extra.symlink_to(target)
+                self._check_weight_launch(folder, refuse=True)
+                extra.unlink()
+            extra.hardlink_to(tokenizer)
+            self._check_weight_launch(folder, refuse=True)
+            extra.unlink()
+            extra.symlink_to(primary)
+            self._check_weight_launch(folder)
+
+    def test_mlx_visible_weights_need_matches_and_literal_folder(self):
+        with tempfile.TemporaryDirectory(prefix='PRIVATE ') as temporary:
+            folder = Path(temporary)
+            (folder / 'config.json').write_text(json.dumps(CONFIG))
+            (folder / 'part.safetensors').write_bytes(bytes(512))
+            (folder / 'model.safetensors.index.json').write_text('{"weight_map":{"a":"part.safetensors"}}')
+            self._check_weight_launch(folder, refuse=True)
+            # MLX constructs an unescaped glob from the directory name.
+            for name in ('a', '[a]'):
+                nested = folder / name
+                nested.mkdir()
+                (nested / 'config.json').write_text(json.dumps(CONFIG))
+                (nested / 'model.safetensors').write_bytes(bytes(512))
+            self._check_weight_launch(folder / '[a]', 'auto', refuse=True)
+
+    def test_mlx_visible_weights_bound_listing_only_for_selected_mlx(self):
+        with tempfile.TemporaryDirectory(prefix='PRIVATE ') as temporary:
+            folder = Path(temporary)
+            (folder / 'config.json').write_text(json.dumps(CONFIG))
+            (folder / 'model.safetensors').write_bytes(bytes(512))
+            for index in range(1998):
+                (folder / str(index)).touch()
+            self._check_weight_launch(folder)
+            (folder / 'one-more').touch()
+            self._check_weight_launch(folder, 'auto', refuse=True)
+            (folder / 'model-PRIVATE.safetensors').write_bytes(bytes(511))
+            for requested, selected in [('auto', 'torch'), ('torch', 'torch'), ('cpu', 'cpu')]:
+                with self.subTest(requested=requested):
+                    self._check_weight_launch(folder, requested, selected=selected)
 
     def test_managed_invalid_metadata_cli_is_private(self):
         command = [sys.executable, '-B', '-S', str(Path(__file__).with_name('qwen_server.py'))]
