@@ -285,6 +285,15 @@ void main() {
             expect(records.values, before);
             expect(host.ownsProcess, isFalse);
             expect(await Directory('${root.path}/model').exists(), isFalse);
+            if (action != 'dispose') {
+              final result = action == 'pause' ? 'paused' : 'stopped';
+              expect(controller.error, isNull);
+              expect(
+                controller.status,
+                'Download $result. Use Resume if a matching partial folder exists. '
+                'Otherwise start a new download.',
+              );
+            }
           } finally {
             if (!release.isCompleted) release.complete('');
             if (!controller.isDisposed) controller.dispose();

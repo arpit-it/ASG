@@ -63,6 +63,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
     folder.addListener(folderChanged);
     lastPythonText = python.text;
     python.addListener(pythonChanged);
+    _downloadDraft.addListener(controller.invalidateDownloadRetry);
     _watchDraft(_downloadDraft, [repository, revision, destination, python]);
     _watchDraft(_connectionDraft, [endpoint, model]);
   }
@@ -613,6 +614,15 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                     ),
                   ),
                 ),
+              ),
+            if (controller.retryFolderScan case final retry?)
+              OutlinedButton.icon(
+                onPressed: _setupAction(
+                  retry,
+                  enabled: () => source == ModelSource.remote,
+                ),
+                icon: const Icon(Icons.refresh),
+                label: const Text('Retry folder scan'),
               ),
             if (controller.logs.isNotEmpty)
               section('Setup log', [
