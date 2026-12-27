@@ -62,6 +62,13 @@ const codingModelCatalog = [
 
 class ModelCatalogFailure implements Exception {
   const ModelCatalogFailure(this.message);
+  static const oversizedMetadata = 'Model metadata exceeds the supported size.';
+  static const oversizedConfig =
+      'Model configuration exceeds the 1 MiB setup limit.';
+  static const oversizedIndex =
+      'Model weight index exceeds the 2 MiB catalog limit.';
+  static const undersizedWeights =
+      'Required model weights are too small. Choose a complete checkpoint.';
   static const unsupportedWeightPath =
       'Unsupported model weight path. Choose a complete checkpoint.';
   static const missingTokenizer =
@@ -123,7 +130,7 @@ class ModelCatalogService {
     );
     request.ensureOpen();
     const oversized = ModelCatalogFailure(
-      'Model metadata exceeds the supported size.',
+      ModelCatalogFailure.oversizedMetadata,
     );
     if (response.statusCode != 200 ||
         (response.contentLength ?? 0) > maxBytes) {
@@ -341,14 +348,10 @@ class ModelCatalogService {
           throw const FormatException('Unknown file size');
         }
         if (name == 'config.json' && size > _configLimit) {
-          throw const ModelCatalogFailure(
-            'Model configuration exceeds the 1 MiB setup limit.',
-          );
+          throw const ModelCatalogFailure(ModelCatalogFailure.oversizedConfig);
         }
         if (name == 'model.safetensors.index.json' && size > _metadataLimit) {
-          throw const ModelCatalogFailure(
-            'Model weight index exceeds the 2 MiB catalog limit.',
-          );
+          throw const ModelCatalogFailure(ModelCatalogFailure.oversizedIndex);
         }
         final requiredArtifact =
             weight ||
@@ -380,7 +383,7 @@ class ModelCatalogService {
       throw const ModelCatalogFailure(ModelCatalogFailure.missingTokenizer);
     }
     const smallWeight = ModelCatalogFailure(
-      'Required model weights are too small. Choose a complete checkpoint.',
+      ModelCatalogFailure.undersizedWeights,
     );
     if (undersized.contains('model.safetensors')) throw smallWeight;
     if (names.contains('model.safetensors.index.json')) {
