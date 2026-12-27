@@ -718,6 +718,40 @@ class CPUCheckpointTests(unittest.TestCase):
                     validate_cpu_checkpoint(folder)
                 self.assertEqual((folder / name).read_text(), raw)
 
+    def test_nonfinite_metadata_refused_before_cpu_selection_and_quoted_retry(self):
+        import qwen_server
+        documents = {
+            'config.json': CONFIG,
+            'model.safetensors.index.json': {'weight_map': {'a': 'model.safetensors'}},
+        }
+        with tempfile.TemporaryDirectory(prefix='PRIVATE ') as temporary:
+            folder = Path(temporary)
+            (folder / 'model.safetensors').write_bytes(b'fixture')
+            for name, fields in documents.items():
+                (folder / name).write_text(json.dumps(fields))
+            argv = ['qwen_server.py', '--backend', 'cpu', '--experimental-cpu', '--model', temporary]
+            with (patch.object(sys, 'argv', argv),
+                  patch.object(qwen_server, 'select_backend', side_effect=AssertionError('unexpected selection')) as select,
+                  patch.object(qwen_server, 'ThreadPoolExecutor') as worker):
+                for name, fields in documents.items():
+                    for token in ('NaN', 'Infinity', '-Infinity'):
+                        path = folder / name
+                        raw = json.dumps({**fields, 'PRIVATE': {'values': [float(token)]}})
+                        path.write_text(raw)
+                        for mode, operation in (
+                                ('inspect', lambda: qwen_server.inspect_cpu_checkpoint(folder)),
+                                ('start', qwen_server.main)):
+                            with self.subTest(name=name, token=token, mode=mode):
+                                with self.assertRaisesRegex(qwen_server.CPUCheckpointError, '^Invalid CPU checkpoint') as error:
+                                    operation()
+                                self.assertNotIn('PRIVATE', str(error.exception))
+                                self.assertNotIn(token, str(error.exception))
+                                self.assertEqual(path.read_text(), raw)
+                        path.write_text(json.dumps({**fields, 'PRIVATE': {'values': [token, 0.5]}}))
+                        self.assertEqual(qwen_server.inspect_cpu_checkpoint(folder)['weight_bytes'], 7)
+                select.assert_not_called()
+                worker.assert_not_called()
+
     def test_metadata_limits_deep_json_and_invalid_utf8_fail_before_startup(self):
         import qwen_server
         for name, limit in [('config.json', 1024 * 1024),
