@@ -1367,11 +1367,9 @@ void main() {
         final doc = api();
         final files = doc['siblings'] as List;
         final weight = {'rfilename': 'weights/part.safetensors', 'size': gib};
+        files.add(weight);
         if (indexed) {
-          files[2] = weight;
           files.add({'rfilename': 'model.safetensors.index.json', 'size': 120});
-        } else {
-          files.add(weight);
         }
         final paths = <String>[];
         final service = ModelCatalogService(
@@ -2026,6 +2024,52 @@ void main() {
       }
     },
   );
+  for (final shard in ['part.safetensors', 'nested/model.safetensors']) {
+    test('MLX needs a top-level weight even with indexed $shard', () async {
+      final doc = api();
+      final files = doc['siblings'] as List;
+      files[2]['rfilename'] = shard;
+      files.add({'rfilename': 'model.safetensors.index.json', 'size': 120});
+      files.add({'rfilename': 'model.safetensors.tmp', 'size': 512});
+      final visible = {'rfilename': 'model-01.safetensors', 'size': 512};
+      files.add(visible);
+      final catalog = ModelCatalogController(
+        service: ModelCatalogService(
+          client: MockClient((request) async {
+            final path = request.url.path;
+            if (path.startsWith('/api/')) return response(doc);
+            if (path.endsWith('index.json')) {
+              return response({
+                'weight_map': {'tensor': shard},
+              });
+            }
+            return response(config());
+          }),
+        ),
+        probe: () async => host,
+      );
+      addTearDown(catalog.dispose);
+      await catalog.initialize();
+      await catalog.check(entry);
+      final previous = catalog.choiceAction(entry);
+      expect(previous()?.metadata.revision, revision);
+
+      files.remove(visible);
+      doc['sha'] = 'b' * 40;
+      await catalog.check(entry);
+      expect(catalog.metadata(entry), isNull);
+      expect(catalog.choose(entry), isNull);
+      expect(previous(), isNull);
+      expect(catalog.error(entry), ModelCatalogFailure.unsupportedWeightPath);
+
+      files.add(visible);
+      doc['sha'] = 'c' * 40;
+      await catalog.check(entry);
+      expect(catalog.error(entry), isNull);
+      expect(catalog.choose(entry)?.metadata.revision, doc['sha']);
+      expect(previous(), isNull);
+    });
+  }
   for (final indexed in [false, true]) {
     test('extra top-level MLX weight size (indexed: $indexed)', () async {
       final doc = api();
@@ -2084,7 +2128,7 @@ void main() {
       final name = indexed ? 'part.safetensors' : 'model.safetensors';
       files[2]['rfilename'] = name;
       files[2]['size'] = 511;
-      files.add({'rfilename': 'unrelated.safetensors', 'size': gib});
+      files.add({'rfilename': 'model-other.safetensors', 'size': gib});
       if (indexed) {
         files.add({'rfilename': 'model.safetensors.index.json', 'size': 20});
       }
@@ -2102,7 +2146,16 @@ void main() {
         ),
       );
       addTearDown(s.close);
-      await expectLater(s.check(entry), throwsA(isA<ModelCatalogFailure>()));
+      await expectLater(
+        s.check(entry),
+        throwsA(
+          isA<ModelCatalogFailure>().having(
+            (failure) => failure.message,
+            'message',
+            ModelCatalogFailure.undersizedWeights,
+          ),
+        ),
+      );
       files[2]['size'] = 512;
       expect((await s.check(entry)).runtimeCompatible, isTrue);
     });
