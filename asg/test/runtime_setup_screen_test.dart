@@ -417,6 +417,10 @@ void main() {
               ),
             )
             .controller!;
+        if (change == 'Download parent folder') {
+          input(change).text = '/picked/folder';
+          await t.pumpAndSettle();
+        }
         final before = Map.of(host.records.values);
         final old = action();
         if (change == 'source round trip') {
@@ -431,7 +435,7 @@ void main() {
           input(change).text = switch (change) {
             'Model repository' => 'another/model',
             'Revision / branch' => 'a' * 40,
-            'Download parent folder' => '/picked/folder',
+            'Download parent folder' => '/picked/folder ',
             _ => '/picked/python',
           };
         }

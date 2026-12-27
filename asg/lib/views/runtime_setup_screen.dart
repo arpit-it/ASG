@@ -121,7 +121,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
     python: python.text.trim(),
     modelPath: folder.text,
     repository: repository.text.trim(),
-    downloadParent: destination.text.trim(),
+    downloadParent: destination.text,
     revision: revision.text.trim(),
     backend: backend,
   );
