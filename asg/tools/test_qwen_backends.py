@@ -304,6 +304,37 @@ print('HELPER_REAPED_PIPES_CLOSED', flush=True)
 
 
 class CPUCheckpointTests(unittest.TestCase):
+    def test_cpu_launch_validates_exact_model_id_before_metadata_and_allows_retry(self):
+        import qwen_server
+        boundary = ' 語' + '🌐' * 2046 + '\ufeff '  # 4096 UTF-16 code units.
+        with tempfile.TemporaryDirectory(prefix='PRIVATE ') as temporary:
+            folder = Path(temporary) / '\ufeff'
+            folder.mkdir()
+            alias = Path(temporary) / 'valid-alias'
+            alias.symlink_to(folder, target_is_directory=True)
+            argv = ['qwen_server.py', '--backend', 'cpu', '--experimental-cpu', '--model', str(alias)]
+            with (patch.object(qwen_server, 'validate_cpu_checkpoint', return_value=CONFIG) as metadata,
+                  patch.object(qwen_server, 'select_backend', return_value='cpu') as select,
+                  patch.object(qwen_server, 'ThreadPoolExecutor') as worker,
+                  patch.object(qwen_server, 'cpu_load_deadline') as deadline,
+                  patch.object(qwen_server, 'create_handler') as handler,
+                  patch.object(qwen_server, 'ThreadingHTTPServer') as http,
+                  patch('builtins.print') as log):
+                for value in (None, '', ' \u3000\ufeff ', 'PRIVATE\x00', 'PRIVATE\n', 'PRIVATE\x1f',
+                              'PRIVATE\x7f', 'PRIVATE\ud800', 'PRIVATE\udcff', 'x' * 4097, boundary + 'x'):
+                    flags = [] if value is None else ['--model-id', value]
+                    with self.subTest(value=repr(value)[:20]), patch.object(sys, 'argv', argv + flags):
+                        with self.assertRaises(qwen_server.CPUCheckpointError) as refusal:
+                            qwen_server.main()
+                        self.assertEqual(str(refusal.exception), 'Invalid CPU model ID. No model was loaded.')
+                for operation in (metadata, select, worker, deadline, handler, http, log):
+                    operation.assert_not_called()
+
+                with patch.object(sys, 'argv', [*argv, '--model-id', boundary]):
+                    qwen_server.main()
+                select.assert_called_once_with('cpu', CONFIG, experimental_cpu=True)
+                self.assertEqual(handler.call_args.args[2:], (boundary, folder.resolve()))
+
     def test_inspection_report_is_private_and_does_not_start_runtime(self):
         import qwen_server
         import contextlib

@@ -80,10 +80,19 @@ void main() {
           throwsFormatException,
         );
       }
-      await expectLater(
-        host.startCpuRuntime(setup, ' ', experimentalCpu: true),
-        throwsFormatException,
-      );
+      for (final invalid in [
+        ' ',
+        '\tmodel',
+        'model\n',
+        'model\u0000',
+        'model\ud800',
+        'a' * 4097,
+      ]) {
+        await expectLater(
+          host.startCpuRuntime(setup, invalid, experimentalCpu: true),
+          throwsFormatException,
+        );
+      }
       expect(writes, 0);
       expect(host.working, false);
       expect(host.ownsProcess, false);
@@ -126,17 +135,17 @@ ${mode == 'exit'
         final events = <String>[];
         final sub = host.events.listen(events.add);
         addTearDown(sub.cancel);
-        Future<void> launch() => host.startCpuRuntime(
+        Future<void> launch(String id) => host.startCpuRuntime(
           setup,
-          'model ID',
+          id,
           experimentalCpu: true,
           threads: 3,
           maxWeightBytes: 8192,
           loadTimeout: const Duration(milliseconds: 1250),
         );
-        for (var attempt = 0; attempt < 2; attempt++) {
+        for (final id in ['model ID', '--help']) {
           if (await record.exists()) await record.delete();
-          await launch();
+          await launch(id);
           expect(host.working, false);
           await until(
             () => record.existsSync() && record.readAsStringSync().isNotEmpty,
@@ -156,8 +165,7 @@ ${mode == 'exit'
             'checkpoint with spaces',
             '--port',
             '$port',
-            '--model-id',
-            'model ID',
+            '--model-id=$id',
             '--parent-pid',
             '$pid',
           ]);
@@ -165,7 +173,7 @@ ${mode == 'exit'
             expect(host.ownsProcess, true);
             expect(host.loading, true);
             final before = record.readAsStringSync();
-            await expectLater(launch(), throwsStateError);
+            await expectLater(launch(id), throwsStateError);
             expect(record.readAsStringSync(), before);
             host.markReady();
             expect(host.loading, false);

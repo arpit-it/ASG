@@ -1520,6 +1520,35 @@ void main() {
     },
   );
   test(
+    'CPU model ID is checked before trimming and can be corrected',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final host = CpuLaunchRuntimeHost();
+      final c = await controller(host);
+      addTearDown(c.dispose);
+      final limit = '🚀' * 2048;
+      for (final invalid in [
+        'PRIVATE\tmodel',
+        'PRIVATE\n',
+        '\u007fmodel',
+        '\ud800',
+        'model\udfff',
+        '$limit ',
+      ]) {
+        await c.startCpuRuntime(cpuValues, invalid, experimentalCpu: true);
+        expect(host.launches, 0);
+        expect(c.error, contains('model ID'));
+        expect(c.error, isNot(contains('PRIVATE')));
+      }
+      await c.startCpuRuntime(cpuValues, limit, experimentalCpu: true);
+      expect(c.error, isNull);
+      expect(host.launches, 1);
+      expect(host.model, limit);
+      await c.stop();
+    },
+  );
+
+  test(
     'CPU launch rejects absent optional API, unsupported and existing runtimes',
     () async {
       SharedPreferences.setMockInitialValues({});

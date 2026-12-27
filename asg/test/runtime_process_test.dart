@@ -24,11 +24,13 @@ void main() {
         supportDirectory: () async => support,
         loadAsset: (name) async => name == 'qwen_backends.py'
             ? '# fixture\n'
-            : "import sys, pathlib, time\n"
+            : "import argparse, sys, pathlib, time\n"
                   "args = sys.argv[1:]\n"
                   "assert args[args.index('--backend') + 1] == '${backend.argument}'\n"
                   "assert args[args.index('--model') + 1] == '/unused model with spaces'\n"
-                  "assert args[args.index('--model-id') + 1] == 'fixture model'\n"
+                  "parser = argparse.ArgumentParser()\n"
+                  "parser.add_argument('--model-id', required=True)\n"
+                  "assert parser.parse_known_args(args)[0].model_id == 'fixture model'\n"
                   "pathlib.Path(r'${marker.path}').write_text('validated')\n"
                   "print('validated', flush=True)\ntime.sleep(60)\n",
       );
