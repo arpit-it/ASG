@@ -34,6 +34,41 @@ class _DestinationHost extends NativeRuntimeHost {
 }
 
 void main() {
+  for (final link in [false, true]) {
+    test('occupied download path prevents helper launch link=$link', () async {
+      final root = await Directory.systemTemp.createTemp('asg-PRIVATE-');
+      addTearDown(() => root.delete(recursive: true));
+      final path = '${root.path}/model';
+      if (link) {
+        await Link(path).create('missing');
+      } else {
+        await File(path).writeAsString('original');
+      }
+      var helpers = 0;
+      final host = _DestinationHost(
+        supportDirectory: () async => root,
+        loadAsset: (_) async {
+          helpers++;
+          throw StateError('Unexpected helper');
+        },
+      );
+      await expectLater(
+        host.download(
+          RuntimeSetup(repository: 'owner/model', downloadParent: root.path),
+        ),
+        throwsA(isA<DownloadDestinationExists>()),
+      );
+      expect(helpers, 0);
+      expect(host.downloadProgress.problem, contains('already exists'));
+      if (link) {
+        expect(await Link(path).target(), 'missing');
+        expect(await File('${root.path}/missing').exists(), isFalse);
+      } else {
+        expect(await File(path).readAsString(), 'original');
+      }
+    }, skip: link && Platform.isWindows);
+  }
+
   for (final git in [false, true]) {
     test('existing download folder offers private recovery git=$git', () async {
       final root = await Directory.systemTemp.createTemp('asg-PRIVATE-');

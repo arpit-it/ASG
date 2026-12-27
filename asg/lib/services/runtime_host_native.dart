@@ -683,80 +683,82 @@ class NativeRuntimeHost
   @override
   Future<String> download(RuntimeSetup setup) => _download(setup);
 
-  Future<String> _download(RuntimeSetup setup, {bool resume = false}) =>
-      _job(() async {
-        final repo = ModelRepository.parse(setup.repository);
-        Future<Directory> prepareDestination() async {
-          if (setup.downloadParent.trim().isEmpty ||
-              !await Directory(setup.downloadParent).exists()) {
-            throw const FormatException(
-              'Choose an existing download destination.',
-            );
-          }
-          if (setup.revision.trim().isEmpty || setup.revision.startsWith('-')) {
-            throw const FormatException('Enter a revision or branch.');
-          }
-          final parent = await Directory(setup.downloadParent)
-              .resolveSymbolicLinks();
-          final destination = Directory('$parent/${repo.name}');
-          if (!resume && await destination.exists()) {
-            throw const DownloadDestinationExists();
-          }
-          return destination;
-        }
+  Future<String> _download(
+    RuntimeSetup setup, {
+    bool resume = false,
+  }) => _job(() async {
+    final repo = ModelRepository.parse(setup.repository);
+    Future<Directory> prepareDestination() async {
+      if (setup.downloadParent.trim().isEmpty ||
+          !await Directory(setup.downloadParent).exists()) {
+        throw const FormatException('Choose an existing download destination.');
+      }
+      if (setup.revision.trim().isEmpty || setup.revision.startsWith('-')) {
+        throw const FormatException('Enter a revision or branch.');
+      }
+      final parent = await Directory(setup.downloadParent)
+          .resolveSymbolicLinks();
+      final destination = Directory('$parent/${repo.name}');
+      if (!resume &&
+          await FileSystemEntity.type(destination.path, followLinks: false) !=
+              FileSystemEntityType.notFound) {
+        throw const DownloadDestinationExists();
+      }
+      return destination;
+    }
 
-        late Directory destination;
-        if (repo.huggingFace) {
-          await _downloader.run(
-            setup.python,
-            '',
-            repo.location,
-            setup.revision,
-            '',
-            resume: resume,
-            prepare: () async {
-              destination = await prepareDestination();
-              final script = await _script('download_model.py');
-              return (script: script, destination: destination.path);
-            },
-          );
-        } else {
-          // Git does not emit artifact progress, even if preparation fails.
-          _downloader.clearInactiveProgress();
+    late Directory destination;
+    if (repo.huggingFace) {
+      await _downloader.run(
+        setup.python,
+        '',
+        repo.location,
+        setup.revision,
+        '',
+        resume: resume,
+        prepare: () async {
           destination = await prepareDestination();
-          if (resume) {
-            throw const FormatException(
-              'Resume is available for Hugging Face artifact downloads only.',
-            );
-          }
-          await _run(
-            'git',
-            [
-              '-c',
-              'core.hooksPath=/dev/null',
-              'clone',
-              '--depth',
-              '1',
-              '--branch',
-              setup.revision,
-              '--',
-              repo.location,
-              destination.path,
-            ],
-            timeout: const Duration(hours: 6),
-            environment: {
-              'GIT_TERMINAL_PROMPT': '0',
-              'GIT_CONFIG_GLOBAL': '/dev/null',
-              'GIT_CONFIG_SYSTEM': '/dev/null',
-            },
-          );
-          _log(
-            'Git clone finished. LFS pointers will be rejected during validation; use the Hugging Face URL for LFS-hosted models.',
-          );
-        }
-        _log('Download finished. Validating local checkpoint next.');
-        return destination.path;
-      });
+          final script = await _script('download_model.py');
+          return (script: script, destination: destination.path);
+        },
+      );
+    } else {
+      // Git does not emit artifact progress, even if preparation fails.
+      _downloader.clearInactiveProgress();
+      destination = await prepareDestination();
+      if (resume) {
+        throw const FormatException(
+          'Resume is available for Hugging Face artifact downloads only.',
+        );
+      }
+      await _run(
+        'git',
+        [
+          '-c',
+          'core.hooksPath=/dev/null',
+          'clone',
+          '--depth',
+          '1',
+          '--branch',
+          setup.revision,
+          '--',
+          repo.location,
+          destination.path,
+        ],
+        timeout: const Duration(hours: 6),
+        environment: {
+          'GIT_TERMINAL_PROMPT': '0',
+          'GIT_CONFIG_GLOBAL': '/dev/null',
+          'GIT_CONFIG_SYSTEM': '/dev/null',
+        },
+      );
+      _log(
+        'Git clone finished. LFS pointers will be rejected during validation; use the Hugging Face URL for LFS-hosted models.',
+      );
+    }
+    _log('Download finished. Validating local checkpoint next.');
+    return destination.path;
+  });
   @override
   Future<void> startCpuRuntime(
     RuntimeSetup setup,
