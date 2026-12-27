@@ -155,6 +155,55 @@ Future<void> verifyCpuActionRoute(
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  for (final change in [
+    'checkpoint',
+    'python',
+    'reverted',
+    'consent',
+    'ceiling',
+  ]) {
+    testWidgets('queued CPU inspection retires after $change', (t) async {
+      final host = cpu.InspectionHost();
+      await open(t, host);
+      await inputs(t);
+      await consent(t);
+      final old = t.widget<OutlinedButton>(inspect).onPressed!;
+      final panel = t.widget<CpuCheckpointInspectionPanel>(
+        find.byType(CpuCheckpointInspectionPanel),
+      );
+      final path = t
+          .widget<TextField>(field('Experimental CPU checkpoint folder'))
+          .controller!;
+      if (change == 'consent') {
+        await consent(t);
+        await consent(t);
+      } else if (change == 'python') {
+        panel.python.text = '/other/python';
+      } else if (change == 'ceiling') {
+        t
+                .widget<TextField>(
+                  field('Optional maximum weight bytes on disk'),
+                )
+                .controller!
+                .text =
+            '4';
+      } else {
+        final previous = path.text;
+        path.text = '/other/checkpoint';
+        if (change == 'reverted') path.text = previous;
+      }
+      old();
+      await t.pumpAndSettle();
+      expect(host.inspections, 0);
+      await reveal(t, inspect);
+      final current = t.widget<OutlinedButton>(inspect).onPressed!;
+      path.selection = const TextSelection.collapsed(offset: 1);
+      current();
+      await t.pumpAndSettle();
+      expect(host.inspections, 1);
+    });
+  }
+
   for (final closing in [false, true]) {
     testWidgets(
       'queued CPU checkpoint ignores a ${closing ? 'closing' : 'covered'} route',

@@ -28,6 +28,26 @@ class _CpuCheckpointInspectionPanelState
   final ceiling = TextEditingController();
   (String, String) lastInputs = ('', '');
   bool consent = false;
+  int _generation = 0;
+  late String _pythonText;
+
+  // The setup screen invalidates capability evidence on interpreter edits.
+  void _pythonChanged() {
+    if (_pythonText == widget.python.text) return;
+    _pythonText = widget.python.text;
+    setState(() => _generation++);
+  }
+
+  @override
+  void didUpdateWidget(CpuCheckpointInspectionPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.python != widget.python) {
+      oldWidget.python.removeListener(_pythonChanged);
+      _pythonText = widget.python.text;
+      widget.python.addListener(_pythonChanged);
+      _generation++;
+    }
+  }
 
   int? get maxBytes => int.tryParse(ceiling.text.trim());
   bool get validCeiling =>
@@ -40,6 +60,8 @@ class _CpuCheckpointInspectionPanelState
   @override
   void initState() {
     super.initState();
+    _pythonText = widget.python.text;
+    widget.python.addListener(_pythonChanged);
     checkpoint.addListener(inputsChanged);
     ceiling.addListener(inputsChanged);
   }
@@ -48,12 +70,14 @@ class _CpuCheckpointInspectionPanelState
     final inputs = (checkpoint.text, ceiling.text);
     if (inputs == lastInputs) return;
     lastInputs = inputs;
+    _generation++;
     widget.controller.invalidateCapabilities();
     setState(() {});
   }
 
   @override
   void dispose() {
+    widget.python.removeListener(_pythonChanged);
     checkpoint.dispose();
     ceiling.dispose();
     super.dispose();
@@ -63,7 +87,9 @@ class _CpuCheckpointInspectionPanelState
   Widget build(BuildContext context) {
     final controller = widget.controller;
     final report = controller.cpuCheckpointInspection;
+    final generation = _generation;
     bool canInspect() =>
+        generation == _generation &&
         mounted &&
         identical(controller, widget.controller) &&
         !controller.isDisposed &&
@@ -119,6 +145,7 @@ class _CpuCheckpointInspectionPanelState
             onChanged: controller.busy
                 ? null
                 : (value) {
+                    _generation++;
                     controller.invalidateCapabilities();
                     setState(() => consent = value ?? false);
                   },
