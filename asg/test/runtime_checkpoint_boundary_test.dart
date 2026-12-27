@@ -27,16 +27,23 @@ Future<void> _writeConfig(Directory root, Map<String, Object?> fields) async {
   );
 }
 
-Future<Directory> _completeCheckpoint() async {
-  final root = await Directory.systemTemp.createTemp('asg-private-tokenizer-');
-  addTearDown(() => root.delete(recursive: true));
+Future<Directory> _completeCheckpoint({String? folderName}) async {
+  final temp = await Directory.systemTemp.createTemp('asg-private-tokenizer-');
+  addTearDown(() => temp.delete(recursive: true));
+  final root = folderName == null
+      ? temp
+      : await Directory('${temp.path}/$folderName').create();
+  await _writeCheckpointFiles(root);
+  return root;
+}
+
+Future<void> _writeCheckpointFiles(Directory root) async {
   await _writeConfig(root, {});
   for (final name in ['tokenizer.json', 'tokenizer_config.json']) {
     await File('${root.path}/$name').writeAsString('{}');
   }
   await File('${root.path}/model.safetensors')
       .writeAsBytes(List.filled(1024, 0));
-  return root;
 }
 
 class _ScanOnlyHost extends FakeRuntimeHost {
@@ -56,6 +63,64 @@ class _ScanOnlyHost extends FakeRuntimeHost {
 }
 
 void main() {
+  for (final entry in {'tab': '\t', 'newline': '\n'}.entries) {
+    test(
+      'managed model ID refuses a folder containing a ${entry.key} until renamed',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final root = await _completeCheckpoint(
+          folderName: 'PRIVATE${entry.value}model',
+        );
+        final host = _ScanOnlyHost();
+        final setup = await controller(host);
+        addTearDown(setup.dispose);
+
+        await setup.inspect(root.path);
+        final rejected = (await ScanningRuntimeHost().scan(root.path)).single;
+        expect(setup.candidates.single.supported, isFalse);
+        await setup.start(const RuntimeSetup(python: '/python'));
+        expect((host.scans, host.starts, prefs.getKeys().length), (1, 0, 0));
+        expect(setup.selected, isNull);
+        expect(rejected.supported, isFalse);
+        expect(rejected.weightBytes, isNull);
+        expect(rejected.detail, contains('model ID'));
+        expect(rejected.detail, isNot(contains('PRIVATE')));
+
+        const correctedId = ' 模型 🚀';
+        final corrected = await root.rename('${root.parent.path}/$correctedId');
+        await setup.inspect(corrected.path);
+        expect(setup.error, isNull);
+        expect(setup.selected?.name, correctedId);
+        expect(setup.selected?.weightBytes, 1024);
+        expect((host.starts, prefs.getKeys().length), (0, 0));
+      },
+      skip: Platform.isWindows,
+    );
+  }
+
+  test('managed model ID selects and rechecks the exact folder next to a trimmed sibling', () async {
+    SharedPreferences.setMockInitialValues({});
+    const exact = ' 模型 🚀 ';
+    final root = await _completeCheckpoint(folderName: exact);
+    final sibling = await Directory(root.path.trimRight()).create();
+    await _writeCheckpointFiles(sibling);
+    final host = _ScanOnlyHost();
+    final setup = await controller(host);
+    addTearDown(setup.dispose);
+
+    await setup.inspect(root.parent.path);
+    final selected = setup.candidates.singleWhere((m) => m.name == exact);
+    setup.select(selected);
+    await setup.start(const RuntimeSetup(python: '/python'));
+    expect(host.starts, 1);
+    expect(setup.setup.modelPath, await root.resolveSymbolicLinks());
+    await setup.inspect(root.path);
+    expect(setup.selected?.name, exact);
+    await expectLater(host.scan('  '), throwsFormatException);
+    await expectLater(host.scan('${sibling.path}\t'), throwsFormatException);
+  }, skip: Platform.isWindows);
+
   test('a truncated folder listing cannot claim complete weights', () async {
     final root = await _completeCheckpoint();
     final host = ScanningRuntimeHost();

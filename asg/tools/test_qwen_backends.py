@@ -859,6 +859,47 @@ class BackendTests(unittest.TestCase):
     def capabilities(self, system='Darwin', machine='arm64', missing=()):
         return backends.discover_capabilities(system, machine, lambda name: name not in missing)
 
+    def test_managed_launch_refuses_invalid_ids_before_access_and_retries_exactly(self):
+        import qwen_server
+        from io import StringIO
+        boundary = ' 語' + '🌐' * 2046 + '\ufeff '
+        with tempfile.TemporaryDirectory(prefix='PRIVATE ') as temporary:
+            folder = Path(temporary) / '\ufeff'
+            folder.mkdir()
+            (folder / 'config.json').write_text(json.dumps(CONFIG))
+            (folder / 'model.safetensors').write_bytes(b'fixture')
+            alias = Path(temporary) / 'valid-alias'
+            alias.symlink_to(folder, target_is_directory=True)
+            for backend in ('auto', 'mlx', 'torch'):
+                argv = ['qwen_server.py', '--backend', backend, '--model', str(alias), '--parent-pid', '1']
+                with (self.subTest(backend=backend),
+                      patch.object(qwen_server, 'Thread') as monitor,
+                      patch.object(qwen_server, 'select_backend', return_value='mlx' if backend == 'auto' else backend) as select,
+                      patch.object(qwen_server, 'ThreadPoolExecutor') as worker,
+                      patch.object(qwen_server, 'load_backend') as load,
+                      patch.object(qwen_server, 'create_handler') as handler,
+                      patch.object(qwen_server, 'ThreadingHTTPServer') as http,
+                      patch('builtins.print') as log):
+                    with patch.object(Path, 'open', side_effect=AssertionError('checkpoint read')) as read:
+                        for value in (None, '', ' \ufeff\u3000', 'PRIVATE\n', 'PRIVATE\x7f', 'PRIVATE\udcff', boundary + 'x'):
+                            flags = [] if value is None else ['--model-id=' + value]
+                            with (self.subTest(value=repr(value)[:16]),
+                                  patch.object(sys, 'argv', argv + flags), patch.object(sys, 'stderr', StringIO()) as error):
+                                with self.assertRaises(SystemExit) as refusal:
+                                    qwen_server.main()
+                                self.assertEqual(refusal.exception.code, 2)
+                                self.assertIn('Invalid model ID. No model was loaded.', error.getvalue())
+                                self.assertNotIn('PRIVATE', error.getvalue())
+                    for operation in (read, monitor, select, worker, load, handler, http, log):
+                        operation.assert_not_called()
+
+                    for value in ('--help', boundary):
+                        with patch.object(sys, 'argv', [*argv, '--model-id=' + value]):
+                            qwen_server.main()
+                        select.assert_called_once_with(backend, CONFIG, experimental_cpu=False)
+                        self.assertEqual(handler.call_args.args[2:], (value, folder.resolve()))
+                        select.reset_mock()
+
     def test_discovery_never_imports_optional_dependencies(self):
         with patch('builtins.__import__', side_effect=AssertionError('import during discovery')):
             result = self.capabilities()

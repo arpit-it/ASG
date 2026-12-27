@@ -137,6 +137,23 @@ VoidCallback _picker(WidgetTester t, String tooltip) => t
     .onPressed!;
 
 void main() {
+  testWidgets('a folder picker preserves a distinct trailing space', (t) async {
+    final host = _SelectionHost();
+    final setup = await _showSelection(t, host);
+    host.pending = Completer<String?>();
+    _picker(t, 'Choose folder')();
+    host.pending!.complete('/local ');
+    await t.pumpAndSettle();
+    expect(setup.selected, isNull);
+    expect(setup.candidates, isEmpty);
+
+    await t.tap(find.text('Find local models'));
+    await t.pumpAndSettle();
+    expect(setup.selected?.path, '/local ');
+    expect(host.records.writes, 0);
+    expect(host.ownsProcess, isFalse);
+  });
+
   for (final closing in [true, false]) {
     for (final pending in [true, false]) {
       testWidgets(

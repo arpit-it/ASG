@@ -58,7 +58,8 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
     lastConnection = controller.connectionConfig;
     endpoint.text = controller.connectionConfig.baseUrl;
     model.text = controller.connectionConfig.model;
-    lastFolder = folder.text.trim();
+    // Whitespace can distinguish two different checkpoint folders.
+    lastFolder = folder.text;
     folder.addListener(folderChanged);
     lastPythonText = python.text;
     python.addListener(pythonChanged);
@@ -91,7 +92,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
   }
 
   void folderChanged() {
-    final path = folder.text.trim();
+    final path = folder.text;
     if (lastFolder == path) return;
     lastFolder = path;
     controller.modelFolderChanged();
@@ -117,7 +118,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
 
   RuntimeSetup get values => RuntimeSetup(
     python: python.text.trim(),
-    modelPath: folder.text.trim(),
+    modelPath: folder.text,
     repository: repository.text.trim(),
     downloadParent: destination.text.trim(),
     revision: revision.text.trim(),
@@ -385,7 +386,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                   ),
                   FilledButton.tonalIcon(
                     onPressed: _setupAction(
-                      () => controller.inspect(folder.text.trim()),
+                      () => controller.inspect(folder.text),
                       enabled: () => source == ModelSource.local,
                     ),
                     icon: const Icon(Icons.search),

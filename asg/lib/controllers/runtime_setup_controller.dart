@@ -328,14 +328,23 @@ class RuntimeSetupController extends BaseController {
   void _applyScan(List<ModelCandidate> found, {required bool downloaded}) {
     final byPath = <String, ModelCandidate>{};
     for (final item in found) {
-      byPath[item.path] = byPath.containsKey(item.path)
-          ? ModelCandidate(
-              path: item.path,
-              name: 'Ambiguous checkpoint',
-              supported: false,
-              detail: 'Multiple scan results share this path. Check the folder and scan again.',
-            )
-          : item;
+      if (byPath.containsKey(item.path)) {
+        byPath[item.path] = ModelCandidate(
+          path: item.path,
+          name: 'Ambiguous checkpoint',
+          supported: false,
+          detail: 'Multiple scan results share this path. Check the folder and scan again.',
+        );
+      } else if (!LocalModelConfig.isValidModelId(item.name)) {
+        byPath[item.path] = ModelCandidate(
+          path: item.path,
+          name: 'Invalid checkpoint name',
+          supported: false,
+          detail: 'The checkpoint has an invalid model ID. Correct the name and scan again.',
+        );
+      } else {
+        byPath[item.path] = item;
+      }
     }
     _candidates = List.unmodifiable(byPath.values);
     _selected = _candidates.where((item) => item.supported).firstOrNull;
