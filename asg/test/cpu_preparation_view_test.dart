@@ -45,6 +45,38 @@ Future<void> allow(WidgetTester t) async {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  for (final change in ['python', 'reverted', 'consent']) {
+    testWidgets('queued dependency check retires after $change', (t) async {
+      final host = fixture.CpuPrepareRuntimeHost()..fail = false;
+      await open(t, host);
+      await allow(t);
+      final old = t.widget<OutlinedButton>(check).onPressed!;
+      final python = t
+          .widget<CpuEnvironmentPreparationPanel>(
+            find.byType(CpuEnvironmentPreparationPanel),
+          )
+          .python;
+      if (change == 'consent') {
+        for (var i = 0; i < 2; i++) {
+          await t.tap(consent);
+          await t.pumpAndSettle();
+        }
+      } else {
+        final original = python.text;
+        python.text = '/replacement/python';
+        if (change == 'reverted') python.text = original;
+      }
+      old();
+      await t.pumpAndSettle();
+      expect(host.preparations, 0);
+      final current = t.widget<OutlinedButton>(check).onPressed!;
+      python.selection = const TextSelection.collapsed(offset: 1);
+      current();
+      await t.pumpAndSettle();
+      expect(host.preparations, 1);
+      expect(host.cpuPython, python.text.trim());
+    });
+  }
   for (final closing in [false, true]) {
     testWidgets(
       'queued CPU preparation ignores a ${closing ? 'closing' : 'covered'} route',

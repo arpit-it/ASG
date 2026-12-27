@@ -24,11 +24,48 @@ class CpuEnvironmentPreparationPanel extends StatefulWidget {
 class _CpuEnvironmentPreparationPanelState
     extends State<CpuEnvironmentPreparationPanel> {
   bool consent = false;
+  int _generation = 0;
+  late String _pythonText;
+
+  @override
+  void initState() {
+    super.initState();
+    _watchPython();
+  }
+
+  void _watchPython() {
+    _pythonText = widget.python.text;
+    widget.python.addListener(_pythonChanged);
+  }
+
+  void _pythonChanged() {
+    if (_pythonText == widget.python.text) return;
+    _pythonText = widget.python.text;
+    setState(() => _generation++);
+  }
+
+  @override
+  void didUpdateWidget(CpuEnvironmentPreparationPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.python != widget.python) {
+      oldWidget.python.removeListener(_pythonChanged);
+      _watchPython();
+      _generation++;
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.python.removeListener(_pythonChanged);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
+    final generation = _generation;
     bool canPrepare() =>
+        generation == _generation &&
         mounted &&
         identical(controller, widget.controller) &&
         !controller.isDisposed &&
@@ -58,7 +95,10 @@ class _CpuEnvironmentPreparationPanelState
             value: consent,
             onChanged: controller.busy
                 ? null
-                : (value) => setState(() => consent = value ?? false),
+                : (value) => setState(() {
+                    consent = value ?? false;
+                    _generation++;
+                  }),
           ),
           OutlinedButton.icon(
             onPressed: !canPrepare()
