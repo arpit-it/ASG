@@ -109,6 +109,17 @@ void main() {
     });
   }
 
+  test('inspection preserves distinct absolute checkpoint paths', () async {
+    final host = InspectionHost();
+    final c = await fixture.controller(host);
+    addTearDown(c.dispose);
+    for (final path in ['/models/checkpoint', '/models/checkpoint ']) {
+      await c.inspectCpuCheckpoint('/python', path, experimentalCpu: true);
+      expect(host.path, path);
+    }
+    expect(host.inspections, 2);
+  });
+
   test('inspection rejects invalid consent, paths and exact-byte bounds before host work', () async {
     final host = InspectionHost();
     final c = await fixture.controller(host);

@@ -1474,22 +1474,20 @@ void main() {
     modelPath: ' /models/checkpoint ',
   );
 
-  test(
-    'CPU launch preserves an absolute interpreter path ending in space',
-    () async {
-      SharedPreferences.setMockInitialValues({});
-      final host = CpuLaunchRuntimeHost();
-      final c = await controller(host);
-      addTearDown(c.dispose);
-      const path = '/chosen/python ';
-      await c.startCpuRuntime(
-        const RuntimeSetup(python: path, modelPath: '/models/checkpoint'),
-        'model',
-        experimentalCpu: true,
-      );
-      expect(host.received!.python, path);
-    },
-  );
+  test('CPU launch preserves absolute interpreter and checkpoint paths ending in space', () async {
+    SharedPreferences.setMockInitialValues({});
+    final host = CpuLaunchRuntimeHost();
+    final c = await controller(host);
+    addTearDown(c.dispose);
+    const path = '/chosen/python ';
+    await c.startCpuRuntime(
+      const RuntimeSetup(python: path, modelPath: '/models/checkpoint '),
+      'model',
+      experimentalCpu: true,
+    );
+    expect(host.received!.python, path);
+    expect(host.received!.modelPath, '/models/checkpoint ');
+  });
 
   for (final close in [false, true]) {
     test(
