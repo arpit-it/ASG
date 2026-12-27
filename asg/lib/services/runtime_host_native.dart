@@ -218,6 +218,19 @@ class NativeRuntimeHost
         String.fromCharCodes(header.takeBytes()) == pointer;
   }
 
+  MlxCheckpointIssue? _mlxIssue(
+    Map<String, dynamic> config,
+    String folder,
+    bool hasMlxWeights,
+  ) {
+    if (config['model_file'] != null) return MlxCheckpointIssue.customModelFile;
+    // The loader expands the entire resolved path as a glob.
+    if (folder.contains('*') || folder.contains('?') || folder.contains('[')) {
+      return MlxCheckpointIssue.wildcardFolder;
+    }
+    return hasMlxWeights ? null : MlxCheckpointIssue.missingWeights;
+  }
+
   @override
   Future<List<ModelCandidate>> scan(String path) => _job(() async {
     // A rescan must inspect the selected directory, even if its name ends
@@ -340,6 +353,7 @@ class NativeRuntimeHost
         // index. Include links and non-files so invalid matches fail closed.
         // Bound this additional listing like the catalog file inventory.
         var entries = 0;
+        var hasMlxWeights = false;
         await for (final item in Directory(folder).list(followLinks: false)) {
           if (++entries > 2000) {
             problem = 'Too many checkpoint folder entries to verify weights. Select a model folder with at most 2000 entries.';
@@ -347,6 +361,7 @@ class NativeRuntimeHost
           }
           final name = item.path.split(Platform.pathSeparator).last;
           if (name.startsWith('model') && name.endsWith('.safetensors')) {
+            hasMlxWeights = true;
             files.add(name);
           }
         }
@@ -422,15 +437,19 @@ class NativeRuntimeHost
             weightBytes += length;
           }
         }
+        final mlxIssue = _mlxIssue(data, folder, hasMlxWeights);
         result.add(
           ModelCandidate(
             path: folder,
             name: name,
             supported: problem == null && known,
+            mlxIssue: mlxIssue,
             weightBytes: problem == null && known ? weightBytes : null,
             quantized: quantized,
             detail:
-                problem ?? 'Qwen3.5 · complete local Safetensors checkpoint',
+                problem ??
+                mlxIssue?.guidance ??
+                'Qwen3.5 · complete local Safetensors checkpoint',
           ),
         );
       } catch (error) {

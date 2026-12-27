@@ -70,6 +70,56 @@ class DownloadTests(unittest.TestCase):
                 self.assertEqual(marker.read_text(), raw)
                 self.assertEqual(payload.read_bytes(), b'partial')
 
+    def test_resume_refuses_shared_files_before_progress_and_allows_retry(self):
+        cache = '.cache/huggingface/download/weights.incomplete'
+        for name in (module.MARKER, 'model.safetensors', cache):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as root:
+                target = Path(root) / 'model'
+                module.prepare_destination(target, 'owner/model', 'a' * 40, False)
+                marker = (target / module.MARKER).read_bytes()
+                (target / cache).parent.mkdir(parents=True)
+                (target / cache).write_bytes(b'partial')
+                (target / 'model.safetensors').write_bytes(b'x' * 1024)
+                for metadata in ('config.json', 'tokenizer.json', 'tokenizer_config.json'):
+                    (target / metadata).write_bytes(b'{}')
+                shared = target / name
+                original = shared.read_bytes()
+                outside = Path(root) / 'PRIVATE'
+                outside.hardlink_to(shared)
+                calls, events = [], []
+                hub = self.hub(lambda **kw: calls.append(kw['revision']))
+
+                def resume():
+                    module.transfer('owner/model', 'main', target, True, hub,
+                                    emit=lambda line, **kw: events.append(json.loads(line)))
+
+                with self.assertRaises(ValueError):
+                    resume()
+                self.assertEqual((calls, events), ([], []))
+                self.assertTrue(shared.samefile(outside))
+                self.assertEqual(outside.read_bytes(), original)
+                self.assertEqual((target / module.MARKER).read_bytes(), marker)
+                self.assertEqual((target / cache).read_bytes(), b'partial')
+
+                # Only an independent copy in the fixture permits reuse.
+                shared.unlink()
+                shared.write_bytes(original)
+                resume()
+                self.assertEqual(calls, ['a' * 40])
+                self.assertEqual(events[-1]['bytes'], 1030)
+                self.assertEqual(outside.read_bytes(), original)
+
+    @unittest.skipUnless(hasattr(module.os, 'mkfifo'), 'Requires named pipes')
+    def test_resume_refuses_non_regular_entries(self):
+        with tempfile.TemporaryDirectory() as root:
+            target = Path(root) / 'model'
+            module.prepare_destination(target, 'owner/model', 'a' * 40, False)
+            pipe = target / 'model.safetensors'
+            module.os.mkfifo(pipe)
+            with self.assertRaises(ValueError):
+                module.prepare_destination(target, 'owner/model', 'a' * 40, True)
+            self.assertTrue(pipe.is_fifo())
+
     def test_incomplete_resume_scan_preserves_partial_download(self):
         with tempfile.TemporaryDirectory() as root:
             target = Path(root) / 'model'
@@ -518,8 +568,8 @@ class HfApi:
                              'owner/model')
 
     def test_linked_artifacts_never_confirm_completion(self):
-        for linked_parent in (False, True):
-            with self.subTest(parent=linked_parent), tempfile.TemporaryDirectory() as root:
+        for link in ('symlink', 'parent', 'hardlink'):
+            with self.subTest(link=link), tempfile.TemporaryDirectory() as root:
                 target = Path(root) / 'model'
                 other = Path(root) / 'other'
                 other.mkdir()
@@ -535,11 +585,15 @@ class HfApi:
                                  'model.safetensors.index.json'):
                         (target / name).write_bytes(b'{}')
                     nested = target / 'nested'
-                    if linked_parent:
+                    if link == 'parent':
                         nested.symlink_to(other, target_is_directory=True)
                     else:
                         nested.mkdir()
-                        (nested / source.name).symlink_to(source)
+                        artifact = nested / source.name
+                        if link == 'hardlink':
+                            artifact.hardlink_to(source)
+                        else:
+                            artifact.symlink_to(source)
 
                 hub = self.hub(download)
                 siblings = hub.HfApi().model_info().siblings

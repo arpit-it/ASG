@@ -53,6 +53,15 @@ def _raise_scan_error(error):
     raise error
 
 
+def _single_link_file(path):
+    # The Hub can overwrite existing files in place, including cached state.
+    # A hard link would also change another path, even outside the destination.
+    metadata = path.lstat()
+    if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+        raise ValueError('Download files must be regular files with one link')
+    return metadata
+
+
 def prepare_destination(destination, repository, revision, resume):
     identity = {'version': 1, 'repository': repository, 'revision': revision}
     if destination.is_symlink():
@@ -61,7 +70,11 @@ def prepare_destination(destination, repository, revision, resume):
         if not resume:
             raise RuntimeError('Destination exists; refusing to overwrite files. Use Resume for an ASG partial download.')
         marker = destination / MARKER
-        if marker.is_symlink() or not marker.is_file() or marker.stat().st_size > 4096:
+        try:
+            marker_info = _single_link_file(marker)
+        except (FileNotFoundError, NotADirectoryError):
+            raise ValueError('No matching ASG partial download') from None
+        if marker_info.st_size > 4096:
             raise ValueError('No matching ASG partial download')
         saved = json.loads(marker.read_text(), object_pairs_hook=_unique_fields)
         # JSON true and 1.0 compare equal to 1 in Python.
@@ -71,8 +84,11 @@ def prepare_destination(destination, repository, revision, resume):
             raise ValueError('Partial download belongs to another repository or revision')
         for root, folders, files in os.walk(
                 destination, onerror=_raise_scan_error, followlinks=False):
-            if any((Path(root) / name).is_symlink() for name in folders + files):
-                raise ValueError('Linked partial download files are not supported')
+            directory = Path(root)
+            if any(not stat.S_ISDIR((directory / name).lstat().st_mode) for name in folders):
+                raise ValueError('Linked partial download directories are not supported')
+            for name in files:
+                _single_link_file(directory / name)
     else:
         if resume:
             raise ValueError('No partial download to resume')
@@ -88,10 +104,7 @@ def _verify_artifact(destination, name, size):
         if not stat.S_ISDIR(path.lstat().st_mode):
             raise ValueError('Invalid downloaded artifact directory')
         path = path / part
-    metadata = path.lstat()
-    if not stat.S_ISREG(metadata.st_mode):
-        raise ValueError('Downloaded artifact must be a regular file')
-    if metadata.st_size != size:
+    if _single_link_file(path).st_size != size:
         raise ValueError('Downloaded artifact size mismatch')
 
 

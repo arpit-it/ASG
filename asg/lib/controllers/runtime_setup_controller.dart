@@ -759,7 +759,7 @@ class RuntimeSetupController extends BaseController {
     _beginRuntimeAttempt();
     // Revalidate immediately before launch, in case files changed after scanning.
     final validated = await _scan(candidate.path);
-    if (_startupCancelled) return;
+    if (_startupCancelled || !identical(_selected, candidate)) return;
     _requireAvailableRuntime();
     final matches = validated
         .where((m) => m.path == candidate.path)
@@ -779,11 +779,17 @@ class RuntimeSetupController extends BaseController {
       invalidateCapabilities();
       return;
     }
-    if (values.backend == RuntimeBackend.torch && candidate.quantized == true) {
-      _status = 'Runtime setup unchanged.';
-      throw StateError(
-        'Torch/MPS requires unquantized weights. Select compatible weights or explicitly choose MLX.',
+    final fresh = matches.single;
+    if (fresh.mlxIssue != candidate.mlxIssue) {
+      _selected = fresh;
+      _candidates = List.unmodifiable(
+        _candidates.map((item) => identical(item, candidate) ? fresh : item),
       );
+    }
+    final issue = fresh.formatIssue(values.backend);
+    if (issue != null) {
+      _status = 'Runtime setup unchanged.';
+      throw StateError(issue);
     }
     final saved = RuntimeSetup(
       python: values.python.trim(),

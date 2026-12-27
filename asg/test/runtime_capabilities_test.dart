@@ -165,6 +165,44 @@ void main() {
       expect(() => RuntimeCapabilities.fromJson(v), throwsFormatException);
     }
   });
+  test('known MLX restrictions replace the positive format message', () {
+    final caps = RuntimeCapabilities.fromJson(report());
+    final mlx = caps.backends.firstWhere(
+      (b) => b.backend == RuntimeBackend.mlx,
+    );
+    final torch = caps.backends.firstWhere(
+      (b) => b.backend == RuntimeBackend.torch,
+    );
+    for (final issue in MlxCheckpointIssue.values) {
+      final candidate = ModelCandidate(
+        path: '/PRIVATE/model',
+        name: 'PRIVATE',
+        supported: true,
+        detail: 'PRIVATE',
+        quantized: false,
+        mlxIssue: issue,
+      );
+      expect(mlx.modelCompatibility(candidate), contains(issue.guidance));
+      expect(
+        torch.modelCompatibility(candidate),
+        contains('remain unverified'),
+      );
+      final quantized = ModelCandidate(
+        path: '/PRIVATE/model',
+        name: 'PRIVATE',
+        supported: true,
+        detail: 'PRIVATE',
+        quantized: true,
+        mlxIssue: issue,
+      );
+      expect(mlx.modelCompatibility(quantized), contains(issue.guidance));
+      expect(torch.modelCompatibility(quantized), contains('unquantized'));
+      expect(
+        torch.modelCompatibility(quantized),
+        isNot(contains('choose MLX')),
+      );
+    }
+  });
   test(
     'dependencies, auto preference and metadata remain distinct from readiness',
     () {
