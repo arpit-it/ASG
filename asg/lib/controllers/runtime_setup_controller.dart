@@ -88,28 +88,36 @@ class RuntimeSetupController extends BaseController {
   // A newer control or a setup action boundary retires pending control results.
   int _controlGeneration = 0;
 
-  Future<void> pauseDownload() =>
-      _controlDownload((transfer) => transfer.pauseDownload());
+  // Setup screens share a host. Bind controls to its attempt, independent of
+  // progress updates and retries of a failed control on the same transfer.
+  static final _transferAttempts = Expando<Object>();
 
-  Future<void> stopDownload() =>
-      _controlDownload((transfer) => transfer.stopDownload());
+  Future<void> Function() get pauseDownload =>
+      _transferControl((transfer) => transfer.pauseDownload());
 
-  Future<void> _controlDownload(
+  Future<void> Function() get stopDownload =>
+      _transferControl((transfer) => transfer.stopDownload());
+
+  Future<void> Function() _transferControl(
     Future<void> Function(ModelDownloadHost) action,
-  ) async {
-    if (isDisposed) return;
-    final transfer = _transfer;
-    if (transfer == null || !transfer.downloadProgress.canInterrupt) return;
-    final generation = ++_controlGeneration;
-    try {
-      await action(transfer);
-      if (isDisposed || generation != _controlGeneration) return;
-      _error = null;
-    } catch (_) {
-      if (isDisposed || generation != _controlGeneration) return;
-      _error = 'Model download control failed. Check the transfer status before retrying.';
-    }
-    update();
+  ) {
+    final attempt = _transferAttempts[host];
+    bool stale() => isDisposed || attempt != _transferAttempts[host];
+    return () async {
+      if (stale()) return;
+      final transfer = _transfer;
+      if (transfer == null || !transfer.downloadProgress.canInterrupt) return;
+      final generation = ++_controlGeneration;
+      try {
+        await action(transfer);
+        if (stale() || generation != _controlGeneration) return;
+        _error = null;
+      } catch (_) {
+        if (stale() || generation != _controlGeneration) return;
+        _error = 'Model download control failed. Check the transfer status before retrying.';
+      }
+      update();
+    };
   }
 
   Timer? _timer;
@@ -666,6 +674,13 @@ class RuntimeSetupController extends BaseController {
     _status = 'Downloading model artifacts. This may be a large transfer; see the log.';
     update();
     if (isDisposed) return;
+    // Another screen may have started a transfer during the settings write.
+    if (host.working || downloadProgress.active) {
+      _status =
+          'Download not started. A runtime operation is already in progress.';
+      return;
+    }
+    _transferAttempts[host] = Object();
     final String path;
     try {
       path = resume

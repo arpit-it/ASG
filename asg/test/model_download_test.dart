@@ -25,6 +25,8 @@ class ControlledTransfer extends setup.FakeRuntimeHost
   Stream<ModelDownloadProgress> get downloadEvents => updates.stream;
   Completer<String>? pending;
   int resumes = 0;
+  bool failPause = false;
+  Completer<void>? pauseResult;
   @override
   Future<String> download(RuntimeSetup values) {
     pending = Completer<String>();
@@ -46,10 +48,12 @@ class ControlledTransfer extends setup.FakeRuntimeHost
 
   @override
   Future<void> pauseDownload() async {
+    if (failPause) throw StateError('PRIVATE_PAUSE');
     downloadProgress = downloadProgress.withPhase(DownloadPhase.paused);
     updates.add(downloadProgress);
     pending?.completeError(const DownloadInterrupted());
     pending = null;
+    if (pauseResult != null) await pauseResult!.future;
   }
 
   @override
@@ -246,6 +250,145 @@ void main() {
     expect(host.downloads, 1);
     expect(c.error, isNull);
     expect(c.selected?.path, '/models/downloaded');
+  });
+
+  for (final resume in [false, true]) {
+    for (final pause in [false, true]) {
+      test(
+        'retained transfer control ignores a later attempt resume=$resume pause=$pause',
+        () async {
+          final host = ControlledTransfer();
+          addTearDown(host.updates.close);
+          final controller = await setup.controller(host);
+          addTearDown(controller.dispose);
+          controller.initialize();
+          const values = RuntimeSetup(repository: 'owner/model');
+          final first = controller.download(values);
+          await Future<void>.delayed(Duration.zero);
+          final retained = pause
+              ? controller.pauseDownload
+              : controller.stopDownload;
+          final observer = await setup.controller(host);
+          addTearDown(observer.dispose);
+          observer.initialize();
+          final shared = pause ? observer.pauseDownload : observer.stopDownload;
+          await controller.pauseDownload();
+          await first;
+
+          final next = controller.download(
+            resume ? values : const RuntimeSetup(repository: 'owner/other'),
+            resume: resume,
+          );
+          await Future<void>.delayed(Duration.zero);
+          final current = pause
+              ? controller.pauseDownload
+              : controller.stopDownload;
+          final pending = host.pending!;
+          await retained();
+          await shared();
+          expect(pending.isCompleted, isFalse);
+          expect(controller.busy, isTrue);
+          expect(controller.downloadProgress.phase, DownloadPhase.downloading);
+          expect(host.resumes, resume ? 1 : 0);
+
+          host.downloadProgress = const ModelDownloadProgress(
+            phase: DownloadPhase.downloading,
+            bytes: 1536,
+            total: 2048,
+          );
+          host.updates.add(host.downloadProgress);
+          await Future<void>.delayed(Duration.zero);
+          await current();
+          expect(pending.isCompleted, isTrue);
+          await next;
+          expect(
+            controller.downloadProgress.phase,
+            pause ? DownloadPhase.paused : DownloadPhase.stopped,
+          );
+          expect(controller.error, isNull);
+        },
+      );
+    }
+  }
+
+  for (final fails in [false, true]) {
+    test(
+      'late shared Pause result ignores a resumed transfer fails=$fails',
+      () async {
+        final host = ControlledTransfer();
+        addTearDown(host.updates.close);
+        final controller = await setup.controller(host);
+        addTearDown(controller.dispose);
+        final observer = await setup.controller(host);
+        addTearDown(observer.dispose);
+        await observer.discover('/python');
+        final diagnostic = observer.error;
+        expect(diagnostic, isNotNull);
+
+        const values = RuntimeSetup(repository: 'owner/model');
+        final first = controller.download(values);
+        await Future<void>.delayed(Duration.zero);
+        final result = host.pauseResult = Completer<void>();
+        final pause = observer.pauseDownload();
+        await first;
+        final resumed = controller.download(values, resume: true);
+        await Future<void>.delayed(Duration.zero);
+        expect(host.resumes, 1);
+        if (fails) {
+          result.completeError(StateError('PRIVATE_PAUSE'));
+        } else {
+          result.complete();
+        }
+        await pause;
+        expect(observer.error, diagnostic);
+        await observer.stopDownload();
+        expect(observer.error, isNull);
+        expect(host.downloadProgress.phase, DownloadPhase.stopped);
+        await resumed;
+      },
+    );
+  }
+
+  test('a competing start during setup save keeps current controls', () async {
+    final host = ControlledTransfer();
+    addTearDown(host.updates.close);
+    final controller = await setup.controller(host);
+    addTearDown(controller.dispose);
+    const values = RuntimeSetup(repository: 'owner/model');
+    final pending = controller.download(values);
+    final active = host.download(values);
+    final interrupted = expectLater(
+      active,
+      throwsA(isA<DownloadInterrupted>()),
+    );
+    final stop = controller.stopDownload;
+    await Future<void>.delayed(Duration.zero);
+    expect(host.pending!.future, same(active));
+    await stop();
+    expect(host.downloadProgress.phase, DownloadPhase.stopped);
+    await interrupted;
+    await pending;
+    expect(controller.status, contains('already in progress'));
+  });
+
+  test('opened transfer keeps Stop available after a failed Pause', () async {
+    final host = ControlledTransfer()..failPause = true;
+    addTearDown(host.updates.close);
+    final interrupted = expectLater(
+      host.download(const RuntimeSetup(repository: 'owner/model')),
+      throwsA(isA<DownloadInterrupted>()),
+    );
+    final controller = await setup.controller(host);
+    addTearDown(controller.dispose);
+    controller.initialize();
+    final stop = controller.stopDownload;
+    await controller.pauseDownload();
+    expect(controller.error, contains('control failed'));
+    expect(controller.error, isNot(contains('PRIVATE')));
+    await stop();
+    expect(host.downloadProgress.phase, DownloadPhase.stopped);
+    await interrupted;
+    expect(controller.error, isNull);
   });
 
   test(
