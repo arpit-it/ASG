@@ -392,6 +392,20 @@ void main() {
     expect(cleared.profileNotes, isNull);
     expect(cleared.testObservation!.profileNotes!.toJson(), notes.toJson());
   });
+  test('a retained save cannot follow a test to a new preset', () async {
+    await complete();
+    final retained = controller.saveTestObservation;
+    await controller.savePreset('Copy', config);
+    final writes = records.writes;
+    await retained(config);
+    expect(records.writes, writes);
+    expect(store.loadPresets().last.testObservation, isNull);
+
+    await controller.saveTestObservation(config);
+    expect(store.loadPresets().last.testObservation, isNotNull);
+    expect(store.loadPresets().first.testObservation, isNull);
+  });
+
   test('a confirmed copy receives its own explicit observation', () async {
     await store.save(const LocalModelConfig(model: 'active'));
     await controller.saveProfileNotes(
@@ -641,6 +655,64 @@ void main() {
       expect(store.loadPresets().single.testObservation, isNull);
     },
   );
+  for (final json in [false, true]) {
+    testWidgets('retained Save cannot attach a later test json=$json', (
+      tester,
+    ) async {
+      var requests = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ModelSettings(
+              store: store,
+              createProvider: (_) {
+                requests++;
+                probe = _IdentityProbe();
+                return probe;
+              },
+            ),
+          ),
+        ),
+      );
+      tester
+          .widget<DropdownButton<String>>(find.byType(DropdownButton<String>))
+          .onChanged!('Selected');
+      await tester.pumpAndSettle();
+
+      VoidCallback button(String label) => tester
+          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, label))
+          .onPressed!;
+      const saveLabel = 'Save test observation to selected preset';
+      Future<void> runTest(bool jsonFormat) async {
+        button(jsonFormat ? 'Test JSON format' : 'Test model')();
+        probe.output.add(jsonFormat ? '{"asg_probe":"ok"}' : 'ok');
+        await probe.output.close();
+        await tester.pumpAndSettle();
+      }
+
+      await runTest(false);
+      final stale = button(saveLabel);
+      await runTest(json);
+      final current = button(saveLabel);
+      expect(requests, 2);
+      final writes = records.writes;
+      stale();
+      await tester.pumpAndSettle();
+      expect(records.writes, writes);
+      expect(store.loadPresets().single.testObservation, isNull);
+
+      records.fail = true;
+      current();
+      await tester.pumpAndSettle();
+      expect(records.writes, writes + 1);
+      expect(store.loadPresets().single.testObservation, isNull);
+      records.fail = false;
+      current();
+      await tester.pumpAndSettle();
+      expect(store.loadPresets().single.testObservation?.jsonFormat, json);
+      expect(requests, 2);
+    });
+  }
   test('failed save retains pending observation for save-only retry', () async {
     await complete();
     final original = records.values[ModelSettingsStore.presetsKey];

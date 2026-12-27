@@ -149,24 +149,33 @@ class ModelSettingsController extends BaseController {
         (p) => p.name == selectedPreset && _sameConnection(p.config, draft),
       );
 
-  Future<void> saveTestObservation(LocalModelConfig draft) async {
-    if (!canSaveTestObservation(draft)) return;
-    final observation = _pendingObservation!;
-    await _writePresets(
-      [
-        for (final p in _presets)
-          if (p.name == selectedPreset)
-            ModelConnectionPreset(
-              name: p.name,
-              config: p.config,
-              profileNotes: p.profileNotes,
-              testObservation: observation,
-            )
-          else
-            p,
-      ],
-      'Historical test observation saved to selected preset. Active settings are unchanged.',
-    );
+  // A new test can replace the result without changing the preset or draft.
+  Future<void> Function(LocalModelConfig) get saveTestObservation {
+    final observation = _pendingObservation;
+    final selected = selectedPreset;
+    return (draft) async {
+      if (observation == null ||
+          !identical(observation, _pendingObservation) ||
+          selected != selectedPreset ||
+          !canSaveTestObservation(draft)) {
+        return;
+      }
+      await _writePresets(
+        [
+          for (final p in _presets)
+            if (p.name == selectedPreset)
+              ModelConnectionPreset(
+                name: p.name,
+                config: p.config,
+                profileNotes: p.profileNotes,
+                testObservation: observation,
+              )
+            else
+              p,
+        ],
+        'Historical test observation saved to selected preset. Active settings are unchanged.',
+      );
+    };
   }
 
   bool get canRemoveTestObservation =>

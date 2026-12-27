@@ -180,6 +180,63 @@ void main() {
     },
   );
 
+  test('headerless health preserves UTF-8 model and path identity', () async {
+    const body =
+        '{"status":"ready","phase":"idle","model":"modèle","model_path":"/模型"}';
+    final connection = RuntimeConnection(
+      client: MockClient(
+        (_) async => http.Response.bytes(utf8.encode(body), 200),
+      ),
+    );
+    addTearDown(connection.close);
+
+    final health = await connection.check(const LocalModelConfig());
+    expect(health.ready, isTrue);
+    expect(health.idle, isTrue);
+    expect(health.model, 'modèle');
+    expect(health.modelPath, '/模型');
+    expect(health.detail, isNot(contains('modèle')));
+    expect(health.detail, isNot(contains('/模型')));
+  });
+
+  test(
+    'headerless health rejects malformed UTF-8 privately and retries',
+    () async {
+      var first = true;
+      final connection = RuntimeConnection(
+        client: MockClient((_) async {
+          if (first) {
+            first = false;
+            return http.Response.bytes([
+              ...utf8.encode(
+                '{"status":"ready","phase":"idle","model":"private-sentinel',
+              ),
+              0xff,
+              ...utf8.encode('"}'),
+            ], 200);
+          }
+          return http.Response.bytes(
+            utf8.encode('{"status":"ready","model":"retry"}'),
+            200,
+          );
+        }),
+      );
+      addTearDown(connection.close);
+
+      final health = await connection.check(const LocalModelConfig());
+      expect(health.ready, isFalse);
+      expect(health.idle, isFalse);
+      expect(health.model, isNull);
+      expect(health.modelPath, isNull);
+      expect(health.detail, contains('invalid'));
+      expect(health.detail, isNot(contains('sentinel')));
+
+      final retry = await connection.check(const LocalModelConfig());
+      expect(retry.ready, isTrue);
+      expect(retry.model, 'retry');
+    },
+  );
+
   test('health timeout cancels only its unfinished body', () async {
     final cancelled = Completer<void>();
     final body = StreamController<List<int>>(onCancel: cancelled.complete);
