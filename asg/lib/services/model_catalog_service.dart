@@ -2,7 +2,6 @@
 // Copyright 2026 Arpit Sinha
 
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
@@ -109,6 +108,7 @@ class ModelCatalogService {
     _CatalogRequest request,
     Uri uri, {
     int maxBytes = _metadataLimit,
+    bool checkpointFile = false,
   }) async {
     request.ensureOpen();
     // Keep ownership after a send deadline: late headers still need their body
@@ -196,10 +196,7 @@ class ModelCatalogService {
       );
       final contents = await body.future;
       request.ensureOpen();
-      final raw = utf8.decode(contents);
-      final decoded = jsonDecode(raw);
-      rejectDuplicateJsonMembers(raw);
-      return decoded;
+      return decodeUniqueJsonBytes(contents, allowLeadingBom: !checkpointFile);
     } finally {
       request.readers.remove(cancel);
       stopReader();
@@ -400,6 +397,7 @@ class ModelCatalogService {
           'huggingface.co',
           '/${entry.repository}/resolve/$revision/model.safetensors.index.json',
         ),
+        checkpointFile: true,
       );
       final map = index is Map<String, dynamic> ? index['weight_map'] : null;
       if (map is! Map<String, dynamic> ||
@@ -428,6 +426,7 @@ class ModelCatalogService {
         '/${entry.repository}/resolve/$revision/config.json',
       ),
       maxBytes: _configLimit,
+      checkpointFile: true,
     );
     if (config is! Map<String, dynamic>) {
       throw const FormatException('Invalid configuration');

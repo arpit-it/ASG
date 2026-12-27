@@ -682,7 +682,7 @@ def cpu_load_deadline(seconds):
         watcher.stdout.close()
 
 
-def main():
+def main(*, private_cli=False):
     parser = argparse.ArgumentParser()
     parser.add_argument('--model', type=Path)
     parser.add_argument('--inspect-cpu-checkpoint', action='store_true', help='Report experimental CPU checkpoint structure and disk bytes without loading or starting a runtime')
@@ -730,9 +730,12 @@ def main():
     try:
         folder = args.model.resolve(strict=True)
     except (OSError, RuntimeError):
-        if args.backend != 'cpu':
-            raise
-        raise CPUCheckpointError('CPU checkpoint folder is unavailable; no model was loaded') from None
+        if args.backend == 'cpu':
+            raise CPUCheckpointError('CPU checkpoint folder is unavailable; no model was loaded') from None
+        # Keep filesystem exceptions for direct callers, never print paths in the CLI.
+        if private_cli:
+            raise CheckpointError('Checkpoint folder is unavailable. Check its location and permissions.') from None
+        raise
     model_id = args.model_id if args.model_id is not None else folder.name
     if not _is_valid_model_id(model_id):
         if args.backend == 'cpu':
@@ -793,7 +796,7 @@ def main():
 
 if __name__ == '__main__':
     try:
-        main()
+        main(private_cli=True)
     except CPUCheckpointError as error:
         # Only allowlisted checkpoint messages cross this CLI boundary. Preserve
         # legacy failures and direct API ValueError behavior; omit tracebacks.

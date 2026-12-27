@@ -3,6 +3,21 @@
 
 import 'dart:convert';
 
+/// Decode UTF-8 JSON with unique keys. Dart strips a leading BOM by default,
+/// but the runtime rejects it in checkpoint files before parsing JSON.
+Object? decodeUniqueJsonBytes(
+  List<int> bytes, {
+  required bool allowLeadingBom,
+}) {
+  if (bytes case [0xef, 0xbb, 0xbf, ...] when !allowLeadingBom) {
+    throw const FormatException('Unexpected JSON byte-order mark.');
+  }
+  final raw = utf8.decode(bytes);
+  final value = jsonDecode(raw);
+  rejectDuplicateJsonMembers(raw);
+  return value;
+}
+
 /// Scan validated JSON, decoding keys so escaped spellings share an identity.
 /// Strings are consumed as tokens: punctuation inside them cannot alter nesting.
 void rejectDuplicateJsonMembers(String json) {

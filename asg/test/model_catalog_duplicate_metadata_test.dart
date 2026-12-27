@@ -2,6 +2,7 @@
 // Copyright 2026 Arpit Sinha
 import 'dart:convert';
 
+import 'package:asg/controllers/model_catalog_controller.dart';
 import 'package:asg/services/model_catalog_service.dart';
 import 'package:asg/models/model_catalog.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -86,6 +87,71 @@ void main() {
       } finally {
         service.close();
       }
+    });
+  }
+  for (final file in ['config.json', 'model.safetensors.index.json']) {
+    test('pinned $file rejects a BOM and invalid UTF-8 before choice', () async {
+      var sha = revision;
+      var prefix = <int>[];
+      final service = ModelCatalogService(
+        client: MockClient((request) async {
+          final path = request.url.path;
+          if (path.startsWith('/api/')) {
+            final doc = jsonDecode(metadata()) as Map<String, dynamic>;
+            doc['sha'] = sha;
+            (doc['siblings'] as List).add({
+              'rfilename': 'model.safetensors.index.json',
+              'size': 100,
+            });
+            // The listing is an HTTP response, never saved as checkpoint JSON.
+            return http.Response.bytes(
+              utf8.encode('\uFEFF${jsonEncode(doc)}'),
+              200,
+            );
+          }
+          final name = request.url.pathSegments.last;
+          expect(path, '/${entry.repository}/resolve/$sha/$name');
+          final body = name == 'config.json'
+              ? config.replaceFirst('{', '{"note":"PRIVATE\uFEFF模型",')
+              : '{"weight_map":{"PRIVATE\uFEFF模型":"model.safetensors"}}';
+          return http.Response.bytes([
+            if (name == file) ...prefix,
+            ...utf8.encode(body),
+          ], 200);
+        }),
+      );
+      final catalog = ModelCatalogController(
+        service: service,
+        probe: () async => const ModelHardware(
+          appleSilicon: true,
+          memoryBytes: 36 * gib,
+          availableBytes: 24 * gib,
+        ),
+      );
+      addTearDown(catalog.dispose);
+      await catalog.initialize();
+      await catalog.check(entry);
+      final oldChoice = catalog.choiceAction(entry);
+      expect(oldChoice()?.metadata.revision, revision);
+      sha = 'b' * 40;
+      for (final bytes in [
+        [0xef, 0xbb, 0xbf],
+        [0xff],
+      ]) {
+        prefix = bytes;
+        await catalog.check(entry);
+        expect(catalog.metadata(entry), isNull);
+        expect(catalog.choose(entry), isNull);
+        expect(oldChoice(), isNull);
+        expect(catalog.error(entry), isNotNull);
+        expect(catalog.error(entry), isNot(contains('PRIVATE')));
+      }
+      prefix = [];
+      sha = 'c' * 40;
+      await catalog.check(entry);
+      expect(catalog.error(entry), isNull);
+      expect(catalog.choiceAction(entry)()?.metadata.revision, sha);
+      expect(oldChoice(), isNull);
     });
   }
   test('ambiguous search refuses', () async {

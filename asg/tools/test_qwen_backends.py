@@ -1053,6 +1053,59 @@ class BackendTests(unittest.TestCase):
                 with self.subTest(requested=requested):
                     self._check_weight_launch(folder, requested, selected=selected)
 
+    def test_managed_unavailable_folder_cli_is_private_and_allows_retry(self):
+        command = [sys.executable, '-B', '-S', str(Path(__file__).with_name('qwen_server.py'))]
+        with tempfile.TemporaryDirectory(prefix='PRIVATE ') as temporary:
+            root = Path(temporary)
+            missing = root / 'PRIVATE removed'
+            alias = root / 'PRIVATE broken'
+            alias.symlink_to(missing, target_is_directory=True)
+            loop = root / 'PRIVATE loop'
+            loop.symlink_to(loop, target_is_directory=True)
+            for kind in ('auto', 'mlx', 'torch'):
+                for folder in (missing, alias, loop):
+                    with self.subTest(kind=kind, folder=folder.name):
+                        result = subprocess.run([*command, '--backend', kind, '--model', str(folder)],
+                                                capture_output=True, text=True, timeout=10)
+                        self.assertEqual(result.returncode, 2)
+                        self.assertEqual(result.stdout, '')
+                        self.assertIn('folder is unavailable', result.stderr)
+                        self.assertNotIn(temporary, result.stderr)
+                        self.assertNotIn('PRIVATE', result.stderr)
+                        self.assertNotIn('Traceback', result.stderr)
+            missing.mkdir()
+            (missing / 'config.json').write_text(json.dumps(CONFIG))
+            (missing / 'model.safetensors').write_bytes(bytes(512))
+            for kind in ('auto', 'mlx', 'torch'):
+                self._check_weight_launch(alias, kind, selected='mlx' if kind == 'auto' else kind)
+
+    def test_managed_inaccessible_folder_is_private_only_at_cli_boundary(self):
+        import qwen_server
+        import runpy
+        from io import StringIO
+        script = str(Path(__file__).with_name('qwen_server.py'))
+        # Inject permission denial even on hosts that can read mode-000 folders.
+        for kind in ('auto', 'mlx', 'torch'):
+            argv = [script, '--backend', kind, '--model', 'PRIVATE', '--parent-pid', '1']
+            with (self.subTest(kind=kind), patch.object(sys, 'argv', argv),
+                  patch.object(sys, 'path', sys.path.copy()), patch.dict(os.environ),
+                  patch.object(Path, 'resolve', side_effect=PermissionError('PRIVATE path')),
+                  patch.object(sys, 'stderr', StringIO()) as error,
+                  patch.object(backends, 'select_backend') as select,
+                  patch.object(backends, 'load_backend') as load,
+                  patch('threading.Thread') as monitor,
+                  patch('concurrent.futures.ThreadPoolExecutor') as worker,
+                  patch('http.server.ThreadingHTTPServer') as server):
+                with self.assertRaises(PermissionError):
+                    qwen_server.main()
+                with self.assertRaises(SystemExit) as refusal:
+                    runpy.run_path(script, run_name='__main__')
+                self.assertEqual(refusal.exception.code, 2)
+                self.assertIn('folder is unavailable', error.getvalue())
+                self.assertNotIn('PRIVATE', error.getvalue())
+                for operation in (select, load, monitor, worker, server):
+                    operation.assert_not_called()
+
     def test_managed_invalid_metadata_cli_is_private(self):
         command = [sys.executable, '-B', '-S', str(Path(__file__).with_name('qwen_server.py'))]
         with tempfile.TemporaryDirectory(prefix='PRIVATE ') as temporary:
