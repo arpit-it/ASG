@@ -877,6 +877,56 @@ class BackendTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'requires installed dependencies'):
             backends.select_backend('mlx', CONFIG, self.capabilities(missing=('mlx',)))
 
+    def test_mlx_custom_model_file_refused_before_startup(self):
+        import qwen_server
+        caps = self.capabilities()
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            (folder / 'model.safetensors').write_bytes(b'fixture only')
+            (folder / 'config.json').write_text(json.dumps({**CONFIG, 'model_file': 'PRIVATE.py'}))
+            for choice in ('mlx', 'auto'):
+                args = ['qwen_server.py', '--backend', choice, '--model', str(folder)]
+                with (self.subTest(choice=choice), patch.object(sys, 'argv', args),
+                      patch.object(backends, 'discover_capabilities', return_value=caps),
+                      patch.object(qwen_server, 'ThreadPoolExecutor') as executor,
+                      patch.object(qwen_server, 'load_backend') as load,
+                      patch.object(qwen_server, 'ThreadingHTTPServer') as server):
+                    with self.assertRaisesRegex(ValueError, 'model_file') as error:
+                        qwen_server.main()
+                    self.assertNotIn('PRIVATE', str(error.exception))
+                    executor.assert_not_called()
+                    load.assert_not_called()
+                    server.assert_not_called()
+
+    def test_mlx_rejects_every_non_null_model_file_and_allows_retry(self):
+        caps = self.capabilities()
+        for marker in ('PRIVATE.py', '', False, 0, [], {}):
+            config = {**CONFIG, 'model_file': marker}
+            with self.subTest(marker=marker), patch.object(backends, '_load_backend') as load:
+                with self.assertRaisesRegex(ValueError, 'model_file'):
+                    backends.load_backend('/unused', 'mlx', model_config=config)
+                load.assert_not_called()
+                with self.assertRaisesRegex(ValueError, 'model_file'):
+                    backends.select_backend('mlx', config, caps)
+
+        for fields in ({}, {'model_file': None}, {'text_config': {'model_file': 'nested'}}):
+            config = {**CONFIG, **fields}
+            with self.subTest(fields=fields), patch.object(backends, '_load_backend') as load:
+                self.assertEqual(backends.select_backend('auto', config, caps), 'mlx')
+                backends.load_backend('/unused', 'mlx', model_config=config)
+                load.assert_called_once()
+
+    def test_model_file_restriction_is_specific_to_mlx(self):
+        config = {**CONFIG, 'model_file': 'custom.py'}
+        caps = backends.discover_capabilities('Darwin', 'arm64', lambda _: True, experimental_cpu=True)
+        torch_only = self.capabilities(missing=('mlx_lm',))
+        for choice, available, kind in (('torch', caps, 'torch'), ('auto', torch_only, 'torch'),
+                                        ('cpu', caps, 'cpu')):
+            with self.subTest(choice=choice), patch.object(backends, '_load_backend') as load:
+                self.assertEqual(backends.select_backend(choice, config, available, experimental_cpu=True), kind)
+                backends.load_backend('/unused', kind, model_config=config, experimental_cpu=True)
+                load.assert_called_once()
+
     def test_torch_rejects_quantized_folders_before_load(self):
         for field in ('quantization', 'quantization_config'):
             for quantization in ({'bits': 4}, {}, 'unknown'):

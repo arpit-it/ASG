@@ -1430,6 +1430,48 @@ void main() {
       },
     );
   }
+  for (final (label, value) in [
+    ('private path', 'PRIVATE/module.py'),
+    ('empty name', ''),
+    ('false', false),
+  ]) {
+    test(
+      'custom model_file retires a choice until a valid retry ($label)',
+      () async {
+        final doc = api();
+        final settings = config();
+        final catalog = ModelCatalogController(
+          service: service(modelApi: doc, modelConfig: settings),
+          probe: () async => host,
+        );
+        addTearDown(catalog.dispose);
+        await catalog.initialize();
+        await catalog.check(entry);
+        final previous = catalog.choiceAction(entry);
+        expect(previous()?.metadata.revision, revision);
+
+        doc['sha'] = 'b' * 40;
+        settings['model_file'] = value;
+        await catalog.check(entry);
+        expect(catalog.metadata(entry), isNull);
+        expect(catalog.choose(entry), isNull);
+        expect(previous(), isNull);
+        expect(
+          catalog.error(entry),
+          'Managed MLX cannot run custom model code. Choose a checkpoint without a custom model file.',
+        );
+
+        final repaired = 'c' * 40;
+        doc['sha'] = repaired;
+        settings['model_file'] = null;
+        await catalog.check(entry);
+        expect(catalog.error(entry), isNull);
+        expect(catalog.choiceAction(entry)()?.metadata.revision, repaired);
+        expect(previous(), isNull);
+      },
+    );
+  }
+
   test('incomplete tokenizer retires a choice until a pinned retry', () async {
     final doc = api();
     final files = doc['siblings'] as List;

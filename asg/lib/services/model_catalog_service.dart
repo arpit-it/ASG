@@ -71,6 +71,8 @@ class ModelCatalogFailure implements Exception {
       'Required model weights are too small. Choose a complete checkpoint.';
   static const unsupportedWeightPath =
       'Unsupported model weight path. Choose a complete checkpoint.';
+  static const customModelFile =
+      'Managed MLX cannot run custom model code. Choose a checkpoint without a custom model file.';
   static const missingTokenizer =
       'Required tokenizer files are missing. Choose a complete checkpoint.';
   static const invalidShards =
@@ -430,6 +432,11 @@ class ModelCatalogService {
     );
     if (config is! Map<String, dynamic>) {
       throw const FormatException('Invalid configuration');
+    }
+    // MLX treats any non-null top-level model_file as a custom module.
+    // The managed loader keeps remote code disabled.
+    if (config['model_file'] != null) {
+      throw const ModelCatalogFailure(ModelCatalogFailure.customModelFile);
     }
     // Match runtime text-config precedence; never substitute a vision/top-level
     // limit or multiply a declaration by a RoPE scaling factor.

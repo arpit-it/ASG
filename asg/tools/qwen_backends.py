@@ -122,11 +122,18 @@ def check_context_budget(backend, prompt_tokens, output_tokens):
         raise RequestTokenLimitError(checkpoint=True)
 
 
+def _check_mlx_model_file(kind, config):
+    # mlx-lm reads the weights before rejecting a custom architecture module.
+    if kind == 'mlx' and config.get('model_file') is not None:
+        raise ValueError('MLX requires a built-in architecture. Choose a checkpoint without a custom model_file.')
+
+
 def validate_model_config(kind, config):
     """Check declared format only; no dependencies, tensor reads or readiness claim."""
     declared_context_limit(config)
     if config.get('architectures') != ['Qwen3_5ForConditionalGeneration']:
         raise ValueError('Unsupported model architecture')
+    _check_mlx_model_file(kind, config)
     # Either the full checkpoint or its text weights can declare quantization.
     if kind in ('torch', 'cpu') and any(
             section.get(field) is not None
@@ -261,7 +268,10 @@ class TorchCPUBackend(TorchMPSBackend):
 
 
 def load_backend(folder, kind, experimental_cpu=False, cpu_threads=2, model_config=None):
-    limit = declared_context_limit(model_config) if model_config is not None else None
+    limit = None
+    if model_config is not None:
+        _check_mlx_model_file(kind, model_config)
+        limit = declared_context_limit(model_config)
     backend = _load_backend(folder, kind, experimental_cpu, cpu_threads)
     backend.declared_context_tokens = limit
     return backend
