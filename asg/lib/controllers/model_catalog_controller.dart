@@ -293,6 +293,7 @@ class ModelCatalogController extends BaseController {
                 'This repository has no complete model artifacts. Documentation-only GitHub projects are not downloadable checkpoints.',
                 ModelCatalogFailure.undersizedWeights,
                 ModelCatalogFailure.unsupportedWeightPath,
+                ModelCatalogFailure.conflictingNames,
                 ModelCatalogFailure.customModelFile,
                 ModelCatalogFailure.missingTokenizer,
                 ModelCatalogFailure.invalidShards,

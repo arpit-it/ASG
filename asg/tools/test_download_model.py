@@ -485,6 +485,64 @@ class DownloadTests(unittest.TestCase):
                                 emit=lambda line, **kw: events.append(json.loads(line)))
                 self.assertEqual(events[-1]['bytes'], 512 + 2 * (len(paths) - 1))
 
+    def test_case_collisions_refused_before_preparation_and_allow_corrected_retry(self):
+        paths = ['config.json', 'tokenizer.json', 'tokenizer_config.json', 'model.safetensors',
+                 'PRIVATE/É.safetensors', 'other/É.safetensors', 'README.md']
+
+        def entry(name):
+            return types.SimpleNamespace(rfilename=name, size=artifact_size(name))
+
+        for resume in (False, True):
+            with tempfile.TemporaryDirectory() as root:
+                target = Path(root) / 'model'
+                marker = target / module.MARKER
+                weight = target / 'model.safetensors'
+                if resume:
+                    module.prepare_destination(target, 'owner/model', 'a' * 40, False)
+                    saved = marker.read_bytes()
+                    weight.write_bytes(b'partial')
+                hub = self.hub(lambda **kw: self.fail('Unexpected transfer'))
+                info = hub.HfApi().model_info()
+                events = []
+
+                def transfer():
+                    module.transfer('owner/model', 'main', target, resume, hub,
+                                    emit=lambda line, **kw: events.append(json.loads(line)))
+
+                for alias in ('CONFIG.json', 'MODEL.safetensors', 'private/É.safetensors',
+                              'PRIVATE/é.safetensors'):
+                    for first in (False, True):
+                        with self.subTest(resume=resume, alias=alias, first=first):
+                            names = [alias, *paths] if first else [*paths, alias]
+                            info.siblings = [entry(name) for name in names]
+                            with patch.object(module, 'prepare_destination',
+                                              side_effect=AssertionError('Unexpected preparation')):
+                                with self.assertRaises(module.InvalidCheckpointMetadata) as refusal:
+                                    transfer()
+                            self.assertNotIn(alias, str(refusal.exception))
+                            self.assertEqual(events, [])
+                            if resume:
+                                self.assertEqual(marker.read_bytes(), saved)
+                                self.assertEqual(weight.read_bytes(), b'partial')
+                            else:
+                                self.assertFalse(target.exists())
+
+                # Exact optional duplicates coalesce and ignored paths never compete.
+                info.siblings = [entry(name) for name in (*paths, 'README.md', 'readme.md', 'CONFIG.JSON')]
+
+                def finish(**kw):
+                    self.assertCountEqual(kw['allow_patterns'], paths)
+                    self.assertEqual(kw['revision'], 'a' * 40)
+                    for name in paths:
+                        file = target / name
+                        file.parent.mkdir(parents=True, exist_ok=True)
+                        file.write_bytes(b'x' * artifact_size(name))
+
+                hub.snapshot_download = finish
+                transfer()
+                self.assertEqual(events[-1]['bytes'], sum(map(artifact_size, paths)))
+                self.assertNotIn('PRIVATE', json.dumps(events))
+
     def test_cli_reports_only_fixed_preflight_event_for_invalid_metadata(self):
         import os
         import subprocess
@@ -503,10 +561,13 @@ class HfApi:
             if revision == 'no-index':
                 entries[0].rfilename = 'part.safetensors'
                 entries.append(Record(rfilename='tokenizer_config.json', size=2))
-        elif revision == 'nested':
+        elif revision in ('nested', 'collision'):
             entries = [Record(rfilename='PRIVATE/' + name, size=512) for name in (
                 'config.json', 'tokenizer.json', 'tokenizer_config.json', 'model.safetensors')]
-            entries.append(Record(rfilename='PRIVATE/model.safetensors.index.json', size=None))
+            if revision == 'collision':
+                entries.append(Record(rfilename='private/CONFIG.json', size=512))
+            else:
+                entries.append(Record(rfilename='PRIVATE/model.safetensors.index.json', size=None))
         elif revision == 'transport':
             raise ValueError('Invalid or duplicate checkpoint metadata')
         else:
@@ -514,7 +575,7 @@ class HfApi:
         return Record(sha='a' * 40, siblings=entries)
 """)
             cases = ['tokenizer_config.json', 'PRIVATE.safetensors', 'PRIVATE?.safetensors',
-                     'missing', 'no-tokenizer', 'no-index', 'nested', 'transport']
+                     'missing', 'no-tokenizer', 'no-index', 'nested', 'collision', 'transport']
             for i, revision in enumerate(cases):
                 with self.subTest(revision=revision):
                     target = root / f'model-{i}'
