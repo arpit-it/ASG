@@ -94,6 +94,7 @@ class RuntimeHealth {
     this.model,
     this.modelPath,
     this.loadedDevice,
+    this.invalidDeviceReport = false,
     this.idle = false,
     this.requestActive = false,
   });
@@ -105,6 +106,18 @@ class RuntimeHealth {
   final String detail;
   final String? model, modelPath;
   final LoadedRuntimeDevice? loadedDevice;
+  final bool invalidDeviceReport;
+
+  /// Legacy servers may omit both fields. A reported device must match the
+  /// managed launch choice, which never opts into experimental CPU execution.
+  bool matchesManagedBackend(RuntimeBackend backend) => switch (loadedDevice) {
+    null => !invalidDeviceReport,
+    LoadedRuntimeDevice.mlxMetal =>
+      backend == RuntimeBackend.auto || backend == RuntimeBackend.mlx,
+    LoadedRuntimeDevice.torchMps =>
+      backend == RuntimeBackend.auto || backend == RuntimeBackend.torch,
+    LoadedRuntimeDevice.torchCpu => false,
+  };
 }
 
 class ModelRepository {

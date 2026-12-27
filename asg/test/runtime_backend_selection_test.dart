@@ -192,6 +192,88 @@ void main() {
     expect(c.store.load().backend, RuntimeBackend.torch);
     c.dispose();
   });
+  for (final (backend, report, retry) in [
+    (RuntimeBackend.torch, {'backend': 'torch', 'device': 'cpu'}, 'torch'),
+    (RuntimeBackend.torch, {'backend': 'mlx', 'device': 'metal'}, 'torch'),
+    (RuntimeBackend.mlx, {'backend': 'torch', 'device': 'mps'}, 'mlx'),
+    (RuntimeBackend.auto, {'backend': 'torch', 'device': 'cpu'}, 'mlx'),
+    (RuntimeBackend.auto, {'backend': 'PRIVATE', 'device': 'mps'}, 'torch'),
+    (RuntimeBackend.mlx, {'backend': 'mlx'}, 'mlx'),
+    (RuntimeBackend.torch, {'device': 'mps'}, 'torch'),
+    (RuntimeBackend.auto, {'backend': null, 'device': null}, 'mlx'),
+  ]) {
+    test('managed $backend refuses $report until Stop and retry', () async {
+      final host = FakeRuntimeHost();
+      const path = '/models/PRIVATE';
+      final c = await create(
+        host: host,
+        api: RuntimeConnection(
+          client: MockClient(
+            (_) async => http.Response(
+              jsonEncode({
+                'status': host.ownsProcess ? 'ready' : 'loading',
+                'phase': 'idle',
+                'model': LocalModelConfig.defaultModel,
+                'model_path': path,
+                if (host.stops == 0)
+                  ...report
+                else ...{
+                  'backend': retry,
+                  'device': retry == 'mlx' ? 'metal' : 'mps',
+                },
+              }),
+              200,
+            ),
+          ),
+        ),
+      );
+      addTearDown(c.dispose);
+      await c.modelStore.save(
+        const LocalModelConfig(model: 'previous', chatOutputTokens: 512),
+      );
+      c.initialize();
+      final previous = c.connectionConfig;
+      final record = c.modelStore.loadForUpdate().record;
+      await c.inspect(path);
+      final setup = RuntimeSetup(backend: backend);
+      await c.start(setup);
+      expect(c.modelStore.loadForUpdate().record, record);
+      expect(c.connectionConfig, same(previous));
+      expect(c.status, contains('unchanged'));
+      expect(c.error, contains('Stop'));
+      expect(c.error, isNot(contains('PRIVATE')));
+      expect(host.ownsProcess, isTrue);
+      expect(host.stops, 0);
+
+      await c.stop();
+      expect(host.stops, 1);
+      await c.start(setup);
+      expect(c.error, isNull);
+      expect(c.modelStore.load().model, LocalModelConfig.defaultModel);
+      expect(c.connectionConfig.chatOutputTokens, 512);
+      expect(c.setup.backend, backend);
+    });
+  }
+  test(
+    'manual connection remains available for an external CPU runtime',
+    () async {
+      final c = await create(
+        api: RuntimeConnection(
+          client: MockClient(
+            (_) async => http.Response(
+              '{"status":"ready","model":"external","backend":"torch","device":"cpu"}',
+              200,
+            ),
+          ),
+        ),
+      );
+      addTearDown(c.dispose);
+      await c.connect(const LocalModelConfig(model: 'external'));
+      expect(c.error, isNull);
+      expect(c.modelStore.load().model, 'external');
+      expect(c.health.loadedDevice, LoadedRuntimeDevice.torchCpu);
+    },
+  );
   test('only recognized ready backend/device pairs reach the model', () async {
     for (final status in ['ready', 'loading', 'error']) {
       for (final pair in [

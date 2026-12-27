@@ -70,7 +70,8 @@ class _ModelSettingsState extends State<ModelSettings> {
   late bool disablePrototypeEdits = initial.disablePrototypeEdits;
   LocalModelConfig get config => LocalModelConfig(
     baseUrl: url.text.trim(),
-    model: model.text.trim(),
+    // Surrounding spaces can be part of the exact server ID.
+    model: model.text,
     chatOutputTokens: chatOutputTokens,
     disablePrototypeEdits: disablePrototypeEdits,
   );

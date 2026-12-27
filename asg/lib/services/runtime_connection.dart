@@ -102,6 +102,9 @@ class RuntimeConnection {
       // Health text is locally authored. Server fields can contain private data.
       // Identity is retained only for matching the selected model during startup.
       final ready = data['status'] == 'ready';
+      final loadedDevice = ready
+          ? LoadedRuntimeDevice.reported(data['backend'], data['device'])
+          : null;
       final (phase, requestActive) = switch (data['phase']) {
         'idle' => ('No model request active.', false),
         'thinking' => ('A model request is processing.', true),
@@ -120,9 +123,11 @@ class RuntimeConnection {
         },
         model: _reportedModel(data['model']),
         modelPath: data['model_path'] as String?,
-        loadedDevice: ready
-            ? LoadedRuntimeDevice.reported(data['backend'], data['device'])
-            : null,
+        loadedDevice: loadedDevice,
+        invalidDeviceReport:
+            ready &&
+            loadedDevice == null &&
+            (data.containsKey('backend') || data.containsKey('device')),
       );
     } on TimeoutException {
       return const RuntimeHealth(

@@ -125,7 +125,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
     backend: backend,
   );
   LocalModelConfig get connection =>
-      LocalModelConfig(baseUrl: endpoint.text.trim(), model: model.text.trim());
+      LocalModelConfig(baseUrl: endpoint.text.trim(), model: model.text);
 
   // A covered or closing setup route can still be mounted.
   bool _currentSetup(RuntimeSetupController owner) =>

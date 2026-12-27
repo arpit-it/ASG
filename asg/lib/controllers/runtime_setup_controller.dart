@@ -830,6 +830,17 @@ class RuntimeSetupController extends BaseController {
       final result = await connection.check(config);
       if (_startupCancelled) return;
       if (!host.ownsProcess) break;
+      final selectedReady =
+          result.ready &&
+          result.model == candidate.name &&
+          result.modelPath == candidate.path;
+      if (selectedReady && !result.matchesManagedBackend(saved.backend)) {
+        _status = 'Project chat connection unchanged.';
+        _error =
+            'The runtime reported an incompatible backend or device. '
+            'Use Stop, check the backend selection and retry.';
+        return;
+      }
       // Legacy servers may omit phase. Once a request is observed, only
       // explicit idle on the selected model can confirm that work ended.
       if (result.requestActive && !waitingForIdle) {
@@ -838,10 +849,7 @@ class RuntimeSetupController extends BaseController {
         update();
         if (_startupCancelled) return;
       }
-      if (result.ready &&
-          (!waitingForIdle || result.idle) &&
-          result.model == candidate.name &&
-          result.modelPath == candidate.path) {
+      if (selectedReady && (!waitingForIdle || result.idle)) {
         final savedConfig = await _saveConnection(
           config,
           initial: initial,

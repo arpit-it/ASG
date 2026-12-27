@@ -527,7 +527,7 @@ void main() {
   }
 
   for (final (field, value) in [
-    ('Exact runtime model ID', 'revised'),
+    ('Exact runtime model ID', ' 模型 🚀 '),
     ('Local API base URL', 'http://127.0.0.1:8766/v1'),
   ]) {
     for (final connect in [true, false]) {
@@ -705,6 +705,86 @@ void main() {
       });
     }
   }
+
+  testWidgets('Setup reconnect requires the exact saved model ID', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const exact = ' 模型 🚀 ';
+    final records = fixture.ConditionalRecords();
+    final settings = ModelSettingsStore(records);
+    await settings.save(
+      const LocalModelConfig(model: exact, chatOutputTokens: 512),
+    );
+    final before = Map.of(records.values);
+    records.writes = 0;
+    var reported = exact.trim();
+    var checks = 0, probes = 0;
+    final setup = RuntimeSetupController(
+      store: RuntimeSetupStore(records),
+      modelStore: settings,
+      host: _ConnectOnlyHost(),
+      connection: RuntimeConnection(
+        client: MockClient((request) async {
+          checks++;
+          return http.Response.bytes(
+            utf8.encode(
+              jsonEncode({
+                'status': 'ready',
+                'model': reported,
+                'phase': 'idle',
+              }),
+            ),
+            200,
+          );
+        }),
+      ),
+      createProvider: (_) {
+        probes++;
+        throw StateError('Unexpected inference');
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: RuntimeSetupScreen(controller: setup)),
+    );
+    await tester.pumpAndSettle();
+    final input = tester
+        .widget<TextField>(
+          find.widgetWithText(TextField, 'Exact runtime model ID'),
+        )
+        .controller!;
+    expect(input.text, exact);
+    final connect = find.text('Connect & save');
+    await tester.tap(connect);
+    await tester.pumpAndSettle();
+    expect(setup.error, contains('No ready runtime'));
+    expect(records.values, before);
+    expect(records.writes, 0);
+
+    final priorChecks = checks;
+    input.text = 'PRIVATE\n';
+    await tester.pump();
+    await tester.tap(find.text('Test inference'));
+    await tester.pumpAndSettle();
+    await tester.tap(connect);
+    await tester.pumpAndSettle();
+    expect(probes, 0);
+    expect(checks, priorChecks);
+    expect(records.values, before);
+
+    input.text = reported = exact;
+    await tester.pump();
+    await tester.tap(connect);
+    await tester.pumpAndSettle();
+    expect(setup.error, isNull);
+    expect(records.writes, 1);
+    expect(settings.load().model, exact);
+    expect(settings.load().chatOutputTokens, 512);
+    expect(setup.health.model, exact);
+  });
 
   testWidgets('Connect & save keeps the draft while the runtime is busy', (
     tester,
