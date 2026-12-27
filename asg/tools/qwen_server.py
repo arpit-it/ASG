@@ -445,10 +445,15 @@ class CPUCheckpointError(CheckpointError):
     """Sanitized checkpoint failure safe for the explicit CPU CLI boundary."""
 
 
+def _has_nonblank_text(value):
+    # Dart also treats U+FEFF as whitespace. Preserve the exact nonblank name.
+    return re.search(r'[^\s\ufeff]', value) is not None
+
+
 def _is_valid_model_id(value):
     # Match LocalModelConfig.isValidModelId without changing the wire identity.
-    # Dart trims the BOM and counts UTF-16 units, including two per astral scalar.
-    return (len(value) <= 4096 and re.search(r'[^\s\ufeff]', value) is not None
+    # Dart counts UTF-16 units, including two per astral scalar.
+    return (len(value) <= 4096 and _has_nonblank_text(value)
             and not re.search(r'[\x00-\x1f\x7f\ud800-\udfff]', value)
             and len(value.encode('utf-16-le')) <= 2 * 4096)
 
@@ -527,8 +532,8 @@ def _checkpoint_details(folder):
             manifest = metadata(index.name, 8 * 1024 * 1024)
             weights = manifest.get('weight_map') if isinstance(manifest, dict) else None
             if not isinstance(weights, dict) or not weights or any(
-                    not isinstance(key, str) or not key.strip() or not isinstance(value, str) or
-                    not value or Path(value).is_absolute() or
+                    not isinstance(key, str) or not _has_nonblank_text(key) or
+                    not isinstance(value, str) or not value or Path(value).is_absolute() or
                     '..' in Path(value).parts or not value.endswith('.safetensors')
                     for key, value in weights.items()):
                 raise ValueError()

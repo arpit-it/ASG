@@ -53,7 +53,19 @@ void main() {
     },
   );
 
-  for (final blank in ['   ', '\t\n', '\u00a0']) {
+  for (final blank in [
+    '',
+    '   ',
+    '\t\n',
+    '\u00a0',
+    '\u001c',
+    '\u001d',
+    '\u001e',
+    '\u001f',
+    '\u0085',
+    '\ufeff',
+    '\u3000\u001c\u0085\ufeff',
+  ]) {
     test(
       'blank tensor name ${blank.codeUnits} blocks scan until fixed',
       () async {
@@ -90,10 +102,17 @@ void main() {
         expect(rejected.weightBytes, isNull);
         expect(rejected.detail, isNot(contains('PRIVATE')));
 
-        await writeIndex(' PRIVATE ');
-        final repaired = (await host.scan(root.path)).single;
-        expect(repaired.supported, isTrue);
-        expect(repaired.weightBytes, 3072);
+        for (final key in [
+          ' PRIVATE ',
+          if (blank.isNotEmpty) 'PRI${blank}VATE',
+        ]) {
+          await writeIndex(key);
+          final original = await index.readAsString();
+          final repaired = (await host.scan(root.path)).single;
+          expect(repaired.supported, isTrue);
+          expect(repaired.weightBytes, 3072);
+          expect(await index.readAsString(), original);
+        }
         expect(host.ownsProcess, isFalse);
       },
     );
