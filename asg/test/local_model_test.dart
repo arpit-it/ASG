@@ -40,6 +40,36 @@ Future<void> drainResponse(WidgetTester tester, bool Function() settled) async {
 }
 
 void main() {
+  for (final name in ['ping', 'status', 'error']) {
+    test('empty SSE $name ends at the blank line', () async {
+      final wire =
+          'event: $name\r\n: heartbeat\r\n\r\n'
+          'data: {"model":"selected","choices":[{"delta":{"content":"first"}}]}\n\n'
+          'data: {"choices":[{"delta":{"content":" second"}}]}\n\n'
+          'data: [DONE]\n\n';
+      final provider = LocalModelProvider(
+        const LocalModelConfig(model: 'selected'),
+        client: MockClient(
+          (_) async => http.Response(
+            wire,
+            200,
+            headers: {'content-type': 'text/event-stream'},
+          ),
+        ),
+      );
+      addTearDown(provider.cancel);
+      final answer = provider.generate('test').join();
+      if (name == 'error') {
+        await expectLater(answer, throwsStateError);
+        expect(provider.completedResponseModel, isNull);
+        expect(provider.completedMetrics, isNull);
+      } else {
+        expect(await answer, 'first second');
+        expect(provider.completedResponseModel, 'selected');
+      }
+    });
+  }
+
   test('a null choice list cannot confirm a streamed answer', () async {
     const wire =
         'data: {"model":"selected","choices":[{"delta":{"content":"partial"}}]}\n\n'

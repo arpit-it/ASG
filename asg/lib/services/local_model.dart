@@ -273,11 +273,15 @@ class LocalModelProvider
         dataLines.add(line.substring(5).trimLeft());
         continue;
       }
-      if (line.isNotEmpty || dataLines.isEmpty) continue;
-      final payload = dataLines.join('\n');
-      dataLines.clear();
+      if (line.isNotEmpty) continue;
       final name = eventName;
       eventName = 'message';
+      if (dataLines.isEmpty) {
+        if (name == 'error') _rejectServerError();
+        continue;
+      }
+      final payload = dataLines.join('\n');
+      dataLines.clear();
       if (payload == '[DONE]') {
         if (name == 'error') _rejectServerError();
         if (!receivedText) {
