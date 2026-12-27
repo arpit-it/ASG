@@ -134,6 +134,7 @@ class LocalModelProvider
             _pendingResponseModel = null;
             _pendingMetrics = null;
             _transportSucceeded = false;
+            if (error is TimeoutException) _closeClient();
             // Raw errors can include echoed prompts, response bodies or URLs.
             final safe = error is _SafeModelFailure
                 ? error
@@ -385,6 +386,7 @@ class LocalModelProvider
     return source.transform(
       StreamTransformer<List<int>, List<int>>.fromHandlers(
         handleData: (chunk, sink) {
+          if (chunk.isEmpty) return;
           if (chunk.length > maxResponseBytes - bytes) {
             try {
               _responseTooLarge();
