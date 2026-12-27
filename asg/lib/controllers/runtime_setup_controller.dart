@@ -729,6 +729,11 @@ class RuntimeSetupController extends BaseController {
       path = resume
           ? await transfer!.resumeDownload(values)
           : await host.download(values);
+    } on InvalidDownloadParent {
+      if (isDisposed) return;
+      _status = 'Download not started.';
+      _error = ModelDownloadProgress.invalidParent;
+      return;
     } on DownloadDestinationExists {
       if (isDisposed) return;
       _status = 'Download not started.';

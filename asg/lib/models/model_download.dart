@@ -25,6 +25,8 @@ class ModelDownloadProgress {
   static const missingResumeFolder =
       'The partial download folder was not found. Check the Download parent folder '
       'and repository before resuming. To start a new download, select Download model & validate.';
+  static const invalidParent =
+      'Choose an existing directory in Download parent folder, then try again.';
   static const destinationExists =
       'Download destination already exists. Use Local files to inspect an existing model folder, '
       'or choose another Download parent folder. Existing files are unchanged.';
@@ -42,6 +44,7 @@ class ModelDownloadProgress {
            problem == null ||
                problem == missingDependency ||
                problem == invalidCheckpointMetadata ||
+               problem == invalidParent ||
                problem == destinationExists ||
                problem == missingResumeFolder
            ? problem
@@ -103,6 +106,10 @@ class ModelDownloadProgress {
       return null;
     }
   }
+}
+
+class InvalidDownloadParent extends FormatException {
+  const InvalidDownloadParent() : super(ModelDownloadProgress.invalidParent);
 }
 
 class DownloadDestinationExists implements Exception {

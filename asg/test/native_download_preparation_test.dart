@@ -34,6 +34,43 @@ class _DestinationHost extends NativeRuntimeHost {
 }
 
 void main() {
+  for (final mode in ['git', 'hub', 'resume']) {
+    test('missing parent gives private guidance $mode', () async {
+      final root = await Directory.systemTemp.createTemp('asg-PRIVATE-');
+      addTearDown(() => root.delete(recursive: true));
+      var helpers = 0;
+      final host = _DestinationHost(
+        supportDirectory: () async => root,
+        loadAsset: (_) async {
+          helpers++;
+          throw StateError('Unexpected helper');
+        },
+      );
+      final records = _Records();
+      final setup = RuntimeSetupController(
+        store: RuntimeSetupStore(records),
+        modelStore: ModelSettingsStore(records),
+        host: host,
+      );
+      addTearDown(setup.dispose);
+      await setup.download(
+        RuntimeSetup(
+          repository: mode == 'git'
+              ? 'https://example.invalid/owner/model.git'
+              : 'owner/model',
+          downloadParent: '${root.path}/missing',
+        ),
+        resume: mode == 'resume',
+      );
+      expect(helpers, 0);
+      expect(await root.list().toList(), isEmpty);
+      expect(setup.error, isNot(contains('PRIVATE')));
+      expect(setup.error, contains('Download parent folder'));
+      if (mode != 'git') expect(host.downloadProgress.problem, setup.error);
+      expect(setup.busy, isFalse);
+    });
+  }
+
   for (final link in [false, true]) {
     test('occupied download path prevents helper launch link=$link', () async {
       final root = await Directory.systemTemp.createTemp('asg-PRIVATE-');
