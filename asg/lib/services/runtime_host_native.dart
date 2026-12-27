@@ -196,10 +196,10 @@ class NativeRuntimeHost
     if (buffer.length > limit) {
       throw const FormatException('Checkpoint metadata too large.');
     }
-    final bytes = buffer.takeBytes();
-    final raw = utf8.decode(bytes);
-    final value = jsonDecode(raw);
-    rejectDuplicateJsonMembers(raw);
+    final value = decodeUniqueJsonBytes(
+      buffer.takeBytes(),
+      allowLeadingBom: false,
+    );
     if (value is! Map<String, dynamic>) {
       throw const FormatException('Invalid checkpoint metadata.');
     }
@@ -335,7 +335,17 @@ class NativeRuntimeHost
               weights.keys.any((name) => name.trim().isEmpty)) {
             throw const FormatException('Invalid weight index mapping.');
           }
-          files.addAll(weights.values.cast<String>());
+          for (final name in weights.values) {
+            // Native paths can truncate at NUL or replace a lone surrogate
+            // with U+FFFD. Runes combine valid UTF-16 pairs before this check.
+            if (name is! String ||
+                name.runes.any(
+                  (rune) => rune == 0 || (rune >= 0xd800 && rune <= 0xdfff),
+                )) {
+              throw const FormatException('Invalid weight index path.');
+            }
+            files.add(name);
+          }
           if (files.isEmpty) problem = 'Weight index contains no shards.';
         }
         // A loader can see standalone weights even beside an index. Include

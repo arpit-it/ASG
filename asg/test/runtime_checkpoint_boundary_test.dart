@@ -123,6 +123,57 @@ void main() {
     await expectLater(host.scan('${sibling.path}\t'), throwsFormatException);
   }, skip: Platform.isWindows);
 
+  for (final metadata in ['config.json', 'model.safetensors.index.json']) {
+    test('checkpoint BOM in $metadata blocks Start until corrected', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final root = await _completeCheckpoint(folderName: 'selected');
+      final other = await Directory('${root.parent.path}/other').create();
+      await _writeCheckpointFiles(other);
+      // U+FEFF inside valid JSON strings is data, including in shard names.
+      const shard = 'model-模型\uFEFF🚀.safetensors';
+      await File('${root.path}/model.safetensors')
+          .rename('${root.path}/$shard');
+      await _writeConfig(root, {'note': 'PRIVATE模型\uFEFF🚀'});
+      await File('${root.path}/model.safetensors.index.json').writeAsString(
+        jsonEncode({
+          'weight_map': {'PRIVATE': shard},
+        }),
+      );
+      final host = _ScanOnlyHost();
+      final setup = await controller(host);
+      addTearDown(setup.dispose);
+      await setup.inspect(root.parent.path);
+      setup.select(setup.candidates.singleWhere((m) => m.name == 'selected'));
+      expect(setup.selected?.weightBytes, 1024);
+      final before = setup.setup;
+
+      final file = File('${root.path}/$metadata');
+      final valid = await file.readAsBytes();
+      final prefixed = [0xef, 0xbb, 0xbf, ...valid];
+      await file.writeAsBytes(prefixed);
+      await setup.start(const RuntimeSetup(python: '/unused'));
+      expect((host.scans, host.starts, prefs.getKeys().length), (2, 0, 0));
+      expect(setup.setup, same(before));
+      expect(setup.selected, isNull);
+      expect(setup.candidates.single.name, 'other');
+      expect(setup.error, isNot(contains('PRIVATE')));
+      final rejected = (await host.scan(root.path)).single;
+      expect(rejected.supported, isFalse);
+      expect(rejected.weightBytes, isNull);
+      expect(rejected.detail, isNot(contains('PRIVATE')));
+      expect(await file.readAsBytes(), prefixed);
+
+      await file.writeAsBytes(valid);
+      await setup.inspect(root.path);
+      expect(setup.selected?.weightBytes, 1024);
+      expect(setup.error, isNull);
+      expect(host.starts, 0);
+      await setup.start(const RuntimeSetup(python: '/unused'));
+      expect(host.starts, 1);
+    });
+  }
+
   test('a truncated folder listing cannot claim complete weights', () async {
     final root = await _completeCheckpoint();
     final host = ScanningRuntimeHost();
@@ -619,6 +670,66 @@ void main() {
       expect(prefs.getKeys(), isEmpty);
     },
   );
+
+  for (final (kind, valid, invalid) in [
+    (
+      'NUL',
+      'PRIVATE-🚀.safetensors',
+      'PRIVATE-🚀.safetensors\u0000-extra.safetensors',
+    ),
+    (
+      'high surrogate',
+      'PRIVATE-\ufffd.safetensors',
+      'PRIVATE-\ud800.safetensors',
+    ),
+    (
+      'low surrogate',
+      'PRIVATE-\ufffd.safetensors',
+      'PRIVATE-\udfff.safetensors',
+    ),
+  ]) {
+    test(
+      'indexed shard path with $kind cannot alias an existing file',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final root = await _completeCheckpoint();
+        final shard = File('${root.path}/$valid');
+        await shard.writeAsBytes(List.filled(512, 1));
+        final index = File('${root.path}/model.safetensors.index.json');
+        Future<File> writeIndex(String name) => index.writeAsString(
+          jsonEncode({
+            'weight_map': {'weight': name},
+          }),
+        );
+        await writeIndex(valid);
+        final host = _ScanOnlyHost();
+        final setup = await controller(host);
+        addTearDown(setup.dispose);
+        await setup.inspect(root.path);
+        expect(setup.selected?.weightBytes, 1536);
+        final before = setup.setup;
+
+        await writeIndex(invalid);
+        await setup.start(const RuntimeSetup(python: '/unused'));
+        expect((host.scans, host.starts, prefs.getKeys().length), (2, 0, 0));
+        expect(setup.selected, isNull);
+        expect(setup.setup, same(before));
+        final rejected = (await host.scan(root.path)).single;
+        expect(rejected.supported, isFalse);
+        expect(rejected.weightBytes, isNull);
+        expect(rejected.detail, isNot(contains('PRIVATE')));
+        expect(await shard.readAsBytes(), List.filled(512, 1));
+
+        await writeIndex(valid);
+        await setup.inspect(root.path);
+        expect(setup.selected?.weightBytes, 1536);
+        expect(host.starts, 0);
+        await setup.start(const RuntimeSetup(python: '/unused'));
+        expect(host.starts, 1);
+      },
+    );
+  }
 
   test('a standalone file cannot repair an empty weight index', () async {
     final root = await _completeCheckpoint();
