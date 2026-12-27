@@ -25,7 +25,69 @@ class _Records implements RecordStorage {
   }
 }
 
+// Only exercise the local destination check. No backend or helper is needed.
+class _DestinationHost extends NativeRuntimeHost {
+  _DestinationHost({required super.supportDirectory, required super.loadAsset});
+
+  @override
+  bool get supported => true;
+}
+
 void main() {
+  for (final git in [false, true]) {
+    test('existing download folder offers private recovery git=$git', () async {
+      final root = await Directory.systemTemp.createTemp('asg-PRIVATE-');
+      addTearDown(() => root.delete(recursive: true));
+      final folder = await Directory('${root.path}/model').create();
+      final marker = await File('${folder.path}/keep')
+          .writeAsString('original');
+      var helpers = 0;
+      final host = _DestinationHost(
+        supportDirectory: () async => root,
+        loadAsset: (_) async {
+          helpers++;
+          throw StateError('PRIVATE helper must not run');
+        },
+      );
+      final records = _Records();
+      final controller = RuntimeSetupController(
+        store: RuntimeSetupStore(records),
+        modelStore: ModelSettingsStore(records),
+        host: host,
+      );
+      addTearDown(controller.dispose);
+
+      await controller.download(
+        RuntimeSetup(
+          repository: git
+              ? 'https://example.invalid/PRIVATE/model.git'
+              : 'PRIVATE/model',
+          downloadParent: root.path,
+          python: '${root.path}/absent-python',
+        ),
+      );
+
+      expect(controller.busy, isFalse);
+      expect(host.ownsProcess, isFalse);
+      expect(helpers, 0);
+      expect(await marker.readAsString(), 'original');
+      expect(await folder.list().map((entry) => entry.path).toList(), [
+        marker.path,
+      ]);
+      expect(controller.error, contains('already exists'));
+      expect(controller.error, contains('Local files'));
+      expect(controller.error, contains('Download parent folder'));
+      expect(controller.error, isNot(contains('PRIVATE')));
+      if (git) {
+        expect(host.downloadProgress.phase, DownloadPhase.idle);
+      } else {
+        expect(host.downloadProgress.phase, DownloadPhase.failed);
+        expect(host.downloadProgress.problem, contains('already exists'));
+        expect(host.downloadProgress.problem, isNot(contains('PRIVATE')));
+      }
+    });
+  }
+
   test('Git preparation clears previous artifact failure', () async {
     final host = NativeRuntimeHost();
     await expectLater(

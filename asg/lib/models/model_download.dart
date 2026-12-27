@@ -25,6 +25,9 @@ class ModelDownloadProgress {
   static const missingResumeFolder =
       'The partial download folder was not found. Check the Download parent folder '
       'and repository before resuming. To start a new download, select Download model & validate.';
+  static const destinationExists =
+      'Download destination already exists. Choose Local files to inspect it, '
+      'or choose another Download parent folder. Existing files are unchanged.';
   static const transferFailure =
       'Download failed. Check Python dependencies, network and destination. Resume retains matching partial files.';
 
@@ -39,6 +42,7 @@ class ModelDownloadProgress {
            problem == null ||
                problem == missingDependency ||
                problem == invalidCheckpointMetadata ||
+               problem == destinationExists ||
                problem == missingResumeFolder
            ? problem
            : transferFailure;
@@ -99,6 +103,10 @@ class ModelDownloadProgress {
       return null;
     }
   }
+}
+
+class DownloadDestinationExists implements Exception {
+  const DownloadDestinationExists();
 }
 
 class DownloadInterrupted implements Exception {

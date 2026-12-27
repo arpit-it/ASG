@@ -729,6 +729,11 @@ class RuntimeSetupController extends BaseController {
       path = resume
           ? await transfer!.resumeDownload(values)
           : await host.download(values);
+    } on DownloadDestinationExists {
+      if (isDisposed) return;
+      _status = 'Download not started.';
+      _error = ModelDownloadProgress.destinationExists;
+      return;
     } on DownloadInterrupted {
       if (!isDisposed) {
         // Preparation can be interrupted before the destination exists.

@@ -54,8 +54,13 @@ class NativeModelDownloader {
           final command = await prepare();
           script = command.script;
           destination = command.destination;
-        } catch (_) {
-          if (_interruption == null) rethrow;
+        } catch (error) {
+          if (_interruption == null) {
+            if (error is DownloadDestinationExists) {
+              failure = ModelDownloadProgress.destinationExists;
+            }
+            rethrow;
+          }
           _publish(progress.withPhase(_interruption!));
           throw const DownloadInterrupted();
         }

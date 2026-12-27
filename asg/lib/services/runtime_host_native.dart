@@ -700,9 +700,7 @@ class NativeRuntimeHost
               .resolveSymbolicLinks();
           final destination = Directory('$parent/${repo.name}');
           if (!resume && await destination.exists()) {
-            throw StateError(
-              'Destination already exists. Choose its files using Local files, or select a different parent. Existing folders are never overwritten.',
-            );
+            throw const DownloadDestinationExists();
           }
           return destination;
         }
