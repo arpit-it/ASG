@@ -170,6 +170,10 @@ def transfer(repository, revision, destination, resume, hub, emit=print, interva
             if basename.startswith('model'):
                 invalid_prefixes.add(folder + separator)
         files[name] = size
+    # A case-insensitive destination can overwrite one artifact with another.
+    # Compare only selected paths and keep their original spelling for the Hub.
+    if len({name.lower() for name in files}) != len(files):
+        raise InvalidCheckpointMetadata('Conflicting model file paths')
     if not _has_checkpoint_layout(files, invalid_prefixes):
         raise InvalidCheckpointMetadata('Incomplete checkpoint layout')
     prepare_destination(destination, repository, pinned, resume)

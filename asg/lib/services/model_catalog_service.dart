@@ -70,6 +70,8 @@ class ModelCatalogFailure implements Exception {
       'Required model weights are too small. Choose a complete checkpoint.';
   static const unsupportedWeightPath =
       'Unsupported model weight path. Choose a complete checkpoint.';
+  static const conflictingNames =
+      'Model files have conflicting names. Choose a different revision.';
   static const customModelFile =
       'Managed MLX cannot run custom model code. Choose a checkpoint without a custom model file.';
   static const missingTokenizer =
@@ -315,6 +317,7 @@ class ModelCatalogService {
     final undersized = <String>{};
     var weights = 0, download = 0;
     final names = <String>{};
+    final transferPaths = <String>{};
     for (final value in files) {
       if (value is! Map<String, dynamic>) {
         throw const FormatException('Invalid file');
@@ -368,6 +371,11 @@ class ModelCatalogService {
         // Keep catalog metadata checks even for optional files that the
         // downloader skips. Only transferable artifacts add to the estimate.
         if (!requiredArtifact && !_allowedTransferPath(name)) continue;
+        // Match the downloader on case-insensitive destinations. Keep the
+        // original names for exact index lookups and pinned requests.
+        if (!transferPaths.add(name.toLowerCase())) {
+          throw const ModelCatalogFailure(ModelCatalogFailure.conflictingNames);
+        }
         download += size;
         if (weight) {
           weights += size;

@@ -1409,6 +1409,69 @@ void main() {
     expect(choice.downloadBytes, 5 * gib + 380 + 17 * included.length);
     expect(choice.weightBytes, 5 * gib);
   });
+  for (final (original, alias) in [
+    ('config.json', 'CONFIG.json'),
+    ('model.safetensors', 'MODEL.safetensors'),
+    ('PRIVATE/É.safetensors', 'private/É.safetensors'),
+    ('PRIVATE/É.safetensors', 'PRIVATE/é.safetensors'),
+  ]) {
+    for (final aliasFirst in [false, true]) {
+      test('catalog case conflict $alias first=$aliasFirst', () async {
+        final doc = api();
+        final files = doc['siblings'] as List;
+        if (!files.any((file) => file['rfilename'] == original)) {
+          files.add({'rfilename': original, 'size': 512});
+        }
+        files.add({'rfilename': 'model.safetensors.index.json', 'size': 120});
+        final paths = <String>[];
+        final catalog = ModelCatalogController(
+          service: ModelCatalogService(
+            client: MockClient((request) async {
+              final path = request.url.path;
+              paths.add(path);
+              if (path.startsWith('/api/')) {
+                return http.Response.bytes(utf8.encode(jsonEncode(doc)), 200);
+              }
+              if (path.endsWith('index.json')) {
+                return response({
+                  'weight_map': {'layer': 'model.safetensors'},
+                });
+              }
+              return response(config());
+            }),
+          ),
+          probe: () async => host,
+        );
+        addTearDown(catalog.dispose);
+        await catalog.initialize();
+        await catalog.check(entry);
+        final previous = catalog.choiceAction(entry);
+        expect(previous()?.metadata.revision, revision);
+
+        final conflict = {'rfilename': alias, 'size': 512};
+        files.insert(aliasFirst ? 0 : files.length, conflict);
+        doc['sha'] = 'b' * 40;
+        paths.clear();
+        await catalog.check(entry);
+        expect(paths, ['/api/models/${entry.repository}']);
+        expect(
+          catalog.error(entry),
+          'Model files have conflicting names. Choose a different revision.',
+        );
+        expect(catalog.metadata(entry), isNull);
+        expect(previous(), isNull);
+
+        files.remove(conflict);
+        files.add({'rfilename': 'CONFIG.JSON', 'size': 100});
+        files.add({'rfilename': 'other/é.safetensors', 'size': 512});
+        doc['sha'] = 'c' * 40;
+        await catalog.check(entry);
+        expect(catalog.error(entry), isNull);
+        expect(catalog.choose(entry)?.metadata.revision, doc['sha']);
+        expect(previous(), isNull);
+      });
+    }
+  }
   for (final indexed in [true, false]) {
     test(
       'unsupported weight paths stop catalog checks (indexed: $indexed)',
