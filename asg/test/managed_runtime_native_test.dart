@@ -72,6 +72,10 @@ void main() {
       final private = await (await root.createTemp()).rename(
         '${root.path}/managed-$port',
       );
+      expect(
+        (await Process.run('/bin/chmod', ['700', private.path])).exitCode,
+        0,
+      );
       final file = await File('${private.path}/service.json')
           .writeAsString('{"session":');
       expect((await Process.run('/bin/chmod', ['600', file.path])).exitCode, 0);
@@ -81,19 +85,26 @@ void main() {
       // Publish only after a bad read and a transient filesystem failure.
       // Run the real private control channel without loading any model.
       final script = await File('${root.path}/launch.py').writeAsString("""
-import os, signal, time
+import os, signal, sys, time
 from pathlib import Path
+root = Path(__file__).resolve().parent
+stage = root / 'stage'
+stage.write_text('import')
+sys.path.insert(0, str(root))
 from qwen_server import ThreadingHTTPServer, _managed_control
 
 signal.signal(signal.SIGALRM, signal.default_int_handler)
 signal.alarm(16)
-root = Path(__file__).parent
+stage.write_text('wait')
 while not (root / 'publish').exists():
     if not root.is_dir():
         raise SystemExit
     time.sleep(0.02)
+stage.write_text('bind')
 server = ThreadingHTTPServer(('127.0.0.1', $port), None)
+stage.write_text('control')
 _managed_control(server, os.environ.pop('ASG_MANAGED_RUNTIME_KEY'), $port).set()
+stage.write_text('published')
 signal.pause()
 """);
       var reads = 0;
@@ -112,8 +123,17 @@ signal.pause()
       addTearDown(() async {
         if (service.ownsProcess) await service.stop();
       });
-      final python = Platform.isMacOS ? '/usr/bin/python3' : 'python3';
-      await service.start(python, ['-B', script.path]);
+      // Use the platform interpreter independently of runner PATH and site packages.
+      const python = '/usr/bin/python3';
+      try {
+        await service.start(python, ['-I', '-S', '-B', script.path]);
+      } on StateError catch (error) {
+        final stage = File('${root.path}/stage');
+        final last = await stage.exists()
+            ? await stage.readAsString()
+            : 'launch';
+        fail('$error (fixture stage $last, $reads receipt reads)');
+      }
       expect(service.ownsProcess, isTrue);
       expect(stops, 0);
       await service.stop();
