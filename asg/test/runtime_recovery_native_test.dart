@@ -59,7 +59,10 @@ void main() {
         expect(await file.readAsString(), invalid);
       }
       await file.writeAsString(original);
-      expect((await reopen().identity('model'))?.modelPath, setup.modelPath);
+      expect(
+        (await reopen().identity('model'))?.setup.modelPath,
+        setup.modelPath,
+      );
       expect((await reopen().trusted('model'))?.python, python.path);
 
       final boundary = 'x' * 256;
@@ -94,8 +97,12 @@ void main() {
       throwsFormatException,
     );
     expect((await reopen().trusted('model'))?.python, python.path);
+    expect((await reopen().identity('model'))?.hasFingerprint, isTrue);
     await executable.writeAsString('changed');
-    expect((await reopen().identity('model'))?.modelPath, setup.modelPath);
+    expect(
+      (await reopen().identity('model'))?.setup.modelPath,
+      setup.modelPath,
+    );
     await expectLater(reopen().trusted('model'), throwsFormatException);
     final different = await Directory('${setup.modelPath}/other').create();
     await expectLater(
@@ -106,10 +113,17 @@ void main() {
       ),
       throwsFormatException,
     );
-    expect((await reopen().identity('model'))?.modelPath, different.path);
+    expect((await reopen().identity('model'))?.setup.modelPath, different.path);
+    expect((await reopen().identity('model'))?.hasFingerprint, isFalse);
     expect(await reopen().trusted('model'), isNull);
     final record = File('${root.path}/managed-launch-v1.json');
     expect((await record.stat()).mode & 63, 0);
+    final invalid =
+        jsonDecode(await record.readAsString()) as Map<String, dynamic>;
+    invalid['fingerprint'] = 'broken';
+    await record.writeAsString(jsonEncode(invalid));
+    await expectLater(reopen().identity('model'), throwsFormatException);
+    await expectLater(reopen().trusted('model'), throwsFormatException);
     await record.writeAsString('{"model":"a","model":"b"}');
     await expectLater(reopen().trusted('model'), throwsA(anything));
     await record.delete();
