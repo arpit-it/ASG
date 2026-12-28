@@ -402,7 +402,6 @@ class RuntimeSetupController extends BaseController {
         value.supported &&
         _candidates.any((candidate) => identical(candidate, value))) {
       _failedScan = null;
-      invalidateCapabilities();
       _selected = value;
       if (_error == _checkpointChanged || _error == _downloadScanGuidance) {
         _error = null;
@@ -411,7 +410,8 @@ class RuntimeSetupController extends BaseController {
           _status.startsWith(_downloadScanFailed)) {
         _status = 'Checkpoint selected. Check compatibility before starting inference.';
       }
-      update();
+      // Notify last so a listener can replace or clear this selection.
+      invalidateCapabilities();
     }
   }
 
