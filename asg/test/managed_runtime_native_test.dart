@@ -4,13 +4,66 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:asg/controllers/runtime_recovery_controller.dart';
+import 'package:asg/models/local_model_config.dart';
 import 'package:asg/models/runtime_setup.dart';
+import 'package:asg/services/managed_runtime_native.dart';
+import 'package:asg/services/model_settings_store.dart';
+import 'package:asg/services/runtime_connection.dart';
 import 'package:asg/services/runtime_host_native.dart';
+import 'package:asg/services/runtime_recovery_native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+// Exercise the real private control channel without contacting the model API.
+// After a peer Stop even an apparently healthy endpoint must remain gated.
+class _ObservedHealth extends RuntimeConnection {
+  int checks = 0;
+
+  @override
+  Future<RuntimeHealth> check(LocalModelConfig config) async {
+    checks++;
+    return RuntimeHealth(
+      ready: true,
+      idle: true,
+      detail: '',
+      model: config.model,
+      loadedDevice: LoadedRuntimeDevice.mlxMetal,
+    );
+  }
+}
 
 void main() {
-  for (final loading in [true, false]) {
-    test('reopen private service and stop it while loading=$loading', () async {
+  test(
+    'a leftover Stop reply alone never grants or suppresses control',
+    () async {
+      final root = await Directory.systemTemp.createTemp('asg-no-service-');
+      addTearDown(() => root.delete(recursive: true));
+      final private = await Directory('${root.path}/managed-12345').create();
+      final notice = File('${private.path}/last-stop');
+      final leftover = "${'a' * 64} ${'b' * 32} ${'c' * 64}";
+      await notice.writeAsString(leftover);
+      var events = 0;
+      final service = ManagedRuntimeNative(
+        12345,
+        () async => root,
+        (_) {},
+        () => events++,
+      );
+      await service.restoreOwnership();
+      expect(service.ownsProcess, isFalse);
+      await expectLater(service.stop(), throwsStateError);
+      expect(events, 0);
+      expect(await notice.readAsString(), leftover);
+    },
+  );
+
+  for (final (name, loading, linked) in [
+    ('open hosts honor a peer Stop while loading', true, false),
+    ('a peer Stop cannot mask an unexpected exit after relaunch', false, false),
+    ('a linked Stop acknowledgement cannot suppress recovery', false, true),
+  ]) {
+    test(name, () async {
       final root = await Directory.systemTemp.createTemp('asg service ');
       addTearDown(() => root.delete(recursive: true));
       final reservation = await ServerSocket.bind(
@@ -24,6 +77,7 @@ void main() {
       // model loading and detection, and bound fixture lifetime independently.
       final script = source.replaceFirst("if __name__ == '__main__':", """
 import signal
+signal.signal(signal.SIGALRM, signal.default_int_handler)
 signal.alarm(35)
 select_backend = lambda *args, **kwargs: 'mlx'
 def load_backend(*args, **kwargs):
@@ -36,13 +90,18 @@ if __name__ == '__main__':""");
       ).writeAsString('{"architectures":["Qwen3_5ForConditionalGeneration"]}');
       await File('${root.path}/model.safetensors')
           .writeAsBytes(List.filled(512, 0));
-      NativeRuntimeHost open() => NativeRuntimeHost(
+      NativeRuntimeHost open({bool crash = false}) => NativeRuntimeHost(
         port: port,
         persistent: true,
         supportDirectory: () async => root,
-        loadAsset: (name) async => name == 'qwen_server.py'
-            ? script
-            : File('tools/$name').readAsString(),
+        loadAsset: (name) async {
+          if (name != 'qwen_server.py') {
+            return File('tools/$name').readAsString();
+          }
+          return crash
+              ? script.replaceFirst('signal.alarm(35)', 'signal.alarm(2)')
+              : script;
+        },
       );
       final first = open();
       final setup = RuntimeSetup(
@@ -71,14 +130,106 @@ if __name__ == '__main__':""");
       expect(reopened.ownsProcess, isTrue);
       expect(reopened.loading, loading);
       await expectLater(reopened.start(setup, 'fixture'), throwsStateError);
+      SharedPreferences.setMockInitialValues({});
+      final settings = ModelSettingsStore.fromPreferences(
+        await SharedPreferences.getInstance(),
+      );
+      const config = LocalModelConfig(model: 'fixture');
+      await settings.save(config);
+      final health = _ObservedHealth();
+      final observer = RuntimeRecoveryController(
+        host: first,
+        settings: settings,
+        recovery: NativeRuntimeRecovery(() async => root),
+        connection: health,
+        inventory: (_) async => true,
+      );
+      addTearDown(() {
+        if (!observer.isDisposed) observer.dispose();
+      });
+      observer.initialize();
+      await observer.check();
+      expect(
+        observer.phase,
+        loading ? RecoveryPhase.loading : RecoveryPhase.ready,
+      );
+
+      final originalIdentity = first.serviceIdentity;
+      await first.restoreOwnership();
+      expect(first.serviceIdentity, same(originalIdentity));
+      var peerStops = 0;
+      final listener = first.stopRequests.listen((_) => peerStops++);
+      addTearDown(listener.cancel);
+      final lost = first.events.firstWhere(
+        (line) => line == 'Managed runtime control closed.',
+      );
       final stopped = reopened.stopRequests.first;
       await reopened.stop();
       await stopped.timeout(const Duration(seconds: 2));
       expect(reopened.ownsProcess, isFalse);
-      final stale = open();
-      await stale.restoreOwnership();
-      expect(stale.ownsProcess, isFalse);
+
+      final notice = File('${file.parent.path}/last-stop');
+      final key =
+          (jsonDecode(original) as Map<String, dynamic>)['key'] as String;
+      expect((await notice.readAsString()).contains(key), isFalse);
+      if (loading || linked) {
+        final delayed = await notice.rename('${notice.path}.delayed');
+        if (linked) {
+          await Link(notice.path).create(delayed.path);
+        } else {
+          // The bridge closes its socket before acknowledging Stop. Hold the
+          // reply back until the peer monitor observes that disconnection.
+          final wait = Stopwatch()..start();
+          while (identical(first.serviceIdentity, originalIdentity) &&
+              wait.elapsed < const Duration(seconds: 6)) {
+            await Future<void>.delayed(const Duration(milliseconds: 50));
+          }
+          expect(identical(first.serviceIdentity, originalIdentity), isFalse);
+          expect(first.ownsProcess, isTrue);
+          expect(peerStops, 0);
+          await delayed.rename(notice.path);
+        }
+      }
+      await lost.timeout(const Duration(seconds: 8));
+      expect(first.ownsProcess, isFalse);
+      expect(peerStops, linked ? 0 : 1);
+      if (!linked) {
+        final checks = health.checks;
+        await observer.check();
+        await observer.retry();
+        expect(await observer.permits(config), isFalse);
+        expect(observer.phase, RecoveryPhase.stopped);
+        expect(health.checks, checks);
+      }
+      observer.dispose();
       await expectLater(first.stop(), throwsStateError);
+
+      if (loading) return;
+      if (linked) {
+        // A local Stop still succeeds if its notice cannot be published.
+        final next = open();
+        await next.start(setup, 'fixture');
+        final stoppedLocally = next.stopRequests.first;
+        await next.stop();
+        await stoppedLocally.timeout(const Duration(seconds: 2));
+        expect(next.ownsProcess, isFalse);
+        expect(await FileSystemEntity.isLink(notice.path), isTrue);
+        return;
+      }
+      final fresh = open(crash: true);
+      var newStops = 0;
+      final laterListener = fresh.stopRequests.listen((_) => newStops++);
+      addTearDown(laterListener.cancel);
+      await fresh.restoreOwnership();
+      expect(fresh.ownsProcess, isFalse);
+      final exited = fresh.events.firstWhere(
+        (line) => line == 'Managed runtime control closed.',
+      );
+      await fresh.start(setup, 'fixture');
+      expect(fresh.ownsProcess, isTrue);
+      await exited.timeout(const Duration(seconds: 10));
+      expect(fresh.ownsProcess, isFalse);
+      expect(newStops, 0);
     }, skip: !Platform.isMacOS);
   }
 }

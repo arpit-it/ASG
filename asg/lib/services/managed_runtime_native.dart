@@ -11,15 +11,17 @@ import 'package:crypto/crypto.dart';
 /// Control is separate from the public loopback model API. Never pass a
 /// credential to the HTTP listener or use a PID to stop a detached process.
 class ManagedRuntimeNative {
-  ManagedRuntimeNative(this.port, this.support, this.log);
+  ManagedRuntimeNative(this.port, this.support, this.log, this.onStop);
 
   final int port;
   final Future<Directory> Function() support;
   final void Function(String) log;
+  final void Function() onStop;
   _Receipt? _owned;
   Timer? _monitor;
   bool _checking = false;
   bool _loading = false;
+  _Receipt? _stopping;
 
   bool get ownsProcess => _owned != null;
   Object? get identity => _owned?.identity;
@@ -47,7 +49,9 @@ class ManagedRuntimeNative {
     if (bytes.length > 256) return null;
     final value = jsonDecode(utf8.decode(bytes));
     if (value case {'session': final String id, 'key': final String key}) {
-      if (_hex(id, 32) && _hex(key, 64)) return _Receipt(id, key, port);
+      if (_hex(id, 32) && _hex(key, 64)) {
+        return _Receipt(id, key, port, directory);
+      }
     }
     return null;
   }
@@ -61,11 +65,19 @@ class ManagedRuntimeNative {
     );
   }
 
-  void _clear(_Receipt receipt) {
+  // Retire observations immediately and keep the startup slot until the
+  // result of a local or racing peer Stop is known.
+  void _retire(_Receipt receipt) {
+    receipt.identity = Object();
+    _loading = true;
+  }
+
+  void _clear(_Receipt receipt, {required bool stopped}) {
     if (!identical(receipt, _owned)) return;
     _owned = null;
     _monitor?.cancel();
     _monitor = null;
+    if (stopped) onStop();
     log('Managed runtime control closed.');
   }
 
@@ -75,9 +87,15 @@ class ManagedRuntimeNative {
     _checking = true;
     try {
       final status = await receipt.request('status');
+      if (!identical(receipt, _owned) || identical(receipt, _stopping)) return;
       if (status == null) {
-        _clear(receipt);
-      } else if (identical(receipt, _owned)) {
+        _retire(receipt);
+        final stopped = await receipt.peerStopped().timeout(
+          _Receipt.confirmationWindow,
+          onTimeout: () => false,
+        );
+        if (!identical(receipt, _stopping)) _clear(receipt, stopped: stopped);
+      } else {
         _loading = status == 'loading';
       }
     } finally {
@@ -86,11 +104,12 @@ class ManagedRuntimeNative {
   }
 
   Future<void> restoreOwnership() async {
-    final previous = _owned;
+    // Never replace an existing observation while a peer Stop is settling.
+    if (_owned != null) return;
     try {
       final receipt = await _read();
       final status = await receipt?.request('status');
-      if (receipt != null && status != null && identical(previous, _owned)) {
+      if (receipt != null && status != null && _owned == null) {
         _claim(receipt, status);
         log('Reconnected to managed runtime.');
       }
@@ -127,11 +146,28 @@ class ManagedRuntimeNative {
 
   Future<void> stop() async {
     final receipt = _owned;
-    if (receipt == null || await receipt.request('stop') != 'stopping') {
-      throw StateError('The managed service did not confirm Stop.');
+    if (receipt == null || _stopping != null) {
+      throw StateError('No managed service available to stop.');
     }
-    _clear(receipt);
-    log('Managed runtime stopped.');
+    _stopping = receipt;
+    try {
+      if (await receipt.request('stop') != 'stopping') {
+        throw StateError('The managed service did not confirm Stop.');
+      }
+      _retire(receipt);
+      // A failed notice must never turn an acknowledged Stop into a failure.
+      try {
+        await receipt.publishStop().timeout(const Duration(seconds: 1));
+      } on Exception {
+        log(
+          'Could not notify other open apps of Stop. They may restart the runtime.',
+        );
+      }
+      _clear(receipt, stopped: true);
+      log('Managed runtime stopped.');
+    } finally {
+      _stopping = null;
+    }
   }
 }
 
@@ -147,10 +183,11 @@ bool _hex(String value, int length) =>
     value.length == length && !RegExp('[^0-9a-f]').hasMatch(value);
 
 class _Receipt {
-  _Receipt(this.session, this.key, this.port);
+  _Receipt(this.session, this.key, this.port, this.directory);
+  final Directory directory;
   final int port;
   final String session;
-  final Object identity = Object();
+  Object identity = Object();
   final String key;
 
   String _proof(String nonce, String message) {
@@ -162,6 +199,81 @@ class _Receipt {
       sha256,
       bytes,
     ).convert(ascii.encode('$nonce $message')).toString();
+  }
+
+  // The control listener closes before the peer receives the signed reply.
+  // Keep only that reply and its public challenges, never the control key or a
+  // signed command. Each launch has a fresh key. Only an already authenticated
+  // owner checks this slot, and only after losing the control connection.
+  late String _stopReply;
+  static const confirmationWindow = Duration(seconds: 3);
+  static const _replySize = 64 + 1 + 32 + 1 + 64;
+  File get _confirmation => File('${directory.path}/last-stop');
+
+  Future<bool> _privateDirectory() async {
+    final stat = await directory.stat();
+    return stat.type == FileSystemEntityType.directory &&
+        stat.mode & 0x3f == 0 &&
+        !await FileSystemEntity.isLink(directory.path) &&
+        !await FileSystemEntity.isLink(directory.parent.path);
+  }
+
+  Future<void> publishStop() async {
+    if (!await _privateDirectory()) throw const FileSystemException();
+    final staging = await directory.createTemp('ack-');
+    final file = File('${staging.path}/reply');
+    try {
+      await file.writeAsString(_stopReply);
+      // Replace only the directory entry. Never write through an existing link.
+      final type = await FileSystemEntity.type(
+        _confirmation.path,
+        followLinks: false,
+      );
+      if ((type != FileSystemEntityType.notFound &&
+              type != FileSystemEntityType.file) ||
+          !await _privateDirectory()) {
+        throw const FileSystemException();
+      }
+      await file.rename(_confirmation.path);
+    } finally {
+      if (await file.exists()) await file.delete();
+      await staging.delete();
+    }
+  }
+
+  Future<bool> _matchesStop() async {
+    final file = _confirmation;
+    final stat = await file.stat();
+    if (stat.type != FileSystemEntityType.file ||
+        stat.size != _replySize ||
+        await FileSystemEntity.isLink(file.path)) {
+      return false;
+    }
+    final bytes = await file
+        .openRead(0, _replySize + 1)
+        .expand<int>((part) => part)
+        .toList();
+    if (bytes.length != _replySize) return false;
+    final parts = String.fromCharCodes(bytes).split(' ');
+    return parts.length == 3 &&
+        _hex(parts.first, 64) &&
+        _hex(parts[1], 32) &&
+        parts.last == _proof('${parts.first} ${parts[1]} $port', 'stopping');
+  }
+
+  Future<bool> peerStopped() async {
+    // Allow for the two-second control exchange and local publication.
+    final watch = Stopwatch()..start();
+    do {
+      try {
+        if (!await _privateDirectory()) return false;
+        if (await _matchesStop()) return true;
+      } on FileSystemException {
+        // Atomic replacement can race a read. Missing evidence is never Stop.
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    } while (watch.elapsed < confirmationWindow);
+    return false;
   }
 
   Future<String?> request(String command) async {
@@ -197,7 +309,9 @@ class _Receipt {
             : !{'loading', 'ready'}.contains(status)) {
           return null;
         }
-        return result.last == _proof(context, status) ? status : null;
+        if (result.last != _proof(context, status)) return null;
+        if (command == 'stop') _stopReply = '$nonce $challenge ${result.last}';
+        return status;
       }
 
       return await exchange().timeout(const Duration(seconds: 2));
