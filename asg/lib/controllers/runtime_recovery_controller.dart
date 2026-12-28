@@ -317,9 +317,16 @@ class RuntimeRecoveryController extends BaseController {
         );
         _attempted = false;
         _deadline = null;
+        final status =
+            'Ready · ${config.model} · ${result.loadedDevice!.label}';
+        // A saved connection can reach a worker owned by a different
+        // profile. Only this profile's launch record enables cold startup.
+        final needsSetup = saved.record != null && target == null;
         _set(
           RecoveryPhase.ready,
-          'Ready · ${config.model} · ${result.loadedDevice!.label}',
+          needsSetup
+              ? '$status. Automatic startup is off. Start once in Runtime setup when the port is free.'
+              : status,
         );
         return;
       }

@@ -165,6 +165,22 @@ void main() {
     });
   });
 
+  test('ready without a launch record explains automatic startup', () async {
+    recovery.launch = null;
+    connection.report = _ready();
+    expect(await controller.permits(_config), isTrue);
+    expect(controller.ready, isTrue);
+    expect(controller.message, contains('Automatic startup is off'));
+    expect(controller.message, contains('Runtime setup'));
+    expect(host.starts, 0);
+    expect(host.stops, 0);
+
+    recovery.launch = _saved;
+    await controller.check();
+    expect(controller.ready, isTrue);
+    expect(controller.message, isNot(contains('Automatic startup is off')));
+  });
+
   for (final detached in [true, false]) {
     final source = detached ? 'detached worker' : 'parent-bound worker';
     test(
