@@ -59,12 +59,14 @@ class _Host extends FakeRuntimeHost implements ManagedRuntimeService {
   final scanEntered = Completer<void>();
   Completer<void>? holdScan;
   int scans = 0;
+  bool missingCheckpoint = false;
 
   @override
   Future<List<ModelCandidate>> scan(String path) async {
     scans++;
     if (!scanEntered.isCompleted) scanEntered.complete();
     await holdScan?.future;
+    if (missingCheckpoint) return [];
     return super.scan(path);
   }
 
@@ -87,6 +89,7 @@ class _Host extends FakeRuntimeHost implements ManagedRuntimeService {
 class _Recovery implements RuntimeRecovery {
   RuntimeSetup? launch = _saved;
   bool available = true, changed = false, fingerprint = true;
+  bool invalidInterpreter = false;
   @override
   Future<bool> portAvailable() async => available;
   @override
@@ -96,8 +99,11 @@ class _Recovery implements RuntimeRecovery {
   }
 
   @override
-  Future<RuntimeSetup?> trusted(String model) async =>
-      changed || !fingerprint ? null : launch;
+  Future<RuntimeSetup?> trusted(String model) async {
+    if (invalidInterpreter) throw const FormatException('PRIVATE_PATH');
+    return changed || !fingerprint ? null : launch;
+  }
+
   @override
   Future<void> remember(
     RuntimeSetup setup,
@@ -718,6 +724,81 @@ void main() {
     expect(host.starts, 1);
     expect(host.stops, 0);
   });
+
+  test(
+    'offline polls retain checkpoint guidance until explicit retry',
+    () async {
+      host.missingCheckpoint = true;
+      await controller.check();
+      final refusal = controller.message;
+      expect(refusal, contains('Scan and select'));
+      host.missingCheckpoint = false;
+      expect(await controller.permits(_config), isFalse);
+      await controller.check();
+      expect(controller.message, refusal);
+      expect(host.scans, 1);
+      expect(host.starts, 0);
+      await controller.retry();
+      expect(host.starts, 1);
+      expect(controller.message, isNot(refusal));
+    },
+  );
+
+  test(
+    'another launch path clears old guidance without a second scan',
+    () async {
+      host.missingCheckpoint = true;
+      await controller.check();
+      expect(controller.message, contains('Scan and select'));
+      recovery.launch = const RuntimeSetup(
+        modelPath: '/other/Qwen3.8-27B-4bit',
+        python: '/venv/python',
+        backend: RuntimeBackend.mlx,
+      );
+      await controller.check();
+      expect(controller.message, isNot(contains('Scan and select')));
+      expect(host.scans, 1);
+      expect(host.starts, 0);
+    },
+  );
+
+  for (final changeWorker in [true, false]) {
+    test(
+      'offline polls retain runtime refusal only for same context worker=$changeWorker',
+      () async {
+        recovery.changed = true;
+        await controller.check();
+        final refusal = controller.message;
+        expect(refusal, contains('Saved runtime changed'));
+        await controller.check();
+        expect(controller.message, refusal);
+        if (changeWorker) {
+          host.serviceIdentity = Object();
+        } else {
+          await settings.save(alias);
+        }
+        await controller.check();
+        expect(controller.message, isNot(refusal));
+        expect(host.scans, 1);
+        expect(host.starts, 0);
+      },
+    );
+  }
+
+  test(
+    'interpreter refusal stays private and clears on healthy reconnect',
+    () async {
+      recovery.invalidInterpreter = true;
+      await controller.check();
+      await controller.check();
+      expect(controller.message, contains('Saved runtime changed'));
+      expect(controller.message, isNot(contains('PRIVATE_PATH')));
+      connection.report = _ready();
+      expect(await controller.permits(_config), isTrue);
+      expect(controller.message, startsWith('Ready'));
+      expect(host.starts, 0);
+    },
+  );
 
   test('a changed connection does not retry a failed start or scan', () async {
     host.fail = true;

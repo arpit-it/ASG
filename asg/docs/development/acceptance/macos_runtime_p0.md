@@ -795,3 +795,23 @@ start without an absolute interpreter. Test that this still constrains
 a connection, displays setup guidance and avoids scanning or starting
 a worker on disconnect. A saved fingerprint still requires validation
 before any automatic launch.
+
+## Reconnect-only profiles and offline polling
+
+[PR #1618](https://github.com/arpit-it/ASG/pull/1618) at
+b119102f3a8f86de55ac23d0bc358dca4ae49622 had a [COMMENTED author review](https://github.com/arpit-it/ASG/pull/1618#pullrequestreview-6533606227)
+with a separate local decision. [Actions 52342040456](https://github.com/arpit-it/ASG/actions/runs/52342040456)
+passed scope 161887590116, focused 161888825367, Flutter 161890766131
+and Python 161890766184. Both manual full jobs skipped. Signed main
+87fb7bbf4d7532a4d1856b0b7cf2b12f04b957e6 matched the tested tree and
+[main builds passed](https://github.com/arpit-it/ASG/actions/runs/52343158320/job/161891413055).
+The isolated controller refused a different checkpoint. After the tester
+corrected the identity, initialization reconnected to Qwen3.8-27B-4bit
+on MLX/Metal and a live question returned 29. Automatic startup stayed
+disabled. The worker remained available throughout.
+
+On that baseline, a second offline check replaced the instruction to rescan
+a changed checkpoint with a generic disconnect error. Test repeated checks,
+a changed worker or connection, a new launch path, explicit retry and
+reconnection. Keep unverified startup blocked. These controller fixtures
+do not establish packaged Stop or reboot acceptance.
