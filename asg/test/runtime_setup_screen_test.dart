@@ -142,6 +142,44 @@ VoidCallback _picker(WidgetTester t, String tooltip) => t
     .onPressed!;
 
 void main() {
+  for (final change in ['folder', 'reverted', 'source']) {
+    testWidgets('queued local scan expires after $change', (t) async {
+      final host = _SelectionHost();
+      final setup = await _showSelection(t, host);
+      final old = _scanAction(t);
+      final folder = t
+          .widget<TextField>(
+            find.byWidgetPredicate(
+              (w) =>
+                  w is TextField &&
+                  w.decoration?.labelText == 'Model folder / local repository',
+            ),
+          )
+          .controller!;
+      if (change == 'source') {
+        await t.tap(find.text('Repository'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Local files'));
+        await t.pumpAndSettle();
+      } else {
+        final original = folder.text;
+        folder.text = '/replacement';
+        if (change == 'reverted') folder.text = original;
+      }
+      final selected = setup.selected;
+      old();
+      await t.pumpAndSettle();
+      expect(host.scans, 1);
+      expect(setup.selected, same(selected));
+      final current = _scanAction(t);
+      folder.selection = const TextSelection.collapsed(offset: 0);
+      current();
+      await t.pumpAndSettle();
+      expect(host.scans, 2);
+      expect(setup.selected?.path, folder.text);
+    });
+  }
+
   for (final label in ['Prepare runtime helper', 'Start selected model']) {
     for (final edit in ['python', 'reverted', 'backend']) {
       testWidgets('queued runtime $label expires after $edit', (t) async {

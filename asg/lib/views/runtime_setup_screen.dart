@@ -36,6 +36,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
       revision = TextEditingController(),
       endpoint = TextEditingController(),
       model = TextEditingController();
+  final _scanDraft = ValueNotifier<int>(0);
   final _downloadDraft = ValueNotifier<int>(0);
   final _connectionDraft = ValueNotifier<int>(0);
   // A reverted edit must still retire queued preparation and launch actions.
@@ -91,6 +92,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
     controller.invalidateDirectoryPicker();
     controller.pythonEdited();
     _downloadDraft.value++;
+    _scanDraft.value++;
     source = next;
   }
 
@@ -98,6 +100,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
     final path = folder.text;
     if (lastFolder == path) return;
     lastFolder = path;
+    _scanDraft.value++;
     controller.modelFolderChanged();
   }
 
@@ -191,6 +194,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
   void dispose() {
     folder.removeListener(folderChanged);
     python.removeListener(pythonChanged);
+    _scanDraft.dispose();
     _downloadDraft.dispose();
     _connectionDraft.dispose();
     controller.removeListener(refresh);
@@ -401,13 +405,18 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                     onEdit: controller.invalidateDirectoryPicker,
                     suffix: browse(folder),
                   ),
-                  FilledButton.tonalIcon(
-                    onPressed: _setupAction(
-                      () => controller.inspect(folder.text),
-                      enabled: () => source == ModelSource.local,
+                  ValueListenableBuilder(
+                    valueListenable: _scanDraft,
+                    builder: (context, draft, _) => FilledButton.tonalIcon(
+                      onPressed: _setupAction(
+                        () => controller.inspect(folder.text),
+                        enabled: () =>
+                            source == ModelSource.local &&
+                            draft == _scanDraft.value,
+                      ),
+                      icon: const Icon(Icons.search),
+                      label: const Text('Find local models'),
                     ),
-                    icon: const Icon(Icons.search),
-                    label: const Text('Find local models'),
                   ),
                 ] else ...[
                   const Text(
