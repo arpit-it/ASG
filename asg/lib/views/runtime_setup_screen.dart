@@ -36,6 +36,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
       revision = TextEditingController(),
       endpoint = TextEditingController(),
       model = TextEditingController();
+  final _setupDraft = ValueNotifier<int>(0);
   final _scanDraft = ValueNotifier<int>(0);
   final _downloadDraft = ValueNotifier<int>(0);
   final _connectionDraft = ValueNotifier<int>(0);
@@ -67,6 +68,13 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
     lastPythonText = python.text;
     python.addListener(pythonChanged);
     _downloadDraft.addListener(controller.invalidateDownloadRetry);
+    _watchDraft(_setupDraft, [
+      folder,
+      repository,
+      revision,
+      destination,
+      python,
+    ]);
     _watchDraft(_downloadDraft, [repository, revision, destination, python]);
     _watchDraft(_connectionDraft, [endpoint, model]);
   }
@@ -165,15 +173,9 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
             (!resume || controller.canResumeRepository(repository.text)),
       );
 
-  VoidCallback? _prepareAction() {
+  VoidCallback? _runtimeAction(Future<void> Function() action) {
     final draft = _runtimeDraft;
-    return _setupAction(
-      () => controller.prepare(
-        RuntimeSetup.pythonExecutable(python.text),
-        backend: backend,
-      ),
-      enabled: () => draft == _runtimeDraft,
-    );
+    return _setupAction(action, enabled: () => draft == _runtimeDraft);
   }
 
   VoidCallback? _startAction() {
@@ -194,6 +196,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
   void dispose() {
     folder.removeListener(folderChanged);
     python.removeListener(pythonChanged);
+    _setupDraft.dispose();
     _scanDraft.dispose();
     _downloadDraft.dispose();
     _connectionDraft.dispose();
@@ -510,6 +513,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                       : (value) {
                           if (value != null && value != backend) {
                             _runtimeDraft++;
+                            _setupDraft.value++;
                             controller.invalidateCapabilities();
                             setState(() => backend = value);
                           }
@@ -531,19 +535,28 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                   runSpacing: 8,
                   children: [
                     OutlinedButton(
-                      onPressed: _setupAction(
+                      onPressed: _runtimeAction(
                         () => controller.discover(python.text),
                       ),
                       child: const Text('Inspect capabilities'),
                     ),
-                    OutlinedButton(
-                      onPressed: _setupAction(
-                        () => controller.saveSetup(values),
+                    ValueListenableBuilder(
+                      valueListenable: _setupDraft,
+                      builder: (context, draft, _) => OutlinedButton(
+                        onPressed: _setupAction(
+                          () => controller.saveSetup(values),
+                          enabled: () => draft == _setupDraft.value,
+                        ),
+                        child: const Text('Save runtime setup'),
                       ),
-                      child: const Text('Save runtime setup'),
                     ),
                     OutlinedButton(
-                      onPressed: _prepareAction(),
+                      onPressed: _runtimeAction(
+                        () => controller.prepare(
+                          RuntimeSetup.pythonExecutable(python.text),
+                          backend: backend,
+                        ),
+                      ),
                       child: const Text('Prepare runtime helper'),
                     ),
                     FilledButton.icon(
