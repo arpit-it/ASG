@@ -2401,6 +2401,66 @@ void main() {
     expect(tester.takeException(), null);
     await tester.pumpWidget(const SizedBox());
   });
+  for (final closing in [true, false]) {
+    testWidgets('queued catalog browse ignores closing=$closing setup route', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = await SharedPreferences.getInstance();
+      final runtimeHost = FakeRuntimeHost();
+      final store = RuntimeSetupStore.fromPreferences(preferences);
+      final runtime = RuntimeSetupController(
+        store: store,
+        modelStore: ModelSettingsStore.fromPreferences(preferences),
+        host: runtimeHost,
+        connection: RuntimeConnection(
+          client: MockClient((r) async => http.Response('{}', 503)),
+        ),
+      );
+
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(
+        navigator.push<void>(
+          MaterialPageRoute(
+            builder: (_) => RuntimeSetupScreen(
+              controller: runtime,
+              createCatalog: () => ModelCatalogController(
+                service: WidgetCatalogService(),
+                probe: () async => host,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final button = find.widgetWithText(
+        OutlinedButton,
+        'Browse coding models for this computer',
+      );
+      final queued = tester.widget<OutlinedButton>(button).onPressed!;
+      if (closing) {
+        navigator.pop();
+      } else {
+        unawaited(
+          navigator.push<void>(
+            MaterialPageRoute(builder: (_) => const Scaffold()),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+      queued();
+      await tester.pumpAndSettle();
+      expect(find.byType(ModelCatalogScreen), findsNothing);
+      if (!closing) {
+        navigator.pop();
+        await tester.pumpAndSettle();
+        tester.widget<OutlinedButton>(button).onPressed!();
+        await tester.pumpAndSettle();
+        expect(find.byType(ModelCatalogScreen), findsOneWidget);
+      }
+    });
+  }
   testWidgets(
     'picker selection fills pinned form without download, runtime switch or persistence',
     (tester) async {
