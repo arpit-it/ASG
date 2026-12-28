@@ -445,6 +445,8 @@ class NativeGenerationHost
               ? '$operation exceeded the 64 KiB output limit. Verification stopped.'
               : result.outputIncomplete
               ? '$operation output capture is incomplete. Verification stopped; retained exit ${result.exitCode}.'
+              : result.timedOut
+              ? '$operation timed out. Verification stopped. Review the command output before retrying.'
               : '$operation failed. Inspect its output and retry verification after fixing the installed toolchain.',
         );
         await progress(current);

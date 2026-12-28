@@ -1556,6 +1556,53 @@ time.sleep(30)
     },
   );
 
+  for (final (exitCode, stop) in [(0, false), (-1, false), (-1, true)]) {
+    test(
+      'verification deadline survives serialization (exit=$exitCode stop=$stop)',
+      () async {
+        final operations = <String>[];
+        host = NativeGenerationHost(
+          loadAsset: assets,
+          runOperation: (_, operation) async {
+            operations.add(operation);
+            if (stop) host.cancelVerification();
+            return GenerationStep(
+              operation: operation,
+              exitCode: exitCode,
+              output: 'partial command output',
+              timedOut: true,
+            );
+          },
+        );
+        late GeneratedProject saved;
+        final result = await host.verify(await generate(), (value) async {
+          saved = GeneratedProject.fromJson(value.toJson());
+        });
+
+        expect(operations, ['resolve']);
+        expect(saved.phase, SourceGenerationPhase.failed);
+        expect(saved.pendingOperation, isEmpty);
+        final step = saved.steps.single;
+        expect(step.operation, 'resolve');
+        expect(step.exitCode, exitCode);
+        expect(step.output, 'partial command output');
+        expect(step.timedOut, isTrue);
+        expect(step.cancelled, stop);
+        expect(
+          saved.taskStatus(BuildTask.starter[1], active: false),
+          BuildTaskStatus.blocked,
+        );
+        expect(saved.error, result.error);
+        expect(
+          saved.error,
+          contains(stop ? 'resolve was cancelled' : 'resolve timed out'),
+        );
+        expect(saved.error, contains('Verification stopped'));
+        expect(saved.error, isNot(contains('fixing the installed toolchain')));
+      },
+    );
+  }
+
   for (final (exitCode, timedOut) in [(0, false), (1, false), (0, true)]) {
     test(
       'retains resolve evidence before unsafe metadata (exit=$exitCode timeout=$timedOut)',
