@@ -3,6 +3,13 @@
 
 import 'package:flutter/material.dart';
 
+import 'controllers/runtime_recovery_controller.dart';
+import 'services/runtime_recovery_stub.dart'
+    if (dart.library.io) 'services/runtime_recovery_native.dart';
+import 'services/runtime_host_factory.dart';
+import 'services/model_settings_store.dart';
+import 'services/local_model.dart';
+
 import 'services/studio_database.dart';
 
 import 'services/studio_store.dart';
@@ -13,6 +20,17 @@ Future<void> main() async {
   try {
     final store = StudioStore(await StudioDatabase.open());
     final projects = store.load();
+    final recovery = createRuntimeRecovery();
+    if (recovery != null) {
+      final controller = RuntimeRecoveryController(
+        host: createRuntimeHost(),
+        settings: ModelSettingsStore(store.records),
+        recovery: recovery,
+      );
+      RuntimeRecoveryController.instance = controller;
+      LocalModelProvider.admit = controller.permits;
+      controller.initialize();
+    }
     runApp(StudioApp(store: store, initialProjects: projects));
   } catch (_) {
     runApp(

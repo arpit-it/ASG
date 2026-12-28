@@ -76,3 +76,10 @@ false by default and workflow permissions read-only.
 Reviewed recovery native acceptance and its import-only consumers have exact-path, SHA256-pinned focused routing. The planner requires selected pure recovery coverage and its tracked fixture, refuses changed bytes or explicit focused native requests, and still formats/analyzes those paths. Manual full discovery remains unchanged and retains these suites. This route does not certify native acceptance or permit general native exclusions.
 
 Source-review acceptance preserves the entire reviewed legacy suite at an exact SHA256-pinned dedicated path. Its two import-only consumers require exact base/current migration proof and the union of pure review, candidate and recovery coverage. The replacement same-stem pure suite remains selected; changed review fixtures require explicit matching and retirement tests. Altered or explicitly focused native paths and unchanged future selected native consumers refuse. Manual full discovery and all native assertions remain unchanged.
+
+The initial HTTP journal test has one exact migration from its original analysis
+fixture to an approved source edit. The planner checks both SHA256 values and
+still requires the pure candidate test and fixture. Run the journal itself on
+macOS with supplied HTTP and separately with the real local worker. Its live
+test stays opt-in. All other native import-only migrations retain their existing
+byte comparison. The history allowlist and required checks are unchanged.

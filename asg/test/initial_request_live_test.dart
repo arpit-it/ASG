@@ -16,8 +16,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sembast/sembast_io.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'approved_source_proposer_test.dart'
-    show initialContext, originals, response;
+import 'approved_source_proposer_test.dart' show originals;
+import 'initial_source_edit_fixture.dart' show sourceEditContext;
 import 'initial_request_live_readiness.dart';
 import 'live_model_config.dart' show liveModelId;
 import 'planning_conversation_test.dart' show project;
@@ -76,7 +76,9 @@ Future<void> _verifyJournal({
   Future<void>? settled;
   try {
     final seed = AtomicRecords();
-    final selected = await initialContext(seed);
+    // A valid empty main and a request to analyze it can correctly yield no
+    // edits. Reserve an approved, observable edit before testing the journal.
+    final selected = await sourceEditContext(seed);
     root = await Directory.systemTemp.createTemp('asg-initial-live-journal-');
     SharedPreferences.setMockInitialValues({});
     final preferences = await SharedPreferences.getInstance();
@@ -199,6 +201,19 @@ void main() {
           expect(body['model'], model);
           expect(body['stream'], true);
           expect(body['max_tokens'], 4096);
+          final prompt = (body['messages'] as List).single['content'] as String;
+          expect(prompt, contains('prints READY'));
+          expect(prompt, contains(originals.values.single));
+          final answer = jsonEncode({
+            'summary': 'Greeting',
+            'changes': [
+              {
+                'path': 'lib/main.dart',
+                'before': originals.values.single,
+                'after': 'void main() { print("READY"); }',
+              },
+            ],
+          });
           request.response.headers.contentType = ContentType(
             'text',
             'event-stream',
@@ -208,7 +223,7 @@ void main() {
               'model': model,
               'choices': [
                 {
-                  'delta': {'content': response()},
+                  'delta': {'content': answer},
                 },
               ],
             })}\n\n',

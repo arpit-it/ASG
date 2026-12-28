@@ -687,6 +687,97 @@ def cpu_load_deadline(seconds):
         watcher.stdout.close()
 
 
+def _managed_control(server, key, port):
+    """Private process-instance capability, independent of HTTP and GUI lifetime."""
+    import atexit
+    import hmac
+    import secrets
+    import socket
+    import stat
+    import tempfile
+
+    if not re.fullmatch('[a-f0-9]{64}', key):
+        raise ValueError('Invalid managed session')
+    root = Path(__file__).resolve().parent / f'managed-{port}'
+    root.mkdir(mode=0o700, exist_ok=True)
+    info = root.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise PermissionError('Private runtime directory required')
+
+    # Keep the Unix path below the macOS sockaddr_un bound, even with a
+    # long Application Support path. Do not put credentials in the filename.
+    session = secrets.token_hex(16)
+    directory = Path('/tmp') / f'asg-{session}'
+    directory.mkdir(mode=0o700)
+    path = directory / 'control'
+    control = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+
+    def cleanup():
+        control.close()
+        try:
+            path.unlink(missing_ok=True)
+            directory.rmdir()
+        except OSError:
+            pass
+
+    atexit.register(cleanup)
+    control.bind(str(path))
+    control.listen(4)
+    ready = Event()
+
+    def sign(message):
+        return hmac.digest(bytes.fromhex(key), message, 'sha256').hex().encode()
+
+    def handle(client):
+        client.settimeout(1)
+        nonce = secrets.token_hex(32).encode()
+        client.sendall(nonce + b'\n')
+        with client.makefile('rb') as stream:
+            line = stream.readline(160)
+        if not line.endswith(b'\n'):
+            return
+        command, client_nonce, proof = line[:-1].split(b' ')
+        if not re.fullmatch(b'[a-f0-9]{32}', client_nonce):
+            return
+        nonce += b' ' + client_nonce + b' ' + str(port).encode()
+        if command not in (b'status', b'stop') or not hmac.compare_digest(
+                proof, sign(nonce + b' ' + command)):
+            return
+        state = b'stopping' if command == b'stop' else (
+            b'ready' if ready.is_set() else b'loading')
+        reply = state + b' ' + sign(nonce + b' ' + state) + b'\n'
+        if command == b'stop':
+            # Close the listener before acknowledging Stop so immediate
+            # restarts can bind. No external process is signalled by PID.
+            try:
+                server.server_close()
+                cleanup()
+                client.sendall(reply)
+            finally:
+                os._exit(0)
+        client.sendall(reply)
+
+    def run():
+        while True:
+            try:
+                client, _ = control.accept()
+            except OSError:
+                return
+            with client:
+                try:
+                    handle(client)
+                except (OSError, ValueError):
+                    pass
+
+    Thread(target=run, daemon=True).start()
+    # Atomic, owner-only publication after binding. A stale receipt alone
+    # never grants ownership and a losing launch cannot replace this file.
+    with tempfile.NamedTemporaryFile(dir=root, mode='w', delete=False) as receipt:
+        json.dump({'session': session, 'key': key}, receipt)
+    os.replace(receipt.name, root / 'service.json')
+    return ready
+
+
 def main(*, private_cli=False):
     parser = argparse.ArgumentParser()
     parser.add_argument('--model', type=Path)
@@ -768,6 +859,15 @@ def main(*, private_cli=False):
                     os._exit(0)
                 time.sleep(2)
         Thread(target=watch_parent, daemon=True).start()
+    key = os.environ.pop('ASG_MANAGED_RUNTIME_KEY', None)
+    server = None
+    if key is not None:
+        if args.parent_pid or kind == 'cpu':
+            raise ValueError('Invalid managed runtime mode')
+        # Reserve the endpoint before allocating any model memory. The
+        # accept loop starts only when the real handler has been installed.
+        server = ThreadingHTTPServer(('127.0.0.1', args.port), None)
+        ready = _managed_control(server, key, args.port)
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='qwen-inference')
     print(f'Loading {model_id} using {kind}. Local weights only.', flush=True)
     deadline = cpu_load_deadline(args.cpu_load_timeout_seconds if args.cpu_load_timeout_seconds is not None else 180) if kind == 'cpu' else nullcontext()
@@ -787,7 +887,12 @@ def main(*, private_cli=False):
         else:
             message = 'CPU loading failed; check compatible local weights, tokenizer and installed loader APIs'
         raise CPUStartupError(message + '; no runtime was started and no fallback was attempted') from None
-    server = ThreadingHTTPServer(('127.0.0.1', args.port), create_handler(backend, executor, model_id, folder))
+    handler = create_handler(backend, executor, model_id, folder)
+    if server is None:
+        server = ThreadingHTTPServer(('127.0.0.1', args.port), handler)
+    else:
+        server.RequestHandlerClass = handler
+        ready.set()
     server.daemon_threads = True
     print(f'Ready at http://127.0.0.1:{args.port}/v1 ({kind}, streaming)', flush=True)
     try:

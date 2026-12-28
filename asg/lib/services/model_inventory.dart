@@ -22,6 +22,17 @@ class ModelInventory {
       // Runes combines valid pairs but leaves unpaired surrogates intact.
       !id.runes.any((r) => r < 32 || r == 127 || (r >= 0xd800 && r <= 0xdfff));
 
+  static Future<bool> advertises(LocalModelConfig config) async {
+    final client = http.Client();
+    var found = false;
+    try {
+      await check(config, client: client, onVerified: () => found = true);
+      return found;
+    } finally {
+      client.close();
+    }
+  }
+
   static Future<String> inspect(LocalModelConfig config) async {
     final client = http.Client();
     try {
@@ -34,6 +45,7 @@ class ModelInventory {
   static Future<String> check(
     LocalModelConfig config, {
     required http.Client client,
+    void Function()? onVerified,
   }) async {
     final abort = Completer<void>();
     StreamIterator<List<int>>? responseBody;
@@ -111,6 +123,7 @@ class ModelInventory {
             );
           }
         }
+        if (ids.contains(config.model)) onVerified?.call();
         return ids.contains(config.model)
             ? 'Server advertises the exact draft model ID. This is a server assertion; loaded weights, context limits, structured output and inference remain unverified.${selectedLimits == null ? '' : ' ${selectedLimits.description} ${selectedLimits.describeDraftOutput(config.chatOutputTokens)}'}'
             : 'Server does not advertise the exact draft model ID. Check the ID and runtime before testing. Settings are unchanged.';

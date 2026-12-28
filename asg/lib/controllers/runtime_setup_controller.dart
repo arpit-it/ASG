@@ -21,6 +21,7 @@ import '../services/cpu_checkpoint_inspection_host.dart';
 import '../services/cpu_environment_preparation_host.dart';
 import '../services/cpu_runtime_launch_host.dart';
 import 'base_controller.dart';
+import 'runtime_recovery_controller.dart';
 import 'model_settings_controller.dart';
 
 // All setup screens that use the same host control one managed process.
@@ -84,6 +85,13 @@ class RuntimeSetupController extends BaseController {
       host.supported && host is CpuRuntimeLaunchHost;
 
   bool get busy => _busy || host.working;
+  RuntimeRecoveryController? get recovery {
+    final value = RuntimeRecoveryController.instance;
+    return identical(value?.host, host) ? value : null;
+  }
+
+  bool get managedLoading =>
+      recovery?.service.serviceLoading == true || recovery?.loading == true;
   String? _error;
   String? get error => _error;
   String _runtimeStatus = 'Choose local model files or download a repository.';
@@ -171,10 +179,45 @@ class RuntimeSetupController extends BaseController {
       update();
     });
     unawaited(refresh());
+    if (!_settingsLoadFailed &&
+        recovery != null &&
+        _setup.modelPath.isNotEmpty) {
+      unawaited(_restoreSelection());
+    }
     _timer = Timer.periodic(
       const Duration(seconds: 3),
       (_) => unawaited(refresh()),
     );
+  }
+
+  Future<void> _restoreSelection() async {
+    final path = _setup.modelPath;
+    final epoch = _folderEpoch;
+    final generation = _controlGeneration;
+    if (busy || recovery?.launching == true) return;
+    _scanningFolder = true;
+    try {
+      final found = await host.scan(path);
+      if (isDisposed ||
+          generation != _controlGeneration ||
+          epoch != _folderEpoch ||
+          busy ||
+          _selected != null) {
+        return;
+      }
+      final exact = found.where((item) => item.path == path);
+      if (exact.length == 1 &&
+          exact.single.supported &&
+          LocalModelConfig.isValidModelId(exact.single.name)) {
+        _candidates = [exact.single];
+        _selected = exact.single;
+        update();
+      }
+    } catch (_) {
+      // Keep the saved draft intact. An explicit scan offers diagnostics.
+    } finally {
+      if (generation == _controlGeneration) _scanningFolder = false;
+    }
   }
 
   static final _lifecycles = Expando<_RuntimeLifecycle>();
@@ -210,7 +253,7 @@ class RuntimeSetupController extends BaseController {
   }
 
   Future<void> refresh() async {
-    if (isDisposed) return;
+    if (isDisposed || managedLoading) return;
     // A different setup screen may have stopped or replaced this runtime.
     final check = _runtime.attempt;
     if (identical(check, _healthCheck)) return;
@@ -247,7 +290,10 @@ class RuntimeSetupController extends BaseController {
       if (isDisposed) return;
       _error = '$e';
     } finally {
-      if (identical(_runtime.starting, this)) _runtime.starting = null;
+      if (identical(_runtime.starting, this)) {
+        _runtime.starting = null;
+        recovery?.manualLaunch(false);
+      }
       _controlGeneration++;
       _busy = false;
       update();
@@ -944,6 +990,10 @@ class RuntimeSetupController extends BaseController {
     while (!_startupCancelled &&
         host.ownsProcess &&
         DateTime.now().isBefore(deadline)) {
+      if (recovery?.service.serviceLoading == true) {
+        await Future<void>.delayed(const Duration(seconds: 1));
+        continue;
+      }
       final result = await connection.check(config);
       if (_startupCancelled) return;
       if (!host.ownsProcess) break;
@@ -967,6 +1017,20 @@ class RuntimeSetupController extends BaseController {
         if (_startupCancelled) return;
       }
       if (selectedReady && (!waitingForIdle || result.idle)) {
+        final lifecycle = recovery;
+        if (lifecycle != null) {
+          if (!result.idle ||
+              result.loadedDevice == null ||
+              (config.model == LocalModelConfig.defaultModel &&
+                  result.loadedDevice != LoadedRuntimeDevice.mlxMetal) ||
+              !await lifecycle.inventory(config)) {
+            if (!_startupCancelled) {
+              _error = 'Cannot verify model, backend and inventory. Check setup and retry.';
+            }
+            return;
+          }
+          if (_startupCancelled || !host.ownsProcess) return;
+        }
         final savedConfig = await _saveConnection(
           config,
           initial: initial,
@@ -977,6 +1041,19 @@ class RuntimeSetupController extends BaseController {
         _connectionConfig = savedConfig;
         _health = result;
         _status = 'Runtime ready. Project chat now uses ${candidate.name}.';
+        if (lifecycle != null && result.loadedDevice != null && result.idle) {
+          try {
+            await lifecycle.remember(
+              saved,
+              candidate.name,
+              result.loadedDevice!,
+            );
+          } catch (_) {
+            if (!_startupCancelled) {
+              _error = 'Connected, but automatic startup was not saved. Select an absolute Python executable and start again.';
+            }
+          }
+        }
         return;
       }
       await Future<void>.delayed(const Duration(seconds: 1));
@@ -998,10 +1075,11 @@ class RuntimeSetupController extends BaseController {
   void _beginRuntimeAttempt() {
     // Before process acquisition, another view can still see an idle host.
     // Only the first launch may replace Stop until its action finishes.
-    if (_runtime.starting != null) {
+    if (_runtime.starting != null || recovery?.launching == true) {
       throw StateError('A runtime is already starting. Wait for it to finish.');
     }
     _runtime.starting = this;
+    recovery?.manualLaunch(true);
     _runtime.stopRequested = false;
     _runtime.attempt = Object();
   }
@@ -1009,8 +1087,13 @@ class RuntimeSetupController extends BaseController {
   Future<void> Function() get stop {
     // A retained Stop must not cancel a replacement launch on the same host.
     final attempt = _runtime.attempt;
+    final worker = recovery?.service.serviceIdentity;
     return () async {
-      if (isDisposed || _pendingStops != 0 || attempt != _runtime.attempt) {
+      if (isDisposed ||
+          _pendingStops != 0 ||
+          attempt != _runtime.attempt ||
+          (worker != null &&
+              !identical(worker, recovery?.service.serviceIdentity))) {
         return;
       }
       // Stop remains available before the host acquires the process and
@@ -1070,6 +1153,16 @@ class RuntimeSetupController extends BaseController {
         'The runtime is busy. Wait for its current request to finish, then retry Connect & save.',
       );
     }
+    final lifecycle = recovery;
+    if (lifecycle != null) {
+      final verified = await lifecycle.canConnect(config, result);
+      if (isDisposed || generation != _stopGeneration) return;
+      if (!verified) {
+        throw StateError(
+          'Cannot verify the saved checkpoint, backend and model inventory. Connection unchanged.',
+        );
+      }
+    }
     final savedConfig = await _saveConnection(config, initial: initial);
     // A write already dispatched before Stop or disposal may complete.
     // Its health check can no longer establish a live connection.
@@ -1079,6 +1172,7 @@ class RuntimeSetupController extends BaseController {
     _connectionConfig = savedConfig;
     _health = result;
     _status = 'Connected. Project chat uses ${config.model}.';
+    await recovery?.connected();
   });
   Future<void> _saveSetup(RuntimeSetup values) async {
     if (_settingsLoadFailed) {

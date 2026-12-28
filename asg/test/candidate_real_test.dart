@@ -55,6 +55,15 @@ class RealCandidateFolder extends FolderPicker {
   Future<String?> pick() async => parent;
 }
 
+// Each host disposes its own receipt writer. Share only the private workspace
+// path across attempts because Flutter tests have no desktop path provider.
+NativeGenerationHost liveCandidateHost(Directory root) => NativeGenerationHost(
+  loadAsset: (name) => File(name).readAsString(),
+  receiptFiles: CandidateReceiptFiles(
+    root: () async => Directory('${root.path}/receipts'),
+  ),
+);
+
 Future<String> getPreview(Uri uri) async {
   final client = HttpClient();
   try {
@@ -185,17 +194,9 @@ void main() {
         final source = File('${working.directory}/lib/main.dart');
         final original = await source.readAsString();
         final oldJs = await getPreview(oldPreview.resolve('main.dart.js'));
-        // Keep native completion receipts inside this disposable workspace;
-        // Flutter's test runner does not register desktop path-provider plugins.
-        final receipts = CandidateReceiptFiles(
-          root: () async => Directory('${root.path}/receipts'),
-        );
         final review = controller.createSourceReview(
           folderPicker: RealCandidateFolder(root.path),
-          createCandidateHost: () => NativeGenerationHost(
-            loadAsset: (name) => File(name).readAsString(),
-            receiptFiles: receipts,
-          ),
+          createCandidateHost: () => liveCandidateHost(root),
         )!;
         try {
           await review.request('Tstarter', ['lib/main.dart']);

@@ -19,7 +19,6 @@ import 'package:asg/services/source_edit_proposer.dart';
 import 'package:asg/services/approved_source_proposer.dart';
 import 'package:asg/services/repair_attempt_store.dart';
 import 'package:asg/services/candidate_verification_store.dart';
-import 'package:asg/services/candidate_receipt_native.dart';
 import 'package:asg/models/chat_message.dart';
 import 'package:asg/models/requirements_board.dart';
 import 'package:asg/models/source_generation.dart';
@@ -39,7 +38,7 @@ import 'planning_conversation_test.dart' show project;
 import 'board_mapped_build_plan_test.dart' show boardContent, sharedContract;
 
 import 'candidate_real_test.dart'
-    show installedSdk, RealCandidateFolder, getPreview;
+    show installedSdk, RealCandidateFolder, getPreview, liveCandidateHost;
 import 'live_model_config.dart';
 
 /// Only the initial defect is deterministic; every repair uses real transport.
@@ -154,11 +153,6 @@ void main() {
         final source = File('${working.directory}/lib/main.dart');
         final original = await source.readAsString();
         final oldJs = await getPreview(oldPreview.resolve('main.dart.js'));
-        // Flutter's test runner has no native path-provider plugin. Keep real
-        // receipt identity, filesystem and helper checks inside this fixture.
-        final receipts = CandidateReceiptFiles(
-          root: () async => Directory('${root.path}/receipts'),
-        );
         final review = SourceReviewController(
           project: project,
           generated: working,
@@ -175,10 +169,7 @@ void main() {
                 expectedWorking: working,
               ),
           folderPicker: RealCandidateFolder(root.path),
-          createCandidateHost: () => NativeGenerationHost(
-            loadAsset: (name) => File(name).readAsString(),
-            receiptFiles: receipts,
-          ),
+          createCandidateHost: () => liveCandidateHost(root),
         );
         try {
           await review.request('Tstarter', ['lib/main.dart']);

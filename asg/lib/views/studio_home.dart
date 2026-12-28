@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 
 import '../controllers/studio_session_controller.dart';
 import '../controllers/runtime_setup_controller.dart';
+import '../controllers/runtime_recovery_controller.dart';
 import '../models/project.dart';
 import '../services/studio_store.dart';
 import '../services/studio_session_store.dart';
@@ -52,6 +53,7 @@ class _StudioHomeState extends State<StudioHome> {
   void initState() {
     super.initState();
     controller.addListener(refresh);
+    RuntimeRecoveryController.instance?.addListener(refresh);
   }
 
   void refresh() {
@@ -60,6 +62,7 @@ class _StudioHomeState extends State<StudioHome> {
 
   @override
   void dispose() {
+    RuntimeRecoveryController.instance?.removeListener(refresh);
     controller.removeListener(refresh);
     controller.dispose();
     toolbarScroll.dispose();
@@ -240,6 +243,30 @@ class _StudioHomeState extends State<StudioHome> {
         excluding: controller.busy,
         child: Column(
           children: [
+            if (RuntimeRecoveryController.instance case final runtime?)
+              Row(
+                children: [
+                  const SizedBox(width: 16),
+                  Icon(
+                    runtime.ready ? Icons.check_circle_outline : Icons.memory,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      runtime.message,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (runtime.phase == RecoveryPhase.error)
+                    TextButton(
+                      onPressed: runtime.retry,
+                      child: const Text('Retry connection'),
+                    ),
+                  const SizedBox(width: 64),
+                ],
+              ),
             if (controller.error != null)
               Padding(
                 padding: const EdgeInsets.all(12),

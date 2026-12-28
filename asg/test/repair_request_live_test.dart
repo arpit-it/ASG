@@ -20,11 +20,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sembast/sembast_io.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'approved_source_proposer_test.dart' show originals, response;
+import 'repair_source_edit_fixture.dart' show repairDiagnostic, repairOriginals;
 import 'initial_request_live_readiness.dart';
 import 'live_model_config.dart' show liveModelId;
 import 'planning_conversation_test.dart' show project;
-import 'candidate_reopen_context_test.dart' show reopenFixture;
+import 'candidate_reopen_context_test.dart' show reopenFixture, reopenHash;
 import 'candidate_repair_proposer_test.dart' show boundFailure, saveFailure;
 
 /// Verifies physical atomic origin+journal before transport can begin.
@@ -86,16 +86,23 @@ Future<void> _verifyJournal({
   Future<void>? settled;
   try {
     final seed = await reopenFixture();
+    // Keep the saved working source intact. The failed copy must contain
+    // the same defect described by its diagnostic and sent for repair.
     final failed = GeneratedProject.fromJson({
       ...seed.basis.sourceBase
           .copy(
             phase: SourceGenerationPhase.failed,
             checkpointVersion: 1,
-            steps: boundFailure(seed.records).steps,
+            steps: boundFailure(seed.records, output: repairDiagnostic).steps,
             outputs: {},
           )
           .toJson(),
       'directory': '/supplied-failed-candidate',
+      'sources': {
+        ...seed.basis.sourceBase.sources,
+        for (final entry in repairOriginals.entries)
+          entry.key: reopenHash(entry.value),
+      },
     });
     await saveFailure(seed.records, failed);
     final binding = AgentSessionBinding.select(
@@ -126,7 +133,7 @@ Future<void> _verifyJournal({
       project: project,
       boardTaskId: 'Tanalyze',
       config: config,
-      originals: originals,
+      originals: repairOriginals,
       repairCandidate: failed,
       repairSessionBinding: binding,
       repairWorkingRecord: records.getString(
@@ -153,6 +160,10 @@ Future<void> _verifyJournal({
     expect(origin.requestSessionRecord, before[binding.session.storageKey]);
     evidence.repairRequestReference!.requireMatch(origin, entry);
     expect(entry.proposal!.summary, evidence.proposal.summary);
+    expect(
+      entry.proposal!.changes.single.before,
+      repairOriginals.values.single,
+    );
     expect(
       entry.proposal!.changes.map((c) => (c.path, c.before, c.after)).toList(),
       evidence.proposal.changes
@@ -218,6 +229,19 @@ void main() {
           expect(body['model'], model);
           expect(body['stream'], true);
           expect(body['max_tokens'], 4096);
+          final prompt = (body['messages'] as List).single['content'] as String;
+          expect(prompt, contains(repairOriginals.values.single));
+          expect(prompt, contains(repairDiagnostic));
+          final response = jsonEncode({
+            'summary': 'Use a string literal for the greeting',
+            'changes': [
+              {
+                'path': 'lib/main.dart',
+                'before': repairOriginals['lib/main.dart'],
+                'after': 'void main() { print("READY"); }',
+              },
+            ],
+          });
           request.response.headers.contentType = ContentType(
             'text',
             'event-stream',
@@ -227,7 +251,7 @@ void main() {
               'model': model,
               'choices': [
                 {
-                  'delta': {'content': response()},
+                  'delta': {'content': response},
                 },
               ],
             })}\n\n',

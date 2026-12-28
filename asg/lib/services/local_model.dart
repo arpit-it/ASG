@@ -45,6 +45,9 @@ class LocalModelProvider
         StreamingModelProvider,
         ModelMetricsProvider,
         ModelResponseIdentityProvider {
+  /// Installed only by the macOS application bootstrap.
+  static Future<bool> Function(LocalModelConfig)? admit;
+
   LocalModelProvider(
     this.config, {
     http.Client? client,
@@ -166,6 +169,17 @@ class LocalModelProvider
 
   Stream<GenerationEvent> _generateEvents(String prompt) async* {
     if (_cancelled) throw _SafeModelFailure('Provider has been cancelled.');
+    final guard = admit;
+    if (guard != null) {
+      final allowed = await guard(config);
+      if (_cancelled) return;
+      if (!allowed) {
+        _closeClient();
+        throw _SafeModelFailure(
+          'Local runtime is not ready. Check runtime setup and retry.',
+        );
+      }
+    }
     final abort = _requestAbort = Completer<void>();
     yield const GenerationEvent.phase(GenerationPhase.thinking);
     if (_cancelled) return;

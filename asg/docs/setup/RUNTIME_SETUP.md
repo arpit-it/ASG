@@ -39,9 +39,33 @@ Select a compatible checkpoint and press **Start selected model**. The bundled t
 
 A running external runtime is shown as external: the app will not kill or replace it. **Connect & save** connects project chat to the model ID/URL you enter. **Test inference** requests a real model response. **Stop runtime** targets only a process launched and owned by this app. Closing the setup page does not stop an already running managed runtime.
 
-**Current documented defect / previous lifecycle:** A bridge launched by the app watches the parent PID and exits when the app exits. When setup is closed during loading, the existing flow requires reopening the page to inspect its status and connect. This behavior is not sufficient for the owner's macOS acceptance; reproduce the actual restart error before claiming its cause or a fix.
+### Reopen and reconnect on macOS
 
-**Required macOS lifecycle (owner directive, 22 December 2026; Pending):** Implement and validate F15-MAC-R1–R3 and F17-MAC-I1/A1 from [the canonical requirements](../REQUIREMENTS.md). With a valid saved local configuration, the managed inference service remains available after normal app close/quit. At next launch the app automatically checks the configured local endpoint, verifies exact healthy identity, reconnects if appropriate, or starts the saved trusted runtime once when it is genuinely absent. Wait until established readiness before enabling AI operations. Recovery remains visible, bounded and retryable; explicit Stop remains meaningful, unrelated/external processes are never killed or replaced, and loading/reconnect does not launch a duplicate worker. No task or repository action is implicitly resumed by runtime recovery. Setup and previous local data remain accessible during failures. Do not present this as implemented or verified until the actual packaged macOS lifecycle and all applicable live inference tests pass.
+Launch the checkpoint once with **Start selected model** using the absolute
+path to the installed Python executable. ASG saves a separate launch record
+after checking the loaded checkpoint, exact model ID, backend, idle state
+and advertised model inventory. A saved form or a connection to an external
+server alone cannot authorize a program to run. For older profiles with
+only a saved form, perform that first verified launch once.
+
+The managed MLX or MPS worker remains on IPv4 loopback after the last window
+closes or ASG quits. A reopened app verifies the worker through a private
+local control socket before offering **Stop runtime**. An external server
+cannot grant control through a health response. The experimental CPU path
+continues to use its previous parent-bound lifecycle.
+
+On launch ASG checks the configured local service. If absent it attempts one
+start using the last verified setup, after rechecking the interpreter and
+scanning the exact checkpoint. A busy or incompatible service is left alone.
+Wait for **Ready** before requesting inference. **Retry connection** checks
+again after an error. If Python or the checkpoint has changed, verify the
+paths in setup and explicitly start the model again.
+
+**Stop runtime** pauses automatic startup for this app session. Start the
+model explicitly or reopen ASG to resume. No launch agent is installed.
+After a reboot, open ASG to trigger the check. Recovery never grants task
+approval, replays a request or resumes an interrupted edit. See the
+[macOS evidence matrix](../development/acceptance/macos_runtime_p0.md).
 
 ## Discovery evidence and limits — issue #334
 

@@ -32,6 +32,11 @@ NATIVE_ACCEPTANCE_BYTES = {'asg/test/agent_session_publication_store_test.dart':
 NATIVE_PURE_TEST = 'asg/test/saved_candidate_recovery_controller_test.dart'
 NATIVE_PURE_FIXTURE = 'asg/test/fixtures/saved_candidate_recovery_fixture.dart'
 
+# One reviewed migration for the initial HTTP journal's explicit edit task.
+# The new bytes are independently pinned in CANDIDATE_NATIVE_BYTES below.
+INITIAL_JOURNAL = 'asg/test/initial_request_live_test.dart'
+INITIAL_JOURNAL_BASE = 'bbdbdbc6dfd6ff072ac8dbd8e6117ebee4d6c6ecfe6d0dfb4dbc1c27cd7b2350'
+
 # Candidate acceptance uses independently reviewed exact bytes and migration pairs.
 CANDIDATE_NATIVE_BYTES = {'asg/test/agent_execution_checkpoint_test.dart': 'a4e688adc7b18c169889e5f4fb4b6c92aa5abb1bc00b714f13fa2512283ba6f4',
  'asg/test/agent_session_admission_test.dart': '047479c09c9f7c289e9b541d3c37200de45eb53e9ae90eed18bc247d9e647628',
@@ -49,7 +54,7 @@ CANDIDATE_NATIVE_BYTES = {'asg/test/agent_execution_checkpoint_test.dart': 'a4e6
  'asg/test/candidate_task_history_store_test.dart': '108c3c8de8a5e9d9e38a03b94bb67ccf6a8e5da56c7485059bc9dfc245654c87',
  'asg/test/candidate_verification_store_test.dart': '3e512fb3e297b2dddbb461e813043712f1556895e47e20c4180e9f153ddda671',
  'asg/test/initial_request_http_journal_test.dart': 'bbb3d287dfc1f30ead8f4526f275f09324642f1735828d0c3658daa507ea8c8d',
- 'asg/test/initial_request_live_test.dart': 'bbdbdbc6dfd6ff072ac8dbd8e6117ebee4d6c6ecfe6d0dfb4dbc1c27cd7b2350',
+ 'asg/test/initial_request_live_test.dart': '915e51a908213dd5bebe0f96951abee38dbbb7afe475c9a91311f6e08e4c9df9',
  'asg/test/published_task_evidence_store_test.dart': 'd049a76ea919e3f029563290a70eac4fd406f02dc9d253b621728024993e6e44',
  'asg/test/repair_attempt_store_test.dart': 'f088107747dd004ee2c21ac881161b26fd37ce36c849ceb92cc3ba538bafe0bf',
  'asg/test/repair_history_test.dart': 'a3b3e6f56ec2aaa1009876a73c9a4cd5720a2f2969e274f75f3db1267bbee8f0',
@@ -385,11 +390,16 @@ def make_plan(root, changes, tracked, *, base_contents=None):
                     if path in CANDIDATE_NATIVE_IMPORTERS else
                     (b'saved_candidate_recovery_controller_test.dart',
                      b'saved_candidate_recovery_native_acceptance_test.dart'))
-                require(isinstance(previous, bytes) and
-                        previous.count(old_import) == 1 and
-                        previous.replace(old_import, new_import) ==
-                        (root / path).read_bytes(),
-                        'Native consumer routing requires the exact import-only migration.')
+                if path == INITIAL_JOURNAL:
+                    require(isinstance(previous, bytes) and
+                            hashlib.sha256(previous).hexdigest() == INITIAL_JOURNAL_BASE,
+                            'Unexpected initial journal baseline.')
+                else:
+                    require(isinstance(previous, bytes) and
+                            previous.count(old_import) == 1 and
+                            previous.replace(old_import, new_import) ==
+                            (root / path).read_bytes(),
+                            'Native consumer routing requires the exact import-only migration.')
             require(hashlib.sha256((root / path).read_bytes()).hexdigest() ==
                     NATIVE_ACCEPTANCE_BYTES[path],
                     'Native acceptance bytes changed; review explicit acceptance routing.')

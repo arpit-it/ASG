@@ -14,6 +14,12 @@ For the product gate, inventory and execute all applicable existing real-inferen
 4. Wait for **Runtime reports ready** and **MLX / Metal**. Under **Connect project chat**, verify that the URL is `http://127.0.0.1:8765/v1` and the exact model ID is `Qwen3.8-27B-4bit`. If the app has yet to save the connection, choose **Connect & save**.
 5. Choose **Test inference**. Confirm that the test completes and shows the exact requested model ID before using it for development.
 
+For managed macOS startup, use the absolute Python executable path. After
+the first successful start, quit and reopen the release. Confirm **Ready**
+and test inference again. Use **Stop runtime** before testing a cold launch.
+The [macOS matrix](../development/acceptance/macos_runtime_p0.md) separates
+actual inference from offline tests and platform deferrals.
+
 This flow uses existing local files. See [runtime setup](RUNTIME_SETUP.md) for supported backends and setup limits. Earlier measurements and configuration details remain in the [historical BF16 record](LOCAL_QWEN.md) and [delivery history](../history/PROGRESS.md).
 
 On 5 November 2026, the installed ASG app loaded this checkpoint on MLX / Metal. The loopback model inventory advertised the exact ID above. The in-app connection test completed in 5,520 ms, with first text at 4,923 ms. This was one bounded connection test. Full chat-to-preview acceptance, memory fit and usable context still need separate evidence.

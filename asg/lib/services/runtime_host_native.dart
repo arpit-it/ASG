@@ -15,6 +15,8 @@ import '../models/runtime_setup.dart';
 import '../models/structured_proposal_json.dart';
 import '../models/runtime_capabilities.dart';
 import 'runtime_host.dart';
+import 'managed_runtime_native.dart';
+import 'managed_runtime_service.dart';
 import 'cpu_checkpoint_inspection_host.dart';
 import 'cpu_environment_preparation_host.dart';
 import 'cpu_runtime_launch_host.dart';
@@ -24,7 +26,7 @@ import 'model_downloader_native.dart';
 import '../models/model_download.dart';
 
 RuntimeHost createRuntimeHost() => _host;
-final _host = NativeRuntimeHost();
+final _host = NativeRuntimeHost(persistent: true);
 
 class _ExternalCheckpointMetadata implements Exception {
   const _ExternalCheckpointMetadata();
@@ -33,16 +35,32 @@ class _ExternalCheckpointMetadata implements Exception {
 class NativeRuntimeHost
     implements
         RuntimeHost,
+        ManagedRuntimeService,
         ModelDownloadHost,
         CpuCheckpointInspectionHost,
         CpuEnvironmentPreparationHost,
         CpuRuntimeLaunchHost {
   NativeRuntimeHost({
     this.port = 8765,
+    this.persistent = false,
     this.supportDirectory,
     this.loadAsset,
     this.discoveryTimeout = const Duration(seconds: 10),
   });
+  final bool persistent;
+  late final _managed = ManagedRuntimeNative(port, _support, _log);
+  final _stopRequests = StreamController<void>.broadcast(sync: true);
+
+  @override
+  Stream<void> get stopRequests => _stopRequests.stream;
+
+  @override
+  Future<void> restoreOwnership() async {
+    if (persistent && supported && _process == null) {
+      await _managed.restoreOwnership();
+    }
+  }
+
   final Duration discoveryTimeout;
   final int port;
   final Future<Directory> Function()? supportDirectory;
@@ -65,9 +83,13 @@ class NativeRuntimeHost
   @override
   bool get supported => Platform.isMacOS;
   @override
-  bool get ownsProcess => _process != null;
+  bool get ownsProcess => _process != null || _managed.ownsProcess;
   @override
-  bool get loading => _loading;
+  bool get loading => _loading || _managed.loading;
+  @override
+  bool get serviceLoading => _managed.loading;
+  @override
+  Object? get serviceIdentity => _managed.identity;
   @override
   bool get working => _working;
   @override
@@ -810,7 +832,7 @@ class NativeRuntimeHost
     required String backend,
     List<String> extraArguments = const [],
   }) async {
-    if (_process != null) {
+    if (ownsProcess) {
       throw StateError(
         'Stop the runtime started by this app before starting another.',
       );
@@ -824,7 +846,7 @@ class NativeRuntimeHost
     // The inference bridge imports this sibling module after asset extraction.
     await _script('qwen_backends.py');
     final script = await _script('qwen_server.py');
-    final process = await Process.start(setup.python, [
+    final arguments = [
       '-B',
       script,
       '--backend',
@@ -836,6 +858,13 @@ class NativeRuntimeHost
       '$port',
       // Keep IDs such as --help literal when argparse reads the launch options.
       '--model-id=$modelId',
+    ];
+    if (persistent && backend != 'cpu') {
+      await _managed.start(setup.python, arguments);
+      return;
+    }
+    final process = await Process.start(setup.python, [
+      ...arguments,
       '--parent-pid',
       '$pid',
     ], runInShell: false);
@@ -861,6 +890,11 @@ class NativeRuntimeHost
   @override
   Future<void> stop() async {
     _check();
+    if (_managed.ownsProcess) {
+      await _managed.stop();
+      _stopRequests.add(null);
+      return;
+    }
     final process = _process;
     if (process == null) {
       throw StateError(
@@ -877,6 +911,7 @@ class NativeRuntimeHost
     );
     _process = null;
     _loading = false;
+    _stopRequests.add(null);
     _log('Managed runtime stopped.');
   }
 }
