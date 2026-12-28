@@ -620,3 +620,108 @@ A peer waits up to three seconds after losing control. A missing, unsafe,
 late or superseded notice may leave it treating the loss as a crash.
 This exercise did not stop the owner's listener or establish packaged
 dual-app, full machine reboot or restored Plan acceptance.
+
+## Managed Stop merge and release re-entry
+
+On 28 December 2026 [PR #1613](https://github.com/arpit-it/ASG/pull/1613)
+passed [focused CI](https://github.com/arpit-it/ASG/actions/runs/52266303162).
+The [fresh review](https://github.com/arpit-it/ASG/pull/1613#pullrequestreview-6528605032)
+was COMMENTED on `5bfd05a820c05aff735c5ffb684681cedd0078f2`. The
+signed merge `6a1dcda74301813118c92f6673aec348ed063364` retained tree
+`5452135ec926cab8ae45f71cccf5598acef6ec96`. Both the web build and
+independent generated Flutter project passed in
+[main job 161641067845](https://github.com/arpit-it/ASG/actions/runs/52269018238/job/161641067845).
+
+### Local checks on the PR head
+
+All 16 live selectors from the table and Ask addition above ran serially
+in 14 files in 392 s. Zero skipped or failed. The existing Qwen3.8-27B-4bit
+MLX/Metal listener on port 8765, PID 80699, reported matching health,
+inventory, response IDs and bridge source. The regular Ask case took
+11.443 s. Stop and retry took 12.472 s, with 223 streamed updates and an
+864-character reply after reopening. The expanded log SHA-256 was
+`d0ccbdc899c7c60cda1cd2763d56bf5e13ee52f4d1ac33fd83f2cf93b58799ba`.
+The F10 bounded repair and reviewed candidate saved-run hashes matched
+`3a16abeeb0412e84d7c6117cf1b78620d18924c44d5874d7dfbd5fe74731d666`
+and `2c7c41e598ccf9e93d0e5e38aa3380ec7913e3d9933346a43648f99614849a45`.
+
+The strict profile matched both 4,083-token markers in 38.972 s.
+Oversize refusal (400), JSON, nine streamed chunks, idle after disconnect
+in 0.329 s and retry passed. Report SHA-256
+`f94e3568eb101757a04dc2eeafe0a9471fd571ff2763e5f94c08e284ebc2cf41`.
+The four installed-SDK tests passed in 54 s. Log SHA-256
+`7b9c55c09f815c7d6e0467746c22a4ae30eb30136ba8c84b352dc8cb6a83fe32`.
+The isolated macOS release build passed. The two opt-in Ask cases omitted
+from the 652 broader regressions both ran in the live suite.
+
+### Native application and separate process checks
+
+In an isolated ad hoc copy of this release, open the synthetic four-message
+Ask history, send 36 plus 43 and verify the response 79 with the matching
+reported model. Quit the app fully, relaunch and observe Ready on MLX/Metal
+without selecting Connect. All six messages and all three response IDs
+reopened correctly. While this profile was Ready, a second copy of the
+same release with an intentionally mismatched saved model ID showed
+“Different model, checkpoint or device” at launch and after Retry.
+The first remained Ready. Quit the mismatched copy and close the matching
+window normally. The original PID remained idle, with matching health,
+source and inventory. The six-message database stayed unchanged across the
+second launch and close, SHA-256
+`c203f3242d7fca6cee7cceebc3614451b2a40645440a698645234593f385b8b2`.
+
+For private control, two independent Dart processes on the PR head observed
+one confirmed peer Stop while loading and again when ready. A new observer
+inherited no Stop. The temporary driver SHA-256 was
+`3ff0d25716d049db6eb9c797c7044492d4c65d78c8147bb5b05182fab4b73951`.
+On the signed merge, repeat with the launching process exiting fully
+before opening the second process. Reconnection saw the correct phase
+and Stop succeeded once in both cases. Driver SHA-256
+`0da6f5e71fa176e7d79b533c0f7c10f922c186898c0a73cd2f16712aaee22823`.
+Both used the real detached bridge control with a disposable loader on
+a random port. The 137 signed-main lifecycle, Ask, project connection,
+approval recovery and rollback cases passed. Log SHA-256
+`4a9cd3eb61a921ec3639b7d09d5bd6eb3e676be7c8ea6f0def79f931ae3656d9`.
+
+### Remaining checks
+
+Use a dedicated test window with the owner listener safely out of use to
+verify two open packaged instances sharing the managed runtime. Stop from
+one during loading and again when ready. Confirm that the other stays stopped
+through Retry and rejects inference. Quit and relaunch, then verify a single
+new worker, exact response ID and saved history. Check cold app launch after
+a physical machine restart when available. Do not interrupt the running
+owner service. The separate Restored P0 Planner T396 approval, starter,
+delayed-test Stop versus deadline and output preservation steps above are
+still pending. Preserve the approval boundary and do not promote test output.
+
+## Replacement deadlines and chat dispatch
+
+Follow-up to #1613, 28 December 2026. Parent `6a1dcda74301813118c92f6673aec348ed063364`.
+The app and test diff SHA-256 from `git diff -- asg/lib asg/test` was
+`8c231b653d12cf7994d1e749f21d1b65acafd87938b26b763f7d13315fdcc79e`.
+
+- Reproduce the expired deadline with a restored service that spends three
+  minutes loading. Replace it with another authenticated service or permit
+  one automatic start. Both paths previously went straight to Error.
+  The replacement gets its own interval. Polling the same worker does not
+  extend that interval. Explicit Retry still works.
+- Capture Stop on an owned parent-bound process, let that process exit and
+  restore a detached worker. The old callback previously stopped the new
+  worker. Only a current Stop should affect the replacement.
+- Change a saved destination while runtime admission is waiting. An Ask
+  retry or project chat request previously reached the old HTTP client.
+  Check the durable request again after admission, including a changed
+  selection with lost acknowledgement. Check the cache and worker before
+  sending. A refusal keeps the saved question and never resends it.
+  These checks cannot retract a request that has already left the app.
+
+The controlled clock and HTTP fixtures passed on the VM. The broader set
+passed 825 cases and reserved two Ask opt-ins for serial MLX verification.
+Three native socket and filesystem tests initially failed under Chrome
+because the browser lacks those Dart IO operations. All three passed on
+the macOS VM and the other 75 cases passed on Chrome. VM and Chrome
+suite log SHA-256 values were
+`5c058dba67e907cd152c15106bd36e6c38fa4d46497de41a2af1539b3b7a08ff`
+and `3a424f7cb118f84b174657efad95b0687d66f4e9e4a045312d451ed168b381ee`.
+The interactive Plan, physical reboot and deliberate packaged peer Stop
+still need separate acceptance.

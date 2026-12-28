@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:asg/controllers/chat_controller.dart';
@@ -8,11 +9,14 @@ import 'package:asg/models/local_model_config.dart';
 import 'package:asg/models/model_connection_preset.dart';
 import 'package:asg/models/project.dart';
 import 'package:asg/services/conversation_store.dart';
+import 'package:asg/services/local_model.dart';
 import 'package:asg/services/model_settings_store.dart';
 import 'package:asg/services/record_storage.dart';
 import 'package:asg/views/model_chat.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 const project = StudioProject(
   id: 'project',
@@ -102,6 +106,73 @@ Future<ConnectionRecords> seed({
 }
 
 void main() {
+  for (final change in ['project', 'durable only', 'global', 'unchanged']) {
+    test(
+      'project chat checks $change selection after runtime admission',
+      () async {
+        final records = await seed(
+          global: change == 'global',
+          updateCache: change != 'durable only',
+        );
+        final store = ConversationStore(records);
+        final entered = Completer<void>();
+        final release = Completer<void>();
+        final priorAdmission = LocalModelProvider.admission;
+        addTearDown(() => LocalModelProvider.admission = priorAdmission);
+        LocalModelProvider.admission = (
+          permits: (_) async {
+            entered.complete();
+            await release.future;
+            return true;
+          },
+          canDispatch: (_) => true,
+        );
+        var posts = 0;
+        final client = MockClient((request) async {
+          posts++;
+          return http.Response('', 503);
+        });
+        final chat = ChatController(
+          project,
+          openStore: () async => store,
+          createProvider: (config) =>
+              LocalModelProvider(config, client: client),
+        );
+        addTearDown(chat.dispose);
+        await chat.load();
+        final sent = chat.send('Keep this question on the chosen connection');
+        await entered.future.timeout(const Duration(seconds: 3));
+        final saved = records.durable['studio.chat.v1.project'];
+        expect(store.load(project.id).last.role, 'user');
+        if (change == 'global') {
+          await ModelSettingsStore(records).save(
+            const LocalModelConfig(
+              model: 'global-model',
+              chatOutputTokens: 512,
+            ),
+          );
+        } else if (change != 'unchanged') {
+          final peer = ChatController(project, openStore: () async => store);
+          addTearDown(peer.dispose);
+          await peer.load();
+          if (change == 'durable only') records.loseNextSelectionAck = true;
+          await peer.choosePreset(peer.presets.single);
+          expect(records.durable[selectionKey], selection(next));
+        }
+        release.complete();
+        expect(await sent, isTrue);
+        expect(posts, change == 'unchanged' ? 1 : 0);
+        expect(records.durable['studio.chat.v1.project'], saved);
+        expect(chat.hasUnsavedResponse, isFalse);
+        expect(chat.busy, isFalse);
+        if (change != 'unchanged') {
+          expect(chat.requestDiagnostic, contains('no model request started'));
+          expect(chat.error, isNot(contains('PRIVATE')));
+        }
+      },
+    );
+  }
+
   for (final global in [false, true]) {
     testWidgets(
       '${global ? 'global' : 'preset'} selection precommit failure permits explicit retry without inference',

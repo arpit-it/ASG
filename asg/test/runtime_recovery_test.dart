@@ -165,27 +165,32 @@ void main() {
     });
   });
 
-  test(
-    'stale Stop cannot end the replacement after an unexpected exit',
-    () async {
-      RuntimeRecoveryController.instance = controller;
-      final setup = RuntimeSetupController(
-        store: RuntimeSetupStore(settings.records),
-        modelStore: settings,
-        host: host,
-        connection: connection,
-      );
-      addTearDown(setup.dispose);
-      host.ownsProcess = true;
-      host.serviceIdentity = Object();
-      final oldStop = setup.stop;
-      host.serviceIdentity = Object();
-      await oldStop();
-      expect(host.ownsProcess, isTrue);
-      await setup.stop();
-      expect(host.ownsProcess, isFalse);
-    },
-  );
+  for (final detached in [true, false]) {
+    final source = detached ? 'detached worker' : 'parent-bound worker';
+    test(
+      'stale Stop cannot end the replacement after a $source exit',
+      () async {
+        RuntimeRecoveryController.instance = controller;
+        final setup = RuntimeSetupController(
+          store: RuntimeSetupStore(settings.records),
+          modelStore: settings,
+          host: host,
+          connection: connection,
+        );
+        addTearDown(setup.dispose);
+        host.ownsProcess = true;
+        host.serviceIdentity = detached ? Object() : null;
+        final oldStop = setup.stop;
+        host.serviceIdentity = Object();
+        await oldStop();
+        expect(host.stops, 0);
+        expect(host.ownsProcess, isTrue);
+        await setup.stop();
+        expect(host.stops, 1);
+        expect(host.ownsProcess, isFalse);
+      },
+    );
+  }
 
   test(
     'worker exit during health checking retires the pending result',
@@ -685,6 +690,62 @@ void main() {
     expect(host.starts, 1);
     expect(host.stops, 0);
   });
+
+  for (final restored in [true, false]) {
+    final source = restored ? 'reconnected' : 'automatically started';
+    test('$source replacement gets its own readiness deadline', () async {
+      controller.dispose();
+      var now = DateTime.utc(2026);
+      const limit = Duration(minutes: 3);
+      controller = RuntimeRecoveryController(
+        host: host,
+        settings: settings,
+        connection: connection,
+        recovery: recovery,
+        inventory: (_) => inventory(),
+        now: () => now,
+        timeout: limit,
+      );
+      host.recovered = true;
+      host.serviceIdentity = Object();
+      host.serviceLoading = true;
+      controller.initialize();
+      await controller.check();
+      expect(controller.phase, RecoveryPhase.loading);
+
+      now = now.add(limit);
+      await controller.check();
+      expect(controller.message, contains('timed out'));
+      await controller.check();
+      expect(controller.phase, RecoveryPhase.error);
+      expect(host.starts, 0);
+
+      host.ownsProcess = false;
+      host.recovered = restored;
+      host.serviceLoading = restored;
+      host.serviceIdentity = restored ? Object() : null;
+      await controller.check();
+      expect(controller.phase, RecoveryPhase.loading);
+      expect(host.starts, restored ? 0 : 1);
+      expect(controller.canDispatch(_config), isFalse);
+
+      // Grace applies once per worker. Polling must not postpone its deadline.
+      now = now.add(limit - const Duration(seconds: 1));
+      await controller.check();
+      expect(controller.phase, RecoveryPhase.loading);
+      now = now.add(const Duration(seconds: 1));
+      await controller.check();
+      expect(controller.message, contains('timed out'));
+      await controller.retry();
+      expect(controller.phase, RecoveryPhase.loading);
+      expect(host.starts, restored ? 0 : 1);
+
+      await host.stop();
+      await controller.retry();
+      expect(controller.phase, RecoveryPhase.stopped);
+      expect(host.starts, restored ? 0 : 1);
+    });
+  }
 
   test('overlapping checks launch once, timeout, retry and recover after later exit', () async {
     await Future.wait([controller.check(), controller.check()]);

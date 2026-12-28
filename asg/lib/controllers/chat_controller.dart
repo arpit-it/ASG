@@ -640,7 +640,25 @@ class ChatController extends BaseController {
         return accepted;
       }
       if (activeProvider is StreamingModelProvider) {
-        await for (final event in activeProvider.generateEvents(prompt)) {
+        // Admission may wait for a recovering runtime. Verify the original
+        // saved request again, then check the cache synchronously at send.
+        Future<void Function()> verifyBeforeSend() async {
+          requestingModel = false;
+          final store = _store!;
+          await store.verifyDispatch(project.id, written, connection);
+          return () {
+            store.checkCachedDispatch(project.id, written, connection);
+            requestingModel = true;
+          };
+        }
+
+        final events = activeProvider is LocalModelProvider
+            ? activeProvider.generateEvents(
+                prompt,
+                verifyDispatch: verifyBeforeSend,
+              )
+            : activeProvider.generateEvents(prompt);
+        await for (final event in events) {
           if (isDisposed || cancelled) break;
           phase = event.phase;
           if (event.text.isNotEmpty) {

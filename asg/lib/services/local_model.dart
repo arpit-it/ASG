@@ -45,6 +45,9 @@ typedef ModelAdmission = ({
   bool Function(LocalModelConfig) canDispatch,
 });
 
+/// Revalidate a saved request and return a synchronous guard for the send.
+typedef ModelDispatchVerifier = Future<void Function()> Function();
+
 /// Token streaming with bounded startup, inactivity and total request duration.
 class LocalModelProvider
     implements
@@ -84,14 +87,23 @@ class LocalModelProvider
   ModelRuntimeMetrics? _pendingMetrics;
   bool _transportSucceeded = false;
   @override
-  Stream<String> generate(String prompt) async* {
-    await for (final event in generateEvents(prompt)) {
+  Stream<String> generate(
+    String prompt, {
+    ModelDispatchVerifier? verifyDispatch,
+  }) async* {
+    await for (final event in generateEvents(
+      prompt,
+      verifyDispatch: verifyDispatch,
+    )) {
       if (event.text.isNotEmpty) yield event.text;
     }
   }
 
   @override
-  Stream<GenerationEvent> generateEvents(String prompt) {
+  Stream<GenerationEvent> generateEvents(
+    String prompt, {
+    ModelDispatchVerifier? verifyDispatch,
+  }) {
     late final StreamController<GenerationEvent> output;
     Timer? deadline;
     var finished = false;
@@ -138,7 +150,7 @@ class LocalModelProvider
           finish();
           _closeClient();
         });
-        _generateEvents(prompt).listen(
+        _generateEvents(prompt, verifyDispatch).listen(
           (event) {
             if (!finished) output.add(event);
           },
@@ -184,7 +196,10 @@ class LocalModelProvider
     );
   }
 
-  Stream<GenerationEvent> _generateEvents(String prompt) async* {
+  Stream<GenerationEvent> _generateEvents(
+    String prompt,
+    ModelDispatchVerifier? verifyDispatch,
+  ) async* {
     if (_cancelled) throw _SafeModelFailure('Provider has been cancelled.');
     final guard = admission;
     if (guard != null) {
@@ -214,6 +229,11 @@ class LocalModelProvider
             'max_tokens': maxTokens,
             'temperature': 0.2,
           });
+    if (verifyDispatch != null) {
+      final check = await verifyDispatch();
+      if (_cancelled) return;
+      check();
+    }
     // The thinking listener may have changed the connection or stopped the
     // runtime. Keep this final check synchronous through the call to send.
     if (guard != null && !guard.canDispatch(config)) _refuseDispatch();

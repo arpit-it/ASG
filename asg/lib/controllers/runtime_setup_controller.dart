@@ -1100,12 +1100,14 @@ class RuntimeSetupController extends BaseController {
     // A retained Stop must not cancel a replacement launch on the same host.
     final attempt = _runtime.attempt;
     final worker = recovery?.service.serviceIdentity;
+    // A parent-bound process is already owned even without a detached
+    // service identity. Only pre-acquisition controls may follow a launch.
+    final bound = host.ownsProcess || worker != null;
     return () async {
       if (isDisposed ||
           _pendingStops != 0 ||
           attempt != _runtime.attempt ||
-          (worker != null &&
-              !identical(worker, recovery?.service.serviceIdentity))) {
+          (bound && !identical(worker, recovery?.service.serviceIdentity))) {
         return;
       }
       // Stop remains available before the host acquires the process and
