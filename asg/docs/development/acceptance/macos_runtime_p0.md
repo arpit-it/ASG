@@ -376,3 +376,62 @@ metrics. A fresh request could use the rechecked host. An unrelated
 connection still worked during managed Stop. All 628 cases in 32 focused
 suites passed. These injected cases test callback ordering separately
 from the live selectors.
+
+## Dispatch fix and follow-up profiler diagnostics
+
+[PR #1608](https://github.com/arpit-it/ASG/pull/1608) tested
+`559c8e0b78eb166c981ac4c5faa14f7530ae4317`. The signed merge
+`099862f6270f7ada7b1ba868f8cc8c28870fa9de` retained that tree.
+[Required checks](https://github.com/arpit-it/ASG/actions/runs/52251369128)
+and [both main builds](https://github.com/arpit-it/ASG/actions/runs/52252941474)
+passed.
+
+- The serial command above passed all 15 live cases in all 14 files
+  with zero skips in 383 s. It used the exact head, provenance enabled
+  and the same single Qwen3.8-27B-4bit MLX/Metal worker on PID 80699.
+  Health, inventory, bridge hashes and response IDs agreed.
+  The expanded log SHA-256 was
+  `1d318a3d8d9c0e154d46111203ead2f2edab74aad48d17f84a39195c5e13f02f`.
+  The bounded repair and reviewed candidate saved-run hashes were
+  `2baebea6245390d7e8f115b5f428f59970cc607672e038d650dda2ed6a9799da` and
+  `9fa37b7248732881e5feeb522d011e8b56a2597ef67ee600e2a009dbab9cb9ad`.
+- The strict profile matched both markers for 4,083 tokens in 45.603 s.
+  This exceeded the old header wait but remained within the 90 s deadline.
+  Over-limit refusal, JSON, nine SSE chunks, disconnect to idle in 0.324 s
+  and retry passed. Report SHA-256
+  `d94cdf1c445a860833c4f09bc68d666abc67bdbf911d7cfece2b36d10b3e5321`.
+- The two real generation tests, confined receipts and named test outcomes
+  passed in 52 s with the installed Flutter SDK. Log SHA-256
+  `65a95efb2a04d6d5a3a87c53cfc26e84e3fb9573dbba695e374e8ef45ab254ed`.
+- Built macOS Release into the worktree. A separate ad-hoc signed copy
+  opened a copy of the earlier synthetic profile and showed Ready.
+  Ask retained 81 and answered 67 for 28 plus 39. Both responses had the
+  requested and reported model IDs. Closed the last window and verified
+  process exit. Reopen reached Ready without manual setup and showed both
+  turns. The database remained byte-identical through the second exit.
+  The same worker was idle throughout both exit checks. No installed
+  application was replaced. This exercises app relaunch on a running Mac.
+- The paired in-app Stop and deadline check still needs explicit consent
+  for the saved starter Plan. No physical reboot or Windows/CUDA test ran.
+
+The next profiler delta from this merge, limited to `asg/tools`, has
+SHA-256 `46b67585a2912a6aaf04ff920631db5c8a818fe8eedc0e5caeac988608c9ee09`.
+Six loopback cases originally returned a generic error for a deadline
+or socket timeout. The updated checks require only the stage and safe retry
+guidance, no private response bytes or passing report. Malformed or
+incorrect marker results must stay distinguishable from timeouts.
+
+On the #1608 head above, a separate serial run of the linked diagnostics
+host suite with the installed Dart SDK in `ASG_PUBLISHER_SDK` passed 32
+cases in 249 s with zero skips. This covered the eight original source
+receipt scenarios plus 24 installed SDK cases. Use the following selector
+with the captured case command above in place of its `--plain-name` filter.
+
+```sh
+--name 'original native publisher signed components|actual native SDK transport|existing SDK|production controller native durable|production controller refuses changed physical|production source receipt original chain'
+```
+
+Log SHA-256
+`fbc2b25bd0b909e44c766a433d1087eaf3badc6684be3f7c578014a970c35f2d`.
+These controls used disposable fixtures. The full linked repository
+workflow under #404 stays open.

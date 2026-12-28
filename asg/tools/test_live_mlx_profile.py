@@ -82,7 +82,11 @@ class ProbeDeadlineTest(unittest.TestCase):
         import time
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         from threading import Thread
-        for stage in ('headers', 'json', 'valid-json', 'structured-sse', 'disconnect-sse'):
+        for stage, expected_stage in (
+            ('headers', 'metadata'), ('json', 'metadata'), ('valid-json', 'metadata'),
+            ('near-input', 'near_input_limit'), ('structured-sse', 'structured_sse'),
+            ('disconnect-sse', 'disconnect'),
+        ):
             with self.subTest(stage=stage), tempfile.TemporaryDirectory() as folder:
                 seen = []
                 class Handler(BaseHTTPRequestHandler):
@@ -120,7 +124,10 @@ class ProbeDeadlineTest(unittest.TestCase):
                                 self.drip(b'{')
                             elif self.path == '/health':
                                 self.respond({'backend': 'mlx', 'device': 'metal',
-                                    'phase': 'idle', 'model': 'synthetic'})
+                                    'phase': 'idle', 'model': 'synthetic',
+                                    'bridge_source_sha256': {
+                                        name: hashlib.sha256(SCRIPT.with_name(name).read_bytes()).hexdigest()
+                                        for name in ('qwen_server.py', 'qwen_backends.py')}})
                             else:
                                 self.respond({'data': [{'id': 'synthetic', 'asg_request_limits': {
                                     'schema_version': 1, 'max_input_tokens': 4096,
@@ -135,6 +142,12 @@ class ProbeDeadlineTest(unittest.TestCase):
                             'completion_tokens': 2, 'tokens_per_second': 10,
                             'peak_memory_gb': 5}
                         try:
+                            if stage == 'near-input':
+                                self.send_response(200)
+                                self.end_headers()
+                                self.wfile.write(b'{"PRIVATE-MARKER-DETAIL":')
+                                self.rfile.read(1)  # Wait until the client closes.
+                                return
                             if not body['stream']:
                                 self.respond({'choices': [{'finish_reason': 'stop',
                                     'message': {'content': 'READY'}}], 'metrics': metric})
@@ -161,17 +174,38 @@ class ProbeDeadlineTest(unittest.TestCase):
                     wrapper = ('import importlib.metadata,runpy,sys; '
                         'importlib.metadata.version=lambda _: "fixture-only"; '
                         'sys.argv=sys.argv[1:];runpy.run_path(sys.argv[0],run_name="__main__")')
+                    flags = []
+                    if stage == 'near-input':
+                        # Exercise a real socket timeout before the absolute timer.
+                        # The marker probe restores this idle wait after headers.
+                        wrapper = """
+import http.client
+connect = http.client.HTTPConnection.connect
+def short_wait(self):
+    connect(self)
+    self.timeout = .05
+http.client.HTTPConnection.connect = short_wait
+""" + wrapper
+                        flags = ['--check-near-input-limit', '--require-bridge-source',
+                                 '--require-response-model']
                     started = time.monotonic()
                     result = subprocess.run([sys.executable, '-B', '-c', wrapper, str(SCRIPT),
                         '--origin', 'http://127.0.0.1:' + str(server.server_port),
                         '--checkpoint', str(checkpoint), '--model', 'synthetic',
                         '--source-revision', 'a' * 40, '--output', str(output),
-                        '--operation-timeout', '.25', '--confirm-live'],
+                        '--operation-timeout', '5' if flags else '.25', '--confirm-live', *flags],
                         capture_output=True, timeout=2)
                     self.assertLess(time.monotonic() - started, 2)
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(output.exists())
                     self.assertNotIn(b'Traceback', result.stderr)
+                    self.assertEqual(result.stdout, b'')
+                    self.assertEqual(result.stderr.decode(),
+                        f'Live regression timed out at {expected_stage}. No passing report written. '
+                        'Check that the owned runtime is healthy and idle before retrying '
+                        'with a new output path.\n')
+                    if stage == 'near-input':
+                        self.assertEqual(seen, ['/health', '/v1/models', 'json-request'])
                     if stage == 'valid-json':
                         self.assertEqual(seen, ['/health'], 'Expired valid JSON must not advance to inventory')
                     if stage == 'structured-sse':
@@ -618,6 +652,7 @@ http.client.HTTPConnection.getresponse = getresponse
                     self.assertNotIn('RUBY-739', output.read_text())
                 else:
                     self.assertIn(b'failed at near_input_limit;', result.stderr)
+                    self.assertNotIn(b'timed out', result.stderr)
 
     def test_near_input_limit_requires_both_strict_guards_and_exact_identity(self):
         import hashlib
