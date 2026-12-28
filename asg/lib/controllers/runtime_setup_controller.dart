@@ -235,10 +235,12 @@ class RuntimeSetupController extends BaseController {
     if (isDisposed || busy || _settingsLoadFailed) return null;
     final endpoint = config.endpoint;
     if (!['localhost', '127.0.0.1', '::1'].contains(endpoint.host)) return null;
+    final current = recovery?.captureConnectionGuard(config);
     final result = await connection.check(config);
     if (isDisposed ||
         busy ||
         generation != _stopGeneration ||
+        current?.call() == false ||
         !identical(setup, _setup) ||
         !identical(config, _connectionConfig) ||
         !result.ready ||
@@ -260,13 +262,19 @@ class RuntimeSetupController extends BaseController {
     _healthCheck = check;
     final checkedConfig = _connectionConfig;
     try {
+      final current = recovery?.captureConnectionGuard(checkedConfig);
       final result = await connection.check(checkedConfig);
       // A newly connected or started runtime owns its verified health. A late
       // poll of the previous connection must not replace that result.
       if (!isDisposed &&
           identical(check, _runtime.attempt) &&
           identical(checkedConfig, _connectionConfig)) {
-        _health = result;
+        _health = current?.call() == false
+            ? const RuntimeHealth(
+                ready: false,
+                detail: 'Runtime changed. Refresh to check status.',
+              )
+            : result;
       }
     } finally {
       if (identical(check, _healthCheck)) _healthCheck = null;
@@ -982,6 +990,8 @@ class RuntimeSetupController extends BaseController {
       if (_runtime.stopRequested && host.ownsProcess) await _stopManaged();
       return;
     }
+    final lifecycle = recovery;
+    final current = lifecycle?.captureConnectionGuard(config);
     // Persist chat configuration only after the runtime reports the selected path.
     var waitingForIdle = false;
     _status = 'Loading selected model…';
@@ -997,6 +1007,7 @@ class RuntimeSetupController extends BaseController {
       final result = await connection.check(config);
       if (_startupCancelled) return;
       if (!host.ownsProcess) break;
+      _requireCurrentRuntime(current);
       final selectedReady =
           result.ready &&
           result.model == candidate.name &&
@@ -1017,7 +1028,6 @@ class RuntimeSetupController extends BaseController {
         if (_startupCancelled) return;
       }
       if (selectedReady && (!waitingForIdle || result.idle)) {
-        final lifecycle = recovery;
         if (lifecycle != null) {
           if (!result.idle ||
               result.loadedDevice == null ||
@@ -1034,10 +1044,12 @@ class RuntimeSetupController extends BaseController {
         final savedConfig = await _saveConnection(
           config,
           initial: initial,
+          current: current,
           managed: true,
         );
         if (_startupCancelled) return;
         if (savedConfig == null || !host.ownsProcess) break;
+        _requireCurrentRuntime(current);
         _connectionConfig = savedConfig;
         _health = result;
         _status = 'Runtime ready. Project chat now uses ${candidate.name}.';
@@ -1141,8 +1153,11 @@ class RuntimeSetupController extends BaseController {
       );
     }
     final initial = _loadSavedConnection().config;
+    final lifecycle = recovery;
+    final current = lifecycle?.captureConnectionGuard(config);
     final result = await connection.check(config);
     if (isDisposed || generation != _stopGeneration) return;
+    _requireCurrentRuntime(current);
     if (!result.ready || result.model != config.model) {
       throw StateError(
         'No ready runtime reporting this model ID. Check the URL and model ID.',
@@ -1153,7 +1168,6 @@ class RuntimeSetupController extends BaseController {
         'The runtime is busy. Wait for its current request to finish, then retry Connect & save.',
       );
     }
-    final lifecycle = recovery;
     if (lifecycle != null) {
       final verified = await lifecycle.canConnect(config, result);
       if (isDisposed || generation != _stopGeneration) return;
@@ -1163,16 +1177,21 @@ class RuntimeSetupController extends BaseController {
         );
       }
     }
-    final savedConfig = await _saveConnection(config, initial: initial);
+    final savedConfig = await _saveConnection(
+      config,
+      initial: initial,
+      current: current,
+    );
     // A write already dispatched before Stop or disposal may complete.
     // Its health check can no longer establish a live connection.
     if (savedConfig == null || isDisposed || generation != _stopGeneration) {
       return;
     }
+    _requireCurrentRuntime(current);
     _connectionConfig = savedConfig;
     _health = result;
     _status = 'Connected. Project chat uses ${config.model}.';
-    await recovery?.connected();
+    await lifecycle?.connected();
   });
   Future<void> _saveSetup(RuntimeSetup values) async {
     if (_settingsLoadFailed) {
@@ -1201,9 +1220,19 @@ class RuntimeSetupController extends BaseController {
     }
   }
 
+  void _requireCurrentRuntime(bool Function()? current) {
+    if (current != null && !current()) {
+      _status = 'Connection not verified.';
+      throw StateError(
+        'Runtime changed. Check the saved connection and runtime status before retrying.',
+      );
+    }
+  }
+
   Future<LocalModelConfig?> _saveConnection(
     LocalModelConfig config, {
     required LocalModelConfig initial,
+    required bool Function()? current,
     bool managed = false,
   }) async {
     final generation = _stopGeneration;
@@ -1217,6 +1246,7 @@ class RuntimeSetupController extends BaseController {
     // selected while this one was launching or checking the runtime.
     final previous = _loadSavedConnection();
     if (withdrawn()) return null;
+    _requireCurrentRuntime(current);
     if (previous.config.baseUrl != initial.baseUrl ||
         previous.config.model != initial.model) {
       _status = 'Project chat connection unchanged.';
@@ -1238,7 +1268,9 @@ class RuntimeSetupController extends BaseController {
           saved,
           expectedRecord: previous.record,
           authorize: () {
-            if (withdrawn()) throw StateError('Connection retired.');
+            if (withdrawn() || current?.call() == false) {
+              throw StateError('Connection retired.');
+            }
           },
         );
       } else {
@@ -1246,6 +1278,7 @@ class RuntimeSetupController extends BaseController {
       }
     } catch (_) {
       if (withdrawn()) return null;
+      _requireCurrentRuntime(current);
       // Storage errors may contain private paths or serialized record content.
       throw StateError(
         'Connection settings save could not be confirmed. Changes may already have been saved. Keep any unsaved connection details you need before closing. Reopen to check saved values before retrying. '

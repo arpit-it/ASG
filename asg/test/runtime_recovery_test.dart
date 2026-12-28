@@ -103,11 +103,31 @@ class _Recovery implements RuntimeRecovery {
   }
 }
 
+class _ConnectionRecords extends ConditionalRecords {
+  void Function()? afterCommit;
+
+  @override
+  Future<void> commitRecords({
+    required Map<String, String?> expected,
+    required Map<String, String> updates,
+    required void Function() authorize,
+  }) async {
+    await super.commitRecords(
+      expected: expected,
+      updates: updates,
+      authorize: authorize,
+    );
+    afterCommit?.call();
+  }
+}
+
 class _Connection extends RuntimeConnection {
   RuntimeHealth report = const RuntimeHealth(ready: false, detail: 'offline');
+  final entered = Completer<void>();
   Completer<void>? waiting;
   @override
   Future<RuntimeHealth> check(LocalModelConfig config) async {
+    if (!entered.isCompleted) entered.complete();
     await waiting?.future;
     return report;
   }
@@ -120,20 +140,22 @@ void main() {
   late ModelSettingsStore settings;
   late RuntimeRecoveryController controller;
   bool advertised = true;
+  late Future<bool> Function() inventory;
 
   setUp(() async {
     host = _Host();
     recovery = _Recovery();
     connection = _Connection();
     advertised = true;
-    settings = ModelSettingsStore(ConditionalRecords());
+    inventory = () async => advertised;
+    settings = ModelSettingsStore(_ConnectionRecords());
     await settings.save(_config);
     controller = RuntimeRecoveryController(
       host: host,
       settings: settings,
       connection: connection,
       recovery: recovery,
-      inventory: (_) async => advertised,
+      inventory: (_) => inventory(),
       timeout: Duration.zero,
     );
     addTearDown(() async {
@@ -164,6 +186,65 @@ void main() {
       expect(host.ownsProcess, isFalse);
     },
   );
+
+  test(
+    'worker exit during health checking retires the pending result',
+    () async {
+      host.ownsProcess = true;
+      host.serviceIdentity = Object();
+      connection.report = _ready();
+      expect(await controller.permits(_config), isTrue);
+
+      final held = connection.waiting = Completer<void>();
+      final poll = controller.check();
+      final admission = controller.permits(_config);
+      host.ownsProcess = false;
+      host.serviceIdentity = null;
+      held.complete();
+      await poll;
+
+      expect(await admission, isFalse);
+      expect(controller.phase, RecoveryPhase.checking);
+      expect(host.starts, 0);
+      expect(host.stops, 0);
+
+      // A fresh poll can still verify an external service without owning it.
+      advertised = false;
+      expect(await controller.permits(_config), isFalse);
+      advertised = true;
+      expect(await controller.permits(_config), isTrue);
+      expect(host.ownsProcess, isFalse);
+    },
+  );
+
+  for (final manual in [false, true]) {
+    final action = manual ? 'Connect' : 'automatic recovery';
+    test('$action refuses inventory from a replacement worker', () async {
+      host.ownsProcess = true;
+      host.serviceIdentity = Object();
+      connection.report = _ready();
+      final entered = Completer<void>();
+      final held = Completer<bool>();
+      inventory = () {
+        entered.complete();
+        return held.future;
+      };
+
+      final admission = manual
+          ? controller.canConnect(_config, connection.report)
+          : controller.permits(_config);
+      await entered.future;
+      host.serviceIdentity = Object();
+      held.complete(true);
+      expect(await admission, isFalse);
+      expect(controller.ready, isFalse);
+      expect(host.starts, 0);
+      expect(host.stops, 0);
+
+      inventory = () async => true;
+      expect(await controller.permits(_config), isTrue);
+    });
+  }
 
   const alias = LocalModelConfig(baseUrl: 'http://localhost:8765/v1');
   test(
@@ -304,6 +385,7 @@ void main() {
     setUp(() async {
       sent = [];
       host.ownsProcess = true;
+      host.serviceIdentity = Object();
       connection.report = _ready();
       controller.initialize();
       await controller.check();
@@ -374,6 +456,17 @@ void main() {
       expect(settings.load().model, other.model);
     });
 
+    test(
+      'a replacement worker requires fresh verification before dispatch',
+      () async {
+        await expectRefusal(() => host.serviceIdentity = Object());
+        expect(controller.ready, isFalse);
+        expect(host.stops, 0);
+        expect(await request(_config).generate('retry').join(), 'OK');
+        expect(sent, [_config.endpoint.resolve('chat/completions')]);
+      },
+    );
+
     test('Stop withdraws admission and suppresses retry', () async {
       await expectRefusal(() => host.requests.add(null));
       expect(controller.phase, RecoveryPhase.stopped);
@@ -431,6 +524,93 @@ void main() {
     await controller.check();
     expect(controller.ready, isTrue);
   });
+
+  test('setup and catalog ignore health from a retired worker', () async {
+    RuntimeRecoveryController.instance = controller;
+    final store = RuntimeSetupStore(settings.records);
+    await store.save(_saved);
+    host.ownsProcess = true;
+    host.serviceIdentity = Object();
+    connection.report = _ready();
+    final held = connection.waiting = Completer<void>();
+    final setup = RuntimeSetupController(
+      store: store,
+      modelStore: settings,
+      host: host,
+      connection: connection,
+    );
+    addTearDown(setup.dispose);
+    setup.initialize();
+    final observation = setup.inspectRunningCatalogModel();
+    host.serviceIdentity = Object();
+    held.complete();
+    final retired = await observation;
+    expect(setup.health.ready, isFalse);
+    expect(retired, isNull);
+    await setup.refresh();
+    expect(setup.health.ready, isTrue);
+    expect((await setup.inspectRunningCatalogModel())?.model, _config.model);
+    expect(host.starts, 0);
+    expect(host.stops, 0);
+  });
+
+  for (final launch in [false, true]) {
+    final action = launch ? 'Start' : 'Connect';
+    for (final stage in ['health', 'transaction', 'acknowledgement']) {
+      test('$action refuses a worker replacement during $stage', () async {
+        RuntimeRecoveryController.instance = controller;
+        final records = settings.records as _ConnectionRecords;
+        await settings.save(const LocalModelConfig(model: 'previous'));
+        final previous = records.values[ModelSettingsStore.activeKey];
+        final setup = RuntimeSetupController(
+          store: RuntimeSetupStore(records),
+          modelStore: settings,
+          host: host,
+          connection: connection,
+        );
+        addTearDown(setup.dispose);
+        if (launch) await setup.inspect(_saved.modelPath);
+        host.ownsProcess = !launch;
+        host.serviceIdentity = Object();
+        connection.report = _ready();
+        final gate = Completer<void>();
+        if (stage == 'health') {
+          connection.waiting = gate;
+        } else if (stage == 'transaction') {
+          records.gate = gate;
+        } else {
+          records.afterCommit = () => host.serviceIdentity = Object();
+        }
+        final pending = launch ? setup.start(_saved) : setup.connect(_config);
+        final entered = stage == 'health'
+            ? connection.entered
+            : records.entered;
+        await entered.future.timeout(const Duration(seconds: 2));
+        if (stage != 'acknowledgement') {
+          host.serviceIdentity = Object();
+          gate.complete();
+        }
+        await pending;
+        if (stage == 'acknowledgement') {
+          // A committed record stands, but stale health cannot certify it.
+          records.afterCommit = null;
+          expect(settings.load().model, _config.model);
+        } else {
+          expect(records.values[ModelSettingsStore.activeKey], previous);
+          expect(settings.load().model, 'previous');
+        }
+        expect(setup.error, contains('Runtime changed'));
+        expect(setup.health.ready, isFalse);
+        expect(host.stops, 0);
+        expect(host.starts, launch ? 1 : 0);
+
+        await setup.connect(_config);
+        expect(setup.error, isNull);
+        expect(settings.load().model, _config.model);
+        expect(controller.ready, isTrue);
+      });
+    }
+  }
 
   test(
     'Connect validates the new endpoint before replacing a working connection',

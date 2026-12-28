@@ -45,7 +45,7 @@ class RuntimeRecoveryController extends BaseController {
   final Duration timeout, interval;
   RecoveryPhase phase = RecoveryPhase.checking;
   String message = 'Checking local runtime…';
-  (Uri, String)? _verified;
+  ({Uri endpoint, String model, Object? worker})? _verified;
   int _generation = 0;
   Future<void>? _pending;
   bool _attempted = false, _stopped = false, _manual = false;
@@ -87,14 +87,25 @@ class RuntimeRecoveryController extends BaseController {
       _managed(endpoint) && endpoint.path == '/v1/' && endpoint.host != '::1';
 
   bool get ready => phase == RecoveryPhase.ready;
-  bool _verifiedFor(LocalModelConfig config) =>
-      _verified == (config.endpoint, config.model);
+
+  // The native monitor may retire a worker without a Stop or settings change.
+  // A stable null identity still allows checks against an external runtime.
+  bool _sameWorker(Object? worker) =>
+      identical(worker, service.serviceIdentity);
+
+  bool _verifiedFor(LocalModelConfig config) {
+    final verified = _verified;
+    return verified != null &&
+        verified.endpoint == config.endpoint &&
+        verified.model == config.model &&
+        _sameWorker(verified.worker);
+  }
 
   void _connectionChanged() {
     _verified = null;
     _set(
       RecoveryPhase.checking,
-      'Saved connection changed. Checking local runtime…',
+      'Runtime connection changed. Checking local runtime…',
     );
   }
 
@@ -111,15 +122,27 @@ class RuntimeRecoveryController extends BaseController {
       result.matchesManagedBackend(target?.backend ?? RuntimeBackend.auto) &&
       (target == null || target.modelPath == result.modelPath);
 
+  /// Capture before health polling. An identical model on the same endpoint
+  /// does not make a replacement worker part of the original observation.
+  bool Function() captureConnectionGuard(LocalModelConfig config) {
+    if (!_managed(config.endpoint)) return () => true;
+    final generation = _generation;
+    final worker = service.serviceIdentity;
+    return () =>
+        !isDisposed && generation == _generation && _sameWorker(worker);
+  }
+
   Future<bool> canConnect(LocalModelConfig config, RuntimeHealth result) async {
     if (!_managed(config.endpoint)) return true;
     if (!_supportedEndpoint(config.endpoint)) return false;
     try {
+      final current = captureConnectionGuard(config);
       final target = await recovery.identity(config.model);
-      return !isDisposed &&
+      return current() &&
           result.idle &&
           _matches(config, result, target) &&
-          await inventory(config);
+          await inventory(config) &&
+          current();
     } catch (_) {
       return false;
     }
@@ -139,7 +162,7 @@ class RuntimeRecoveryController extends BaseController {
   }
 
   /// Recheck an admitted request synchronously after any progress callbacks.
-  /// A save may land after Ready, so all three identities must still agree.
+  /// The saved connection and observed worker must still match Ready.
   bool canDispatch(LocalModelConfig config) {
     if (isDisposed) return false;
     try {
@@ -227,12 +250,16 @@ class RuntimeRecoveryController extends BaseController {
         _loading();
         return;
       }
+      final worker = service.serviceIdentity;
       final saved = settings.loadForUpdate();
       final config = saved.config;
       final attemptedBeforeCheck = _attempted;
       bool valid() {
         if (!current()) return false;
-        if (settings.loadForUpdate().record == saved.record) return true;
+        if (_sameWorker(worker) &&
+            settings.loadForUpdate().record == saved.record) {
+          return true;
+        }
         // These checks precede host.start. A superseded scan must not
         // consume this launch or clear a failure from an earlier attempt.
         _attempted = attemptedBeforeCheck;
@@ -265,6 +292,7 @@ class RuntimeRecoveryController extends BaseController {
         }
         if (!ready) {
           _set(RecoveryPhase.connecting, 'Verifying model inventory…');
+          if (!valid()) return;
         }
         final advertised = result.idle && await inventory(config);
         if (!valid()) return;
@@ -272,7 +300,11 @@ class RuntimeRecoveryController extends BaseController {
           _error('Cannot verify an idle model and matching inventory. Retry.');
           return;
         }
-        _verified = (config.endpoint, config.model);
+        _verified = (
+          endpoint: config.endpoint,
+          model: config.model,
+          worker: worker,
+        );
         _attempted = false;
         _deadline = null;
         _set(
