@@ -58,6 +58,97 @@ void main() {
     },
   );
 
+  test(
+    'startup waits for a new private receipt after a truncated record',
+    () async {
+      final root = await Directory.systemTemp.createTemp('asg-startup-');
+      addTearDown(() => root.delete(recursive: true));
+      final reservation = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      final port = reservation.port;
+      await reservation.close();
+      final private = await (await root.createTemp()).rename(
+        '${root.path}/managed-$port',
+      );
+      expect(
+        (await Process.run('/bin/chmod', ['700', private.path])).exitCode,
+        0,
+      );
+      final file = await File('${private.path}/service.json')
+          .writeAsString('{"session":');
+      expect((await Process.run('/bin/chmod', ['600', file.path])).exitCode, 0);
+      for (final name in ['qwen_server.py', 'qwen_backends.py']) {
+        await File('tools/$name').copy('${root.path}/$name');
+      }
+      // Publish only after a bad read and a transient filesystem failure.
+      // Run the real private control channel without loading any model.
+      final script = await File('${root.path}/launch.py').writeAsString("""
+import os, signal, sys, time
+from pathlib import Path
+root = Path(__file__).resolve().parent
+stage = root / 'stage'
+stage.write_text('import')
+sys.path.insert(0, str(root))
+from qwen_server import ThreadingHTTPServer, _managed_control
+
+signal.signal(signal.SIGALRM, signal.default_int_handler)
+signal.alarm(16)
+stage.write_text('wait')
+while not (root / 'publish').exists():
+    if not root.is_dir():
+        raise SystemExit
+    time.sleep(0.02)
+stage.write_text('bind')
+server = ThreadingHTTPServer(('127.0.0.1', $port), None)
+stage.write_text('control')
+_managed_control(server, os.environ.pop('ASG_MANAGED_RUNTIME_KEY'), $port).set()
+stage.write_text('published')
+signal.pause()
+""");
+      var reads = 0;
+      var stops = 0;
+      final service = ManagedRuntimeNative(
+        port,
+        () async {
+          reads++;
+          if (reads == 2) throw const FileSystemException();
+          if (reads == 3) await File('${root.path}/publish').create();
+          return root;
+        },
+        (_) {},
+        () => stops++,
+      );
+      addTearDown(() async {
+        if (service.ownsProcess) await service.stop();
+      });
+      // Use the platform interpreter independently of runner PATH and site packages.
+      const python = '/usr/bin/python3';
+      try {
+        await service.start(python, ['-I', '-S', '-B', script.path]);
+      } on StateError catch (error) {
+        final stage = File('${root.path}/stage');
+        final last = await stage.exists()
+            ? await stage.readAsString()
+            : 'launch';
+        fail('$error (fixture stage $last, $reads receipt reads)');
+      }
+      expect(service.ownsProcess, isTrue);
+      expect(stops, 0);
+      await service.stop();
+      expect(stops, 1);
+      await service.restoreOwnership();
+      expect(service.ownsProcess, isFalse);
+      final released = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        port,
+      );
+      await released.close();
+    },
+    skip: !Platform.isMacOS && !Platform.isLinux,
+  );
+
   for (final (name, loading, linked) in [
     ('open hosts honor a peer Stop while loading', true, false),
     ('a peer Stop cannot mask an unexpected exit after relaunch', false, false),

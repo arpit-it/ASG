@@ -33,6 +33,11 @@ class LocalModelConfig {
       !RegExp(r'[\x00-\x1f\x7f]').hasMatch(value) &&
       !_hasUnpairedSurrogate(value);
 
+  /// Only an exact inventory ID can identify a verified managed launch.
+  /// Other provider settings can still use the broader model ID format.
+  static bool isValidInventoryId(String value) =>
+      value.length <= 256 && value.trim() == value && isValidModelId(value);
+
   Uri get endpoint {
     // Uri.parse can percent-encode a lone surrogate as invalid UTF-8.
     if (_hasUnpairedSurrogate(baseUrl)) {

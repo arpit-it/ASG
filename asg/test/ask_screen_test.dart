@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -367,6 +369,108 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('Ask disables Stop during local question and answer saves', (
+    tester,
+  ) async {
+    final records = AskRecords();
+    final provider = AskProvider();
+    final controller = AskController(
+      AskStore(records),
+      createProvider: (_) => provider,
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: AskScreen(controller: controller)),
+    );
+    final stop = find.widgetWithText(OutlinedButton, 'Stop');
+    final questionSave = records.gate = Completer<void>();
+    final request = controller.send('Explain streams');
+    await tester.pump();
+    expect(tester.widget<OutlinedButton>(stop).onPressed, isNull);
+    questionSave.complete();
+    await tester.pump();
+    expect(tester.widget<OutlinedButton>(stop).onPressed, isNotNull);
+    final answerSave = records.gate = Completer<void>();
+    provider.stream.add('A stream delivers events.');
+    await provider.stream.close();
+    await tester.pump();
+    expect(tester.widget<OutlinedButton>(stop).onPressed, isNull);
+    answerSave.complete();
+    expect(await request, isTrue);
+    await tester.pumpAndSettle();
+    expect(stop, findsNothing);
+    expect(AskStore(records).load().single.messages, hasLength(2));
+  });
+
+  testWidgets(
+    'Ask Stop remains reachable without scrolling through a long stream',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final records = AskRecords();
+      final provider = AskProvider();
+      addTearDown(provider.stream.close);
+      final controller = AskController(
+        AskStore(records),
+        createProvider: (_) => provider,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: const TextScaler.linear(1.5),
+              viewInsets: const EdgeInsets.only(bottom: 160),
+            ),
+            child: child!,
+          ),
+          home: AskScreen(controller: controller),
+        ),
+      );
+      final newChat = find.byTooltip('New Ask conversation');
+      final newPosition = tester.getCenter(newChat);
+      final list = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(
+        find.byType(TextField),
+        200,
+        scrollable: list,
+      );
+      const question = 'Explain stream cancellation';
+      await tester.enterText(find.byType(TextField), question);
+      await tester.scrollUntilVisible(
+        find.text('Ask model'),
+        100,
+        scrollable: list,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ask model'));
+      await tester.pump();
+      expect(controller.busy, isTrue);
+      provider.stream.add('A long streaming suggestion.\n\n' * 80);
+      await tester.pump();
+      expect(controller.draft, isNotEmpty);
+      expect(find.text('Ask model').hitTestable(), findsNothing);
+      final stop = find.text('Stop').hitTestable();
+      expect(stop, findsOneWidget);
+      final stopPosition = tester.getCenter(stop);
+      expect(tester.getCenter(newChat), newPosition);
+      await tester.tap(stop);
+      await tester.pumpAndSettle();
+      expect(provider.cancelled, isTrue);
+      expect(provider.prompts, hasLength(1));
+      expect(controller.canRetryAnswer, isTrue);
+      expect(controller.draft, isEmpty);
+      expect(controller.unsavedAnswer, isNull);
+      final saved = AskStore(records).load().single.messages.single;
+      expect(saved.role, 'user');
+      expect(saved.content, question);
+      expect(find.text('Stop'), findsNothing);
+      expect(tester.getCenter(newChat), newPosition);
+      expect(tester.getRect(newChat).contains(stopPosition), isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'narrow scaled keyboard send, streamed code, save recovery and new context',
     (tester) async {

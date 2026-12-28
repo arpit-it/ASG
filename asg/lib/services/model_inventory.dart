@@ -15,12 +15,30 @@ class ModelInventory {
   static const timeout = Duration(seconds: 3);
   static const maxBytes = 65536;
 
-  static bool _validId(String id) =>
-      id.isNotEmpty &&
-      id.length <= 256 &&
-      id.trim() == id &&
-      // Runes combines valid pairs but leaves unpaired surrogates intact.
-      !id.runes.any((r) => r < 32 || r == 127 || (r >= 0xd800 && r <= 0xdfff));
+  // JavaScript represents 1.0 and 1e0 as the integer 1. On those runtimes
+  // preserve non-integer tokens as strings for the selected limits check.
+  // The input is already valid, duplicate-free JSON bounded by maxBytes.
+  static final _stringOrNumber = RegExp(
+    r'"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?',
+  );
+
+  static Object? _wireLimits(String raw, int index, Object? limits) {
+    if (!identical(1, 1.0)) return limits;
+    final exact = raw.replaceAllMapped(_stringOrNumber, (match) {
+      final token = match[0]!;
+      if (token.startsWith('"') ||
+          !(token.contains('.') ||
+              token.contains('e') ||
+              token.contains('E'))) {
+        return token;
+      }
+      return '"$token"';
+    });
+    if (exact == raw) return limits;
+    final body = jsonDecode(exact) as Map<String, dynamic>;
+    final selected = (body['data'] as List)[index] as Map<String, dynamic>;
+    return selected['asg_request_limits'];
+  }
 
   static Future<bool> advertises(LocalModelConfig config) async {
     final client = http.Client();
@@ -52,7 +70,9 @@ class ModelInventory {
     try {
       config.validateChatLimit();
       final base = config.endpoint;
-      if (!_validId(config.model)) throw const FormatException();
+      if (!LocalModelConfig.isValidInventoryId(config.model)) {
+        throw const FormatException();
+      }
       return await (() async {
         final request = http.AbortableRequest(
           'GET',
@@ -93,10 +113,12 @@ class ModelInventory {
         }
         final ids = <String>{};
         AdvertisedRequestLimits? selectedLimits;
-        for (final entry in body['data'] as List) {
+        for (final (index, entry) in (body['data'] as List).indexed) {
           if (entry is! Map<String, dynamic>) throw const FormatException();
           final id = entry['id'];
-          if (id is! String || !_validId(id) || !ids.add(id)) {
+          if (id is! String ||
+              !LocalModelConfig.isValidInventoryId(id) ||
+              !ids.add(id)) {
             throw const FormatException();
           }
           if (id != config.model) continue;
@@ -119,7 +141,7 @@ class ModelInventory {
           }
           if (entry.containsKey('asg_request_limits')) {
             selectedLimits = AdvertisedRequestLimits.fromJson(
-              entry['asg_request_limits'],
+              _wireLimits(raw, index, entry['asg_request_limits']),
             );
           }
         }

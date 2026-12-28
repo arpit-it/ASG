@@ -27,7 +27,19 @@ class ManagedRuntimeNative {
   Object? get identity => _owned?.identity;
   bool get loading => ownsProcess && _loading;
 
-  Future<_Receipt?> _read() async {
+  Future<_Receipt?> _availableReceipt() async {
+    // The previous launch's record may be unreadable until the new bridge
+    // publishes its own. Neither restore nor startup can trust it.
+    try {
+      return await _readReceipt();
+    } on FileSystemException {
+      return null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<_Receipt?> _readReceipt() async {
     final root = await support();
     final directory = Directory('${root.path}/managed-$port');
     final file = File('${directory.path}/service.json');
@@ -106,17 +118,11 @@ class ManagedRuntimeNative {
   Future<void> restoreOwnership() async {
     // Never replace an existing observation while a peer Stop is settling.
     if (_owned != null) return;
-    try {
-      final receipt = await _read();
-      final status = await receipt?.request('status');
-      if (receipt != null && status != null && _owned == null) {
-        _claim(receipt, status);
-        log('Reconnected to managed runtime.');
-      }
-    } on FileSystemException {
-      // A missing or inaccessible receipt must never grant control.
-    } on FormatException {
-      // A malformed receipt is not evidence of ownership.
+    final receipt = await _availableReceipt();
+    final status = await receipt?.request('status');
+    if (receipt != null && status != null && _owned == null) {
+      _claim(receipt, status);
+      log('Reconnected to managed runtime.');
     }
   }
 
@@ -131,7 +137,7 @@ class ManagedRuntimeNative {
     final clock = Stopwatch()..start();
     while (clock.elapsed < const Duration(seconds: 12)) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
-      final receipt = await _read();
+      final receipt = await _availableReceipt();
       if (receipt == null || receipt.key != key) continue;
       final status = await receipt.request('status');
       if (status == null) continue;
