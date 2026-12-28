@@ -45,7 +45,7 @@ class RuntimeRecoveryController extends BaseController {
   final Duration timeout, interval;
   RecoveryPhase phase = RecoveryPhase.checking;
   String message = 'Checking local runtime…';
-  String? _verified;
+  (Uri, String)? _verified;
   int _generation = 0;
   Future<void>? _pending;
   bool _attempted = false, _stopped = false, _manual = false;
@@ -87,6 +87,17 @@ class RuntimeRecoveryController extends BaseController {
       _managed(endpoint) && endpoint.path == '/v1/' && endpoint.host != '::1';
 
   bool get ready => phase == RecoveryPhase.ready;
+  bool _verifiedFor(LocalModelConfig config) =>
+      _verified == (config.endpoint, config.model);
+
+  void _connectionChanged() {
+    _verified = null;
+    _set(
+      RecoveryPhase.checking,
+      'Saved connection changed. Checking local runtime…',
+    );
+  }
+
   bool _matches(
     LocalModelConfig config,
     RuntimeHealth result,
@@ -121,9 +132,14 @@ class RuntimeRecoveryController extends BaseController {
       if (_manual || _stopped) return false;
       // Check again between consecutive requests, even after a busy poll.
       await check();
-      if (isDisposed || !ready || config.model != _verified) return false;
-      final active = settings.load();
-      return active.model == _verified && active.endpoint == config.endpoint;
+      if (isDisposed || !ready) return false;
+      // A save may also land after the poll published Ready, before this
+      // waiting request resumes. Require all three identities to agree.
+      if (!_verifiedFor(settings.load())) {
+        _connectionChanged();
+        return false;
+      }
+      return _verifiedFor(config);
     } catch (_) {
       return false;
     }
@@ -203,8 +219,21 @@ class RuntimeRecoveryController extends BaseController {
       }
       final saved = settings.loadForUpdate();
       final config = saved.config;
-      bool valid() =>
-          current() && settings.loadForUpdate().record == saved.record;
+      final attemptedBeforeCheck = _attempted;
+      bool valid() {
+        if (!current()) return false;
+        if (settings.loadForUpdate().record == saved.record) return true;
+        // These checks precede host.start. A superseded scan must not
+        // consume this launch or clear a failure from an earlier attempt.
+        _attempted = attemptedBeforeCheck;
+        _connectionChanged();
+        return false;
+      }
+
+      if (ready && !_verifiedFor(config)) {
+        _connectionChanged();
+        if (!valid()) return;
+      }
       if (!_supportedEndpoint(config.endpoint)) {
         _error('Choose a local model in runtime setup.');
         return;
@@ -233,7 +262,7 @@ class RuntimeRecoveryController extends BaseController {
           _error('Cannot verify an idle model and matching inventory. Retry.');
           return;
         }
-        _verified = config.model;
+        _verified = (config.endpoint, config.model);
         _attempted = false;
         _deadline = null;
         _set(

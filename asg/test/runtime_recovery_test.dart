@@ -7,12 +7,15 @@ import 'package:asg/controllers/runtime_recovery_controller.dart';
 import 'package:asg/controllers/runtime_setup_controller.dart';
 import 'package:asg/models/local_model_config.dart';
 import 'package:asg/models/runtime_setup.dart';
+import 'package:asg/services/local_model.dart';
 import 'package:asg/services/managed_runtime_service.dart';
 import 'package:asg/services/model_settings_store.dart';
 import 'package:asg/services/runtime_connection.dart';
 import 'package:asg/services/runtime_recovery.dart';
 import 'package:asg/services/runtime_setup_store.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'runtime_setup_save_confirmation_test.dart' show ConditionalRecords;
 import 'runtime_setup_test.dart' show FakeRuntimeHost;
@@ -51,6 +54,18 @@ class _Host extends FakeRuntimeHost implements ManagedRuntimeService {
   @override
   Object? serviceIdentity;
   int starts = 0;
+  final scanEntered = Completer<void>();
+  Completer<void>? holdScan;
+  int scans = 0;
+
+  @override
+  Future<List<ModelCandidate>> scan(String path) async {
+    scans++;
+    if (!scanEntered.isCompleted) scanEntered.complete();
+    await holdScan?.future;
+    return super.scan(path);
+  }
+
   @override
   Future<void> restoreOwnership() async => ownsProcess = recovered;
   @override
@@ -148,10 +163,10 @@ void main() {
     },
   );
 
+  const alias = LocalModelConfig(baseUrl: 'http://localhost:8765/v1');
   test(
     'localhost requires verified readiness and cannot bypass Stop',
     () async {
-      const alias = LocalModelConfig(baseUrl: 'http://localhost:8765/v1');
       await settings.save(alias);
       connection.report = _ready(device: LoadedRuntimeDevice.torchMps);
       expect(await controller.permits(alias), isFalse);
@@ -163,6 +178,141 @@ void main() {
       expect(await controller.permits(alias), isFalse);
     },
   );
+
+  for (final replacement in const {
+    'host': alias,
+    'path': LocalModelConfig(baseUrl: 'http://localhost:8765/other'),
+    'model': LocalModelConfig(model: 'different'),
+  }.entries) {
+    test(
+      'a saved ${replacement.key} change retires an in-flight ready poll',
+      () async {
+        host.ownsProcess = true;
+        connection.report = _ready();
+        await controller.check();
+        expect(controller.ready, isTrue);
+
+        // A request joins a check already waiting on the previous connection.
+        final held = connection.waiting = Completer<void>();
+        final poll = controller.check();
+        await settings.save(replacement.value);
+        final admission = controller.permits(replacement.value);
+        held.complete();
+        await poll;
+        expect(await admission, isFalse);
+        expect(controller.ready, isFalse);
+        expect(settings.load().baseUrl, replacement.value.baseUrl);
+        expect(settings.load().model, replacement.value.model);
+        expect(host.ownsProcess, isTrue);
+        expect(host.stops, 0);
+        expect(host.starts, 0);
+        advertised = false;
+        expect(await controller.permits(replacement.value), isFalse);
+        advertised = true;
+        expect(
+          await controller.permits(replacement.value),
+          replacement.value == alias,
+        );
+      },
+    );
+  }
+
+  test(
+    'changing the host clears Ready while the replacement is checked',
+    () async {
+      host.ownsProcess = true;
+      connection.report = _ready();
+      expect(await controller.permits(_config), isTrue);
+      await settings.save(alias);
+      final held = connection.waiting = Completer<void>();
+      final admission = controller.permits(alias);
+      expect(controller.ready, isFalse);
+      held.complete();
+      expect(await admission, isTrue);
+      expect(controller.ready, isTrue);
+    },
+  );
+
+  test('a pending poll cannot dispatch a request to a changed host', () async {
+    host.ownsProcess = true;
+    connection.report = _ready();
+    await controller.check();
+    expect(controller.ready, isTrue);
+
+    var sent = 0;
+    final previous = LocalModelProvider.admit;
+    final checking = Completer<void>();
+    LocalModelProvider.admit = (config) {
+      if (!checking.isCompleted) checking.complete();
+      return controller.permits(config);
+    };
+    addTearDown(() => LocalModelProvider.admit = previous);
+
+    Future<String> request() async {
+      final provider = LocalModelProvider(
+        alias,
+        client: MockClient((request) async {
+          sent++;
+          expect(request.url, alias.endpoint.resolve('chat/completions'));
+          return http.Response(
+            'data: {"model":"${alias.model}","choices":[{"delta":{"content":"OK"}}]}\n\n'
+            'data: [DONE]\n\n',
+            200,
+            headers: {'content-type': 'text/event-stream'},
+          );
+        }),
+      );
+      try {
+        return await provider.generate('check').join();
+      } finally {
+        await provider.cancel();
+      }
+    }
+
+    final held = connection.waiting = Completer<void>();
+    final poll = controller.check();
+    await settings.save(alias);
+    final rejected = expectLater(
+      request(),
+      throwsA(
+        isA<StateError>().having(
+          (error) => error.message,
+          'message',
+          contains('not ready'),
+        ),
+      ),
+    );
+    await checking.future;
+    held.complete();
+    await poll;
+    await rejected;
+    expect(sent, 0);
+    expect(await request(), 'OK');
+    expect(sent, 1);
+    expect(host.starts, 0);
+    expect(host.stops, 0);
+  });
+
+  test('a new endpoint cannot inherit readiness during notification', () async {
+    connection.report = _ready();
+    late Future<void> save;
+    void changeEndpoint() {
+      if (!controller.ready) return;
+      controller.removeListener(changeEndpoint);
+      save = settings.save(alias);
+    }
+
+    controller.addListener(changeEndpoint);
+    expect(await controller.permits(alias), isFalse);
+    await save;
+    expect(controller.ready, isFalse);
+    expect(
+      await controller.permits(
+        const LocalModelConfig(baseUrl: 'http://localhost:8765/v1/'),
+      ),
+      isTrue,
+    );
+  });
 
   test('parent-bound process flag does not suppress health polling', () async {
     RuntimeRecoveryController.instance = controller;
@@ -217,6 +367,44 @@ void main() {
       expect(settings.load().model, _config.model);
     },
   );
+
+  test('a superseded scan leaves one startup for the new connection', () async {
+    final held = host.holdScan = Completer<void>();
+    final poll = controller.check();
+    await host.scanEntered.future;
+    await settings.save(alias);
+    held.complete();
+    await poll;
+    expect(host.starts, 0);
+    expect(controller.ready, isFalse);
+
+    await Future.wait([controller.check(), controller.check()]);
+    expect(host.starts, 1);
+    expect(host.scans, 2);
+    connection.report = _ready();
+    expect(await controller.permits(alias), isTrue);
+    expect(host.starts, 1);
+    expect(host.stops, 0);
+  });
+
+  test('a changed connection does not retry a failed start or scan', () async {
+    host.fail = true;
+    await controller.check();
+    expect(host.starts, 1);
+    await settings.save(alias);
+    await controller.check();
+    expect(host.starts, 1);
+    expect(host.scans, 1);
+
+    recovery.changed = true;
+    await controller.retry();
+    expect(host.scans, 2);
+    await settings.save(_config);
+    await controller.check();
+    expect(host.scans, 2);
+    expect(host.starts, 1);
+    expect(host.stops, 0);
+  });
 
   test('overlapping checks launch once, timeout, retry and recover after later exit', () async {
     await Future.wait([controller.check(), controller.check()]);
