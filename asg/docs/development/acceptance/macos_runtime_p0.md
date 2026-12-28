@@ -461,3 +461,34 @@ the precise optional support manifest. Neither path restores permission
 to execute or review the SDK. The saved record cannot authorize replay.
 This verifies local diagnostic history within #404. It does not establish
 the entire existing-repository coding workflow.
+
+## Command deadline and Stop
+
+[PR #1610](https://github.com/arpit-it/ASG/pull/1610) ran the serial
+suite and strict profile on `87ddffafa4584caee0a0d907094fd4906ac6d19d`.
+All 15 live tests passed with zero skips in 403 s. The same MLX/Metal
+worker returned the exact model ID. Both F10 receipts matched the head.
+The expanded log SHA-256 was
+`8a5c7de4a4d0df5a89b49c76d4488b13a67bf8cd4b83d28bfa1d064066060193`.
+The strict 4,083-token marker check passed in 35.906 s and disconnect
+returned to idle in 0.225 s. Report SHA-256
+`bc201f8511bcee5ec387809c8a106eb56553b2606fba496488bd63161800dac0`.
+
+The command explanation change from parent
+`0dfb48fafe19790c6f516bf88baeb34e6257a7ad` has SHA-256
+`759c4512bfd8c1f9e07abe8cfae46587a1ba43cfc75f0dec882373265751bc0c`
+for `git diff <parent> <head> -- asg/lib asg/test`. The injected command
+result selector `verification deadline survives serialization` in
+`test/source_generation_test.dart` checks zero and negative exits and
+a concurrent Stop. Timeout had incorrectly suggested fixing the installed
+toolchain. The saved message now identifies the operation that timed out.
+Stop still takes precedence. Both flags, the exit and partial output
+survived serialization and no later operation ran. All 165 tests in the
+six focused suites passed with the independent generated app enabled.
+
+To finish the paired interactive check, first recheck the unapproved
+Plan for R396/T396 in the restored disposable planner. Verify the exact
+fixed four-step starter before accepting explicit owner consent. Review
+the delayed test separately. Compare the two journal entries after
+reopening and verify that the last working output was preserved. The
+injected results above do not satisfy this interactive check.
