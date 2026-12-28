@@ -492,3 +492,82 @@ fixed four-step starter before accepting explicit owner consent. Review
 the delayed test separately. Compare the two journal entries after
 reopening and verify that the last working output was preserved. The
 injected results above do not satisfy this interactive check.
+
+## Final command results and paired verification prerequisite
+
+[PR #1611](https://github.com/arpit-it/ASG/pull/1611) tested
+`36bd6b6fe75125daa75e3c7a6a1b684292c63cd6`.
+[The exact checks](https://github.com/arpit-it/ASG/actions/runs/52258447273)
+passed. Signed merge `eebd4623f9c346bd2a960d54cc61c62d372c1034`
+preserved tree `3bd893a0d3ee7c7ffa07416e54850a77cc2cf125`.
+[The main build](https://github.com/arpit-it/ASG/actions/runs/52259813521)
+passed both the web build and independent generated project.
+
+The 15 serial live selectors in 14 files passed with no skips in 384 s.
+The same local Qwen3.8-27B-4bit worker on MLX/Metal, PID 80699, was idle
+before and after. Health, inventory, source fingerprints and response
+IDs matched. The expanded log SHA-256 was
+`35c66ccf40cd159caf7057fd3981221b8f94e25a04854092e6eb8b816b7d00f6`.
+Bounded repair and reviewed candidate saved-run SHA-256 values were
+`3375c04b7f506368159b8ef2bd2ed2e9dec3650cfb68536cfea786e4ec5553ed` and
+`a8b020cdb25a8c08124f352cfbb45c8fa0030357b040c836fe2b57fa15c2ec9d`.
+The strict profile matched both 4,083-token markers in 36.153 s.
+Input refusal, JSON, nine streamed chunks, disconnect to idle in 0.216 s
+and retry passed. Report SHA-256
+`01fa30f97d6f73769e40491e19d2af6db465b74351bb3ac3ddafb45b569e2ab8`.
+The real SDK suite passed all four generation, candidate, receipt and
+named-test cases in 52 s. Log SHA-256
+`8c8f5ae15bce42df559e03c29392463f321ef8909fd4b053f5e0680a2aece0be`.
+The macOS Release build also passed in its isolated worktree.
+
+On the signed merge, 107 recovery, Stop, approval and rollback tests
+passed and all 32 linked diagnostics controls passed with the installed
+SDK. Their log SHA-256 values were
+`21ffb8011d6711c2ff891d0c4ca460722db9a248b8edaff9e70a6e18b7339a2d`
+and `93bc20961b5156f907c379e4a149d5762c02c440a7c63fe9baff42f25d708726`.
+
+Restored P0 Planner has queued task T396 and no local Plan approval or
+generation record. The saved Plan content has SHA-256
+`2fd881c958805c562a74d460af66ca7ab85cf2107c2c6522117e6a3e608769f0`.
+Automatic approval review declined approving this draft without the
+owner's explicit consent. Recheck the draft and current board. After
+consent, generate the fixed starter in an empty temporary parent,
+resolve offline, analyze, test and build the web output. Separately review
+the single delayed test for T396 and obtain any applicable consent before
+verification. Compare the explicit Stop and production deadline outcomes
+on the same candidate after reopen. Do not promote it. Confirm previous
+output hashes remain unchanged. No physical restart or Windows/CUDA
+acceptance was performed.
+
+## Worker replacement and Stop during inference
+
+On 28 December 2026 the integration worktree started at
+`eebd4623f9c346bd2a960d54cc61c62d372c1034`. SHA-256 of the tested
+`git diff -- asg/lib asg/test asg/tools` was
+`7289e4b6b51879471ed67cda8964a54c8f84635996f6ac6c26267b695dcbd2de`.
+
+- In the original provider, Stop left a proposal waiting for admission.
+  A stalled body could turn Stop into a timeout. Tests now cover both late
+  data and late errors and verify a retry while admission is still pending.
+- A changed managed worker could inherit readiness and write a new model
+  selection from stale health. Both Start and Connect reproduced the write
+  before the fix. Tests cover health, inventory, transactional authorization,
+  a completed write awaiting acknowledgement, status, catalog and the last
+  check before HTTP. A committed selection is preserved and must be verified
+  again. An external service has no owned worker token and still requires
+  matching health and inventory.
+- The focused plan passed 122 tests with two opt-ins skipped and all 99
+  policy checks. Recovery, setup, chat, Ask, provider, editing and architecture
+  suites passed 722 tests with three opt-ins skipped. The Chrome provider and
+  proposer suites passed 73 tests. The VM and Chrome logs have SHA-256 values
+  `43ac4e4b7a181d3dee3285a7b99a1bb385259e725c7ac8d604bb88a2ac06c966`
+  and `c202bad6b5b5de107d94a664f50621f1daf2eb07e6769b5809b2abc226388a98`.
+
+The serial selector above now includes a sixteenth case in
+[ask_live_test.dart](../../../test/ask_live_test.dart), named
+`real local Qwen Ask stops mid-stream and reopens one explicit retry`.
+Stop on the first streamed draft. Only the question should be saved.
+Wait for idle and verify MLX/Metal and the single model inventory again.
+Retry exactly once and verify the reply and response model after reopening
+the native database. No request may be replayed on reopen. These are
+separate checks from the pending interactive Plan and machine reboot.

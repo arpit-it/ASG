@@ -6,8 +6,10 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:crypto/crypto.dart';
+import 'package:http/testing.dart';
 import 'package:asg/models/local_model_config.dart';
 import 'package:asg/models/source_edit_proposal.dart';
+import 'package:asg/services/local_model.dart';
 import 'package:asg/services/model_provider.dart';
 import 'package:asg/services/source_edit_proposer.dart';
 
@@ -314,6 +316,67 @@ void main() {
       expect(provider.cancellations, 1);
     },
   );
+
+  test('Stop frees a proposal while runtime admission is pending', () async {
+    final previous = LocalModelProvider.admission;
+    final admission = Completer<bool>();
+    final checking = Completer<void>();
+    LocalModelProvider.admission = (
+      permits: (_) {
+        checking.complete();
+        return admission.future;
+      },
+      canDispatch: (_) => true,
+    );
+    addTearDown(() => LocalModelProvider.admission = previous);
+    var sends = 0;
+    final retry = FakeProvider();
+    final held = LocalModelProvider(
+      const LocalModelConfig(),
+      client: MockClient((_) async {
+        sends++;
+        throw StateError('Cancelled request reached transport.');
+      }),
+    );
+    var first = true;
+    final proposer = SourceEditProposer(
+      createProvider: (_) => first ? held : retry,
+    );
+    Future<SourceEditProposal> request() => proposer.propose(
+      config: const LocalModelConfig(),
+      instruction: 'Change',
+      originals: originals,
+    );
+    final stopped = expectLater(
+      request(),
+      throwsA(
+        isA<StateError>().having(
+          (error) => error.message,
+          'message',
+          contains('cancelled'),
+        ),
+      ),
+    );
+    try {
+      await checking.future;
+      await proposer.cancel();
+      // The old poll must still be unresolved when a new proposal can start.
+      await stopped.timeout(const Duration(seconds: 5));
+      first = false;
+      final next = request();
+      admission.complete(true);
+      retry.stream.add(jsonEncode(response()));
+      await retry.stream.close();
+      expect((await next).changes.single.after, replacement);
+      expect(sends, 0);
+      expect(held.completedResponseModel, isNull);
+      expect(held.completedMetrics, isNull);
+    } finally {
+      if (!admission.isCompleted) admission.complete(false);
+      await held.cancel();
+      if (!retry.stream.isClosed) unawaited(retry.stream.close());
+    }
+  });
 
   test(
     'cancellation rejects late results and blocks concurrent requests',

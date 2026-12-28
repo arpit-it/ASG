@@ -247,6 +247,64 @@ void main() {
     });
   }
 
+  for (final lateError in [false, true]) {
+    testWidgets(
+      'Stop settles before a stalled body or deadline, late error=$lateError',
+      (tester) async {
+        final body = StreamController<List<int>>();
+        final client = HeaderOnlyClient(
+          http.StreamedResponse(body.stream, 200),
+        );
+        final provider = LocalModelProvider(
+          const LocalModelConfig(model: 'selected'),
+          client: client,
+          totalTimeout: const Duration(seconds: 1),
+        );
+        final output = <String>[];
+        final errors = <Object>[];
+        var done = false;
+        provider
+            .generateEvents('check')
+            .listen(
+              (event) {
+                if (event.text.isNotEmpty) output.add(event.text);
+              },
+              onError: errors.add,
+              onDone: () => done = true,
+            );
+        await tester.pump();
+        expect(body.hasListener, isTrue);
+        var aborted = false;
+        (client.request! as http.AbortableRequest).abortTrigger!.then(
+          (_) => aborted = true,
+        );
+        await provider.cancel();
+        await provider.cancel();
+        await tester.pump();
+        final settledAtStop = done;
+        await tester.pump(const Duration(seconds: 2));
+        if (lateError) {
+          body.addError(StateError('PRIVATE_LATE_BODY'));
+        } else {
+          body.add(
+            utf8.encode(
+              '{"model":"selected","choices":[{"message":{"content":"late"}}]}',
+            ),
+          );
+        }
+        unawaited(body.close());
+        await tester.pump();
+        expect(errors, isEmpty, reason: 'Stop must disarm the deadline.');
+        expect(settledAtStop, isTrue);
+        expect(aborted, isTrue);
+        expect(client.closes, 1);
+        expect(output, isEmpty);
+        expect(provider.completedResponseModel, isNull);
+        expect(provider.completedMetrics, isNull);
+      },
+    );
+  }
+
   for (final mode in ['progress', 'idle-gap', 'total-limit', 'cancel']) {
     testWidgets('nonstream JSON inactivity respects byte progress $mode', (
       tester,

@@ -71,6 +71,7 @@ class LocalModelProvider
   final Duration idleTimeout, totalTimeout;
   final http.Client _client;
   Completer<void>? _requestAbort;
+  final _activeOutputs = <void Function()>{};
   bool _cancelled = false;
   bool _clientClosed = false;
   ModelRuntimeMetrics? _completedMetrics;
@@ -95,13 +96,19 @@ class LocalModelProvider
     Timer? deadline;
     var finished = false;
 
-    void stopListening() {
-      if (!finished) {
-        _cancelled = true;
-        _closeClient();
-      }
+    void finish() {
+      if (finished) return;
       finished = true;
       deadline?.cancel();
+      _activeOutputs.remove(finish);
+      unawaited(output.close());
+    }
+
+    void stopListening() {
+      if (finished) return;
+      _cancelled = true;
+      finish();
+      _closeClient();
       // Keep the upstream error handler until pending reads unwind after client
       // closure. Cancelling its async generator during an awaited read can leave
       // late transport errors unhandled. Caller completion does not wait for it.
@@ -110,9 +117,8 @@ class LocalModelProvider
     output = StreamController<GenerationEvent>(
       onListen: () {
         if (_cancelled) {
-          finished = true;
           output.addError(_SafeModelFailure('Provider has been cancelled.'));
-          unawaited(output.close());
+          finish();
           return;
         }
         _completedResponseModel = null;
@@ -120,17 +126,17 @@ class LocalModelProvider
         _completedMetrics = null;
         _pendingMetrics = null;
         _transportSucceeded = false;
+        _activeOutputs.add(finish);
         deadline = Timer(totalTimeout, () {
           if (finished) return;
-          finished = true;
           _cancelled = true;
-          _closeClient();
           output.addError(
             TimeoutException(
               'Local model exceeded the total generation limit.',
             ),
           );
-          unawaited(output.close());
+          finish();
+          _closeClient();
         });
         _generateEvents(prompt).listen(
           (event) {
@@ -162,9 +168,7 @@ class LocalModelProvider
               _completedResponseModel = _pendingResponseModel;
               _completedMetrics = _pendingMetrics;
             }
-            finished = true;
-            deadline?.cancel();
-            unawaited(output.close());
+            finish();
           },
         );
       },
@@ -265,6 +269,7 @@ class LocalModelProvider
         _closeClient();
         rethrow;
       }
+      if (_cancelled) return;
       final data = _decodeResponse(body);
       final choice = _singleChoice(data['choices']);
       _validateFinishReason(choice['finish_reason']);
@@ -272,13 +277,11 @@ class LocalModelProvider
       if (content == null || content.trim().isEmpty) {
         throw _SafeModelFailure('Local model returned no text.');
       }
-      if (!_cancelled) {
-        _pendingMetrics = choice['finish_reason'] == 'stop'
-            ? ModelRuntimeMetrics.parse(data['metrics'], outputLimit: maxTokens)
-            : null;
-        yield GenerationEvent.text(content);
-        _transportSucceeded = true;
-      }
+      _pendingMetrics = choice['finish_reason'] == 'stop'
+          ? ModelRuntimeMetrics.parse(data['metrics'], outputLimit: maxTokens)
+          : null;
+      yield GenerationEvent.text(content);
+      _transportSucceeded = true;
       return;
     }
     var eventName = 'message';
@@ -480,6 +483,11 @@ class LocalModelProvider
     _pendingResponseModel = null;
     _completedMetrics = null;
     _pendingMetrics = null;
+    // Admission and network reads can outlive the abort. Settle callers now
+    // and keep listening upstream to absorb any late transport failures.
+    for (final finish in _activeOutputs.toList()) {
+      finish();
+    }
     _closeClient();
   }
 }
