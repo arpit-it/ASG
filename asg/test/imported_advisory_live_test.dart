@@ -37,6 +37,12 @@ void main() {
   }) async {
     // The operator assigns the exclusive runtime before opting into this test.
     if (live) {
+      // The widget binding returns HTTP 400 for every request by default.
+      final previous = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() {
+        HttpOverrides.global = previous;
+      });
       await checkSourceRequestLiveReadiness(
         timeout: const Duration(seconds: 3),
       );

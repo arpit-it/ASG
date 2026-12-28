@@ -1,0 +1,365 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+
+import 'dart:async';
+
+import 'package:asg/controllers/runtime_recovery_controller.dart';
+import 'package:asg/controllers/runtime_setup_controller.dart';
+import 'package:asg/models/local_model_config.dart';
+import 'package:asg/models/runtime_setup.dart';
+import 'package:asg/services/managed_runtime_service.dart';
+import 'package:asg/services/model_settings_store.dart';
+import 'package:asg/services/runtime_connection.dart';
+import 'package:asg/services/runtime_recovery.dart';
+import 'package:asg/services/runtime_setup_store.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'runtime_setup_save_confirmation_test.dart' show ConditionalRecords;
+import 'runtime_setup_test.dart' show FakeRuntimeHost;
+
+const _config = LocalModelConfig();
+const _saved = RuntimeSetup(
+  modelPath: '/models/Qwen3.8-27B-4bit',
+  python: '/venv/python',
+  backend: RuntimeBackend.mlx,
+);
+
+RuntimeHealth _ready({
+  String model = LocalModelConfig.defaultModel,
+  LoadedRuntimeDevice? device = LoadedRuntimeDevice.mlxMetal,
+  String? path,
+  bool busy = false,
+}) => RuntimeHealth(
+  ready: true,
+  detail: '',
+  model: model,
+  modelPath: path ?? _saved.modelPath,
+  loadedDevice: device,
+  idle: !busy,
+  requestActive: busy,
+);
+
+class _Host extends FakeRuntimeHost implements ManagedRuntimeService {
+  final requests = StreamController<void>.broadcast(sync: true);
+  @override
+  Stream<void> get stopRequests => requests.stream;
+  bool recovered = false, fail = false;
+  @override
+  bool loading = false;
+  @override
+  bool serviceLoading = false;
+  @override
+  Object? serviceIdentity;
+  int starts = 0;
+  @override
+  Future<void> restoreOwnership() async => ownsProcess = recovered;
+  @override
+  Future<void> start(RuntimeSetup setup, String modelId) async {
+    starts++;
+    if (fail) throw StateError('PRIVATE_PATH');
+    await super.start(setup, modelId);
+  }
+
+  @override
+  Future<void> stop() async {
+    await super.stop();
+    requests.add(null);
+  }
+}
+
+class _Recovery implements RuntimeRecovery {
+  RuntimeSetup? launch = _saved;
+  bool available = true, changed = false;
+  @override
+  Future<bool> portAvailable() async => available;
+  @override
+  Future<RuntimeSetup?> identity(String model) async => launch;
+  @override
+  Future<RuntimeSetup?> trusted(String model) async => changed ? null : launch;
+  @override
+  Future<void> remember(
+    RuntimeSetup setup,
+    String model,
+    LoadedRuntimeDevice device,
+  ) async {
+    launch = setup;
+  }
+}
+
+class _Connection extends RuntimeConnection {
+  RuntimeHealth report = const RuntimeHealth(ready: false, detail: 'offline');
+  Completer<void>? waiting;
+  @override
+  Future<RuntimeHealth> check(LocalModelConfig config) async {
+    await waiting?.future;
+    return report;
+  }
+}
+
+void main() {
+  late _Host host;
+  late _Recovery recovery;
+  late _Connection connection;
+  late ModelSettingsStore settings;
+  late RuntimeRecoveryController controller;
+  bool advertised = true;
+
+  setUp(() async {
+    host = _Host();
+    recovery = _Recovery();
+    connection = _Connection();
+    advertised = true;
+    settings = ModelSettingsStore(ConditionalRecords());
+    await settings.save(_config);
+    controller = RuntimeRecoveryController(
+      host: host,
+      settings: settings,
+      connection: connection,
+      recovery: recovery,
+      inventory: (_) async => advertised,
+      timeout: Duration.zero,
+    );
+    addTearDown(() async {
+      RuntimeRecoveryController.instance = null;
+      if (!controller.isDisposed) controller.dispose();
+      await host.requests.close();
+    });
+  });
+
+  test(
+    'stale Stop cannot end the replacement after an unexpected exit',
+    () async {
+      RuntimeRecoveryController.instance = controller;
+      final setup = RuntimeSetupController(
+        store: RuntimeSetupStore(settings.records),
+        modelStore: settings,
+        host: host,
+        connection: connection,
+      );
+      addTearDown(setup.dispose);
+      host.ownsProcess = true;
+      host.serviceIdentity = Object();
+      final oldStop = setup.stop;
+      host.serviceIdentity = Object();
+      await oldStop();
+      expect(host.ownsProcess, isTrue);
+      await setup.stop();
+      expect(host.ownsProcess, isFalse);
+    },
+  );
+
+  test(
+    'localhost requires verified readiness and cannot bypass Stop',
+    () async {
+      const alias = LocalModelConfig(baseUrl: 'http://localhost:8765/v1');
+      await settings.save(alias);
+      connection.report = _ready(device: LoadedRuntimeDevice.torchMps);
+      expect(await controller.permits(alias), isFalse);
+      connection.report = _ready();
+      expect(await controller.permits(alias), isTrue);
+      host.ownsProcess = true;
+      controller.initialize();
+      await host.stop();
+      expect(await controller.permits(alias), isFalse);
+    },
+  );
+
+  test('parent-bound process flag does not suppress health polling', () async {
+    RuntimeRecoveryController.instance = controller;
+    host.ownsProcess = true;
+    host.loading = true;
+    connection.report = _ready();
+    final setup = RuntimeSetupController(
+      store: RuntimeSetupStore(settings.records),
+      modelStore: settings,
+      host: host,
+      connection: connection,
+    );
+    addTearDown(setup.dispose);
+    await setup.refresh();
+    expect(setup.health.ready, isTrue);
+    await controller.check();
+    expect(controller.ready, isTrue);
+  });
+
+  test(
+    'Connect validates the new endpoint before replacing a working connection',
+    () async {
+      RuntimeRecoveryController.instance = controller;
+      final setup = RuntimeSetupController(
+        store: RuntimeSetupStore(settings.records),
+        modelStore: settings,
+        host: host,
+        connection: connection,
+      );
+      addTearDown(setup.dispose);
+      await settings.save(const LocalModelConfig(model: 'previous'));
+      connection.report = _ready(device: LoadedRuntimeDevice.torchMps);
+      await setup.connect(_config);
+      expect(setup.error, contains('Connection unchanged'));
+      expect(settings.load().model, 'previous');
+      connection.report = _ready();
+      advertised = false;
+      await setup.connect(_config);
+      expect(settings.load().model, 'previous');
+      advertised = true;
+      for (final address in [
+        'http://[::1]:8765/v1',
+        'http://localhost:8765/other',
+      ]) {
+        await setup.connect(LocalModelConfig(baseUrl: address));
+        expect(setup.error, contains('Connection unchanged'));
+        expect(settings.load().model, 'previous');
+      }
+      await setup.connect(_config);
+      expect(setup.error, isNull);
+      expect(controller.ready, isTrue);
+      expect(settings.load().model, _config.model);
+    },
+  );
+
+  test('overlapping checks launch once, timeout, retry and recover after later exit', () async {
+    await Future.wait([controller.check(), controller.check()]);
+    expect(host.starts, 1);
+    expect(controller.phase, RecoveryPhase.error);
+    expect(controller.message, contains('timed out'));
+    connection.report = _ready();
+    await controller.retry();
+    expect(await controller.permits(_config), isTrue);
+    expect(host.starts, 1);
+    host.ownsProcess = false;
+    connection.report = const RuntimeHealth(ready: false, detail: 'lost');
+    await controller.check();
+    await controller.check();
+    expect(host.starts, 2);
+  });
+
+  test(
+    'failed launch is bounded and hides private details until explicit retry',
+    () async {
+      host.fail = true;
+      await controller.check();
+      expect(controller.message, isNot(contains('PRIVATE_PATH')));
+      await controller.check();
+      expect(host.starts, 1);
+      host.fail = false;
+      await controller.retry();
+      expect(host.starts, 2);
+    },
+  );
+
+  test(
+    'authenticated loading service can be stopped before first connection save',
+    () async {
+      (settings.records as ConditionalRecords).cache.clear();
+      host.recovered = true;
+      host.serviceLoading = true;
+      controller.initialize();
+      await controller.check();
+      expect(host.ownsProcess, isTrue);
+      await host.stop();
+      host.recovered = false;
+      host.serviceLoading = false;
+      await controller.retry();
+      expect(controller.phase, RecoveryPhase.stopped);
+      expect(host.starts, 0);
+      connection.report = _ready();
+      await controller.connected();
+      expect(controller.ready, isTrue);
+      expect(host.ownsProcess, isFalse);
+    },
+  );
+
+  test('untrusted form, changed interpreter and occupied port never start a worker', () async {
+    recovery.launch = null;
+    await controller.check();
+    recovery.launch = _saved;
+    recovery.available = false;
+    await controller.check();
+    expect(controller.message, contains('occupied'));
+    recovery.available = true;
+    recovery.changed = true;
+    await controller.check();
+    expect(host.starts, 0);
+    expect(host.stops, 0);
+  });
+
+  test(
+    'managed checks refuse model, path, backend, phase or inventory mismatches',
+    () async {
+      for (final value in [
+        _ready(model: 'other'),
+        _ready(path: '/other'),
+        _ready(device: LoadedRuntimeDevice.torchMps),
+        _ready(device: null),
+        _ready(busy: true),
+      ]) {
+        connection.report = value;
+        expect(await controller.permits(_config), isFalse);
+      }
+      expect(controller.phase, RecoveryPhase.busy);
+      connection.report = _ready();
+      advertised = false;
+      expect(await controller.permits(_config), isFalse);
+      advertised = true;
+      expect(await controller.permits(_config), isTrue);
+      expect(
+        await controller.permits(const LocalModelConfig(model: 'other')),
+        isFalse,
+      );
+      expect(
+        await controller.permits(const LocalModelConfig(baseUrl: 'bad')),
+        isFalse,
+      );
+      expect(host.starts, 0);
+      expect(host.stops, 0);
+      expect(host.ownsProcess, isFalse);
+    },
+  );
+
+  test('manual startup retires an outstanding automatic launch', () async {
+    connection.waiting = Completer<void>();
+    final check = controller.check();
+    await Future<void>.delayed(Duration.zero);
+    controller.manualLaunch(true);
+    connection.waiting!.complete();
+    await check;
+    expect(host.starts, 0);
+    expect(await controller.permits(_config), isFalse);
+  });
+
+  test('disposed controller never starts or publishes a late result', () async {
+    connection.waiting = Completer<void>();
+    final check = controller.check();
+    await Future<void>.delayed(Duration.zero);
+    controller.dispose();
+    connection.waiting!.complete();
+    await check;
+    expect(host.starts, 0);
+    expect(controller.ready, isFalse);
+  });
+
+  test('setup reopens the exact checkpoint and keeps Stop suppression through polling', () async {
+    RuntimeRecoveryController.instance = controller;
+    final store = RuntimeSetupStore(settings.records);
+    await store.save(_saved);
+    final setup = RuntimeSetupController(
+      store: store,
+      modelStore: settings,
+      host: host,
+      connection: _Connection(),
+    );
+    addTearDown(setup.dispose);
+    setup.initialize();
+    await Future<void>.delayed(Duration.zero);
+    expect(setup.selected?.path, _saved.modelPath);
+    expect(host.starts, 0);
+    host.ownsProcess = true;
+    controller.initialize();
+    await controller.check();
+    await setup.stop();
+    await controller.check();
+    expect(controller.phase, RecoveryPhase.stopped);
+    expect(host.starts, 0);
+  });
+}

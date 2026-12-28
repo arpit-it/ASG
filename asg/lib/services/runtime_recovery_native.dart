@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:path_provider/path_provider.dart';
+
+import '../models/runtime_setup.dart';
+import '../models/structured_proposal_json.dart';
+import 'runtime_recovery.dart';
+
+RuntimeRecovery? createRuntimeRecovery() => Platform.isMacOS
+    ? NativeRuntimeRecovery(getApplicationSupportDirectory)
+    : null;
+
+class NativeRuntimeRecovery implements RuntimeRecovery {
+  NativeRuntimeRecovery(this.support);
+  final Future<Directory> Function() support;
+
+  @override
+  Future<bool> portAvailable() async {
+    try {
+      final probe = await ServerSocket.bind(InternetAddress.loopbackIPv4, 8765);
+      await probe.close();
+      return true;
+    } on SocketException {
+      return false;
+    }
+  }
+
+  Future<File> _file() async =>
+      File('${(await support()).path}/managed-launch-v1.json');
+
+  Future<String> _fingerprint(RuntimeSetup setup) async {
+    final python = File(setup.python);
+    if (!python.isAbsolute ||
+        !Directory(setup.modelPath).isAbsolute ||
+        await Directory(setup.modelPath).resolveSymbolicLinks() !=
+            setup.modelPath ||
+        !await python.exists() ||
+        await python.length() > 128 * 1024 * 1024) {
+      throw const FormatException(
+        'Choose an absolute Python executable and checkpoint.',
+      );
+    }
+    final digest = await sha256.bind(python.openRead()).first;
+    return sha256
+        .convert(
+          utf8.encode(
+            jsonEncode([
+              setup.python,
+              await python.resolveSymbolicLinks(),
+              digest.toString(),
+              setup.modelPath,
+              setup.backend.argument,
+            ]),
+          ),
+        )
+        .toString();
+  }
+
+  @override
+  Future<void> remember(
+    RuntimeSetup setup,
+    String model,
+    LoadedRuntimeDevice device,
+  ) async {
+    final backend = switch (device) {
+      LoadedRuntimeDevice.mlxMetal => RuntimeBackend.mlx,
+      LoadedRuntimeDevice.torchMps => RuntimeBackend.torch,
+      _ => throw const FormatException('Unsupported managed device.'),
+    };
+    final launch = RuntimeSetup(
+      python: setup.python,
+      modelPath: setup.modelPath,
+      backend: backend,
+    );
+    if (!Directory(launch.modelPath).isAbsolute) {
+      throw const FormatException('Choose an absolute checkpoint.');
+    }
+    // A manual start can use PATH. Keep its verified identity for reconnect,
+    // but never launch the previous same-name checkpoint or a PATH lookup.
+    String? fingerprint;
+    try {
+      fingerprint = await _fingerprint(launch);
+    } on FileSystemException {
+      // The verified process can outlive its interpreter on disk.
+    } on FormatException {
+      // Only an unambiguous interpreter may be started automatically.
+    }
+    final bytes = jsonEncode({
+      'model': model,
+      'launch': launch.toJson(),
+      'fingerprint': fingerprint,
+    });
+    final file = await _file();
+    final staging = await file.parent.createTemp('launch-');
+    final tmp = File('${staging.path}/config');
+    try {
+      await tmp.writeAsString(bytes, flush: true);
+      if ((await Process.run('/bin/chmod', ['600', tmp.path])).exitCode != 0) {
+        throw const FileSystemException('Could not protect the launch record.');
+      }
+      await tmp.rename(file.path);
+    } finally {
+      if (await tmp.exists()) await tmp.delete();
+      await staging.delete();
+    }
+    if (fingerprint == null) {
+      throw const FormatException('Automatic startup unavailable.');
+    }
+  }
+
+  @override
+  Future<RuntimeSetup?> trusted(String model) => _read(model, verify: true);
+
+  @override
+  Future<RuntimeSetup?> identity(String model) => _read(model, verify: false);
+
+  Future<RuntimeSetup?> _read(String model, {required bool verify}) async {
+    final file = await _file();
+    final type = await FileSystemEntity.type(file.path, followLinks: false);
+    if (type == FileSystemEntityType.notFound) return null;
+    if (type != FileSystemEntityType.file ||
+        (await file.stat()).mode & 0x3f != 0 ||
+        await file.length() > 65536) {
+      throw const FormatException('Invalid launch record.');
+    }
+    final raw = await file.readAsString();
+    rejectDuplicateJsonMembers(raw);
+    final record = jsonDecode(raw) as Map<String, dynamic>;
+    if (record['model'] != model) return null;
+    final launch = RuntimeSetup.fromJson(
+      record['launch'] as Map<String, dynamic>,
+    );
+    if (verify && record['fingerprint'] == null) return null;
+    if (launch.backend == RuntimeBackend.auto ||
+        !Directory(launch.modelPath).isAbsolute ||
+        (verify && record['fingerprint'] != await _fingerprint(launch))) {
+      throw const FormatException('Managed runtime changed.');
+    }
+    return launch;
+  }
+}

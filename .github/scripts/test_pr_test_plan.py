@@ -833,6 +833,36 @@ class CandidateAcceptanceRoutingTests(Fixture):
             self.assertIn(planner.CANDIDATE_PURE_TEST[4:], plan['flutter_vm'])
             self.assertNotIn(consumer[4:], plan['flutter_vm'])
 
+    def test_initial_journal_requires_exact_pair_and_candidate_coverage(self):
+        import hashlib
+        path = planner.INITIAL_JOURNAL
+        old, new = 'original fixture\n', 'explicit task fixture\n'
+        for item in (planner.CANDIDATE_PURE_TEST, planner.CANDIDATE_PURE_FIXTURE):
+            self.write(item)
+        self.write(path, old)
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        self.write(path, new)
+        self.commit()
+        pins = {path: hashlib.sha256(new.encode()).hexdigest()}
+        with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', pins), patch.object(
+                planner, 'CANDIDATE_NATIVE_BYTES', pins), patch.object(
+                planner, 'INITIAL_JOURNAL_BASE', hashlib.sha256(old.encode()).hexdigest()):
+            with self.assertRaisesRegex(planner.Refused, 'selected pure recovery'):
+                self.plan()
+            self.configure(flutter=[planner.CANDIDATE_PURE_TEST])
+            self.commit()
+            plan = self.plan()
+            self.assertIn(planner.CANDIDATE_PURE_TEST[4:], plan['flutter_vm'])
+            self.assertIn(path[4:], plan['format'])
+            with patch.object(planner, 'INITIAL_JOURNAL_BASE', '0' * 64):
+                with self.assertRaisesRegex(planner.Refused, 'journal baseline'):
+                    self.plan()
+            self.write(path, new + '// unreviewed\n')
+            self.commit()
+            with self.assertRaisesRegex(planner.Refused, 'Native acceptance bytes'):
+                self.plan()
+
     def test_changed_candidate_native_refuses(self):
         pins = self.prepare_candidate()
         self.write(self.native, '// altered native\n')

@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 
 import '../controllers/runtime_setup_controller.dart';
+import '../controllers/runtime_recovery_controller.dart';
 import '../controllers/model_catalog_controller.dart';
 import '../models/model_catalog.dart';
 import 'model_catalog_screen.dart';
@@ -297,27 +298,53 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
           padding: const EdgeInsets.all(20),
           children: [
             section('Local inference', [
-              Row(
-                children: [
-                  Icon(
-                    controller.health.ready
-                        ? Icons.check_circle_outline
-                        : Icons.power_settings_new,
-                    color: controller.health.ready ? Colors.greenAccent : null,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
+              if (!controller.managedLoading)
+                Row(
+                  children: [
+                    Icon(
                       controller.health.ready
-                          ? 'Runtime reports ready'
-                          : 'Runtime not ready',
+                          ? Icons.check_circle_outline
+                          : Icons.power_settings_new,
+                      color: controller.health.ready
+                          ? Colors.greenAccent
+                          : null,
                     ),
-                  ),
-                ],
-              ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        controller.health.ready
+                            ? 'Runtime reports ready'
+                            : 'Runtime not ready',
+                      ),
+                    ),
+                  ],
+                ),
               const SizedBox(height: 12),
-              Text(controller.health.detail),
-              if (controller.health.ready) ...[
+              if (!controller.managedLoading) Text(controller.health.detail),
+              if (controller.recovery case final recovery?)
+                ListenableBuilder(
+                  listenable: recovery,
+                  builder: (context, _) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        controller.managedLoading &&
+                                recovery.phase != RecoveryPhase.error
+                            ? 'Loading selected model…'
+                            : recovery.message,
+                      ),
+                      if (recovery.phase == RecoveryPhase.error)
+                        TextButton(
+                          onPressed: recovery.retry,
+                          child: const Text('Retry connection'),
+                        ),
+                      const Text(
+                        'Starting a model with an absolute Python path enables automatic startup after verification. The service stays running when ASG quits. Stop pauses it until the next launch.',
+                      ),
+                    ],
+                  ),
+                ),
+              if (!controller.managedLoading && controller.health.ready) ...[
                 const SizedBox(height: 8),
                 Text(switch (controller.health.model) {
                   final id when id == null || id.trim().isEmpty =>
@@ -328,11 +355,12 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                 }),
               ],
               const SizedBox(height: 8),
-              Text(
-                controller.health.loadedDevice == null
-                    ? 'Loaded backend/device: unknown. No device or memory adequacy check.'
-                    : 'Runtime reports loaded backend/device: ${controller.health.loadedDevice!.label}. Memory adequacy is not verified.',
-              ),
+              if (!controller.managedLoading)
+                Text(
+                  controller.health.loadedDevice == null
+                      ? 'Loaded backend/device: unknown. No device or memory adequacy check.'
+                      : 'Runtime reports loaded backend/device: ${controller.health.loadedDevice!.label}. Memory adequacy is not verified.',
+                ),
               const SizedBox(height: 12),
               Wrap(
                 spacing: 12,

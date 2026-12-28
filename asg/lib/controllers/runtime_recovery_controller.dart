@@ -1,0 +1,319 @@
+// SPDX-License-Identifier: MPL-2.0
+// Copyright 2026 Arpit Sinha
+
+import 'dart:async';
+
+import '../models/local_model_config.dart';
+import '../models/runtime_setup.dart';
+import '../services/managed_runtime_service.dart';
+import '../services/model_inventory.dart';
+import '../services/model_settings_store.dart';
+import '../services/runtime_connection.dart';
+import '../services/runtime_host.dart';
+import '../services/runtime_recovery.dart';
+import 'base_controller.dart';
+
+enum RecoveryPhase {
+  checking,
+  starting,
+  loading,
+  connecting,
+  ready,
+  busy,
+  stopped,
+  error,
+}
+
+/// App lifetime only. Never resume a generation, project task or outstanding edit.
+class RuntimeRecoveryController extends BaseController {
+  RuntimeRecoveryController({
+    required this.host,
+    required this.settings,
+    required this.recovery,
+    RuntimeConnection? connection,
+    this.inventory = ModelInventory.advertises,
+    this.timeout = const Duration(minutes: 3),
+    this.interval = const Duration(seconds: 4),
+  }) : connection = connection ?? RuntimeConnection();
+
+  static RuntimeRecoveryController? instance;
+  final RuntimeHost host;
+  final ModelSettingsStore settings;
+  final RuntimeRecovery recovery;
+  final RuntimeConnection connection;
+  final Future<bool> Function(LocalModelConfig) inventory;
+  final Duration timeout, interval;
+  RecoveryPhase phase = RecoveryPhase.checking;
+  String message = 'Checking local runtime…';
+  String? _verified;
+  int _generation = 0;
+  Future<void>? _pending;
+  bool _attempted = false, _stopped = false, _manual = false;
+  ManagedRuntimeService get service => host as ManagedRuntimeService;
+  bool get launching => phase == RecoveryPhase.starting;
+  bool get loading => _manual || launching || phase == RecoveryPhase.loading;
+
+  void manualLaunch(bool active) {
+    if (isDisposed || active == _manual) return;
+    _manual = active;
+    _generation++;
+    if (active) {
+      _set(RecoveryPhase.starting, 'Starting selected runtime…');
+    } else if (_stopped) {
+      _set(RecoveryPhase.stopped, 'Stopped. Use runtime setup to start again.');
+    } else {
+      _set(RecoveryPhase.checking, 'Checking local runtime…');
+      unawaited(check());
+    }
+  }
+
+  Future<void> connected() async {
+    if (isDisposed) return;
+    _generation++;
+    _stopped = false;
+    _deadline = null;
+    _set(RecoveryPhase.connecting, 'Verifying saved connection…');
+    await _pending;
+    await check();
+  }
+
+  Timer? _timer;
+  StreamSubscription<void>? _stop;
+  DateTime? _deadline;
+  bool _managed(Uri endpoint) =>
+      const {'127.0.0.1', 'localhost', '::1'}.contains(endpoint.host) &&
+      endpoint.port == 8765;
+  bool _supportedEndpoint(Uri endpoint) =>
+      _managed(endpoint) && endpoint.path == '/v1/' && endpoint.host != '::1';
+
+  bool get ready => phase == RecoveryPhase.ready;
+  bool _matches(
+    LocalModelConfig config,
+    RuntimeHealth result,
+    RuntimeSetup? target,
+  ) =>
+      result.ready &&
+      result.model == config.model &&
+      result.loadedDevice != null &&
+      (config.model != LocalModelConfig.defaultModel ||
+          result.loadedDevice == LoadedRuntimeDevice.mlxMetal) &&
+      result.matchesManagedBackend(target?.backend ?? RuntimeBackend.auto) &&
+      (target == null || target.modelPath == result.modelPath);
+
+  Future<bool> canConnect(LocalModelConfig config, RuntimeHealth result) async {
+    if (!_managed(config.endpoint)) return true;
+    if (!_supportedEndpoint(config.endpoint)) return false;
+    try {
+      final target = await recovery.identity(config.model);
+      return !isDisposed &&
+          result.idle &&
+          _matches(config, result, target) &&
+          await inventory(config);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> permits(LocalModelConfig config) async {
+    if (isDisposed) return false;
+    try {
+      if (!_managed(config.endpoint)) return true;
+      if (_manual || _stopped) return false;
+      // Check again between consecutive requests, even after a busy poll.
+      await check();
+      if (isDisposed || !ready || config.model != _verified) return false;
+      final active = settings.load();
+      return active.model == _verified && active.endpoint == config.endpoint;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void initialize() {
+    if (_timer != null || isDisposed) return;
+    _stop = service.stopRequests.listen((_) {
+      _generation++;
+      _stopped = true;
+      _set(RecoveryPhase.stopped, 'Stopped. Use runtime setup to start again.');
+    });
+    _timer = Timer.periodic(interval, (_) => unawaited(check()));
+    unawaited(check());
+  }
+
+  void _set(RecoveryPhase next, String detail) {
+    if (isDisposed || (phase == next && message == detail)) return;
+    phase = next;
+    message = detail;
+    update();
+  }
+
+  void _error(String reason) => _set(RecoveryPhase.error, reason);
+
+  Future<void> retry() async {
+    if (_manual || _stopped || isDisposed) return;
+    await _pending;
+    if (_manual || _stopped || isDisposed) return;
+    _attempted = false;
+    _deadline = null;
+    _set(RecoveryPhase.checking, 'Checking local runtime…');
+    await check();
+  }
+
+  Future<void> remember(
+    RuntimeSetup setup,
+    String model,
+    LoadedRuntimeDevice device,
+  ) async {
+    if (isDisposed || !host.ownsProcess) return;
+    _generation++;
+    _stopped = false;
+    _attempted = false;
+    _deadline = null;
+    _set(RecoveryPhase.connecting, 'Verifying managed runtime…');
+    await recovery.remember(setup, model, device);
+    await check();
+  }
+
+  void _loading() {
+    _deadline ??= DateTime.now().add(timeout);
+    if (!DateTime.now().isBefore(_deadline!)) {
+      _error('Runtime startup timed out. Check setup, stop or retry.');
+    } else {
+      _set(RecoveryPhase.loading, 'Loading saved model…');
+    }
+  }
+
+  Future<void> check() {
+    if (_manual || _stopped || isDisposed) return Future.value();
+    return _pending ??= _check().whenComplete(() => _pending = null);
+  }
+
+  Future<void> _check() async {
+    final generation = _generation;
+    bool current() => !isDisposed && !_stopped && generation == _generation;
+    try {
+      // A quit during loading may precede the very first connection save.
+      if (!host.ownsProcess) {
+        await service.restoreOwnership();
+        if (!current()) return;
+      }
+      if (service.serviceLoading) {
+        _loading();
+        return;
+      }
+      final saved = settings.loadForUpdate();
+      final config = saved.config;
+      bool valid() =>
+          current() && settings.loadForUpdate().record == saved.record;
+      if (!_supportedEndpoint(config.endpoint)) {
+        _error('Choose a local model in runtime setup.');
+        return;
+      }
+      final result = await connection.check(config);
+      if (!valid()) return;
+      final target = saved.record == null
+          ? null
+          : await recovery.identity(config.model);
+      if (!valid()) return;
+      if (result.ready) {
+        if (!_matches(config, result, target)) {
+          _error('Different model, checkpoint or device. Check runtime setup.');
+          return;
+        }
+        if (result.requestActive) {
+          _set(RecoveryPhase.busy, 'Local model busy.');
+          return;
+        }
+        if (!ready) {
+          _set(RecoveryPhase.connecting, 'Verifying model inventory…');
+        }
+        final advertised = result.idle && await inventory(config);
+        if (!valid()) return;
+        if (!advertised) {
+          _error('Cannot verify an idle model and matching inventory. Retry.');
+          return;
+        }
+        _verified = config.model;
+        _attempted = false;
+        _deadline = null;
+        _set(
+          RecoveryPhase.ready,
+          'Ready · ${config.model} · ${result.loadedDevice!.label}',
+        );
+        return;
+      }
+      _verified = null;
+      if (host.ownsProcess) {
+        _loading();
+        return;
+      }
+      if (target == null) {
+        _error(
+          'Start the saved model once in setup to enable automatic startup.',
+        );
+        return;
+      }
+      if (_attempted) {
+        _error('Runtime disconnected. Check setup and retry.');
+        return;
+      }
+      if (host.working) {
+        _set(RecoveryPhase.checking, 'Waiting for runtime setup…');
+        return;
+      }
+      if (!await recovery.portAvailable()) {
+        if (valid()) {
+          _error('Local port occupied. Check the service before retrying.');
+        }
+        return;
+      }
+      if (!valid() || host.working || host.ownsProcess) return;
+      _attempted = true;
+      _set(RecoveryPhase.starting, 'Starting saved runtime…');
+      if (!valid()) return;
+      final candidates = await host.scan(target.modelPath);
+      if (!valid()) return;
+      final trusted = await recovery.trusted(config.model);
+      if (!valid()) return;
+      if (trusted == null ||
+          trusted.modelPath != target.modelPath ||
+          trusted.python != target.python ||
+          trusted.backend != target.backend ||
+          (config.model == LocalModelConfig.defaultModel &&
+              trusted.backend != RuntimeBackend.mlx)) {
+        _error('Saved runtime changed. Check setup and retry.');
+        return;
+      }
+      final exact = candidates.where(
+        (c) => c.path == trusted.modelPath && c.name == config.model,
+      );
+      if (exact.length != 1 ||
+          !exact.single.supported ||
+          exact.single.formatIssue(trusted.backend) != null) {
+        _error('Saved checkpoint changed. Scan and select it again.');
+        return;
+      }
+      if (host.ownsProcess || host.working || !valid()) return;
+      await host.start(trusted, config.model);
+      if (!current()) {
+        if (_stopped && host.ownsProcess) await host.stop();
+        return;
+      }
+      _loading();
+    } catch (_) {
+      if (current()) {
+        _error(
+          'Could not restore runtime. Check Python, checkpoint and port, then retry.',
+        );
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    unawaited(_stop?.cancel());
+    connection.close();
+    super.dispose();
+  }
+}
