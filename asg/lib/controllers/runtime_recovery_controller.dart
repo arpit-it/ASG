@@ -139,7 +139,7 @@ class RuntimeRecoveryController extends BaseController {
     if (!_supportedEndpoint(config.endpoint)) return false;
     try {
       final current = captureConnectionGuard(config);
-      final target = await recovery.identity(config.model);
+      final target = (await recovery.identity(config.model))?.setup;
       return current() &&
           result.idle &&
           _matches(config, result, target) &&
@@ -287,9 +287,12 @@ class RuntimeRecoveryController extends BaseController {
       }
       final result = await connection.check(config);
       if (!valid()) return;
-      final target = saved.record == null
+      final identity = saved.record == null
           ? null
           : await recovery.identity(config.model);
+      final target = identity?.setup;
+      const reconnectOnly =
+          'Automatic startup is off. Start with an absolute Python path in Runtime setup when the port is free.';
       if (!valid()) return;
       if (result.ready) {
         if (!_matches(config, result, target)) {
@@ -326,6 +329,8 @@ class RuntimeRecoveryController extends BaseController {
           RecoveryPhase.ready,
           needsSetup
               ? '$status. Automatic startup is off. Start once in Runtime setup when the port is free.'
+              : identity?.hasFingerprint == false
+              ? '$status. $reconnectOnly'
               : status,
         );
         return;
@@ -339,6 +344,10 @@ class RuntimeRecoveryController extends BaseController {
         _error(
           'Start the saved model once in setup to enable automatic startup.',
         );
+        return;
+      }
+      if (identity?.hasFingerprint == false) {
+        _error(reconnectOnly);
         return;
       }
       if (_attempted) {

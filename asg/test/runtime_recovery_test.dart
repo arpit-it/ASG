@@ -86,13 +86,18 @@ class _Host extends FakeRuntimeHost implements ManagedRuntimeService {
 
 class _Recovery implements RuntimeRecovery {
   RuntimeSetup? launch = _saved;
-  bool available = true, changed = false;
+  bool available = true, changed = false, fingerprint = true;
   @override
   Future<bool> portAvailable() async => available;
   @override
-  Future<RuntimeSetup?> identity(String model) async => launch;
+  Future<RuntimeLaunchIdentity?> identity(String model) async {
+    final value = launch;
+    return value == null ? null : (setup: value, hasFingerprint: fingerprint);
+  }
+
   @override
-  Future<RuntimeSetup?> trusted(String model) async => changed ? null : launch;
+  Future<RuntimeSetup?> trusted(String model) async =>
+      changed || !fingerprint ? null : launch;
   @override
   Future<void> remember(
     RuntimeSetup setup,
@@ -180,6 +185,32 @@ void main() {
     expect(controller.ready, isTrue);
     expect(controller.message, isNot(contains('Automatic startup is off')));
   });
+
+  test(
+    'reconnect-only identity retains the path and warns before a disconnect',
+    () async {
+      recovery.fingerprint = false;
+      connection.report = _ready();
+      expect(await controller.permits(_config), isTrue);
+      expect(controller.message, contains('Automatic startup is off'));
+      expect(controller.message, contains('absolute Python'));
+
+      connection.report = _ready(path: '/other');
+      expect(await controller.permits(_config), isFalse);
+      expect(controller.message, contains('Different model'));
+
+      connection.report = const RuntimeHealth(ready: false, detail: 'offline');
+      await controller.check();
+      expect(controller.message, contains('absolute Python'));
+      expect(host.scans, 0);
+      expect(host.starts, 0);
+
+      recovery.fingerprint = true;
+      connection.report = _ready();
+      expect(await controller.permits(_config), isTrue);
+      expect(controller.message, isNot(contains('Automatic startup is off')));
+    },
+  );
 
   for (final detached in [true, false]) {
     final source = detached ? 'detached worker' : 'parent-bound worker';

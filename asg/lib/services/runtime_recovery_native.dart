@@ -123,12 +123,17 @@ class NativeRuntimeRecovery implements RuntimeRecovery {
   }
 
   @override
-  Future<RuntimeSetup?> trusted(String model) => _read(model, verify: true);
+  Future<RuntimeSetup?> trusted(String model) async =>
+      (await _read(model, verify: true))?.setup;
 
   @override
-  Future<RuntimeSetup?> identity(String model) => _read(model, verify: false);
+  Future<RuntimeLaunchIdentity?> identity(String model) =>
+      _read(model, verify: false);
 
-  Future<RuntimeSetup?> _read(String model, {required bool verify}) async {
+  Future<RuntimeLaunchIdentity?> _read(
+    String model, {
+    required bool verify,
+  }) async {
     final file = await _file();
     final type = await FileSystemEntity.type(file.path, followLinks: false);
     if (type == FileSystemEntityType.notFound) return null;
@@ -150,12 +155,18 @@ class NativeRuntimeRecovery implements RuntimeRecovery {
     final launch = RuntimeSetup.fromJson(
       record['launch'] as Map<String, dynamic>,
     );
-    if (verify && record['fingerprint'] == null) return null;
+    final fingerprint = record['fingerprint'];
+    if (fingerprint != null &&
+        (fingerprint is! String ||
+            !RegExp(r'^[0-9a-f]{64}$').hasMatch(fingerprint))) {
+      throw const FormatException('Invalid launch fingerprint.');
+    }
+    if (verify && fingerprint == null) return null;
     if (launch.backend == RuntimeBackend.auto ||
         !Directory(launch.modelPath).isAbsolute ||
-        (verify && record['fingerprint'] != await _fingerprint(launch))) {
+        (verify && fingerprint != await _fingerprint(launch))) {
       throw const FormatException('Managed runtime changed.');
     }
-    return launch;
+    return (setup: launch, hasFingerprint: fingerprint != null);
   }
 }

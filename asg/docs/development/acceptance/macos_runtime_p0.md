@@ -769,3 +769,29 @@ only the isolated profile had a launch record. A managed start from
 the intended profile is still required when its port is free. Dedicated
 two-instance packaged Stop, post-reboot launch and the restored Planner
 consent workflow remain open.
+
+## Connection and startup eligibility
+
+[PR #1617](https://github.com/arpit-it/ASG/pull/1617) at
+077b760cfc065493be2a5508abe5877d3fc2c781 had a [COMMENTED author review](https://github.com/arpit-it/ASG/pull/1617#pullrequestreview-6531450453)
+with a distinct local review verdict. [Actions 52310363340](https://github.com/arpit-it/ASG/actions/runs/52310363340)
+passed scope 161779157746, focused 161780269809, Flutter 161782014659
+and Python 161782014753. Both manual full jobs skipped. Signed main
+bf46b3e4f15b945e851cf2d1650e0c4160335235 matched the tested tree and
+[main builds passed](https://github.com/arpit-it/ASG/actions/runs/52311374685/job/161782557077).
+
+On that revision, an isolated controller with a saved connection and
+no local launch record reported Ready with automatic startup off.
+The original MLX/Metal worker returned 29 for 13 + 16 with the exact
+Qwen3.8-27B-4bit response ID. The profile remained empty. The native
+scan found one compatible checkpoint. Three shards covered 2,180 tensor
+entries with consistent offsets. Two device discovery runs reported
+Metal ready and no missing MLX dependencies. Neither probe loaded weights
+or restarted the worker. Packaged peer Stop and post-reboot acceptance
+remain pending.
+
+A separate launch record can retain the exact checkpoint after a manual
+start without an absolute interpreter. Test that this still constrains
+a connection, displays setup guidance and avoids scanning or starting
+a worker on disconnect. A saved fingerprint still requires validation
+before any automatic launch.
