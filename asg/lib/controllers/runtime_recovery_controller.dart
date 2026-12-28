@@ -13,6 +13,12 @@ import '../services/runtime_host.dart';
 import '../services/runtime_recovery.dart';
 import 'base_controller.dart';
 
+typedef _RefusalContext = ({
+  String? record,
+  Object? worker,
+  RuntimeSetup target,
+});
+
 enum RecoveryPhase {
   checking,
   starting,
@@ -50,6 +56,7 @@ class RuntimeRecoveryController extends BaseController {
   ({Uri endpoint, String model, Object? worker})? _verified;
   int _generation = 0;
   Future<void>? _pending;
+  _RefusalContext? _refusal;
   bool _attempted = false, _stopped = false, _manual = false;
   ManagedRuntimeService get service => host as ManagedRuntimeService;
   bool get launching => phase == RecoveryPhase.starting;
@@ -191,8 +198,10 @@ class RuntimeRecoveryController extends BaseController {
     unawaited(check());
   }
 
-  void _set(RecoveryPhase next, String detail) {
-    if (isDisposed || (phase == next && message == detail)) return;
+  void _set(RecoveryPhase next, String detail, {_RefusalContext? refusal}) {
+    if (isDisposed) return;
+    _refusal = refusal;
+    if (phase == next && message == detail) return;
     phase = next;
     message = detail;
     update();
@@ -245,6 +254,15 @@ class RuntimeRecoveryController extends BaseController {
   Future<void> check() {
     if (_manual || _stopped || isDisposed) return Future.value();
     return _pending ??= _check().whenComplete(() => _pending = null);
+  }
+
+  Future<RuntimeSetup?> _trustedLaunch(String model) async {
+    try {
+      return await recovery.trusted(model);
+    } on FormatException {
+      // A changed interpreter fails fingerprint verification.
+      return null;
+    }
   }
 
   Future<void> _check() async {
@@ -351,6 +369,17 @@ class RuntimeRecoveryController extends BaseController {
         return;
       }
       if (_attempted) {
+        // Polling an offline endpoint adds no new information about a
+        // rejected launch. Keep the remedy until its context changes.
+        final refusal = _refusal;
+        if (refusal != null &&
+            refusal.record == saved.record &&
+            refusal.target.modelPath == target.modelPath &&
+            refusal.target.python == target.python &&
+            refusal.target.backend == target.backend &&
+            _sameWorker(refusal.worker)) {
+          return;
+        }
         _error('Runtime disconnected. Check setup and retry.');
         return;
       }
@@ -370,7 +399,12 @@ class RuntimeRecoveryController extends BaseController {
       if (!valid()) return;
       final candidates = await host.scan(target.modelPath);
       if (!valid()) return;
-      final trusted = await recovery.trusted(config.model);
+      void refuse(String detail) => _set(
+        RecoveryPhase.error,
+        detail,
+        refusal: (record: saved.record, worker: worker, target: target),
+      );
+      final trusted = await _trustedLaunch(config.model);
       if (!valid()) return;
       if (trusted == null ||
           trusted.modelPath != target.modelPath ||
@@ -378,7 +412,7 @@ class RuntimeRecoveryController extends BaseController {
           trusted.backend != target.backend ||
           (config.model == LocalModelConfig.defaultModel &&
               trusted.backend != RuntimeBackend.mlx)) {
-        _error('Saved runtime changed. Check setup and retry.');
+        refuse('Saved runtime changed. Check setup and retry.');
         return;
       }
       final exact = candidates.where(
@@ -387,7 +421,7 @@ class RuntimeRecoveryController extends BaseController {
       if (exact.length != 1 ||
           !exact.single.supported ||
           exact.single.formatIssue(trusted.backend) != null) {
-        _error('Saved checkpoint changed. Scan and select it again.');
+        refuse('Saved checkpoint changed. Scan and select it again.');
         return;
       }
       if (host.ownsProcess || host.working || !valid()) return;
