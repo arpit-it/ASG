@@ -66,6 +66,14 @@ class _SetupConnection extends fixture.SuppliedConnection {
 
 class _SelectionHost extends _SetupHost {
   final records = fixture.ConditionalRecords();
+  final discoveries = <String>[];
+
+  @override
+  Future<Never> discover(String python) async {
+    discoveries.add(python);
+    throw StateError('Mock offline inspection');
+  }
+
   int folders = 0, interpreters = 0;
   bool failScan = false;
   Completer<String?>? pending;
@@ -142,6 +150,71 @@ VoidCallback _picker(WidgetTester t, String tooltip) => t
     .onPressed!;
 
 void main() {
+  for (final label in ['Save runtime setup', 'Inspect capabilities']) {
+    final saving = label == 'Save runtime setup';
+    for (final change in [
+      'Python executable',
+      'reverted',
+      'backend',
+      if (saving) ...[
+        'Model folder / local repository',
+        'Model repository',
+        'Revision / branch',
+        'Download parent folder',
+      ],
+    ]) {
+      testWidgets('queued setup $label expires after $change', (t) async {
+        final host = _SelectionHost();
+        final setup = await _showSelection(t, host);
+        if ([
+          'Model repository',
+          'Revision / branch',
+          'Download parent folder',
+        ].contains(change)) {
+          await t.tap(find.text('Repository'));
+          await t.pumpAndSettle();
+        }
+        final old = _scanAction(t, label);
+        final field = ['backend', 'reverted'].contains(change)
+            ? 'Python executable'
+            : change;
+        final input = t
+            .widget<TextField>(
+              find.byWidgetPredicate(
+                (w) => w is TextField && w.decoration?.labelText == field,
+              ),
+            )
+            .controller!;
+        if (change == 'backend') {
+          await t.tap(find.byType(DropdownButtonFormField<RuntimeBackend>));
+          await t.pumpAndSettle();
+          await t.tap(find.text(RuntimeBackend.torch.label).last);
+          await t.pumpAndSettle();
+        } else {
+          final original = input.text;
+          input.text = change == 'Model repository'
+              ? 'owner/replaced'
+              : 'replacement';
+          if (change == 'reverted') input.text = original;
+        }
+        old();
+        await t.pumpAndSettle();
+        expect(host.records.writes, 0);
+        expect(host.discoveries, isEmpty);
+        expect(setup.error, isNull);
+        final current = _scanAction(t, label);
+        input.selection = const TextSelection.collapsed(offset: 0);
+        current();
+        await t.pumpAndSettle();
+        expect(host.records.writes, saving ? 1 : 0);
+        expect(
+          host.discoveries,
+          saving ? isEmpty : [RuntimeSetup.pythonExecutable(input.text)],
+        );
+      });
+    }
+  }
+
   for (final change in ['folder', 'reverted', 'source']) {
     testWidgets('queued local scan expires after $change', (t) async {
       final host = _SelectionHost();
