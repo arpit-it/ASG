@@ -347,32 +347,29 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
             if (controller.host.supported) ...[
               section('1 · Select model files', [
                 OutlinedButton.icon(
-                  onPressed: controller.busy
-                      ? null
-                      : () async {
-                          final choice =
-                              await Navigator.push<ModelCatalogChoice>(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => ModelCatalogScreen(
-                                    controller:
-                                        widget.createCatalog?.call() ??
-                                        ModelCatalogController(
-                                          inspectRunning: controller
-                                              .inspectRunningCatalogModel,
-                                        ),
-                                  ),
-                                ),
-                              );
-                          if (!mounted || choice == null || controller.busy) {
-                            return;
-                          }
-                          setState(() {
-                            changeSource(ModelSource.remote);
-                            repository.text = choice.entry.repository;
-                            revision.text = choice.metadata.revision;
-                          });
-                        },
+                  onPressed: _setupAction(() async {
+                    final owner = controller;
+                    final createCatalog = widget.createCatalog;
+                    final choice = await Navigator.push<ModelCatalogChoice>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ModelCatalogScreen(
+                          controller:
+                              createCatalog?.call() ??
+                              ModelCatalogController(
+                                inspectRunning:
+                                    owner.inspectRunningCatalogModel,
+                              ),
+                        ),
+                      ),
+                    );
+                    if (choice == null || !_currentSetup(owner)) return;
+                    setState(() {
+                      changeSource(ModelSource.remote);
+                      repository.text = choice.entry.repository;
+                      revision.text = choice.metadata.revision;
+                    });
+                  }),
                   icon: const Icon(Icons.manage_search),
                   label: const Text('Browse coding models for this computer'),
                 ),
