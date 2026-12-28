@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sembast/sembast_io.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:asg/controllers/app_workspace_controller.dart';
 import 'package:asg/controllers/studio_session_controller.dart';
@@ -17,13 +18,16 @@ import 'package:asg/services/record_storage.dart';
 import 'package:asg/services/application_editor.dart';
 import 'package:asg/services/application_store.dart';
 import 'package:asg/services/model_provider.dart';
+import 'package:asg/services/studio_database.dart';
 import 'package:asg/services/studio_store.dart';
 import 'package:asg/services/studio_session_store.dart';
 import 'package:asg/views/live_application_view.dart';
 import 'package:asg/views/studio_app.dart';
 import 'package:asg/views/project_workspace.dart';
 
+import 'initial_request_live_readiness_test.dart' show readyLiveMetadataClient;
 import 'live_model_config.dart';
+import 'streaming_model_test.dart' show frame, sseClient;
 
 const project = StudioProject(
   id: 'live-test',
@@ -97,6 +101,158 @@ class HeldApplicationReply implements ModelProvider {
 
   @override
   Future<void> cancel() async {}
+}
+
+Stream<List<int>> _prototypeReply(String model) async* {
+  for (final text in [
+    '{"summary":"Changed the title ',
+    'and theme.","edits":[{"op":"setTitle","value":"Updated Demo"},'
+        '{"op":"setTheme","value":"green"}]}',
+  ]) {
+    yield utf8.encode(
+      frame('message', {
+        'model': model,
+        'choices': [
+          {
+            'delta': {'content': text},
+          },
+        ],
+      }),
+    );
+  }
+  yield utf8.encode('data: [DONE]\n\n');
+}
+
+Future<void> _exercisePrototype({
+  required bool live,
+  bool mismatch = false,
+}) async {
+  const instruction =
+      'Change only the application title to Updated Demo and theme to green. Keep the existing elements.';
+  final root = await Directory.systemTemp.createTemp('asg-prototype-reopen-');
+  addTearDown(() => root.delete(recursive: true));
+  final preferences = await SharedPreferences.getInstance();
+  final expected = <String, String>{};
+  final appKey = 'studio.application.v1.${project.id}';
+  var requests = 0;
+  for (final reopen in [false, true]) {
+    final db = await databaseFactoryIo.openDatabase('${root.path}/studio.db');
+    try {
+      final records = await StudioDatabase.migrate(db, preferences);
+      final store = ApplicationStore(records);
+      final starter = store.starter(project);
+      if (!reopen) {
+        await selectLiveModel(
+          records,
+          createMetadataClient: live ? null : readyLiveMetadataClient,
+        );
+        await StudioStore(records).save([project]);
+        await store.saveInitial(
+          project.id,
+          ApplicationSnapshot(starter, const [], 1),
+        );
+        for (final key in [
+          'studio.localModel.v1',
+          'studio.projects.v1',
+          appKey,
+        ]) {
+          expected[key] = records.getString(key)!;
+        }
+      }
+      final saved = StudioStore(records).load().single;
+      expect(saved.id, project.id);
+      late LiveResponseModelProvider provider;
+      final controller = AppWorkspaceController(
+        saved,
+        openStore: () async => store,
+        editor: ApplicationEditor(
+          allowBuiltInEdits: false,
+          createProvider: (config) {
+            requests++;
+            if (reopen || requests != 1) {
+              throw StateError('Unexpected prototype replay');
+            }
+            expect(config.model, liveModelId);
+            return provider = LiveResponseModelProvider(
+              config,
+              client: live
+                  ? null
+                  : sseClient(
+                      _prototypeReply(mismatch ? 'other-model' : liveModelId),
+                    ),
+              maxTokens: ApplicationEditor.outputTokens,
+            );
+          },
+        ),
+      );
+      try {
+        await controller.load();
+        expect(controller.error, isNull);
+        if (!reopen) {
+          expect(controller.revision, 1);
+          final phases = <String>{};
+          final drafts = <String>{};
+          controller.addListener(() {
+            phases.add(controller.phase.name);
+            if (controller.draftResponse.isNotEmpty) {
+              drafts.add(controller.draftResponse);
+            }
+          });
+          final applied = await controller.apply(instruction);
+          if (mismatch) {
+            expect(applied, isFalse);
+            expect(
+              controller.error,
+              contains('last working version is unchanged'),
+            );
+            expect(drafts, isEmpty);
+          } else {
+            expect(applied, isTrue, reason: controller.error);
+            expect(provider.responseModelBeforeCleanup, liveModelId);
+            expect(phases, containsAll(['thinking', 'writing', 'applying']));
+            expect(
+              drafts.length,
+              greaterThanOrEqualTo(2),
+              reason: 'Human-readable output must arrive in multiple chunks',
+            );
+            expected[appKey] = records.getString(appKey)!;
+          }
+        }
+        expect(requests, 1);
+        expect(controller.busy, isFalse);
+        expect(controller.pendingInstruction, isNull);
+        expect(controller.revision, mismatch ? 1 : 2);
+        expect(controller.definition!.toJson(), {
+          ...starter.toJson(),
+          if (!mismatch) 'title': 'Updated Demo',
+          if (!mismatch) 'theme': 'green',
+        });
+        expect(controller.messages, hasLength(mismatch ? 0 : 2));
+        if (!mismatch) {
+          expect(controller.messages.first.role, 'user');
+          expect(controller.messages.first.content, instruction);
+          final reply = controller.messages.last;
+          expect(reply.role, 'assistant');
+          expect(reply.content.trim(), isNotEmpty);
+          expect(reply.modelRequest?.model, liveModelId);
+          expect(reply.modelRequest?.responseModel, liveModelId);
+          expect(
+            reply.modelRequest?.outputTokens,
+            ApplicationEditor.outputTokens,
+          );
+        }
+        final rows = await StoreRef<String, String>('records').find(db);
+        expect(rows.map((row) => row.key), unorderedEquals(expected.keys));
+        for (final row in rows) {
+          expect(row.value == expected[row.key], isTrue, reason: row.key);
+        }
+      } finally {
+        controller.dispose();
+      }
+    } finally {
+      await db.close();
+    }
+  }
 }
 
 void main() {
@@ -402,6 +558,15 @@ void main() {
       expect(store.load(project).definition.theme, 'green');
     },
   );
+  test('prototype edit survives native database close and reopen', () {
+    return _exercisePrototype(live: false);
+  });
+  test(
+    'mismatched prototype response preserves the saved starter after reopen',
+    () {
+      return _exercisePrototype(live: false, mismatch: true);
+    },
+  );
   test(
     'real local Qwen instruction updates a saved application revision',
     () async {
@@ -409,44 +574,7 @@ void main() {
       final previousOverrides = HttpOverrides.current;
       HttpOverrides.global = null;
       addTearDown(() => HttpOverrides.global = previousOverrides);
-      final store = ApplicationStore.fromPreferences(
-        await SharedPreferences.getInstance(),
-      );
-      await selectLiveModel(store.records);
-      late LiveResponseModelProvider liveProvider;
-      final c = AppWorkspaceController(
-        project,
-        openStore: () async => store,
-        editor: ApplicationEditor(
-          allowBuiltInEdits: false,
-          createProvider: (config) => liveProvider = LiveResponseModelProvider(
-            config,
-            maxTokens: ApplicationEditor.outputTokens,
-          ),
-        ),
-      );
-      final phases = <String>{};
-      final drafts = <String>{};
-      c.addListener(() {
-        phases.add(c.phase.name);
-        if (c.draftResponse.isNotEmpty) drafts.add(c.draftResponse);
-      });
-      await c.load();
-      final applied = await c.apply(
-        'Change only the application title to Updated Demo and theme to green. Keep the existing elements.',
-      );
-      expect(applied, true, reason: c.error);
-      expect(liveProvider.responseModelBeforeCleanup, liveModelId);
-      expect(c.definition!.title, 'Updated Demo');
-      expect(c.definition!.theme, 'green');
-      expect(store.load(project).revision, 2);
-      expect(phases, containsAll(['thinking', 'writing', 'applying']));
-      expect(
-        drafts.length,
-        greaterThanOrEqualTo(2),
-        reason: 'Human-readable output must arrive in multiple chunks',
-      );
-      c.dispose();
+      await _exercisePrototype(live: true);
     },
     skip: !const bool.fromEnvironment('ASG_REAL_INFERENCE'),
     timeout: const Timeout(Duration(minutes: 3)),

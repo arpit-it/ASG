@@ -2,74 +2,129 @@
 // Copyright 2026 Arpit Sinha
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:asg/controllers/ask_controller.dart';
 import 'package:asg/models/local_model_config.dart';
 import 'package:asg/services/ask_store.dart';
+import 'package:asg/services/model_settings_store.dart';
+import 'package:asg/services/studio_database.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:sembast/sembast_io.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-import 'ask_controller_test.dart' show AskRecords;
 import 'live_model_config.dart';
 
 void main() {
-  Future<void> exercise(
-    AskRecords records, {
+  Future<void> exercise({
     http.Client Function()? createMetadataClient,
     required LiveResponseModelProvider Function(LocalModelConfig)
     createProvider,
     bool reportLive = false,
   }) async {
-    // The operator assigns the exclusive runtime before the real opt-in run.
-    await selectLiveModel(records, createMetadataClient: createMetadataClient);
-    late LiveResponseModelProvider liveProvider;
-    final controller = AskController(
-      AskStore(records),
-      createProvider: (config) => liveProvider = createProvider(config),
-    )..load();
-    try {
-      var streamedUpdates = 0;
-      controller.addListener(() {
-        if (controller.draft.isNotEmpty) streamedUpdates++;
-      });
-      final clock = Stopwatch()..start();
-      expect(
-        await controller.send(
-          'In Dart, explain Future versus Stream in two sentences and show a minimal fenced Dart code example. Do not claim you ran it.',
-        ),
-        isTrue,
-      );
-      expect(controller.error, isNull);
-      expect(liveProvider.responseModelBeforeCleanup, liveModelId);
-      expect(controller.messages.length, 2);
-      expect(
-        controller.messages.last.content.toLowerCase(),
-        contains('future'),
-      );
-      expect(
-        controller.messages.last.content.toLowerCase(),
-        contains('stream'),
-      );
-      expect(controller.messages.last.content, contains('```'));
-      expect(streamedUpdates, greaterThan(1));
-      final saved = controller.messages.last.content;
-      final reopened = AskController(AskStore(records))..load();
+    final root = await Directory.systemTemp.createTemp('asg-ask-reopen-');
+    addTearDown(() => root.delete(recursive: true));
+    final path = '${root.path}/studio.db';
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final rows = StoreRef<String, String>('records');
+    final expected = <String, String>{};
+    const question =
+        'In Dart, explain Future versus Stream in two sentences and show a minimal fenced Dart code example. Do not claim you ran it.';
+    final clock = Stopwatch();
+    var requests = 0;
+    var streamedUpdates = 0;
+    var answer = '';
+    for (final reopen in [false, true]) {
+      final db = await databaseFactoryIo.openDatabase(path);
       try {
-        expect(reopened.messages.last.content, saved);
-        expect(records.values.keys, ['studio.localModel.v1', AskStore.key]);
-      } finally {
-        reopened.dispose();
-      }
-      if (reportLive) {
-        // Bounded metadata only; no response, prompt or endpoint in diagnostics.
-        // ignore: avoid_print
-        print(
-          'Actual Ask MLX smoke: ${clock.elapsedMilliseconds}ms; $streamedUpdates streamed updates; ${saved.length} answer characters; reopened exact saved answer.',
+        final records = await StudioDatabase.migrate(db, preferences);
+        if (!reopen) {
+          // The operator assigns the exclusive runtime before the real opt-in run.
+          try {
+            await selectLiveModel(
+              records,
+              createMetadataClient: createMetadataClient,
+            );
+          } catch (_) {
+            // Failed readiness must leave both Ask and model settings untouched.
+            expect((await rows.find(db)).isEmpty, isTrue);
+            rethrow;
+          }
+          const key = ModelSettingsStore.activeKey;
+          expected[key] = records.getString(key)!;
+        }
+        final settings = ModelSettingsStore(records).load();
+        expect(settings.model, liveModelId);
+        expect(settings.baseUrl == 'http://127.0.0.1:8765/v1', isTrue);
+        late LiveResponseModelProvider liveProvider;
+        final controller = AskController(
+          AskStore(records),
+          createProvider: (config) {
+            requests++;
+            if (reopen || requests != 1) {
+              throw StateError('Unexpected Ask replay');
+            }
+            expect(config.model, liveModelId);
+            expect(config.baseUrl == settings.baseUrl, isTrue);
+            return liveProvider = createProvider(config);
+          },
         );
+        try {
+          controller.load();
+          expect(controller.ready, isTrue);
+          expect(controller.error, isNull);
+          if (!reopen) {
+            expect(controller.history.isEmpty, isTrue);
+            controller.addListener(() {
+              if (controller.draft.isNotEmpty && controller.draft != answer) {
+                answer = controller.draft;
+                streamedUpdates++;
+              }
+            });
+            clock.start();
+            expect(await controller.send(question), isTrue);
+            expect(controller.error, isNull);
+            expect(liveProvider.responseModelBeforeCleanup, liveModelId);
+            expect(streamedUpdates, greaterThan(1));
+            expect(answer.toLowerCase().contains('future'), isTrue);
+            expect(answer.toLowerCase().contains('stream'), isTrue);
+            expect(answer.contains('```'), isTrue);
+            expected[AskStore.key] = records.getString(AskStore.key)!;
+          }
+          expect(requests, 1);
+          expect(controller.history.length, 1);
+          expect(controller.selectedId, controller.history.single.id);
+          expect(controller.unsavedReply, isNull);
+          expect(controller.messages.length, 2);
+          expect(controller.messages.first.role, 'user');
+          expect(controller.messages.first.content == question, isTrue);
+          final reply = controller.messages.last;
+          expect(reply.role, 'assistant');
+          expect(reply.content == answer, isTrue);
+          expect(reply.modelRequest?.model, liveModelId);
+          expect(reply.modelRequest?.responseModel, liveModelId);
+          expect(reply.modelRequest?.outputTokens, settings.chatOutputTokens);
+          final saved = await rows.find(db);
+          expect(saved.map((row) => row.key), unorderedEquals(expected.keys));
+          for (final row in saved) {
+            expect(row.value == expected[row.key], isTrue, reason: row.key);
+          }
+        } finally {
+          controller.dispose();
+        }
+      } finally {
+        await db.close();
       }
-    } finally {
-      controller.dispose();
+    }
+    if (reportLive) {
+      // Bounded metadata only; no response, prompt or endpoint in diagnostics.
+      // ignore: avoid_print
+      print(
+        'Actual Ask MLX smoke: ${clock.elapsedMilliseconds}ms; $streamedUpdates streamed updates; ${answer.length} answer characters; reopened exact saved answer.',
+      );
     }
   }
 
@@ -151,7 +206,6 @@ void main() {
     });
     addTearDown(client.close);
     await exercise(
-      AskRecords(),
       createMetadataClient: () => metadataClient('ready', paths),
       createProvider: (config) => LiveResponseModelProvider(
         config,
@@ -175,11 +229,10 @@ void main() {
     test(
       'Ask acceptance harness refuses $mode before provider or storage',
       () async {
-        final records = AskRecords(), paths = <String>[];
+        final paths = <String>[];
         var factories = 0;
         await expectLater(
           exercise(
-            records,
             createMetadataClient: () => metadataClient(mode, paths),
             createProvider: (_) {
               factories++;
@@ -189,7 +242,6 @@ void main() {
           throwsA(anyOf(isA<StateError>(), isA<http.ClientException>())),
         );
         expect(factories, 0);
-        expect(records.values, isEmpty);
         expect(
           paths,
           mode == 'unavailable' ? ['/health'] : ['/health', '/v1/models'],
@@ -201,7 +253,6 @@ void main() {
   test(
     'real configured local model answers standalone Ask and persists suggestion',
     () => exercise(
-      AskRecords(),
       createProvider: (config) =>
           LiveResponseModelProvider(config, maxTokens: config.chatOutputTokens),
       reportLive: true,
