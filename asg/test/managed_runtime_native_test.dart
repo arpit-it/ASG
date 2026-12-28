@@ -203,6 +203,23 @@ if __name__ == '__main__':""");
       expect(first.ownsProcess, isTrue);
       final file = File('${root.path}/managed-$port/service.json');
       final original = await file.readAsString();
+
+      // A second app profile can see the same endpoint but has no receipt.
+      // A failed Stop must leave the authenticated peer able to reconnect.
+      final separate = await Directory.systemTemp.createTemp('asg peer ');
+      addTearDown(() => separate.delete(recursive: true));
+      final outsider = NativeRuntimeHost(
+        port: port,
+        persistent: true,
+        supportDirectory: () async => separate,
+      );
+      await outsider.restoreOwnership();
+      expect(outsider.ownsProcess, isFalse);
+      expect(outsider.serviceIdentity, isNull);
+      await expectLater(outsider.stop(), throwsStateError);
+      expect(await file.readAsString() == original, isTrue);
+      expect(await separate.list().isEmpty, isTrue);
+
       final altered = jsonDecode(original) as Map<String, dynamic>;
       altered['key'] = '0' * 64;
       await file.writeAsString(jsonEncode(altered));
@@ -318,6 +335,25 @@ if __name__ == '__main__':""");
       );
       await fresh.start(setup, 'fixture');
       expect(fresh.ownsProcess, isTrue);
+
+      // Even a once-valid private receipt belongs to the previous session.
+      final replacement = await file.readAsString();
+      expect(replacement == original, isFalse);
+      final stale = await (await separate.createTemp()).rename(
+        '${separate.path}/managed-$port',
+      );
+      final receipt = await File('${stale.path}/service.json')
+          .writeAsString(original);
+      expect(
+        (await Process.run('/bin/chmod', ['600', receipt.path])).exitCode,
+        0,
+      );
+      await outsider.restoreOwnership();
+      expect(outsider.ownsProcess, isFalse);
+      await expectLater(outsider.stop(), throwsStateError);
+      expect(await file.readAsString() == replacement, isTrue);
+      expect(fresh.ownsProcess, isTrue);
+
       await exited.timeout(const Duration(seconds: 10));
       expect(fresh.ownsProcess, isFalse);
       expect(newStops, 0);
