@@ -725,6 +725,30 @@ void main() {
     expect(host.stops, 0);
   });
 
+  for (final replaced in [true, false]) {
+    test(
+      'failed scan preserves one attempt per connection replaced=$replaced',
+      () async {
+        final held = host.holdScan = Completer<void>();
+        final poll = controller.check();
+        await host.scanEntered.future;
+        if (replaced) await settings.save(alias);
+        host.holdScan = null;
+        held.completeError(StateError('PRIVATE_PATH'));
+        await poll;
+        expect(controller.message, isNot(contains('PRIVATE_PATH')));
+        expect(
+          controller.phase,
+          replaced ? RecoveryPhase.checking : RecoveryPhase.error,
+        );
+        expect(host.starts, 0);
+        await Future.wait([controller.check(), controller.check()]);
+        expect(host.scans, replaced ? 2 : 1);
+        expect(host.starts, replaced ? 1 : 0);
+      },
+    );
+  }
+
   test(
     'offline polls retain checkpoint guidance until explicit retry',
     () async {

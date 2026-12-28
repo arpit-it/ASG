@@ -41423,3 +41423,13 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
   - F15-MAC-R2/R3 and F17-MAC-I1 / #396. PR #1615 reviewed at 0042dd23 (6531206689, COMMENTED) merged as signed 7dc43d7b. Actions 52305842199 passed the four focused jobs and 52307188043 passed main builds. PR #1616 reviewed at 34657e43 (6531306606, COMMENTED) merged as signed a4fd3aa3. Actions 52308451334 passed the four focused jobs and 52309535478 passed main builds. Both merged trees matched. A saved connection can use a healthy worker from another profile without a local launch record. Ready now explains when automatic startup is off. See the macOS acceptance matrix for evidence and open checks.
   - F15-MAC-R2 / #396. PR #1617 reviewed at 077b760c (6531450453, COMMENTED) merged to signed bf46b3e4 with matching tree. Actions 52310363340 passed scope, focused and both required checks. Main builds passed in 52311374685. The next regression covers a saved checkpoint identity without an interpreter fingerprint. Preserve checkpoint matching and explain why automatic startup is unavailable after reopening.
   - F15-MAC-R1/R2 / #396. PR #1618 reviewed at b119102f (6533606227, COMMENTED) merged to signed 87fb7bbf with matching tree. Actions 52342040456 passed all four selected jobs. Main builds passed in 52343158320. Offline polling then reproduced a lost checkpoint or interpreter remedy. Preserve the specific refusal for the same connection, launch settings and worker until retry or a new observation.
+
+  - F15-MAC-R2 / #396. PR #1619 at 3621449f passed fresh local review
+    (6534368939 COMMENTED). Run 52353208228 passed scope 161925944472,
+    focused 161927131202, Python 161929143238 and Flutter 161929143283.
+    Signed merge 8d18e0d4 matched the tested tree. Main builds passed
+    (52354650973/161930850713). All 18 live cases passed on the PR head,
+    including the separate SDK rerun. On that merge, a failed scan for
+    a superseded connection prevented the next automatic start. Verify
+    one attempt for the new connection and no repeat for the failed one.
+    Packaged Stop, reboot and Planner consent remain pending.

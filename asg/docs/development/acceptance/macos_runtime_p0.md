@@ -815,3 +815,13 @@ a changed checkpoint with a generic disconnect error. Test repeated checks,
 a changed worker or connection, a new launch path, explicit retry and
 reconnection. Keep unverified startup blocked. These controller fixtures
 do not establish packaged Stop or reboot acceptance.
+
+  - F15-MAC-R2 / #396. PR #1619 at 3621449f passed fresh local review
+    (6534368939 COMMENTED). Run 52353208228 passed scope 161925944472,
+    focused 161927131202, Python 161929143238 and Flutter 161929143283.
+    Signed merge 8d18e0d4 matched the tested tree. Main builds passed
+    (52354650973/161930850713). All 18 live cases passed on the PR head,
+    including the separate SDK rerun. On that merge, a failed scan for
+    a superseded connection prevented the next automatic start. Verify
+    one attempt for the new connection and no repeat for the failed one.
+    Packaged Stop, reboot and Planner consent remain pending.
