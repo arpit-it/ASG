@@ -132,9 +132,19 @@ class RuntimeRecoveryController extends BaseController {
       if (_manual || _stopped) return false;
       // Check again between consecutive requests, even after a busy poll.
       await check();
-      if (isDisposed || !ready) return false;
-      // A save may also land after the poll published Ready, before this
-      // waiting request resumes. Require all three identities to agree.
+      return canDispatch(config);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Recheck an admitted request synchronously after any progress callbacks.
+  /// A save may land after Ready, so all three identities must still agree.
+  bool canDispatch(LocalModelConfig config) {
+    if (isDisposed) return false;
+    try {
+      if (!_managed(config.endpoint)) return true;
+      if (_manual || _stopped || !ready) return false;
       if (!_verifiedFor(settings.load())) {
         _connectionChanged();
         return false;

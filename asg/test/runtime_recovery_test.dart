@@ -2,9 +2,11 @@
 // Copyright 2026 Arpit Sinha
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:asg/controllers/runtime_recovery_controller.dart';
 import 'package:asg/controllers/runtime_setup_controller.dart';
+import 'package:asg/models/generation_event.dart';
 import 'package:asg/models/local_model_config.dart';
 import 'package:asg/models/runtime_setup.dart';
 import 'package:asg/services/local_model.dart';
@@ -240,13 +242,16 @@ void main() {
     expect(controller.ready, isTrue);
 
     var sent = 0;
-    final previous = LocalModelProvider.admit;
+    final previous = LocalModelProvider.admission;
     final checking = Completer<void>();
-    LocalModelProvider.admit = (config) {
-      if (!checking.isCompleted) checking.complete();
-      return controller.permits(config);
-    };
-    addTearDown(() => LocalModelProvider.admit = previous);
+    LocalModelProvider.admission = (
+      permits: (config) {
+        if (!checking.isCompleted) checking.complete();
+        return controller.permits(config);
+      },
+      canDispatch: controller.canDispatch,
+    );
+    addTearDown(() => LocalModelProvider.admission = previous);
 
     Future<String> request() async {
       final provider = LocalModelProvider(
@@ -291,6 +296,101 @@ void main() {
     expect(sent, 1);
     expect(host.starts, 0);
     expect(host.stops, 0);
+  });
+
+  group('HTTP dispatch after thinking', () {
+    late List<Uri> sent;
+
+    setUp(() async {
+      sent = [];
+      host.ownsProcess = true;
+      connection.report = _ready();
+      controller.initialize();
+      await controller.check();
+      final previous = LocalModelProvider.admission;
+      LocalModelProvider.admission = (
+        permits: controller.permits,
+        canDispatch: controller.canDispatch,
+      );
+      addTearDown(() => LocalModelProvider.admission = previous);
+    });
+
+    LocalModelProvider request(LocalModelConfig config) {
+      final provider = LocalModelProvider(
+        config,
+        client: MockClient.streaming((request, body) async {
+          sent.add(request.url);
+          final reply =
+              '{"model":"${config.model}","choices":[{"message":{"content":"OK"}}]}';
+          return http.StreamedResponse(Stream.value(utf8.encode(reply)), 200);
+        }),
+      );
+      addTearDown(provider.cancel);
+      return provider;
+    }
+
+    Future<void> expectRefusal(void Function() change) async {
+      final provider = request(_config);
+      final phases = <GenerationPhase>[];
+      final result = provider.generateEvents('check').forEach((event) {
+        phases.add(event.phase);
+        if (phases.length != 1) return;
+        expect(controller.ready, isTrue);
+        expect(sent, isEmpty);
+        change();
+      });
+      await expectLater(
+        result,
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            contains('not ready'),
+          ),
+        ),
+      );
+      expect(phases, [GenerationPhase.thinking]);
+      expect(sent, isEmpty);
+      expect(provider.completedResponseModel, isNull);
+      expect(provider.completedMetrics, isNull);
+      expect(host.starts, 0);
+    }
+
+    test('a saved host change requires a fresh request', () async {
+      late Future<void> save;
+      await expectRefusal(() => save = settings.save(alias));
+      await save;
+      expect(controller.ready, isFalse);
+      expect(await request(alias).generate('retry').join(), 'OK');
+      expect(sent, [alias.endpoint.resolve('chat/completions')]);
+    });
+
+    test('a saved model change withdraws readiness', () async {
+      const other = LocalModelConfig(model: 'different');
+      late Future<void> save;
+      await expectRefusal(() => save = settings.save(other));
+      await save;
+      expect(controller.ready, isFalse);
+      expect(settings.load().model, other.model);
+    });
+
+    test('Stop withdraws admission and suppresses retry', () async {
+      await expectRefusal(() => host.requests.add(null));
+      expect(controller.phase, RecoveryPhase.stopped);
+      expect(await controller.permits(_config), isFalse);
+    });
+
+    test('controller disposal withdraws admission', () async {
+      await expectRefusal(controller.dispose);
+    });
+
+    test('unmanaged connections stay independent of managed Stop', () async {
+      const other = LocalModelConfig(baseUrl: 'http://localhost:9000/v1');
+      host.requests.add(null);
+      expect(await request(other).generate('check').join(), 'OK');
+      expect(sent, [other.endpoint.resolve('chat/completions')]);
+      expect(controller.phase, RecoveryPhase.stopped);
+    });
   });
 
   test('a new endpoint cannot inherit readiness during notification', () async {

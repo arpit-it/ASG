@@ -346,3 +346,33 @@ empty stage. All six cases now check that sequence and pass. Stop during
 confirmation invalidated success, retained all five transport inputs and
 prevented retirement. Stops during output and result still require child
 failure.
+
+## Native diagnostics and profiler after recovery
+
+[PR #1607](https://github.com/arpit-it/ASG/pull/1607) tested
+`2213fb8549343e7556f09c17ff60aa8c6c4dfa8d` with the existing
+Qwen3.8-27B-4bit MLX/Metal worker (PID 80699). The strict profile command
+above used this head and PID after health, inventory and source checks.
+Both markers matched for 4,083 prompt tokens in 25.002 s. Over-limit
+refusal, JSON, nine SSE chunks, disconnect to idle in 0.215 s and retry
+passed. The profile SHA-256 was
+`63cd5835db8cbc0827cc8b2fd4481a0d764908cbb20852a3500df850df9c8f8a`.
+A separate installed-SDK run of the original linked repair selector
+passed in 31 s. Its log SHA-256 was
+`0817ed8d46bbe550b9858a95c91c64adcfb23ac35e3cbf9b48f65f4cc855fc03`.
+The captured database check and all six settled Stop checks passed.
+The ordinary linked suite passed 324 cases and skipped 25 gated cases.
+
+## Recheck before dispatch
+
+On parent `6168e406a97f95ae2fbd872bfeefdf3573429dea`, the SHA-256 of
+`git diff <parent> <head> -- asg/lib asg/test asg/tools` is
+`ea8c5c35102d02976706dff991a0aafca872a6b437e6b65ea855808865be446b`.
+The four managed cases in `test/runtime_recovery_test.dart` under
+`HTTP dispatch after thinking` reproduced a request leaving after Stop,
+controller disposal, a saved host change or a saved model change. After
+the correction, each recorded zero sends and no response identity or
+metrics. A fresh request could use the rechecked host. An unrelated
+connection still worked during managed Stop. All 628 cases in 32 focused
+suites passed. These injected cases test callback ordering separately
+from the live selectors.

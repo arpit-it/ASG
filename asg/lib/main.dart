@@ -28,7 +28,10 @@ Future<void> main() async {
         recovery: recovery,
       );
       RuntimeRecoveryController.instance = controller;
-      LocalModelProvider.admit = controller.permits;
+      LocalModelProvider.admission = (
+        permits: controller.permits,
+        canDispatch: controller.canDispatch,
+      );
       controller.initialize();
     }
     runApp(StudioApp(store: store, initialProjects: projects));
