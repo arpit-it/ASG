@@ -32,6 +32,7 @@ class RuntimeRecoveryController extends BaseController {
     required this.recovery,
     RuntimeConnection? connection,
     this.inventory = ModelInventory.advertises,
+    this.now = DateTime.now,
     this.timeout = const Duration(minutes: 3),
     this.interval = const Duration(seconds: 4),
   }) : connection = connection ?? RuntimeConnection();
@@ -43,6 +44,7 @@ class RuntimeRecoveryController extends BaseController {
   final RuntimeConnection connection;
   final Future<bool> Function(LocalModelConfig) inventory;
   final Duration timeout, interval;
+  final DateTime Function() now;
   RecoveryPhase phase = RecoveryPhase.checking;
   String message = 'Checking local runtime…';
   ({Uri endpoint, String model, Object? worker})? _verified;
@@ -79,7 +81,7 @@ class RuntimeRecoveryController extends BaseController {
 
   Timer? _timer;
   StreamSubscription<void>? _stop;
-  DateTime? _deadline;
+  ({Object? worker, DateTime expires})? _deadline;
   bool _managed(Uri endpoint) =>
       const {'127.0.0.1', 'localhost', '::1'}.contains(endpoint.host) &&
       endpoint.port == 8765;
@@ -224,8 +226,16 @@ class RuntimeRecoveryController extends BaseController {
   }
 
   void _loading() {
-    _deadline ??= DateTime.now().add(timeout);
-    if (!DateTime.now().isBefore(_deadline!)) {
+    // A restored worker can exit during loading. Give its replacement a
+    // full interval without extending the deadline on each status poll.
+    final worker = service.serviceIdentity;
+    final time = now();
+    final previous = _deadline;
+    final expires = previous != null && identical(previous.worker, worker)
+        ? previous.expires
+        : time.add(timeout);
+    _deadline = (worker: worker, expires: expires);
+    if (!time.isBefore(expires)) {
       _error('Runtime startup timed out. Check setup, stop or retry.');
     } else {
       _set(RecoveryPhase.loading, 'Loading saved model…');

@@ -62,13 +62,13 @@ class AskStore {
     return (config: config, raw: raw);
   }
 
-  /// Check the durable destination without writing, then return a synchronous
-  /// guard for the gap between transaction completion and provider dispatch.
-  Future<void Function()> verifyDispatch(
+  /// Capture the original destination once. Each verification checks durable
+  /// records without writing and returns a guard for the final synchronous gap.
+  Future<void Function()> Function() captureDispatch(
     List<AskConversation> history, {
     required AskGlobalConnection? global,
     required bool retry,
-  }) async {
+  }) {
     final storage = records;
     final expected = {
       key: _matchingHistory(history),
@@ -83,15 +83,17 @@ class AskStore {
       }
     }
 
-    check();
-    if (storage is ConditionalRecordStorage) {
-      await storage.commitRecords(
-        expected: expected,
-        updates: const {},
-        authorize: check,
-      );
-    }
-    return check;
+    return () async {
+      check();
+      if (storage is ConditionalRecordStorage) {
+        await storage.commitRecords(
+          expected: expected,
+          updates: const {},
+          authorize: check,
+        );
+      }
+      return check;
+    };
   }
 
   Future<void> save(

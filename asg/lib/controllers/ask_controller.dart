@@ -234,40 +234,55 @@ class AskController extends BaseController {
         }
       });
       // Stop and the request deadline also cover a stalled read-only check.
+      final verify = store.captureDispatch(
+        _history,
+        global: global,
+        retry: input == null,
+      );
       final check = await Future.any<void Function()?>([
-        store.verifyDispatch(_history, global: global, retry: input == null),
+        verify(),
         completion.future.then((_) => null),
       ]);
       if (check == null || isDisposed || _stopped) return accepted;
       check();
       if (isDisposed || _stopped) return accepted;
-      _provider = _createProvider(config);
+      final provider = _provider = _createProvider(config);
       if (isDisposed || _stopped) return accepted;
       check();
       if (isDisposed || _stopped) return accepted;
       verifying = false;
-      _subscription = _provider!
-          .generate(_prompt(updated))
-          .listen(
-            (text) {
-              if (isDisposed || _stopped || completion.isCompleted) return;
-              if (draft.length + text.length >
-                  AskConversation.maxMessageLength) {
-                completion.completeError(
-                  StateError('Answer exceeds local bound'),
-                );
-                return;
-              }
-              draft += text;
-              update();
-            },
-            onError: (Object e, StackTrace s) {
-              if (!completion.isCompleted) completion.completeError(e, s);
-            },
-            onDone: () {
-              if (!completion.isCompleted) completion.complete();
-            },
-          );
+      // Runtime admission can wait for health and inventory after the
+      // provider was created. Recheck the same snapshot before sending.
+      Future<void Function()> verifyBeforeSend() async {
+        verifying = true;
+        final current = await verify();
+        return () {
+          current();
+          verifying = false;
+        };
+      }
+
+      final prompt = _prompt(updated);
+      final stream = provider is LocalModelProvider
+          ? provider.generate(prompt, verifyDispatch: verifyBeforeSend)
+          : provider.generate(prompt);
+      _subscription = stream.listen(
+        (text) {
+          if (isDisposed || _stopped || completion.isCompleted) return;
+          if (draft.length + text.length > AskConversation.maxMessageLength) {
+            completion.completeError(StateError('Answer exceeds local bound'));
+            return;
+          }
+          draft += text;
+          update();
+        },
+        onError: (Object e, StackTrace s) {
+          if (!completion.isCompleted) completion.completeError(e, s);
+        },
+        onDone: () {
+          if (!completion.isCompleted) completion.complete();
+        },
+      );
       update();
       try {
         await completion.future;
@@ -281,7 +296,6 @@ class AskController extends BaseController {
       }
       if (isDisposed || _stopped) return accepted;
       if (draft.trim().isEmpty) throw StateError('Empty answer');
-      final provider = _provider;
       final responseModel = provider is ModelResponseIdentityProvider
           ? provider.completedResponseModel
           : null;

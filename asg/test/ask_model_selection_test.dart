@@ -11,11 +11,14 @@ import 'package:asg/models/chat_message.dart';
 import 'package:asg/models/local_model_config.dart';
 import 'package:asg/models/model_connection_preset.dart';
 import 'package:asg/services/ask_store.dart';
+import 'package:asg/services/local_model.dart';
 import 'package:asg/services/model_settings_store.dart';
 import 'package:asg/services/record_storage.dart';
 import 'package:asg/views/ask_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'ask_controller_test.dart' show AskRecords, AskProvider, tick;
 
@@ -76,6 +79,144 @@ AskController _open(AskRecords records, List<String> sent) => AskController(
 )..load();
 
 void main() {
+  group('Ask HTTP dispatch after runtime admission', () {
+    late _DispatchRecords records;
+    late AskController ask;
+    late Future<void> Function() duringAdmission;
+    late List<String> sent;
+    late bool runtimeReady;
+
+    setUp(() {
+      records = _DispatchRecords();
+      records.values[AskStore.key] = records.durable[AskStore.key] = _pending();
+      sent = [];
+      runtimeReady = true;
+      final previous = LocalModelProvider.admission;
+      addTearDown(() => LocalModelProvider.admission = previous);
+      LocalModelProvider.admission = (
+        permits: (_) async {
+          await duringAdmission();
+          return true;
+        },
+        canDispatch: (_) => runtimeReady,
+      );
+      ask = AskController(
+        AskStore(records),
+        createProvider: (config) => LocalModelProvider(
+          config,
+          maxTokens: config.chatOutputTokens,
+          client: MockClient((request) async {
+            sent.add(jsonDecode(request.body)['model'] as String);
+            return http.Response(
+              'data: {"choices":[{"delta":{"content":"answer"}}]}\n\ndata: [DONE]\n\n',
+              200,
+              headers: {'content-type': 'text/event-stream'},
+            );
+          }),
+        ),
+      )..load();
+      addTearDown(ask.dispose);
+    });
+
+    for (final staleCache in [false, true]) {
+      test(
+        'a changed conversation blocks retry, stale cache=$staleCache',
+        () async {
+          await ModelSettingsStore(records).savePresets([preset]);
+          final peer = AskController(AskStore(records))..load();
+          addTearDown(peer.dispose);
+          duringAdmission = () async {
+            records.loseAck = staleCache;
+            await peer.choosePreset(peer.presets.single);
+          };
+          await ask.retryAnswer();
+          expect(peer.connectionOutcomeUncertain, staleCache);
+          expect(sent, isEmpty);
+          expect(ask.error, contains('Reopen'));
+          expect(ask.canRetryAnswer, isTrue);
+          expect(records.durable[AskStore.key], _pending(preset));
+        },
+      );
+    }
+
+    test('a changed global ceiling blocks a first send without losing the question', () async {
+      ask.select(null);
+      duringAdmission = () =>
+          ModelSettingsStore(records)
+              .save(const LocalModelConfig(chatOutputTokens: 512));
+      expect(await ask.send('New question'), isTrue);
+      expect(sent, isEmpty);
+      expect(ask.error, contains('Reopen'));
+      expect(
+        AskStore(records).load().last.messages.single.content,
+        'New question',
+      );
+    });
+
+    test('a retained preset stays independent of global edits', () async {
+      records.values[AskStore.key] = records.durable[AskStore.key] = _pending(
+        preset,
+      );
+      ask.load();
+      duringAdmission = () =>
+          ModelSettingsStore(records)
+              .save(const LocalModelConfig(chatOutputTokens: 512));
+      await ask.retryAnswer();
+      expect(sent, [preset.config.model]);
+      expect(ask.messages.last.content, 'answer');
+    });
+
+    test('the session changes after the last durable check', () async {
+      duringAdmission = () async {
+        records.afterCheck = () =>
+            records.values[AskStore.key] = _pending(preset);
+      };
+      await ask.retryAnswer();
+      expect(sent, isEmpty);
+      expect(ask.error, contains('Reopen'));
+      expect(ask.canRetryAnswer, isTrue);
+    });
+
+    test(
+      'worker loss during the last durable check still blocks HTTP',
+      () async {
+        duringAdmission = () async {
+          records.afterCheck = () => runtimeReady = false;
+        };
+        await ask.retryAnswer();
+        expect(sent, isEmpty);
+        expect(ask.canRetryAnswer, isTrue);
+        expect(records.durable[AskStore.key], _pending());
+      },
+    );
+
+    for (final stop in [true, false]) {
+      testWidgets('withdrawal during the final check, stop=$stop', (
+        tester,
+      ) async {
+        final held = Completer<void>();
+        duringAdmission = () async {
+          records.checkGate = held;
+        };
+        final result = ask.retryAnswer();
+        await tester.pump();
+        expect(records.checks, 2);
+        if (stop) {
+          ask.stop();
+        } else {
+          await tester.pump(const Duration(minutes: 3));
+        }
+        await result;
+        expect(ask.busy, isFalse);
+        expect(ask.canRetryAnswer, isTrue);
+        held.complete();
+        await tester.pump();
+        expect(sent, isEmpty);
+        expect(records.durable[AskStore.key], _pending());
+      });
+    }
+  });
+
   test('lost selection acknowledgment blocks retry until the saved choice is reviewed', () async {
     final records = _DispatchRecords();
     records.values[AskStore.key] = records.durable[AskStore.key] = _pending();
