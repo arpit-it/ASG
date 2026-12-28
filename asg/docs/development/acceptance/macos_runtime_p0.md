@@ -132,3 +132,138 @@ real MLX run passed. The latter used PID 80699 after recovery and took 44 s.
 Run the serial live command above with only this file and the name
 `real local Qwen planning`. This follow-up is separate from the 15-case
 run on #1603. The wider native Plan UI workflow remains a distinct check.
+
+## Signed main follow-up on 28 December 2026
+
+[PR #1604](https://github.com/arpit-it/ASG/pull/1604) merged at
+`227ca0a7add02ee59440f5b95e8adda446258e9a`. The application, packaged
+macOS sources and runtime tools match the tested #1603 head. The only
+test delta is the stronger Plan test described above. The earlier run
+on that head remains separate.
+
+- [PR jobs](https://github.com/arpit-it/ASG/actions/runs/52233247156),
+  [review](https://github.com/arpit-it/ASG/pull/1604#pullrequestreview-6526417044)
+  and [both main builds](https://github.com/arpit-it/ASG/actions/runs/52233927961)
+  passed their respective gates. Review was COMMENTED. No approving vote was required.
+- On this exact merge the serial command above with
+  `--dart-define=ASG_ACCEPTANCE_PROVENANCE=true` and
+  `--dart-define=ASG_TESTED_REVISION=227ca0a7add02ee59440f5b95e8adda446258e9a`
+  passed **all 15 cases in 14 files, zero skipped**, in 7 min 14 s on
+  PID 80699 after worker recovery. The separate browser hold was disabled
+  for this rerun. The bounded repair and reviewed candidate F10 saved-run
+  digests were `66270271ee639c188b901da8e4625ab9460fa0dcf1976af6022331eb77e7034e`
+  and `819fca0e9bb8ddd06365dac775ada3c1ec006855a79b923d729ccb352c5cce00`.
+  Expanded log SHA-256
+  `a39b987476d5375ba398e46cb1ddd8c722c9a58f63d2c61ef72b1cc2631af85b`.
+  All 160 focused archive, Stop, deadline and rollback tests also passed.
+- The bridge returned HTTP 400 for each output field separately
+  (`max_tokens` and `max_completion_tokens`) set to 4097. The service was
+  idle after each refusal and a valid request returned READY with the
+  selected model ID. The tool rejects a timeout over 90 seconds and
+  the system Python lacks MLX metadata. Use the existing MLX environment.
+  The first strict attempt there failed at near-input-limit without a
+  report or a specific cause. With the test UI closed, two strict passes
+  retrieved both markers at 4083 tokens in 22.175 s and 21.858 s, checked
+  oversized input refusal, JSON, nine SSE chunks, cancellation to idle in
+  0.211 s and retry. Both verified source fingerprints and response IDs.
+  Final CLI report SHA-256
+  `68821a1063088bb47ceb893608c2f1f6e17e37f6f3d42dfb8701aeba1cb7a419`.
+
+### Packaged UI with the same recovered worker
+
+Use only the disposable test profile and synthetic planner. No other
+project or stable application was changed.
+
+1. Open the four-task Plan, approve the draft, quit and reopen. Withdraw
+   it, then reopen and confirm no approval. Ask Discuss which day should
+   start the week. Request a Review of the saved task list and counter.
+   After quit and reopen the advisory named Continuity Demo. All three
+   replies preserved the requested and reported model ID. The six-message
+   conversation, prototype, project list and withdrawn decision matched
+   their pre-reopen bytes. No automatic request ran.
+2. Export Portable records through the native file picker. Unsupported
+   JSON was refused without replacing existing records. Reimport the real
+   export into a separate project, select it, quit and reopen. The checked
+   item, counter, revision 3, definition and all six message bodies matched.
+   The original records were unchanged. The copy granted no Plan approval
+   and showed no fabricated request provenance.
+3. Return to the original fixture. Approve its saved four-operation Plan,
+   inspect the installed tools, and separately consent to offline generation
+   into an empty temporary parent. Resolve, analyze, test and build all
+   exited zero. Start the built preview. In the in-app browser the task
+   added, toggled and removed correctly and the counter advanced from 0 to 1.
+4. Reopen with operation consent clear. Generate a second starter in a new
+   directory under fresh consent. Inspect the earlier history entry and
+   select rollback after the source and output match. Confirm the selected
+   and retained directories. The automatically reopened preview responded
+   to counter input. Stop the preview, quit and reopen. The first build was
+   ready, the second retained as previous. Each matched all 12 recorded
+   source and 34 output hashes. Withdraw the disposable Plan after use.
+
+### Stop and deadline at the real native command boundary
+
+A separate temporary copy of the fixed starter added one synthetic
+Flutter test that marks entry, then waits five minutes with a ten-minute
+test timeout. For each step invoke `tools/generation_command.py` with
+`--confined`, the installed SDK, the temporary directory, the caller PID
+and the operation. Resolve and analyze passed. Signal only the first
+owned test runner with SIGTERM after entry. Retry the identical test
+without a signal. Keep the production three-minute command limit.
+
+| Invocation | Elapsed | Exit code | Cancelled | Timed out |
+| --- | ---: | ---: | --- | --- |
+| Explicit Stop signal | 3.613 s | -1 | Yes | No |
+| Command deadline | 180.112 s | -1 | No | Yes |
+
+Neither run overflowed its output allowance. The probe requested no
+build or promotion. The original starter's 43-file comparison stayed
+unchanged. This tests the confined supervisor directly. The paired
+in-app Stop/deadline workflow still needs the same approved board task,
+reviewed slow-test candidate and saved UI journals on the final revision.
+A physical Mac reboot was outside this run. F17-MAC-A1 and #404 remain
+open for the full existing-repository workflow in an authorized disposable
+checkout. Windows/CUDA remains deferred under #400.
+
+### Pending paired check on the restored copy
+
+With the same worker on `227ca0a7`, the restored synthetic planner saved
+requirement R396, queued task T396 and a new Plan. Its requested and
+returned IDs were both `Qwen3.8-27B-4bit`. ASG validated the fixed
+resolve, analyze, test and web build sequence. This draft does not add
+the delayed test. Plan approval remains pending. No new approval or
+generation record exists for this copy. Both temporary parents are empty.
+Resume with explicit consent for this Plan and isolated starter generation.
+Review only the slow test diff separately before any confined verification.
+Compare the two persisted command outcomes after reopening and recheck
+the last working outputs. Do not promote this test candidate.
+
+### Native persistence regressions on the next test revision
+
+On parent `227ca0a7add02ee59440f5b95e8adda446258e9a` the SHA-256 of
+`git diff <parent> <head> -- asg/test` is
+`b59e6e22d6fd2761acabbb5bf177f6cc1dd38bab4c538c3c52258b38889f85dc`.
+Application and runtime sources are unchanged. The same recovered
+MLX/Metal worker on port 8765 was idle before and after this run.
+Health, bridge hashes, inventory and each returned model ID matched.
+
+```sh
+flutter test --no-pub --concurrency=1 -r expanded \
+  --dart-define=ASG_REAL_INFERENCE=true test/application_loop_test.dart \
+  test/ask_live_test.dart test/prototype_review_test.dart
+```
+
+All 32 tests passed in 27 seconds, including the three live selectors
+in the matrix above. Each live case used a disposable native database and
+reloaded the saved result after closing the controller and file. The
+three live cases each made one request with no replay.
+
+- The prototype kept its elements, title and theme changes at revision 2.
+  A supplied mismatched response preserved the original revision.
+- Ask saved the exact answer and its provenance after 223 streamed updates.
+  Seven supplied readiness failures left the records empty.
+- Review stored the advisory and its provenance without changing the
+  application or authorizing a Plan. A supplied wrong model left only the
+  question. A missing model could not count as verified live evidence.
+
+Expanded log SHA-256
+`07d067b33a66a685928ac30a8fd8fbda803adaea037146b8108bc0d3de99f8b2`.
