@@ -147,15 +147,20 @@ class DeadlineConnection(http.client.HTTPConnection):
             finally:
                 owned.close()
 
+    def timed_out(self, error):
+        # Timer shutdown can surface as EOF or invalid JSON. A socket timeout
+        # may arrive earlier, but only belongs to an unfinished request.
+        return self.expired or (not self.finished and isinstance(error, TimeoutError))
+
     def finish(self, check=False):
         with self.guard:
-            timed_out = self.expired or time.monotonic() >= self.deadline
+            self.expired = self.expired or time.monotonic() >= self.deadline
             self.finished = True
         if self.timer is not None:
             self.timer.cancel()
         self.interrupt()
         self.close()
-        if check and timed_out:
+        if check and self.expired:
             raise TimeoutError('Operation deadline')
 
 connections = []
@@ -567,8 +572,12 @@ if __name__ == '__main__':
     except BridgeSourceMismatch:
         print('Bridge source fingerprints did not match. Check that the running bridge was started from the source next to this tool.', file=sys.stderr)
         sys.exit(1)
-    except Exception:
-        if failure_stage == 'checkpoint weights':
+    except Exception as error:
+        if connections and connections[-1].timed_out(error):
+            print(f'Live regression timed out at {failure_stage}. No passing report written. '
+                  'Check that the owned runtime is healthy and idle before retrying '
+                  'with a new output path.', file=sys.stderr)
+        elif failure_stage == 'checkpoint weights':
             print('Check the checkpoint weight index and all listed shards. '
                   'Each shard must be a nonempty regular file distinct from checkpoint metadata. '
                   'Metadata symlinks and extra weight files are unsupported. '
