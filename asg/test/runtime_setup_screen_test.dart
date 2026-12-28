@@ -150,6 +150,51 @@ VoidCallback _picker(WidgetTester t, String tooltip) => t
     .onPressed!;
 
 void main() {
+  for (final field in [
+    'Model folder / local repository',
+    'Python executable',
+    'Download parent folder',
+  ]) {
+    for (final change in ['edit', 'reverted', 'source']) {
+      testWidgets('queued picker for $field expires after $change', (t) async {
+        final host = _SelectionHost();
+        await _showSelection(t, host);
+        final remote = field == 'Download parent folder';
+        final python = field == 'Python executable';
+        final tooltip = python ? 'Choose Python executable' : 'Choose folder';
+        Future<void> pane(String label) async {
+          await t.tap(find.text(label));
+          await t.pumpAndSettle();
+        }
+
+        if (remote) await pane('Repository');
+        final input = t
+            .widget<TextField>(find.widgetWithText(TextField, field))
+            .controller!;
+        final old = _picker(t, tooltip);
+        if (change == 'source') {
+          await pane(remote ? 'Local files' : 'Repository');
+          await pane(remote ? 'Repository' : 'Local files');
+        } else {
+          final original = input.text;
+          input.text = '/replacement';
+          if (change == 'reverted') input.text = original;
+        }
+        final expected = input.text;
+        old();
+        await t.pumpAndSettle();
+        expect((host.folders, host.interpreters), (0, 0));
+        expect(input.text, expected);
+        final current = _picker(t, tooltip);
+        input.selection = const TextSelection.collapsed(offset: 0);
+        current();
+        await t.pumpAndSettle();
+        expect(input.text, python ? '/picked/python' : '/picked/folder');
+        expect(host.records.writes, 0);
+      });
+    }
+  }
+
   for (final label in ['Save runtime setup', 'Inspect capabilities']) {
     final saving = label == 'Save runtime setup';
     for (final change in [

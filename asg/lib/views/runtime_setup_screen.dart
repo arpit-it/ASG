@@ -37,6 +37,8 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
       endpoint = TextEditingController(),
       model = TextEditingController();
   final _setupDraft = ValueNotifier<int>(0);
+  final _destinationDraft = ValueNotifier<int>(0);
+  final _pythonDraft = ValueNotifier<int>(0);
   final _scanDraft = ValueNotifier<int>(0);
   final _downloadDraft = ValueNotifier<int>(0);
   final _connectionDraft = ValueNotifier<int>(0);
@@ -68,6 +70,8 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
     lastPythonText = python.text;
     python.addListener(pythonChanged);
     _downloadDraft.addListener(controller.invalidateDownloadRetry);
+    _watchDraft(_destinationDraft, [destination]);
+    _watchDraft(_pythonDraft, [python]);
     _watchDraft(_setupDraft, [
       folder,
       repository,
@@ -101,6 +105,8 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
     controller.pythonEdited();
     _downloadDraft.value++;
     _scanDraft.value++;
+    _destinationDraft.value++;
+    _pythonDraft.value++;
     source = next;
   }
 
@@ -198,6 +204,8 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
     python.removeListener(pythonChanged);
     _setupDraft.dispose();
     _scanDraft.dispose();
+    _destinationDraft.dispose();
+    _pythonDraft.dispose();
     _downloadDraft.dispose();
     _connectionDraft.dispose();
     controller.removeListener(refresh);
@@ -241,21 +249,28 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
     final owner = controller;
     final pane = source;
     final interpreter = identical(target, python);
-    return IconButton(
-      tooltip: interpreter ? 'Choose Python executable' : 'Choose folder',
-      onPressed: _setupAction(() async {
-        final original = target.text;
-        final path = await (interpreter
-            ? owner.choosePython()
-            : owner.chooseDirectory());
-        if (path != null &&
-            _currentSetup(owner) &&
-            source == pane &&
-            target.text == original) {
-          target.text = path;
-        }
-      }, enabled: () => source == pane),
-      icon: const Icon(Icons.folder_open),
+    final draft = interpreter
+        ? _pythonDraft
+        : identical(target, folder)
+        ? _scanDraft
+        : _destinationDraft;
+    return ValueListenableBuilder(
+      valueListenable: draft,
+      builder: (context, generation, _) {
+        bool current() => source == pane && draft.value == generation;
+        return IconButton(
+          tooltip: interpreter ? 'Choose Python executable' : 'Choose folder',
+          onPressed: _setupAction(() async {
+            final path = await (interpreter
+                ? owner.choosePython()
+                : owner.chooseDirectory());
+            if (path != null && _currentSetup(owner) && current()) {
+              target.text = path;
+            }
+          }, enabled: current),
+          icon: const Icon(Icons.folder_open),
+        );
+      },
     );
   }
 
