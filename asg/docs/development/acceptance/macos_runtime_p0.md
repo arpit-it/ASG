@@ -571,3 +571,52 @@ Wait for idle and verify MLX/Metal and the single model inventory again.
 Retry exactly once and verify the reply and response model after reopening
 the native database. No request may be replayed on reopen. These are
 separate checks from the pending interactive Plan and machine reboot.
+
+## Reconnection and Ask Stop on the reviewed revision
+
+On 28 December 2026 [PR #1612](https://github.com/arpit-it/ASG/pull/1612)
+passed [focused CI](https://github.com/arpit-it/ASG/actions/runs/52263408678).
+The [fresh review](https://github.com/arpit-it/ASG/pull/1612#pullrequestreview-6528336214)
+was COMMENTED on `1762aed0e53ebdd8b4a07cf5380d8b17140af6c7`. The
+signed merge `393de2f620071c8bde9525bd7b61b12627e102f5` retained tree
+`969cee225c8c5efe10e7210728bdb25642de85f9`. Both
+[main builds](https://github.com/arpit-it/ASG/actions/runs/52265152848) passed.
+
+On the exact PR head the 15 serial selectors in the table and the new Ask
+case all passed in 448 s with zero skips. The existing single MLX/Metal
+worker, PID 80699, reported Qwen3.8-27B-4bit at the loopback endpoint.
+Health and inventory were idle and exact before and after the run. The
+ordinary Ask case took 11.574 s. The new Stop case took 12.673 s for two
+requests, preserved the question alone at Stop, verified idle again and
+reopened the 864-character reply and matching model ID without replay.
+Both runs observed 223 updates for the completed answer. The expanded
+log SHA-256 was `575c4f1cbc49e581f40878bfed2a2ef36379f56d4a801d5054c5f07fff2db36a`.
+The bounded repair and reviewed candidate F10 saved-run hashes were
+`d985da0983c02bf84a7839367f40853e9da373b99e350491da4ed35cfe970f34`
+and `54c1b06bb4f9e0fa790de7de5459729cb6cf86e03a5facb777016b3305e796d0`.
+
+The strict profiler required matching bridge source and completion model
+IDs. The 4,083-token markers matched in 49.953 s. Oversize refusal, JSON,
+nine SSE chunks, idle 0.285 s after disconnect and retry passed. Report
+SHA-256 `194a9fe106102d4c597d5cb7c145d963009d80cafce8b1dfe15f5bdda6711cbf`.
+All four independent installed-SDK cases passed in 65 s. Their log SHA-256
+was `575c150b405a99d417d197bf4ebeca27a243833b7a5e96cb5ae50f8de8a9ffd6`.
+The isolated macOS Release build passed.
+
+## Explicit Stop across open app instances
+
+On the preceding code, two private bridge tests timed out after eight
+seconds waiting for a peer Stop. One service was loading and one was ready.
+The new [native tests](../../../test/managed_runtime_native_test.dart)
+use disposable ports and a real detached bridge with stubbed model loading.
+A second authenticated host stops the service. The first verifies the
+session-specific reply before reporting Stop to its recovery controller.
+Subsequent checks, Retry and prompt admission stay suppressed. A new host
+can still start a new service. An unexpected exit with the old notice
+does not report Stop. The code and test diff against the preceding merge
+has SHA-256 `7ac602ad0e1f5343c804f8ae9bc8ed1e05e5da457de7cd94d6f6d9e2b3a45224`.
+
+A peer waits up to three seconds after losing control. A missing, unsafe,
+late or superseded notice may leave it treating the loss as a crash.
+This exercise did not stop the owner's listener or establish packaged
+dual-app, full machine reboot or restored Plan acceptance.

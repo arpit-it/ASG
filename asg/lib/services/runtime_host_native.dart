@@ -48,7 +48,12 @@ class NativeRuntimeHost
     this.discoveryTimeout = const Duration(seconds: 10),
   });
   final bool persistent;
-  late final _managed = ManagedRuntimeNative(port, _support, _log);
+  late final _managed = ManagedRuntimeNative(
+    port,
+    _support,
+    _log,
+    () => _stopRequests.add(null),
+  );
   final _stopRequests = StreamController<void>.broadcast(sync: true);
 
   @override
@@ -892,7 +897,6 @@ class NativeRuntimeHost
     _check();
     if (_managed.ownsProcess) {
       await _managed.stop();
-      _stopRequests.add(null);
       return;
     }
     final process = _process;
