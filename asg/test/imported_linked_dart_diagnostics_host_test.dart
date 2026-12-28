@@ -1275,9 +1275,9 @@ void main() {
           const RuntimeSetup(python: python).toJson(),
         ),
       };
-      // Keep deliberate journal withdrawals on the injectable fixture.
-      // Run the complete captured chain on production storage from the start.
-      final durable = scope == 'captured';
+      // Persist both complete chains from the original source receipt.
+      // Keep deliberate withdrawals on the injectable fixture.
+      final durable = scope == 'selected' || scope == 'captured';
       final injected = SavingRecords();
       final databasePath = '${base.path}/chain.db';
       late Database database;
@@ -1741,7 +1741,7 @@ void main() {
       expect(loads, 2);
       expect(diagnosticsHost.cleanupConfirmed, true);
       expect(controller.result!.authorizesExecution, false);
-      if (!durable) return;
+      expect(controller.canPrepareSave, true);
       final result = controller.result!;
       final declined = await controller.prepareObservationSave();
       expect(
@@ -1774,6 +1774,11 @@ void main() {
       );
       expect(restored.request.comparison.requestJson, compared.requestJson);
       expect(restored.request.digest, diagnostic.digest);
+      expect(restored.request.selectedPath, 'lib/main.dart');
+      expect(
+        restored.request.supportManifest?.recordJson,
+        diagnostic.supportManifest?.recordJson,
+      );
       final reopened = ImportedLinkedDartDiagnosticsController(
         compared: restored.request.comparison,
         observation: review.comparisonObservation,
@@ -1797,6 +1802,11 @@ void main() {
         expect(historical.authorizesRead, false);
         expect(historical.verifiesProject, false);
         expect(reopened.includeCapturedSupport, false);
+        expect(reopened.canIncludeCapturedSupport, captured);
+        expect(
+          reopened.capturedSupportManifest?.recordJson,
+          diagnostic.supportManifest?.recordJson,
+        );
         expect(reopened.sdkReviewCurrent, false);
         expect(reopened.canReviewSdk, false);
         expect(reopened.diagnosticRequest, isNull);

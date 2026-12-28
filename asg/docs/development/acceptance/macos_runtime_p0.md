@@ -435,3 +435,29 @@ Log SHA-256
 `fbc2b25bd0b909e44c766a433d1087eaf3badc6684be3f7c578014a970c35f2d`.
 These controls used disposable fixtures. The full linked repository
 workflow under #404 stays open.
+
+## Timeout diagnostics and original selected-file reopen
+
+[PR #1609](https://github.com/arpit-it/ASG/pull/1609) tested
+`537e5d00c70273cd9b9163f03489f773e073afad`. The strict profile on
+PID 80699 passed on that head. With Qwen3.8-27B-4bit on MLX/Metal it
+retrieved both markers in 22.709 s for 4,083 tokens. The oversized
+request was refused. JSON, nine streamed chunks, disconnect to idle in
+0.221 s and retry passed. Report SHA-256
+`66dc6b825aef67b21f7c8ea0661a6ad7f1be198c8025ab4eb84d2eb88544fe6d`.
+
+The next `git diff <parent> <head> -- asg/test` from the verified merge
+`c073bb50b009be9766c7fb8a9c4637fcde5efa18` has SHA-256
+`37096b0cde2a5a5b955cdbd1203a9d8845dab51fb45077e1df3b9664e1607b21`.
+Use the captured case command above with the filter
+`--plain-name 'production source receipt original chain'`. With the
+installed Dart SDK, all eight cases passed in 42 s. Expanded log SHA-256
+`7cbcc635e21570de37e332252de647957f257b5e13a505ab00a942195883e1f4`.
+
+Previously only the captured-support path kept the full chain on disk.
+Both selected-only and captured-support now use production storage from
+the original source receipt. Reopen preserves the selected path and
+the precise optional support manifest. Neither path restores permission
+to execute or review the SDK. The saved record cannot authorize replay.
+This verifies local diagnostic history within #404. It does not establish
+the entire existing-repository coding workflow.
