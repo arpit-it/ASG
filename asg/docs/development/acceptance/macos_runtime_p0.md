@@ -13,7 +13,10 @@ The synthetic conversation stayed in the isolated profile.
 Parent `0e441182db92938f523d5761103dc542d7eced7a`. The exact source delta from
 `git diff <parent> <head> -- asg/lib asg/test asg/tools` has SHA-256
 `5b6cf2dad68af6454c6a598dfaa4f412b1108552d1c852bba9f6b4728f241327`.
-The PR review binds the final commit and all reruns to this matrix.
+[PR #1603 review](https://github.com/arpit-it/ASG/pull/1603#pullrequestreview-6526350307)
+records the tested head `6898a9353dede77f9e89d60900528c438b7ae3f9` and
+its exact rerun evidence. Protected merge `a0d092440f3f95c687f42c80bfe06f8795bb5b1d`
+preserved tree `a1b6ddc5f0842ca3c7e41c85305eebd536428bbb`.
 Keep earlier observations separate from final revision results.
 
 Every model request uses the existing local Qwen3.8-27B-4bit checkpoint
@@ -34,6 +37,20 @@ context is metadata. The bridge caps input and output at 4096 tokens each.
 | Release built from the source delta above | PID 72481 reconnected to the same worker (64125), reported the matching model and MLX/Metal, and kept explicit Stop in effect through Refresh. |
 | Stop during automatic loading | For these timing cases only, a process-local Python profiling hook paused entry to the real MLX loader for at most 275 seconds. The packaged binary, bridge and API responses were unchanged. PID 72747 displayed Loading and Stop. Stop removed worker 72764 and released the listener before model initialization completed. |
 
+## Published release checks
+
+These observations are for the tested head of #1603. The temporary delay
+was removed before the ordinary cold launch and all subsequent cases.
+
+| Exercise | Observed result |
+| --- | --- |
+| Readiness timeout and Retry | Delayed the real loader for 205.94 s. The three-minute deadline exposed Retry and Stop. Retry returned to Loading on PID 72958. The same PID became Ready, and Test inference completed in 1925 ms. |
+| Ordinary restart | Stop, quit and reopen without the hook loaded PID 75630. Further quits and launches reused that worker. The existing Ask conversation and its model provenance reopened. |
+| Worker failure | After an unexpected idle exit a single replacement (80699) answered READY with the exact model ID. Readiness took 11.08 s. |
+| Settings | Inspect draft model ID reported 4096 input and 4096 output. Test model took 9830 ms. Test JSON format returned the exact expected object in 1193 ms. |
+| Project persistence | Created a native planner while the model was busy. Checked item 1603 and reopened the app. An offline counter edit produced v2. A streamed Qwen title and theme edit produced v3 with matching response identity. Stopping the next generation and relaunching preserved v3, the checked item and the counter without replay. |
+| Promoted previews | The repaired and source-edited outputs each resolved, tested, analyzed, built and reopened their receipts. In the in-app browser each added a task, toggled it from 0 to 1 and removed it. The candidate displayed F04 Model Verified. |
+
 ## Serial live tests
 
 Run from `asg/` with the existing Flutter and Dart SDK directories assigned
@@ -51,7 +68,7 @@ flutter test --no-pub --concurrency=1 -r expanded \
   $(rg -l 'ASG_REAL_INFERENCE' test | sort)
 ```
 
-| Test source | Live observation on the recovered bridge, PID 64125 | Result |
+| Test source | Live case on PID 64125 and again on PID 75630 | Result |
 | --- | --- | --- |
 | [application_loop](../../../test/application_loop_test.dart) | real local Qwen instruction updates a saved application revision | Passed |
 | [ask_live](../../../test/ask_live_test.dart) | real configured local model answers standalone Ask and persists suggestion | Passed |
@@ -72,8 +89,12 @@ flutter test --no-pub --concurrency=1 -r expanded \
 ## Related checks and remaining acceptance
 
 - 15 live passes in 482 seconds before the last endpoint and ownership UI
-  corrections. The automation reruns on the exact published head must be
-  identified separately in the PR. The two source-generation cases passed
+  corrections. All 15 passed again on the published head in 582 seconds with
+  `ASG_BROWSER_REVIEW=true`, `ASG_ACCEPTANCE_PROVENANCE=true` and
+  `ASG_TESTED_REVISION` set to the full head above. The second duration
+  includes two manual browser inspection windows. Both F10 receipts matched
+  the revision. The log SHA-256 was
+  `1388663d54327927b558a8d2decfd7c6f26da3e53535966c3578d893fcf31dc2`. The two source-generation cases passed
   in 57 seconds using `ASG_REAL_GENERATION=true` on
   [source generation](../../../test/source_generation_test.dart) and
   [candidate](../../../test/candidate_real_test.dart). Both built real output.
@@ -88,11 +109,26 @@ flutter test --no-pub --concurrency=1 -r expanded \
 - Run the [live profiler](../../../tools/live_mlx_profile.py) alone after a
   clean start. Use the exact commit, `--require-bridge-source`,
   `--require-response-model`, `--check-input-limit`,
-  `--check-near-input-limit` and `--confirm-live`. Record JSON, streaming,
-  disconnect, retry and refusal evidence against that commit in the review.
+  `--check-near-input-limit` and `--confirm-live`. With `--observe-process-memory-pid 75630`,
+  JSON, nine structured SSE chunks, 4083-token marker retrieval, over-limit
+  refusal, disconnect to idle in 0.211 s and retry passed. The report SHA-256
+  was `36e96a6230644ae433ec2aceba46b949a663970455642c29f3cb01ec8422dd8b`.
 - GUI setup checks need the packaged application. A successful live
   transport test alone does not establish the manual project workflow.
   Keep the wider create, approved plan, review, repair, stop, rollback,
   archive and existing-repository scenarios open until their individual
   evidence is recorded. Machine reboot was not performed. Windows/CUDA
   stays deferred under #400.
+
+## Follow-up Plan persistence check
+
+The [planning test](../../../test/planning_conversation_test.dart) now makes
+one request and opens the same temporary native database four times. It checks
+the persisted structured four-step draft and both model IDs, verifies no
+initial approval, approves only that draft, reopens, revokes and reopens
+again. Chat bytes must remain unchanged throughout and no second provider
+or operation consent is allowed. The deterministic stream and a separate
+real MLX run passed. The latter used PID 80699 after recovery and took 44 s.
+Run the serial live command above with only this file and the name
+`real local Qwen planning`. This follow-up is separate from the 15-case
+run on #1603. The wider native Plan UI workflow remains a distinct check.
