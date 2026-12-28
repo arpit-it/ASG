@@ -2,6 +2,7 @@
 // Copyright 2026 Arpit Sinha
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:asg/controllers/app_workspace_controller.dart';
@@ -15,6 +16,7 @@ import 'package:asg/services/conversation_store.dart';
 import 'package:asg/services/model_provider.dart';
 import 'package:asg/services/record_storage.dart';
 import 'package:asg/services/studio_database.dart';
+import 'package:asg/services/studio_store.dart';
 import 'package:asg/views/model_chat.dart';
 import 'package:asg/views/project_workspace.dart';
 import 'package:flutter/material.dart';
@@ -22,7 +24,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sembast/sembast_io.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'initial_request_live_readiness_test.dart' show readyLiveMetadataClient;
 import 'live_model_config.dart';
+import 'streaming_model_test.dart' show frame, sseClient;
 
 const project = StudioProject(
   id: 'planning',
@@ -77,68 +81,152 @@ ChatController chat(RecordStorage records, PlanningProvider provider) =>
       createProvider: (_) => provider,
     );
 
+enum _PlanStep { draft, reopen, approved, revoked }
+
+Stream<List<int>> _starterReply() async* {
+  for (final text in [
+    'Acceptance criteria: verify the starter.\n',
+    BuildPlan.starterContract,
+  ]) {
+    yield utf8.encode(
+      frame('message', {
+        'model': liveModelId,
+        'choices': [
+          {
+            'delta': {'content': text},
+          },
+        ],
+      }),
+    );
+  }
+  yield utf8.encode('data: [DONE]\n\n');
+}
+
+Future<void> _verifyPlanReopen({required bool live}) async {
+  final root = await Directory.systemTemp.createTemp('asg-plan-reopen-');
+  addTearDown(() => root.delete(recursive: true));
+  final preferences = await SharedPreferences.getInstance();
+  final path = '${root.path}/plan.db';
+  const question =
+      'Explicitly plan only generating and verifying the fixed Flutter web MVC starter from the saved prototype. Include the exact asg-build contract supplied in your instructions. Do not plan custom source edits or a weekly view. Keep prose concise.';
+  var requests = 0;
+  late String draft;
+  late String storedChat;
+  for (final step in _PlanStep.values) {
+    final db = await databaseFactoryIo.openDatabase(path);
+    try {
+      final records = await StudioDatabase.migrate(db, preferences);
+      if (step == _PlanStep.draft) {
+        await selectLiveModel(
+          records,
+          createMetadataClient: live ? null : readyLiveMetadataClient,
+        );
+        await StudioStore(records).save([project]);
+      }
+      final saved = StudioStore(records).load().single;
+      late LiveResponseModelProvider provider;
+      final controller = ChatController(
+        saved,
+        openStore: () async => ConversationStore(records),
+        createProvider: (config) {
+          requests++;
+          if (step != _PlanStep.draft || requests != 1) {
+            throw StateError('Unexpected Plan replay');
+          }
+          return provider = LiveResponseModelProvider(
+            config,
+            client: live ? null : sseClient(_starterReply()),
+            maxTokens: config.chatOutputTokens,
+            idleTimeout: ChatController.inactivityLimit,
+            totalTimeout: ChatController.requestLimit,
+          );
+        },
+      );
+      try {
+        await controller.load();
+        expect(controller.mode, ConversationMode.discuss);
+        if (step == _PlanStep.draft) {
+          controller.selectMode(ConversationMode.plan);
+          final drafts = <String>{};
+          controller.addListener(() {
+            if (controller.draftResponse.isNotEmpty) {
+              drafts.add(controller.draftResponse);
+            }
+          });
+          expect(
+            await controller.send(question),
+            isTrue,
+            reason: controller.error,
+          );
+          expect(controller.error, isNull);
+          expect(provider.responseModelBeforeCleanup, liveModelId);
+          expect(drafts.length, greaterThan(1));
+          draft = controller.messages.last.content;
+          expect(draft, startsWith('[Plan draft — not approved]'));
+          expect(draft.toLowerCase(), contains('acceptance'));
+          expect(BuildPlan.parse(draft).tasks, hasLength(4));
+          storedChat = records.getString('studio.chat.v1.planning')!;
+        }
+        expect(controller.messages, hasLength(2));
+        expect(controller.messages.first.content, '[Plan request]\n$question');
+        final reply = controller.messages.last;
+        expect(reply.content == draft, isTrue);
+        expect(reply.modelRequest?.model, liveModelId);
+        expect(reply.modelRequest?.responseModel, liveModelId);
+        expect(controller.latestPlan?.content == draft, isTrue);
+        expect(controller.planApproved, step == _PlanStep.approved);
+        expect(controller.approvalError, isNull);
+        final keys = (await StoreRef<String, String>('records').find(db))
+            .map((row) => row.key);
+        expect(
+          keys,
+          unorderedEquals([
+            'studio.localModel.v1',
+            'studio.projects.v1',
+            'studio.chat.v1.planning',
+            if (step == _PlanStep.approved || step == _PlanStep.revoked)
+              'studio.planApproval.v1.planning',
+          ]),
+        );
+        // Consent is limited to this draft in a disposable database. No
+        // operation consent or generation host is provided by this test.
+        if (step == _PlanStep.reopen || step == _PlanStep.approved) {
+          final approve = step == _PlanStep.reopen;
+          await controller.setPlanApproval(approve);
+          expect(controller.error, isNull);
+          expect(controller.planApproved, approve);
+        }
+        expect(
+          records.getString('studio.chat.v1.planning') == storedChat,
+          isTrue,
+        );
+        expect(requests, 1);
+      } finally {
+        controller.dispose();
+      }
+    } finally {
+      await db.close();
+    }
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  test('Plan provenance and consent survive native reopen without replay', () {
+    return _verifyPlanReopen(live: false);
+  });
   test(
     'real local Qwen planning streams and saves a valid starter task contract',
     () async {
-      // Run this opt-in test alone to bypass widget-test HTTP mocking.
       final previousOverrides = HttpOverrides.current;
       HttpOverrides.global = null;
-      addTearDown(() => HttpOverrides.global = previousOverrides);
-      final records = ControlledRecords();
-      await selectLiveModel(records);
-      late LiveResponseModelProvider liveProvider;
-      final controller = ChatController(
-        project,
-        openStore: () async => ConversationStore(records),
-        createProvider: (config) => liveProvider = LiveResponseModelProvider(
-          config,
-          maxTokens: config.chatOutputTokens,
-          idleTimeout: ChatController.inactivityLimit,
-          totalTimeout: ChatController.requestLimit,
-        ),
-      );
-      addTearDown(controller.dispose);
-      await controller.load();
-      controller.selectMode(ConversationMode.plan);
-      final drafts = <String>{};
-      controller.addListener(() {
-        if (controller.draftResponse.isNotEmpty) {
-          drafts.add(controller.draftResponse);
-        }
-      });
-      expect(
-        await controller.send(
-          'Explicitly plan only generating and verifying the fixed Flutter web MVC starter from the saved prototype. Include the exact asg-build contract supplied in your instructions. Do not plan custom source edits or a weekly view. Keep prose concise.',
-        ),
-        true,
-      );
-      expect(controller.error, isNull);
-      expect(liveProvider.responseModelBeforeCleanup, liveModelId);
-      expect(drafts.length, greaterThan(1));
-      expect(
-        controller.messages.last.content,
-        startsWith('[Plan draft — not approved]'),
-      );
-      expect(
-        controller.messages.last.content.toLowerCase(),
-        contains('acceptance'),
-      );
-      expect(
-        ConversationStore(records).load(project.id).last.content,
-        controller.messages.last.content,
-      );
-      expect(
-        BuildPlan.parse(controller.messages.last.content).tasks,
-        hasLength(4),
-      );
-      expect(records.values.keys, [
-        'studio.localModel.v1',
-        'studio.chat.v1.planning',
-      ]);
+      try {
+        await _verifyPlanReopen(live: true);
+      } finally {
+        HttpOverrides.global = previousOverrides;
+      }
     },
     skip: !const bool.fromEnvironment('ASG_REAL_INFERENCE'),
     timeout: const Timeout(Duration(minutes: 3)),
