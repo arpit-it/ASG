@@ -267,3 +267,32 @@ three live cases each made one request with no replay.
 
 Expanded log SHA-256
 `07d067b33a66a685928ac30a8fd8fbda803adaea037146b8108bc0d3de99f8b2`.
+
+### Verified persistence merge and saved connection changes
+
+[PR #1605](https://github.com/arpit-it/ASG/pull/1605) passed all 32 tests
+again in 33 seconds on `1f9db8ebbe01d5db4aabc82cac982ab33e795324`.
+Log SHA-256
+`5b9661dd40bc3c27b159d0d02dc5a7f86e9b301e94981aadab1a4c1e08ceb0e7`.
+The signed merge `8634f9f6e1f483f702d456930611ed362fe9699a` retained the
+tested tree. Both post-merge builds passed in
+[Actions 52239888585](https://github.com/arpit-it/ASG/actions/runs/52239888585).
+
+For F15-MAC-R2 the SHA-256 of the next `git diff <parent> <head> -- asg/lib asg/test`
+from that merge is
+`39454b203449b313915a5d187be503d3c58bc3c68c789d6b04e39b81ca2f906b`.
+
+- Before the fix, seven cases failed in `test/runtime_recovery_test.dart`.
+  In one reproduction the mock transport actually returned OK on a changed
+  host before its inventory was checked. A superseded scan also left zero
+  starts for the next valid poll. After the fix, all 20 passed. The wider
+  runtime, settings, transport and architecture selection passed 425 tests.
+- Built macOS Release with the installed Flutter SDK and launched an
+  isolated copy with a unique bundle ID and only the two saved settings.
+  The app reached Ready using the running MLX/Metal service. Ask answered
+  81 for 46 plus 35. Both model IDs matched `Qwen3.8-27B-4bit`.
+  Closed the last window, verified app exit, worker health and inventory,
+  then reopened. Ready returned automatically. The same Ask conversation
+  reopened with exactly two messages and identical stored bytes after the
+  second close. The original listener stayed on PID 80699, idle on loopback.
+  This checks warm reconnection. The interrupted scan used a test host.
