@@ -743,3 +743,29 @@ reconnected to the original Qwen3.8-27B-4bit MLX/Metal worker on port 8765.
 Ask returned 92 for 38 + 54. A full quit and reopen retained the answer,
 reported model, eight previous messages and settings. This check did not
 restart the service or authorize a Plan. Repeat on the integrated revision.
+
+## Reconnect and profile boundaries on 28 December 2026
+
+| PR and reviewed head | Review and signed merge | Passing jobs in scope, focused, Flutter, Python order | Main builds |
+| --- | --- | --- | --- |
+| [#1615](https://github.com/arpit-it/ASG/pull/1615) 0042dd23e352ab461d5ebe2d10fc8a78f5092888 | [COMMENTED](https://github.com/arpit-it/ASG/pull/1615#pullrequestreview-6531206689) 7dc43d7bbb2cb234bbb25635bda9ff94de07b288 | [161763850152, 161765059223, 161767422570, 161767422579](https://github.com/arpit-it/ASG/actions/runs/52305842199) | [161768420819](https://github.com/arpit-it/ASG/actions/runs/52307188043/job/161768420819) |
+| [#1616](https://github.com/arpit-it/ASG/pull/1616) 34657e43c29a158710a8838b2eecba49facb181a | [COMMENTED](https://github.com/arpit-it/ASG/pull/1616#pullrequestreview-6531306606) a4fd3aa32bab437ec72024f45cbdca6bdb06af6f | [161772666648, 161773976341, 161775762134, 161775762268](https://github.com/arpit-it/ASG/actions/runs/52308451334) | [161776329912](https://github.com/arpit-it/ASG/actions/runs/52309535478/job/161776329912) |
+
+Both reviews recorded local decisions without GitHub approval votes.
+Both manual full jobs skipped on each PR. Both merged trees matched.
+The initial Linux startup fixture failure in run 52304555532 passed
+after isolating the interpreter and setting private directory permissions.
+
+At 0042dd23 all 18 live tests in 14 files passed serially in 403 seconds
+on Qwen3.8-27B-4bit MLX/Metal. At 7dc43d7b the strict profile passed
+both markers at 4,083 prompt tokens, input refusal, JSON, streaming and
+retry. Disconnect returned to idle in 0.213 seconds. The worker stayed up.
+
+At 34657e43 all five macOS control tests passed on disposable ports.
+A separate profile with no receipt or a retired receipt could not stop
+the worker. Model loading was simulated. Production and isolated profiles
+had matching endpoint, model and checkpoint selections on this Mac, but
+only the isolated profile had a launch record. A managed start from
+the intended profile is still required when its port is free. Dedicated
+two-instance packaged Stop, post-reboot launch and the restored Planner
+consent workflow remain open.
