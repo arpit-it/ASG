@@ -296,3 +296,53 @@ from that merge is
   reopened with exactly two messages and identical stored bytes after the
   second close. The original listener stayed on PID 80699, idle on loopback.
   This checks warm reconnection. The interrupted scan used a test host.
+
+### Runtime recovery merge and native acceptance deadlines
+
+[PR #1606](https://github.com/arpit-it/ASG/pull/1606) passed all 15 live
+cases in 14 files with zero skipped in 409 seconds on
+`badb082656c1b09afd11ff91312ea41cf288805e`. The serial command above used
+`ASG_ACCEPTANCE_PROVENANCE=true` and this exact `ASG_TESTED_REVISION`.
+PID 80699 was idle before and after. The expanded log SHA-256 was
+`d6c1cbc62d829eae23481c8af8f6c8b4bbc6387214638e675a58affa7e8ee595`.
+The saved-run hashes were
+`32f20dbcf1507599b75d8defc06890e0791f943c69a69888085135bed914a52f`
+for bounded repair and
+`a8f5d22a05e99fe661802b82eb48e2f2997be1b0e7234faf6dc109b2903f2290`
+for the reviewed candidate. Signed main
+`16ba99c8df9851a7f053f65bef43dd5b75c45d10` matched the reviewed tree.
+[Both main builds passed](https://github.com/arpit-it/ASG/actions/runs/52246301668).
+
+The separate profiler failed at near-input on this revision. A diagnostic
+rerun located a socket timeout in `getresponse()` while waiting for headers.
+The non-streaming marker request could spend 30 seconds processing the
+prompt before any response arrived. The next change lets those headers
+use the remaining operation time. The absolute deadline still applies.
+The regular connect, send, body and streaming timeouts stay in effect.
+
+On this parent the next test and tool delta from
+`git diff <parent> <head> -- asg/test asg/tools` has SHA-256
+`dfc717e443fca208d205aa1fea1c00c810f40f7470ba514fd187eaafbf208b60`.
+With the installed Dart SDK root in `ASG_PUBLISHER_SDK`, run from `asg/`:
+
+```sh
+flutter test --no-pub -r expanded --concurrency=1 \
+  test/imported_linked_dart_diagnostics_host_test.dart \
+  --plain-name 'production source receipt original chain scope=captured'
+```
+
+The captured source case passed in 15 seconds. An earlier run hit the
+test framework's 30-second limit. The opt-in harness now allows three
+minutes for both native stages and cleanup. Production deadlines are
+unchanged. The isolated Git fixture retained its source, plan, proposal,
+copy and edit records after closing the database. Declined save and stale
+consent wrote nothing. A fresh save added the observation. Reopen retained
+the comparison and refused replay without calling the native host. This
+covers the diagnostic chain within #404. The broader workflow remains open.
+
+The six native Stop cases at settlement failed before their Stop hook
+ran. The child must succeed and return before the parent verifies the
+empty stage. All six cases now check that sequence and pass. Stop during
+confirmation invalidated success, retained all five transport inputs and
+prevented retirement. Stops during output and result still require child
+failure.

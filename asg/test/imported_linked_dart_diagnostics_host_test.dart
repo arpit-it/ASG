@@ -7,6 +7,7 @@ import 'dart:ffi';
 import 'dart:typed_data';
 
 import 'package:asg/models/saved_linked_dart_observation.dart';
+import 'package:asg/services/record_storage.dart';
 import 'package:asg/services/studio_database.dart';
 import 'package:asg/services/saved_linked_dart_observation_store.dart';
 import 'package:sembast/sembast_io.dart';
@@ -1082,7 +1083,7 @@ void main() {
     'sdk-copy-withdrawn',
     'head-withdrawn',
   ]) {
-    test('production source receipt original chain scope=$scope', () async {
+    Future<void> exerciseChain() async {
       final withdrawBaseline = scope == 'withdrawn';
       final captured = scope == 'captured' || scope == 'peer-withdrawn';
       const python =
@@ -1262,19 +1263,38 @@ void main() {
       expect(inspection.runners, ['web']);
       expect(await File('${root.path}/pubspec.yaml').readAsString(), manifest);
       final context = linkedContext(source: record, inspection: inspection);
-      final planningRecords = SavingRecords()
-        ..values.addAll({
-          ImportedLinkedCommitSourceStore.key(
-            root.path,
-          ): ImportedLinkedCommitSourceHistory(
-            latest: record,
-            lastObserved: record,
-          ).recordJson,
-          InspectedFolderStore.key: jsonEncode([root.path]),
-          ImportedLinkedCommitEditComparisonStore.runtimeKey: jsonEncode(
-            const RuntimeSetup(python: python).toJson(),
-          ),
-        });
+      final initial = {
+        ImportedLinkedCommitSourceStore.key(
+          root.path,
+        ): ImportedLinkedCommitSourceHistory(
+          latest: record,
+          lastObserved: record,
+        ).recordJson,
+        InspectedFolderStore.key: jsonEncode([root.path]),
+        ImportedLinkedCommitEditComparisonStore.runtimeKey: jsonEncode(
+          const RuntimeSetup(python: python).toJson(),
+        ),
+      };
+      // Keep deliberate journal withdrawals on the injectable fixture.
+      // Run the complete captured chain on production storage from the start.
+      final durable = scope == 'captured';
+      final injected = SavingRecords();
+      final databasePath = '${base.path}/chain.db';
+      late Database database;
+      late SharedPreferences preferences;
+      final ConditionalRecordStorage planningRecords;
+      if (durable) {
+        SharedPreferences.setMockInitialValues({});
+        preferences = await SharedPreferences.getInstance();
+        database = await databaseFactoryIo.openDatabase(databasePath);
+        addTearDown(() => database.close());
+        planningRecords = await StudioDatabase.migrate(database, preferences);
+        for (final entry in initial.entries) {
+          await planningRecords.setString(entry.key, entry.value);
+        }
+      } else {
+        planningRecords = injected..values.addAll(initial);
+      }
       final planningStore = ImportedPlanStore(
         planningRecords,
         capturedLinkedCommit: context,
@@ -1541,17 +1561,49 @@ void main() {
         );
         return;
       }
+      final chain = {
+        ...initial,
+        ImportedPlanStore.key(root.path): jsonEncode(plan.toJson()),
+        ImportedLinkedCommitProposalStore.key(root.path): proposal.encode(),
+        ImportedLinkedCommitCopyStore.key(root.path): history.recordJson,
+        ImportedLinkedCommitEditStore.key(root.path): edits.recordJson,
+      };
+      Future<void> checkRows(Map<String, String> expected) async {
+        final actual = await nativeRows(database);
+        expect(actual.keys, unorderedEquals(expected.keys));
+        for (final entry in expected.entries) {
+          expect(actual[entry.key] == entry.value, isTrue, reason: entry.key);
+        }
+      }
+
+      Future<StudioDatabase> reopen(Map<String, String> expected) async {
+        await checkRows(expected);
+        await database.close();
+        database = await databaseFactoryIo.openDatabase(databasePath);
+        final reopened = await StudioDatabase.migrate(database, preferences);
+        await checkRows(expected);
+        for (final entry in expected.entries) {
+          expect(
+            reopened.getString(entry.key) == entry.value,
+            isTrue,
+            reason: entry.key,
+          );
+        }
+        return reopened;
+      }
+
       if (!Platform.environment.containsKey('ASG_PUBLISHER_SDK') &&
           scope != 'journal-withdrawn') {
+        if (durable) await reopen(chain);
         return;
       }
       final records = planningRecords;
       expect(
-        records.values[ImportedLinkedCommitCopyStore.key(root.path)],
+        records.getString(ImportedLinkedCommitCopyStore.key(root.path)),
         history.recordJson,
       );
       expect(
-        records.values[ImportedLinkedCommitEditStore.key(root.path)],
+        records.getString(ImportedLinkedCommitEditStore.key(root.path)),
         edits.recordJson,
       );
       var loads = 0;
@@ -1579,7 +1631,7 @@ void main() {
       expect(controller.includeCapturedSupport, false);
       if (scope == 'journal-withdrawn') {
         final key = ImportedLinkedCommitEditStore.key(root.path);
-        final editJournal = records.values.remove(key)!;
+        final editJournal = injected.values.remove(key)!;
         final prepared = await controller.prepareSdkReview(f.request.sdkRoot);
         expect(prepared, isNull);
         expect(loads, 0);
@@ -1587,9 +1639,9 @@ void main() {
         expect(controller.canDiagnose, false);
         expect(controller.diagnosticRequest, isNull);
         expect(edits.recordJson, editJournal);
-        records.values[key] = editJournal;
+        injected.values[key] = editJournal;
         await controller.load();
-        expect(records.values[key], editJournal);
+        expect(records.getString(key), editJournal);
         expect(controller.sdkReviewCurrent, false);
         expect(controller.canDiagnose, false);
         expect(loads, 0);
@@ -1618,11 +1670,11 @@ void main() {
         expect(controller.canDiagnose, false);
         expect(controller.resultCurrent, false);
         expect(
-          records.values[ImportedLinkedCommitCopyStore.key(root.path)],
+          records.getString(ImportedLinkedCommitCopyStore.key(root.path)),
           copiesBefore,
         );
         expect(
-          records.values[ImportedLinkedCommitEditStore.key(root.path)],
+          records.getString(ImportedLinkedCommitEditStore.key(root.path)),
           editsBefore,
         );
         expect(loads, 2);
@@ -1639,11 +1691,11 @@ void main() {
         expect(controller.result, isNull);
         expect(controller.resultCurrent, false);
         expect(
-          records.values[ImportedLinkedCommitCopyStore.key(root.path)],
+          records.getString(ImportedLinkedCommitCopyStore.key(root.path)),
           copiesBefore,
         );
         expect(
-          records.values[ImportedLinkedCommitEditStore.key(root.path)],
+          records.getString(ImportedLinkedCommitEditStore.key(root.path)),
           editsBefore,
         );
         return;
@@ -1651,7 +1703,7 @@ void main() {
       if (scope == 'sdk-journal-withdrawn') {
         expect(loads, 1);
         final key = ImportedLinkedCommitEditStore.key(root.path);
-        final savedJournal = records.values.remove(key)!;
+        final savedJournal = injected.values.remove(key)!;
         await controller.diagnose(diagnostic);
         expect(controller.error, isNotNull);
         expect(loads, 1);
@@ -1660,9 +1712,9 @@ void main() {
         expect(controller.sdkReviewCurrent, false);
         expect(controller.canDiagnose, false);
         expect(diagnosticsHost.cleanupConfirmed, true);
-        records.values[key] = savedJournal;
+        injected.values[key] = savedJournal;
         await controller.load();
-        expect(records.values[key], edits.recordJson);
+        expect(records.getString(key), edits.recordJson);
         expect(controller.sdkReviewCurrent, false);
         expect(controller.canDiagnose, false);
         expect(loads, 1);
@@ -1680,6 +1732,7 @@ void main() {
         expect(diagnostic.supportManifest, isNull);
       }
       await controller.diagnose(diagnostic);
+      expect(controller.error, isNull);
       expect(
         controller.result!.status,
         ImportedLinkedDartDiagnosticsStatus.clean,
@@ -1688,7 +1741,103 @@ void main() {
       expect(loads, 2);
       expect(diagnosticsHost.cleanupConfirmed, true);
       expect(controller.result!.authorizesExecution, false);
-    });
+      if (!durable) return;
+      final result = controller.result!;
+      final declined = await controller.prepareObservationSave();
+      expect(
+        await controller.saveObservation(declined!, consent: false),
+        false,
+      );
+      expect(await controller.saveObservation(declined, consent: true), false);
+      expect(controller.savedObservation, isNull);
+      await checkRows(chain);
+      final accepted = await controller.prepareObservationSave();
+      expect(await controller.saveObservation(accepted!, consent: true), true);
+      final saved = controller.savedObservation!;
+      expect(saved.observation.recordJson, result.recordJson);
+      expect(loads, 2);
+      controller.dispose();
+      await controller.cleanupFuture;
+      expect(diagnosticsHost.cleanupConfirmed, true);
+
+      // Reconstruct the comparison solely from persisted evidence.
+      final expected = {
+        ...chain,
+        SavedLinkedDartObservationStore.key(root.path): saved.recordJson,
+      };
+      final fresh = await reopen(expected);
+      final restored = SavedLinkedDartObservationStore(fresh).load(root.path)!;
+      final review = restored.request.sdkReviewRequest;
+      expect(
+        review.comparisonObservation.recordJson,
+        comparisonObserved.recordJson,
+      );
+      expect(restored.request.comparison.requestJson, compared.requestJson);
+      expect(restored.request.digest, diagnostic.digest);
+      final reopened = ImportedLinkedDartDiagnosticsController(
+        compared: restored.request.comparison,
+        observation: review.comparisonObservation,
+        store: ImportedLinkedDartDiagnosticsStore(fresh),
+        host: NativeImportedLinkedDartDiagnosticsHost(
+          loadAssets: () async {
+            loads++;
+            throw StateError('History must not dispatch native work.');
+          },
+        ),
+      );
+      try {
+        await reopened.load();
+        expect(reopened.error, isNull);
+        expect(reopened.savedObservation!.recordJson, saved.recordJson);
+        final historical = reopened.savedObservation!.observation;
+        expect(historical.recordJson, result.recordJson);
+        expect(historical.authorizesExecution, false);
+        expect(historical.authorizesProjectExecution, false);
+        expect(historical.authorizesMutation, false);
+        expect(historical.authorizesRead, false);
+        expect(historical.verifiesProject, false);
+        expect(reopened.includeCapturedSupport, false);
+        expect(reopened.sdkReviewCurrent, false);
+        expect(reopened.canReviewSdk, false);
+        expect(reopened.diagnosticRequest, isNull);
+        expect(reopened.canDiagnose, false);
+        expect(reopened.resultCurrent, false);
+        expect(reopened.canPrepareSave, false);
+        expect(loads, 2);
+        // A restored request is historical even when its bytes still match.
+        await reopened.diagnose(restored.request);
+        expect(reopened.error, isNotNull);
+        expect(reopened.result, isNull);
+        expect(reopened.savedObservation!.recordJson, saved.recordJson);
+        expect(loads, 2);
+        await checkRows(expected);
+        expect(
+          await File('${root.path}/lib/main.dart').readAsBytes(),
+          sourceBytes,
+        );
+        expect(
+          await File('${compared.originalCopy}/lib/main.dart').readAsBytes(),
+          sourceBytes,
+        );
+        expect(
+          await File('${compared.proposedCopy}/lib/main.dart').readAsString(),
+          replacement,
+        );
+      } finally {
+        reopened.dispose();
+        await reopened.cleanupFuture;
+      }
+    }
+
+    test(
+      'production source receipt original chain scope=$scope',
+      exerciseChain,
+      // SDK review and analysis have separate bounded production deadlines.
+      // Let both finish cleanup before the test releases its owned directory.
+      timeout: Platform.environment.containsKey('ASG_PUBLISHER_SDK')
+          ? const Timeout(Duration(minutes: 3))
+          : null,
+    );
   }
 
   test('actual fixture facts match trusted readonly scanner including modes and Git directory ordering', () async {
@@ -5363,7 +5512,14 @@ print(json.dumps(dict(fingerprint=fingerprint,tree=tree(root),files=len(index),
               handoff: (borrow) async {
                 borrow.installFixedActions();
                 await runStaging(borrow);
-                fail('Stopped staging returned success.');
+                if (boundary != 'settled') {
+                  fail('Stopped staging returned success.');
+                }
+                // Parent confirmation runs only after this handoff returns.
+                expect(stopped, isFalse);
+                expect(owned.stagingPreflightSettledForTesting, isTrue);
+                expect(owned.stagingPreflightSucceededForTesting, isTrue);
+                expect(owned.stagingOutputRetiredForTesting, isFalse);
               },
             ),
             throwsStateError,

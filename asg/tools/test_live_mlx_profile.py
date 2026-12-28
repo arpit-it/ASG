@@ -191,7 +191,7 @@ class ProbeIdentityTest(unittest.TestCase):
     def probe(self, folder, stage=None, identity='other-model', omit=False, *, bridge_source=None, require_bridge_source=False,
               input_limit=False, refusal_status=400, require_response_model=False, refusal_body=None, actual_handler=False, near_input_limit=False, marker_failure=None, duplicate_stage=None, duplicate_key="model", duplicate_escaped=False, duplicate_identical=False, metadata_growth=False, metadata_size=None, weight_inventory_change=False, output_mode=None,
               checkpoint_files=CHECKPOINT_FILES, prepare_checkpoint=None, change=None, error_event=None,
-              compact_refusal=None, discovery=None):
+              compact_refusal=None, discovery=None, observe_timeouts=False):
         import json
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         from threading import Thread
@@ -401,6 +401,37 @@ class ProbeIdentityTest(unittest.TestCase):
         wrapper = ('import importlib.metadata,runpy,sys; '
             'importlib.metadata.version=lambda _: "fixture-only"; '
             'sys.argv=sys.argv[1:];runpy.run_path(sys.argv[0],run_name="__main__")')
+        if observe_timeouts:
+            # Observe the real socket on both sides of getresponse(), including
+            # HTTP/1.0 where the response file retains a detached socket.
+            wrapper = """
+import http.client
+send = http.client.HTTPConnection.request
+headers = http.client.HTTPConnection.getresponse
+
+def request(self, method, path, body=None, *args, **kwargs):
+    self.marker = (body or '').count('Record ') == 237
+    send(self, method, path, body, *args, **kwargs)
+    print('sent', self.timeout, self.sock.gettimeout())
+    if self.marker:
+        # Charge synthetic elapsed time without a multi-second sleep.
+        self.deadline -= 3
+
+def getresponse(self):
+    sock = self.sock
+    print('headers', self.marker, sock.gettimeout())
+    response = headers(self)
+    if self.marker:
+        read = response.read
+        def read_marker(*args, **kwargs):
+            print('body', sock.gettimeout())
+            return read(*args, **kwargs)
+        response.read = read_marker
+    return response
+
+http.client.HTTPConnection.request = request
+http.client.HTTPConnection.getresponse = getresponse
+""" + wrapper
         if metadata_growth:
             # Grow only this owned fixture after opening, before the real read.
             wrapper = ("from pathlib import Path\n"
@@ -433,6 +464,7 @@ class ProbeIdentityTest(unittest.TestCase):
                 '--origin', 'http://127.0.0.1:' + str(server.server_port),
                 '--checkpoint', str(checkpoint), '--model', 'synthetic',
                 '--source-revision', 'a' * 40, '--output', str(output),
+                *(['--operation-timeout', '47'] if observe_timeouts else []),
                 '--confirm-live', *(['--require-bridge-source'] if require_bridge_source else []),
                 *(['--check-input-limit'] if input_limit else []),
                 *(['--check-near-input-limit'] if near_input_limit else []),
@@ -535,6 +567,30 @@ class ProbeIdentityTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             report = json.loads(output.read_text())
             self.assertEqual(report['metadata_sha256']['config.json'], hashlib.sha256(b'x' * 1048576).hexdigest())
+
+    def test_only_near_input_headers_use_remaining_operation_time(self):
+        with tempfile.TemporaryDirectory() as folder:
+            result, output, seen = self.probe(folder, actual_handler=True,
+                require_bridge_source=True, require_response_model=True,
+                input_limit=True, near_input_limit=True, observe_timeouts=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(output.exists())
+            self.assertEqual(seen, ['input-limit', 'near-input', 'json', 'structured', 'disconnect', 'retry'])
+            lines = result.stdout.decode().splitlines()
+            sent = [line.split()[1:] for line in lines if line.startswith('sent ')]
+            self.assertGreaterEqual(len(sent), len(seen))
+            for connect, after_send in sent:
+                self.assertEqual((float(connect), float(after_send)), (30, 30))
+            headers = [line.split()[1:] for line in lines if line.startswith('headers ')]
+            self.assertEqual(len(headers), len(sent))
+            self.assertEqual([flag for flag, _ in headers].count('True'), 1)
+            for marker, timeout in headers:
+                if marker == 'True':
+                    self.assertGreater(float(timeout), 30)
+                    self.assertLessEqual(float(timeout), 47 - 3)
+                else:
+                    self.assertEqual(float(timeout), 30)
+            self.assertEqual([float(line.split()[1]) for line in lines if line.startswith('body ')], [30])
 
     def test_near_input_limit_real_handler_and_failures(self):
         import json

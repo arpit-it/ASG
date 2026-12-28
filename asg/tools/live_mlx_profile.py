@@ -177,10 +177,22 @@ def decode_json(raw):
     return json.loads(raw, object_pairs_hook=unique)
 
 
-def call(path, body=None):
+def call(path, body=None, *, near_input=False):
     c = connection()
     c.request('GET' if body is None else 'POST', path, body=None if body is None else json.dumps(body), headers={'Content-Type': 'application/json'})
+    if near_input:
+        # This non-streaming marker probe receives no headers during prefill.
+        # Keep the original deadline timer and the connect/send timeouts.
+        remaining = c.deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError('Operation deadline')
+        header_socket = c.sock
+        header_socket.settimeout(remaining)
     r = c.getresponse()
+    if near_input:
+        # HTTP/1.0 may detach c.sock. The response file still uses this
+        # socket, so restore its normal read timeout before reading the body.
+        header_socket.settimeout(c.timeout)
     status = r.status
     raw = r.read(65537)
     assert len(raw) <= 65536
@@ -470,7 +482,7 @@ def run():
         payload = request(prompt, 32)
         assert len(json.dumps(payload).encode()) <= 32768
         start = time.monotonic()
-        status, result = call('/v1/chat/completions', payload)
+        status, result = call('/v1/chat/completions', payload, near_input=True)
         validate_completion(result)
         assert status == 200
         assert result['choices'][0]['message']['content'].strip() == 'RUBY-739|CEDAR-416'
