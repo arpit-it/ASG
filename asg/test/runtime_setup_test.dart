@@ -862,6 +862,46 @@ void main() {
     },
   );
 
+  for (final editFolder in [true, false]) {
+    test(
+      'selection notification preserves newer intent editFolder=$editFolder',
+      () async {
+        final host = _ManagedIdHost();
+        final c = await controller(host);
+        addTearDown(c.dispose);
+        const first = ModelCandidate(
+          path: '/first',
+          name: 'First',
+          supported: true,
+          detail: 'Fixture',
+        );
+        const second = ModelCandidate(
+          path: '/second',
+          name: 'Second',
+          supported: true,
+          detail: 'Fixture',
+        );
+        host.result = [first, second];
+        await c.inspect('/models');
+        final observed = <ModelCandidate?>[];
+        c.addListener(() {
+          observed.add(c.selected);
+          if (observed.length != 1) return;
+          if (editFolder) {
+            c.modelFolderChanged();
+          } else {
+            c.select(first);
+          }
+        });
+        c.select(second);
+        expect(c.selected, editFolder ? isNull : same(first));
+        expect(c.candidates, editFolder ? isEmpty : [first, second]);
+        expect(observed, [second, editFolder ? null : first]);
+        expect(host.launched, isNull);
+      },
+    );
+  }
+
   test(
     'rejected checkpoint requires fresh scan and keeps alternatives',
     () async {
