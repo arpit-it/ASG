@@ -51,6 +51,12 @@ class _AskScreenState extends State<AskScreen> {
       appBar: AppBar(
         title: const Text('Ask'),
         actions: [
+          // Keep New in its own trailing slot when the stream finishes.
+          if (controller.busy)
+            OutlinedButton(
+              onPressed: controller.saving ? null : controller.stop,
+              child: const Text('Stop'),
+            ),
           IconButton(
             tooltip: 'New Ask conversation',
             onPressed: controller.canChangeConversation
@@ -284,21 +290,13 @@ class _AskScreenState extends State<AskScreen> {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 8,
-                    children: [
-                      FilledButton.icon(
-                        onPressed: controller.canSend ? send : null,
-                        icon: const Icon(Icons.send),
-                        label: const Text('Ask model'),
-                      ),
-                      if (controller.busy)
-                        OutlinedButton(
-                          onPressed: controller.saving ? null : controller.stop,
-                          child: const Text('Stop'),
-                        ),
-                    ],
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: FilledButton.icon(
+                      onPressed: controller.canSend ? send : null,
+                      icon: const Icon(Icons.send),
+                      label: const Text('Ask model'),
+                    ),
                   ),
                   const SizedBox(height: 12),
                   const Text(AskController.stopScope),

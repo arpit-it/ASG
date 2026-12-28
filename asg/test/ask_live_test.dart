@@ -73,11 +73,15 @@ Future<void> _waitForRetry(
   }
 }
 
+enum _Session { initial, retry, verify }
+
+enum _Retry { sameSession, afterReopen }
+
 void main() {
   Future<void> exercise({
     http.Client Function()? createMetadataClient,
     required http.Client Function() createClient,
-    bool stopAndRetry = false,
+    _Retry? retry,
     String? expectedAnswer,
     bool reportLive = false,
   }) async {
@@ -103,11 +107,16 @@ void main() {
     var allowedRequests = 0;
     var streamedUpdates = 0;
     var answer = '';
-    for (final reopen in [false, true]) {
+    for (final session in [
+      _Session.initial,
+      if (retry == _Retry.afterReopen) _Session.retry,
+      _Session.verify,
+    ]) {
+      final initial = session == _Session.initial;
       final db = await databaseFactoryIo.openDatabase(path);
       try {
         final records = await StudioDatabase.migrate(db, preferences);
-        if (!reopen) {
+        if (initial) {
           // The operator assigns the exclusive runtime before the real opt-in run.
           try {
             await selectLiveModel(
@@ -131,7 +140,7 @@ void main() {
           AskStore(records),
           createProvider: (config) {
             requests++;
-            if (reopen || requests != allowedRequests) {
+            if (session == _Session.verify || requests != allowedRequests) {
               throw StateError('Unexpected Ask replay');
             }
             expect(config.model, liveModelId);
@@ -148,11 +157,13 @@ void main() {
           controller.load();
           expect(controller.ready, isTrue);
           expect(controller.error, isNull);
-          if (!reopen) {
-            expect(controller.history.isEmpty, isTrue);
+          if (session != _Session.verify) {
             var stopped = false;
             controller.addListener(() {
-              if (stopAndRetry && !stopped && controller.draft.isNotEmpty) {
+              if (initial &&
+                  retry != null &&
+                  !stopped &&
+                  controller.draft.isNotEmpty) {
                 stopped = true;
                 controller.stop();
                 return;
@@ -162,15 +173,21 @@ void main() {
                 streamedUpdates++;
               }
             });
-            clock.start();
-            allowedRequests = 1;
-            expect(await controller.send(question), isTrue);
-            if (stopAndRetry) {
-              expect(stopped, isTrue);
+            if (initial) {
+              expect(controller.history.isEmpty, isTrue);
+              clock.start();
+              allowedRequests = 1;
+              expect(await controller.send(question), isTrue);
+              if (retry != null) {
+                expect(stopped, isTrue);
+                expect(client.streamed, isTrue);
+                expect(liveProvider.responseModelBeforeCleanup, isNull);
+                expect(controller.error, startsWith('Ask stopped'));
+                expected[AskStore.key] = AskStore.encode(controller.history);
+              }
+            }
+            if (retry != null) {
               expect(requests, 1);
-              expect(client.streamed, isTrue);
-              expect(liveProvider.responseModelBeforeCleanup, isNull);
-              expect(controller.error, startsWith('Ask stopped'));
               expect(controller.draft.isEmpty, isTrue);
               expect(streamedUpdates, 0);
               expect(controller.unsavedReply, isNull);
@@ -178,9 +195,21 @@ void main() {
               expect(controller.history.single.id, controller.selectedId);
               expect(controller.messages.single.role, 'user');
               expect(controller.messages.single.content == question, isTrue);
-              expected[AskStore.key] = AskStore.encode(controller.history);
+              expect(
+                AskStore.encode(controller.history) == expected[AskStore.key],
+                isTrue,
+              );
               await checkRows(db);
-              await _waitForRetry(settings, createMetadataClient);
+              // Both finally blocks run before reconstructing the controller
+              // and rechecking the pending question from disk.
+              if (initial && retry == _Retry.afterReopen) continue;
+              try {
+                await _waitForRetry(settings, createMetadataClient);
+              } catch (_) {
+                expect(requests, 1);
+                await checkRows(db);
+                rethrow;
+              }
               expect(requests, 1);
               allowedRequests = 2;
               expect(await controller.retryAnswer(), isTrue);
@@ -197,8 +226,12 @@ void main() {
             }
             expected[AskStore.key] = records.getString(AskStore.key)!;
           }
-          expect(requests, stopAndRetry ? 2 : 1);
+          expect(requests, retry == null ? 1 : 2);
           expect(controller.history.length, 1);
+          expect(
+            AskStore.encode(controller.history) == expected[AskStore.key],
+            isTrue,
+          );
           expect(controller.selectedId, controller.history.single.id);
           expect(controller.unsavedReply, isNull);
           expect(controller.messages.length, 2);
@@ -218,6 +251,7 @@ void main() {
         await db.close();
       }
     }
+    expect(requests, retry == null ? 1 : 2);
     if (reportLive) {
       // Bounded metadata only; no response, prompt or endpoint in diagnostics.
       // ignore: avoid_print
@@ -274,7 +308,11 @@ void main() {
     return http.Response(jsonEncode(metadata), 200);
   });
 
-  Future<void> supplied(List<String> paths, {String? retryMode}) {
+  Future<void> supplied(
+    List<String> paths, {
+    _Retry? retry,
+    String retryMode = 'ready',
+  }) {
     const reply = [
       'Future produces one value. ',
       'Stream produces multiple values.\n```dart\nStream<int> values() async* { yield 1; }\n```',
@@ -282,12 +320,12 @@ void main() {
     String? firstBody;
     var checks = 0;
     return exercise(
-      stopAndRetry: retryMode != null,
+      retry: retry,
       expectedAnswer: reply.join(),
       createMetadataClient: () {
         checks++;
         return metadataClient(
-          checks == 1 ? 'ready' : retryMode ?? 'ready',
+          checks == 1 ? 'ready' : retryMode,
           paths,
           writing: checks == 2 && retryMode == 'ready',
         );
@@ -303,7 +341,7 @@ void main() {
         final body = jsonDecode(request.body) as Map<String, dynamic>;
         expect(body['model'], liveModelId);
         expect(body['stream'], isTrue);
-        final partial = firstBody == null && retryMode != null;
+        final partial = firstBody == null && retry != null;
         firstBody ??= request.body;
         expect(request.body == firstBody, isTrue);
         final chunks = partial ? ['discard me', 'late text'] : reply;
@@ -337,35 +375,44 @@ void main() {
     expect(paths, [...ready, completion]);
   });
 
-  test('Ask Stop waits for idle and rechecks readiness before one retry and reopen', () async {
-    final paths = <String>[];
-    await supplied(paths, retryMode: 'ready');
-    expect(paths, [
-      ...ready,
-      completion,
-      '/health',
-      '/health',
-      ...ready,
-      completion,
-    ]);
-  });
+  for (final retry in _Retry.values) {
+    final suffix = retry == _Retry.afterReopen ? ' across database close' : '';
+    test(
+      'Ask Stop waits for idle and rechecks readiness before one retry and reopen$suffix',
+      () async {
+        final paths = <String>[];
+        await supplied(paths, retry: retry);
+        expect(paths, [
+          ...ready,
+          completion,
+          '/health',
+          '/health',
+          ...ready,
+          completion,
+        ]);
+      },
+    );
 
-  for (final mode in [
-    'wrong-device',
-    'wrong-health-model',
-    'wrong-model',
-    'busy',
-  ]) {
-    test('Ask Stop refuses $mode without retry', () async {
-      final paths = <String>[];
-      await expectLater(supplied(paths, retryMode: mode), throwsStateError);
-      expect(paths, [
-        ...ready,
-        completion,
-        '/health',
-        if (mode == 'wrong-model') ...ready,
-      ]);
-    });
+    for (final mode in [
+      'wrong-device',
+      'wrong-health-model',
+      'wrong-model',
+      'busy',
+    ]) {
+      test('Ask Stop refuses $mode without retry$suffix', () async {
+        final paths = <String>[];
+        await expectLater(
+          supplied(paths, retry: retry, retryMode: mode),
+          throwsStateError,
+        );
+        expect(paths, [
+          ...ready,
+          completion,
+          '/health',
+          if (mode == 'wrong-model') ...ready,
+        ]);
+      });
+    }
   }
 
   for (final mode in [
@@ -412,7 +459,18 @@ void main() {
     'real local Qwen Ask stops mid-stream and reopens one explicit retry',
     () => exercise(
       createClient: http.Client.new,
-      stopAndRetry: true,
+      retry: _Retry.sameSession,
+      reportLive: true,
+    ),
+    skip: !const bool.fromEnvironment('ASG_REAL_INFERENCE'),
+    timeout: const Timeout(Duration(minutes: 7)),
+  );
+
+  test(
+    'real local Qwen Ask reopens a stopped question before explicit retry',
+    () => exercise(
+      createClient: http.Client.new,
+      retry: _Retry.afterReopen,
       reportLive: true,
     ),
     skip: !const bool.fromEnvironment('ASG_REAL_INFERENCE'),

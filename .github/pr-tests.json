@@ -1,42 +1,19 @@
 {
   "version": 1,
   "flutter": [
-    "asg/test/application_loop_test.dart",
     "asg/test/architecture_test.dart",
-    "asg/test/ask_controller_test.dart",
-    "asg/test/ask_live_test.dart",
-    "asg/test/automatic_repair_real_test.dart",
-    "asg/test/candidate_real_test.dart",
-    "asg/test/chat_controller_test.dart",
-    "asg/test/discuss_live_test.dart",
-    "asg/test/imported_advisory_live_test.dart",
-    "asg/test/initial_request_live_readiness_test.dart",
-    "asg/test/initial_source_edit_native_journal_test.dart",
     "asg/test/local_model_test.dart",
-    "asg/test/managed_runtime_native_test.dart",
-    "asg/test/model_inventory_test.dart",
-    "asg/test/planning_conversation_test.dart",
-    "asg/test/prototype_review_test.dart",
-    "asg/test/repair_request_live_test.dart",
-    "asg/test/repair_source_edit_native_journal_test.dart",
-    "asg/test/runtime_backend_selection_test.dart",
+    "asg/test/model_connection_presets_test.dart",
+    "asg/test/model_request_provenance_test.dart",
     "asg/test/runtime_connection_test.dart",
-    "asg/test/runtime_recovery_native_test.dart",
     "asg/test/runtime_recovery_test.dart",
-    "asg/test/runtime_setup_save_confirmation_test.dart",
-    "asg/test/runtime_setup_screen_test.dart",
-    "asg/test/runtime_setup_test.dart",
-    "asg/test/saved_linked_source_advisory_store_test.dart",
-    "asg/test/source_candidate_controller_test.dart"
+    "asg/test/runtime_setup_save_confirmation_test.dart"
   ],
   "browser": [
-    "asg/test/browser_inventory_abort_test.dart"
+    "asg/test/browser_inventory_abort_test.dart",
+    "asg/test/model_inventory_test.dart"
   ],
   "python": [
-    "asg/tools/test_live_mlx_profile.py",
-    "asg/tools/test_live_process_memory.py",
-    "asg/tools/test_managed_runtime.py",
-    "asg/tools/test_qwen_streaming_server.py",
-    "asg/tools/test_qwen_backends.py"
+    "asg/tools/test_managed_runtime.py"
   ]
 }

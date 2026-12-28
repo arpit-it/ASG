@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:asg/models/runtime_setup.dart';
@@ -8,6 +9,67 @@ import 'package:asg/services/runtime_recovery_native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'invalid saved model cannot disable checkpoint matching on reopen',
+    () async {
+      final root = await Directory.systemTemp.createTemp('runtime-identity-');
+      addTearDown(() => root.delete(recursive: true));
+      final python = await File('${root.path}/python').writeAsString('fixture');
+      final setup = RuntimeSetup(
+        python: python.path,
+        modelPath: await root.resolveSymbolicLinks(),
+      );
+      NativeRuntimeRecovery reopen() => NativeRuntimeRecovery(() async => root);
+      final file = File('${root.path}/managed-launch-v1.json');
+      expect(await reopen().identity('model'), isNull);
+      await reopen().remember(setup, 'model', LoadedRuntimeDevice.mlxMetal);
+      final original = await file.readAsString();
+      final saved = jsonDecode(original) as Map<String, dynamic>;
+      expect(await reopen().identity('other'), isNull);
+
+      for (final badId in [' ', 'model ', 'x' * 257]) {
+        await expectLater(
+          reopen().remember(setup, badId, LoadedRuntimeDevice.mlxMetal),
+          throwsFormatException,
+        );
+        expect(await file.readAsString(), original);
+      }
+
+      for (final invalid in [
+        jsonEncode({...saved}..remove('model')),
+        for (final id in [
+          null,
+          42,
+          '   ',
+          'bad\nid',
+          'model ',
+          ' model',
+          'x' * 257,
+          'x' * 4097,
+          '\ud800',
+        ])
+          jsonEncode({...saved, 'model': id}),
+        '{"model":"unfinished',
+        '[]',
+        '{"model":"other","model":"model"}',
+      ]) {
+        await file.writeAsString(invalid);
+        await expectLater(reopen().identity('model'), throwsFormatException);
+        await expectLater(reopen().trusted('model'), throwsFormatException);
+        expect(await file.readAsString(), invalid);
+      }
+      await file.writeAsString(original);
+      expect((await reopen().identity('model'))?.modelPath, setup.modelPath);
+      expect((await reopen().trusted('model'))?.python, python.path);
+
+      final boundary = 'x' * 256;
+      await reopen().remember(setup, boundary, LoadedRuntimeDevice.mlxMetal);
+      expect((await reopen().trusted(boundary))?.python, python.path);
+      expect(await reopen().identity('model'), isNull);
+    },
+    skip: Platform.isWindows,
+  );
+
   test('only the verified launch survives reopen and interpreter changes revoke startup', () async {
     final root = await Directory.systemTemp.createTemp('runtime-recovery-');
     addTearDown(() => root.delete(recursive: true));

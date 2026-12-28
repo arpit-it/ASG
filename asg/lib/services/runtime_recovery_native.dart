@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../models/local_model_config.dart';
 import '../models/runtime_setup.dart';
 import '../models/structured_proposal_json.dart';
 import 'runtime_recovery.dart';
@@ -32,6 +33,13 @@ class NativeRuntimeRecovery implements RuntimeRecovery {
 
   Future<File> _file() async =>
       File('${(await support()).path}/managed-launch-v1.json');
+
+  static String _modelId(Object? value) {
+    if (value is! String || !LocalModelConfig.isValidInventoryId(value)) {
+      throw const FormatException('Invalid managed runtime model ID.');
+    }
+    return value;
+  }
 
   Future<String> _fingerprint(RuntimeSetup setup) async {
     final python = File(setup.python);
@@ -67,6 +75,7 @@ class NativeRuntimeRecovery implements RuntimeRecovery {
     String model,
     LoadedRuntimeDevice device,
   ) async {
+    final modelId = _modelId(model);
     final backend = switch (device) {
       LoadedRuntimeDevice.mlxMetal => RuntimeBackend.mlx,
       LoadedRuntimeDevice.torchMps => RuntimeBackend.torch,
@@ -91,7 +100,7 @@ class NativeRuntimeRecovery implements RuntimeRecovery {
       // Only an unambiguous interpreter may be started automatically.
     }
     final bytes = jsonEncode({
-      'model': model,
+      'model': modelId,
       'launch': launch.toJson(),
       'fingerprint': fingerprint,
     });
@@ -128,10 +137,16 @@ class NativeRuntimeRecovery implements RuntimeRecovery {
         await file.length() > 65536) {
       throw const FormatException('Invalid launch record.');
     }
-    final raw = await file.readAsString();
-    rejectDuplicateJsonMembers(raw);
-    final record = jsonDecode(raw) as Map<String, dynamic>;
-    if (record['model'] != model) return null;
+    final record = decodeUniqueJsonBytes(
+      await file.readAsBytes(),
+      allowLeadingBom: true,
+    );
+    if (record is! Map<String, dynamic>) {
+      throw const FormatException('Invalid launch record.');
+    }
+    // Only a valid, different model can make this checkpoint inapplicable.
+    // Returning null for a damaged ID would drop the saved path constraint.
+    if (_modelId(record['model']) != model) return null;
     final launch = RuntimeSetup.fromJson(
       record['launch'] as Map<String, dynamic>,
     );

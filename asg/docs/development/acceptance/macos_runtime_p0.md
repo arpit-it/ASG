@@ -725,3 +725,21 @@ suite log SHA-256 values were
 and `3a424f7cb118f84b174657efad95b0687d66f4e9e4a045312d451ed168b381ee`.
 The interactive Plan, physical reboot and deliberate packaged peer Stop
 still need separate acceptance.
+
+## Worker replacement and connection recheck delivery
+
+The owner merged [#1614](https://github.com/arpit-it/ASG/pull/1614) at
+signed a199fb06051e6618b87d47e8d4eff6a3ca205310. Its tree matches
+817438ad412b18bcdbdea7f7c64040ac08706390. The [fresh review](https://github.com/arpit-it/ASG/pull/1614#pullrequestreview-6528949798)
+was COMMENTED. [PR checks](https://github.com/arpit-it/ASG/actions/runs/52273198605)
+and [both main builds](https://github.com/arpit-it/ASG/actions/runs/52303567069/job/161756177192)
+passed. All 16 live cases on that PR head passed serially in 450 seconds.
+
+On the separate local revision 9f06aba49810cc9245cc13a48404bbf31dd6f94b
+based on 6a1dcda7, 18 live cases passed in 416 seconds on macOS arm64.
+The isolated release refused a missing model ID despite a healthy listener.
+After the tester corrected the saved ID and path, the app automatically
+reconnected to the original Qwen3.8-27B-4bit MLX/Metal worker on port 8765.
+Ask returned 92 for 38 + 54. A full quit and reopen retained the answer,
+reported model, eight previous messages and settings. This check did not
+restart the service or authorize a Plan. Repeat on the integrated revision.

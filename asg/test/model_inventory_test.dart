@@ -2,7 +2,6 @@
 // Copyright 2026 Arpit Sinha
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:asg/controllers/model_settings_controller.dart';
 import 'package:asg/models/local_model_config.dart';
@@ -16,8 +15,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'model_connection_presets_test.dart' show PresetRecords;
-
-class _RealHttp extends HttpOverrides {}
 
 Map<String, Object?> limits([Object? context = 8192]) => {
   'schema_version': 1,
@@ -510,7 +507,6 @@ void main() {
         [],
         'sentinel',
         {},
-        {...limits(), 'schema_version': 1.0},
         {...limits(), 'schema_version': 2},
         {...limits(), 'private': 'sentinel'},
         {...limits()}..remove('checkpoint_context_tokens'),
@@ -558,50 +554,59 @@ void main() {
     },
   );
 
-  test(
-    'actual HTTP uses draft base models route without inference',
-    () => HttpOverrides.runWithHttpOverrides(() async {
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      addTearDown(() => server.close(force: true));
-      final serving = server.first.then((request) async {
-        expect(request.method, 'GET');
-        expect(request.uri.path, '/custom/v1/models');
-        expect(await utf8.decoder.bind(request).join(), isEmpty);
-        request.response.write(
-          jsonEncode({
-            'data': [
-              {'id': 'other', 'asg_request_limits': limits()},
-              {
-                'id': 'chosen',
-                'asg_request_limits': {
-                  ...limits(1024),
-                  'max_output_tokens': 512,
-                },
-              },
-            ],
-          }),
-        );
-        await request.response.close();
-      });
-      final result = await ModelInventory.inspect(
-        LocalModelConfig(
-          baseUrl: 'http://127.0.0.1:${server.port}/custom/v1',
-          model: 'chosen',
-        ),
+  test('selected limits require integer wire tokens on every platform', () async {
+    // Encoding 1.0 in JavaScript would send the valid integer 1 instead.
+    const config = LocalModelConfig(
+      baseUrl: 'http://127.0.0.1:8765/custom/v1',
+      model: 'chosen-1.0',
+    );
+    const valid =
+        r'{"schema_version":1,"max_input_tokens":4096,'
+        r'"max_output_tokens":512,"checkpoint_context_tokens":1024}';
+    var selected = valid;
+    final requests = <http.Request>[];
+    final client = MockClient((request) async {
+      requests.add(request);
+      return http.Response(
+        r'{"data":[{"id":"other","asg_request_limits":{"schema_version":1.0}},'
+        r'{"id":"chosen-1.0","note":"\"1.0\" 1e2","score":0.75,'
+        r'"asg_request_\u006cimits":'
+        '$selected}]}',
+        200,
       );
-      await serving;
-      expect(result, contains('advertises the exact'));
-      expect(result, contains('context limits'));
-      expect(result, contains('total context: 1024'));
-      expect(result, contains('Draft chat output budget: 1536 tokens'));
-      expect(
-        result,
-        contains('exceeds the server-declared output ceiling of 512'),
-      );
-      expect(result, contains('alone exceeds the checkpoint-declared'));
-      expect(result, contains('unverified'));
-    }, _RealHttp()),
-  );
+    });
+    addTearDown(client.close);
+    var verified = 0;
+    Future<String> check() => ModelInventory.check(
+      config,
+      client: client,
+      onVerified: () => verified++,
+    );
+    final invalid = [
+      valid.replaceFirst(':1,', ':1.0,'),
+      valid.replaceFirst(':1,', ':1e0,'),
+      valid.replaceFirst('4096', '4096.0'),
+      valid.replaceFirst('512', '5.12E+2'),
+      valid.replaceFirst('1024', '1024.00000000000001'),
+    ];
+    for (final raw in invalid) {
+      selected = raw;
+      expect(await check(), contains('invalid or exceed'), reason: raw);
+      expect(verified, 0);
+    }
+    selected = valid;
+    final retry = await check();
+    expect(retry, contains('total context: 1024'));
+    expect(retry, contains('output ceiling of 512'));
+    expect(verified, 1);
+    expect(requests, hasLength(invalid.length + 1));
+    for (final request in requests) {
+      expect(request.method, 'GET');
+      expect(request.url.path, '/custom/v1/models');
+      expect(request.bodyBytes, isEmpty);
+    }
+  });
+
   test('membership exact and arbitrary metadata private', () async {
     for (final id in ['chosen', 'Chosen', 'other']) {
       final client = MockClient((request) async {
