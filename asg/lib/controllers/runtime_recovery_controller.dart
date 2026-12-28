@@ -397,15 +397,25 @@ class RuntimeRecoveryController extends BaseController {
       _attempted = true;
       _set(RecoveryPhase.starting, 'Starting saved runtime…');
       if (!valid()) return;
-      final candidates = await host.scan(target.modelPath);
+      final List<ModelCandidate> candidates;
+      final RuntimeSetup? verifiedLaunch;
+      try {
+        candidates = await host.scan(target.modelPath);
+        if (!valid()) return;
+        verifiedLaunch = await _trustedLaunch(config.model);
+      } catch (_) {
+        // A superseded preflight must not consume the next connection's
+        // attempt. Never refund an attempt once host.start has been called.
+        if (!valid()) return;
+        rethrow;
+      }
       if (!valid()) return;
       void refuse(String detail) => _set(
         RecoveryPhase.error,
         detail,
         refusal: (record: saved.record, worker: worker, target: target),
       );
-      final trusted = await _trustedLaunch(config.model);
-      if (!valid()) return;
+      final trusted = verifiedLaunch;
       if (trusted == null ||
           trusted.modelPath != target.modelPath ||
           trusted.python != target.python ||
