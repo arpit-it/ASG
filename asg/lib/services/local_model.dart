@@ -39,6 +39,12 @@ final class ModelRequestLimitFailure extends _SafeModelFailure {
   final bool inputCeiling;
 }
 
+/// Pair the readiness poll with the same controller's synchronous dispatch check.
+typedef ModelAdmission = ({
+  Future<bool> Function(LocalModelConfig) permits,
+  bool Function(LocalModelConfig) canDispatch,
+});
+
 /// Token streaming with bounded startup, inactivity and total request duration.
 class LocalModelProvider
     implements
@@ -46,7 +52,7 @@ class LocalModelProvider
         ModelMetricsProvider,
         ModelResponseIdentityProvider {
   /// Installed only by the macOS application bootstrap.
-  static Future<bool> Function(LocalModelConfig)? admit;
+  static ModelAdmission? admission;
 
   LocalModelProvider(
     this.config, {
@@ -167,18 +173,20 @@ class LocalModelProvider
     return output.stream;
   }
 
+  Never _refuseDispatch() {
+    _closeClient();
+    throw _SafeModelFailure(
+      'Local runtime is not ready. Check runtime setup and retry.',
+    );
+  }
+
   Stream<GenerationEvent> _generateEvents(String prompt) async* {
     if (_cancelled) throw _SafeModelFailure('Provider has been cancelled.');
-    final guard = admit;
+    final guard = admission;
     if (guard != null) {
-      final allowed = await guard(config);
+      final allowed = await guard.permits(config);
       if (_cancelled) return;
-      if (!allowed) {
-        _closeClient();
-        throw _SafeModelFailure(
-          'Local runtime is not ready. Check runtime setup and retry.',
-        );
-      }
+      if (!allowed) _refuseDispatch();
     }
     final abort = _requestAbort = Completer<void>();
     yield const GenerationEvent.phase(GenerationPhase.thinking);
@@ -202,6 +210,9 @@ class LocalModelProvider
             'max_tokens': maxTokens,
             'temperature': 0.2,
           });
+    // The thinking listener may have changed the connection or stopped the
+    // runtime. Keep this final check synchronous through the call to send.
+    if (guard != null && !guard.canDispatch(config)) _refuseDispatch();
     final response = await _client
         .send(request)
         .timeout(const Duration(seconds: 15));
