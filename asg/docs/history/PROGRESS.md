@@ -41468,3 +41468,16 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     Retain the saved message or observation, explain runtime readiness
     and wait for an explicit follow-up or retest. Cold restart, peer Stop,
     reboot and Planner consent remain open.
+
+  - F15-MAC-R1–R3 / #396. PR #1623 at 88818952 passed fresh local
+    review (6540575515 COMMENTED). Actions 52458218548 passed scope
+    162280530521, focused 162281310228, Flutter 162282550080 and
+    Python 162282549999. Signed main ab042cae matched the tested tree.
+    Post-merge builds passed in 52459832107, job 162285787455. Both
+    live Discuss cases passed on the PR tree. On ea033464 the packaged
+    Ask retest preserved the pending question across quit and reconnect.
+    A single explicit retry saved 57 with the expected Qwen model ID.
+    On ab042cae a concurrent setup operation could consume the automatic
+    launch before a start was attempted. Defer while setup is working,
+    recheck readiness and trust, and retain Stop and failure limits.
+    Live cold restart, peer Stop, reboot and Planner consent remain open.

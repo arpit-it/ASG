@@ -402,20 +402,27 @@ class RuntimeRecoveryController extends BaseController {
         _error('Runtime disconnected. Check setup and retry.');
         return;
       }
-      if (host.working) {
+      // Setup can take the host from a listener or during a launch check.
+      // Leave the attempt available only if setup prevented the operation.
+      bool canProceed() {
+        if (!valid() || host.ownsProcess) return false;
+        if (!host.working) return true;
+        _attempted = attemptedBeforeCheck;
         _set(RecoveryPhase.checking, 'Waiting for runtime setup…');
-        return;
+        return false;
       }
+
+      if (!canProceed()) return;
       if (!await recovery.portAvailable()) {
         if (valid()) {
           _error('Local port occupied. Check the service before retrying.');
         }
         return;
       }
-      if (!valid() || host.working || host.ownsProcess) return;
-      _attempted = true;
+      if (!canProceed()) return;
       _set(RecoveryPhase.starting, 'Starting saved runtime…');
-      if (!valid()) return;
+      if (!canProceed()) return;
+      _attempted = true;
       final List<ModelCandidate> candidates;
       final RuntimeSetup? verifiedLaunch;
       try {
@@ -453,7 +460,7 @@ class RuntimeRecoveryController extends BaseController {
         refuse('Saved checkpoint changed. Scan and select it again.');
         return;
       }
-      if (host.ownsProcess || host.working || !valid()) return;
+      if (!canProceed()) return;
       await host.start(trusted, config.model);
       if (!current()) {
         if (_stopped && host.ownsProcess) await host.stop();
