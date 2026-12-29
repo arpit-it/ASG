@@ -46,6 +46,92 @@ class ServerTests(unittest.TestCase):
     def request(self, streaming=True, content='hello', **options):
         body=json.dumps({'model':'fixture','messages':[{'role':'user','content':content}], 'stream':streaming, **options}).encode()
         return urllib.request.urlopen(urllib.request.Request(self.url+'/v1/chat/completions', data=body, headers={'Content-Type':'application/json'}), timeout=5)
+
+    def checkpoint_request(self, mode='checkpoint', content='hello', **options):
+        body = json.dumps({'model': 'fixture', 'messages': [{'role': 'user', 'content': content}],
+                           'stream': True, **options}).encode()
+        headers = {'Content-Type': 'application/json', 'X-ASG-Chat-Context': mode,
+                   'Origin': 'http://localhost:8080'}
+        request = urllib.request.Request(self.url + '/v1/chat/completions', data=body, headers=headers)
+        return urllib.request.urlopen(request, timeout=5)
+
+    def test_streaming_checkpoint_chat_echoes_mode_and_accepts_large_input(self):
+        self.backend.kind = 'mlx'
+        self.backend.declared_context_tokens = 262144
+        self.backend.tokens = 123
+        with self.checkpoint_request(content='a' * 40000) as response:
+            self.assertEqual(response.headers['X-ASG-Chat-Context'], 'checkpoint')
+            self.assertEqual(response.headers['Access-Control-Allow-Origin'], 'http://localhost:8080')
+            self.assertIn('X-ASG-Chat-Context', response.headers['Access-Control-Allow-Headers'])
+            self.assertIn('X-ASG-Chat-Context', response.headers['Access-Control-Expose-Headers'])
+            self.assertIn(b'[DONE]', response.read())
+        self.assertIsNone(self.backend.tokens)
+        with self.request() as response:
+            self.assertIsNone(response.headers.get('X-ASG-Chat-Context'))
+            self.assertIn(b'[DONE]', response.read())
+        self.assertEqual(self.backend.tokens, 256)
+
+    def test_checkpoint_chat_refuses_unknown_and_ambiguous_modes_before_dispatch(self):
+        self.backend.tokens = 123
+        for kind, limit, options in [
+                ('torch', 8192, {}), ('mlx', None, {}), ('mlx', True, {}),
+                ('mlx', 8192, {'stream': False}), ('mlx', 8192, {'mode': 'unknown'}),
+                ('mlx', 8192, {'max_tokens': 512}), ('mlx', 8192, {'max_completion_tokens': None})]:
+            with self.subTest(kind=kind, limit=limit, options=options):
+                self.backend.kind = kind
+                self.backend.declared_context_tokens = limit
+                with self.assertRaises(urllib.error.HTTPError) as failure:
+                    self.checkpoint_request(**options)
+                with failure.exception as response:
+                    self.assertEqual(response.code, 400)
+                    self.assertIsNone(response.headers.get('X-ASG-Chat-Context'))
+                self.assertEqual(self.backend.tokens, 123)
+
+    def test_checkpoint_renews_only_for_real_output_and_rejects_duplicate_headers(self):
+        import io
+        from email.message import Message
+        from unittest.mock import Mock, patch
+
+        self.backend.kind = 'mlx'
+        self.backend.declared_context_tokens = 8192
+        payload = json.dumps({'model': 'fixture', 'stream': True, 'messages': [
+            {'role': 'user', 'content': 'hello'}]}).encode()
+        for text, duplicate in [('piece', False), ('', False), ('piece', True)]:
+            with self.subTest(text=text, duplicate=duplicate):
+                executor = Mock()
+                handler_type = module.create_handler(self.backend, executor, 'fixture', Path('/fixture'))
+                handler = object.__new__(handler_type)
+                handler.path = '/v1/chat/completions'
+                handler.headers = Message()
+                handler.headers['Content-Type'] = 'application/json'
+                handler.headers['Content-Length'] = str(len(payload))
+                handler.headers['X-ASG-Chat-Context'] = 'checkpoint'
+                if duplicate:
+                    handler.headers['X-ASG-Chat-Context'] = 'checkpoint'
+                handler.rfile = io.BytesIO(payload)
+                handler.connection = Mock()
+                handler.send_headers = Mock()
+                handler.respond = Mock()
+                handler.sse = Mock()
+                clock = [0]
+                def next_event(timeout):
+                    clock[0] += 120
+                    if clock[0] == 120:
+                        return 'token', text
+                    return 'finish', {'finish_reason': 'stop'}
+
+                with patch.object(module.queue, 'Queue') as queue, patch.object(module, 'time') as timer:
+                    queue.return_value.get.side_effect = next_event
+                    timer.monotonic.side_effect = lambda: clock[0]
+                    handler.do_POST()
+                if duplicate:
+                    executor.submit.assert_not_called()
+                    self.assertEqual(handler.respond.call_args.args[0], 400)
+                elif text:
+                    handler.sse.assert_called_with('message', '[DONE]')
+                else:
+                    self.assertEqual(handler.sse.call_args.args[0], 'error')
+
     def test_sse_status_tokens_and_done(self):
         with self.request() as response:
             text=response.read().decode()

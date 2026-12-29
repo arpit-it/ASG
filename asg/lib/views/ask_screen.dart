@@ -146,7 +146,6 @@ class _AskScreenState extends State<AskScreen> {
                   enabled: controller.canSend,
                   minLines: 1,
                   maxLines: 4,
-                  maxLength: AskController.inputLimit,
                   decoration: const InputDecoration(
                     isDense: true,
                     counterText: '',
@@ -230,8 +229,8 @@ class _AskScreenState extends State<AskScreen> {
                   const Text(AskController.guidance),
                   const SizedBox(height: 8),
                   const Text(
-                    'Ask Code up to 8,000 characters per question. Code receives recent messages. Earlier messages stay saved. '
-                    'Configured chat output limit; 15 seconds to connect, 30 seconds idle, 3 minutes total.',
+                    'Code receives recent messages. Earlier messages stay saved. '
+                    'Managed Qwen chat uses the remaining model context. Use Stop to end a reply.',
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(

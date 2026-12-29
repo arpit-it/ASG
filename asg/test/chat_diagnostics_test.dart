@@ -406,7 +406,7 @@ void main() {
     await tester.ensureVisible(find.text('Chat request diagnostics'));
     await tester.tap(find.text('Chat request diagnostics'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('1536 output tokens'), findsOneWidget);
+    expect(find.textContaining('remaining model context'), findsOneWidget);
     expect(
       find.textContaining('Server-side inference may continue'),
       findsOneWidget,

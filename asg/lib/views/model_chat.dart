@@ -453,7 +453,6 @@ class _ModelChatState extends State<ModelChat> {
                     Expanded(
                       child: TextField(
                         controller: input,
-                        maxLength: 2000,
                         minLines: 1,
                         maxLines: 4,
                         enabled: controller.canSend,

@@ -19,13 +19,11 @@ class AskConversation {
           (m) =>
               !['user', 'assistant'].contains(m.role) ||
               m.content.trim().isEmpty ||
-              m.content.length > maxMessageLength ||
               m.planContext != null,
         )) {
       throw const FormatException('Invalid standalone conversation.');
     }
   }
-  static const maxMessageLength = 24000;
   final String id;
   final ModelConnectionPreset? connectionPreset;
   final List<ChatMessage> messages;

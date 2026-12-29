@@ -1899,6 +1899,30 @@ class MLXTokenAccountingTests(unittest.TestCase):
         return self.backend.generate([], 5, lambda *event: self.events.append(event),
                                      self.cancelled, self.deadline)
 
+    def test_checkpoint_chat_uses_remaining_context_including_template_tokens(self):
+        self.ids[:] = [42] * 5001
+        self.backend.declared_context_tokens = 16384
+        metrics = self.backend.generate([], None, lambda *event: self.events.append(event),
+                                        self.cancelled, None)
+        self.assertEqual(metrics['prompt_tokens'], len(self.ids))
+        self.assertIs(self.stream.call_args.kwargs['prompt'], self.ids)
+        self.assertEqual(self.stream.call_args.kwargs['max_tokens'], 16384 - len(self.ids))
+        self.assertEqual(self.events, [('token', 'answer')])
+        with self.assertRaises(backends.RequestTokenLimitError):
+            self.generate()  # Standard calls still enforce their input ceiling.
+
+    def test_checkpoint_chat_rejects_exhausted_context_and_honors_stop(self):
+        for limit in (None, True, 2, 3):
+            self.backend.declared_context_tokens = limit
+            with self.assertRaises(backends.RequestTokenLimitError) as error:
+                self.backend.generate([], None, self.fail, self.cancelled, None)
+            self.assertEqual(error.exception.reason, 'context_budget')
+        self.backend.declared_context_tokens = 4
+        self.cancelled.set()
+        with self.assertRaises(backends.GenerationCancelled):
+            self.backend.generate([], None, self.fail, self.cancelled, None)
+        self.stream.assert_not_called()
+
     def test_declared_context_reserves_full_output_before_dispatch_and_retry(self):
         self.backend.declared_context_tokens = 7
         with self.assertRaisesRegex(ValueError, 'Prompt plus requested output'):

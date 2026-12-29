@@ -157,7 +157,7 @@ class MLXBackend:
         def check(*_):
             if cancelled.is_set():
                 raise GenerationCancelled()
-            if time.monotonic() >= deadline:
+            if deadline is not None and time.monotonic() >= deadline:
                 raise TimeoutError('Generation deadline exceeded')
         check()
         prompt = self.tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, enable_thinking=False)
@@ -168,7 +168,14 @@ class MLXBackend:
             prompt, add_special_tokens=bos is None or not prompt.startswith(bos),
             truncation=False)
         check()
-        if len(prompt_ids) > MAX_INPUT_TOKENS:
+        if tokens is None:
+            # Opt-in ASG chat reserves exactly the unused text context. No
+            # re-tokenization, truncation or fallback to a guessed capacity.
+            limit = getattr(self, 'declared_context_tokens', None)
+            if type(limit) is not int or limit <= len(prompt_ids):
+                raise RequestTokenLimitError(checkpoint=True)
+            tokens = limit - len(prompt_ids)
+        elif len(prompt_ids) > MAX_INPUT_TOKENS:
             raise RequestTokenLimitError()
         check_context_budget(self, len(prompt_ids), tokens)
         from mlx_lm import stream_generate

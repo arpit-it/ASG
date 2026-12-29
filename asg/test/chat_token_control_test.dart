@@ -66,43 +66,73 @@ void main() {
     },
   );
 
-  test(
-    'chat reloads saved ceiling for each actual transport request',
-    () async {
-      await settings.save(const LocalModelConfig(chatOutputTokens: 512));
-      final sent = <int>[];
-      final controller = ChatController(
-        project,
-        openStore: () async => ConversationStore.fromPreferences(prefs),
-        createProvider: (config) => LocalModelProvider(
-          config,
-          maxTokens: config.chatOutputTokens,
-          client: MockClient((request) async {
-            sent.add((jsonDecode(request.body) as Map)['max_tokens'] as int);
-            return http.Response(
-              jsonEncode({
-                'choices': [
-                  {
-                    'message': {'content': 'Completed'},
-                  },
-                ],
-              }),
-              200,
-            );
-          }),
-        ),
-      );
-      await controller.load();
-      expect(controller.requestLimits, contains('512 output tokens'));
-      await controller.send('First');
-      await settings.save(const LocalModelConfig(chatOutputTokens: 1024));
-      await controller.send('Second');
-      expect(sent, [512, 1024]);
-      expect(controller.requestLimits, contains('1024 output tokens'));
-      expect(controller.messages, hasLength(4));
-      controller.dispose();
-    },
-  );
+  test('managed project chat ignores old fixed settings and persists automatic provenance', () async {
+    await settings.save(const LocalModelConfig(chatOutputTokens: 512));
+    final controller = ChatController(
+      project,
+      openStore: () async => ConversationStore.fromPreferences(prefs),
+      createProvider: (config) => LocalModelProvider.chat(
+        config,
+        client: MockClient((request) async {
+          expect(jsonDecode(request.body), isNot(contains('max_tokens')));
+          return http.Response(
+            'data: {"choices":[{"delta":{"content":"Done"}}]}\n\ndata: [DONE]\n\n',
+            200,
+            headers: {
+              'content-type': 'text/event-stream',
+              'x-asg-chat-context': 'checkpoint',
+            },
+          );
+        }),
+      ),
+    );
+    addTearDown(controller.dispose);
+    await controller.load();
+    expect(controller.requestLimits, contains('remaining model context'));
+    expect(await controller.send('Long input ' * 1000), isTrue);
+    expect(controller.error, isNull);
+    await controller.load();
+    expect(controller.messages.last.modelRequest!.checkpointChat, isTrue);
+  });
+
+  test('other chat connections reload saved ceiling for each actual transport request', () async {
+    await settings.save(
+      const LocalModelConfig(model: 'legacy', chatOutputTokens: 512),
+    );
+    final sent = <int>[];
+    final controller = ChatController(
+      project,
+      openStore: () async => ConversationStore.fromPreferences(prefs),
+      createProvider: (config) => LocalModelProvider(
+        config,
+        maxTokens: config.chatOutputTokens,
+        client: MockClient((request) async {
+          sent.add((jsonDecode(request.body) as Map)['max_tokens'] as int);
+          return http.Response(
+            jsonEncode({
+              'choices': [
+                {
+                  'message': {'content': 'Completed'},
+                },
+              ],
+            }),
+            200,
+          );
+        }),
+      ),
+    );
+    await controller.load();
+    expect(controller.requestLimits, contains('512 output tokens'));
+    await controller.send('First');
+    await settings.save(
+      const LocalModelConfig(model: 'legacy', chatOutputTokens: 1024),
+    );
+    await controller.send('Second');
+    expect(sent, [512, 1024]);
+    expect(controller.requestLimits, contains('1024 output tokens'));
+    expect(controller.messages, hasLength(4));
+    controller.dispose();
+  });
 
   testWidgets('selected chat limit saves and reopens in settings', (
     tester,

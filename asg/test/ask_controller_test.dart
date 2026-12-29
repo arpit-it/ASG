@@ -280,10 +280,6 @@ void main() {
     'invalid input refuses but a long saved conversation can continue',
     () async {
       expect(await controller.send('  '), isFalse);
-      expect(
-        await controller.send('x' * (AskController.inputLimit + 1)),
-        isFalse,
-      );
       expect(records.writes, 0);
       final saved = AskConversation(
         id: 'ask-1',
@@ -624,17 +620,37 @@ void main() {
     expect(provider.prompts, isEmpty);
   });
   test(
-    'oversized/empty model answer fails without publishing partial',
+    'large questions and answers persist past the old character limits',
     () async {
-      final send = controller.send('question');
-      await tick();
-      provider.stream.add('x' * (AskConversation.maxMessageLength + 1));
-      await send;
-      expect(controller.messages.length, 1);
-      expect(controller.unsavedAnswer, isNull);
-      expect(controller.error, isNotNull);
+      final question = 'x' * 32001;
+      final answer = 'y' * 48001;
+      provider.stream.add(answer);
+      unawaited(provider.stream.close());
+      expect(await controller.send(question), isTrue);
+      controller.load();
+      expect(controller.messages.first.content, question);
+      expect(controller.messages.last.content, answer);
     },
   );
+
+  test('new questions retain more than 100 saved conversations', () async {
+    records.values[AskStore.key] = AskStore.encode([
+      for (var i = 1; i <= 100; i++)
+        AskConversation(
+          id: 'ask-$i',
+          messages: const [ChatMessage(role: 'user', content: 'Earlier')],
+        ),
+    ]);
+    controller.load();
+    controller.select(null);
+    provider.stream.add('New answer');
+    unawaited(provider.stream.close());
+    expect(await controller.send('Next'), isTrue);
+    controller.load();
+    expect(controller.history, hasLength(101));
+    expect(controller.history.first.id, 'ask-1');
+    expect(controller.messages.last.content, 'New answer');
+  });
   test('Ask schema rejects project authority, duplicate identity and future versions', () {
     expect(
       () => AskStore.decode('{"version":2,"conversations":[]}'),

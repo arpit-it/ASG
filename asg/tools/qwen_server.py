@@ -44,6 +44,9 @@ def optional_runtime_metrics(metrics):
     return result
 
 
+CHAT_CONTEXT_HEADER = 'X-ASG-Chat-Context'
+
+
 class DuplicateRequestField(ValueError):
     pass
 
@@ -125,7 +128,10 @@ def create_handler(backend, executor, model_id, model_path):
                 self.send_header('Access-Control-Allow-Origin', origin.strip(' \t'))
                 self.send_header('Vary', 'Origin')
                 self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-                self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+                self.send_header('Access-Control-Allow-Headers', f'Content-Type, {CHAT_CONTEXT_HEADER}')
+                self.send_header('Access-Control-Expose-Headers', CHAT_CONTEXT_HEADER)
+            if code == 200 and content_type.startswith('text/event-stream') and self.headers.get(CHAT_CONTEXT_HEADER) == 'checkpoint':
+                self.send_header(CHAT_CONTEXT_HEADER, 'checkpoint')
             self.send_header('Content-Type', content_type)
             self.send_header('Cache-Control', 'no-cache')
             if length is not None:
@@ -187,10 +193,22 @@ def create_handler(backend, executor, model_id, model_path):
             if len(self.headers.get_all('Content-Length', [])) > 1 or 'Transfer-Encoding' in self.headers:
                 self.respond(400, {'error': 'Unsupported request framing; send one Content-Length and no Transfer-Encoding'})
                 return
+            modes = self.headers.get_all(CHAT_CONTEXT_HEADER, [])
+            checkpoint_chat = bool(modes)
+            body_limit = 32768
+            if checkpoint_chat:
+                context = getattr(backend, 'declared_context_tokens', None)
+                if (modes != ['checkpoint'] or backend.kind != 'mlx'
+                        or type(context) is not int or context < 2):
+                    self.respond(400, {'error': 'Checkpoint chat requires MLX with a declared text context'})
+                    return
+                # Bound untrusted JSON before reading it. Token admission still
+                # uses the exact rendered prompt, including chat-template text.
+                body_limit = min(16 * 1024 * 1024, body_limit + 64 * context)
             try:
                 self.connection.settimeout(15)
                 size = int(self.headers.get('Content-Length', '0'))
-                if not 0 < size <= 32768:
+                if not 0 < size <= body_limit:
                     self.respond(413, {'error': 'Request size limit'})
                     return
                 body = self.rfile.read(size)
@@ -226,8 +244,13 @@ def create_handler(backend, executor, model_id, model_path):
                        or not isinstance(message.get('content'), str)
                        for message in messages):
                     raise ValueError('Invalid text messages')
-                # Reviewed full-file source proposals request 4096 tokens. Chat
-                # retains its smaller caller-selected limit and 256 default.
+                # Only an explicit streaming chat can delegate the budget to MLX.
+                # Fixed-budget callers retain their exact limits and default.
+                if checkpoint_chat and (request.get('stream') is not True
+                                        or 'max_tokens' in request
+                                        or 'max_completion_tokens' in request):
+                    self.respond(400, {'error': 'Checkpoint chat requires stream=true and no explicit token budget'})
+                    return
                 budget_field = 'max_tokens'
                 if 'max_completion_tokens' in request:
                     if 'max_tokens' in request:
@@ -240,6 +263,8 @@ def create_handler(backend, executor, model_id, model_path):
                 if type(tokens) is not int or not 1 <= tokens <= 4096:
                     self.respond(400, {'error': f'{budget_field} must be an integer from 1 to 4096; no budget was changed or generation started'})
                     return
+                if checkpoint_chat:
+                    tokens = None
                 logprobs = request.get('logprobs')
                 top_logprobs = request.get('top_logprobs', 0)
                 if ((logprobs is not None and logprobs is not False)
@@ -310,7 +335,9 @@ def create_handler(backend, executor, model_id, model_path):
                     return
                 try:
                     active_remaining()
-                    metrics = backend.generate(messages, tokens, publish, cancelled, deadline)
+                    # The HTTP consumer cancels stalled checkpoint streams.
+                    metrics = backend.generate(messages, tokens, publish, cancelled,
+                                               None if checkpoint_chat else deadline)
                     publish('finish', metrics)
                 except GenerationCancelled:
                     pass
@@ -382,7 +409,11 @@ def create_handler(backend, executor, model_id, model_path):
                         continue
                     time_remaining()
                     if kind == 'token':
-                        fragments.append(value)
+                        if checkpoint_chat and value:
+                            # Renew only on model output, never on keepalive pings.
+                            deadline = time.monotonic() + 180
+                        if not streaming:
+                            fragments.append(value)
                         if not writing:
                             writing = True
                             if streaming:
@@ -687,8 +718,40 @@ def cpu_load_deadline(seconds):
         watcher.stdout.close()
 
 
-def _managed_control(server, key, port):
-    """Private process-instance capability, independent of HTTP and GUI lifetime."""
+class _ManagedAppLifetime:
+    """Any authenticated window's three-second status poll keeps MLX alive."""
+
+    _grace_seconds = 30
+
+    def __init__(self):
+        self._lock = Lock()
+        self._expires = time.monotonic() + self._grace_seconds
+
+    def contact(self, *, stopping):
+        with self._lock:
+            if self._expires is None:
+                return False
+            # Explicit Stop owns shutdown and its signed acknowledgement.
+            self._expires = None if stopping else time.monotonic() + self._grace_seconds
+            return True
+
+    def watch(self, expire):
+        while True:
+            with self._lock:
+                if self._expires is None:
+                    return
+                remaining = self._expires - time.monotonic()
+                if remaining <= 0:
+                    self._expires = None
+                    break
+            # Contact only extends the deadline. Recheck it after waking,
+            # including on suspend/resume and reconnects during loading.
+            time.sleep(remaining)
+        expire()
+
+
+def _managed_control(server, key, port, *, expire_when_disconnected=False):
+    """Private app control independent of HTTP requests and model loading."""
     import atexit
     import hmac
     import secrets
@@ -724,6 +787,17 @@ def _managed_control(server, key, port):
     control.bind(str(path))
     control.listen(4)
     ready = Event()
+    lifetime = _ManagedAppLifetime() if expire_when_disconnected else None
+
+    def expire():
+        # No Stop acknowledgement: the next app may start its trusted worker.
+        # Close only this instance's sockets, never signal a PID or remove a
+        # service receipt that another launch may already have replaced.
+        try:
+            server.server_close()
+            cleanup()
+        finally:
+            os._exit(0)
 
     def sign(message):
         return hmac.digest(bytes.fromhex(key), message, 'sha256').hex().encode()
@@ -742,6 +816,8 @@ def _managed_control(server, key, port):
         nonce += b' ' + client_nonce + b' ' + str(port).encode()
         if command not in (b'status', b'stop') or not hmac.compare_digest(
                 proof, sign(nonce + b' ' + command)):
+            return
+        if lifetime is not None and not lifetime.contact(stopping=command == b'stop'):
             return
         state = b'stopping' if command == b'stop' else (
             b'ready' if ready.is_set() else b'loading')
@@ -775,6 +851,8 @@ def _managed_control(server, key, port):
     with tempfile.NamedTemporaryFile(dir=root, mode='w', delete=False) as receipt:
         json.dump({'session': session, 'key': key}, receipt)
     os.replace(receipt.name, root / 'service.json')
+    if lifetime is not None:
+        Thread(target=lifetime.watch, args=(expire,), daemon=True).start()
     return ready
 
 
@@ -867,7 +945,8 @@ def main(*, private_cli=False):
         # Reserve the endpoint before allocating any model memory. The
         # accept loop starts only when the real handler has been installed.
         server = ThreadingHTTPServer(('127.0.0.1', args.port), None)
-        ready = _managed_control(server, key, args.port)
+        ready = _managed_control(server, key, args.port,
+                                 expire_when_disconnected=kind == 'mlx')
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='qwen-inference')
     print(f'Loading {model_id} using {kind}. Local weights only.', flush=True)
     deadline = cpu_load_deadline(args.cpu_load_timeout_seconds if args.cpu_load_timeout_seconds is not None else 180) if kind == 'cpu' else nullcontext()

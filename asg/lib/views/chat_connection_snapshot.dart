@@ -39,8 +39,7 @@ class ChatConnectionSnapshot extends StatelessWidget {
     }
     final config = selection.config;
     return Text(
-      'Requested model: ${config.model} · output ceiling '
-      '${config.chatOutputTokens} tokens. Chat server ${config.endpoint.origin}. '
+      'Requested model: ${config.model} · ${config.checkpointChat ? "remaining checkpoint context" : "output ceiling ${config.chatOutputTokens} tokens"}. Chat server ${config.endpoint.origin}. '
       '$guidance',
     );
   }
