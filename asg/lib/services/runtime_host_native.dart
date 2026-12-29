@@ -60,6 +60,12 @@ class NativeRuntimeHost
   Stream<void> get stopRequests => _stopRequests.stream;
 
   @override
+  Future<bool> observePeer() async {
+    if (!persistent || !supported || _process != null) return false;
+    return _managed.observePeer();
+  }
+
+  @override
   Future<void> restoreOwnership() async {
     if (persistent && supported && _process == null) {
       await _managed.restoreOwnership();
@@ -856,7 +862,7 @@ class NativeRuntimeHost
     } on SocketException {
       // The other window can Stop before the next recovery poll. Preserve
       // that notice without treating an occupied port as a successful start.
-      if (managed) await _managed.observePeer();
+      if (managed) await observePeer();
       rethrow;
     }
     // The inference bridge imports this sibling module after asset extraction.

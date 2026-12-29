@@ -29994,3 +29994,17 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     and Retry loaded a second backend after Stop. Retain verified peer
     Stop at that preflight without granting control. Keep packaged peer
     Stop, cold launch, reboot and T396 consent open.
+
+  - F15-MAC-R2/R3 and F17-MAC-I1 / #396. PR #1633 at 997eb18e
+    against 55d1bd53 passed fresh review 6543752942 (COMMENTED). Run
+    52505456324 passed scope 162437798530, focused 162438959884, Python
+    162440834506 and Flutter 162440834712. Signed merge b1cd1917 matched
+    tree a9070c44. Post-merge run 52506788500 passed job 162442272767.
+    All 19 MLX cases passed in 7m11s. See #396 comment 8183415903.
+    Retry after a delayed scan retained one backend load. An earlier
+    collision between health and discovery still loaded twice after Stop
+    with both a loading and a ready peer. A successful health reply from
+    a newly started peer reproduced the same error. Remember a verified
+    peer in both paths, leaving control and dispatch to normal reconnect
+    checks. Packaged peer Stop, cold launch, reboot and T396 consent
+    remain open.

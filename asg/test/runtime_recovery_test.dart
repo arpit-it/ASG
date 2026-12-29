@@ -73,6 +73,11 @@ class _Host extends FakeRuntimeHost implements ManagedRuntimeService {
     return super.scan(path);
   }
 
+  Future<bool> Function()? onObserve;
+
+  @override
+  Future<bool> observePeer() async => await onObserve?.call() ?? false;
+
   @override
   Future<void> restoreOwnership() async => ownsProcess = recovered;
   @override
@@ -1246,6 +1251,99 @@ void main() {
       expect(host.ownsProcess, isFalse);
     },
   );
+
+  test(
+    'initial port collision with a verified peer waits for reconnect',
+    () async {
+      recovery.available = false;
+      host.onObserve = () async => true;
+      await controller.check();
+      expect(controller.phase, RecoveryPhase.checking);
+      expect(host.ownsProcess, isFalse);
+      expect(controller.canDispatch(_config), isFalse);
+      connection.report = _ready();
+      host.recovered = true;
+      await controller.check();
+      expect(controller.ready, isTrue);
+      expect(host.starts, 0);
+      expect(host.scans, 0);
+    },
+  );
+
+  test(
+    'initial port collision with an unknown listener keeps the attempt',
+    () async {
+      recovery.available = false;
+      await controller.check();
+      expect(controller.message, contains('occupied'));
+      expect(host.scans, 0);
+      expect(host.starts, 0);
+      expect(host.stops, 0);
+      recovery.available = true;
+      await controller.check();
+      expect(host.starts, 1);
+    },
+  );
+
+  test(
+    'first peer observation discards a stale port error after settings change',
+    () async {
+      recovery.available = false;
+      host.onObserve = () async {
+        await settings.save(alias);
+        return false;
+      };
+      await controller.check();
+      expect(controller.message, contains('connection changed'));
+      expect(host.starts, 0);
+      expect(host.scans, 0);
+    },
+  );
+
+  test('first peer observation cannot publish after disposal', () async {
+    recovery.available = false;
+    late String previous;
+    host.onObserve = () async {
+      previous = controller.message;
+      controller.dispose();
+      return false;
+    };
+    await controller.check();
+    expect(controller.isDisposed, isTrue);
+    expect(controller.message, previous);
+    expect(host.starts, 0);
+  });
+
+  test(
+    'first peer observation retains Stop evidence during setup contention',
+    () async {
+      recovery.available = false;
+      recovery.onPortCheck = () => host.working = true;
+      var observed = false;
+      host.onObserve = () async => observed = true;
+      await controller.check();
+      expect(observed, isTrue);
+      expect(controller.message, contains('Waiting for runtime setup'));
+      expect(host.starts, 0);
+      expect(host.scans, 0);
+      expect(controller.canDispatch(_config), isFalse);
+    },
+  );
+
+  test('a Stop during the first peer observation survives Retry', () async {
+    recovery.available = false;
+    host.onObserve = () async {
+      host.requests.add(null);
+      return true;
+    };
+    controller.initialize();
+    await controller.check();
+    recovery.available = true;
+    await controller.retry();
+    expect(controller.phase, RecoveryPhase.stopped);
+    expect(host.starts, 0);
+    expect(host.scans, 0);
+  });
 
   test('untrusted form, changed interpreter and occupied port never start a worker', () async {
     recovery.launch = null;
