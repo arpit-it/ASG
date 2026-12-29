@@ -51,6 +51,11 @@ abstract interface class LinkedComparisonStorage implements RecordStorage {
   Future<void> refreshLinkedComparison(String key);
 }
 
+/// Refresh only the original repository comparison history.
+abstract interface class OriginalComparisonStorage implements RecordStorage {
+  Future<void> refreshOriginalComparison(String key);
+}
+
 /// Narrow recovery access to the active model record, including unreadable bytes.
 /// Ordinary repositories must keep using validated reads.
 abstract interface class ModelSettingsRecoveryStorage

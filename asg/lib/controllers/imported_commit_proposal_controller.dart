@@ -100,6 +100,11 @@ class ImportedCommitProposalController extends BaseController {
     try {
       _alive(generation);
       try {
+        final refresh = store.refreshHistory(root);
+        if (refresh != null) {
+          await refresh;
+          _alive(generation);
+        }
         final history = store.history(root);
         await store.verify(history.inputs, () => _alive(generation));
         _alive(generation);
@@ -111,6 +116,11 @@ class ImportedCommitProposalController extends BaseController {
         rethrow;
       }
       if (historyOnly) return;
+      final planRefresh = store.refreshPlan(root);
+      if (planRefresh != null) {
+        await planRefresh;
+        _alive(generation);
+      }
       final selection = store.read(inspection!, context!);
       if (selection.inputs[ImportedCommitProposalStore.key(root)] !=
           _savedRaw) {

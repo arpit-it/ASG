@@ -30241,3 +30241,12 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     the plan separately for active review. Six peer reload failures now
     pass locally. Preserve prior history on corruption and refuse stale
     saves. Packaged peer Stop, reboot and restored Plan consent remain open.
+
+  - F17-MAC-A1 / #404. PR #1652 refreshed linked comparisons. Review
+    6549397974 was COMMENTED on d5e2a03f against bac05d11. CI 52584562760
+    passed scope 162709952061, focused 162711220683, Python 162712940430
+    and Flutter 162712940472. Signed merge 63bda8c3 matched tree ebc141ab.
+    Main build 52585559480 passed job 162713397983. See #404 comment
+    8195671985 for 81 tests and three original comparison reload failures.
+    Refresh original comparison history on open and reload. Recheck the
+    saved plan separately for active review. Keep historical data read-only.
