@@ -8,6 +8,7 @@ import 'package:asg/controllers/ask_controller.dart';
 import 'package:asg/models/local_model_config.dart';
 import 'package:asg/models/runtime_setup.dart';
 import 'package:asg/services/ask_store.dart';
+import 'package:asg/services/local_model.dart';
 import 'package:asg/services/model_settings_store.dart';
 import 'package:asg/services/runtime_connection.dart';
 import 'package:asg/services/studio_database.dart';
@@ -134,7 +135,7 @@ void main() {
         final settings = ModelSettingsStore(records).load();
         expect(settings.model, liveModelId);
         expect(settings.baseUrl == 'http://127.0.0.1:8765/v1', isTrue);
-        late LiveResponseModelProvider liveProvider;
+        late LocalModelProvider liveProvider;
         late _AskStreamClient client;
         final controller = AskController(
           AskStore(records),
@@ -146,10 +147,9 @@ void main() {
             expect(config.model, liveModelId);
             expect(config.baseUrl == settings.baseUrl, isTrue);
             client = _AskStreamClient(createClient());
-            return liveProvider = LiveResponseModelProvider(
+            return liveProvider = LocalModelProvider.chat(
               config,
               client: client,
-              maxTokens: config.chatOutputTokens,
             );
           },
         );
@@ -164,6 +164,7 @@ void main() {
                   retry != null &&
                   !stopped &&
                   controller.draft.isNotEmpty) {
+                expect(liveProvider.completedResponseModel, isNull);
                 stopped = true;
                 controller.stop();
                 return;
@@ -181,7 +182,6 @@ void main() {
               if (retry != null) {
                 expect(stopped, isTrue);
                 expect(client.streamed, isTrue);
-                expect(liveProvider.responseModelBeforeCleanup, isNull);
                 expect(controller.error, startsWith('Ask stopped'));
                 expected[AskStore.key] = AskStore.encode(controller.history);
               }
@@ -216,7 +216,10 @@ void main() {
             }
             expect(controller.error, isNull);
             expect(client.streamed, isTrue);
-            expect(liveProvider.responseModelBeforeCleanup, liveModelId);
+            expect(
+              controller.messages.last.modelRequest?.responseModel,
+              liveModelId,
+            );
             expect(streamedUpdates, greaterThan(1));
             expect(answer.toLowerCase().contains('future'), isTrue);
             expect(answer.toLowerCase().contains('stream'), isTrue);
@@ -242,7 +245,8 @@ void main() {
           expect(reply.content == answer, isTrue);
           expect(reply.modelRequest?.model, liveModelId);
           expect(reply.modelRequest?.responseModel, liveModelId);
-          expect(reply.modelRequest?.outputTokens, settings.chatOutputTokens);
+          expect(reply.modelRequest?.checkpointChat, isTrue);
+          expect(reply.modelRequest?.outputTokens, 0);
           await checkRows(db);
         } finally {
           controller.dispose();
@@ -341,6 +345,9 @@ void main() {
         final body = jsonDecode(request.body) as Map<String, dynamic>;
         expect(body['model'], liveModelId);
         expect(body['stream'], isTrue);
+        expect(request.headers['x-asg-chat-context'], 'checkpoint');
+        expect(body.containsKey('max_tokens'), isFalse);
+        expect(body.containsKey('max_completion_tokens'), isFalse);
         final partial = firstBody == null && retry != null;
         firstBody ??= request.body;
         expect(request.body == firstBody, isTrue);
@@ -361,7 +368,10 @@ void main() {
         return http.Response(
           '${wire}data: [DONE]\n\n',
           200,
-          headers: {'content-type': 'text/event-stream'},
+          headers: {
+            'content-type': 'text/event-stream',
+            'x-asg-chat-context': 'checkpoint',
+          },
         );
       }),
     );
