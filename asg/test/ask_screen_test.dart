@@ -6,6 +6,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:asg/controllers/ask_controller.dart';
 import 'package:asg/models/ask_conversation.dart';
 import 'package:asg/models/chat_message.dart';
@@ -14,6 +16,7 @@ import 'package:asg/models/model_connection_preset.dart';
 import 'package:asg/models/project.dart';
 import 'package:asg/models/model_request_provenance.dart';
 import 'package:asg/services/ask_store.dart';
+import 'package:asg/services/local_model.dart';
 import 'package:asg/services/model_settings_store.dart';
 import 'package:asg/services/studio_store.dart';
 import 'package:asg/views/ask_screen.dart';
@@ -531,4 +534,130 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  for (final size in [
+    const Size(960, 740),
+    const Size(360, 520),
+    const Size(320, 600),
+  ]) {
+    testWidgets(
+      'Ask shows runtime refusal and explicit retry on a long thread at $size',
+      (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final previous = LocalModelProvider.admission;
+        addTearDown(() => LocalModelProvider.admission = previous);
+        var checks = 0;
+        LocalModelProvider.admission = (
+          permits: (_) async {
+            checks++;
+            return false;
+          },
+          canDispatch: (_) => false,
+        );
+        final records = AskRecords();
+        records.values[AskStore.key] = AskStore.encode([
+          AskConversation(
+            id: 'ask-2',
+            messages: [
+              const ChatMessage(
+                role: 'user',
+                content: 'Other pending question',
+              ),
+            ],
+          ),
+          AskConversation(
+            id: 'ask-1',
+            messages: [
+              const ChatMessage(role: 'user', content: 'How do streams work?'),
+              ChatMessage(
+                role: 'assistant',
+                content: 'Each event contains a value.\n' * 70,
+              ),
+            ],
+          ),
+        ]);
+        var sends = 0;
+        final controller = AskController(
+          AskStore(records),
+          createProvider: (config) => LocalModelProvider(
+            config,
+            client: MockClient((_) async {
+              sends++;
+              return http.Response('Unexpected probe', 500);
+            }),
+          ),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: TextScaler.linear(size.width == 320 ? 1.5 : 1),
+              ),
+              child: child!,
+            ),
+            home: AskScreen(controller: controller),
+          ),
+        );
+        final list = find.byType(Scrollable).first;
+        await tester.scrollUntilVisible(
+          find.byType(TextField),
+          240,
+          scrollable: list,
+        );
+        const question = 'How do I cancel the subscription?';
+        await tester.enterText(find.byType(TextField), question);
+        await tester.scrollUntilVisible(
+          find.text('Ask model'),
+          100,
+          scrollable: list,
+        );
+        await tester.pumpAndSettle();
+
+        for (final action in ['Ask model', 'Retry answer']) {
+          await tester.tap(find.text(action));
+          await tester.pumpAndSettle();
+          expect(controller.error, contains('Runtime setup'));
+          expect(checks, action == 'Ask model' ? 1 : 2);
+          expect(sends, 0);
+          final messages = AskStore(records).load().last.messages;
+          expect(messages, hasLength(3));
+          expect(messages.last.content, question);
+          expect(
+            find.textContaining('Runtime setup').hitTestable(),
+            findsOneWidget,
+          );
+          expect(find.text('Retry answer').hitTestable(), findsOneWidget);
+        }
+        if (size.width == 320) {
+          tester.view.viewInsets = const FakeViewPadding(bottom: 480);
+          addTearDown(tester.view.resetViewInsets);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          await tester.ensureVisible(find.text('Retry answer'));
+          await tester.pumpAndSettle();
+          expect(find.text('Retry answer').hitTestable(), findsOneWidget);
+          tester.view.resetViewInsets();
+          await tester.pumpAndSettle();
+        }
+        final stale = tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'Retry answer'))
+            .onPressed!;
+        controller.select('ask-2');
+        await tester.pumpAndSettle();
+        stale();
+        await tester.pumpAndSettle();
+        expect(checks, 2);
+        expect(controller.error, isNull);
+        await tester.tap(find.byTooltip('New Ask conversation'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Runtime setup'), findsNothing);
+        expect(find.text('Retry answer'), findsNothing);
+        expect(checks, 2);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 }
