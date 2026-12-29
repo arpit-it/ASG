@@ -141,16 +141,27 @@ class RuntimeRecoveryController extends BaseController {
         !isDisposed && generation == _generation && _sameWorker(worker);
   }
 
+  // Another app instance can update the saved launch while inventory is
+  // pending, even when the endpoint, model ID and worker are unchanged.
+  Future<bool> _sameLaunch(String model, RuntimeLaunchIdentity? before) async {
+    final after = await recovery.identity(model);
+    return before?.setup.modelPath == after?.setup.modelPath &&
+        before?.setup.backend == after?.setup.backend &&
+        before?.hasFingerprint == after?.hasFingerprint;
+  }
+
   Future<bool> canConnect(LocalModelConfig config, RuntimeHealth result) async {
     if (!_managed(config.endpoint)) return true;
     if (!_supportedEndpoint(config.endpoint)) return false;
     try {
       final current = captureConnectionGuard(config);
-      final target = (await recovery.identity(config.model))?.setup;
+      final identity = await recovery.identity(config.model);
       return current() &&
           result.idle &&
-          _matches(config, result, target) &&
+          _matches(config, result, identity?.setup) &&
           await inventory(config) &&
+          current() &&
+          await _sameLaunch(config.model, identity) &&
           current();
     } catch (_) {
       return false;
@@ -330,6 +341,14 @@ class RuntimeRecoveryController extends BaseController {
         if (!advertised) {
           _error('Cannot verify an idle model and matching inventory. Retry.');
           return;
+        }
+        if (saved.record != null) {
+          final unchanged = await _sameLaunch(config.model, identity);
+          if (!valid()) return;
+          if (!unchanged) {
+            _connectionChanged();
+            return;
+          }
         }
         _verified = (
           endpoint: config.endpoint,
