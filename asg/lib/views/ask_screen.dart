@@ -44,6 +44,70 @@ class _AskScreenState extends State<AskScreen> {
     super.dispose();
   }
 
+  bool get _showRetryBanner =>
+      controller.error != null && controller.canRetryAnswer;
+
+  Widget _error() => Text(
+    controller.error!,
+    style: TextStyle(color: Theme.of(context).colorScheme.error),
+  );
+
+  Widget _retryAnswer() {
+    // A retained callback must never retry a different saved question.
+    final messages = controller.messages;
+    return TextButton(
+      onPressed: () async {
+        if (mounted &&
+            ModalRoute.of(context)?.isCurrent == true &&
+            identical(messages, controller.messages)) {
+          await controller.retryAnswer();
+        }
+      },
+      child: const Text('Retry answer'),
+    );
+  }
+
+  Widget _retryBanner(double height) {
+    // When a keyboard leaves too little room for the button and a line of
+    // guidance, let the entire banner scroll instead of clipping the action.
+    final compact =
+        height <
+        kMinInteractiveDimension +
+            MediaQuery.textScalerOf(context).scale(32) +
+            16;
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (compact)
+          _error()
+        else
+          Flexible(
+            child: SingleChildScrollView(primary: false, child: _error()),
+          ),
+        _retryAnswer(),
+      ],
+    );
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: height),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+        child: compact
+            ? SingleChildScrollView(primary: false, child: content)
+            : content,
+      ),
+    );
+  }
+
+  Widget _withRetryBanner({required List<Widget> children}) => LayoutBuilder(
+    builder: (context, bounds) => Column(
+      children: [
+        if (_showRetryBanner) _retryBanner(bounds.maxHeight * 0.6),
+        ...children,
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !controller.busy && controller.unsavedAnswer == null,
@@ -70,7 +134,7 @@ class _AskScreenState extends State<AskScreen> {
         ],
       ),
       body: SafeArea(
-        child: Column(
+        child: _withRetryBanner(
           children: [
             if (controller.busy) const LinearProgressIndicator(),
             Expanded(
@@ -201,15 +265,10 @@ class _AskScreenState extends State<AskScreen> {
                     if (controller.presetError != null)
                       Text(controller.presetError!),
                   ],
-                  if (controller.error != null)
+                  if (controller.error != null && !_showRetryBanner)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Text(
-                        controller.error!,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                      ),
+                      child: _error(),
                     ),
                   if (!controller.ready)
                     TextButton(
@@ -255,11 +314,8 @@ class _AskScreenState extends State<AskScreen> {
                       ],
                     ),
                   ],
-                  if (controller.canRetryAnswer)
-                    TextButton(
-                      onPressed: controller.retryAnswer,
-                      child: const Text('Retry answer'),
-                    ),
+                  if (controller.canRetryAnswer && !_showRetryBanner)
+                    _retryAnswer(),
                   const SizedBox(height: 16),
                   CallbackShortcuts(
                     bindings: {

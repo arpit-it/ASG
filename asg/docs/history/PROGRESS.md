@@ -41495,3 +41495,21 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     Reveal the result after layout without sending another request or
     losing saved messages. Packaged UI retest, cold startup, peer Stop,
     reboot and separate Planner consent remain open.
+
+  - F15-MAC-R1–R3 / #396. PR #1625 at 10cf513b passed fresh local
+    review (6541468487 COMMENTED). Run 52472444272 passed scope
+    162327104832, focused 162327905075, Flutter 162329481058 and
+    Python 162329481032. Signed main 8984e3fd matched the tested tree.
+    Main builds passed in 52473244679, job 162329752691. Five Discuss
+    cases (two live) and the strict MLX profile passed on 10cf513b.
+    Both markers survived 4,083 tokens. The server returned to idle
+    0.218s after disconnect. On long Ask threads the refusal was offscreen
+    and a retained Retry could target another conversation. Keep guidance
+    with Retry, reject stale callbacks and allow scrolling when the keyboard
+    leaves little space. Packaged UI retest, cold startup, peer Stop, reboot
+    and separate Planner consent remain open.
+    PR #1626 head 999252af passed all 18 live cases and a three-process
+    Ask reopen check with zero, one and zero requests. Fresh review
+    6541601890 was COMMENTED. Run 52474174680 blocked merge when Chrome
+    failed three cases in job 162333572329. Let the refusal finish on
+    the browser event loop before advancing the widget test clock.
