@@ -41619,3 +41619,17 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     peer in both paths, leaving control and dispatch to normal reconnect
     checks. Packaged peer Stop, cold launch, reboot and T396 consent
     remain open.
+
+  - F15-MAC-R2/R3 and F17-MAC-I1/A1 / #396 and #404. PR #1634 at
+    a522ab88 against b1cd1917 passed fresh review 6544026779 (COMMENTED).
+    Run 52509455899 passed scope 162451249691, focused 162452239522,
+    Python 162453762112 and Flutter 162453762155. Signed merge 28a35b04
+    matched tree 19bc0a97. Main run 52510965842 passed job 162456378407.
+    All 19 cases above passed in 8m12s on Qwen3.8-27B-4bit MLX/Metal.
+    See #396 comment 8184053458 for the log hash, profile and native
+    evidence. The health and port races retained one load after Stop.
+    A clean release build passed signing checks after the incremental
+    bundle failed verification. Packaged peer Stop, cold startup, reboot
+    and explicit T396 consent remain open. The reopened #404 session
+    overview showed identical exit labels with and without a saved
+    deadline. Display only timeout flags from the matching results.

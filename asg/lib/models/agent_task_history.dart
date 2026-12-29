@@ -96,9 +96,10 @@ final class AgentTaskHistory {
     List<AgentTaskObservation> observations,
     this.withdrawalSequence,
     this.version,
-    List<BuildOperation> operationOrder,
-  ) : observations = List.unmodifiable(observations),
-      operationOrder = List.unmodifiable(operationOrder);
+    List<BuildOperation> operationOrder, {
+    this.timedOutResultSequences = const {},
+  }) : observations = List.unmodifiable(observations),
+       operationOrder = List.unmodifiable(operationOrder);
 
   static const maxObservations = 16;
   static const maxEncodedBytes = AgentSession.maxEncodedBytes + 8192;
@@ -107,6 +108,29 @@ final class AgentTaskHistory {
   final AgentSession session;
   final AgentSessionDispatch reference;
   final List<AgentTaskObservation> observations;
+
+  /// Display evidence from the matching verification run. The observation
+  /// record has no timeout field, so these flags are never serialized.
+  final Set<int> timedOutResultSequences;
+
+  AgentTaskHistory withResultTimeouts(List<bool> timeouts) {
+    final recorded = results;
+    if (timeouts.length != recorded.length) {
+      throw const FormatException('Result count differs from the saved run.');
+    }
+    return AgentTaskHistory._(
+      session,
+      reference,
+      observations,
+      withdrawalSequence,
+      version,
+      operationOrder,
+      timedOutResultSequences: Set.unmodifiable({
+        for (final (index, result) in recorded.indexed)
+          if (timeouts[index]) result.sequence,
+      }),
+    );
+  }
 
   /// The next observation index when withdrawal was observed; never a result.
   final int? withdrawalSequence;

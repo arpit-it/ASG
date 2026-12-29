@@ -77,7 +77,11 @@ class TaskHistoryFixture {
   final String baseline;
   bool get unchanged => jsonEncode(records.values) == baseline;
 
-  static Future<TaskHistoryFixture> create() async {
+  static Future<TaskHistoryFixture> create({
+    int lateExitCode = 0,
+    bool lateTimedOut = false,
+    bool lateCancelled = false,
+  }) async {
     final records = TaskHistoryFixtureRecords();
     await StudioStore(records).save([project]);
     final operations = ['resolve', 'test', 'analyze', 'build'];
@@ -196,9 +200,11 @@ class TaskHistoryFixture {
               phase: SourceGenerationPhase.failed,
               steps: [
                 ...resolved.steps,
-                const GenerationStep(
+                GenerationStep(
                   operation: 'test',
-                  exitCode: 0,
+                  exitCode: lateExitCode,
+                  timedOut: lateTimedOut,
+                  cancelled: lateCancelled,
                   output: 'fixture-result-private',
                 ),
               ],

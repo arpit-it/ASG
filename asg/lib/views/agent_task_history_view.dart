@@ -23,7 +23,9 @@ class AgentTaskHistoryView extends StatelessWidget {
     AgentTaskObservationKind.pending =>
       '${_operation(observation.operation!)} — intent recorded',
     AgentTaskObservationKind.result =>
-      '${_operation(observation.operation!)} — recorded exit ${observation.exitCode}${observation.cancelled! ? '; reported cancelled' : ''}',
+      '${_operation(observation.operation!)} — recorded exit ${observation.exitCode}'
+          '${observation.cancelled! ? '; reported cancelled' : ''}'
+          '${history?.timedOutResultSequences.contains(observation.sequence) == true ? ' — timed out' : ''}',
     AgentTaskObservationKind.interrupted =>
       '${_operation(observation.operation!)} — interrupted; outcome unknown',
     AgentTaskObservationKind.finished => 'Verification attempt finished',
