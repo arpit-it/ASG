@@ -669,9 +669,16 @@ void main() {
     'late source capture failure after disposal publishes no diagnostic',
     () async {
       controller.dispose();
+      final started = Completer<List<String>>();
       final capture = Completer<Map<String, String>>();
-      controller = create(capture: capture);
+      controller = create(
+        read: (_, paths) {
+          started.complete(paths);
+          return capture.future;
+        },
+      );
       final pending = controller.request('Tanalyze', ['lib/main.dart']);
+      expect(await started.future, ['lib/main.dart']);
       var updates = 0;
       controller.addListener(() => updates++);
       controller.dispose();
@@ -2142,14 +2149,7 @@ void main() {
           home: SourceReviewScreen(controller: controller),
         ),
       );
-      final request = controller.request('Tanalyze', ['lib/main.dart']);
-      await tester.pump();
-      await tester.pump();
-      provider.stream.add(response());
-      unawaited(provider.stream.close());
-      await tester.pumpAndSettle();
-      await request;
-      Future<void> tapText(String text, {double delta = 200}) async {
+      Future<void> reveal(String text, {double delta = 200}) async {
         await tester.scrollUntilVisible(
           find.text(text),
           delta,
@@ -2158,17 +2158,43 @@ void main() {
         );
         await tester.ensureVisible(find.text(text));
         await tester.pumpAndSettle();
+      }
+
+      Future<void> tapText(String text) async {
+        await reveal(text);
         await tester.tap(find.text(text));
         await tester.pumpAndSettle();
       }
 
+      await tapText('Tanalyze: analyze');
+      await tapText('lib/main.dart');
+      await reveal('Request source proposal');
+      await tester.tap(find.text('Request source proposal'));
+      await tester.pump();
+      await tester.pump();
+      expect(provider.prompt, isNotNull);
+      provider.stream.add(response());
+      unawaited(provider.stream.close());
+      await tester.pumpAndSettle();
+      expect(controller.error, isNull);
+      expect(controller.proposal?.boardTaskId, 'Tanalyze');
       await tapText('Select candidate parent folder');
       await tapText('Prepare unverified candidate');
       expect(controller.error, isNull);
       expect(controller.candidateSession, isNotNull);
-      await tapText('I approve confined candidate verification', delta: -200);
-      await tapText('Verify candidate in sandbox');
+      const consent = 'I approve confined candidate verification';
+      const verify = 'Verify candidate in sandbox';
+      await reveal(consent, delta: -200);
+      final button = find.widgetWithText(FilledButton, verify);
+      expect(tester.widget<FilledButton>(button).onPressed, isNull);
+      expect(controller.candidateSession!.history, isEmpty);
+      expect(controller.candidateSession!.canPromote, isFalse);
+      await tester.tap(find.text(consent));
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+      await tapText(verify);
       expect(controller.status, contains('Candidate verified'));
+      expect(controller.promoted, isFalse);
       await tester.scrollUntilVisible(
         find.text('Verified candidate folder (awaiting promotion)'),
         -200,
