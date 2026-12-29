@@ -87,6 +87,13 @@ final class AgentTaskObservation {
   };
 }
 
+/// Supplementary result flags from the verification journal, without output.
+typedef AgentTaskResultFlags = ({
+  bool timedOut,
+  bool outputLimitExceeded,
+  bool outputIncomplete,
+});
+
 /// Validates supplied observations for one frozen admitted task context.
 /// It performs no storage, receipt authentication, reconciliation or execution.
 final class AgentTaskHistory {
@@ -97,7 +104,7 @@ final class AgentTaskHistory {
     this.withdrawalSequence,
     this.version,
     List<BuildOperation> operationOrder, {
-    this.timedOutResultSequences = const {},
+    this.resultFlags = const {},
   }) : observations = List.unmodifiable(observations),
        operationOrder = List.unmodifiable(operationOrder);
 
@@ -109,13 +116,13 @@ final class AgentTaskHistory {
   final AgentSessionDispatch reference;
   final List<AgentTaskObservation> observations;
 
-  /// Display evidence from the matching verification run. The observation
-  /// record has no timeout field, so these flags are never serialized.
-  final Set<int> timedOutResultSequences;
+  /// Display evidence by observation sequence. These flags are not part of
+  /// the persisted task history and must come from the matching run.
+  final Map<int, AgentTaskResultFlags> resultFlags;
 
-  AgentTaskHistory withResultTimeouts(List<bool> timeouts) {
+  AgentTaskHistory withResultFlags(List<AgentTaskResultFlags> flags) {
     final recorded = results;
-    if (timeouts.length != recorded.length) {
+    if (flags.length != recorded.length) {
       throw const FormatException('Result count differs from the saved run.');
     }
     return AgentTaskHistory._(
@@ -125,9 +132,9 @@ final class AgentTaskHistory {
       withdrawalSequence,
       version,
       operationOrder,
-      timedOutResultSequences: Set.unmodifiable({
+      resultFlags: Map.unmodifiable({
         for (final (index, result) in recorded.indexed)
-          if (timeouts[index]) result.sequence,
+          result.sequence: flags[index],
       }),
     );
   }

@@ -22,14 +22,22 @@ class AgentTaskHistoryView extends StatelessWidget {
     AgentTaskObservationKind.admitted => 'Verification admitted',
     AgentTaskObservationKind.pending =>
       '${_operation(observation.operation!)} — intent recorded',
-    AgentTaskObservationKind.result =>
-      '${_operation(observation.operation!)} — recorded exit ${observation.exitCode}'
-          '${observation.cancelled! ? '; reported cancelled' : ''}'
-          '${history?.timedOutResultSequences.contains(observation.sequence) == true ? ' — timed out' : ''}',
+    AgentTaskObservationKind.result => _resultLabel(observation),
     AgentTaskObservationKind.interrupted =>
       '${_operation(observation.operation!)} — interrupted; outcome unknown',
     AgentTaskObservationKind.finished => 'Verification attempt finished',
   };
+
+  String _resultLabel(AgentTaskObservation observation) {
+    final flags = history?.resultFlags[observation.sequence];
+    return [
+      _operation(observation.operation!),
+      'recorded exit ${observation.exitCode}${observation.cancelled! ? '; reported cancelled' : ''}',
+      if (flags?.timedOut == true) 'timed out',
+      if (flags?.outputLimitExceeded == true) 'output limit exceeded',
+      if (flags?.outputIncomplete == true) 'incomplete output',
+    ].join(' — ');
+  }
 
   Widget _row(String text) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 6),

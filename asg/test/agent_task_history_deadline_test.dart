@@ -16,13 +16,14 @@ import '../tools/fixtures/agent_session_task_history.dart'
 
 void main() {
   const project = TaskHistoryFixture.project;
-  for (final (exitCode, timedOut, cancelled, expected) in const [
-    (0, false, false, 'recorded exit 0'),
-    (0, true, false, 'recorded exit 0 — timed out'),
-    (-1, true, false, 'recorded exit -1 — timed out'),
-    (-1, false, true, 'recorded exit -1; reported cancelled'),
-    (-1, true, true, 'recorded exit -1; reported cancelled — timed out'),
-  ]) {
+  void checkReopenedResult(
+    String expected, {
+    int exitCode = 0,
+    bool timedOut = false,
+    bool cancelled = false,
+    bool outputLimitExceeded = false,
+    bool outputIncomplete = false,
+  }) {
     testWidgets('reopened late test result shows $expected', (tester) async {
       tester.view.physicalSize = const Size(320, 740);
       tester.view.devicePixelRatio = 1;
@@ -32,6 +33,8 @@ void main() {
         lateExitCode: exitCode,
         lateTimedOut: timedOut,
         lateCancelled: cancelled,
+        lateOutputLimitExceeded: outputLimitExceeded,
+        lateOutputIncomplete: outputIncomplete,
       );
       final controller = AgentSessionController(
         AgentSessionStore(fixture.records, project),
@@ -80,10 +83,48 @@ void main() {
     });
   }
 
+  checkReopenedResult('recorded exit 0');
+  checkReopenedResult('recorded exit 0 — timed out', timedOut: true);
+  checkReopenedResult(
+    'recorded exit -1 — timed out',
+    exitCode: -1,
+    timedOut: true,
+  );
+  checkReopenedResult(
+    'recorded exit -1; reported cancelled',
+    exitCode: -1,
+    cancelled: true,
+  );
+  checkReopenedResult(
+    'recorded exit -1; reported cancelled — timed out',
+    exitCode: -1,
+    timedOut: true,
+    cancelled: true,
+  );
+  checkReopenedResult(
+    'recorded exit 0 — incomplete output',
+    outputIncomplete: true,
+  );
+  checkReopenedResult(
+    'recorded exit -1 — output limit exceeded',
+    exitCode: -1,
+    outputLimitExceeded: true,
+  );
+  checkReopenedResult(
+    'recorded exit 0; reported cancelled — timed out — output limit exceeded — incomplete output',
+    timedOut: true,
+    cancelled: true,
+    outputLimitExceeded: true,
+    outputIncomplete: true,
+  );
+
   test(
-    'missing or inconsistent task history cannot acquire deadline evidence',
+    'missing or inconsistent task history cannot acquire result flags',
     () async {
-      final fixture = await TaskHistoryFixture.create(lateTimedOut: true);
+      final fixture = await TaskHistoryFixture.create(
+        lateTimedOut: true,
+        lateOutputIncomplete: true,
+      );
       final saved = fixture.records;
       final selected = AgentSessionStore(saved, project).load('late-result')!;
       final reader = AgentSessionRunStatusStore(saved, project.id);
@@ -94,12 +135,20 @@ void main() {
         project.id,
       ).keyFor(status.reference.runNumber);
       final altered = jsonDecode(saved.values[key]!) as Map<String, dynamic>;
-      expect(history.timedOutResultSequences, {history.results.last.sequence});
-      expect(
-        () => history.timedOutResultSequences.clear(),
-        throwsUnsupportedError,
-      );
-      expect(() => history.withResultTimeouts([true]), throwsFormatException);
+      expect(history.resultFlags, {
+        history.results.first.sequence: (
+          timedOut: false,
+          outputLimitExceeded: false,
+          outputIncomplete: false,
+        ),
+        history.results.last.sequence: (
+          timedOut: true,
+          outputLimitExceeded: false,
+          outputIncomplete: true,
+        ),
+      });
+      expect(() => history.resultFlags.clear(), throwsUnsupportedError);
+      expect(() => history.withResultFlags([]), throwsFormatException);
       expect(history.toJson(), altered);
       expect(fixture.unchanged, isTrue);
       altered['observations'][history.results.last.sequence]['exitCode'] = -1;

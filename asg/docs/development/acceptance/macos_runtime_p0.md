@@ -1049,3 +1049,16 @@ packaged peer Stop were outside this run.
     and explicit T396 consent remain open. The reopened #404 session
     overview showed identical exit labels with and without a saved
     deadline. Display only timeout flags from the matching results.
+
+  - F17-MAC-A1/I1 and CE01 / #404. PR #1635 at 9bcac8ac against
+    28a35b04 passed fresh review 6544209390 (COMMENTED). Run 52512192461
+    passed scope 162460458235, focused 162461382301, Flutter 162463317596
+    and Python 162463317608. Signed merge 2505c18f matched tree cd408e89.
+    Main run 52513513727 passed job 162464879118. All 19 live cases on
+    Qwen3.8-27B-4bit MLX/Metal passed in 7m38s. See #404 comment
+    8184440984 for the exact matrix and paired reopen evidence.
+    Session history distinguished deadlines from Stop but omitted output
+    capture failures, including exit zero. Show the matching run's limit
+    and incomplete-output flags without copying command text or changing
+    stored observations. T396 consent, packaged Stop, cold launch and
+    physical reboot remain open.

@@ -165,8 +165,13 @@ class AgentSessionRunStatusStore {
                 jsonEncode(session.tasks.toJson())) {
           // The history store verified the run and every result in order.
           // Keep command output out of the session overview.
-          taskHistory = retained.withResultTimeouts([
-            for (final step in run.snapshot.steps) step.timedOut,
+          taskHistory = retained.withResultFlags([
+            for (final step in run.snapshot.steps)
+              (
+                timedOut: step.timedOut,
+                outputLimitExceeded: step.outputLimitExceeded,
+                outputIncomplete: step.outputIncomplete,
+              ),
           ]);
         }
       } catch (_) {
