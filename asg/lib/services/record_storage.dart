@@ -41,6 +41,11 @@ abstract interface class AdvisoryHistoryStorage implements RecordStorage {
   Future<void> refreshAdvisoryHistory(String key);
 }
 
+/// Refresh a single imported plan without granting approval or replacing inputs.
+abstract interface class ImportedPlanHistoryStorage implements RecordStorage {
+  Future<void> refreshImportedPlan(String key);
+}
+
 /// Narrow recovery access to the active model record, including unreadable bytes.
 /// Ordinary repositories must keep using validated reads.
 abstract interface class ModelSettingsRecoveryStorage

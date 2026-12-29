@@ -76,8 +76,28 @@ class ImportedPlanStore {
       capturedDocuments;
   final RecordStorage records;
   static final _writers = Expando<Set<String>>();
+  static const prefix = 'studio.importedPlan.v1.';
   static String key(String root) =>
-      'studio.importedPlan.v1.${InspectedFolderStore.workspaceId(root)}';
+      '$prefix${InspectedFolderStore.workspaceId(root)}';
+
+  Future<void>? refresh(String root) {
+    final storage = records;
+    return storage is ImportedPlanHistoryStorage
+        ? storage.refreshImportedPlan(key(root))
+        : null;
+  }
+
+  // A shared session may already have replaced the displayed approval even
+  // when the captured source and requirements are still identical.
+  bool matchesSaved(String root, ImportedPlan expected) {
+    final current = load(root);
+    return current != null &&
+        current.approved == expected.approved &&
+        current.text == expected.text &&
+        current.context == expected.context &&
+        current.recordedAt.isAtSameMomentAs(expected.recordedAt);
+  }
+
   String context(ProjectInspection inspection) {
     if (!InspectedFolderStore(records).load().contains(inspection.root)) {
       throw StateError('Save this folder reference before planning.');

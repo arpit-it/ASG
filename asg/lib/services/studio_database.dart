@@ -35,6 +35,7 @@ import 'imported_linked_commit_edit_store.dart';
 import '../models/agent_execution_checkpoint.dart';
 import '../models/agent_session.dart';
 import '../models/imported_plan.dart';
+import 'imported_plan_store.dart';
 import '../models/imported_linked_commit_source_history.dart';
 import 'imported_linked_commit_source_store.dart';
 import '../models/imported_source_proposal_record.dart';
@@ -100,7 +101,8 @@ class StudioDatabase
     implements
         ModelSettingsRecoveryStorage,
         DiagnosticHistoryStorage,
-        AdvisoryHistoryStorage {
+        AdvisoryHistoryStorage,
+        ImportedPlanHistoryStorage {
   StudioDatabase._(this.database, this._values, this._recordErrors);
   final Database database;
   final Map<String, String> _values;
@@ -198,7 +200,7 @@ class StudioDatabase
             !record.key.startsWith('studio.manualChecks.v1.') &&
             !record.key.startsWith('studio.namedChecks.v1.') &&
             !record.key.startsWith(PublicGitRefSelectionStore.prefix) &&
-            !record.key.startsWith('studio.importedPlan.v1.') &&
+            !record.key.startsWith(ImportedPlanStore.prefix) &&
             !record.key.startsWith(ImportedAdvisoryStore.prefix) &&
             !record.key.startsWith(SavedDartObservationStore.prefix) &&
             !record.key.startsWith(SavedLinkedDartObservationStore.prefix) &&
@@ -536,7 +538,7 @@ class StudioDatabase
       if (key != '${PublicGitRefSelectionStore.prefix}${record.workspaceId}') {
         throw const FormatException('Public branch storage identity changed.');
       }
-    } else if (key.startsWith('studio.importedPlan.v1.')) {
+    } else if (key.startsWith(ImportedPlanStore.prefix)) {
       ImportedPlan.fromJson(decoded as Map<String, dynamic>);
     } else if (key == InspectedFolderStore.key) {
       InspectedFolderStore(source).load();
@@ -625,6 +627,14 @@ class StudioDatabase
   Future<void> refreshAdvisoryHistory(String key) async {
     if (!key.startsWith(ImportedAdvisoryStore.prefix)) {
       throw ArgumentError('Expected a saved advisory answer key.');
+    }
+    await _refreshHistory(key);
+  }
+
+  @override
+  Future<void> refreshImportedPlan(String key) async {
+    if (!key.startsWith(ImportedPlanStore.prefix)) {
+      throw ArgumentError('Expected an imported plan key.');
     }
     await _refreshHistory(key);
   }

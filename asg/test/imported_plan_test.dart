@@ -68,6 +68,21 @@ Future<ImportedPlanController> create(
   return c;
 }
 
+class PausedPlanRead extends Records implements ImportedPlanHistoryStorage {
+  final started = Completer<void>(), resume = Completer<void>();
+  bool paused = false;
+  int reads = 0;
+
+  @override
+  Future<void> refreshImportedPlan(String key) async {
+    expect(key, ImportedPlanStore.key('/project'));
+    reads++;
+    if (!paused) return;
+    started.complete();
+    await resume.future;
+  }
+}
+
 class PendingPlanRecords extends Records {
   Completer<void>? gate;
   @override
@@ -165,6 +180,33 @@ ImportedSourceContext capturedSourcePlan({String text = 'Synthetic source'}) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'disposal during a durable reload cannot restore prior approval',
+    () async {
+      final records = PausedPlanRead();
+      final owner = await create(records);
+      await owner.saveDraft('Saved text');
+      await owner.decide(true);
+      expect(owner.approved, isTrue);
+      final previous = owner.plan;
+      final writes = records.writes;
+      records.paused = true;
+      final load = owner.load();
+      await records.started.future;
+      expect(owner.approved, isFalse);
+      await owner.load();
+      await owner.saveDraft('Should not write');
+      expect(records.reads, 2);
+      owner.dispose();
+      records.values.remove(ImportedPlanStore.key('/project'));
+      records.resume.complete();
+      await load;
+      expect(owner.plan, same(previous));
+      expect(owner.approved, isFalse);
+      expect(owner.error, isNull);
+      expect(records.writes, writes);
+    },
+  );
   test(
     'disposed source-plan owner cannot authorize delayed durable approval',
     () async {

@@ -83,7 +83,8 @@ class ImportedPlanController extends BaseController {
           _inspection != null &&
           _context != null &&
           plan != null &&
-          plan!.context == store.context(_inspection!);
+          plan!.context == store.context(_inspection!) &&
+          store.matchesSaved(root, plan!);
     } catch (_) {
       return false;
     }
@@ -110,6 +111,11 @@ class ImportedPlanController extends BaseController {
       if (inspection.root != root) {
         throw StateError('Folder identity changed. Reopen the workspace.');
       }
+      final pending = store.refresh(root);
+      if (pending != null) {
+        await pending;
+        if (isDisposed) return;
+      }
       final context = store.context(inspection);
       final saved = store.load(root);
       if (!isDisposed) {
@@ -127,6 +133,13 @@ class ImportedPlanController extends BaseController {
         update();
       }
     }
+  }
+
+  /// A button rendered before a peer change must not silently accept a tap.
+  void reportStaleDecision() {
+    if (isDisposed || busy || current) return;
+    error = 'The review decision could not be saved. Reload the plan and review the latest saved text.';
+    update();
   }
 
   Future<void> saveDraft(String text) => _save(text, false);
