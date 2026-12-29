@@ -3496,10 +3496,13 @@ void main() {
     () async {
       await candidate.verify(approved: true);
       records.beforeCommit = () async {
+        // Approval withdrawal itself commits through this store.
+        records.beforeCommit = null;
         await PlanApprovalStore(records)
             .save(project, ConversationStore(records).load(project.id), false);
       };
       expect(await candidate.promote(approved: true), isFalse);
+      expect(PlanApprovalStore(records).load(project.id)!.approved, isFalse);
       expect(workingHost.server, isTrue);
       expect(
         SourceGenerationStore(records).load(project.id)!.directory,

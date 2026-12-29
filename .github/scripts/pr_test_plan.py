@@ -37,6 +37,10 @@ NATIVE_PURE_FIXTURE = 'asg/test/fixtures/saved_candidate_recovery_fixture.dart'
 INITIAL_JOURNAL = 'asg/test/initial_request_live_test.dart'
 INITIAL_JOURNAL_BASE = 'bbdbdbc6dfd6ff072ac8dbd8e6117ebee4d6c6ecfe6d0dfb4dbc1c27cd7b2350'
 
+# The approval withdrawal fixture must not trigger its own conditional write.
+CANDIDATE_NATIVE = 'asg/test/source_candidate_native_acceptance_test.dart'
+CANDIDATE_NATIVE_BASE = 'd3ef21146a40830637b5d6190f11e05d076d6fe489149e40123dbcaa79ee38b8'
+
 # Candidate acceptance uses independently reviewed exact bytes and migration pairs.
 CANDIDATE_NATIVE_BYTES = {'asg/test/agent_execution_checkpoint_test.dart': 'a4e688adc7b18c169889e5f4fb4b6c92aa5abb1bc00b714f13fa2512283ba6f4',
  'asg/test/agent_session_admission_test.dart': '047479c09c9f7c289e9b541d3c37200de45eb53e9ae90eed18bc247d9e647628',
@@ -63,7 +67,7 @@ CANDIDATE_NATIVE_BYTES = {'asg/test/agent_execution_checkpoint_test.dart': 'a4e6
  'asg/test/selected_repair_request_store_test.dart': '42768e1679894ae21c3c99806536823d1422b344d7b96cd4ceffdf92f0b96a39',
  'asg/test/session_proposal_request_store_test.dart': '616ce1c405341f8b2f06e1cbcfc711293bd8eed83c0ae3191d98028716e49ba6',
  'asg/test/source_candidate_execution_history_test.dart': '4cf16c5df3580d2dcd40ed4eac13f76ba3297ed9f681dab313d3985edee2df04',
- 'asg/test/source_candidate_native_acceptance_test.dart': 'd3ef21146a40830637b5d6190f11e05d076d6fe489149e40123dbcaa79ee38b8',
+ CANDIDATE_NATIVE: '489b565f93f1aefe88151a97f76217ed8ba412d69b722f097dd5398ab7241d45',
  'asg/test/source_connection_selection_test.dart': '7fd5ef16dc7a9286ce397d81e19551aa8b1053f4c6ae395446eee54190d86716',
  'asg/test/source_model_provenance_test.dart': '33b3a1744c556cb29530748656de3244c5ba153d94f7fb128a071e4666f89393',
  'asg/test/source_review_native_acceptance_test.dart': '85afcc27f769a84d5a6e5a37b1edeb05ca8999a8618147f34057bf49bd5dd47b',
@@ -374,9 +378,14 @@ def make_plan(root, changes, tracked, *, base_contents=None):
         for path in native_paths:
             require(path in tracked, 'Native acceptance path must remain tracked.')
             regular(root, path)
+            if path == CANDIDATE_NATIVE and ('M', path) in changes:
+                previous = (base_contents or {}).get(path)
+                require(isinstance(previous, bytes) and
+                        hashlib.sha256(previous).hexdigest() == CANDIDATE_NATIVE_BASE,
+                        'Unexpected candidate approval fixture baseline.')
             if (path in CANDIDATE_NATIVE_IMPORTERS or path not in {
                     'asg/test/saved_candidate_recovery_native_acceptance_test.dart',
-                    'asg/test/source_candidate_native_acceptance_test.dart',
+                    CANDIDATE_NATIVE,
                     REVIEW_NATIVE}):
                 require(dict((p, status) for status, p in changes).get(path) == 'M',
                         'Unchanged native consumer requires separate focused coverage review.')

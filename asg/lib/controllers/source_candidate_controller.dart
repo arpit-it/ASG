@@ -426,7 +426,18 @@ class SourceCandidateController extends BaseController {
     }
   }
 
-  Future<void> _progress(GeneratedProject value) async {
+  static const _verificationFailure =
+      'Candidate verification stopped; working output retained. Check local toolchain and file access, current Plan approval and saved exits before retrying.';
+
+  // A validation or runner exception may include host paths or private input.
+  // Keep real command output and the unresolved dispatch evidence unchanged.
+  static GeneratedProject _safeObservation(GeneratedProject reported) =>
+      reported.failedOperation.isEmpty
+      ? reported
+      : reported.copy(error: _verificationFailure);
+
+  Future<void> _progress(GeneratedProject reported) async {
+    final value = _safeObservation(reported);
     // Exit observations must survive a late Stop/withdrawal. Pending dispatch
     // checkpoints still require current authority before they can unblock work.
     final observation =
@@ -525,16 +536,20 @@ class SourceCandidateController extends BaseController {
       _result = initial;
       _refreshHistory();
       _authorize();
-      final verified = await host.verify(_result, _progress);
+      final verified = _safeObservation(await host.verify(_result, _progress));
       _authorize();
-      await store.checkpoint(verified, _authorize, finished: true);
+      await store.checkpoint(
+        verified,
+        _authorize,
+        finished: verified.pendingOperation.isEmpty,
+      );
       _authorize();
       _result = verified;
     } catch (_) {
       if (!isDisposed) {
         _error = _cancelled
             ? 'Candidate verification stopped after cancellation; working output retained. Check saved exits and runtime activity before retrying. Stopping the local request does not confirm server-side inference stopped.'
-            : 'Candidate verification stopped; working output retained. Check local toolchain and file access, current Plan approval and saved exits before retrying.';
+            : _verificationFailure;
         _result = (_unsavedObservation ?? _result).copy(
           phase: SourceGenerationPhase.failed,
           error: _error!,

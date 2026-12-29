@@ -1127,3 +1127,15 @@ packaged peer Stop were outside this run.
     matching observation and hid Retry. Retain it only for the same managed
     worker, model and endpoint. Require fresh verification before dispatch.
     Packaged peer Stop, physical reboot and T396 consent remain open.
+
+  - F15-MAC-R2 and F17-MAC-A1/I1 / #396 and #404. PR #1641 at
+    284699a3 against 7c721023 passed fresh review 6545531001 (COMMENTED).
+    Run 52530716830 passed scope 162523165453, focused 162524435428,
+    Flutter 162526086317 and Python 162526086385. Signed merge 299b4ed3
+    matched tree bb75573b. Main run 52532240798 passed job 162528400839.
+    See #396 comment 8187395727 for 19 live Qwen3.8-27B-4bit cases in
+    7m46s and 14 isolated bridge cases. Retry survives a chat limit save.
+    A candidate runner exception could reach listeners and the journal
+    before the final failure handler. Use safe guidance from the first
+    report, preserve real exits and keep unresolved operations unfinished.
+    Packaged peer Stop, physical reboot and T396 consent remain open.
