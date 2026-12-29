@@ -302,6 +302,44 @@ void main() {
       inventory = () async => true;
       expect(await controller.permits(_config), isTrue);
     });
+
+    for (final removed in [true, false]) {
+      test(
+        '$action refuses inventory after a checkpoint change removed=$removed',
+        () async {
+          host.ownsProcess = true;
+          host.serviceIdentity = Object();
+          connection.report = _ready();
+          final entered = Completer<void>();
+          final held = Completer<bool>();
+          inventory = () {
+            entered.complete();
+            return held.future;
+          };
+
+          final admission = manual
+              ? controller.canConnect(_config, connection.report)
+              : controller.permits(_config);
+          await entered.future;
+          recovery.launch = removed
+              ? null
+              : const RuntimeSetup(
+                  python: '/venv/python',
+                  modelPath: '/other/Qwen3.8-27B-4bit',
+                  backend: RuntimeBackend.mlx,
+                );
+          held.complete(true);
+          expect(await admission, isFalse);
+          expect(controller.ready, isFalse);
+          expect(host.starts, 0);
+          expect(host.stops, 0);
+
+          inventory = () async => true;
+          connection.report = _ready(path: recovery.launch?.modelPath);
+          expect(await controller.permits(_config), isTrue);
+        },
+      );
+    }
   }
 
   const alias = LocalModelConfig(baseUrl: 'http://localhost:8765/v1');

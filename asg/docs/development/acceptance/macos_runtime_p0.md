@@ -825,3 +825,13 @@ do not establish packaged Stop or reboot acceptance.
     a superseded connection prevented the next automatic start. Verify
     one attempt for the new connection and no repeat for the failed one.
     Packaged Stop, reboot and Planner consent remain pending.
+
+  - F15-MAC-R2 / #396. PR #1620 at 1a3d103a passed local review
+    (6535808570 COMMENTED). Run 52375344335 passed scope 162001798828,
+    focused 162002816963, Flutter 162004742698 and Python 162004742825.
+    Signed merge 0556772b matched the tested tree. Main builds passed
+    (52376796376/162006787435). All 18 live tests passed on the PR head.
+    On that merge, manual and automatic checks accepted stale inventory
+    when the saved checkpoint changed. Recheck the launch after inventory
+    and require a fresh poll after a change. Packaged Stop, reboot and
+    Planner consent remain pending.
