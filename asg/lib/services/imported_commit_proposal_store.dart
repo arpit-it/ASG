@@ -18,6 +18,16 @@ class ImportedCommitProposalStore {
   static const prefix = 'studio.importedCommitProposal.v1.';
   static String key(String root) =>
       '$prefix${InspectedFolderStore.workspaceId(root)}';
+  Future<void>? refreshHistory(String root) {
+    final storage = records;
+    return storage is OriginalComparisonStorage
+        ? storage.refreshOriginalComparison(key(root))
+        : null;
+  }
+
+  Future<void>? refreshPlan(String root) =>
+      ImportedPlanStore(records).refresh(root);
+
   bool get writable => records is ConditionalRecordStorage;
   ({ImportedCommitProposalRecord? record, Map<String, String?> inputs}) history(
     String root,
