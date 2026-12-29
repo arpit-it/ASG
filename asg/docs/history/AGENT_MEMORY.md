@@ -30250,3 +30250,17 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     8195671985 for 81 tests and three original comparison reload failures.
     Refresh original comparison history on open and reload. Recheck the
     saved plan separately for active review. Keep historical data read-only.
+
+  - F17-MAC-A1 / #404. PR #1653 restored original comparison reloads
+    after first save, deletion and repair. Review 6549907223 was COMMENTED
+    on bbc6cad5 against 63bda8c3. Actions 52592180645 passed scope
+    162736242871, focused 162737475300, Flutter 162739345355 and Python
+    162739345372. Signed merge 99e002e7 matched tree cd80eda1.
+    Main build 52595573117 job 162747905811 passed. All 19 MLX cases
+    passed across reruns. Restored Plan and starter consent remain pending.
+  - F22 / #396. Code is ASG's conversational worker. Keep model provenance
+    separate, preserve saved turns beyond the former Ask limits and render
+    selectable Markdown without fetching images. Verify Ask, project chat,
+    long history, Stop, retry and narrow layouts. The configured P0 macOS
+    profile started Qwen3.8-27B-4bit on MLX Metal from an empty port.
+    The default profile had no managed launch record. Reboot remains open.

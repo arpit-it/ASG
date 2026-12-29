@@ -3,6 +3,7 @@
 
 import 'package:flutter/material.dart';
 
+import 'worker_reply.dart';
 import '../controllers/requirement_check_report_controller.dart';
 import '../services/requirement_check_report_store.dart';
 import 'requirement_check_report_screen.dart';
@@ -370,7 +371,10 @@ class _ProjectWorkspaceState extends State<_FlutterProjectWorkspace> {
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                       const SizedBox(height: 8),
-                      SelectableText(m.content),
+                      if (m.role == 'assistant')
+                        WorkerReply(m.content)
+                      else
+                        SelectableText(m.content),
                       if (m.role == 'assistant') ...[
                         const SizedBox(height: 8),
                         Text(
