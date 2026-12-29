@@ -315,6 +315,36 @@ class ProgressDeliveryRecords implements RecordStorage {
   }
 }
 
+class ConditionalProgressRecords extends ProgressDeliveryRecords
+    implements ConditionalRecordStorage {
+  ConditionalProgressRecords(RecordStorage source, this.outcome)
+    : super(source, 'normal', targetPhase: 'ready', targetSteps: 4);
+
+  final String outcome;
+  int corrections = 0;
+  String? expectedReady;
+
+  @override
+  Future<void> commitRecords({
+    required Map<String, String?> expected,
+    required Map<String, String> updates,
+    required void Function() authorize,
+  }) async {
+    corrections++;
+    expectedReady = expected[ProgressDeliveryRecords.key];
+    if (outcome == 'refused' ||
+        source.getString(ProgressDeliveryRecords.key) != expectedReady) {
+      throw StateError('PRIVATE_COMMIT_REFUSAL');
+    }
+    authorize();
+    await source.setString(
+      ProgressDeliveryRecords.key,
+      updates[ProgressDeliveryRecords.key]!,
+    );
+    if (outcome == 'lost') throw StateError('PRIVATE_RESULT_LOST');
+  }
+}
+
 void main() {
   late FixtureHost host;
   late SourceGenerationStore store;
@@ -1262,9 +1292,152 @@ void main() {
       expect(store.load('p')!.phase, SourceGenerationPhase.failed);
       expect(store.load('p')!.steps.length, 4);
       expect(store.load('p')!.error, contains('stopped by user'));
+      expect(
+        store.history('p').single.project.phase,
+        SourceGenerationPhase.failed,
+      );
       expect(c.preview, isNull);
     },
   );
+
+  for (final action in ['stop', 'withdraw']) {
+    for (final mode in ['normal', 'lost']) {
+      test(
+        'final Ready save: $action during $mode delivery preserves only earlier success',
+        () async {
+          expect(await generate(true), isTrue);
+          final earlier = store.history('p').single;
+          c.dispose();
+          final records = ProgressDeliveryRecords(
+            store.records,
+            mode,
+            targetPhase: 'ready',
+            targetSteps: 4,
+          );
+          store = SourceGenerationStore(records);
+          host = FixtureHost();
+          c = SourceGenerationController(
+            project: project,
+            definition: definition,
+            store: store,
+            host: host,
+          );
+          records.afterTargetSave = () async {
+            if (action == 'stop') {
+              c.stopVerification();
+            } else {
+              final plans = ConversationStore(records).load('p');
+              await PlanApprovalStore(records).save(project, plans, false);
+            }
+          };
+          var announcedReady = false;
+          c.addListener(() {
+            if (records.triggered &&
+                c.result?.phase == SourceGenerationPhase.ready) {
+              announcedReady = true;
+            }
+          });
+          expect(await c.verifyAgain(approved: true), isFalse);
+          expect(records.triggered, isTrue);
+          expect(c.progressSaveUnconfirmed, isFalse);
+          final reopened = SourceGenerationStore(records.source);
+          final history = reopened.history('p');
+          expect(history.map((entry) => entry.project.phase), [
+            SourceGenerationPhase.ready,
+            SourceGenerationPhase.failed,
+          ]);
+          expect(history.first.toJson(), earlier.toJson());
+          final failure = reopened.load('p')!;
+          expect(history.last.project.toJson(), failure.toJson());
+          expect(failure.steps, hasLength(4));
+          expect(
+            failure.error,
+            contains(
+              action == 'stop' ? 'stopped by user' : 'current Plan approval',
+            ),
+          );
+          expect(c.canRollback(history.first), isTrue);
+          expect(c.canRollback(history.last), isFalse);
+          expect(announcedReady, isFalse);
+          expect(records.laterWrites, 1);
+        },
+      );
+    }
+  }
+
+  for (final outcome in ['lost', 'refused', 'superseded', 'dispose']) {
+    test('final Ready correction respects $outcome', () async {
+      c.dispose();
+      final records = ConditionalProgressRecords(store.records, outcome);
+      host = FixtureHost();
+      c = SourceGenerationController(
+        project: project,
+        definition: definition,
+        store: SourceGenerationStore(records),
+        host: host,
+      );
+      records.afterTargetSave = () async {
+        c.stopVerification();
+        if (outcome == 'dispose') c.dispose();
+        if (outcome == 'superseded') {
+          await store.save('p', generated);
+        }
+      };
+      expect(await generate(true), isFalse);
+      expect(records.corrections, 1);
+      expect(records.expectedReady, records.attempted);
+      expect(records.laterWrites, 0);
+      if (outcome == 'lost' || outcome == 'dispose') {
+        final saved = store.history('p').single.project;
+        expect(saved.phase, SourceGenerationPhase.failed);
+        expect(saved.steps, hasLength(4));
+        expect(saved.error, contains('stopped by user'));
+      } else {
+        expect(c.progressSaveUnconfirmed, isTrue);
+        expect(c.available, isFalse);
+        expect(c.result!.phase, isNot(SourceGenerationPhase.ready));
+        expect(c.error, isNot(contains('PRIVATE')));
+        if (outcome == 'superseded') {
+          expect(store.load('p')!.toJson(), generated.toJson());
+        } else {
+          expect(
+            records.source.getString(ProgressDeliveryRecords.key),
+            records.attempted,
+          );
+        }
+      }
+    });
+  }
+
+  test('unconfirmed final save after Stop keeps evidence without announcing Ready or rewriting', () async {
+    c.dispose();
+    final records = ProgressDeliveryRecords(
+      store.records,
+      'unreadable',
+      targetPhase: 'ready',
+      targetSteps: 4,
+    );
+    host = FixtureHost();
+    c = SourceGenerationController(
+      project: project,
+      definition: definition,
+      store: SourceGenerationStore(records),
+      host: host,
+    );
+    records.afterTargetSave = () async {
+      c.stopVerification();
+    };
+    expect(await generate(true), isFalse);
+    expect(c.progressSaveUnconfirmed, isTrue);
+    expect(c.result!.phase, isNot(SourceGenerationPhase.ready));
+    expect(c.result!.steps, hasLength(4));
+    expect(c.available, isFalse);
+    expect(records.laterWrites, 0);
+    expect(
+      records.source.getString(ProgressDeliveryRecords.key),
+      records.attempted,
+    );
+  });
 
   for (final signalFailure in [false, true]) {
     testWidgets(
@@ -2314,7 +2487,7 @@ void main() {
 class FailingHistory extends SourceGenerationStore {
   FailingHistory(super.records);
   @override
-  Future<void> save(String id, GeneratedProject project) async =>
+  Future<GenerationWrite> save(String id, GeneratedProject project) async =>
       throw StateError('History disk unavailable');
 }
 
@@ -2322,9 +2495,9 @@ class StopDuringReadyStore extends SourceGenerationStore {
   StopDuringReadyStore(super.records);
   void Function()? onReady;
   @override
-  Future<void> save(String id, GeneratedProject project) async {
+  Future<GenerationWrite> save(String id, GeneratedProject project) async {
     if (project.phase == SourceGenerationPhase.ready) onReady?.call();
-    await super.save(id, project);
+    return super.save(id, project);
   }
 }
 

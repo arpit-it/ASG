@@ -9,6 +9,17 @@ import '../models/source_generation.dart';
 import '../models/generation_save_failure.dart';
 import 'record_storage.dart';
 
+/// Identifies one confirmed write, including its timestamped history bytes.
+/// A retry can have the same directory, outputs and steps as an older success.
+final class GenerationWrite {
+  GenerationWrite._(this._key, this._project, this._previous, this._value);
+
+  final String _key;
+  final GeneratedProject _project;
+  final Map<String, dynamic>? _previous;
+  final String _value;
+}
+
 class SourceGenerationStore {
   SourceGenerationStore(this.records, {this.prefix = 'studio.generation.v1.'});
   final String prefix;
@@ -53,9 +64,14 @@ class SourceGenerationStore {
 
   /// Current outcome and journal share one durable record/publication point.
   /// Promotion uses this same encoding in its conditional transaction.
-  String encodeUpdate(String id, GeneratedProject project) {
+  String encodeUpdate(String id, GeneratedProject project) =>
+      _encodeUpdate(_record(id), project);
+
+  String _encodeUpdate(
+    Map<String, dynamic>? previous,
+    GeneratedProject project,
+  ) {
     GeneratedProject.fromJson(project.toJson());
-    final previous = _record(id);
     final entries = previous == null
         ? <BuildHistoryEntry>[]
         : [...parseHistory(previous)];
@@ -110,13 +126,53 @@ class SourceGenerationStore {
     });
   }
 
-  Future<void> save(String id, GeneratedProject project) async {
+  Future<GenerationWrite> save(String id, GeneratedProject project) async {
     // Encoding/validation precedes the setter. Reconciliation must use these
     // exact timestamped history bytes, without retrying the write or encoding.
-    final value = encodeUpdate(id, project);
+    final previous = _record(id);
+    final value = _encodeUpdate(previous, project);
     final key = '$prefix$id';
+    await _write(key, value);
+    return GenerationWrite._(key, project, previous, value);
+  }
+
+  /// Stop or withdrawal arrived while the final verification was being saved.
+  /// Rebuild from the journal before that write, never by dropping the latest
+  /// successful entry or matching a directory. Refuse a superseded record.
+  Future<GeneratedProject> rejectReady(
+    GenerationWrite write,
+    String reason,
+  ) async {
+    if (write._project.phase != SourceGenerationPhase.ready) {
+      throw StateError('Expected a verified build.');
+    }
+    final failed = write._project.copy(
+      phase: SourceGenerationPhase.failed,
+      error: reason,
+    );
+    await _write(
+      write._key,
+      _encodeUpdate(write._previous, failed),
+      expected: write._value,
+    );
+    return failed;
+  }
+
+  Future<void> _write(String key, String value, {String? expected}) async {
     try {
-      if (!await records.setString(key, value)) {
+      final storage = records;
+      if (expected != null && storage is ConditionalRecordStorage) {
+        await storage.commitRecords(
+          expected: {key: expected},
+          updates: {key: value},
+          authorize: () {},
+        );
+        return;
+      }
+      if (expected != null && storage.getString(key) != expected) {
+        throw GenerationSaveUnconfirmed();
+      }
+      if (!await storage.setString(key, value)) {
         throw StateError('Generation outcome could not be saved.');
       }
     } catch (_) {

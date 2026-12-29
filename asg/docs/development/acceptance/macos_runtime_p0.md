@@ -1076,3 +1076,16 @@ packaged peer Stop were outside this run.
     Preserve verified peer evidence for the same model and endpoint while
     requiring current settings for readiness and launch. Packaged peer Stop,
     cold start, physical reboot and T396 consent remain open.
+
+  - F15-MAC-R2/R3 and F17-MAC-A1/I1 / #396 and #404. PR #1637 at
+    10337153 against 0d2f1ea7 passed fresh review 6544615250 (COMMENTED).
+    Run 52517930104 passed scope 162479748986, focused 162480667766,
+    Flutter 162482648367 and Python 162482648919. Signed merge 7b53a671
+    matched tree a842b171. Main run 52519292666 passed job 162484345926.
+    All 19 live cases on Qwen3.8-27B-4bit MLX/Metal passed in 6m57s.
+    See #396 comment 8185328226 for the matrix and eight separate-process
+    Stop checks. A Stop or Plan withdrawal during the final build save left
+    a spurious successful rollback entry. Correct only the confirmed write
+    and preserve previous attempts. Keep unconfirmed outcomes locked.
+    Packaged peer Stop, cold launch, physical reboot and T396 consent
+    remain open.
