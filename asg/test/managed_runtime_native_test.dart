@@ -348,6 +348,18 @@ signal.pause()
         final record = File('${root.path}/managed-$port/service.json');
         final original = await record.readAsString();
         final contender = await loseLaunch(() => stops++);
+        var observedStops = 0;
+        final observer = ManagedRuntimeNative(
+          port,
+          () async => root,
+          (_) {},
+          () => observedStops++,
+        );
+        await observer.observePeer();
+        expect(observer.ownsProcess, isFalse);
+        expect(observer.identity, isNull);
+        await expectLater(observer.stop(), throwsStateError);
+        expect(observedStops, 0);
         expect(await record.readAsString() == original, isTrue);
         expect(await unexpected.exists(), isFalse);
         expect(stops, 0);
@@ -383,6 +395,9 @@ signal.pause()
             'ready',
           ]);
         }
+        await observer.restoreOwnership();
+        expect(observedStops, 1);
+        expect(observer.ownsProcess, isFalse);
         await delayed.restoreOwnership();
         expect(delayedStops, 1);
         expect(delayed.ownsProcess, isFalse);
@@ -587,10 +602,31 @@ signal.pause()
       final lost = first.events.firstWhere(
         (line) => line == 'Managed runtime control closed.',
       );
+      // The worker may bind during another window's model scan. That
+      // window hits the host port check before entering managed start.
+      final scanning = open();
+      var scanStops = 0;
+      final scanListener = scanning.stopRequests.listen((_) => scanStops++);
+      addTearDown(scanListener.cancel);
+      await expectLater(
+        scanning.start(setup, 'fixture'),
+        throwsA(isA<SocketException>()),
+      );
+      expect(scanning.ownsProcess, isFalse);
+      expect(scanning.serviceIdentity, isNull);
+      await expectLater(scanning.stop(), throwsStateError);
+      expect(scanStops, 0);
+      expect(await file.readAsString() == original, isTrue);
+
       final stopped = reopened.stopRequests.first;
       await reopened.stop();
       await stopped.timeout(const Duration(seconds: 2));
       expect(reopened.ownsProcess, isFalse);
+      await scanning.restoreOwnership();
+      await scanning.restoreOwnership();
+      expect(scanStops, 1);
+      expect(scanning.ownsProcess, isFalse);
+      expect(scanning.serviceIdentity, isNull);
 
       final notice = File('${file.parent.path}/last-stop');
       File retained(String receipt) {
