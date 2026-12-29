@@ -41760,3 +41760,16 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     across preference-only saves, scope it to the same connection and show
     Retry without clipping local projects at 2× text. Packaged peer Stop,
     physical reboot and restored Plan consent remain open.
+
+  - F15-MAC-R2/R3 / #396 and F17-MAC-I1. PR #1645 at ab57e86f
+    against a955512a passed fresh review 6546507365 (COMMENTED).
+    Run 52544026608 passed scope 162568923417, focused 162570399972,
+    Flutter 162572181929 and Python 162572182104. Signed merge c1fa6083
+    matched tree 78b67142. Main run 52548841759 passed job 162585534196.
+    See #396 comment 8190000704 for 19 live Qwen3.8-27B-4bit cases in
+    8m25s, three Ask processes, the MLX profile, four installed-SDK checks
+    and the packaged app reconnecting after quit with unchanged history.
+    Seven Home layouts still truncated the Ready warning for a connection
+    without automatic startup. Keep the warning readable after Retry and
+    preserve access to local projects. Packaged peer Stop, physical reboot
+    and restored Plan consent remain open.

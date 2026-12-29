@@ -21,7 +21,8 @@ class _Recovery extends Fake
   RecoveryPhase get phase => ready ? RecoveryPhase.ready : RecoveryPhase.error;
   @override
   String get message => ready
-      ? 'Ready · Fixture'
+      ? 'Ready · Qwen3.8-27B-4bit · MLX / Metal. Automatic startup is off. '
+            'Start with an absolute Python path in Runtime setup when the port is free.'
       : 'Saved checkpoint changed. Scan and select it again.';
 
   @override
@@ -49,6 +50,7 @@ void main() {
     (Size(320, 760), false),
     (Size(320, 280), false),
     (Size(520, 480), false),
+    (Size(780, 320), true),
     (Size(1000, 600), false),
     (Size(1000, 260), false),
     (Size(320, 760), true),
@@ -83,16 +85,23 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
-        final guidance = find.text(recovery.message);
-        final text = tester.renderObject<RenderParagraph>(guidance);
-        expect(text.didExceedMaxLines, isFalse);
-        expect(guidance.hitTestable(at: Alignment.topLeft), findsOneWidget);
-        await Scrollable.ensureVisible(tester.element(guidance), alignment: 1);
-        await tester.pumpAndSettle();
-        expect(
-          guidance.hitTestable(at: const Alignment(0, 0.98)),
-          findsOneWidget,
-        );
+        Future<void> expectReadableStatus() async {
+          final guidance = find.text(recovery.message);
+          final text = tester.renderObject<RenderParagraph>(guidance);
+          expect(text.didExceedMaxLines, isFalse);
+          expect(guidance.hitTestable(at: Alignment.topLeft), findsOneWidget);
+          await Scrollable.ensureVisible(
+            tester.element(guidance),
+            alignment: 1,
+          );
+          await tester.pumpAndSettle();
+          expect(
+            guidance.hitTestable(at: const Alignment(0, 0.98)),
+            findsOneWidget,
+          );
+        }
+
+        await expectReadableStatus();
         final projects = find.byTooltip('Projects');
         await tester.ensureVisible(projects);
         await tester.pumpAndSettle();
@@ -108,7 +117,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(recovery.retries, 1);
         expect(retry, findsNothing);
-        expect(find.text(recovery.message), findsOneWidget);
+        await expectReadableStatus();
         expect(tester.takeException(), isNull);
       },
     );
