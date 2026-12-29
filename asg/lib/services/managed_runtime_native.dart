@@ -115,13 +115,47 @@ class ManagedRuntimeNative {
     }
   }
 
+  // Reconnect reads once. A new detached launch may need to wait for its
+  // own private receipt. Share one monotonic budget across all polls and
+  // status calls. Only time out observations, never a future that can claim
+  // ownership or continue polling after the caller has moved on.
+  Future<({_Receipt receipt, String status})?> _confirm({String? key}) async {
+    const window = Duration(seconds: 12);
+    const interval = Duration(milliseconds: 100);
+    final clock = Stopwatch()..start();
+    try {
+      do {
+        if (key != null) {
+          final remaining = window - clock.elapsed;
+          if (remaining <= Duration.zero) break;
+          await Future<void>.delayed(
+            remaining < interval ? remaining : interval,
+          );
+        }
+        final readBudget = window - clock.elapsed;
+        if (readBudget <= Duration.zero) break;
+        final receipt = await _availableReceipt().timeout(readBudget);
+        if (receipt == null || (key != null && receipt.key != key)) continue;
+        final statusBudget = window - clock.elapsed;
+        if (statusBudget <= Duration.zero) break;
+        final status = await receipt.request('status').timeout(statusBudget);
+        if (status != null && clock.elapsed < window) {
+          return (receipt: receipt, status: status);
+        }
+      } while (key != null);
+    } on TimeoutException {
+      // A late read or reply cannot authenticate this attempt.
+      return null;
+    }
+    return null;
+  }
+
   Future<void> restoreOwnership() async {
     // Never replace an existing observation while a peer Stop is settling.
     if (_owned != null) return;
-    final receipt = await _availableReceipt();
-    final status = await receipt?.request('status');
-    if (receipt != null && status != null && _owned == null) {
-      _claim(receipt, status);
+    final verified = await _confirm();
+    if (verified != null && _owned == null) {
+      _claim(verified.receipt, verified.status);
       log('Reconnected to managed runtime.');
     }
   }
@@ -134,20 +168,14 @@ class ManagedRuntimeNative {
       mode: ProcessStartMode.detached,
       environment: {'ASG_MANAGED_RUNTIME_KEY': key},
     );
-    final clock = Stopwatch()..start();
-    while (clock.elapsed < const Duration(seconds: 12)) {
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      final receipt = await _availableReceipt();
-      if (receipt == null || receipt.key != key) continue;
-      final status = await receipt.request('status');
-      if (status == null) continue;
-      _claim(receipt, status);
-      log('Managed runtime started. Waiting for model readiness…');
-      return;
+    final verified = await _confirm(key: key);
+    if (verified == null) {
+      throw StateError(
+        'Managed startup did not confirm ownership. Check Python, the model and port availability.',
+      );
     }
-    throw StateError(
-      'Managed startup did not confirm ownership. Check Python, the model and port availability.',
-    );
+    _claim(verified.receipt, verified.status);
+    log('Managed runtime started. Waiting for model readiness…');
   }
 
   Future<void> stop() async {

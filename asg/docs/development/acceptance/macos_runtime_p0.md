@@ -968,3 +968,16 @@ packaged peer Stop were outside this run.
     without changing paths. Reject stale startup and allow explicit retry
     after correction. Packaged peer Stop, cold launch, reboot and separate
     Planner consent remain open.
+
+  - F15-MAC-R2/R3 and F17-MAC-I1 / #396. Fresh review 6542592328
+    (COMMENTED) covered #1629 at 3dcd6e20 against f357a87d. Actions
+    52488457405 passed scope 162380294343, focused 162381340866, Flutter
+    162383428714 and Python 162383428748. Signed main 41da189b matched
+    tree e02c0f3f. Main builds passed in 52489864852, job 162385020509.
+    All 19 live MLX cases passed in 8m25s. Ask refused the wrong
+    checkpoint, sent one explicit retry and reopened without replay.
+    See #396 comment 8180810697. With a delayed directory lookup the
+    launcher still claimed a worker after 13.5 seconds. Bound receipt
+    reads and status checks to the 12-second confirmation window and
+    admit a fresh retry without granting late ownership. Keep packaged
+    peer Stop, cold launch, reboot and Planner consent open.
