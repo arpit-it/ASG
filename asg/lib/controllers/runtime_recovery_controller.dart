@@ -469,7 +469,19 @@ class RuntimeRecoveryController extends BaseController {
         return;
       }
       if (!canProceed()) return;
-      await host.start(trusted, config.model);
+      try {
+        await host.start(trusted, config.model);
+      } catch (_) {
+        // A second app can win the port after preflight. Keep the attempt
+        // spent and let the next normal poll verify ownership and readiness.
+        // An occupied port alone grants neither control nor dispatch.
+        if (!current()) return;
+        if (await recovery.portAvailable()) rethrow;
+        if (current()) {
+          _set(RecoveryPhase.checking, 'Checking the local service…');
+        }
+        return;
+      }
       if (!current()) {
         if (_stopped && host.ownsProcess) await host.stop();
         return;
