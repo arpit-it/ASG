@@ -41508,3 +41508,8 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     with Retry, reject stale callbacks and allow scrolling when the keyboard
     leaves little space. Packaged UI retest, cold startup, peer Stop, reboot
     and separate Planner consent remain open.
+    PR #1626 head 999252af passed all 18 live cases and a three-process
+    Ask reopen check with zero, one and zero requests. Fresh review
+    6541601890 was COMMENTED. Run 52474174680 blocked merge when Chrome
+    failed three cases in job 162333572329. Let the refusal finish on
+    the browser event loop before advancing the widget test clock.

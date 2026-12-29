@@ -618,6 +618,14 @@ void main() {
 
         for (final action in ['Ask model', 'Retry answer']) {
           await tester.tap(find.text(action));
+          await tester.pump();
+          // On web the refusal can finish on a browser task. Drain it
+          // before pumpAndSettle advances the simulated request deadline.
+          for (var i = 0; i < 10 && controller.busy; i++) {
+            await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+            await tester.pump();
+          }
+          expect(controller.busy, isFalse);
           await tester.pumpAndSettle();
           expect(controller.error, contains('Runtime setup'));
           expect(checks, action == 'Ask model' ? 1 : 2);
