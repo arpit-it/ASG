@@ -41592,3 +41592,16 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     separate reconnect for control. Unanswered stale receipts must not
     prevent startup. Keep packaged peer Stop, cold launch, reboot and
     the separate T396 approval pending.
+
+  - F15-MAC-R2/R3 and F17-MAC-I1 / #396. PR #1632 at 8a49a421
+    against b7d158b2 passed fresh review 6543555715 and follow-up
+    6543650260 (COMMENTED). Run 52502444557 passed scope 162427506567,
+    focused 162428506982, Python 162430281125 and Flutter 162430281165.
+    Signed merge 55d1bd53 matched tree a4b1a9f2. Post-merge run
+    52504173151 passed job 162433428192. All 19 MLX cases passed in
+    8m50s. See #396 comment 8182995725. Simultaneous starts loaded one
+    synthetic backend and both windows honored Stop before reconnect.
+    A separate slow scan reached the occupied port before the launcher
+    and Retry loaded a second backend after Stop. Retain verified peer
+    Stop at that preflight without granting control. Keep packaged peer
+    Stop, cold launch, reboot and T396 consent open.

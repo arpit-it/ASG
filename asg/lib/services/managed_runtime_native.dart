@@ -162,6 +162,16 @@ class ManagedRuntimeNative {
     return null;
   }
 
+  /// A peer may bind during model discovery, before managed startup.
+  /// Remember only a verified session for Stop, without taking control.
+  Future<void> observePeer() async {
+    if (_owned != null || _observedPeer != null) return;
+    final peer = await _confirm();
+    if (_owned == null && _observedPeer == null) {
+      _observedPeer = peer?.receipt;
+    }
+  }
+
   Future<void> restoreOwnership() async {
     // Never replace an existing observation while a peer Stop is settling.
     if (_owned != null) return;

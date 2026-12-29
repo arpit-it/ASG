@@ -846,8 +846,19 @@ class NativeRuntimeHost
       throw const FormatException('Choose a valid model ID before launch.');
     }
     // Reserve/check the fixed managed port before loading any large weights.
-    final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, port);
-    await socket.close();
+    final managed = persistent && backend != 'cpu';
+    try {
+      final socket = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        port,
+      );
+      await socket.close();
+    } on SocketException {
+      // The other window can Stop before the next recovery poll. Preserve
+      // that notice without treating an occupied port as a successful start.
+      if (managed) await _managed.observePeer();
+      rethrow;
+    }
     // The inference bridge imports this sibling module after asset extraction.
     await _script('qwen_backends.py');
     final script = await _script('qwen_server.py');
@@ -864,7 +875,7 @@ class NativeRuntimeHost
       // Keep IDs such as --help literal when argparse reads the launch options.
       '--model-id=$modelId',
     ];
-    if (persistent && backend != 'cpu') {
+    if (managed) {
       await _managed.start(setup.python, arguments);
       return;
     }
