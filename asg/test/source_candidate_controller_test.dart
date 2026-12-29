@@ -152,6 +152,67 @@ void main() {
     );
   }
 
+  for (final change in ['withdrawn', 'unreadable']) {
+    test('stale promotion reports $change Plan without publishing', () async {
+      final f = await seed(), host = SuppliedHost();
+      var publications = 0;
+      final c = owner(
+        f.records,
+        f.basis,
+        host,
+        ready: true,
+        publish: (_, _, _) async {
+          publications++;
+          return Uri.parse('http://127.0.0.1:123/supplied/');
+        },
+      );
+      addTearDown(c.dispose);
+      expect(c.canPromote, isTrue);
+      final ready = c.result;
+      final key = 'studio.planApproval.v1.${project.id}';
+      expect(f.records.values[key], isNotNull);
+      if (change == 'withdrawn') {
+        f.records.values.remove(key);
+      } else {
+        f.records.values[key] = _privateDiagnostic;
+      }
+      final before = Map.of(f.records.values);
+      var updates = 0;
+      c.addListener(() {
+        updates++;
+        expect(c.busy, isFalse);
+        expect(c.promoting, isFalse);
+      });
+      expect(await c.promote(approved: false), isFalse);
+      expect(updates, 0);
+      expect(c.error, isNull);
+      expect(await c.promote(approved: true), isFalse);
+      expect(updates, 1);
+      expect(c.canPromote, isFalse);
+      expect(c.error, contains('Plan'));
+      expect(c.error, contains('working output'));
+      expect(c.error, isNot(contains(_privateDiagnostic)));
+      expect(c.promoted, isFalse);
+      expect(c.result, same(ready));
+      expect(await c.promote(approved: true), isFalse);
+      expect(updates, 1);
+      expect(publications, 0);
+      expect(f.records.values, before);
+      expect(host.verifications, 0);
+      expect(host.disposals, 0);
+    });
+  }
+
+  test('an obsolete promotion tap cannot publish after disposal', () async {
+    final f = await seed(), host = SuppliedHost();
+    final c = owner(f.records, f.basis, host, ready: true);
+    expect(c.canPromote, isTrue);
+    c.dispose();
+    expect(await c.promote(approved: true), isFalse);
+    expect(c.error, isNull);
+    expect(host.disposals, 1);
+  });
+
   test(
     'declined verification and promotion do not dispatch or write',
     () async {

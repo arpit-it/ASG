@@ -43951,3 +43951,15 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     capture to start before closing and use the visible task, file and
     proposal controls before verifying consent at 320 px and 2× text.
     Packaged peer Stop, physical reboot and T396 consent remain open.
+
+  - F17-MAC-A1/I1 / #404. PR #1643 at 0a3699ac against 512f7aec
+    passed fresh review 6545977690 (COMMENTED). Run 52536793493 passed
+    scope 162544012674, focused 162545109235, Python 162547181967 and
+    Flutter 162547182059. Signed merge e826a14a matched tree a8874316.
+    Main run 52538210972 passed job 162548872978. See #404 comment
+    8188336673 for 19 live Qwen3.8-27B-4bit cases in 6m44s and three
+    Ask processes. Two subsequent approval withdrawals reproduced stale
+    promotion feedback. Recheck Plan consent on tap and at publication,
+    disable the obsolete action and show guidance beside it at 320 px
+    and 2× text. Preserve verified and working outputs. Packaged peer
+    Stop, physical reboot and T396 consent remain open.

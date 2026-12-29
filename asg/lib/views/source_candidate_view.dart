@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 
 import '../controllers/source_candidate_controller.dart';
+import '../models/source_generation.dart';
 
 class SourceCandidateView extends StatefulWidget {
   const SourceCandidateView({
@@ -33,6 +34,8 @@ class _SourceCandidateViewState extends State<SourceCandidateView> {
   Widget build(BuildContext context) {
     final controller = widget.controller;
     final result = controller.result;
+    final ready = result.phase == SourceGenerationPhase.ready;
+    final error = controller.error;
     final diagnosis = controller.failureDiagnosis;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -131,7 +134,7 @@ class _SourceCandidateViewState extends State<SourceCandidateView> {
             children: [SelectableText(step.output)],
           ),
         if (result.error.isNotEmpty) SelectableText(result.error),
-        if (controller.error != null) SelectableText(controller.error!),
+        if (!ready && error != null) SelectableText(error),
         if (diagnosis != null) ...[
           Text(
             'Candidate failure diagnosis',
@@ -249,6 +252,8 @@ class _SourceCandidateViewState extends State<SourceCandidateView> {
           'working build. The previous folder is retained. Once the commit starts, '
           'promotion cannot be cancelled.',
         ),
+        if (ready && error != null)
+          Semantics(liveRegion: true, child: SelectableText(error)),
         FilledButton(
           onPressed: widget.actionsEnabled && controller.canPromote
               ? () => controller.promote(approved: true)
