@@ -28,6 +28,7 @@ class ModelChat extends StatefulWidget {
 
 class _ModelChatState extends State<ModelChat> {
   final input = TextEditingController();
+  final _historyScroll = ScrollController();
   late final controller =
       widget.controller ??
       ChatController(widget.project, openStore: widget.openStore);
@@ -44,7 +45,17 @@ class _ModelChatState extends State<ModelChat> {
 
   Future<void> send() async {
     final accepted = await controller.send(input.text);
-    if (mounted && accepted) input.clear();
+    if (!mounted || !accepted) return;
+    input.clear();
+    // An offscreen error near the start of a lazy history has no element to
+    // reveal. Scroll the active viewport once, only after the send settles.
+    if (controller.error != null &&
+        !controller.cancelled &&
+        !controller.hasUnsavedResponse &&
+        _historyScroll.hasClients &&
+        ModalRoute.of(context)?.isCurrent == true) {
+      _historyScroll.jumpTo(0);
+    }
   }
 
   @override
@@ -52,6 +63,7 @@ class _ModelChatState extends State<ModelChat> {
     controller.removeListener(refresh);
     controller.dispose();
     input.dispose();
+    _historyScroll.dispose();
     super.dispose();
   }
 
@@ -70,6 +82,7 @@ class _ModelChatState extends State<ModelChat> {
   }
 
   Widget history(bool compact) => ListView(
+    controller: compact ? null : _historyScroll,
     shrinkWrap: compact,
     primary: false,
     physics: compact ? const NeverScrollableScrollPhysics() : null,
@@ -461,7 +474,12 @@ class _ModelChatState extends State<ModelChat> {
               ),
             ],
           );
-          return compact ? SingleChildScrollView(child: content) : content;
+          return compact
+              ? SingleChildScrollView(
+                  controller: _historyScroll,
+                  child: content,
+                )
+              : content;
         },
       ),
     ),
