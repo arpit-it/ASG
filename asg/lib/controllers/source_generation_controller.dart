@@ -38,6 +38,10 @@ import '../services/requirements_store.dart';
 import 'base_controller.dart';
 import 'source_review_controller.dart';
 
+final class _RejectedReady implements Exception {
+  const _RejectedReady();
+}
+
 class SourceGenerationController extends BaseController {
   SourceGenerationController({
     required this.project,
@@ -620,6 +624,11 @@ class SourceGenerationController extends BaseController {
     }
   }
 
+  static const _stoppedMessage =
+      'Verification stopped by user. Existing files and completed results are retained.';
+  static const _approvalMessage =
+      'The current Plan approval could not be confirmed during verification. Check saved project data and review the current Plan before restarting Build.';
+
   Future<void> _verificationProgress(
     GeneratedProject value,
     PlanApproval approval,
@@ -632,27 +641,25 @@ class SourceGenerationController extends BaseController {
       await _save(
         value.copy(
           phase: SourceGenerationPhase.failed,
-          error: 'Plan approval could not be confirmed during verification. Check saved project data and review the current Plan before restarting Build.',
+          error: _approvalMessage,
         ),
       );
       rethrow;
     }
     if (_stopRequested) {
       await _save(
-        value.copy(
-          phase: SourceGenerationPhase.failed,
-          error: 'Verification stopped by user. Existing files and completed results are retained.',
-        ),
+        value.copy(phase: SourceGenerationPhase.failed, error: _stoppedMessage),
       );
       throw StateError('Verification stopped by user.');
+    }
+    if (value.phase == SourceGenerationPhase.ready) {
+      await _save(value, finalApproval: approval);
+      return;
     }
     await _save(value);
     if (_stopRequested) {
       await _save(
-        value.copy(
-          phase: SourceGenerationPhase.failed,
-          error: 'Verification stopped by user. Existing files and completed results are retained.',
-        ),
+        value.copy(phase: SourceGenerationPhase.failed, error: _stoppedMessage),
       );
       throw StateError('Verification stopped by user.');
     }
@@ -680,14 +687,46 @@ class SourceGenerationController extends BaseController {
     }
   }
 
-  Future<void> _save(GeneratedProject value) async {
+  String? _readyRefusal(PlanApproval approval) {
+    if (_stopRequested) return _stoppedMessage;
+    try {
+      _recheckPlan(approval);
+      return null;
+    } catch (_) {
+      return _approvalMessage;
+    }
+  }
+
+  Future<void> _save(
+    GeneratedProject value, {
+    PlanApproval? finalApproval,
+  }) async {
     if (isDisposed) throw StateError('Generation screen closed.');
     try {
-      await store.save(project.id, value);
+      final write = await store.save(project.id, value);
+      if (finalApproval != null) {
+        // Resolve Stop or withdrawal during the durable write before
+        // notifying listeners. Finish the correction even if the screen closed.
+        final reason = _readyRefusal(finalApproval);
+        if (reason != null) {
+          final failed = await store.rejectReady(write, reason);
+          if (!isDisposed) {
+            _result = failed;
+            _error = reason;
+          }
+          throw const _RejectedReady();
+        }
+        _verifying = false;
+      }
     } on GenerationSaveUnconfirmed {
       if (!isDisposed) {
         _progressSaveUnconfirmed = true;
-        _result = value;
+        _result = finalApproval == null
+            ? value
+            : value.copy(
+                phase: SourceGenerationPhase.failed,
+                error: GenerationSaveUnconfirmed.guidance,
+              );
         _error = GenerationSaveUnconfirmed.guidance;
         update();
       }
@@ -699,7 +738,7 @@ class SourceGenerationController extends BaseController {
   }
 
   Future<void> _failure(GeneratedProject? active, Object error) async {
-    if (isDisposed) return;
+    if (isDisposed || error is _RejectedReady) return;
     if (_progressSaveUnconfirmed) {
       _error = GenerationSaveUnconfirmed.guidance;
       return;
@@ -707,7 +746,7 @@ class SourceGenerationController extends BaseController {
     _error = error is GenerationDirectoryFailure
         ? error.guidance
         : _stopRequested
-        ? 'Verification stopped by user. Existing files and completed results are retained.'
+        ? _stoppedMessage
         : error is MissingFlutterLauncher
         ? 'The selected SDK is missing bin/flutter. Choose an installed Flutter SDK and retry. Existing files were preserved.'
         : error is VerificationPythonUnavailable
