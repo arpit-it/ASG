@@ -268,6 +268,71 @@ signal.pause()
     skip: !Platform.isMacOS && !Platform.isLinux,
   );
 
+  for (final loading in [true, false]) {
+    final phase = loading ? 'loading' : 'ready';
+    test(
+      'a live $phase peer ends the losing launch without transferring control',
+      () async {
+        final root = await Directory.systemTemp.createTemp('asg-contender-');
+        addTearDown(() => root.delete(recursive: true));
+        await _checkpoint(root);
+        final port = await _reservePort();
+        final owner = _bridge(root, port, loading: loading);
+        addTearDown(() async {
+          if (owner.ownsProcess) await owner.stop();
+        });
+        await owner.start(
+          RuntimeSetup(
+            python: '/usr/bin/python3',
+            modelPath: root.path,
+            backend: RuntimeBackend.mlx,
+          ),
+          'fixture',
+        );
+
+        final record = File('${root.path}/managed-$port/service.json');
+        final original = await record.readAsString();
+        var stops = 0;
+        final contender = ManagedRuntimeNative(
+          port,
+          () async => root,
+          (_) {},
+          () => stops++,
+        );
+        // Simulate a bridge losing the bind race. A live receipt is not
+        // proof that this detached launch succeeded.
+        await expectLater(
+          contender
+              .start('/usr/bin/python3', [
+                '-I',
+                '-S',
+                '-B',
+                '-c',
+                'raise SystemExit(2)',
+              ])
+              .timeout(const Duration(seconds: 5)),
+          throwsStateError,
+        );
+        expect(contender.ownsProcess, isFalse);
+        expect(contender.identity, isNull);
+        await expectLater(contender.stop(), throwsStateError);
+        expect(stops, 0);
+        expect(await record.readAsString() == original, isTrue);
+
+        // Only the ordinary reconnect can restore this peer's control.
+        await contender.restoreOwnership();
+        expect(contender.ownsProcess, isTrue);
+        expect(contender.loading, loading);
+        final closed = owner.stopRequests.first;
+        await contender.stop();
+        await closed.timeout(const Duration(seconds: 8));
+        expect(stops, 1);
+        expect(owner.ownsProcess, isFalse);
+      },
+      skip: !Platform.isMacOS && !Platform.isLinux,
+    );
+  }
+
   test(
     'worker loss triggers one replacement and Stop lasts until a fresh launch',
     () async {

@@ -135,11 +135,15 @@ class ManagedRuntimeNative {
         final readBudget = window - clock.elapsed;
         if (readBudget <= Duration.zero) break;
         final receipt = await _availableReceipt().timeout(readBudget);
-        if (receipt == null || (key != null && receipt.key != key)) continue;
+        if (receipt == null) continue;
         final statusBudget = window - clock.elapsed;
         if (statusBudget <= Duration.zero) break;
         final status = await receipt.request('status').timeout(statusBudget);
         if (status != null && clock.elapsed < window) {
+          // A live peer has already bound this port. End the losing
+          // launch without claiming its worker. Only a separate restore
+          // can take control. A stale receipt alone cannot end polling.
+          if (key != null && receipt.key != key) return null;
           return (receipt: receipt, status: status);
         }
       } while (key != null);
