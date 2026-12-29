@@ -126,6 +126,16 @@ class _StudioHomeState extends State<StudioHome> {
   }
 
   static const _compactWidth = 800.0;
+  static const _workspaceTopInset = 56.0;
+
+  // Keep room for the pane switcher and the preview's wrapped controls
+  // even when the recovery message leaves only a short viewport.
+  double _minimumWorkspaceHeight(BuildContext context) {
+    const paneControls = 64.0;
+    return _workspaceTopInset +
+        paneControls +
+        MediaQuery.textScalerOf(context).scale(240);
+  }
 
   bool _usesInlineRuntimeSetup(BuildContext context) =>
       controller.current == null &&
@@ -157,22 +167,22 @@ class _StudioHomeState extends State<StudioHome> {
                     ),
                   ],
                 )
-              : Text(
-                  runtime.message,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
+              : Text(runtime.message),
         ),
         SizedBox(width: _usesInlineRuntimeSetup(context) ? 16 : 64),
       ],
     );
-    if (!error) return status;
-    // Leave the local workspace reachable when large text wraps the remedy.
+    // A ready connection can still need setup for automatic startup.
+    // Keep the full guidance reachable without pushing out the workspace.
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height * 0.4,
       ),
-      child: SingleChildScrollView(primary: false, child: status),
+      child: SingleChildScrollView(
+        key: ValueKey(runtime.phase),
+        primary: false,
+        child: status,
+      ),
     );
   }
 
@@ -313,11 +323,13 @@ class _StudioHomeState extends State<StudioHome> {
                         primary: false,
                         child: SizedBox(
                           height: size.maxHeight.clamp(
-                            MediaQuery.textScalerOf(context).scale(240),
+                            _minimumWorkspaceHeight(context),
                             double.infinity,
                           ),
                           child: Padding(
-                            padding: const EdgeInsets.only(top: 56),
+                            padding: const EdgeInsets.only(
+                              top: _workspaceTopInset,
+                            ),
                             child: ProjectWorkspace(
                               records: widget.store.records,
                               onPendingChanged: (value) {
