@@ -96,7 +96,7 @@ void main() {
       LocalModelProvider.admission = (
         permits: (_) async {
           await duringAdmission();
-          return true;
+          return runtimeReady;
         },
         canDispatch: (_) => runtimeReady,
       );
@@ -177,6 +177,35 @@ void main() {
       expect(ask.canRetryAnswer, isTrue);
     });
 
+    test('runtime refusal saves the question for one explicit retry', () async {
+      ask.select(null);
+      duringAdmission = () async {};
+      runtimeReady = false;
+      expect(await ask.send('New question'), isTrue);
+      expect(sent, isEmpty);
+      expect(records.checks, 1);
+      expect(ask.error, contains('Runtime setup'));
+      expect(ask.error, contains('Retry answer'));
+      expect(ask.error, isNot(contains('timed out')));
+      expect(ask.canRetryAnswer, isTrue);
+      expect(
+        AskStore(records).load().last.messages.single.content,
+        'New question',
+      );
+
+      runtimeReady = true;
+      ask.load();
+      expect(sent, isEmpty);
+      expect(await ask.retryAnswer(), isTrue);
+      expect(ask.error, isNull);
+      expect(ask.canRetryAnswer, isFalse);
+      expect(sent, [LocalModelConfig.defaultModel]);
+      expect(AskStore(records).load().last.messages.map((m) => m.content), [
+        'New question',
+        'answer',
+      ]);
+    });
+
     test(
       'worker loss during the last durable check still blocks HTTP',
       () async {
@@ -185,6 +214,9 @@ void main() {
         };
         await ask.retryAnswer();
         expect(sent, isEmpty);
+        expect(records.checks, 2);
+        expect(ask.error, contains('Runtime setup'));
+        expect(ask.error, contains('Retry answer'));
         expect(ask.canRetryAnswer, isTrue);
         expect(records.durable[AskStore.key], _pending());
       },
