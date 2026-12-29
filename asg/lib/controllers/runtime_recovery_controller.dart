@@ -13,6 +13,8 @@ import '../services/runtime_host.dart';
 import '../services/runtime_recovery.dart';
 import 'base_controller.dart';
 
+typedef _ConnectionIdentity = ({Uri endpoint, String model, Object? worker});
+
 typedef _RefusalContext = ({
   String? record,
   Object? worker,
@@ -53,7 +55,8 @@ class RuntimeRecoveryController extends BaseController {
   final DateTime Function() now;
   RecoveryPhase phase = RecoveryPhase.checking;
   String message = 'Checking local runtime…';
-  ({Uri endpoint, String model, Object? worker})? _verified;
+  _ConnectionIdentity? _verified;
+  _ConnectionIdentity? _lastHealthy;
   int _generation = 0;
   Future<void>? _pending;
   _RefusalContext? _refusal;
@@ -104,16 +107,21 @@ class RuntimeRecoveryController extends BaseController {
   bool _sameWorker(Object? worker) =>
       identical(worker, service.serviceIdentity);
 
-  bool _verifiedFor(LocalModelConfig config) {
-    final verified = _verified;
-    return verified != null &&
-        verified.endpoint == config.endpoint &&
-        verified.model == config.model &&
-        _sameWorker(verified.worker);
-  }
+  bool _sameConnection(
+    _ConnectionIdentity? observed,
+    LocalModelConfig config,
+  ) =>
+      observed != null &&
+      observed.endpoint == config.endpoint &&
+      observed.model == config.model &&
+      _sameWorker(observed.worker);
+
+  bool _verifiedFor(LocalModelConfig config) =>
+      _sameConnection(_verified, config);
 
   void _connectionChanged() {
     _verified = null;
+    _lastHealthy = null;
     _set(
       RecoveryPhase.checking,
       'Runtime connection changed. Checking local runtime…',
@@ -249,6 +257,7 @@ class RuntimeRecoveryController extends BaseController {
   }
 
   void _loading() {
+    _lastHealthy = null;
     // A restored worker can exit during loading. Give its replacement a
     // full interval without extending the deadline on each status poll.
     final worker = service.serviceIdentity;
@@ -359,6 +368,14 @@ class RuntimeRecoveryController extends BaseController {
           _error('Different model, checkpoint or device. Check runtime setup.');
           return;
         }
+        // Even before the first idle inventory check, matching health means
+        // this worker has loaded. Only full verification admits dispatch.
+        final observed = (
+          endpoint: config.endpoint,
+          model: config.model,
+          worker: worker,
+        );
+        if (host.ownsProcess && worker != null) _lastHealthy = observed;
         if (result.requestActive) {
           _set(RecoveryPhase.busy, 'Local model busy.');
           return;
@@ -381,11 +398,7 @@ class RuntimeRecoveryController extends BaseController {
             return;
           }
         }
-        _verified = (
-          endpoint: config.endpoint,
-          model: config.model,
-          worker: worker,
-        );
+        _verified = observed;
         _attempted = false;
         _deadline = null;
         final status =
@@ -405,7 +418,13 @@ class RuntimeRecoveryController extends BaseController {
       }
       _verified = null;
       if (host.ownsProcess) {
-        _loading();
+        if (_sameConnection(_lastHealthy, config)) {
+          _error(
+            'Runtime health check failed. Check the connection and retry.',
+          );
+        } else {
+          _loading();
+        }
         return;
       }
       if (target == null) {

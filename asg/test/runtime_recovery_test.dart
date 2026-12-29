@@ -1143,6 +1143,128 @@ void main() {
     expect(host.stops, 0);
   });
 
+  group('warm managed connection', () {
+    late DateTime now;
+    const offline = RuntimeHealth(ready: false, detail: 'PRIVATE_FAILURE');
+
+    setUp(() {
+      controller.dispose();
+      now = DateTime.utc(2026);
+      host.recovered = true;
+      host.serviceIdentity = Object();
+      connection = _Connection()..report = _ready();
+      controller = RuntimeRecoveryController(
+        host: host,
+        settings: settings,
+        connection: connection,
+        recovery: recovery,
+        inventory: (_) => inventory(),
+        now: () => now,
+      );
+    });
+
+    for (final (prior, reopen) in [
+      ('ready', false),
+      ('busy', false),
+      ('failed inventory', false),
+      ('busy', true),
+      ('failed inventory', true),
+    ]) {
+      final state = reopen ? '$prior on reopen' : prior;
+      test('health failure after $state keeps Retry available', () async {
+        if (!reopen) {
+          await controller.check();
+          expect(controller.canDispatch(_config), isTrue);
+        }
+        if (prior == 'busy') {
+          connection.report = _ready(busy: true);
+          await controller.check();
+          expect(controller.phase, RecoveryPhase.busy);
+          expect(controller.canDispatch(_config), isFalse);
+        } else if (prior == 'failed inventory') {
+          advertised = false;
+          await controller.check();
+          expect(controller.message, contains('inventory'));
+          expect(controller.canDispatch(_config), isFalse);
+        }
+
+        void expectRetryable() {
+          expect(controller.phase, RecoveryPhase.error);
+          expect(controller.loading, isFalse);
+          expect(controller.message, contains('health check failed'));
+          expect(controller.message, contains('retry'));
+          expect(controller.message, isNot(contains('PRIVATE_FAILURE')));
+          expect(controller.canDispatch(_config), isFalse);
+          expect(host.ownsProcess, isTrue);
+        }
+
+        connection.report = offline;
+        await controller.check();
+        expectRetryable();
+        now = now.add(controller.timeout);
+        expect(await controller.permits(_config), isFalse);
+        expectRetryable();
+        await controller.retry();
+        expectRetryable();
+
+        // Recheck idle state, inventory and the saved launch after a loss.
+        connection.report = _ready(busy: true);
+        expect(await controller.permits(_config), isFalse);
+        expect(controller.phase, RecoveryPhase.busy);
+        connection.report = _ready();
+        advertised = false;
+        expect(await controller.permits(_config), isFalse);
+        expect(controller.message, contains('inventory'));
+        advertised = true;
+        inventory = () async {
+          recovery.launch = null;
+          return true;
+        };
+        expect(await controller.permits(_config), isFalse);
+        expect(controller.phase, RecoveryPhase.checking);
+        recovery.launch = _saved;
+        inventory = () async => true;
+        await controller.check();
+        expect(controller.canDispatch(_config), isTrue);
+        expect(host.scans, 0);
+        expect(host.starts, 0);
+        expect(host.stops, 0);
+      });
+    }
+
+    for (final state in [
+      'a replacement worker',
+      'reported loading',
+      'a first mismatch',
+    ]) {
+      test('$state keeps the full startup deadline', () async {
+        if (state == 'a first mismatch') {
+          connection.report = _ready(path: '/other');
+          await controller.check();
+          expect(controller.message, contains('Different model'));
+        } else {
+          await controller.check();
+          expect(controller.canDispatch(_config), isTrue);
+        }
+        if (state == 'a replacement worker') {
+          host.ownsProcess = false;
+          host.serviceIdentity = Object();
+        } else if (state == 'reported loading') {
+          host.serviceLoading = true;
+        }
+        connection.report = offline;
+        await controller.check();
+        expect(controller.phase, RecoveryPhase.loading);
+        expect(controller.canDispatch(_config), isFalse);
+        now = now.add(controller.timeout);
+        await controller.check();
+        expect(controller.message, contains('startup timed out'));
+        expect(host.starts, 0);
+        expect(host.stops, 0);
+      });
+    }
+  });
+
   for (final restored in [true, false]) {
     final source = restored ? 'reconnected' : 'automatically started';
     test('$source replacement gets its own readiness deadline', () async {
