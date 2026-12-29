@@ -2,18 +2,15 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
+    "asg/test/ask_controller_test.dart",
+    "asg/test/ask_model_selection_test.dart",
+    "asg/test/ask_screen_test.dart",
     "asg/test/local_model_test.dart",
-    "asg/test/model_connection_presets_test.dart",
-    "asg/test/model_request_provenance_test.dart",
-    "asg/test/runtime_connection_test.dart",
-    "asg/test/runtime_recovery_test.dart",
-    "asg/test/runtime_setup_save_confirmation_test.dart"
+    "asg/test/local_model_duplicate_metadata_test.dart",
+    "asg/test/local_model_redirect_test.dart",
+    "asg/test/local_model_response_bound_test.dart",
+    "asg/test/runtime_recovery_test.dart"
   ],
-  "browser": [
-    "asg/test/browser_inventory_abort_test.dart",
-    "asg/test/model_inventory_test.dart"
-  ],
-  "python": [
-    "asg/tools/test_managed_runtime.py"
-  ]
+  "browser": [],
+  "python": []
 }

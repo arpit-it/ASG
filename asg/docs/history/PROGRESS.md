@@ -41443,3 +41443,16 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     when the saved checkpoint changed. Recheck the launch after inventory
     and require a fresh poll after a change. Packaged Stop, reboot and
     Planner consent remain pending.
+
+  - F15-MAC-R1–R3 / #396. PR #1621 at 62065ef0 passed fresh review
+    (6539478077 COMMENTED). Run 52438432637 passed scope 162215171099,
+    focused 162215920796, Flutter 162217370949 and Python 162217370960.
+    Signed merge 4203e1f7 matched the tested tree. Main builds passed
+    (52439372267/162218331921). All 18 live tests passed on that merge.
+    An isolated macOS release reconnected to the same Qwen MLX worker
+    after quit and last-window close. Ask retained 83 and inferred 64
+    on follow-up. A second profile refused a different checkpoint and
+    backend. Correcting the fixture restored Ready. Explicit retry saved
+    57 once. Ask described a blocked send as a possible timeout. Explain
+    the readiness failure, retain the question and offer explicit retry.
+    Cold restart, peer Stop, reboot and Planner consent remain pending.

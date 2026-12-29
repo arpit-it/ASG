@@ -286,6 +286,14 @@ class AskController extends BaseController {
       update();
       try {
         await completion.future;
+      } on ModelNotReadyFailure {
+        if (!isDisposed && !_stopped) {
+          error =
+              'Your question is saved. The local runtime is not ready. '
+              'Check the model, checkpoint and device in Runtime setup. '
+              'When the runtime is ready, select Retry answer.';
+        }
+        return accepted;
       } on ModelBusyFailure {
         if (!isDisposed && !_stopped) {
           error =

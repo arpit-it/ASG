@@ -17,6 +17,12 @@ class _SafeModelFailure extends StateError {
   _SafeModelFailure(super.message);
 }
 
+/// A local readiness check blocked the request before any prompt was sent.
+final class ModelNotReadyFailure extends _SafeModelFailure {
+  ModelNotReadyFailure._()
+    : super('Local runtime is not ready. Check runtime setup and retry.');
+}
+
 /// HTTP 429 can indicate a busy worker or a request rate limit.
 final class ModelBusyFailure extends _SafeModelFailure {
   ModelBusyFailure._() : super(guidance);
@@ -191,9 +197,7 @@ class LocalModelProvider
 
   Never _refuseDispatch() {
     _closeClient();
-    throw _SafeModelFailure(
-      'Local runtime is not ready. Check runtime setup and retry.',
-    );
+    throw ModelNotReadyFailure._();
   }
 
   Stream<GenerationEvent> _generateEvents(
