@@ -30062,3 +30062,16 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     and preserve previous attempts. Keep unconfirmed outcomes locked.
     Packaged peer Stop, cold launch, physical reboot and T396 consent
     remain open.
+
+  - F17-MAC-A1 and F15-MAC-R2 / #404 and #396. PR #1638 at ce280711
+    against 7b53a671 passed fresh review 6544905166 (COMMENTED).
+    Run 52522139068 passed scope 162493976805, focused 162495037008,
+    Python 162496655008 and Flutter 162496655103. Signed merge a17eae18
+    matched tree 73184e73. Main run 52523050907 passed job 162497071464.
+    Stop and Plan withdrawal during final verification no longer leave a
+    new successful rollback target after a confirmed correction. See #404
+    comment 8185929002 for native reopen, SDK and both live Qwen cases.
+    On managed health loss after matching Ready, Busy or failed inventory,
+    keep Retry available without authorizing dispatch. Recheck idle health,
+    inventory and saved launch. Preserve startup deadlines for new workers.
+    Packaged peer Stop, physical reboot and T396 consent remain open.
