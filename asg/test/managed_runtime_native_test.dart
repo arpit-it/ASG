@@ -275,21 +275,42 @@ signal.pause()
       () async {
         final root = await Directory.systemTemp.createTemp('asg-contender-');
         addTearDown(() => root.delete(recursive: true));
-        await _checkpoint(root);
         final port = await _reservePort();
-        final owner = _bridge(root, port, loading: loading);
+        // Exercise the private control channel on both Linux and macOS.
+        // No model, platform-specific runtime setup or inference handler.
+        for (final name in ['qwen_server.py', 'qwen_backends.py']) {
+          await File('tools/$name').copy('${root.path}/$name');
+        }
+        final script = await File('${root.path}/peer.py').writeAsString("""
+import os, signal, sys
+from pathlib import Path
+signal.signal(signal.SIGALRM, signal.default_int_handler)
+signal.alarm(20)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from qwen_server import ThreadingHTTPServer, _managed_control
+server = ThreadingHTTPServer(('127.0.0.1', $port), None)
+ready = _managed_control(server, os.environ.pop('ASG_MANAGED_RUNTIME_KEY'), $port)
+if sys.argv[1] == 'ready':
+    ready.set()
+signal.pause()
+""");
+        final closed = Completer<void>();
+        final owner = ManagedRuntimeNative(
+          port,
+          () async => root,
+          (_) {},
+          () => closed.complete(),
+        );
         addTearDown(() async {
           if (owner.ownsProcess) await owner.stop();
         });
-        await owner.start(
-          RuntimeSetup(
-            python: '/usr/bin/python3',
-            modelPath: root.path,
-            backend: RuntimeBackend.mlx,
-          ),
-          'fixture',
-        );
-
+        await owner.start('/usr/bin/python3', [
+          '-I',
+          '-S',
+          '-B',
+          script.path,
+          phase,
+        ]);
         final record = File('${root.path}/managed-$port/service.json');
         final original = await record.readAsString();
         var stops = 0;
@@ -323,9 +344,8 @@ signal.pause()
         await contender.restoreOwnership();
         expect(contender.ownsProcess, isTrue);
         expect(contender.loading, loading);
-        final closed = owner.stopRequests.first;
         await contender.stop();
-        await closed.timeout(const Duration(seconds: 8));
+        await closed.future.timeout(const Duration(seconds: 8));
         expect(stops, 1);
         expect(owner.ownsProcess, isFalse);
       },
