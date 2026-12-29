@@ -915,6 +915,41 @@ class ReviewAcceptanceRoutingTests(Fixture):
                 planner.NATIVE_PURE_TEST,
                 'asg/test/saved_candidate_recovery_controller_retirement_test.dart')
 
+    def test_candidate_view_split_preserves_native_and_runs_widget(self):
+        import hashlib
+        view, native = planner.CANDIDATE_VIEW_TEST, planner.CANDIDATE_VIEW_NATIVE
+        original = "import 'saved_candidate_recovery_native_acceptance_test.dart';\n"
+        self.write(view, original)
+        for path in self.coverage + (planner.CANDIDATE_PURE_FIXTURE, planner.NATIVE_PURE_FIXTURE):
+            self.write(path)
+        self.commit()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        self.write(native, original)
+        self.write(view, '// pure widget coverage\n')
+        self.configure(flutter=list(self.coverage))
+        self.commit()
+        pins = {native: hashlib.sha256(original.encode()).hexdigest()}
+        with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', pins):
+            plan = self.plan()
+            self.assertIn(view[4:], plan['flutter_vm'])
+            self.assertIn(native[4:], plan['format'])
+            self.assertNotIn(native[4:], plan['flutter_vm'])
+            for missing in (planner.CANDIDATE_PURE_TEST, planner.NATIVE_PURE_TEST):
+                self.configure(flutter=[p for p in self.coverage if p != missing])
+                self.commit()
+                with self.assertRaisesRegex(planner.Refused, 'selected pure recovery'):
+                    self.plan()
+            self.configure(flutter=list(self.coverage))
+            self.write(native, original + '// changed\n')
+            self.commit()
+            with self.assertRaisesRegex(planner.Refused, 'exact native suite move'):
+                self.plan()
+            self.write(native, original)
+            self.commit()
+            with patch.dict(pins, {native: '0' * 64}):
+                with self.assertRaisesRegex(planner.Refused, 'bytes changed'):
+                    self.plan()
+
     def prepare_review(self, consumer=False):
         import hashlib
         for path in self.coverage + (planner.REVIEW_PURE_FIXTURE,

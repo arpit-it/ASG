@@ -411,13 +411,16 @@ class SourceCandidateController extends BaseController {
     }
   }
 
-  bool get canPromote {
-    if (_busy ||
-        _transferred ||
-        _promotionUnconfirmed ||
-        _result.phase != SourceGenerationPhase.ready) {
-      return false;
-    }
+  bool get _awaitingPromotion =>
+      !isDisposed &&
+      !_busy &&
+      !_transferred &&
+      !_promotionUnconfirmed &&
+      _result.phase == SourceGenerationPhase.ready;
+
+  bool get canPromote => _awaitingPromotion && _promotionAuthorized();
+
+  bool _promotionAuthorized() {
     try {
       _authorize();
       return true;
@@ -651,7 +654,20 @@ class SourceCandidateController extends BaseController {
   }
 
   Future<bool> promote({required bool approved}) async {
-    if (!approved || !canPromote || isDisposed) return false;
+    if (!approved || !_awaitingPromotion) return false;
+    // A different window can withdraw approval after the button was enabled.
+    // Refresh the action without implying that publication started.
+    if (!_promotionAuthorized()) {
+      const refusal =
+          'Promotion refused. Your working output is unchanged. '
+          'Check the current Plan approval and reopen source review.';
+      if (!isDisposed && _error != refusal) {
+        _error = refusal;
+        update();
+      }
+      return false;
+    }
+    if (isDisposed) return false;
     _busy = true;
     _promoting = true;
     _error = null;

@@ -17,6 +17,8 @@ HISTORY = frozenset({
 })
 # Reviewed native acceptance and import-only consumers remain in manual full tests.
 # Focused omission is tied to exact bytes and required pure recovery coverage.
+CANDIDATE_VIEW_TEST = 'asg/test/source_candidate_view_test.dart'
+CANDIDATE_VIEW_NATIVE = 'asg/test/source_candidate_view_native_acceptance_test.dart'
 NATIVE_ACCEPTANCE_BYTES = {'asg/test/agent_session_publication_store_test.dart': '7026383dcfb154c6a5e46283a19107c8690938b1c8414dc992dc7eace0ad9010',
  'asg/test/agent_session_publication_test.dart': 'ed546556f5a047a5ae8090c4c94f464a8fad1a5ae4af85d46c3c03e563571843',
  'asg/test/agent_task_decision_store_test.dart': '399209aacb6a8ed40ed93c36fdc12762fa26bc3438da62425c884bad59a6fb0a',
@@ -28,7 +30,7 @@ NATIVE_ACCEPTANCE_BYTES = {'asg/test/agent_session_publication_store_test.dart':
  'asg/test/published_task_evidence_store_test.dart': 'bdc35899015d0ebcf1a155f1e6cd0d386a0416620fbe6698d002f1d3c643bb83',
  'asg/test/saved_candidate_recovery_native_acceptance_test.dart': '39d2d9bed35d0777b0cb2f1d1757edb0c57e5b9a5b9b0777389c939ad5dbed5a',
  'asg/test/saved_candidate_recovery_screen_test.dart': '4425d463408087ad754aa21d4cff6a1fd40678430a2e38d265177c5627701599',
- 'asg/test/source_candidate_view_test.dart': '844833792c7158bfa3a1b7e709d19019edc1e94f8ea857dc29e81bd191523adf'}
+ CANDIDATE_VIEW_NATIVE: '844833792c7158bfa3a1b7e709d19019edc1e94f8ea857dc29e81bd191523adf'}
 NATIVE_PURE_TEST = 'asg/test/saved_candidate_recovery_controller_test.dart'
 NATIVE_PURE_FIXTURE = 'asg/test/fixtures/saved_candidate_recovery_fixture.dart'
 
@@ -386,7 +388,13 @@ def make_plan(root, changes, tracked, *, base_contents=None):
                 require(isinstance(previous, bytes) and
                         hashlib.sha256(previous).hexdigest() == expected,
                         f'Unexpected {name} fixture baseline.')
-            if (path in CANDIDATE_NATIVE_IMPORTERS or path not in {
+            if path == CANDIDATE_VIEW_NATIVE:
+                # Only the original, pinned native suite can move out of the VM test.
+                require(changed.get(path) == 'A' and changed.get(CANDIDATE_VIEW_TEST) == 'M'
+                        and CANDIDATE_VIEW_TEST in dart
+                        and (base_contents or {}).get(CANDIDATE_VIEW_TEST) == (root / path).read_bytes(),
+                        'Candidate view requires the exact native suite move and focused widget tests.')
+            elif (path in CANDIDATE_NATIVE_IMPORTERS or path not in {
                     'asg/test/saved_candidate_recovery_native_acceptance_test.dart',
                     CANDIDATE_NATIVE,
                     REVIEW_NATIVE}):
@@ -418,7 +426,7 @@ def make_plan(root, changes, tracked, *, base_contents=None):
         required_groups = set()
         if native_paths & RECOVERY_NATIVE_PATHS:
             required_groups.add((NATIVE_PURE_TEST, NATIVE_PURE_FIXTURE))
-        if native_paths & set(CANDIDATE_NATIVE_BYTES):
+        if CANDIDATE_VIEW_NATIVE in native_paths or native_paths & set(CANDIDATE_NATIVE_BYTES):
             required_groups.add((CANDIDATE_PURE_TEST, CANDIDATE_PURE_FIXTURE))
         if native_paths & REVIEW_NATIVE_PATHS:
             required_groups.add((REVIEW_PURE_TEST, REVIEW_PURE_FIXTURE))
@@ -474,7 +482,9 @@ def compute_plan(root, base, *, run=subprocess.run):
     changes = parse_diff(git(root, ['diff', '--no-renames', '--name-status', '-z', base, 'HEAD'], run=run))
     base_contents = {path: git(root, ['show', base + ':' + path], run=run)
                      for status, path in changes
-                     if status == 'M' and path in NATIVE_ACCEPTANCE_BYTES}
+                     if status == 'M' and (path in NATIVE_ACCEPTANCE_BYTES or
+                                           (path == CANDIDATE_VIEW_TEST and
+                                            ('A', CANDIDATE_VIEW_NATIVE) in changes))}
     return make_plan(root, changes, tracked_paths(root, run=run), base_contents=base_contents)
 
 
