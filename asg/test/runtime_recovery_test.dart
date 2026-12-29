@@ -58,6 +58,7 @@ class _Host extends FakeRuntimeHost implements ManagedRuntimeService {
   @override
   Object? serviceIdentity;
   int starts = 0;
+  void Function()? onStart;
   final scanEntered = Completer<void>();
   Completer<void>? holdScan;
   int scans = 0;
@@ -77,6 +78,7 @@ class _Host extends FakeRuntimeHost implements ManagedRuntimeService {
   @override
   Future<void> start(RuntimeSetup setup, String modelId) async {
     starts++;
+    onStart?.call();
     if (fail) throw StateError('PRIVATE_PATH');
     await super.start(setup, modelId);
   }
@@ -94,8 +96,13 @@ class _Recovery implements RuntimeRecovery {
   bool invalidInterpreter = false;
   void Function()? onTrust;
   Future<void> Function()? onIdentity;
+  void Function()? onPortCheck;
   @override
-  Future<bool> portAvailable() async => available;
+  Future<bool> portAvailable() async {
+    onPortCheck?.call();
+    return available;
+  }
+
   @override
   Future<RuntimeLaunchIdentity?> identity(String model) async {
     await onIdentity?.call();
@@ -1058,6 +1065,60 @@ void main() {
     },
   );
 
+  for (final peer in ['ready', 'wrong checkpoint', 'no inventory', 'offline']) {
+    test(
+      'contended startup rechecks the peer before reporting failure: $peer',
+      () async {
+        final phases = <RecoveryPhase>[];
+        controller.addListener(() => phases.add(controller.phase));
+        host.fail = true;
+        host.onStart = () => recovery.available = false;
+
+        await controller.check();
+        expect(controller.phase, RecoveryPhase.checking);
+        expect(controller.canDispatch(_config), isFalse);
+        expect(phases, isNot(contains(RecoveryPhase.error)));
+        expect(host.ownsProcess, isFalse);
+
+        if (peer != 'offline') {
+          connection.report = peer == 'wrong checkpoint'
+              ? _ready(path: '/elsewhere/Qwen3.8-27B-4bit')
+              : _ready();
+        }
+        advertised = peer != 'no inventory';
+        expect(await controller.permits(_config), peer == 'ready');
+        expect(
+          controller.phase,
+          peer == 'ready' ? RecoveryPhase.ready : RecoveryPhase.error,
+        );
+        expect(controller.message, isNot(contains('PRIVATE_PATH')));
+        expect(host.starts, 1);
+        expect(host.scans, 1);
+        expect(host.ownsProcess, isFalse);
+        expect(host.stops, 0);
+      },
+    );
+  }
+
+  test(
+    'Stop while rechecking a contended startup keeps dispatch disabled',
+    () async {
+      host.fail = true;
+      host.onStart = () {
+        recovery.available = false;
+        recovery.onPortCheck = () => host.requests.add(null);
+      };
+      controller.initialize();
+      await controller.check();
+      expect(controller.phase, RecoveryPhase.stopped);
+      connection.report = _ready();
+      await controller.retry();
+      expect(await controller.permits(_config), isFalse);
+      expect(host.starts, 1);
+      expect(host.stops, 0);
+    },
+  );
+
   test('a changed connection does not retry a failed start or scan', () async {
     host.fail = true;
     await controller.check();
@@ -1154,6 +1215,7 @@ void main() {
     () async {
       host.fail = true;
       await controller.check();
+      expect(controller.phase, RecoveryPhase.error);
       expect(controller.message, isNot(contains('PRIVATE_PATH')));
       await controller.check();
       expect(host.starts, 1);

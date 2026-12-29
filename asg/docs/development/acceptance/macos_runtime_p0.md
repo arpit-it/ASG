@@ -981,3 +981,17 @@ packaged peer Stop were outside this run.
     reads and status checks to the 12-second confirmation window and
     admit a fresh retry without granting late ownership. Keep packaged
     peer Stop, cold launch, reboot and Planner consent open.
+
+  - F15-MAC-R2/R3 and F17-MAC-I1 / #396. PR #1630 reviewed at
+    8d9daf75 against 41da189b (6542758930 COMMENTED) merged as signed
+    ebbea0ff, matching tree 8157731e. Run 52491032175 passed scope
+    162388936132, focused 162390144357, Flutter 162391860393 and Python
+    162391860461. Post-merge builds passed in run 52492822061, job
+    162394988852. All 19 live MLX cases passed in 10m27s. A delayed
+    receipt or reply could no longer grant late control. Paired controllers
+    stayed stopped during load and after readiness. Two simultaneous cold
+    opens loaded one synthetic backend but showed a temporary restore
+    error in the second app. If the port becomes occupied after preflight,
+    verify the service before reporting failure. Keep deliberate Stop,
+    manual retry and model checks intact. Packaged peer Stop, a physical
+    reboot and T396 Plan consent remain separate acceptance items.
