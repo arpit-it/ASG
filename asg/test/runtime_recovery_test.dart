@@ -728,6 +728,100 @@ void main() {
     }
   }
 
+  for (final event in [
+    'peer Stop',
+    'local Stop',
+    'new selection',
+    'inventory loss',
+    'worker change',
+    'dispose',
+  ]) {
+    test('Connect waits for saved verification through $event', () async {
+      RuntimeRecoveryController.instance = controller;
+      host.ownsProcess = true;
+      connection.report = _ready();
+      controller.initialize();
+      await controller.check();
+      expect(controller.ready, isTrue);
+
+      final setup = RuntimeSetupController(
+        store: RuntimeSetupStore(settings.records),
+        modelStore: settings,
+        host: host,
+        connection: connection,
+      );
+      addTearDown(() {
+        if (!setup.isDisposed) setup.dispose();
+      });
+      await settings.save(const LocalModelConfig(model: 'previous'));
+      final entered = Completer<void>();
+      final release = Completer<bool>();
+      var inventories = 0;
+      inventory = () async {
+        // The first check authorizes the save. Hold the recovery poll.
+        if (++inventories != 2) return true;
+        entered.complete();
+        return release.future;
+      };
+      final pending = setup.connect(_config);
+      await entered.future.timeout(const Duration(seconds: 2));
+      expect(settings.load().model, _config.model);
+      await setup.refresh();
+      final interimStatus = setup.status;
+      final interimHealth = setup.health;
+      if (event == 'peer Stop') host.requests.add(null);
+      if (event == 'local Stop') {
+        connection.report = const RuntimeHealth(
+          ready: false,
+          detail: 'offline',
+        );
+        await setup.stop();
+        connection.report = _ready();
+      }
+      if (event == 'new selection') {
+        await settings.save(const LocalModelConfig(model: 'newer'));
+      }
+      if (event == 'worker change') host.serviceIdentity = Object();
+      if (event == 'dispose') setup.dispose();
+      release.complete(event != 'inventory loss');
+      await pending;
+
+      expect(setup.status, isNot(startsWith('Connected.')));
+      expect(setup.health.ready, isFalse);
+      expect(interimStatus, isNot(startsWith('Connected.')));
+      expect(interimHealth.ready, isFalse);
+      expect(
+        settings.load().model,
+        event == 'new selection' ? 'newer' : _config.model,
+      );
+      expect(host.starts, 0);
+      if (event == 'dispose') {
+        expect(setup.status, interimStatus);
+        expect(setup.health, same(interimHealth));
+        return;
+      }
+      expect(setup.connectionConfig.model, _config.model);
+      if (event == 'local Stop') {
+        expect(setup.status, 'Managed runtime stopped.');
+        expect(setup.health.detail, 'offline');
+      } else {
+        expect(setup.status, contains('runtime status'));
+      }
+      expect(controller.canDispatch(_config), isFalse);
+      if (event == 'peer Stop' || event == 'local Stop') {
+        await controller.retry();
+        expect(controller.phase, RecoveryPhase.stopped);
+      }
+
+      await setup.connect(_config);
+      expect(setup.error, isNull);
+      expect(setup.status, startsWith('Connected.'));
+      expect(setup.health.ready, isTrue);
+      expect(controller.canDispatch(_config), isTrue);
+      expect(host.starts, 0);
+    });
+  }
+
   for (final when in ['before', 'during']) {
     test('managed Stop $when unrelated Connect prevents restart', () async {
       RuntimeRecoveryController.instance = controller;

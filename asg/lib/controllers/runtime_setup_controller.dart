@@ -79,6 +79,7 @@ class RuntimeSetupController extends BaseController {
   RuntimeHealth get health => _health;
   bool _busy = false, _settingsLoadFailed = false;
   Object? _healthCheck;
+  int? _confirmingConnection;
   bool _cpuLaunching = false;
   bool get cpuLaunching => _cpuLaunching;
   bool get canLaunchCpuRuntime =>
@@ -255,7 +256,13 @@ class RuntimeSetupController extends BaseController {
   }
 
   Future<void> refresh() async {
-    if (isDisposed || managedLoading) return;
+    // A periodic health response alone cannot confirm a just-saved model.
+    // A newer Stop can still refresh its own result.
+    if (isDisposed ||
+        managedLoading ||
+        _confirmingConnection == _stopGeneration) {
+      return;
+    }
     // A different setup screen may have stopped or replaced this runtime.
     final check = _runtime.attempt;
     if (identical(check, _healthCheck)) return;
@@ -1191,9 +1198,31 @@ class RuntimeSetupController extends BaseController {
     }
     _requireCurrentRuntime(current);
     _connectionConfig = savedConfig;
+    if (lifecycle != null) {
+      // The write stands even if the peer stops or inventory changes during
+      // the recovery poll. Only that poll can admit the saved connection.
+      _status = 'Connection settings saved. Check runtime status before using project chat.';
+      _health = const RuntimeHealth(
+        ready: false,
+        detail: 'Saved connection has not been verified.',
+      );
+      _confirmingConnection = generation;
+      try {
+        final verification = lifecycle.connected(savedConfig);
+        update();
+        await verification;
+      } finally {
+        _confirmingConnection = null;
+      }
+      if (isDisposed ||
+          generation != _stopGeneration ||
+          !identical(lifecycle, recovery) ||
+          !lifecycle.canDispatch(savedConfig)) {
+        return;
+      }
+    }
     _health = result;
     _status = 'Connected. Project chat uses ${config.model}.';
-    await lifecycle?.connected(savedConfig);
   });
   Future<void> _saveSetup(RuntimeSetup values) async {
     if (_settingsLoadFailed) {
