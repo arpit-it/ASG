@@ -732,7 +732,14 @@ class _ManagedAppLifetime:
             if self._expires is None:
                 return False
             # Explicit Stop owns shutdown and its signed acknowledgement.
-            self._expires = None if stopping else time.monotonic() + self._grace_seconds
+            if stopping:
+                self._expires = None
+                return True
+            now = time.monotonic()
+            if now >= self._expires:
+                # Leave the expired deadline for the watcher to consume once.
+                return False
+            self._expires = now + self._grace_seconds
             return True
 
     def watch(self, expire):

@@ -86,6 +86,19 @@ class ManagedRuntimeTests(unittest.TestCase):
             lifetime.watch(lambda: expired.append(now[0]))
             self.assertEqual(expired, [83])
 
+    def test_late_heartbeat_cannot_revive_worker_before_watcher_wakes(self):
+        for elapsed in (30, 45):
+            with self.subTest(elapsed=elapsed), patch.object(bridge, 'time') as clock:
+                clock.monotonic.return_value = 0
+                lifetime = bridge._ManagedAppLifetime()
+                clock.monotonic.return_value = elapsed
+                self.assertFalse(lifetime.contact(stopping=False))
+                expire = Mock()
+                lifetime.watch(expire)
+                lifetime.watch(expire)
+                expire.assert_called_once_with()
+                clock.sleep.assert_not_called()
+
     def test_deliberate_stop_preempts_pending_expiry(self):
         with patch.object(bridge, 'time') as clock:
             clock.monotonic.return_value = 2
