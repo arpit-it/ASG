@@ -317,22 +317,35 @@ class RuntimeRecoveryController extends BaseController {
         _error('Choose a local model in runtime setup.');
         return;
       }
+
+      // A loading peer can time out health. A chat preference save would
+      // retire this poll before the port probe, so check for its Stop now.
+      // Readiness and startup still require the full snapshot in valid().
+      bool shouldObservePeer({required bool occupied}) {
+        if (!current() || !_sameWorker(worker) || host.ownsProcess) {
+          return false;
+        }
+        final latest = settings.loadForUpdate();
+        if (latest.record == saved.record) return occupied;
+        return latest.config.endpoint == config.endpoint &&
+            latest.config.model == config.model;
+      }
+
       void waitForPeer() {
         _verified = null;
         _set(RecoveryPhase.checking, 'Checking the local service…');
       }
 
       final result = await connection.check(config);
-      if (!valid()) return;
       // A managed peer can appear after restore and answer health as if
       // it were an external service. Preserve its Stop before dispatch.
-      if (result.ready && !host.ownsProcess) {
-        final observed = await service.observePeer();
-        if (!valid()) return;
-        if (observed) {
-          waitForPeer();
-          return;
-        }
+      final peerObserved =
+          shouldObservePeer(occupied: result.ready) &&
+          await service.observePeer();
+      if (!valid()) return;
+      if (peerObserved) {
+        waitForPeer();
+        return;
       }
       final identity = saved.record == null
           ? null
@@ -434,8 +447,8 @@ class RuntimeRecoveryController extends BaseController {
       if (!await recovery.portAvailable()) {
         // A peer that bound after the health check can Stop before the next
         // poll. Remember it now, leaving ownership and readiness to that poll.
-        if (!valid() || host.ownsProcess) return;
-        final observed = await service.observePeer();
+        final observed =
+            shouldObservePeer(occupied: true) && await service.observePeer();
         if (!canProceed()) return;
         if (observed) {
           waitForPeer();

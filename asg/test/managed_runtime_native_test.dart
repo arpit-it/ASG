@@ -66,6 +66,7 @@ class _FixtureConnection extends RuntimeConnection {
   final LocalModelConfig endpoint;
 
   Future<void> Function()? beforeHealth;
+  bool expectLoading = false;
 
   @override
   Future<RuntimeHealth> check(LocalModelConfig config) async {
@@ -73,6 +74,7 @@ class _FixtureConnection extends RuntimeConnection {
     beforeHealth = null;
     if (bind == null) return super.check(endpoint);
     await bind();
+    if (expectLoading) return super.check(endpoint);
     final wait = Stopwatch()..start();
     while (wait.elapsed < const Duration(seconds: 5)) {
       final result = await super.check(endpoint);
@@ -524,13 +526,16 @@ signal.pause()
     timeout: const Timeout(Duration(seconds: 75)),
   );
 
-  for (final (arrival, loading) in [
-    ('port probe', true),
-    ('port probe', false),
-    ('health check', false),
+  for (final (arrival, loading, changeLimit) in [
+    for (final changed in [false, true]) ...[
+      ('port probe', true, changed),
+      ('port probe', false, changed),
+      ('health check', true, changed),
+      ('health check', false, changed),
+    ],
   ]) {
     test(
-      'initial port collision during $arrival honors Stop, loading=$loading',
+      'initial port collision during $arrival honors Stop, loading=$loading, changeLimit=$changeLimit',
       () async {
         final temp = await Directory.systemTemp.createTemp('asg-probe-');
         final root = Directory(await temp.resolveSymbolicLinks());
@@ -583,9 +588,18 @@ signal.pause()
 
         // The peer binds after ownership restoration and stops before
         // the next poll. Even successful health must not lose its Stop.
-        Future<void> bindPeer() => peer.start(setup, config.model);
+        Future<void> bindPeer() async {
+          await peer.start(setup, config.model);
+          if (changeLimit) {
+            await settings.save(
+              const LocalModelConfig(model: 'fixture', chatOutputTokens: 512),
+            );
+          }
+        }
+
         if (arrival == 'health check') {
           connection.beforeHealth = bindPeer;
+          connection.expectLoading = loading;
         } else {
           recovery.beforeProbe = bindPeer;
         }
@@ -605,6 +619,10 @@ signal.pause()
         expect(controller.phase, RecoveryPhase.stopped);
         expect(await controller.permits(config), isFalse);
         expect(host.ownsProcess, isFalse);
+        expect(
+          settings.load().chatOutputTokens,
+          changeLimit ? 512 : config.chatOutputTokens,
+        );
       },
       skip: !Platform.isMacOS,
     );
