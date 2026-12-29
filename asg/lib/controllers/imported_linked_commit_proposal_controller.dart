@@ -141,6 +141,11 @@ class ImportedLinkedCommitProposalController extends BaseController {
       _alive(generation);
       _lease = store.acquire();
       try {
+        final refresh = store.refreshHistory(root);
+        if (refresh != null) {
+          await refresh;
+          _alive(generation);
+        }
         final history = store.history(root);
         await store.verify(
           history.inputs,
@@ -156,6 +161,11 @@ class ImportedLinkedCommitProposalController extends BaseController {
         rethrow;
       }
       if (historyOnly) return;
+      final planRefresh = store.refreshPlan(root);
+      if (planRefresh != null) {
+        await planRefresh;
+        _alive(generation);
+      }
       final selection = store.read(inspection!, context!);
       if (selection.inputs[ImportedLinkedCommitProposalStore.key(root)] !=
           _savedRaw) {

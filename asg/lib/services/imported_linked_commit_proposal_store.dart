@@ -21,6 +21,16 @@ class ImportedLinkedCommitProposalStore {
       '$prefix${InspectedFolderStore.workspaceId(root)}';
   ImportedLinkedCommitSourceStore get _source =>
       ImportedLinkedCommitSourceStore(records);
+  Future<void>? refreshHistory(String root) {
+    final storage = records;
+    return storage is LinkedComparisonStorage
+        ? storage.refreshLinkedComparison(key(root))
+        : null;
+  }
+
+  Future<void>? refreshPlan(String root) =>
+      ImportedPlanStore(records).refresh(root);
+
   bool get writable => records is ConditionalRecordStorage;
   bool get readBusy => _source.readBusy;
   Object acquire() => _source.acquire();

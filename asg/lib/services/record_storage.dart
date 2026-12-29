@@ -46,6 +46,11 @@ abstract interface class ImportedPlanHistoryStorage implements RecordStorage {
   Future<void> refreshImportedPlan(String key);
 }
 
+/// Re-read only the saved linked comparison for this workspace.
+abstract interface class LinkedComparisonStorage implements RecordStorage {
+  Future<void> refreshLinkedComparison(String key);
+}
+
 /// Narrow recovery access to the active model record, including unreadable bytes.
 /// Ordinary repositories must keep using validated reads.
 abstract interface class ModelSettingsRecoveryStorage
