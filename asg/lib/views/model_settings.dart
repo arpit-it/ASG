@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../models/asg_worker.dart';
 import '../services/model_provider.dart';
 import '../services/model_settings_store.dart';
 import '../controllers/model_settings_controller.dart';
@@ -239,6 +240,8 @@ class _ModelSettingsState extends State<ModelSettings> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          const Text(AsgWorker.description),
+          const SizedBox(height: 8),
           const Text(
             'Start your existing model in a local server with a compatible /v1/chat/completions API. This app connects to it; it does not install a runtime or download weights.',
           ),

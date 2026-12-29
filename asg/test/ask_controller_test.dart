@@ -277,7 +277,7 @@ void main() {
     reopened.dispose();
   });
   test(
-    'empty, oversized and full context refuse without writes or model',
+    'invalid input refuses but a long saved conversation can continue',
     () async {
       expect(await controller.send('  '), isFalse);
       expect(
@@ -288,16 +288,26 @@ void main() {
       final saved = AskConversation(
         id: 'ask-1',
         messages: [
-          const ChatMessage(role: 'user', content: 'Initial'),
-          ChatMessage(role: 'assistant', content: 'a' * 23900),
+          for (var i = 0; i < 100; i++) ...[
+            const ChatMessage(role: 'user', content: 'Initial'),
+            ChatMessage(role: 'assistant', content: 'a' * 240),
+          ],
         ],
       );
       records.values[AskStore.key] = AskStore.encode([saved]);
       controller.load();
-      expect(await controller.send('follow up'), isFalse);
-      expect(controller.error, contains('no context was silently dropped'));
-      expect(records.writes, 0);
-      expect(provider.prompts, isEmpty);
+      provider.stream.add('**Done**');
+      unawaited(provider.stream.close());
+      expect(await controller.send('follow up'), isTrue);
+      final prompt = provider.prompts.single;
+      expect(prompt, contains('You are Code'));
+      expect(prompt, contains('Automated Software Generator'));
+      expect(prompt, contains('Older messages omitted'));
+      expect(prompt, contains('user: follow up'));
+      expect(prompt.length, lessThan(4096));
+      controller.load();
+      expect(controller.messages, hasLength(202));
+      expect(controller.messages.last.content, '**Done**');
     },
   );
   test(

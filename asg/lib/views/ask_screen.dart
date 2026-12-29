@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'worker_reply.dart';
 import '../models/model_connection_preset.dart';
 import '../controllers/ask_controller.dart';
 import '../models/model_request_provenance.dart';
@@ -17,6 +18,7 @@ class AskScreen extends StatefulWidget {
 }
 
 class _AskScreenState extends State<AskScreen> {
+  final transcript = ScrollController();
   final input = TextEditingController();
   AskController get controller => widget.controller;
   @override
@@ -26,13 +28,28 @@ class _AskScreenState extends State<AskScreen> {
     controller.load();
   }
 
+  bool _sending = false;
+
   void refresh() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    final follow =
+        transcript.hasClients && transcript.position.extentAfter < 64;
+    setState(() {});
+    if (controller.busy && (follow || _sending)) {
+      _sending = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && transcript.hasClients) {
+          transcript.jumpTo(transcript.position.maxScrollExtent);
+        }
+      });
+    }
   }
 
   Future<void> send() async {
     final text = input.text;
+    _sending = true;
     final accepted = await controller.send(text);
+    _sending = false;
     if (mounted && accepted && input.text == text) input.clear();
   }
 
@@ -40,6 +57,7 @@ class _AskScreenState extends State<AskScreen> {
   void dispose() {
     controller.removeListener(refresh);
     controller.dispose();
+    transcript.dispose();
     input.dispose();
     super.dispose();
   }
@@ -99,11 +117,73 @@ class _AskScreenState extends State<AskScreen> {
     );
   }
 
+  Widget _composer(double height) => ConstrainedBox(
+    constraints: BoxConstraints(maxHeight: height),
+    child: Material(
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: CallbackShortcuts(
+                bindings: {
+                  const SingleActivator(
+                    LogicalKeyboardKey.enter,
+                    control: true,
+                  ): () {
+                    if (controller.canSend) send();
+                  },
+                  const SingleActivator(
+                    LogicalKeyboardKey.enter,
+                    meta: true,
+                  ): () {
+                    if (controller.canSend) send();
+                  },
+                },
+                child: TextField(
+                  controller: input,
+                  enabled: controller.canSend,
+                  minLines: 1,
+                  maxLines: 4,
+                  maxLength: AskController.inputLimit,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    counterText: '',
+                    labelText: 'Engineering question or pasted code',
+                    hintText: 'Ask a question. Ctrl/⌘ + Enter to send.',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (!controller.busy)
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.sizeOf(context).width * 0.38,
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: FilledButton.icon(
+                    onPressed: controller.canSend ? send : null,
+                    icon: const Icon(Icons.send),
+                    label: const Text('Ask model'),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+
   Widget _withRetryBanner({required List<Widget> children}) => LayoutBuilder(
     builder: (context, bounds) => Column(
       children: [
         if (_showRetryBanner) _retryBanner(bounds.maxHeight * 0.6),
         ...children,
+        _composer(bounds.maxHeight * 0.35),
       ],
     ),
   );
@@ -139,6 +219,7 @@ class _AskScreenState extends State<AskScreen> {
             if (controller.busy) const LinearProgressIndicator(),
             Expanded(
               child: ListView(
+                controller: transcript,
                 padding: const EdgeInsets.all(16),
                 children: [
                   const Text(
@@ -149,9 +230,8 @@ class _AskScreenState extends State<AskScreen> {
                   const Text(AskController.guidance),
                   const SizedBox(height: 8),
                   const Text(
-                    'Up to 8,000 characters per question and 24,000 characters of full request context; nothing silently omitted. '
-                    'Configured chat output limit; 15 seconds to connect, 30 seconds idle, 3 minutes total. '
-                    'Start another conversation when its context is full.',
+                    'Ask Code up to 8,000 characters per question. Code receives recent messages. Earlier messages stay saved. '
+                    'Configured chat output limit; 15 seconds to connect, 30 seconds idle, 3 minutes total.',
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
@@ -188,82 +268,90 @@ class _AskScreenState extends State<AskScreen> {
                   ),
                   if (controller.ready) ...[
                     const SizedBox(height: 12),
-                    InputDecorator(
-                      decoration: const InputDecoration(
-                        labelText: 'Conversation model connection',
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<Object>(
-                          value: controller.connectionPreset == null ? -1 : -2,
-                          isExpanded: true,
-                          items: [
-                            DropdownMenuItem(
-                              value: -1,
-                              child: Text(
-                                controller.connectionOutcomeUncertain &&
-                                        controller.connectionPreset == null
-                                    ? 'Last loaded: Global model settings'
-                                    : 'Global model settings',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        InputDecorator(
+                          decoration: const InputDecoration(
+                            labelText: 'Conversation model connection',
+                          ),
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButton<Object>(
+                              value: controller.connectionPreset == null
+                                  ? -1
+                                  : -2,
+                              isExpanded: true,
+                              items: [
+                                DropdownMenuItem(
+                                  value: -1,
+                                  child: Text(
+                                    controller.connectionOutcomeUncertain &&
+                                            controller.connectionPreset == null
+                                        ? 'Last loaded: Global model settings'
+                                        : 'Global model settings',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                if (controller.connectionPreset != null)
+                                  DropdownMenuItem(
+                                    value: -2,
+                                    child: Text(
+                                      '${controller.connectionOutcomeUncertain ? 'Last loaded' : 'Selected'}: ${controller.connectionPreset!.name}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                for (final preset in controller.presets)
+                                  DropdownMenuItem(
+                                    value: preset,
+                                    child: Text(
+                                      preset.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                              ],
+                              onChanged: controller.canChangeConversation
+                                  ? (selection) {
+                                      if (selection == -1) {
+                                        controller.choosePreset(null);
+                                      } else if (selection
+                                          is ModelConnectionPreset) {
+                                        controller.choosePreset(selection);
+                                      }
+                                    }
+                                  : null,
                             ),
-                            if (controller.connectionPreset != null)
-                              DropdownMenuItem(
-                                value: -2,
-                                child: Text(
-                                  '${controller.connectionOutcomeUncertain ? 'Last loaded' : 'Selected'}: ${controller.connectionPreset!.name}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            for (final preset in controller.presets)
-                              DropdownMenuItem(
-                                value: preset,
-                                child: Text(
-                                  preset.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                          ],
-                          onChanged: controller.canChangeConversation
-                              ? (selection) {
-                                  if (selection == -1) {
-                                    controller.choosePreset(null);
-                                  } else if (selection
-                                      is ModelConnectionPreset) {
-                                    controller.choosePreset(selection);
-                                  }
-                                }
-                              : null,
+                          ),
                         ),
-                      ),
+                        TextButton(
+                          onPressed: controller.canChangeConversation
+                              ? controller.refreshPresets
+                              : null,
+                          child: const Text('Refresh saved connection presets'),
+                        ),
+                        if (controller.connectionOutcomeUncertain)
+                          const Text('Sending is paused for this conversation.')
+                        else if (controller.connectionPreset
+                            case final selection?)
+                          ChatConnectionSnapshot(
+                            selection: selection,
+                            presets: controller.presetError == null
+                                ? controller.presets
+                                : null,
+                          )
+                        else
+                          const Text(
+                            'Uses current global settings for each request. New conversations start here.',
+                          ),
+                        const Text(
+                          'Selection does not load or test a model, verify loaded weights, or change global settings. New conversation choices are saved with the first question.',
+                        ),
+                        if (controller.presetError != null)
+                          Text(controller.presetError!),
+                      ],
                     ),
-                    if (controller.connectionOutcomeUncertain)
-                      const Text('Sending is paused for this conversation.')
-                    else if (controller.connectionPreset case final selection?)
-                      ChatConnectionSnapshot(
-                        selection: selection,
-                        presets: controller.presetError == null
-                            ? controller.presets
-                            : null,
-                      )
-                    else
-                      const Text(
-                        'Uses current global settings for each request. New conversations start here.',
-                      ),
-                    const Text(
-                      'Selection does not load or test a model, verify loaded weights, or change global settings. New conversation choices are saved with the first question.',
-                    ),
-                    TextButton(
-                      onPressed: controller.canChangeConversation
-                          ? controller.refreshPresets
-                          : null,
-                      child: const Text('Refresh saved connection presets'),
-                    ),
-                    if (controller.presetError != null)
-                      Text(controller.presetError!),
                   ],
                   if (controller.error != null && !_showRetryBanner)
                     Padding(
@@ -274,6 +362,12 @@ class _AskScreenState extends State<AskScreen> {
                     TextButton(
                       onPressed: controller.load,
                       child: const Text('Retry loading Ask history'),
+                    ),
+                  const SizedBox(height: 16),
+                  const Text(AskController.stopScope),
+                  if (controller.busy || controller.unsavedAnswer != null)
+                    const Text(
+                      'Stop the request, or save/discard its completed answer, before leaving Ask.',
                     ),
                   for (final message in controller.messages)
                     AskMessage(
@@ -295,71 +389,32 @@ class _AskScreenState extends State<AskScreen> {
                       text: controller.draft,
                     ),
                   if (controller.unsavedAnswer != null && !controller.busy) ...[
-                    AskMessage(
-                      role: 'Unsaved suggestion',
-                      text: controller.unsavedAnswer!,
-                      modelRequest: controller.unsavedReply?.modelRequest,
-                    ),
-                    Wrap(
-                      spacing: 12,
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        FilledButton(
-                          onPressed: controller.retrySaving,
-                          child: const Text('Retry saving'),
+                        AskMessage(
+                          role: 'Unsaved suggestion',
+                          text: controller.unsavedAnswer!,
+                          modelRequest: controller.unsavedReply?.modelRequest,
                         ),
-                        TextButton(
-                          onPressed: controller.discardAnswer,
-                          child: const Text('Discard unsaved answer'),
+                        Wrap(
+                          spacing: 12,
+                          children: [
+                            FilledButton(
+                              onPressed: controller.retrySaving,
+                              child: const Text('Retry saving'),
+                            ),
+                            TextButton(
+                              onPressed: controller.discardAnswer,
+                              child: const Text('Discard unsaved answer'),
+                            ),
+                          ],
                         ),
                       ],
                     ),
                   ],
                   if (controller.canRetryAnswer && !_showRetryBanner)
                     _retryAnswer(),
-                  const SizedBox(height: 16),
-                  CallbackShortcuts(
-                    bindings: {
-                      const SingleActivator(
-                        LogicalKeyboardKey.enter,
-                        control: true,
-                      ): () {
-                        if (controller.canSend) send();
-                      },
-                      const SingleActivator(
-                        LogicalKeyboardKey.enter,
-                        meta: true,
-                      ): () {
-                        if (controller.canSend) send();
-                      },
-                    },
-                    child: TextField(
-                      controller: input,
-                      enabled: controller.canSend,
-                      minLines: 3,
-                      maxLines: 8,
-                      maxLength: AskController.inputLimit,
-                      decoration: const InputDecoration(
-                        labelText: 'Engineering question or pasted code',
-                        hintText: 'Ask a question. Ctrl/⌘ + Enter to send.',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: FilledButton.icon(
-                      onPressed: controller.canSend ? send : null,
-                      icon: const Icon(Icons.send),
-                      label: const Text('Ask model'),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(AskController.stopScope),
-                  if (controller.busy || controller.unsavedAnswer != null)
-                    const Text(
-                      'Stop the request, or save/discard its completed answer, before leaving Ask.',
-                    ),
                 ],
               ),
             ),
@@ -381,7 +436,6 @@ class AskMessage extends StatelessWidget {
   final ModelRequestProvenance? modelRequest;
   @override
   Widget build(BuildContext context) {
-    final chunks = text.split('```');
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -401,23 +455,7 @@ class AskMessage extends StatelessWidget {
               Text(
                 modelRequest?.description ?? 'Requested model unavailable for this saved reply. Current settings do not identify past requests.',
               ),
-            for (var i = 0; i < chunks.length; i++)
-              if (chunks[i].trim().isNotEmpty)
-                i.isOdd
-                    ? Container(
-                        padding: const EdgeInsets.all(12),
-                        color: Theme.of(context)
-                            .colorScheme
-                            .surfaceContainerHighest,
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: SelectableText(
-                            chunks[i].trim(),
-                            style: const TextStyle(fontFamily: 'monospace'),
-                          ),
-                        ),
-                      )
-                    : SelectableText(chunks[i].trim()),
+            if (role == 'user') SelectableText(text) else WorkerReply(text),
           ],
         ),
       ),

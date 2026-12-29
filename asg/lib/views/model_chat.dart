@@ -3,6 +3,7 @@
 
 import 'package:flutter/material.dart';
 
+import 'worker_reply.dart';
 import '../models/model_connection_preset.dart';
 import '../models/project.dart';
 import '../models/conversation_mode.dart';
@@ -97,7 +98,7 @@ class _ModelChatState extends State<ModelChat> {
                     : 'Review the saved draft. Build needs a structured fixed-starter Plan; starting it requires separate operation consent. Request fixed Flutter web starter generation and verification. Other plans are advisory. Messages stay on this device.'
               : controller.mode == ConversationMode.review
               ? 'Advisory review of the current prototype and saved build evidence. No source inspection or new checks. Reports are saved on this device.'
-              : 'Local Qwen discussion · Messages are saved on this device. No file changes or commands are executed.',
+              : 'Code uses recent messages. Full history stays on this device. No file changes or commands are executed.',
         ),
       ),
       if (controller.error != null)
@@ -182,10 +183,10 @@ class _ModelChatState extends State<ModelChat> {
       if (controller.messages.isEmpty)
         Text(
           controller.mode == ConversationMode.plan
-              ? 'Describe what you want to plan. Qwen will propose a draft for your review.'
+              ? 'Describe what you want to plan. Code will propose a draft for your review.'
               : controller.mode == ConversationMode.review
-              ? 'Ask Qwen to compare your prototype with its requirements.'
-              : 'Describe your idea or ask Qwen to clarify the requirements.',
+              ? 'Ask Code to compare your prototype with its requirements.'
+              : 'Describe your idea or ask Code to clarify the requirements.',
         ),
       ...controller.messages.map(
         (m) => Card(
@@ -195,11 +196,11 @@ class _ModelChatState extends State<ModelChat> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  m.role == 'user' ? 'You' : 'Local model',
+                  m.role == 'user' ? 'You' : 'Code',
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 8),
-                SelectableText(m.content),
+                if (m.role == 'assistant') WorkerReply(m.content) else SelectableText(m.content),
                 if (m.role == 'assistant') ...[
                   const SizedBox(height: 8),
                   Text(m.modelRequestDescription),
@@ -218,7 +219,7 @@ class _ModelChatState extends State<ModelChat> {
               children: [
                 const Text('Response not saved yet'),
                 const SizedBox(height: 8),
-                SelectableText(response.content),
+                WorkerReply(response.content),
                 const SizedBox(height: 8),
                 Text(response.modelRequestDescription),
                 const SizedBox(height: 8),
@@ -267,7 +268,7 @@ class _ModelChatState extends State<ModelChat> {
                 ),
                 if (controller.draftResponse.isNotEmpty) ...[
                   const SizedBox(height: 12),
-                  SelectableText(controller.draftResponse),
+                  WorkerReply(controller.draftResponse),
                 ],
               ],
             ),
@@ -455,10 +456,10 @@ class _ModelChatState extends State<ModelChat> {
                         enabled: controller.canSend,
                         decoration: InputDecoration(
                           hintText: controller.mode == ConversationMode.plan
-                              ? 'Ask Qwen for a draft plan'
+                              ? 'Ask Code for a draft plan'
                               : controller.mode == ConversationMode.review
-                              ? 'Ask Qwen to review your prototype'
-                              : 'Discuss your project with Qwen',
+                              ? 'Ask Code to review your prototype'
+                              : 'Discuss your project with Code',
                           border: OutlineInputBorder(),
                         ),
                       ),

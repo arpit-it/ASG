@@ -14,7 +14,6 @@ class AskConversation {
     connectionPreset?.validate();
     if (!RegExp(r'^ask-[1-9][0-9]*$').hasMatch(id) ||
         messages.isEmpty ||
-        messages.length > maxMessages ||
         messages.first.role != 'user' ||
         messages.any(
           (m) =>
@@ -26,7 +25,6 @@ class AskConversation {
       throw const FormatException('Invalid standalone conversation.');
     }
   }
-  static const maxMessages = 200;
   static const maxMessageLength = 24000;
   final String id;
   final ModelConnectionPreset? connectionPreset;
