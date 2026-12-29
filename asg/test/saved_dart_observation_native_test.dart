@@ -3,6 +3,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:asg/controllers/imported_dart_diagnostics_controller.dart';
+import 'package:asg/services/imported_dart_diagnostics_store.dart';
 import 'package:asg/services/studio_database.dart';
 import 'package:asg/services/saved_dart_observation_store.dart';
 import 'package:asg/services/imported_commit_edit_comparison_store.dart';
@@ -11,6 +13,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sembast/sembast_io.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'imported_dart_diagnostics_controller_test.dart' show DiagnosticHost;
 import 'saved_dart_observation_test.dart' show savedObservationFixture;
 
 Future<Map<String, String>> nativeRows(Database db) async => {
@@ -20,6 +23,83 @@ Future<Map<String, String>> nativeRows(Database db) async => {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('reload after a peer save reads the durable history and revokes stale review', () async {
+    final fixture = await savedObservationFixture(run: 'b', status: 'issues');
+    final folder = await Directory.systemTemp.createTemp('asg-history-reload-');
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final db = await databaseFactoryIo.openDatabase(
+      '${folder.path}/records.db',
+    );
+    try {
+      final local = await StudioDatabase.migrate(db, prefs);
+      for (final entry in fixture.records.values.entries) {
+        await local.setString(entry.key, entry.value);
+      }
+      final peer = SavedDartObservationStore(
+        await StudioDatabase.migrate(db, prefs),
+      );
+      final host = DiagnosticHost();
+      final controller = ImportedDartDiagnosticsController(
+        comparison: fixture.record.request.comparison,
+        observation: fixture.comparison,
+        store: ImportedDartDiagnosticsStore(local),
+        host: host,
+      );
+      try {
+        await controller.load();
+        await controller.reviewSdk('/trusted/sdk');
+        await controller.diagnose(controller.request!);
+        final result = controller.result!;
+        final stale = controller.prepareObservationSave()!;
+        final key = SavedDartObservationStore.key(fixture.record.root);
+        await expectLater(
+          local.refreshDiagnosticHistory(
+            ImportedCommitEditComparisonStore.runtimeKey,
+          ),
+          throwsArgumentError,
+        );
+        final winner = peer.select(
+          fixture.record,
+          comparisonObservation: fixture.comparison,
+          expectedPrevious: null,
+        );
+        await peer.save(winner, consent: true, authorized: () => true);
+        final committed = await nativeRows(db);
+        expect(local.getString(key), isNull);
+        expect(await controller.saveObservation(stale, consent: true), isFalse);
+        expect(controller.saveError, isNotNull);
+        await controller.reloadSavedObservation();
+        expect(
+          controller.savedObservation?.recordJson,
+          fixture.record.recordJson,
+        );
+        expect(controller.saveError, isNull);
+        expect(controller.result, same(result));
+        expect(await controller.saveObservation(stale, consent: true), isFalse);
+        expect(await nativeRows(db), committed);
+
+        final next = controller.prepareObservationSave()!;
+        expect(next.previous?.recordJson, fixture.record.recordJson);
+        await StoreRef<String, String>('records').record(key).delete(db);
+        await controller.reloadSavedObservation();
+        expect(controller.savedObservation, isNull);
+        expect(local.getString(key), isNull);
+        expect(controller.savedHistoryError, isNull);
+        expect(await controller.saveObservation(next, consent: true), isFalse);
+        expect(await nativeRows(db), Map.of(committed)..remove(key));
+        expect(host.calls, 1);
+        expect(host.reviews, 1);
+      } finally {
+        controller.dispose();
+        await controller.cleanupFuture;
+      }
+    } finally {
+      await db.close();
+      await folder.delete(recursive: true);
+    }
+  });
+
   for (final mode in ['slot', 'corrupt', 'input']) {
     test(
       'exact retry rechecks native records behind stale cache mode=$mode',

@@ -37,6 +37,7 @@ import 'package:asg/services/imported_commit_proposal_store.dart';
 import 'package:asg/services/imported_plan_store.dart';
 import 'package:asg/services/inspected_folder_store.dart';
 import 'package:asg/services/runtime_setup_store.dart';
+import 'package:asg/services/saved_dart_observation_store.dart';
 import 'package:asg/services/studio_database.dart';
 import 'package:asg/models/runtime_setup.dart';
 import 'package:sembast/sembast_io.dart';
@@ -70,7 +71,7 @@ void runNativeDiagnosticsFlow({
       : kind;
   final entryPath = nestedSupport ? 'lib/src/main.dart' : 'lib/main.dart';
   final supportPath = nestedSupport ? 'lib/src/helper.dart' : 'lib/helper.dart';
-  test('native isolated diagnostics $label', () async {
+  Future<void> exerciseFlow() async {
     const python =
         '/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12';
     if (!await File(python).exists()) {
@@ -212,7 +213,8 @@ void runNativeDiagnosticsFlow({
       );
       final compact = ImportedCommitCopyRequest.restore(request.requestJson);
       expect(compact.matches(request), true);
-      await source.writeAsString('// keep dirty working bytes\n');
+      const dirty = '// keep dirty working bytes\n';
+      await source.writeAsString(dirty);
       await File('${root.path}/untracked').writeAsString('keep');
       final before = [
         await git(['rev-parse', 'HEAD']),
@@ -593,6 +595,37 @@ void runNativeDiagnosticsFlow({
         expect({
           for (final key in snapshotKeys) key: reopened.getString(key),
         }, allBefore);
+        Future<Map<String, String>> rows() async => {
+          for (final row in await StoreRef<String, String>(
+            'records',
+          ).find(database))
+            row.key: row.value,
+        };
+        final beforeSave = await rows();
+        final declined = diagnostics.prepareObservationSave()!;
+        expect(
+          await diagnostics.saveObservation(declined, consent: false),
+          isFalse,
+        );
+        expect(
+          await diagnostics.saveObservation(declined, consent: true),
+          isFalse,
+        );
+        expect(await rows(), beforeSave);
+
+        final accepted = diagnostics.prepareObservationSave()!;
+        expect(
+          await diagnostics.saveObservation(accepted, consent: true),
+          isTrue,
+          reason: diagnostics.saveError,
+        );
+        final history = diagnostics.savedObservation!.recordJson;
+        final afterSave = {
+          ...beforeSave,
+          SavedDartObservationStore.key(root.path): history,
+        };
+        expect(await rows(), afterSave);
+        final observation = diagnostics.observation;
         diagnostics.dispose();
 
         final peer = File('${edited.observation!.copyPath}/peer.bin');
@@ -672,6 +705,43 @@ void runNativeDiagnosticsFlow({
         expect(await output.list().length, outputCount);
         expect(reopenedController.canReview, false);
         reopenedController.dispose();
+
+        // A fresh controller can display the exact diagnostic record. Neither
+        // the previous save nor the SDK approval permits a second operation.
+        await database.close();
+        database = await databaseFactoryIo.openDatabase('${base.path}/app.db');
+        final restored = await StudioDatabase.migrate(database, preferences);
+        final idleDiagnostics = NativeImportedDartDiagnosticsHost();
+        final viewer = ImportedDartDiagnosticsController(
+          comparison: intent.comparison,
+          observation: observation,
+          store: ImportedDartDiagnosticsStore(restored),
+          host: idleDiagnostics,
+        );
+        try {
+          await viewer.load();
+          expect(viewer.error, isNull);
+          expect(viewer.savedHistoryError, isNull);
+          expect(viewer.savedObservation!.recordJson, history);
+          expect(viewer.resultCurrent, isFalse);
+          expect(viewer.request, isNull);
+          expect(viewer.canDiagnose, isFalse);
+          expect(viewer.canPrepareSave, isFalse);
+          expect(
+            await viewer.saveObservation(accepted, consent: true),
+            isFalse,
+          );
+          await viewer.diagnose(intent);
+          expect(viewer.result, isNull);
+          expect(idleDiagnostics.lastObservation, isNull);
+          expect(await rows(), afterSave);
+          expect(await source.readAsBytes(), utf8.encode(dirty));
+          expect(await File('${root.path}/untracked').readAsString(), 'keep');
+          expect(await output.list().length, outputCount);
+        } finally {
+          viewer.dispose();
+          await viewer.cleanupFuture;
+        }
       } finally {
         await database.close();
       }
@@ -743,5 +813,14 @@ void runNativeDiagnosticsFlow({
     } finally {
       await base.delete(recursive: true);
     }
-  }, skip: !Platform.isMacOS);
+  }
+
+  test(
+    'native isolated diagnostics $label',
+    exerciseFlow,
+    skip: !Platform.isMacOS,
+    // Let SDK review, isolated analysis and database cleanup settle within
+    // their own deadlines before the fixture releases its temporary files.
+    timeout: const Timeout(Duration(minutes: 3)),
+  );
 }

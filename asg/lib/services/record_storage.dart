@@ -30,6 +30,12 @@ abstract interface class ConditionalRecordStorage implements RecordStorage {
   });
 }
 
+/// Refresh one saved diagnostics observation without replacing the session's
+/// other snapshots or granting permission to execute a request.
+abstract interface class DiagnosticHistoryStorage implements RecordStorage {
+  Future<void> refreshDiagnosticHistory(String key);
+}
+
 /// Narrow recovery access to the active model record, including unreadable bytes.
 /// Ordinary repositories must keep using validated reads.
 abstract interface class ModelSettingsRecoveryStorage
