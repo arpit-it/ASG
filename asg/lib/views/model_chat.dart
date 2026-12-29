@@ -200,7 +200,10 @@ class _ModelChatState extends State<ModelChat> {
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 8),
-                if (m.role == 'assistant') WorkerReply(m.content) else SelectableText(m.content),
+                if (m.role == 'assistant')
+                  WorkerReply(m.content)
+                else
+                  SelectableText(m.content),
                 if (m.role == 'assistant') ...[
                   const SizedBox(height: 8),
                   Text(m.modelRequestDescription),
