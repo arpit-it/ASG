@@ -29928,3 +29928,16 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     observed it. Retain bounded session replies and verify each against
     its own session. Packaged peer Stop, cold launch, reboot and
     separate Plan consent remain open.
+
+  - F15-MAC-R2/R3 and F17-MAC-I1 / #396. PR #1628 at b253e8fd
+    passed fresh local review (6542085086 COMMENTED). Run 52481170720
+    passed scope 162355814153, focused 162356978867, Flutter 162358705035
+    and Python 162358705045. Signed main f357a87d matched tree 42462312.
+    Main builds passed in 52482381776, job 162359916013. All 19 MLX
+    cases passed in 458 seconds. See #396 comment 8179626746 for the
+    isolated loss, retry and peer Stop results. Retain the controller
+    regression for automatic replacement, Stop and a fresh launch.
+    A peer could replace the saved launch during interpreter verification
+    without changing paths. Reject stale startup and allow explicit retry
+    after correction. Packaged peer Stop, cold launch, reboot and separate
+    Planner consent remain open.

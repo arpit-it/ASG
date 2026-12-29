@@ -143,11 +143,12 @@ class RuntimeRecoveryController extends BaseController {
         !isDisposed && generation == _generation && _sameWorker(worker);
   }
 
-  // Another app instance can update the saved launch while inventory is
-  // pending, even when the endpoint, model ID and worker are unchanged.
+  // A peer may replace the saved launch during inventory or interpreter
+  // verification even when the endpoint, model ID and worker are unchanged.
   Future<bool> _sameLaunch(String model, RuntimeLaunchIdentity? before) async {
     final after = await recovery.identity(model);
     return before?.setup.modelPath == after?.setup.modelPath &&
+        before?.setup.python == after?.setup.python &&
         before?.setup.backend == after?.setup.backend &&
         before?.hasFingerprint == after?.hasFingerprint;
   }
@@ -427,10 +428,14 @@ class RuntimeRecoveryController extends BaseController {
       _attempted = true;
       final List<ModelCandidate> candidates;
       final RuntimeSetup? verifiedLaunch;
+      final bool launchUnchanged;
       try {
         candidates = await host.scan(target.modelPath);
         if (!valid()) return;
         verifiedLaunch = await _trustedLaunch(config.model);
+        if (!valid()) return;
+        launchUnchanged =
+            verifiedLaunch != null && await _sameLaunch(config.model, identity);
       } catch (_) {
         // A superseded preflight must not consume the next connection's
         // attempt. Never refund an attempt once host.start has been called.
@@ -445,6 +450,7 @@ class RuntimeRecoveryController extends BaseController {
       );
       final trusted = verifiedLaunch;
       if (trusted == null ||
+          !launchUnchanged ||
           trusted.modelPath != target.modelPath ||
           trusted.python != target.python ||
           trusted.backend != target.backend ||

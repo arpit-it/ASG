@@ -9,6 +9,7 @@ import 'package:asg/controllers/runtime_recovery_controller.dart';
 import 'package:asg/models/local_model_config.dart';
 import 'package:asg/models/runtime_setup.dart';
 import 'package:asg/services/managed_runtime_native.dart';
+import 'package:asg/services/model_inventory.dart';
 import 'package:asg/services/model_settings_store.dart';
 import 'package:asg/services/runtime_connection.dart';
 import 'package:asg/services/runtime_host_native.dart';
@@ -31,6 +32,117 @@ class _ObservedHealth extends RuntimeConnection {
       model: config.model,
       loadedDevice: LoadedRuntimeDevice.mlxMetal,
     );
+  }
+}
+
+// The controller recognizes the managed URL. Redirect every probe and
+// launch to the fixture, including the preflight port reservation.
+class _FixtureRecovery extends NativeRuntimeRecovery {
+  _FixtureRecovery(Directory root, this.port) : super(() async => root);
+  final int port;
+
+  @override
+  Future<bool> portAvailable() async {
+    final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, port);
+    await socket.close();
+    return true;
+  }
+}
+
+class _FixtureConnection extends RuntimeConnection {
+  _FixtureConnection(this.endpoint);
+  final LocalModelConfig endpoint;
+
+  @override
+  Future<RuntimeHealth> check(LocalModelConfig config) => super.check(endpoint);
+}
+
+Future<int> _reservePort() async {
+  final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+  final port = socket.port;
+  await socket.close();
+  expect(port, isNot(8765));
+  return port;
+}
+
+Future<void> _checkpoint(Directory folder) async {
+  await File('${folder.path}/config.json')
+      .writeAsString('{"architectures":["Qwen3_5ForConditionalGeneration"]}');
+  await File('${folder.path}/model.safetensors')
+      .writeAsBytes(List.filled(1024, 0));
+  for (final name in ['tokenizer.json', 'tokenizer_config.json']) {
+    await File('${folder.path}/$name').writeAsString('{}');
+  }
+}
+
+// Use the real detached bridge with a bounded synthetic loader. Never signal
+// a PID. The first worker can retire itself on request after reaching Ready.
+NativeRuntimeHost _bridge(
+  Directory root,
+  int port, {
+  bool loading = false,
+  bool crash = false,
+  bool observeLaunches = false,
+}) => NativeRuntimeHost(
+  port: port,
+  persistent: true,
+  supportDirectory: () async => root,
+  loadAsset: (name) async {
+    final source = await File('tools/$name').readAsString();
+    if (name != 'qwen_server.py') return source;
+    const entry = "if __name__ == '__main__':";
+    expect(source.split(entry), hasLength(2));
+    return source.replaceFirst(entry, """
+import signal
+signal.signal(signal.SIGALRM, signal.default_int_handler)
+signal.alarm(${crash ? 2 : 35})
+select_backend = lambda *args, **kwargs: 'mlx'
+def load_backend(*args, **kwargs):
+    time.sleep(${loading ? 30 : 0})
+    return type('Fixture', (), dict(kind='mlx', device='metal'))()
+
+${observeLaunches ? _observeLaunches : ''}
+$entry""");
+  },
+);
+
+const _observeLaunches = """
+import _thread
+root = Path(__file__).parent
+with (root / 'launches').open('a') as log:
+    log.write('started' + chr(10))
+
+def exit_once():
+    while root.is_dir():
+        marker = root / 'exit-once'
+        if marker.exists():
+            marker.unlink()
+            _thread.interrupt_main()
+            return
+        time.sleep(0.05)
+
+Thread(target=exit_once, daemon=True).start()
+""";
+
+Future<void> _waitForReady(RuntimeRecoveryController controller) async {
+  // The service can lose its identity just before the next status poll.
+  bool verified() =>
+      controller.host.ownsProcess &&
+      controller.canDispatch(const LocalModelConfig(model: 'fixture'));
+  if (verified()) return;
+  final ready = Completer<void>();
+  void changed() {
+    if (verified() && !ready.isCompleted) ready.complete();
+  }
+
+  controller.addListener(changed);
+  try {
+    await ready.future.timeout(
+      const Duration(seconds: 18),
+      onTimeout: () => fail(controller.message),
+    );
+  } finally {
+    controller.removeListener(changed);
   }
 }
 
@@ -75,12 +187,7 @@ void main() {
     () async {
       final root = await Directory.systemTemp.createTemp('asg-startup-');
       addTearDown(() => root.delete(recursive: true));
-      final reservation = await ServerSocket.bind(
-        InternetAddress.loopbackIPv4,
-        0,
-      );
-      final port = reservation.port;
-      await reservation.close();
+      final port = await _reservePort();
       final private = await (await root.createTemp()).rename(
         '${root.path}/managed-$port',
       );
@@ -161,6 +268,91 @@ signal.pause()
     skip: !Platform.isMacOS && !Platform.isLinux,
   );
 
+  test(
+    'worker loss triggers one replacement and Stop lasts until a fresh launch',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('asg-recovery-');
+      final root = Directory(await temp.resolveSymbolicLinks());
+      addTearDown(() => root.delete(recursive: true));
+      final folder = await Directory('${root.path}/fixture').create();
+      await _checkpoint(folder);
+      final port = await _reservePort();
+      const config = LocalModelConfig(model: 'fixture');
+      final endpoint = LocalModelConfig(
+        model: config.model,
+        baseUrl: 'http://127.0.0.1:$port/v1',
+      );
+      SharedPreferences.setMockInitialValues({});
+      final settings = ModelSettingsStore.fromPreferences(
+        await SharedPreferences.getInstance(),
+      );
+      await settings.save(config);
+      final setup = RuntimeSetup(
+        python: '/usr/bin/python3',
+        modelPath: folder.path,
+        backend: RuntimeBackend.mlx,
+      );
+      await _FixtureRecovery(
+        root,
+        port,
+      ).remember(setup, config.model, LoadedRuntimeDevice.mlxMetal);
+
+      RuntimeRecoveryController open() {
+        final host = _bridge(root, port, observeLaunches: true);
+        final controller = RuntimeRecoveryController(
+          host: host,
+          settings: settings,
+          recovery: _FixtureRecovery(root, port),
+          connection: _FixtureConnection(endpoint),
+          inventory: (_) => ModelInventory.advertises(endpoint),
+          interval: const Duration(milliseconds: 250),
+        );
+        addTearDown(() async {
+          if (!controller.isDisposed) controller.dispose();
+          if (host.ownsProcess) await host.stop();
+        });
+        controller.initialize();
+        return controller;
+      }
+
+      final launches = File('${root.path}/launches');
+      final controller = open();
+      await _waitForReady(controller);
+      expect(controller.canDispatch(config), isTrue);
+      expect(await launches.readAsLines(), hasLength(1));
+      final host = controller.host;
+      final original = controller.service.serviceIdentity;
+      expect(original, isNotNull);
+      final lost = host.events.firstWhere(
+        (line) => line == 'Managed runtime control closed.',
+      );
+      await File('${root.path}/exit-once').create(exclusive: true);
+      await lost.timeout(const Duration(seconds: 12));
+      await _waitForReady(controller);
+      expect(controller.service.serviceIdentity, isNot(same(original)));
+      expect(host.ownsProcess, isTrue);
+      expect(controller.canDispatch(config), isTrue);
+      await expectLater(host.start(setup, config.model), throwsStateError);
+      expect(await launches.readAsLines(), hasLength(2));
+
+      await host.stop();
+      await controller.retry();
+      await controller.check();
+      expect(controller.phase, RecoveryPhase.stopped);
+      expect(await controller.permits(config), isFalse);
+      expect(await launches.readAsLines(), hasLength(2));
+      controller.dispose();
+
+      final reopened = open();
+      await _waitForReady(reopened);
+      expect(reopened.host.ownsProcess, isTrue);
+      expect(reopened.canDispatch(config), isTrue);
+      expect(await launches.readAsLines(), hasLength(3));
+    },
+    skip: !Platform.isMacOS,
+    timeout: const Timeout(Duration(seconds: 75)),
+  );
+
   for (final scenario in _PeerCase.values) {
     final loading = scenario == _PeerCase.loading;
     final linked = scenario == _PeerCase.linked;
@@ -169,43 +361,10 @@ signal.pause()
     test(scenario.description, () async {
       final root = await Directory.systemTemp.createTemp('asg service ');
       addTearDown(() => root.delete(recursive: true));
-      final reservation = await ServerSocket.bind(
-        InternetAddress.loopbackIPv4,
-        0,
-      );
-      final port = reservation.port;
-      await reservation.close();
-      final source = await File('tools/qwen_server.py').readAsString();
-      // Exercise the real detached bridge and control channel. Only replace
-      // model loading and detection, and bound fixture lifetime independently.
-      final script = source.replaceFirst("if __name__ == '__main__':", """
-import signal
-signal.signal(signal.SIGALRM, signal.default_int_handler)
-signal.alarm(35)
-select_backend = lambda *args, **kwargs: 'mlx'
-def load_backend(*args, **kwargs):
-    time.sleep(${loading ? 30 : 0})
-    return type('Fixture', (), dict(kind='mlx', device='metal'))()
-
-if __name__ == '__main__':""");
-      await File(
-        '${root.path}/config.json',
-      ).writeAsString('{"architectures":["Qwen3_5ForConditionalGeneration"]}');
-      await File('${root.path}/model.safetensors')
-          .writeAsBytes(List.filled(512, 0));
-      NativeRuntimeHost open({bool crash = false}) => NativeRuntimeHost(
-        port: port,
-        persistent: true,
-        supportDirectory: () async => root,
-        loadAsset: (name) async {
-          if (name != 'qwen_server.py') {
-            return File('tools/$name').readAsString();
-          }
-          return crash
-              ? script.replaceFirst('signal.alarm(35)', 'signal.alarm(2)')
-              : script;
-        },
-      );
+      final port = await _reservePort();
+      await _checkpoint(root);
+      NativeRuntimeHost open({bool crash = false}) =>
+          _bridge(root, port, loading: loading, crash: crash);
       final first = open();
       final setup = RuntimeSetup(
         python: '/usr/bin/python3',
