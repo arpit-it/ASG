@@ -4,6 +4,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:asg/controllers/source_candidate_controller.dart';
+import 'package:asg/models/source_generation.dart';
+import 'package:asg/services/candidate_verification_store.dart';
+import 'package:asg/services/generation_host.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/source_candidate_fixture.dart';
@@ -11,6 +14,49 @@ import 'fixtures/source_candidate_fixture.dart';
 class UnsupportedHost extends SuppliedHost {
   @override
   bool get supported => false;
+}
+
+const _privateDiagnostic = 'PRIVATE_RUNNER_DETAIL /private/fixture';
+
+class _FailedVerificationHost extends SuppliedHost {
+  _FailedVerificationHost({
+    this.pending = false,
+    this.returns = false,
+    this.exit,
+  });
+
+  final bool pending, returns;
+  final GenerationStep? exit;
+  void Function()? afterReport;
+
+  @override
+  Future<GeneratedProject> verify(
+    GeneratedProject value,
+    GenerationProgress progress, {
+    bool resume = false,
+  }) async {
+    verifications++;
+    const resolved = GenerationStep(
+      operation: 'resolve',
+      exitCode: 0,
+      output: 'resolved',
+    );
+    final prefix = value.copy(steps: [resolved]);
+    await progress(prefix);
+    if (pending) await progress(prefix.copy(pendingOperation: 'test'));
+    final failed = prefix.copy(
+      phase: SourceGenerationPhase.failed,
+      failedOperation: exit == null ? 'test' : '',
+      pendingOperation: pending ? 'test' : '',
+      steps: [resolved, ?exit],
+      error: exit == null ? _privateDiagnostic : 'Inspect the test output.',
+    );
+    // A host can return a failed result without a final progress callback.
+    if (!returns || pending) await progress(failed);
+    afterReport?.call();
+    if (exit == null && !returns) throw StateError(_privateDiagnostic);
+    return failed;
+  }
 }
 
 void retainedOutputs(Map<String, String> before, Map<String, String> after) {
@@ -36,6 +82,76 @@ void retainedOutputs(Map<String, String> before, Map<String, String> after) {
 }
 
 void main() {
+  for (final mode in ['throw', 'return', 'pending', 'stop', 'close']) {
+    test(
+      'candidate runner diagnostic stays private from first report through $mode',
+      () async {
+        final f = await seed();
+        final pending = mode == 'pending' || mode == 'stop';
+        final host = _FailedVerificationHost(
+          pending: pending,
+          returns: mode == 'return' || mode == 'pending',
+        );
+        final c = owner(f.records, f.basis, host);
+        addTearDown(c.dispose);
+        final before = Map.of(f.records.values);
+        final published = <String>[];
+        c.addListener(() => published.add(c.result.error));
+        late Map<String, String> first;
+        host.afterReport = () {
+          first = Map.of(f.records.values);
+          if (mode == 'close') c.dispose();
+          if (mode == 'stop') c.cancel();
+        };
+        await c.verify(approved: true);
+        final store = CandidateVerificationStore(f.records, project.id);
+        final run = store.load().runs.single;
+        expect(host.verifications, 1);
+        expect(published.join(), isNot(contains(_privateDiagnostic)));
+        for (final records in [first, f.records.values]) {
+          for (final key in [store.key, store.candidateKey]) {
+            expect(records[key]!, isNot(contains(_privateDiagnostic)));
+          }
+        }
+        expect(run.snapshot.error, contains('working output retained'));
+        expect(run.snapshot.failedOperation, 'test');
+        expect(run.snapshot.pendingOperation, pending ? 'test' : '');
+        expect(run.snapshot.steps.single.output, 'resolved');
+        expect(run.finished, !pending && mode != 'close');
+        if (mode == 'stop') expect(store.stopRequestFor(run), isNotNull);
+        expect(c.canPromote, isFalse);
+        retainedOutputs(before, f.records.values);
+      },
+    );
+  }
+
+  for (final timedOut in [false, true]) {
+    test(
+      'candidate preserves command evidence and guidance timeout=$timedOut',
+      () async {
+        final f = await seed();
+        final exit = GenerationStep(
+          operation: 'test',
+          exitCode: timedOut ? 0 : 65,
+          timedOut: timedOut,
+          output: 'test diagnostic',
+        );
+        final c = owner(
+          f.records,
+          f.basis,
+          _FailedVerificationHost(exit: exit),
+        );
+        addTearDown(c.dispose);
+        await c.verify(approved: true);
+        final saved = c.history.single.snapshot;
+        expect(saved.steps.last.toJson(), exit.toJson());
+        expect(saved.error, 'Inspect the test output.');
+        expect(c.result.toJson(), saved.toJson());
+        expect(c.canPromote, isFalse);
+      },
+    );
+  }
+
   test(
     'declined verification and promotion do not dispatch or write',
     () async {

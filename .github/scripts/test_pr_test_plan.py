@@ -863,6 +863,32 @@ class CandidateAcceptanceRoutingTests(Fixture):
             with self.assertRaisesRegex(planner.Refused, 'Native acceptance bytes'):
                 self.plan()
 
+    def test_candidate_approval_fixture_requires_exact_base_and_result(self):
+        import hashlib
+        baseline = self.prepare_candidate()[self.native]
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        changed = '// one withdrawal during publication\n'
+        self.write(self.native, changed)
+        self.commit()
+        pins = {self.native: hashlib.sha256(changed.encode()).hexdigest()}
+        with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', pins), patch.object(
+                planner, 'CANDIDATE_NATIVE_BYTES', pins):
+            with self.assertRaisesRegex(planner.Refused, 'approval fixture baseline'):
+                self.plan()
+            with patch.object(planner, 'CANDIDATE_NATIVE_BASE', baseline):
+                with self.assertRaisesRegex(planner.Refused, 'selected pure recovery'):
+                    self.plan()
+                self.configure(flutter=[planner.CANDIDATE_PURE_TEST])
+                self.commit()
+                plan = self.plan()
+                self.assertNotIn(self.native[4:], plan['flutter_vm'])
+                self.assertIn(self.native[4:], plan['format'])
+                self.assertIn(planner.CANDIDATE_PURE_TEST[4:], plan['flutter_vm'])
+                self.write(self.native, changed + '// different bytes\n')
+                self.commit()
+                with self.assertRaisesRegex(planner.Refused, 'bytes changed'):
+                    self.plan()
+
     def test_changed_candidate_native_refuses(self):
         pins = self.prepare_candidate()
         self.write(self.native, '// altered native\n')
