@@ -81,6 +81,8 @@ class TaskHistoryFixture {
     int lateExitCode = 0,
     bool lateTimedOut = false,
     bool lateCancelled = false,
+    bool lateOutputLimitExceeded = false,
+    bool lateOutputIncomplete = false,
   }) async {
     final records = TaskHistoryFixtureRecords();
     await StudioStore(records).save([project]);
@@ -205,6 +207,8 @@ class TaskHistoryFixture {
                   exitCode: lateExitCode,
                   timedOut: lateTimedOut,
                   cancelled: lateCancelled,
+                  outputLimitExceeded: lateOutputLimitExceeded,
+                  outputIncomplete: lateOutputIncomplete,
                   output: 'fixture-result-private',
                 ),
               ],
