@@ -1189,3 +1189,16 @@ packaged peer Stop were outside this run.
     without automatic startup. Keep the warning readable after Retry and
     preserve access to local projects. Packaged peer Stop, physical reboot
     and restored Plan consent remain open.
+
+  - F15-MAC-R2/R3 / #396 and F17-MAC-I1. PR #1646 at 61625db4
+    against c1fa6083 passed fresh review 6547002768 (COMMENTED).
+    Run 52550732737 passed scope 162592067691, focused 162593882909,
+    Flutter 162596110448 and Python 162596110483. Signed merge cb46bf48
+    matched tree 763cab93. Main run 52552282621 passed job 162597460529.
+    See #396 comment 8190530381 for all 19 live Qwen3.8-27B-4bit cases
+    in 7m06s, three Ask processes, eight Ready layouts, two database
+    reopens and eight separate-process Stop fixtures. During a subsequent
+    Connect & save, Setup reported success before the final inventory
+    check. Preserve the saved model but withhold success if another window
+    stops the worker or the final check fails. Packaged peer Stop, physical
+    reboot and consent for the restored Plan remain open.
