@@ -29,7 +29,7 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
   void initState() {
     super.initState();
     _question.addListener(_trackQuestion);
-    c.load();
+    unawaited(c.load());
   }
 
   @override
@@ -38,7 +38,7 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
     if (!identical(old.controller, c)) {
       old.controller.dispose();
       _question.clear();
-      c.load();
+      unawaited(c.load());
     }
   }
 
@@ -366,7 +366,7 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
                     onPressed: retry,
                     child: const Text('Retry Stop'),
                   ),
-                if (!c.ready && !c.busy)
+                if (c.canLoad)
                   OutlinedButton(
                     onPressed: c.load,
                     child: const Text('Reload saved answer'),
@@ -376,7 +376,9 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
             if (c.busy) ...[
               if (!c.confirming) const LinearProgressIndicator(),
               Text(
-                c.confirming
+                c.loadingHistory
+                    ? 'Loading saved advisory answer'
+                    : c.confirming
                     ? 'Waiting for explicit sharing consent'
                     : c.saving
                     ? 'Saving completed advisory answer'

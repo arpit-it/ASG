@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../controllers/imported_advisory_history_controller.dart';
@@ -17,7 +19,7 @@ class _HistoryState extends State<ImportedAdvisoryHistoryScreen> {
   @override
   void initState() {
     super.initState();
-    widget.controller.load();
+    unawaited(widget.controller.load());
   }
 
   @override
@@ -25,7 +27,7 @@ class _HistoryState extends State<ImportedAdvisoryHistoryScreen> {
     super.didUpdateWidget(old);
     if (!identical(old.controller, widget.controller)) {
       old.controller.dispose();
-      widget.controller.load();
+      unawaited(widget.controller.load());
     }
   }
 
@@ -50,7 +52,8 @@ class _HistoryState extends State<ImportedAdvisoryHistoryScreen> {
               'Historical, unverified answer. Viewing this record does not read project source or contact a model.',
             ),
             if (c.error != null) Text(c.error!),
-            if (saved == null && c.error == null)
+            if (c.loading) const Text('Loading saved advisory answer'),
+            if (!c.loading && saved == null && c.error == null)
               const Text('No saved advisory answer for this folder.'),
             if (saved != null) ...[
               SelectableText('Question: ${saved.question}'),
@@ -88,7 +91,7 @@ class _HistoryState extends State<ImportedAdvisoryHistoryScreen> {
                 ),
             ],
             TextButton(
-              onPressed: c.load,
+              onPressed: c.loading ? null : c.load,
               child: const Text('Reload saved answer'),
             ),
           ],

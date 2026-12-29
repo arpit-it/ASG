@@ -97,7 +97,10 @@ import '../models/html/html_approved_preview_observation.dart';
 
 /// One database/session per application isolate. Original preferences are retained.
 class StudioDatabase
-    implements ModelSettingsRecoveryStorage, DiagnosticHistoryStorage {
+    implements
+        ModelSettingsRecoveryStorage,
+        DiagnosticHistoryStorage,
+        AdvisoryHistoryStorage {
   StudioDatabase._(this.database, this._values, this._recordErrors);
   final Database database;
   final Map<String, String> _values;
@@ -615,6 +618,18 @@ class StudioDatabase
         !key.startsWith(SavedLinkedDartObservationStore.prefix)) {
       throw ArgumentError('Expected a saved diagnostics history key.');
     }
+    await _refreshHistory(key);
+  }
+
+  @override
+  Future<void> refreshAdvisoryHistory(String key) async {
+    if (!key.startsWith(ImportedAdvisoryStore.prefix)) {
+      throw ArgumentError('Expected a saved advisory answer key.');
+    }
+    await _refreshHistory(key);
+  }
+
+  Future<void> _refreshHistory(String key) async {
     // Serialize the read and cache update with commits. Never rewrite a row
     // or use a stale snapshot as a fallback for missing or unreadable history.
     await database.transaction((txn) async {
@@ -627,7 +642,7 @@ class StudioDatabase
         } catch (_) {
           _values.remove(key);
           _recordErrors[key] = const FormatException(
-            'Unreadable diagnostics history.',
+            'Unreadable saved history.',
           );
           return;
         }

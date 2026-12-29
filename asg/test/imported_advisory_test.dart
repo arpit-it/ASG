@@ -103,7 +103,7 @@ Future<ImportedAdvisoryController> controller(
   Duration cleanup = const Duration(seconds: 2),
 }) async {
   await InspectedFolderStore(records).save('/project');
-  return ImportedAdvisoryController(
+  final owner = ImportedAdvisoryController(
     inspection: finding(),
     context: source
         ? capturedSource()
@@ -112,7 +112,9 @@ Future<ImportedAdvisoryController> controller(
     createProvider: (_) => p,
     requestLimit: timeout,
     cleanupLimit: cleanup,
-  )..load();
+  );
+  await owner.load();
+  return owner;
 }
 
 Future<void> tick() => Future<void>.delayed(Duration.zero);
@@ -158,8 +160,9 @@ void main() {
                 maxTokens: config.chatOutputTokens,
               );
             },
-          )..load();
+          );
       active = make(accepted);
+      await active.load();
       final baseline = await snapshot();
       await active.ask('Declined question', confirm: (_) async => false);
       expect(factories, 0);
@@ -213,6 +216,7 @@ void main() {
       db = await databaseFactoryIo.openDatabase(dbPath);
       records = await StudioDatabase.migrate(db, prefs);
       active = make(rejected);
+      await active.load();
       expect(active.saved!.encode(), raw);
       expect(factories, 1);
       expect(rejected.requests, isEmpty);

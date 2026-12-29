@@ -15,6 +15,15 @@ class ImportedAdvisoryStore {
   static const prefix = 'studio.importedAdvisory.v1.';
   static String key(String root) =>
       '$prefix${InspectedFolderStore.workspaceId(root)}';
+
+  /// Snapshot-only adapters have no separate durable read.
+  Future<void>? refresh(String root) {
+    final storage = records;
+    return storage is AdvisoryHistoryStorage
+        ? storage.refreshAdvisoryHistory(key(root))
+        : null;
+  }
+
   ImportedAdvisoryRecord? load(String root) {
     final raw = records.getString(key(root));
     if (raw == null) return null;

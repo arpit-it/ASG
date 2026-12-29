@@ -320,7 +320,8 @@ void main() {
               : LocalModelProvider(config, client: supplied, maxTokens: 512);
         },
         requestLimit: const Duration(minutes: 2),
-      )..load();
+      );
+      await active.load();
       Future<Map<String, String>> snapshot() async => {
         for (final row in await StoreRef<String, String>(
           'records',
@@ -368,7 +369,8 @@ void main() {
           historyRaw: linkedAdvisoryHistory(),
         ),
         createProvider: (_) => throw StateError('Reopen must not dispatch'),
-      )..load();
+      );
+      await active.load();
       expect(active.saved!.encode(), raw);
       expect(await snapshot(), completed);
       expect(factories, 1);
