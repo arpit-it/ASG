@@ -30136,3 +30136,16 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     disable the obsolete action and show guidance beside it at 320 px
     and 2× text. Preserve verified and working outputs. Packaged peer
     Stop, physical reboot and T396 consent remain open.
+
+  - F15-MAC-R2 / #396 and F17-MAC-A1/I1 / #404. PR #1644 at
+    9bd9f523 against e826a14a passed fresh review 6546296674 (COMMENTED).
+    Run 52541029211 passed scope 162558578995, focused 162559667361,
+    Flutter 162561329849 and Python 162561330010. Signed merge a955512a
+    matched tree 98a478a4. Main build 52542757381 passed job 162564516704.
+    See #404 comment 8189059627 for both promotion refusal points, four
+    installed-SDK checks and all 19 live Qwen3.8-27B-4bit cases in 8m16s.
+    Native fixture reopen with a moved folder or missing config.json lost
+    the recovery message on the next poll. Preserve scan and launch advice
+    across preference-only saves, scope it to the same connection and show
+    Retry without clipping local projects at 2× text. Packaged peer Stop,
+    physical reboot and restored Plan consent remain open.

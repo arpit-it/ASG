@@ -996,6 +996,72 @@ void main() {
   }
 
   test(
+    'checkpoint scan format error retains guidance until a repaired retry',
+    () async {
+      final held = host.holdScan = Completer<void>();
+      var trustChecks = 0;
+      recovery.onTrust = () => trustChecks++;
+      final poll = controller.check();
+      await host.scanEntered.future;
+      host.holdScan = null;
+      held.completeError(const FormatException('PRIVATE_PATH/config.json'));
+      await poll;
+
+      final refusal = controller.message;
+      expect(controller.phase, RecoveryPhase.error);
+      expect(refusal, contains('Scan and select'));
+      expect(refusal, isNot(contains('PRIVATE_PATH')));
+      const edited = LocalModelConfig(chatOutputTokens: 512);
+      await settings.save(edited);
+      expect(await controller.permits(edited), isFalse);
+      await controller.check();
+      expect(controller.message, refusal);
+      expect(host.scans, 1);
+      expect(trustChecks, 0);
+      expect(host.starts, 0);
+
+      await controller.retry();
+      expect(host.scans, 2);
+      expect(trustChecks, 1);
+      expect(host.starts, 1);
+      expect(controller.canDispatch(edited), isFalse);
+      connection.report = _ready();
+      expect(await controller.permits(edited), isTrue);
+      expect(host.starts, 1);
+      expect(host.stops, 0);
+    },
+  );
+
+  for (final stop in [false, true]) {
+    test(
+      'obsolete checkpoint scan format error stays retired stop=$stop',
+      () async {
+        final held = host.holdScan = Completer<void>();
+        controller.initialize();
+        final poll = controller.check();
+        await host.scanEntered.future;
+        if (stop) {
+          host.requests.add(null);
+        } else {
+          await settings.save(alias);
+        }
+        host.holdScan = null;
+        held.completeError(const FormatException('PRIVATE_PATH'));
+        await poll;
+        expect(
+          controller.phase,
+          stop ? RecoveryPhase.stopped : RecoveryPhase.checking,
+        );
+        expect(controller.message, isNot(contains('PRIVATE_PATH')));
+        expect(host.starts, 0);
+        await controller.check();
+        expect(host.starts, stop ? 0 : 1);
+        expect(host.scans, stop ? 1 : 2);
+      },
+    );
+  }
+
+  test(
     'offline polls retain checkpoint guidance until explicit retry',
     () async {
       host.missingCheckpoint = true;
@@ -1013,6 +1079,49 @@ void main() {
       expect(controller.message, isNot(refusal));
     },
   );
+
+  for (final edit in const {
+    'chat limit': LocalModelConfig(chatOutputTokens: 512),
+    'prototype preference': LocalModelConfig(disablePrototypeEdits: true),
+  }.entries) {
+    for (final duringPoll in [false, true]) {
+      test(
+        'offline refusal survives ${edit.key} save duringPoll=$duringPoll',
+        () async {
+          host.missingCheckpoint = !duringPoll;
+          recovery.changed = duringPoll;
+          await controller.check();
+          final refusal = controller.message;
+          expect(
+            refusal,
+            contains(duringPoll ? 'Saved runtime changed' : 'Scan and select'),
+          );
+
+          if (duringPoll) {
+            recovery.onIdentity = () => settings.save(edit.value);
+            await controller.check();
+            recovery.onIdentity = null;
+          } else {
+            await settings.save(edit.value);
+          }
+          expect(await controller.permits(edit.value), isFalse);
+          expect(controller.phase, RecoveryPhase.error);
+          expect(controller.message, refusal);
+          expect(host.scans, 1);
+          expect(host.starts, 0);
+          expect(host.stops, 0);
+
+          host.missingCheckpoint = false;
+          recovery.changed = false;
+          await controller.retry();
+          expect(host.starts, 1);
+          connection.report = _ready();
+          expect(await controller.permits(edit.value), isTrue);
+          expect(controller.message, isNot(refusal));
+        },
+      );
+    }
+  }
 
   test(
     'another launch path clears old guidance without a second scan',
@@ -1032,27 +1141,26 @@ void main() {
     },
   );
 
-  for (final changeWorker in [true, false]) {
-    test(
-      'offline polls retain runtime refusal only for same context worker=$changeWorker',
-      () async {
-        recovery.changed = true;
-        await controller.check();
-        final refusal = controller.message;
-        expect(refusal, contains('Saved runtime changed'));
-        await controller.check();
-        expect(controller.message, refusal);
-        if (changeWorker) {
-          host.serviceIdentity = Object();
-        } else {
-          await settings.save(alias);
-        }
-        await controller.check();
-        expect(controller.message, isNot(refusal));
-        expect(host.scans, 1);
-        expect(host.starts, 0);
-      },
-    );
+  for (final change in ['worker', 'endpoint', 'model']) {
+    test('offline polls retire runtime refusal when $change changes', () async {
+      recovery.changed = true;
+      await controller.check();
+      final refusal = controller.message;
+      expect(refusal, contains('Saved runtime changed'));
+      await controller.check();
+      expect(controller.message, refusal);
+      if (change == 'worker') {
+        host.serviceIdentity = Object();
+      } else {
+        await settings.save(
+          change == 'endpoint' ? alias : const LocalModelConfig(model: 'other'),
+        );
+      }
+      await controller.check();
+      expect(controller.message, isNot(refusal));
+      expect(host.scans, 1);
+      expect(host.starts, 0);
+    });
   }
 
   test(
@@ -1415,12 +1523,36 @@ void main() {
   });
 
   test(
+    'failed launch cannot attach guidance to a replacement worker',
+    () async {
+      host.fail = true;
+      host.onStart = () => host.serviceIdentity = Object();
+      await controller.check();
+      expect(controller.message, isNot(contains('Python')));
+      expect(controller.canDispatch(_config), isFalse);
+      await controller.check();
+      expect(host.starts, 1);
+      expect(host.stops, 0);
+    },
+  );
+
+  test(
     'failed launch is bounded and hides private details until explicit retry',
     () async {
       host.fail = true;
       await controller.check();
       expect(controller.phase, RecoveryPhase.error);
       expect(controller.message, isNot(contains('PRIVATE_PATH')));
+      final guidance = controller.message;
+      expect(guidance, contains('Python'));
+      await controller.check();
+      expect(controller.message, guidance);
+      await settings.save(const LocalModelConfig(chatOutputTokens: 512));
+      expect(
+        await controller.permits(const LocalModelConfig(chatOutputTokens: 512)),
+        isFalse,
+      );
+      expect(controller.message, guidance);
       await controller.check();
       expect(host.starts, 1);
       host.fail = false;
