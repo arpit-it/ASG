@@ -30175,3 +30175,16 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     check. Preserve the saved model but withhold success if another window
     stops the worker or the final check fails. Packaged peer Stop, physical
     reboot and consent for the restored Plan remain open.
+
+  - F15-MAC-R2/R3 / #396 and F17-MAC-I1/A1 / #404. PR #1647 at
+    05abe71f against cb46bf48 passed fresh review 6547852403 (COMMENTED).
+    Run 52562631457 passed scope 162633584912, focused 162635012436,
+    Flutter 162636965769 and Python 162636965786. Signed merge da49d8e9
+    matched tree c3224382. Main run 52564167053 passed job 162638943885.
+    See #396 comment 8192381362 for 19 live Qwen3.8-27B-4bit cases in
+    7m40s, three Ask processes and four native project reopen checks with
+    a peer Stop during inventory. Interrupted candidate verification still
+    offered Verify before resolution and displayed verifying after confirmed
+    acknowledgement. Reconcile the matching result, separate live work
+    from unresolved history and require fresh consent without replay.
+    Packaged peer Stop, physical reboot and restored Plan consent remain open.
