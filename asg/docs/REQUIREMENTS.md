@@ -43795,3 +43795,16 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     verify the service before reporting failure. Keep deliberate Stop,
     manual retry and model checks intact. Packaged peer Stop, a physical
     reboot and T396 Plan consent remain separate acceptance items.
+
+  - F15-MAC-R2/R3 and F17-MAC-I1 / #396. PR #1631 at 64a0ebf4
+    against ebbea0ff passed fresh review 6543007250 (COMMENTED). Run
+    52494386127 passed scope 162400290807, focused 162401385532, Python
+    162402965979 and Flutter 162402966096. Signed merge b7d158b2 matched
+    tree 0da35b4e. Post-merge builds passed in 52495860230, job
+    162405229467. All 19 MLX cases passed in 8m20s. See #396 comment
+    8181722046. Two cold opens with isolated bridge fixtures loaded one
+    backend without a false error, but the second waited 12.39 seconds.
+    End a losing launch promptly on a verified peer status. Require
+    separate reconnect for control. Unanswered stale receipts must not
+    prevent startup. Keep packaged peer Stop, cold launch, reboot and
+    the separate T396 approval pending.

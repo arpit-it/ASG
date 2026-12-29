@@ -268,6 +268,136 @@ signal.pause()
     skip: !Platform.isMacOS && !Platform.isLinux,
   );
 
+  for (final loading in [true, false]) {
+    final phase = loading ? 'loading' : 'ready';
+    test(
+      'a live $phase peer ends the losing launch without transferring control',
+      () async {
+        final root = await Directory.systemTemp.createTemp('asg-contender-');
+        addTearDown(() => root.delete(recursive: true));
+        final port = await _reservePort();
+        // Exercise the private control channel on both Linux and macOS.
+        // No model, platform-specific runtime setup or inference handler.
+        for (final name in ['qwen_server.py', 'qwen_backends.py']) {
+          await File('tools/$name').copy('${root.path}/$name');
+        }
+        final script = await File('${root.path}/peer.py').writeAsString("""
+import os, signal, sys
+from pathlib import Path
+signal.signal(signal.SIGALRM, signal.default_int_handler)
+signal.alarm(20)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from qwen_server import ThreadingHTTPServer, _managed_control
+server = ThreadingHTTPServer(('127.0.0.1', $port), None)
+ready = _managed_control(server, os.environ.pop('ASG_MANAGED_RUNTIME_KEY'), $port)
+if sys.argv[1] == 'ready':
+    ready.set()
+signal.pause()
+""");
+        final closed = Completer<void>();
+        final owner = ManagedRuntimeNative(
+          port,
+          () async => root,
+          (_) {},
+          () => closed.complete(),
+        );
+        addTearDown(() async {
+          if (owner.ownsProcess) await owner.stop();
+        });
+        final unexpected = File('${root.path}/duplicate');
+        Future<ManagedRuntimeNative> loseLaunch(void Function() onStop) async {
+          final contender = ManagedRuntimeNative(
+            port,
+            () async => root,
+            (_) {},
+            onStop,
+          );
+          // Record even a short-lived duplicate interpreter. It could
+          // otherwise bind after Stop frees the port.
+          await expectLater(
+            contender
+                .start('/usr/bin/python3', [
+                  '-I',
+                  '-S',
+                  '-B',
+                  '-c',
+                  'import sys; open(sys.argv[1], "w").close()',
+                  unexpected.path,
+                ])
+                .timeout(const Duration(seconds: 5)),
+            throwsStateError,
+          );
+          expect(contender.ownsProcess, isFalse);
+          expect(contender.identity, isNull);
+          await expectLater(contender.stop(), throwsStateError);
+          return contender;
+        }
+
+        var stops = 0;
+        var delayedStops = 0;
+        final starting = owner.start('/usr/bin/python3', [
+          '-I',
+          '-S',
+          '-B',
+          script.path,
+          phase,
+        ]);
+        final concurrent = loseLaunch(() => delayedStops++);
+        await starting;
+        final delayed = await concurrent;
+        final record = File('${root.path}/managed-$port/service.json');
+        final original = await record.readAsString();
+        final contender = await loseLaunch(() => stops++);
+        expect(await record.readAsString() == original, isTrue);
+        expect(await unexpected.exists(), isFalse);
+        expect(stops, 0);
+        expect(delayedStops, 0);
+
+        // Only the ordinary reconnect can restore this peer's control.
+        await contender.restoreOwnership();
+        expect(contender.ownsProcess, isTrue);
+        expect(contender.loading, loading);
+        await contender.stop();
+        await closed.future.timeout(const Duration(seconds: 8));
+        expect(stops, 1);
+        expect(owner.ownsProcess, isFalse);
+
+        // The other window has observed this session but has not yet
+        // reconnected. Its first poll must still see the deliberate Stop,
+        // even if a fresh window already started a replacement.
+        final replacement = ManagedRuntimeNative(
+          port,
+          () async => root,
+          (_) {},
+          () {},
+        );
+        addTearDown(() async {
+          if (replacement.ownsProcess) await replacement.stop();
+        });
+        if (loading) {
+          await replacement.start('/usr/bin/python3', [
+            '-I',
+            '-S',
+            '-B',
+            script.path,
+            'ready',
+          ]);
+        }
+        await delayed.restoreOwnership();
+        expect(delayedStops, 1);
+        expect(delayed.ownsProcess, isFalse);
+        expect(delayed.identity, isNull);
+        await expectLater(delayed.stop(), throwsStateError);
+        expect(replacement.ownsProcess, loading);
+        if (loading) await replacement.stop();
+        await delayed.restoreOwnership();
+        expect(delayedStops, 1);
+        expect(delayed.ownsProcess, isFalse);
+      },
+      skip: !Platform.isMacOS && !Platform.isLinux,
+    );
+  }
+
   test(
     'worker loss triggers one replacement and Stop lasts until a fresh launch',
     () async {
