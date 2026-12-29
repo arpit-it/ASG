@@ -32,6 +32,7 @@ class LiveResponseModelProvider extends LocalModelProvider {
   LiveResponseModelProvider(
     super.config, {
     required super.maxTokens,
+    super.checkpointChat,
     super.client,
     super.idleTimeout,
     super.totalTimeout,

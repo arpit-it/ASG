@@ -150,6 +150,7 @@ void main() {
               config,
               client: client,
               maxTokens: config.chatOutputTokens,
+              checkpointChat: config.checkpointChat,
             );
           },
         );
@@ -242,7 +243,8 @@ void main() {
           expect(reply.content == answer, isTrue);
           expect(reply.modelRequest?.model, liveModelId);
           expect(reply.modelRequest?.responseModel, liveModelId);
-          expect(reply.modelRequest?.outputTokens, settings.chatOutputTokens);
+          expect(reply.modelRequest?.checkpointChat, isTrue);
+          expect(reply.modelRequest?.outputTokens, 0);
           await checkRows(db);
         } finally {
           controller.dispose();
@@ -341,6 +343,9 @@ void main() {
         final body = jsonDecode(request.body) as Map<String, dynamic>;
         expect(body['model'], liveModelId);
         expect(body['stream'], isTrue);
+        expect(request.headers['x-asg-chat-context'], 'checkpoint');
+        expect(body.containsKey('max_tokens'), isFalse);
+        expect(body.containsKey('max_completion_tokens'), isFalse);
         final partial = firstBody == null && retry != null;
         firstBody ??= request.body;
         expect(request.body == firstBody, isTrue);
@@ -361,7 +366,10 @@ void main() {
         return http.Response(
           '${wire}data: [DONE]\n\n',
           200,
-          headers: {'content-type': 'text/event-stream'},
+          headers: {
+            'content-type': 'text/event-stream',
+            'x-asg-chat-context': 'checkpoint',
+          },
         );
       }),
     );

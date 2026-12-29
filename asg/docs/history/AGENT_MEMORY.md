@@ -30280,3 +30280,35 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     30 seconds without an authenticated ASG heartbeat. A model-free process
     exited and released its listener after 30.079 seconds. Real packaged
     quit and reconnect with the updated bridge remain to be verified.
+
+  - F15-MAC-R3 and F17-MAC-I1 / #396. Fresh COMMENTED reviews, required
+    CI jobs and successful main builds for the preceding changes.
+    - #1655 checkpoint chat and lifecycle at 88b6c20d against b67e4beb.
+      Review 6551154150. CI 52609509911 passed jobs
+      162795809540, 162797136620, 162800415685, 162800415774.
+      Signed merge da151f43 matched tree a727a6c4.
+      Main builds 52610965560 passed job 162800801538.
+    - #1656 prototype input at 503ddea9 against da151f43.
+      Review 6551264958. CI 52611537012 passed jobs
+      162802752113, 162803838045, 162805919680, 162805919728.
+      Signed merge f70e463d matched tree d18ad8db.
+      Main builds 52612602980 passed job 162806484149.
+    - #1657 MLX expiry at d1099e50 against f70e463d.
+      Review 6551395622. CI 52613579101 passed jobs
+      162809771108, 162811085870, 162812248607, 162812248700.
+      Signed merge 3f76dc32 matched tree a57a1f0c.
+      Main builds 52614468111 passed job 162812832763.
+    The configured macOS test app on #1655 launched MLX on an empty port,
+    reused the worker on quick relaunch and restored the project. Shutdown
+    followed quit by 28.38 seconds with a three-second heartbeat interval.
+    On 3f76dc32, independent Dart clients with the packaged bridge and no
+    model retained the worker through a peer exit and reconnect. Final
+    abrupt disconnect to shutdown took 30.048 seconds. Peer Stop during
+    loading was observed. Packaged multi-window and reboot checks remain.
+    The Ask live harness now checks managed checkpoint mode across Stop,
+    retry and database reopen. Fixed-budget operations remain separate.
+    On the Mac with Qwen3.8-27B-4bit, MLX/Metal and the already running
+    bridge 1583dd3c, all three Ask scenarios passed in ask_live_test.dart
+    with ASG_REAL_INFERENCE=true. Ordinary Ask, Stop/retry and reopen/retry
+    each streamed 203 updates and restored the exact 833-character answer.
+    This verifies the client against that bridge, not #1657 live startup.
