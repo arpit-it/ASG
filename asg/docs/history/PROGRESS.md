@@ -41646,3 +41646,17 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     and incomplete-output flags without copying command text or changing
     stored observations. T396 consent, packaged Stop, cold launch and
     physical reboot remain open.
+
+  - F15-MAC-R2/R3 and F17-MAC-A1/I1 / #396 and #404. PR #1636 at
+    8cec74e1 against 2505c18f passed review 6544416703 (COMMENTED).
+    Run 52515299627 passed scope 162470887505, focused 162471745736,
+    Flutter 162473338023 and Python 162473338005. Signed merge 0d2f1ea7
+    matched tree 62777813. Main run 52516698166 passed job 162475594042.
+    All 19 live cases on Qwen3.8-27B-4bit MLX/Metal passed in 6m55s.
+    See #404 comment 8184950893 for the matrix and four command outcomes
+    preserved across separate history readers. Changing the chat limit
+    while another window starts can hide its Stop. Reproduced duplicate
+    launches with ready and loading workers during health or port checks.
+    Preserve verified peer evidence for the same model and endpoint while
+    requiring current settings for readiness and launch. Packaged peer Stop,
+    cold start, physical reboot and T396 consent remain open.

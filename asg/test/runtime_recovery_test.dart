@@ -101,10 +101,10 @@ class _Recovery implements RuntimeRecovery {
   bool invalidInterpreter = false;
   void Function()? onTrust;
   Future<void> Function()? onIdentity;
-  void Function()? onPortCheck;
+  FutureOr<void> Function()? onPortCheck;
   @override
   Future<bool> portAvailable() async {
-    onPortCheck?.call();
+    await onPortCheck?.call();
     return available;
   }
 
@@ -1285,6 +1285,46 @@ void main() {
     },
   );
 
+  for (final stage in ['ready health', 'health timeout', 'port probe']) {
+    for (final change in const {
+      'chat limit': LocalModelConfig(chatOutputTokens: 512),
+      'endpoint': LocalModelConfig(baseUrl: 'http://127.0.0.1:9001/v1'),
+      'model': LocalModelConfig(model: 'other'),
+    }.entries) {
+      test(
+        'only the same peer can preserve Stop when ${change.key} changes during $stage',
+        () async {
+          var observed = false;
+          host.onObserve = () async => observed = true;
+          if (stage == 'port probe') {
+            recovery.available = false;
+            recovery.onPortCheck = () => settings.save(change.value);
+            await controller.check();
+          } else {
+            if (stage == 'ready health') connection.report = _ready();
+            final held = connection.waiting = Completer<void>();
+            final poll = controller.check();
+            await connection.entered.future;
+            await settings.save(change.value);
+            held.complete();
+            await poll;
+          }
+
+          expect(observed, change.key == 'chat limit');
+          expect(controller.message, contains('connection changed'));
+          expect(controller.canDispatch(_config), isFalse);
+          expect(
+            controller.canDispatch(change.value),
+            change.key == 'endpoint',
+          );
+          expect(host.ownsProcess, isFalse);
+          expect(host.scans, 0);
+          expect(host.starts, 0);
+        },
+      );
+    }
+  }
+
   test(
     'first peer observation discards a stale port error after settings change',
     () async {
@@ -1318,7 +1358,9 @@ void main() {
     'first peer observation retains Stop evidence during setup contention',
     () async {
       recovery.available = false;
-      recovery.onPortCheck = () => host.working = true;
+      recovery.onPortCheck = () {
+        host.working = true;
+      };
       var observed = false;
       host.onObserve = () async => observed = true;
       await controller.check();
