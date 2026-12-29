@@ -29902,3 +29902,17 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     6541601890 was COMMENTED. Run 52474174680 blocked merge when Chrome
     failed three cases in job 162333572329. Let the refusal finish on
     the browser event loop before advancing the widget test clock.
+
+  - F15-MAC-R1/R2 and F17-MAC-I1 / #396. PR #1626 at 1d7aa020
+    passed fresh local review (6541715092 COMMENTED). Run 52475955116
+    passed scope 162338627388, focused 162339501005, Flutter 162340937829
+    and Python 162340937781. Signed main 28b4bc7b matched the tested tree.
+    Main builds passed in 52476987608, job 162342016431. All 18 live
+    MLX cases passed on 1d7aa020 in 396s. A separate three-process Ask
+    check observed 0/1/0 model requests on refusal, explicit Retry and
+    reopen. Four installed SDK cases passed. On 28b4bc7b, connecting
+    elsewhere after or during Stop could silently re-enable startup.
+    Preserve Stop until a verified managed reconnect or manual start.
+    The new Ask test reopens native storage in one process and checks
+    admission before sending. Packaged UI, cold launch, peer Stop,
+    reboot and separate Plan consent remain open.
