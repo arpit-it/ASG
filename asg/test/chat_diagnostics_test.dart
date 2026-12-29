@@ -86,6 +86,71 @@ void main() {
       controller.dispose();
     },
   );
+  for (final lateRefusal in [false, true]) {
+    test(
+      'unready chat keeps the prompt until a new send, late=$lateRefusal',
+      () async {
+        final previous = LocalModelProvider.admission;
+        addTearDown(() => LocalModelProvider.admission = previous);
+        var ready = false;
+        LocalModelProvider.admission = (
+          permits: (_) async => ready || lateRefusal,
+          canDispatch: (_) => ready || !lateRefusal,
+        );
+        final store = ConversationStore.fromPreferences(
+          await SharedPreferences.getInstance(),
+        );
+        var requests = 0;
+        ChatController openChat() => ChatController(
+          project,
+          openStore: () async => store,
+          createProvider: (config) => LocalModelProvider(
+            config,
+            client: MockClient((_) async {
+              requests++;
+              return http.Response(
+                '{"choices":[{"message":{"content":"Recovered"},"finish_reason":"stop"}]}',
+                200,
+              );
+            }),
+          ),
+        );
+
+        final chat = openChat();
+        await chat.load();
+        expect(await chat.send('private-message'), isTrue);
+        expect(requests, 0);
+        expect(store.load(project.id).single.content, 'private-message');
+        expect(chat.draftResponse, isEmpty);
+        expect(chat.hasUnsavedResponse, isFalse);
+        expect(chat.requestDiagnostic, contains('No prompt was sent'));
+        expect(chat.requestDiagnostic, isNot(contains('discarded')));
+        expect(chat.error, contains('Runtime setup'));
+        expect(chat.error, contains('follow-up'));
+        expect(
+          '${chat.error} ${chat.requestDiagnostic}',
+          isNot(contains('private-')),
+        );
+        chat.dispose();
+
+        ready = true;
+        final reopened = openChat();
+        addTearDown(reopened.dispose);
+        await reopened.load();
+        expect(reopened.messages.single.content, 'private-message');
+        expect(requests, 0);
+        expect(await reopened.send('follow-up'), isTrue);
+        expect(requests, 1);
+        expect(reopened.error, isNull);
+        expect(store.load(project.id).map((m) => m.content), [
+          'private-message',
+          'follow-up',
+          'Recovered',
+        ]);
+      },
+    );
+  }
+
   for (final status in [429, 503]) {
     test(
       'chat preserves the message and waits for a new send after HTTP $status',

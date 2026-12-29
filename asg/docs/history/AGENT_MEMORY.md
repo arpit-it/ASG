@@ -29845,3 +29845,15 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     57 once. Ask described a blocked send as a possible timeout. Explain
     the readiness failure, retain the question and offer explicit retry.
     Cold restart, peer Stop, reboot and Planner consent remain pending.
+
+  - F15-MAC-R1/R2 / #396. PR #1622 at c7e474f0 passed fresh local
+    review (6540467975 COMMENTED). Run 52456150000 passed scope
+    162273737774, focused 162274557798, Flutter 162276118257 and
+    Python 162276118247. Signed main ea033464 matched the tested tree.
+    Post-merge builds passed in 52457369685, job 162277735784. All 18
+    live MLX cases passed on the PR head in 7 min 59 s. Ask now explains
+    a blocked send. On this merge, Discuss reported a discarded reply
+    and fixed probes suggested a streaming API failure before any POST.
+    Retain the saved message or observation, explain runtime readiness
+    and wait for an explicit follow-up or retest. Cold restart, peer Stop,
+    reboot and Planner consent remain open.

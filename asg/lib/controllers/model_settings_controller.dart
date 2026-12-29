@@ -450,6 +450,9 @@ class ModelSettingsController extends BaseController {
       'The test reply was truncated at the model’s output limit. '
           'This test requests up to ${ModelTestObservation.outputTokens} output tokens '
           'regardless of chat settings. Retry the test or choose another model.',
+    ModelNotReadyFailure() =>
+      'The local runtime is not ready. No test prompt was sent. '
+          'Check the model, checkpoint and device in Runtime setup, then retry the test.',
     ModelBusyFailure() =>
       'Connection test failed. ${ModelBusyFailure.guidance}',
     TimeoutException() =>
