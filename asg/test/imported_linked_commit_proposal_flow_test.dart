@@ -31,9 +31,148 @@ import 'imported_linked_commit_source_controller_test.dart'
 import 'imported_linked_commit_context_test.dart' show planningInspection;
 import 'imported_linked_commit_proposal_record_test.dart'
     show linkedPreviewRecord;
+import 'imported_linked_commit_proposal_test.dart' show contextWithText;
+import 'saved_dart_observation_native_test.dart' show nativeRows;
+
+import 'package:asg/services/advisory_plan_draft_store.dart';
+
+import 'advisory_plan_draft_store_test.dart' show draftFixture;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  for (final revoked in [true, false]) {
+    test(
+      'active comparison preserves newly saved history; approval revoked=$revoked',
+      () async {
+        final root = await Directory.systemTemp.createTemp(
+          'comparison-active-',
+        );
+        addTearDown(() => root.delete(recursive: true));
+        final db = await databaseFactoryIo.openDatabase('${root.path}/app.db');
+        addTearDown(db.close);
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final writer = await StudioDatabase.migrate(db, prefs);
+        final f = draftFixture();
+        for (final e in f.records.values.entries) {
+          await writer.setString(e.key, e.value);
+        }
+        final reader = await StudioDatabase.migrate(db, prefs);
+        final context = contextWithText('void main() {}\n');
+        final inspection = planningInspection();
+        ImportedLinkedCommitProposalController open(StudioDatabase d) {
+          final c = ImportedLinkedCommitProposalController(
+            inspection: inspection,
+            context: context,
+            store: ImportedLinkedCommitProposalStore(d),
+          );
+          addTearDown(c.dispose);
+          return c;
+        }
+
+        final a = open(reader), b = open(writer);
+        await a.load();
+        await a.preview('lib/main.dart', '// first local edit\n');
+        expect(a.canSave, true);
+        final stale = a.proposal!;
+        await b.load();
+        await b.preview('lib/main.dart', '// second edit\n');
+        expect(b.canSave, true);
+        await b.save(b.proposal!);
+        expect(b.error, isNull);
+        final expected = b.saved!.encode();
+        if (revoked) {
+          final drafts = AdvisoryPlanDraftStore(writer);
+          final selected = await drafts.prepare(inspection, f.answer, () {});
+          final draft = await drafts.save(selected, () {});
+          expect(draft.approved, false);
+        }
+        final before = await nativeRows(db);
+        await a.save(stale);
+        expect(a.error, isNotNull);
+        expect(await nativeRows(db), before);
+        await a.load();
+        expect(a.canSave, false);
+        expect(a.stale, true);
+        await a.save(stale);
+        expect(await nativeRows(db), before);
+        expect(
+          a.historyError,
+          isNull,
+          reason: 'Reload must recover current saved comparison with or without active plan',
+        );
+        expect(a.saved?.encode() == expected, true);
+        expect(a.canPreview, !revoked);
+      },
+    );
+  }
+  final previous = linkedPreviewRecord();
+  final next = linkedPreviewRecord(
+    context: contextWithText('void main() {}\n'),
+  );
+  const corrupt = 'malformed comparison';
+  for (final (change, initial, updated) in [
+    ('first save', null, next.encode()),
+    ('replacement', previous.encode(), next.encode()),
+    ('deletion', previous.encode(), null),
+    ('repair', corrupt, next.encode()),
+    ('corruption', previous.encode(), corrupt),
+  ]) {
+    test(
+      'linked history reload reflects peer $change without authority',
+      () async {
+        final temp = await Directory.systemTemp.createTemp('asg-linked-peer-');
+        addTearDown(() => temp.delete(recursive: true));
+        final db = await databaseFactoryIo.openDatabase('${temp.path}/app.db');
+        addTearDown(db.close);
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final writer = await StudioDatabase.migrate(db, prefs);
+        final key = ImportedLinkedCommitProposalStore.key(previous.root);
+        final row = StoreRef<String, String>('records').record(key);
+        Future<void> replace(String? value) async {
+          if (value == null) {
+            await row.delete(db);
+          } else if (value == corrupt) {
+            await row.put(db, corrupt);
+          } else {
+            await writer.setString(key, value);
+          }
+        }
+
+        if (initial != null) await replace(initial);
+        final reader = await StudioDatabase.migrate(db, prefs);
+        final history = ImportedLinkedCommitProposalController.history(
+          root: previous.root,
+          store: ImportedLinkedCommitProposalStore(reader),
+        );
+        addTearDown(history.dispose);
+        await history.load();
+        expect(history.historyError != null, initial == corrupt);
+        expect(history.saved?.encode(), initial == corrupt ? null : initial);
+
+        await replace(updated);
+        final before = await nativeRows(db);
+        expect(before[key], updated);
+        await history.load();
+        if (updated == corrupt) {
+          expect(history.historyError, isNotNull);
+          expect(history.saved?.encode(), previous.encode());
+        } else {
+          expect(history.historyError, isNull);
+          expect(history.error, isNull);
+          expect(history.saved?.encode(), updated);
+        }
+        expect(history.canPreview, isFalse);
+        expect(history.canSave, isFalse);
+        await history.preview('lib/main.dart', 'void main() {}\n');
+        expect(history.proposal, isNull);
+        await history.save(previous.proposal);
+        expect(await nativeRows(db), before);
+      },
+    );
+  }
+
   test('actual database reopen retains linked comparison but new read requires fresh plan and explicit new preview save', () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();

@@ -102,7 +102,8 @@ class StudioDatabase
         ModelSettingsRecoveryStorage,
         DiagnosticHistoryStorage,
         AdvisoryHistoryStorage,
-        ImportedPlanHistoryStorage {
+        ImportedPlanHistoryStorage,
+        LinkedComparisonStorage {
   StudioDatabase._(this.database, this._values, this._recordErrors);
   final Database database;
   final Map<String, String> _values;
@@ -635,6 +636,14 @@ class StudioDatabase
   Future<void> refreshImportedPlan(String key) async {
     if (!key.startsWith(ImportedPlanStore.prefix)) {
       throw ArgumentError('Expected an imported plan key.');
+    }
+    await _refreshHistory(key);
+  }
+
+  @override
+  Future<void> refreshLinkedComparison(String key) async {
+    if (!key.startsWith(ImportedLinkedCommitProposalStore.prefix)) {
+      throw ArgumentError('Expected a linked comparison key.');
     }
     await _refreshHistory(key);
   }

@@ -30230,3 +30230,14 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     and pinned review inputs. Existing review consent cannot transfer to
     a replacement. Packaged peer Stop, reboot and separate consent for
     the restored Plan remain pending.
+
+  - F17-MAC-A1 / #404. PR #1651 refreshed plan approval. Review
+    6549223967 was COMMENTED on e0ec9fcf against b2167bf5. CI 52581932670
+    passed scope 162700802979, focused 162702224793, Flutter 162704039475
+    and Python 162704039559. Signed merge bac05d11 matched tree 4e58fdeb.
+    Main build 52583426843 passed job 162705998597. See #404 comment
+    8195338508 for the 19 live cases and 291 planning regressions.
+    Refresh linked comparison history under the existing lease and read
+    the plan separately for active review. Six peer reload failures now
+    pass locally. Preserve prior history on corruption and refuse stale
+    saves. Packaged peer Stop, reboot and restored Plan consent remain open.
