@@ -470,7 +470,6 @@ class _ProjectWorkspaceState extends State<_FlutterProjectWorkspace> {
                   enabled: !controller.busy && controller.definition != null,
                   minLines: 2,
                   maxLines: 5,
-                  maxLength: 2000,
                   decoration: const InputDecoration(
                     hintText: 'For example: add a counter and change the theme to green',
                     border: OutlineInputBorder(),

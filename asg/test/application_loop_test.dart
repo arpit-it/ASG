@@ -473,25 +473,21 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    final instruction = "${'Context ' * 260}Add a counter";
     await tester.enterText(
       find.byWidgetPredicate(
         (widget) =>
             widget is TextField &&
             widget.decoration?.hintText?.startsWith('For example:') == true,
       ),
-      'Add a counter',
+      instruction,
     );
     await tester.tap(find.text('Apply instruction'));
     await tester.pumpAndSettle();
+    expect(c.messages.where((m) => m.role == 'user').last.content, instruction);
     expect(find.text('Live · v2'), findsOneWidget);
     expect(find.text('My count'), findsOneWidget);
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is SelectableText && widget.data == 'Added a counter',
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('Added a counter', findRichText: true), findsOneWidget);
   });
   testWidgets('phone workspace switches between chat and preview', (
     tester,
