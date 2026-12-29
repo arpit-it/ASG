@@ -93,19 +93,23 @@ class _Recovery implements RuntimeRecovery {
   bool available = true, changed = false, fingerprint = true;
   bool invalidInterpreter = false;
   void Function()? onTrust;
+  Future<void> Function()? onIdentity;
   @override
   Future<bool> portAvailable() async => available;
   @override
   Future<RuntimeLaunchIdentity?> identity(String model) async {
+    await onIdentity?.call();
     final value = launch;
     return value == null ? null : (setup: value, hasFingerprint: fingerprint);
   }
 
   @override
   Future<RuntimeSetup?> trusted(String model) async {
+    // Trust validates a snapshot while another instance may edit the record.
+    final snapshot = changed || !fingerprint ? null : launch;
     onTrust?.call();
     if (invalidInterpreter) throw const FormatException('PRIVATE_PATH');
-    return changed || !fingerprint ? null : launch;
+    return snapshot;
   }
 
   @override
@@ -866,6 +870,75 @@ void main() {
     expect(host.scans, 1);
     expect(host.starts, 0);
   });
+
+  for (final change in <String, void Function()>{
+    'record removed': () => recovery.launch = null,
+    'fingerprint revoked': () => recovery.fingerprint = false,
+    'interpreter': () => recovery.launch = RuntimeSetup(
+      modelPath: _saved.modelPath,
+      python: '/other/python',
+      backend: _saved.backend,
+    ),
+    'checkpoint': () => recovery.launch = RuntimeSetup(
+      modelPath: '/other/${_config.model}',
+      python: _saved.python,
+      backend: _saved.backend,
+    ),
+    'backend': () => recovery.launch = RuntimeSetup(
+      modelPath: _saved.modelPath,
+      python: _saved.python,
+      backend: RuntimeBackend.torch,
+    ),
+  }.entries) {
+    test(
+      'launch verification refuses a stale snapshot: ${change.key}',
+      () async {
+        recovery.onTrust = change.value;
+        await controller.check();
+        expect(host.starts, 0);
+        expect(controller.phase, RecoveryPhase.error);
+        expect(controller.message, contains('Saved runtime changed'));
+
+        recovery.onTrust = null;
+        recovery.launch = _saved;
+        recovery.fingerprint = true;
+        await controller.check();
+        expect(host.starts, 0);
+        await controller.retry();
+        expect(host.starts, 1);
+        connection.report = _ready();
+        expect(await controller.permits(_config), isTrue);
+        expect(host.starts, 1);
+      },
+    );
+  }
+
+  for (final fail in [false, true]) {
+    test(
+      'superseded launch verification preserves one attempt fail=$fail',
+      () async {
+        recovery.onTrust = () {
+          recovery.onIdentity = () async {
+            await settings.save(alias);
+            if (fail) throw StateError('PRIVATE_PATH');
+          };
+        };
+        await controller.check();
+        expect(host.starts, 0);
+        expect(controller.phase, RecoveryPhase.checking);
+        expect(controller.message, isNot(contains('PRIVATE_PATH')));
+
+        recovery.onTrust = null;
+        recovery.onIdentity = null;
+        await Future.wait([controller.check(), controller.check()]);
+        expect(host.scans, 2);
+        expect(host.starts, 1);
+        connection.report = _ready();
+        expect(await controller.permits(alias), isTrue);
+        expect(host.starts, 1);
+      },
+    );
+  }
 
   test('a superseded scan leaves one startup for the new connection', () async {
     final held = host.holdScan = Completer<void>();

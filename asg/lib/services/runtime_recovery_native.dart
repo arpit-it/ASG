@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:path_provider/path_provider.dart';
 
 import '../models/local_model_config.dart';
@@ -130,11 +131,7 @@ class NativeRuntimeRecovery implements RuntimeRecovery {
   Future<RuntimeLaunchIdentity?> identity(String model) =>
       _read(model, verify: false);
 
-  Future<RuntimeLaunchIdentity?> _read(
-    String model, {
-    required bool verify,
-  }) async {
-    final file = await _file();
+  Future<List<int>?> _recordBytes(File file) async {
     final type = await FileSystemEntity.type(file.path, followLinks: false);
     if (type == FileSystemEntityType.notFound) return null;
     if (type != FileSystemEntityType.file ||
@@ -142,10 +139,17 @@ class NativeRuntimeRecovery implements RuntimeRecovery {
         await file.length() > 65536) {
       throw const FormatException('Invalid launch record.');
     }
-    final record = decodeUniqueJsonBytes(
-      await file.readAsBytes(),
-      allowLeadingBom: true,
-    );
+    return file.readAsBytes();
+  }
+
+  Future<RuntimeLaunchIdentity?> _read(
+    String model, {
+    required bool verify,
+  }) async {
+    final file = await _file();
+    final bytes = await _recordBytes(file);
+    if (bytes == null) return null;
+    final record = decodeUniqueJsonBytes(bytes, allowLeadingBom: true);
     if (record is! Map<String, dynamic>) {
       throw const FormatException('Invalid launch record.');
     }
@@ -165,6 +169,11 @@ class NativeRuntimeRecovery implements RuntimeRecovery {
     if (launch.backend == RuntimeBackend.auto ||
         !Directory(launch.modelPath).isAbsolute ||
         (verify && fingerprint != await _fingerprint(launch))) {
+      throw const FormatException('Managed runtime changed.');
+    }
+    // Another instance may replace the launch during the executable read.
+    // Identical paths need not mean the same saved authorization.
+    if (verify && !listEquals(bytes, await _recordBytes(file))) {
       throw const FormatException('Managed runtime changed.');
     }
     return (setup: launch, hasFingerprint: fingerprint != null);

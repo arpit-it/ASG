@@ -9,6 +9,67 @@ import 'package:asg/services/runtime_recovery_native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  for (final change in ['replace', 'remove']) {
+    test(
+      'pending interpreter verification refuses launch record changes ($change)',
+      () async {
+        final root = await Directory.systemTemp.createTemp('asg-launch-');
+        addTearDown(() => root.delete(recursive: true));
+        final python = File('${root.path}/python');
+        final setup = RuntimeSetup(
+          python: python.path,
+          modelPath: await root.resolveSymbolicLinks(),
+        );
+        final recovery = NativeRuntimeRecovery(() async => root);
+        final record = File('${root.path}/managed-launch-v1.json');
+        final other = File('${root.path}/other-launch');
+        Future<void> remember(String version) async {
+          await python.writeAsString(version);
+          await recovery.remember(
+            setup,
+            'fixture',
+            LoadedRuntimeDevice.mlxMetal,
+          );
+        }
+
+        await remember('other');
+        await record.rename(other.path);
+        await remember('selected');
+        expect((await recovery.trusted('fixture'))?.python, python.path);
+
+        // The paths and backend stay the same. Another app replaces the
+        // launch record after it is read but before verification completes.
+        var replaced = false;
+        final result = IOOverrides.runZoned(
+          () => recovery.trusted('fixture'),
+          createFile: (path) {
+            if (path == record.path) return record;
+            expect(path, python.path);
+            if (!replaced) {
+              if (change == 'remove') {
+                record.deleteSync();
+              } else {
+                other.renameSync(record.path);
+              }
+              replaced = true;
+            }
+            return python;
+          },
+        );
+        await expectLater(result, throwsFormatException);
+        expect(replaced, isTrue);
+        if (change == 'remove') {
+          expect(await recovery.trusted('fixture'), isNull);
+        } else {
+          await expectLater(recovery.trusted('fixture'), throwsFormatException);
+        }
+        await remember('selected');
+        expect((await recovery.trusted('fixture'))?.python, python.path);
+      },
+      skip: Platform.isWindows,
+    );
+  }
+
   test(
     'invalid saved model cannot disable checkpoint matching on reopen',
     () async {
