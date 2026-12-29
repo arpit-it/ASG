@@ -131,6 +131,51 @@ class _StudioHomeState extends State<StudioHome> {
       controller.current == null &&
       MediaQuery.sizeOf(context).width < _compactWidth;
 
+  Widget _runtimeStatus(
+    BuildContext context,
+    RuntimeRecoveryController runtime,
+  ) {
+    final error = runtime.phase == RecoveryPhase.error;
+    final status = Row(
+      children: [
+        const SizedBox(width: 16),
+        Icon(
+          runtime.ready ? Icons.check_circle_outline : Icons.memory,
+          size: 18,
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: error
+              ? OverflowBar(
+                  alignment: MainAxisAlignment.spaceBetween,
+                  overflowAlignment: OverflowBarAlignment.end,
+                  children: [
+                    Text(runtime.message),
+                    TextButton(
+                      onPressed: runtime.retry,
+                      child: const Text('Retry connection'),
+                    ),
+                  ],
+                )
+              : Text(
+                  runtime.message,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+        ),
+        SizedBox(width: _usesInlineRuntimeSetup(context) ? 16 : 64),
+      ],
+    );
+    if (!error) return status;
+    // Leave the local workspace reachable when large text wraps the remedy.
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.4,
+      ),
+      child: SingleChildScrollView(primary: false, child: status),
+    );
+  }
+
   Widget _runtimeSetupButton(BuildContext context) =>
       FloatingActionButton.small(
         tooltip: 'Set up runtime',
@@ -244,29 +289,7 @@ class _StudioHomeState extends State<StudioHome> {
         child: Column(
           children: [
             if (RuntimeRecoveryController.instance case final runtime?)
-              Row(
-                children: [
-                  const SizedBox(width: 16),
-                  Icon(
-                    runtime.ready ? Icons.check_circle_outline : Icons.memory,
-                    size: 18,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      runtime.message,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (runtime.phase == RecoveryPhase.error)
-                    TextButton(
-                      onPressed: runtime.retry,
-                      child: const Text('Retry connection'),
-                    ),
-                  const SizedBox(width: 64),
-                ],
-              ),
+              _runtimeStatus(context, runtime),
             if (controller.error != null)
               Padding(
                 padding: const EdgeInsets.all(12),
@@ -285,18 +308,29 @@ class _StudioHomeState extends State<StudioHome> {
             if (controller.busy) const LinearProgressIndicator(),
             Expanded(
               child: controller.current != null
-                  ? Padding(
-                      padding: const EdgeInsets.only(top: 56),
-                      child: ProjectWorkspace(
-                        records: widget.store.records,
-                        onPendingChanged: (value) {
-                          if (mounted && workspacePending != value) {
-                            setState(() => workspacePending = value);
-                          }
-                        },
-                        key: ValueKey(controller.current!.id),
-                        project: controller.current!,
-                        embedded: true,
+                  ? LayoutBuilder(
+                      builder: (context, size) => SingleChildScrollView(
+                        primary: false,
+                        child: SizedBox(
+                          height: size.maxHeight.clamp(
+                            MediaQuery.textScalerOf(context).scale(240),
+                            double.infinity,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 56),
+                            child: ProjectWorkspace(
+                              records: widget.store.records,
+                              onPendingChanged: (value) {
+                                if (mounted && workspacePending != value) {
+                                  setState(() => workspacePending = value);
+                                }
+                              },
+                              key: ValueKey(controller.current!.id),
+                              project: controller.current!,
+                              embedded: true,
+                            ),
+                          ),
+                        ),
                       ),
                     )
                   : LayoutBuilder(
@@ -343,7 +377,8 @@ class _StudioHomeState extends State<StudioHome> {
                           ),
                         );
                         const emptyPreview = Center(
-                          child: Padding(
+                          child: SingleChildScrollView(
+                            primary: false,
                             padding: EdgeInsets.all(32),
                             child: Column(
                               mainAxisSize: MainAxisSize.min,

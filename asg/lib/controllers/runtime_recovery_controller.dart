@@ -16,8 +16,7 @@ import 'base_controller.dart';
 typedef _ConnectionIdentity = ({Uri endpoint, String model, Object? worker});
 
 typedef _RefusalContext = ({
-  String? record,
-  Object? worker,
+  _ConnectionIdentity connection,
   RuntimeSetup target,
 });
 
@@ -304,6 +303,11 @@ class RuntimeRecoveryController extends BaseController {
       final worker = service.serviceIdentity;
       final saved = settings.loadForUpdate();
       final config = saved.config;
+      final observed = (
+        endpoint: config.endpoint,
+        model: config.model,
+        worker: worker,
+      );
       final attemptedBeforeCheck = _attempted;
       bool valid() {
         if (!current()) return false;
@@ -312,6 +316,15 @@ class RuntimeRecoveryController extends BaseController {
         // These checks precede host.start. A superseded scan must not
         // consume this launch or clear a failure from an earlier attempt.
         _attempted = attemptedBeforeCheck;
+        // A preference save retires this poll. Keep the remedy from a prior
+        // offline refusal on the same connection until a fresh check.
+        final refused = _refusal?.connection;
+        if (latest != null &&
+            !host.ownsProcess &&
+            _sameConnection(refused, config) &&
+            _sameConnection(refused, latest.config)) {
+          return false;
+        }
         // A chat preference save retires this poll, but the same managed
         // model has already loaded. Keep that fact for Retry, never dispatch.
         _connectionChanged(
@@ -376,11 +389,6 @@ class RuntimeRecoveryController extends BaseController {
         }
         // Even before the first idle inventory check, matching health means
         // this worker has loaded. Only full verification admits dispatch.
-        final observed = (
-          endpoint: config.endpoint,
-          model: config.model,
-          worker: worker,
-        );
         if (host.ownsProcess && worker != null) _lastHealthy = observed;
         if (result.requestActive) {
           _set(RecoveryPhase.busy, 'Local model busy.');
@@ -448,11 +456,10 @@ class RuntimeRecoveryController extends BaseController {
         // rejected launch. Keep the remedy until its context changes.
         final refusal = _refusal;
         if (refusal != null &&
-            refusal.record == saved.record &&
+            _sameConnection(refusal.connection, config) &&
             refusal.target.modelPath == target.modelPath &&
             refusal.target.python == target.python &&
-            refusal.target.backend == target.backend &&
-            _sameWorker(refusal.worker)) {
+            refusal.target.backend == target.backend) {
           return;
         }
         _error('Runtime disconnected. Check setup and retry.');
@@ -486,11 +493,25 @@ class RuntimeRecoveryController extends BaseController {
       _set(RecoveryPhase.starting, 'Starting saved runtime…');
       if (!canProceed()) return;
       _attempted = true;
+      void refuse(String detail) => _set(
+        RecoveryPhase.error,
+        detail,
+        refusal: (connection: observed, target: target),
+      );
+      const checkpointChanged =
+          'Saved checkpoint changed. Scan and select it again.';
       final List<ModelCandidate> candidates;
       final RuntimeSetup? verifiedLaunch;
       final bool launchUnchanged;
       try {
-        candidates = await host.scan(target.modelPath);
+        try {
+          candidates = await host.scan(target.modelPath);
+        } on FormatException {
+          // A moved folder or missing config.json fails the native scan
+          // before it can return candidates. Never expose the host error.
+          if (valid()) refuse(checkpointChanged);
+          return;
+        }
         if (!valid()) return;
         verifiedLaunch = await _trustedLaunch(config.model);
         if (!valid()) return;
@@ -503,11 +524,6 @@ class RuntimeRecoveryController extends BaseController {
         rethrow;
       }
       if (!valid()) return;
-      void refuse(String detail) => _set(
-        RecoveryPhase.error,
-        detail,
-        refusal: (record: saved.record, worker: worker, target: target),
-      );
       final trusted = verifiedLaunch;
       if (trusted == null ||
           !launchUnchanged ||
@@ -525,7 +541,7 @@ class RuntimeRecoveryController extends BaseController {
       if (exact.length != 1 ||
           !exact.single.supported ||
           exact.single.formatIssue(trusted.backend) != null) {
-        refuse('Saved checkpoint changed. Scan and select it again.');
+        refuse(checkpointChanged);
         return;
       }
       if (!canProceed()) return;
@@ -536,9 +552,20 @@ class RuntimeRecoveryController extends BaseController {
         // spent and let the next normal poll verify ownership and readiness.
         // An occupied port alone grants neither control nor dispatch.
         if (!current()) return;
-        if (await recovery.portAvailable()) rethrow;
-        if (current()) {
+        final available = await recovery.portAvailable();
+        if (!current()) return;
+        if (!available) {
           _set(RecoveryPhase.checking, 'Checking the local service…');
+        } else if (!_sameConnection(
+          observed,
+          settings.loadForUpdate().config,
+        )) {
+          // The attempt was spent. Never apply valid()'s pre-launch refund here.
+          _connectionChanged();
+        } else {
+          refuse(
+            'Could not start runtime. Check Python and the checkpoint, then retry.',
+          );
         }
         return;
       }
