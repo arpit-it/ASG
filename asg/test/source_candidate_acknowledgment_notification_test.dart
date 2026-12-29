@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:asg/controllers/saved_candidate_recovery_controller.dart';
+import 'package:asg/models/source_generation.dart';
 import 'package:asg/services/candidate_verification_store.dart';
 import 'package:asg/views/saved_candidate_recovery_screen.dart';
 import 'package:flutter/material.dart';
@@ -65,6 +66,54 @@ class Fixture {
 }
 
 void main() {
+  testWidgets('an interrupted run needs resolution and fresh consent', (
+    tester,
+  ) async {
+    final f = Fixture();
+    await f.open();
+    f.records.hold = false;
+    await tester.pumpWidget(
+      MaterialApp(home: SavedCandidateRecoveryScreen(controller: f.parent)),
+    );
+    await tester.pumpAndSettle();
+    final consent = find.byType(CheckboxListTile);
+    final verify = find.widgetWithText(
+      FilledButton,
+      'Verify candidate in sandbox',
+    );
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(consent);
+    expect(tester.widget<CheckboxListTile>(consent).value, isTrue);
+    expect(tester.widget<FilledButton>(verify).onPressed, isNull);
+    expect(
+      find.text('Candidate checks: interrupted or still active'),
+      findsOneWidget,
+    );
+    final resolve = find.text('Resolve interrupted verification');
+    await tap(resolve);
+    await tap(find.text('Keep interrupted'));
+    expect(f.records.values, f.before);
+    expect(tester.widget<FilledButton>(verify).onPressed, isNull);
+    await tap(resolve);
+    await tap(find.text('I checked the process and changes'));
+    expect(find.text('Candidate checks: verifying'), findsNothing);
+    expect(find.text('Candidate checks: interrupted'), findsOneWidget);
+    expect(resolve, findsNothing);
+    expect(tester.widget<CheckboxListTile>(consent).value, isFalse);
+    expect(tester.widget<FilledButton>(verify).onPressed, isNull);
+    await tap(consent);
+    expect(tester.widget<FilledButton>(verify).onPressed, isNotNull);
+    expect(f.records.attempts, 1);
+    f.noExecution();
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   for (final failure in [false, true]) {
     testWidgets(
       'actual recovery PopScope blocks pending ${failure ? 'failed' : 'successful'} acknowledgment',
@@ -85,6 +134,8 @@ void main() {
           await tester.pump();
           expect(f.records.entered.isCompleted, true);
           expect(child.busy, true);
+          expect(child.result.phase, SourceGenerationPhase.verifying);
+          expect(child.checkStatus, 'interrupted or still active');
           expect(f.parent.canLeave, false);
           expect(observed, contains(false));
           expect(tester.widget<PopScope>(find.byType(PopScope)).canPop, false);
@@ -97,7 +148,17 @@ void main() {
           expect(tester.widget<PopScope>(find.byType(PopScope)).canPop, true);
           if (failure) {
             expect(f.records.values, f.before);
+            expect(child.result.phase, SourceGenerationPhase.verifying);
+            expect(child.checkStatus, 'interrupted or still active');
+            expect(child.error, contains('could not be confirmed'));
           } else {
+            expect(
+              child.result.toJson(),
+              child.history.single.snapshot.toJson(),
+            );
+            expect(child.result.pendingOperation, 'resolve');
+            expect(child.result.steps, isEmpty);
+            expect(child.canPromote, isFalse);
             final allowed = {
               'studio.candidateChecks.v1.recovery',
               'studio.agentExecution.v1.${run.dispatchId!.split(':').first}',

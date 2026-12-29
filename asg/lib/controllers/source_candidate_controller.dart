@@ -2,6 +2,7 @@
 // Copyright 2026 Arpit Sinha
 
 import 'dart:async';
+import 'dart:convert';
 
 import '../models/agent_execution_checkpoint.dart';
 import '../models/candidate_promotion_failure.dart';
@@ -111,6 +112,18 @@ class SourceCandidateController extends BaseController {
 
   List<CandidateVerificationRun> _history = const [];
   List<CandidateVerificationRun> get history => _history;
+  CandidateVerificationRun? get interruptedRun {
+    // Live verification also journals a pending command before every step.
+    if (_activeStore != null) return null;
+    final last = _history.lastOrNull;
+    if (last == null ||
+        last.finished ||
+        last.snapshot.pendingOperation.isEmpty) {
+      return null;
+    }
+    return last;
+  }
+
   String? _historyError;
   String? get historyError => _historyError;
   void _refreshHistory() {
@@ -346,6 +359,19 @@ class SourceCandidateController extends BaseController {
 
   GeneratedProject _result;
   GeneratedProject get result => _result;
+  String get checkStatus {
+    // A persisted verifying phase does not establish a live command.
+    if (_result.phase == SourceGenerationPhase.verifying &&
+        _activeStore == null) {
+      return 'interrupted or still active';
+    }
+    if (_result.phase == SourceGenerationPhase.failed &&
+        _result.pendingOperation.isNotEmpty) {
+      return 'interrupted';
+    }
+    return _result.phase.name;
+  }
+
   bool _busy = false,
       _cancelled = false,
       _promoting = false,
@@ -482,6 +508,16 @@ class SourceCandidateController extends BaseController {
         isDisposed) {
       return;
     }
+    if (interruptedRun != null) {
+      // A retained action may outlive the journal it displayed. Refresh the
+      // evidence without admitting another command or replacing the result.
+      _refreshHistory();
+      _error ??= interruptedRun == null
+          ? 'Review the updated check history before verifying again.'
+          : 'Resolve interrupted verification before starting another check.';
+      update();
+      return;
+    }
     if (!verificationSupported) {
       if (_error != verificationUnavailable) {
         _error = verificationUnavailable;
@@ -595,6 +631,12 @@ class SourceCandidateController extends BaseController {
     try {
       _authorize();
       final binding = _sessionBinding;
+      // History spans the project. Reconcile only the displayed snapshot and
+      // only after the journal confirms the operator's acknowledgement.
+      final matchesResult =
+          _result.phase == SourceGenerationPhase.verifying &&
+          jsonEncode(_result.toJson()) ==
+              jsonEncode(expected.snapshot.toJson());
       await CandidateVerificationStore(records, project.id).acknowledgeStopped(
         expected,
         _authorize,
@@ -602,7 +644,12 @@ class SourceCandidateController extends BaseController {
             ? null
             : AgentSessionRunAdmission(records, project, binding),
       );
-      if (!isDisposed) _error = null;
+      if (!isDisposed) {
+        if (matchesResult) {
+          _result = _result.copy(phase: SourceGenerationPhase.failed);
+        }
+        _error = null;
+      }
     } catch (_) {
       if (!isDisposed) {
         _error = 'Recovery acknowledgement could not be confirmed. Review saved history before another action.';

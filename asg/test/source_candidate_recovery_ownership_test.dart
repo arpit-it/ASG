@@ -6,6 +6,7 @@ import 'package:asg/controllers/source_candidate_controller.dart';
 import 'package:asg/models/candidate_verification_run.dart';
 import 'package:asg/models/source_generation.dart';
 import 'package:asg/services/candidate_verification_store.dart';
+import 'package:asg/services/generation_host.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fixtures/source_candidate_fixture.dart';
@@ -30,13 +31,28 @@ class GatedRecords extends RecoveryRecords {
   }
 }
 
+class _DispatchHost extends SuppliedHost {
+  final dispatched = Completer<void>();
+
+  @override
+  Future<GeneratedProject> verify(
+    GeneratedProject value,
+    GenerationProgress progress, {
+    bool resume = false,
+  }) async {
+    await progress(value.copy(pendingOperation: 'resolve'));
+    dispatched.complete();
+    return super.verify(value, progress, resume: resume);
+  }
+}
+
 class Fixture {
-  final records = GatedRecords(), host = SuppliedHost();
+  final records = GatedRecords(), host = _DispatchHost();
   late final SourceCandidateController controller;
   late final CandidateVerificationRun run;
   late final Map<String, String> before;
   int publications = 0;
-  Future<void> seedInterrupted() async {
+  Future<void> seedInterrupted({bool differentCandidate = false}) async {
     final f = await seed();
     records.values.addAll(f.records.values);
     final store = CandidateVerificationStore(records, project.id);
@@ -52,7 +68,9 @@ class Fixture {
     final working = before['studio.generation.v1.${project.id}'];
     controller = SourceCandidateController(
       project: project,
-      candidate: run.snapshot,
+      candidate: differentCandidate
+          ? run.snapshot.copy(sdk: '/other-sdk')
+          : run.snapshot,
       evidence: f.basis.evidence,
       records: records,
       host: host,
@@ -112,6 +130,57 @@ class Fixture {
 }
 
 void main() {
+  test('only a fresh approved rerun reports live verification', () async {
+    final f = Fixture();
+    await f.seedInterrupted();
+    final controller = f.controller;
+    addTearDown(controller.dispose);
+    await controller.verify(approved: true);
+    expect(controller.result, same(f.run.snapshot));
+    expect(controller.error, contains('Resolve interrupted verification'));
+    expect(controller.checkStatus, 'interrupted or still active');
+    expect(f.records.values, f.before);
+    await controller.acknowledgeStopped(f.run);
+    expect(controller.error, isNull);
+    expect(controller.checkStatus, 'interrupted');
+    await controller.verify(approved: false);
+    f.historicalOnly();
+    f.noReplay();
+
+    final gate = f.host.verification = Completer<void>();
+    final verification = controller.verify(approved: true);
+    try {
+      await f.host.dispatched.future.timeout(const Duration(seconds: 2));
+      expect(f.host.verifications, 1);
+      expect(controller.checkStatus, 'verifying');
+      expect(controller.history.last.snapshot.pendingOperation, 'resolve');
+      expect(controller.interruptedRun, isNull);
+      expect(controller.history.first.snapshot.pendingOperation, 'resolve');
+      expect(controller.history.last.number, 2);
+    } finally {
+      gate.complete();
+      await verification;
+    }
+    expect(controller.checkStatus, 'interrupted');
+    expect(controller.interruptedRun?.number, 2);
+    expect(controller.canPromote, isFalse);
+  });
+
+  test(
+    'acknowledging project history leaves a different candidate intact',
+    () async {
+      final f = Fixture();
+      await f.seedInterrupted(differentCandidate: true);
+      addTearDown(f.controller.dispose);
+      final original = f.controller.result;
+      await f.controller.acknowledgeStopped(f.run);
+      expect(f.controller.error, isNull);
+      expect(f.controller.result, same(original));
+      f.historicalOnly();
+      f.noReplay();
+    },
+  );
+
   test(
     'cold interrupted history construction starts no writes or verification',
     () async {
@@ -148,6 +217,7 @@ void main() {
         f.records.admission!.complete();
         await pending;
         expect(f.records.values, expected);
+        expect(f.controller.result, same(f.run.snapshot));
         expect(f.records.commits, 1);
         expect(f.controller.canPromote, false);
         f.noReplay();
@@ -173,6 +243,7 @@ void main() {
       await pending;
       expect(f.records.values, committed);
       expect(f.controller.isDisposed, true);
+      expect(f.controller.result, same(f.run.snapshot));
       expect(f.controller.canPromote, false);
       expect(f.controller.history.single.finished, false);
       f.noReplay();
@@ -190,6 +261,7 @@ void main() {
         publish: (_, _, _) async => throw StateError('no publication'),
       );
       expect(cold.acknowledgementFor(cold.history.single), isNotNull);
+      expect(cold.checkStatus, 'interrupted');
       expect(f.records.commits, 1);
       expect(f.records.values, committed);
       expect(coldHost.verifications, 0);
@@ -213,6 +285,7 @@ void main() {
         f.records.failBefore = !lost;
         await f.controller.acknowledgeStopped(f.run);
         expect(f.controller.error, contains('could not be confirmed'));
+        expect(f.controller.result, same(f.run.snapshot));
         if (lost) {
           f.historicalOnly();
         } else {

@@ -34,6 +34,7 @@ class _SourceCandidateViewState extends State<SourceCandidateView> {
   Widget build(BuildContext context) {
     final controller = widget.controller;
     final result = controller.result;
+    final interrupted = controller.interruptedRun;
     final ready = result.phase == SourceGenerationPhase.ready;
     final error = controller.error;
     final diagnosis = controller.failureDiagnosis;
@@ -41,7 +42,7 @@ class _SourceCandidateViewState extends State<SourceCandidateView> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Divider(),
-        Text('Candidate checks: ${result.phase.name}'),
+        Text('Candidate checks: ${controller.checkStatus}'),
         Text(result.sourceRequestDescription),
         if (controller.busy) const LinearProgressIndicator(),
         const Text(
@@ -63,9 +64,7 @@ class _SourceCandidateViewState extends State<SourceCandidateView> {
               ? null
               : (value) => setState(() => consent = value ?? false),
         ),
-        if (controller.history.isNotEmpty &&
-            !controller.history.last.finished &&
-            controller.history.last.snapshot.pendingOperation.isNotEmpty)
+        if (interrupted case final run?)
           TextButton(
             onPressed:
                 controller.busy ||
@@ -73,7 +72,6 @@ class _SourceCandidateViewState extends State<SourceCandidateView> {
                     !widget.actionsEnabled
                 ? null
                 : () async {
-                    final run = controller.history.last;
                     final recovery = controller.recoveryStatusFor(run);
                     final confirmed = await showDialog<bool>(
                       context: context,
@@ -113,6 +111,7 @@ class _SourceCandidateViewState extends State<SourceCandidateView> {
           onPressed:
               !widget.actionsEnabled ||
                   !controller.verificationSupported ||
+                  interrupted != null ||
                   controller.busy ||
                   controller.promoted ||
                   controller.promotionUnconfirmed ||
