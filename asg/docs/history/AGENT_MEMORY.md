@@ -30112,3 +30112,15 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     before the final failure handler. Use safe guidance from the first
     report, preserve real exits and keep unresolved operations unfinished.
     Packaged peer Stop, physical reboot and T396 consent remain open.
+
+  - F17-MAC-A1/I1 / #404. PR #1642 at 67858de2 against 299b4ed3
+    passed fresh review 6545762031 (COMMENTED). Run 52533950592 passed
+    scope 162534259936, focused 162535406220, Flutter 162537311412 and
+    Python 162537311489. Signed merge 512f7aec matched tree a3401770.
+    Main run 52535851070 passed job 162540828604. See #404 comment
+    8187954358 for 19 live Qwen3.8-27B-4bit cases in 7m18s, interrupted
+    candidate reopen checks, safe failure reports and approval withdrawal.
+    Two source review tests also failed on the unchanged base. Wait for
+    capture to start before closing and use the visible task, file and
+    proposal controls before verifying consent at 320 px and 2× text.
+    Packaged peer Stop, physical reboot and T396 consent remain open.

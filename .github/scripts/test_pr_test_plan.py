@@ -945,6 +945,29 @@ class ReviewAcceptanceRoutingTests(Fixture):
         for path in self.coverage:
             self.assertIn(path[4:], plan['flutter_vm'])
 
+    def test_review_fixture_update_requires_reviewed_baseline_and_result(self):
+        import hashlib
+        path = self.prepare_review()
+        self.base = self.git('rev-parse', 'HEAD').decode().strip()
+        baseline = hashlib.sha256((self.root / path).read_bytes()).hexdigest()
+        self.write(path, '// wait for source capture before disposal\n')
+        self.configure(flutter=list(reversed(self.coverage)))
+        self.commit()
+        current = hashlib.sha256((self.root / path).read_bytes()).hexdigest()
+        with patch.object(planner, 'NATIVE_ACCEPTANCE_BYTES', {path: current}):
+            with self.assertRaisesRegex(planner.Refused, 'source review fixture baseline'):
+                self.plan()
+            with patch.object(planner, 'REVIEW_NATIVE_BASE', baseline):
+                plan = self.plan()
+                self.assertIn(path[4:], plan['format'])
+                self.assertNotIn(path[4:], plan['flutter_vm'])
+                for selected in self.coverage:
+                    self.assertIn(selected[4:], plan['flutter_vm'])
+                self.write(path, '// different native test\n')
+                self.commit()
+                with self.assertRaisesRegex(planner.Refused, 'bytes changed'):
+                    self.plan()
+
     def test_review_native_missing_candidate_or_recovery_group_refuses(self):
         self.prepare_review()
         for missing in (planner.CANDIDATE_PURE_TEST, planner.NATIVE_PURE_TEST):

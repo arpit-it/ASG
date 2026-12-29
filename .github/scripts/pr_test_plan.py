@@ -70,7 +70,7 @@ CANDIDATE_NATIVE_BYTES = {'asg/test/agent_execution_checkpoint_test.dart': 'a4e6
  CANDIDATE_NATIVE: '489b565f93f1aefe88151a97f76217ed8ba412d69b722f097dd5398ab7241d45',
  'asg/test/source_connection_selection_test.dart': '7fd5ef16dc7a9286ce397d81e19551aa8b1053f4c6ae395446eee54190d86716',
  'asg/test/source_model_provenance_test.dart': '33b3a1744c556cb29530748656de3244c5ba153d94f7fb128a071e4666f89393',
- 'asg/test/source_review_native_acceptance_test.dart': '85afcc27f769a84d5a6e5a37b1edeb05ca8999a8618147f34057bf49bd5dd47b',
+ 'asg/test/source_review_native_acceptance_test.dart': 'f9a07f21c2a76cbf6ea7ff59a313605623a327072ac91933345c97d8fb1df208',
  'asg/test/source_review_screen_test.dart': '430d7950b6de77b96d881e16c1756e67d4efb42dbc3c144ada1501f3936163c5'}
 RECOVERY_NATIVE_PATHS = frozenset(NATIVE_ACCEPTANCE_BYTES)
 NATIVE_ACCEPTANCE_BYTES.update(CANDIDATE_NATIVE_BYTES)
@@ -79,11 +79,11 @@ CANDIDATE_PURE_TEST = 'asg/test/source_candidate_controller_test.dart'
 CANDIDATE_RETIREMENT_TEST = 'asg/test/source_candidate_controller_retirement_test.dart'
 CANDIDATE_PURE_FIXTURE = 'asg/test/fixtures/source_candidate_fixture.dart'
 
-# The reviewed source-review legacy suite is preserved byte-for-byte. Its two
-# consumers retain recovery coverage and additionally require candidate/review
-# coverage for their transitive legacy imports. This migration takes precedence
-# only on these exact paths; unrelated future native selections still refuse.
+# Review acceptance requires the same pure coverage for the dedicated
+# suite and its two import-only consumers. Pin both fixture revisions for
+# the async capture and explicit selection update.
 REVIEW_NATIVE = 'asg/test/source_review_native_acceptance_test.dart'
+REVIEW_NATIVE_BASE = '85afcc27f769a84d5a6e5a37b1edeb05ca8999a8618147f34057bf49bd5dd47b'
 REVIEW_PURE_TEST = 'asg/test/source_review_controller_test.dart'
 REVIEW_RETIREMENT_TEST = 'asg/test/source_review_controller_retirement_test.dart'
 REVIEW_PURE_FIXTURE = 'asg/test/fixtures/source_review_fixture.dart'
@@ -378,11 +378,14 @@ def make_plan(root, changes, tracked, *, base_contents=None):
         for path in native_paths:
             require(path in tracked, 'Native acceptance path must remain tracked.')
             regular(root, path)
-            if path == CANDIDATE_NATIVE and ('M', path) in changes:
+            if path in (CANDIDATE_NATIVE, REVIEW_NATIVE) and ('M', path) in changes:
                 previous = (base_contents or {}).get(path)
+                expected, name = ((CANDIDATE_NATIVE_BASE, 'candidate approval')
+                                  if path == CANDIDATE_NATIVE else
+                                  (REVIEW_NATIVE_BASE, 'source review'))
                 require(isinstance(previous, bytes) and
-                        hashlib.sha256(previous).hexdigest() == CANDIDATE_NATIVE_BASE,
-                        'Unexpected candidate approval fixture baseline.')
+                        hashlib.sha256(previous).hexdigest() == expected,
+                        f'Unexpected {name} fixture baseline.')
             if (path in CANDIDATE_NATIVE_IMPORTERS or path not in {
                     'asg/test/saved_candidate_recovery_native_acceptance_test.dart',
                     CANDIDATE_NATIVE,
