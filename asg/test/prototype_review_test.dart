@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:asg/controllers/chat_controller.dart';
+import 'package:asg/services/local_model.dart';
 import 'package:asg/models/app_definition.dart';
 import 'package:asg/models/conversation_mode.dart';
 import 'package:asg/models/generation_event.dart';
@@ -24,10 +25,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'dashboard_build_status_test.dart' as build;
 import 'planning_conversation_test.dart'
-    show project, ControlledRecords, PlanningProvider, tick, chat;
+    show
+        project,
+        ControlledRecords,
+        PlanningProvider,
+        tick,
+        chat,
+        checkpointStream;
 import 'initial_request_live_readiness_test.dart' show readyLiveMetadataClient;
 import 'live_model_config.dart';
-import 'streaming_model_test.dart' show frame, sseClient;
+import 'streaming_model_test.dart' show frame;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -254,7 +261,6 @@ void main() {
         }
         final saved = StudioStore(records).load().single;
         expect(saved.id, project.id);
-        late LiveResponseModelProvider provider;
         final controller = ChatController(
           saved,
           openStore: () async => ConversationStore(records),
@@ -264,12 +270,11 @@ void main() {
               throw StateError('Unexpected Review replay');
             }
             expect(config.model, liveModelId);
-            return provider = LiveResponseModelProvider(
+            return LocalModelProvider.chat(
               config,
-              client: live ? null : sseClient(suppliedReview(suppliedModel)),
-              maxTokens: config.chatOutputTokens,
-              idleTimeout: ChatController.inactivityLimit,
-              totalTimeout: ChatController.requestLimit,
+              client: live
+                  ? null
+                  : checkpointStream(suppliedReview(suppliedModel)),
             );
           },
         );
@@ -290,7 +295,8 @@ void main() {
               isTrue,
               reason: controller.error,
             );
-            responseModel = provider.responseModelBeforeCleanup;
+            responseModel =
+                controller.messages.last.modelRequest?.responseModel;
             if (mismatch) {
               // The transport rejects the wrong model before exposing its text.
               expect(controller.error, contains('model ID'));
@@ -322,6 +328,7 @@ void main() {
             expect(report.content == advisory, isTrue);
             expect(report.content, startsWith('[Advisory prototype review'));
             expect(report.planContext, isNull);
+            expect(report.modelRequest?.checkpointChat, isTrue);
             expect(report.modelRequest?.model, liveModelId);
             expect(report.modelRequest?.responseModel, responseModel);
           }

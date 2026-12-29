@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:asg/controllers/chat_controller.dart';
+import 'package:asg/services/local_model.dart';
 import 'package:asg/models/local_model_config.dart';
 import 'package:asg/models/project.dart';
 import 'package:asg/models/runtime_setup.dart';
@@ -22,8 +23,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'initial_request_live_readiness.dart';
 import 'initial_request_live_readiness_test.dart' show readyLiveMetadataClient;
 import 'live_model_config.dart';
-import 'planning_conversation_test.dart' show project;
-import 'streaming_model_test.dart' show frame, sseClient;
+import 'planning_conversation_test.dart' show project, checkpointStream;
+import 'streaming_model_test.dart' show frame;
 
 Stream<List<int>> _suppliedReply(bool stop) async* {
   final chunks = stop
@@ -149,7 +150,6 @@ Future<void> _exerciseDiscuss({
       expect(settings.baseUrl == 'http://127.0.0.1:8765/v1', isTrue);
       var allow = false;
       late _DiscussClient client;
-      late LiveResponseModelProvider provider;
       final controller = ChatController(
         saved,
         openStore: () async => ConversationStore(records),
@@ -160,16 +160,10 @@ Future<void> _exerciseDiscuss({
           expect(config.model, liveModelId);
           expect(config.baseUrl == settings.baseUrl, isTrue);
           client = _DiscussClient(
-            live ? http.Client() : sseClient(_suppliedReply(stop)),
+            live ? http.Client() : checkpointStream(_suppliedReply(stop)),
             prompt,
           );
-          return provider = LiveResponseModelProvider(
-            config,
-            client: client,
-            maxTokens: config.chatOutputTokens,
-            idleTimeout: ChatController.inactivityLimit,
-            totalTimeout: ChatController.requestLimit,
-          );
+          return LocalModelProvider.chat(config, client: client);
         },
       );
 
@@ -221,12 +215,15 @@ Future<void> _exerciseDiscuss({
           if (stop) {
             expect(drafts, hasLength(1));
             expect(controller.cancelled, isTrue);
-            expect(provider.responseModelBeforeCleanup, isNull);
+            expect(controller.messages.single.modelRequest, isNull);
             expect(controller.messages.single.role, 'user');
             expect(controller.messages.single.content == original, isTrue);
             continue;
           }
-          expect(provider.responseModelBeforeCleanup, liveModelId);
+          expect(
+            controller.messages.last.modelRequest?.responseModel,
+            liveModelId,
+          );
           expect(drafts.length, greaterThan(1));
           answer = drafts.last.trim();
           expect(answer.isNotEmpty, isTrue);
@@ -249,9 +246,10 @@ Future<void> _exerciseDiscuss({
         expect(reply.role, 'assistant');
         expect(reply.content == answer, isTrue);
         expect(reply.planContext, isNull);
+        expect(reply.modelRequest?.checkpointChat, isTrue);
         expect(reply.modelRequest?.model, liveModelId);
         expect(reply.modelRequest?.responseModel, liveModelId);
-        expect(reply.modelRequest?.outputTokens, settings.chatOutputTokens);
+        expect(reply.modelRequest?.outputTokens, 0);
       } finally {
         controller.dispose();
       }

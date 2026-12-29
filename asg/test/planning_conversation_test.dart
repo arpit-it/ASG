@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:asg/controllers/app_workspace_controller.dart';
 import 'package:asg/controllers/chat_controller.dart';
+import 'package:asg/services/local_model.dart';
 import 'package:asg/models/chat_message.dart';
 import 'package:asg/models/build_plan.dart';
 import 'package:asg/models/generation_event.dart';
@@ -21,12 +22,31 @@ import 'package:asg/views/model_chat.dart';
 import 'package:asg/views/project_workspace.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:sembast/sembast_io.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'initial_request_live_readiness_test.dart' show readyLiveMetadataClient;
 import 'live_model_config.dart';
-import 'streaming_model_test.dart' show frame, sseClient;
+import 'streaming_model_test.dart' show frame;
+
+http.Client checkpointStream(Stream<List<int>> body) =>
+    MockClient.streaming((request, requestBody) async {
+      final payload = jsonDecode(await utf8.decoder.bind(requestBody).join());
+      expect(payload['stream'], isTrue);
+      expect(payload, isNot(contains('max_tokens')));
+      expect(payload, isNot(contains('max_completion_tokens')));
+      expect(request.headers['x-asg-chat-context'], 'checkpoint');
+      return http.StreamedResponse(
+        body,
+        200,
+        headers: {
+          'content-type': 'text/event-stream',
+          'x-asg-chat-context': 'checkpoint',
+        },
+      );
+    });
 
 const project = StudioProject(
   id: 'planning',
@@ -124,7 +144,6 @@ Future<void> _verifyPlanReopen({required bool live}) async {
         await StudioStore(records).save([project]);
       }
       final saved = StudioStore(records).load().single;
-      late LiveResponseModelProvider provider;
       final controller = ChatController(
         saved,
         openStore: () async => ConversationStore(records),
@@ -133,12 +152,9 @@ Future<void> _verifyPlanReopen({required bool live}) async {
           if (step != _PlanStep.draft || requests != 1) {
             throw StateError('Unexpected Plan replay');
           }
-          return provider = LiveResponseModelProvider(
+          return LocalModelProvider.chat(
             config,
-            client: live ? null : sseClient(_starterReply()),
-            maxTokens: config.chatOutputTokens,
-            idleTimeout: ChatController.inactivityLimit,
-            totalTimeout: ChatController.requestLimit,
+            client: live ? null : checkpointStream(_starterReply()),
           );
         },
       );
@@ -159,7 +175,10 @@ Future<void> _verifyPlanReopen({required bool live}) async {
             reason: controller.error,
           );
           expect(controller.error, isNull);
-          expect(provider.responseModelBeforeCleanup, liveModelId);
+          expect(
+            controller.messages.last.modelRequest?.responseModel,
+            liveModelId,
+          );
           expect(drafts.length, greaterThan(1));
           draft = controller.messages.last.content;
           expect(draft, startsWith('[Plan draft — not approved]'));
@@ -171,6 +190,7 @@ Future<void> _verifyPlanReopen({required bool live}) async {
         expect(controller.messages.first.content, '[Plan request]\n$question');
         final reply = controller.messages.last;
         expect(reply.content == draft, isTrue);
+        expect(reply.modelRequest?.checkpointChat, isTrue);
         expect(reply.modelRequest?.model, liveModelId);
         expect(reply.modelRequest?.responseModel, liveModelId);
         expect(controller.latestPlan?.content == draft, isTrue);
