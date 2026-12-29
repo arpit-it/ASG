@@ -705,7 +705,12 @@ class ChatController extends BaseController {
       await _saveCompletedResponse();
     } catch (e) {
       if (isDisposed || (accepted && cancelled)) return accepted;
-      if (requestingModel) {
+      if (requestingModel && e is ModelNotReadyFailure) {
+        _failureDiagnostic = 'Local runtime not ready. No prompt was sent.';
+        error =
+            'Your message is saved. Check the model, checkpoint and device '
+            'in Runtime setup. When the runtime is ready, send a follow-up.';
+      } else if (requestingModel) {
         if (!cancelled) {
           _failureDiagnostic = e is TimeoutException
               ? 'Chat request timed out. Partial response discarded; saved messages retained.'

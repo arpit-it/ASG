@@ -750,6 +750,74 @@ void main() {
   }
 
   for (final json in [false, true]) {
+    for (final lateLoss in [false, true]) {
+      test(
+        'runtime refusal keeps saved probe until explicit retry json=$json late=$lateLoss',
+        () async {
+          final previous = LocalModelProvider.admission;
+          addTearDown(() => LocalModelProvider.admission = previous);
+          var ready = true;
+          LocalModelProvider.admission = (
+            permits: (_) async => ready || lateLoss,
+            canDispatch: (_) => ready || !lateLoss,
+          );
+          const draft = LocalModelConfig(model: 'private-model');
+          final records = RecoveryRecords();
+          var requests = 0;
+          final c = ModelSettingsController(
+            ModelSettingsStore(records),
+            createProvider: (config) => LocalModelProvider(
+              config,
+              client: MockClient((_) async {
+                requests++;
+                return http.Response(
+                  jsonEncode({
+                    'model': config.model,
+                    'choices': [
+                      {
+                        'message': {
+                          'content': json ? '{"asg_probe":"ok"}' : 'ok',
+                        },
+                        'finish_reason': 'stop',
+                      },
+                    ],
+                  }),
+                  200,
+                );
+              }),
+            ),
+          );
+          addTearDown(c.dispose);
+          await c.savePreset('Selected', draft);
+          c.selectPreset('Selected');
+          await c.test(draft, jsonFormat: json);
+          await c.saveTestObservation(draft);
+          expect(c.presets.single.testObservation?.jsonFormat, json);
+          final saved = Map.of(records.values);
+
+          ready = false;
+          await c.test(draft, jsonFormat: json);
+          expect(requests, 1);
+          expect(c.status, contains('Runtime setup'));
+          expect(c.status, contains('No test prompt was sent'));
+          expect(c.status, contains('retry'));
+          expect(c.status, contains('not ready'));
+          expect(c.status, isNot(contains('streaming API')));
+          expect(c.status, isNot(contains('private-model')));
+          expect(c.busy, isFalse);
+          expect(c.canSaveTestObservation(draft), isFalse);
+          await c.saveTestObservation(draft);
+          expect(records.values, saved);
+
+          ready = true;
+          await c.test(draft, jsonFormat: json);
+          expect(requests, 2);
+          expect(c.canSaveTestObservation(draft), isTrue);
+          expect(records.values, saved);
+        },
+      );
+    }
+
     for (final failure in [
       (expected: 'busy', reply: http.Response('PRIVATE_BODY', 429)),
       ...probeLimitCases(),
