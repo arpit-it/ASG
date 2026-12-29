@@ -29870,3 +29870,17 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     launch before a start was attempted. Defer while setup is working,
     recheck readiness and trust, and retain Stop and failure limits.
     Live cold restart, peer Stop, reboot and Planner consent remain open.
+
+  - F15-MAC-R1–R3 / #396. PR #1624 at b1d21784 passed fresh local
+    review (6541308940 COMMENTED). Run 52470033613 passed scope
+    162319197940, focused 162320109603, Flutter 162321450508 and
+    Python 162321450518. Signed main 750f92dd matched the tested tree.
+    Main builds passed in 52471382000, job 162323630835. All 18 live
+    MLX cases passed on b1d21784 across two serial runs. The first
+    passed 17 and skipped one. Supplying ASG_PUBLISHER_SDK for the
+    fixed diagnostics rerun closed that gap. Nine native process fixtures
+    also passed. Offscreen readiness guidance reproduced in the settings
+    dialog and long Discuss histories on desktop and compact layouts.
+    Reveal the result after layout without sending another request or
+    losing saved messages. Packaged UI retest, cold startup, peer Stop,
+    reboot and separate Planner consent remain open.

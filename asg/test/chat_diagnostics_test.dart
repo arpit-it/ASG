@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:asg/controllers/chat_controller.dart';
+import 'package:asg/models/chat_message.dart';
 import 'package:asg/models/generation_event.dart';
 import 'package:asg/models/project.dart';
 import 'package:asg/services/conversation_store.dart';
@@ -86,6 +87,82 @@ void main() {
       controller.dispose();
     },
   );
+  for (final (size, lateRefusal) in [
+    (const Size(960, 740), false),
+    (const Size(560, 440), true),
+  ]) {
+    testWidgets('Discuss reveals runtime refusal above long history at $size', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final previous = LocalModelProvider.admission;
+      addTearDown(() => LocalModelProvider.admission = previous);
+      LocalModelProvider.admission = (
+        permits: (_) async => lateRefusal,
+        canDispatch: (_) => !lateRefusal,
+      );
+      final store = ConversationStore.fromPreferences(
+        await SharedPreferences.getInstance(),
+      );
+      final history = [
+        for (var i = 0; i < 8; i++) ...[
+          ChatMessage(role: 'user', content: 'Question $i'),
+          ChatMessage(role: 'assistant', content: 'Answer $i'),
+        ],
+      ];
+      await store.save(project.id, history);
+      var requests = 0;
+      final controller = ChatController(
+        project,
+        openStore: () async => store,
+        createProvider: (config) => LocalModelProvider(
+          config,
+          client: MockClient((_) async {
+            requests++;
+            fail('Unexpected Discuss request');
+          }),
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ModelChat(project: project, controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.dragFrom(size.center(Offset.zero), const Offset(0, -1800));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byTooltip('Send'));
+      await tester.enterText(find.byType(TextField), 'New question');
+      await tester.pumpAndSettle();
+      expect(find.text('Question 0').hitTestable(), findsNothing);
+      expect(find.byTooltip('Send').hitTestable(), findsOneWidget);
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+
+      expect(requests, 0);
+      expect(store.load(project.id).map((m) => m.content), [
+        ...history.map((m) => m.content),
+        'New question',
+      ]);
+      expect(controller.error, contains('Runtime setup'));
+      final guidance = find.text(controller.error!);
+      expect(guidance.hitTestable(), findsOneWidget);
+      final bounds = tester.getRect(guidance);
+      final viewport = tester.getRect(find.byType(ListView));
+      expect(bounds.top, greaterThanOrEqualTo(viewport.top));
+      expect(bounds.bottom, lessThanOrEqualTo(viewport.bottom));
+      expect(
+        bounds.top,
+        greaterThanOrEqualTo(tester.getBottomLeft(find.byType(AppBar)).dy),
+      );
+      expect(bounds.bottom, lessThanOrEqualTo(size.height));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   for (final lateRefusal in [false, true]) {
     test(
       'unready chat keeps the prompt until a new send, late=$lateRefusal',

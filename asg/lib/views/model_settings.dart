@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../services/model_provider.dart';
@@ -147,8 +149,25 @@ class _ModelSettingsState extends State<ModelSettings> {
     });
   }
 
+  final _statusKey = GlobalKey();
+  bool _wasTesting = false;
+
   void refresh() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    final finished = _wasTesting && !controller.testing;
+    _wasTesting = controller.testing;
+    setState(() {});
+    if (!finished) return;
+
+    // The test buttons stay visible while the result can be far below the fold.
+    final result = controller.status;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_currentDialog || controller.busy || controller.status != result) {
+        return;
+      }
+      final target = _statusKey.currentContext;
+      if (target != null) unawaited(Scrollable.ensureVisible(target));
+    });
   }
 
   @override
@@ -423,7 +442,7 @@ class _ModelSettingsState extends State<ModelSettings> {
           const SizedBox(height: 8),
           const Text(ModelSettingsController.timingGuidance),
           const SizedBox(height: 16),
-          SelectableText(controller.status),
+          SelectableText(controller.status, key: _statusKey),
           if (controller.settingsLoadFailed) ...[
             if (!controller.store.supportsRecovery)
               const Text(
