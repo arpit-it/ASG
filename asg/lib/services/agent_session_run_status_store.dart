@@ -163,7 +163,11 @@ class AgentSessionRunStatusStore {
                 jsonEncode(reference.toJson()) &&
             jsonEncode(retained.session.tasks.toJson()) ==
                 jsonEncode(session.tasks.toJson())) {
-          taskHistory = retained;
+          // The history store verified the run and every result in order.
+          // Keep command output out of the session overview.
+          taskHistory = retained.withResultTimeouts([
+            for (final step in run.snapshot.steps) step.timedOut,
+          ]);
         }
       } catch (_) {
         // Missing/corrupt task history must not erase independent saved facts.
