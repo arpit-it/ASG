@@ -50,6 +50,8 @@ class _Host extends FakeRuntimeHost implements ManagedRuntimeService {
   Stream<void> get stopRequests => requests.stream;
   bool recovered = false, fail = false;
   @override
+  bool working = false;
+  @override
   bool loading = false;
   @override
   bool serviceLoading = false;
@@ -90,6 +92,7 @@ class _Recovery implements RuntimeRecovery {
   RuntimeSetup? launch = _saved;
   bool available = true, changed = false, fingerprint = true;
   bool invalidInterpreter = false;
+  void Function()? onTrust;
   @override
   Future<bool> portAvailable() async => available;
   @override
@@ -100,6 +103,7 @@ class _Recovery implements RuntimeRecovery {
 
   @override
   Future<RuntimeSetup?> trusted(String model) async {
+    onTrust?.call();
     if (invalidInterpreter) throw const FormatException('PRIVATE_PATH');
     return changed || !fingerprint ? null : launch;
   }
@@ -743,6 +747,73 @@ void main() {
       expect(settings.load().model, _config.model);
     },
   );
+
+  for (final stage in ['before scan', 'during trust check']) {
+    test('setup contention $stage preserves one automatic startup', () async {
+      var interrupted = false;
+      void occupyHost() {
+        if (interrupted) return;
+        interrupted = true;
+        host.working = true;
+      }
+
+      if (stage == 'before scan') {
+        controller.addListener(() {
+          if (controller.launching) occupyHost();
+        });
+      } else {
+        recovery.onTrust = occupyHost;
+      }
+
+      await controller.check();
+      expect(host.working, isTrue);
+      final scans = stage == 'before scan' ? 0 : 1;
+      expect(host.scans, scans);
+      expect(host.starts, 0);
+      expect(controller.phase, RecoveryPhase.checking);
+      expect(controller.message, contains('Waiting for runtime setup'));
+      expect(await controller.permits(_config), isFalse);
+      expect(host.scans, scans);
+      expect(host.starts, 0);
+
+      host.working = false;
+      await Future.wait([controller.check(), controller.check()]);
+      expect(host.scans, scans + 1);
+      expect(host.starts, 1);
+      connection.report = _ready();
+      expect(await controller.permits(_config), isTrue);
+      expect(host.starts, 1);
+      expect(host.stops, 0);
+    });
+  }
+
+  test('Stop suppresses the startup deferred by setup contention', () async {
+    recovery.onTrust = () => host.working = true;
+    controller.initialize();
+    await controller.check();
+    expect(controller.phase, RecoveryPhase.checking);
+    host.requests.add(null);
+    host.working = false;
+    recovery.onTrust = null;
+    await controller.check();
+    expect(controller.phase, RecoveryPhase.stopped);
+    expect(host.scans, 1);
+    expect(host.starts, 0);
+  });
+
+  test('setup contention does not erase a trust refusal', () async {
+    recovery.changed = true;
+    recovery.onTrust = () => host.working = true;
+    await controller.check();
+    expect(controller.message, contains('Saved runtime changed'));
+    host.working = false;
+    recovery.changed = false;
+    recovery.onTrust = null;
+    await controller.check();
+    expect(controller.message, contains('Saved runtime changed'));
+    expect(host.scans, 1);
+    expect(host.starts, 0);
+  });
 
   test('a superseded scan leaves one startup for the new connection', () async {
     final held = host.holdScan = Completer<void>();
