@@ -12,6 +12,12 @@ class LocalModelConfig {
   static const defaultChatOutputTokens = 1536;
   static const chatTokenOptions = [512, 1024, 1536, 2048];
   final int chatOutputTokens;
+
+  bool get checkpointChat =>
+      model == defaultModel &&
+      endpoint.host == '127.0.0.1' &&
+      endpoint.port == 8765 &&
+      endpoint.path == '/v1/';
   final bool disablePrototypeEdits;
   final String baseUrl, model;
 

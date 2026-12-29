@@ -17,6 +17,12 @@ class _SafeModelFailure extends StateError {
   _SafeModelFailure(super.message);
 }
 
+final class ChatBridgeUpdateRequired extends _SafeModelFailure {
+  ChatBridgeUpdateRequired() : super(guidance);
+  static const guidance =
+      'Restart the managed model from Runtime setup in this version of ASG to enable full-context chat. Your message is saved.';
+}
+
 /// A local readiness check blocked the request before any prompt was sent.
 final class ModelNotReadyFailure extends _SafeModelFailure {
   ModelNotReadyFailure._()
@@ -67,6 +73,7 @@ class LocalModelProvider
     this.config, {
     http.Client? client,
     this.maxTokens = 256,
+    this.checkpointChat = false,
     this.idleTimeout = const Duration(seconds: 30),
     this.totalTimeout = const Duration(minutes: 3),
   }) : _client = client ?? http.Client();
@@ -77,6 +84,17 @@ class LocalModelProvider
 
   final LocalModelConfig config;
   final int maxTokens;
+  final bool checkpointChat;
+
+  factory LocalModelProvider.chat(
+    LocalModelConfig config, {
+    http.Client? client,
+  }) => LocalModelProvider(
+    config,
+    client: client,
+    maxTokens: config.chatOutputTokens,
+    checkpointChat: config.checkpointChat,
+  );
   final Duration idleTimeout, totalTimeout;
   final http.Client _client;
   Completer<void>? _requestAbort;
@@ -158,6 +176,7 @@ class LocalModelProvider
         });
         _generateEvents(prompt, verifyDispatch).listen(
           (event) {
+            if (checkpointChat && event.text.isNotEmpty) deadline?.cancel();
             if (!finished) output.add(event);
           },
           onError: (Object error, StackTrace stack) {
@@ -230,9 +249,13 @@ class LocalModelProvider
               {'role': 'user', 'content': prompt},
             ],
             'stream': true,
-            'max_tokens': maxTokens,
+            if (!checkpointChat) 'max_tokens': maxTokens,
             'temperature': 0.2,
           });
+    if (checkpointChat) {
+      if (!config.checkpointChat) _refuseDispatch();
+      request.headers['X-ASG-Chat-Context'] = 'checkpoint';
+    }
     if (verifyDispatch != null) {
       final check = await verifyDispatch();
       if (_cancelled) return;
@@ -245,7 +268,20 @@ class LocalModelProvider
         .send(request)
         .timeout(const Duration(seconds: 15));
     if (_cancelled) return;
-    if ((response.statusCode == 200 || response.statusCode == 400) &&
+    if (checkpointChat &&
+        response.statusCode == 200 &&
+        (response.headers['x-asg-chat-context'] != 'checkpoint' ||
+            response.headers['content-type']
+                    ?.split(';')
+                    .first
+                    .trim()
+                    .toLowerCase() !=
+                'text/event-stream')) {
+      _closeClient();
+      throw ChatBridgeUpdateRequired();
+    }
+    if (((!checkpointChat && response.statusCode == 200) ||
+            response.statusCode == 400) &&
         (response.contentLength ?? 0) > maxResponseBytes) {
       _responseTooLarge();
     }
@@ -277,7 +313,9 @@ class LocalModelProvider
         'Local model request failed (HTTP ${response.statusCode}). Check the model ID and streaming runtime.',
       );
     }
-    final bodyStream = _boundedResponse(response.stream);
+    final bodyStream = checkpointChat
+        ? _boundedEvents(response.stream)
+        : _boundedResponse(response.stream);
     final mediaType = (response.headers['content-type'] ?? '')
         .split(';')
         .first
@@ -302,7 +340,10 @@ class LocalModelProvider
         throw _SafeModelFailure('Local model returned no text.');
       }
       _pendingMetrics = choice['finish_reason'] == 'stop'
-          ? ModelRuntimeMetrics.parse(data['metrics'], outputLimit: maxTokens)
+          ? ModelRuntimeMetrics.parse(
+              data['metrics'],
+              outputLimit: checkpointChat ? 0x7fffffff : maxTokens,
+            )
           : null;
       yield GenerationEvent.text(content);
       _transportSucceeded = true;
@@ -367,7 +408,7 @@ class LocalModelProvider
       if (choice['finish_reason'] == 'stop') {
         _pendingMetrics = ModelRuntimeMetrics.parse(
           data['metrics'],
-          outputLimit: maxTokens,
+          outputLimit: checkpointChat ? 0x7fffffff : maxTokens,
         );
       } else if (content is String && content.isNotEmpty) {
         _pendingMetrics = null;
@@ -436,6 +477,24 @@ class LocalModelProvider
     if (errorEvent || data['error'] != null) _rejectServerError();
     _validateResponseModel(data);
     return data;
+  }
+
+  // Bound a single SSE event, not the cumulative size of a healthy stream.
+  Stream<List<int>> _boundedEvents(Stream<List<int>> source) async* {
+    var bytes = 0;
+    var emptyLine = true;
+    await for (final chunk in source) {
+      for (final byte in chunk) {
+        if (++bytes > maxResponseBytes) _responseTooLarge();
+        if (byte == 10) {
+          if (emptyLine) bytes = 0;
+          emptyLine = true;
+        } else if (byte != 13) {
+          emptyLine = false;
+        }
+      }
+      yield chunk;
+    }
   }
 
   Stream<List<int>> _boundedResponse(Stream<List<int>> source) {

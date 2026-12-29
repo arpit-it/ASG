@@ -19,14 +19,10 @@ class AskController extends BaseController {
     this.store, {
     ProviderFactory? createProvider,
     this.requestLimit = const Duration(minutes: 3),
-  }) : _createProvider =
-           createProvider ??
-           ((config) =>
-               LocalModelProvider(config, maxTokens: config.chatOutputTokens));
+  }) : _createProvider = createProvider ?? LocalModelProvider.chat;
   final AskStore store;
   final ProviderFactory _createProvider;
   final Duration requestLimit;
-  static const inputLimit = 8000;
   static const guidance =
       'Model suggestions may be incorrect. Code is not executed or tested. '
       'Ask has no file, repository or command tools. Copying a suggestion into another workflow is an explicit action.';
@@ -186,8 +182,8 @@ class AskController extends BaseController {
   Future<bool> retryAnswer() async => canRetryAnswer ? _request(null) : false;
   Future<bool> _request(String? input) async {
     if (!canSend) return false;
-    if (input != null && (input.isEmpty || input.length > inputLimit)) {
-      error = 'Enter a question of 1–$inputLimit characters.';
+    if (input != null && input.isEmpty) {
+      error = 'Enter a question.';
       update();
       return false;
     }
@@ -195,11 +191,6 @@ class AskController extends BaseController {
       ...messages,
       if (input != null) ChatMessage(role: 'user', content: input),
     ];
-    if (_selectedId == null && _history.length >= AskStore.maxConversations) {
-      error = 'Saved conversation storage is full. Select an existing conversation to continue.';
-      update();
-      return false;
-    }
     busy = true;
     saving = input != null;
     _stopped = false;
@@ -261,16 +252,15 @@ class AskController extends BaseController {
       }
 
       final prompt = _prompt(updated);
+      final automatic =
+          provider is LocalModelProvider && provider.checkpointChat;
       final stream = provider is LocalModelProvider
           ? provider.generate(prompt, verifyDispatch: verifyBeforeSend)
           : provider.generate(prompt);
       _subscription = stream.listen(
         (text) {
           if (isDisposed || _stopped || completion.isCompleted) return;
-          if (draft.length + text.length > AskConversation.maxMessageLength) {
-            completion.completeError(StateError('Answer exceeds local bound'));
-            return;
-          }
+          if (automatic && text.isNotEmpty) deadline?.cancel();
           draft += text;
           update();
         },
@@ -312,12 +302,15 @@ class AskController extends BaseController {
       _unsavedReply = ChatMessage(
         role: 'assistant',
         content: draft,
-        modelRequest: request.withResponseModel(responseModel),
+        modelRequest: (automatic ? request.asCheckpointChat() : request)
+            .withResponseModel(responseModel),
       );
       saving = true;
       update();
       await _save([...messages, _unsavedReply!]);
       if (!isDisposed) _unsavedReply = null;
+    } on ChatBridgeUpdateRequired {
+      if (!isDisposed && !_stopped) error = ChatBridgeUpdateRequired.guidance;
     } on ModelRequestLimitFailure catch (failure) {
       if (!isDisposed && !_stopped) {
         error = failure.inputCeiling

@@ -339,7 +339,7 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                           child: const Text('Retry connection'),
                         ),
                       const Text(
-                        'Starting a model with an absolute Python path enables automatic startup after verification. The service stays running when ASG quits. Stop pauses it until the next launch.',
+                        'Starting a model with an absolute Python path enables automatic startup after verification. The managed MLX runtime shuts down after 30 seconds without an ASG connection. Reopen ASG within that time to reconnect. Stop pauses it until the next launch.',
                       ),
                     ],
                   ),

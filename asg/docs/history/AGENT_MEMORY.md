@@ -30264,3 +30264,19 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     long history, Stop, retry and narrow layouts. The configured P0 macOS
     profile started Qwen3.8-27B-4bit on MLX Metal from an empty port.
     The default profile had no managed launch record. Reboot remains open.
+
+  - F22 / #396. PR #1654 added Code identity, recent chat context,
+    selectable Markdown and a pinned Ask composer. The first CI run caught
+    formatting in two views. Fresh review 6550978635 was COMMENTED on
+    4a70fc95 against 99e002e7. CI 52607207626 passed scope 162787932605,
+    focused 162789340785, Python 162791892925 and Flutter 162791892946.
+    Signed merge b67e4beb matched tree e8a70676. Main builds 52608572265
+    job 162792570818 passed. Three live Ask scenarios passed before the
+    layout changes. Physical reboot remains open.
+  - F15-MAC-R2 and F22 / #396. On the managed MLX endpoint, Ask and project
+    chat request the remaining checkpoint context. Keep fixed budgets for
+    other servers and reviewed operations. Preserve questions and older
+    threads across reload. Stop remains explicit. Expire managed MLX after
+    30 seconds without an authenticated ASG heartbeat. A model-free process
+    exited and released its listener after 30.079 seconds. Real packaged
+    quit and reconnect with the updated bridge remain to be verified.

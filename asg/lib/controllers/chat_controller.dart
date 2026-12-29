@@ -32,14 +32,7 @@ class ChatController extends BaseController {
     Future<ConversationStore> Function()? openStore,
     ProviderFactory? createProvider,
   }) : _openStore = openStore ?? ConversationStore.open,
-       _createProvider =
-           createProvider ??
-           ((config) => LocalModelProvider(
-             config,
-             maxTokens: config.chatOutputTokens,
-             idleTimeout: inactivityLimit,
-             totalTimeout: requestLimit,
-           ));
+       _createProvider = createProvider ?? LocalModelProvider.chat;
   bool _retired = false, _notifierDisposed = false;
   int _notificationDepth = 0;
 
@@ -64,11 +57,14 @@ class ChatController extends BaseController {
     super.dispose();
   }
 
+  bool _checkpointChat = false;
   int? _outputTokenLimit = LocalModelConfig.defaultChatOutputTokens;
   static const inactivityLimit = Duration(seconds: 30);
   static const requestLimit = Duration(minutes: 3);
   String get requestLimits => _outputTokenLimit == null
       ? 'Chat limits unavailable: saved model settings could not be loaded. Saved conversations remain available.'
+      : _checkpointChat
+      ? 'Code uses the remaining model context. Active replies have no fixed token or total time limit. Stop ends this request.'
       : 'Chat limits: $_outputTokenLimit output tokens, 15 seconds to connect, '
             '30 seconds without data, 3 minutes total per model request. '
             'Last loaded limits shown; the selected connection is checked for each request. '
@@ -472,6 +468,7 @@ class ChatController extends BaseController {
         project.id,
         _connectionPreset,
       );
+      _checkpointChat = connection.config.checkpointChat;
       _outputTokenLimit = connection.config.chatOutputTokens;
       return connection;
     } catch (_) {
@@ -693,7 +690,12 @@ class ChatController extends BaseController {
       _unsavedResponse = ChatMessage(
         role: 'assistant',
         content: requestMode.labelResponse(result),
-        modelRequest: modelRequest.withResponseModel(responseModel),
+        modelRequest:
+            (activeProvider is LocalModelProvider &&
+                        activeProvider.checkpointChat
+                    ? modelRequest.asCheckpointChat()
+                    : modelRequest)
+                .withResponseModel(responseModel),
         planContext: requestMode == ConversationMode.plan
             ? requestPlanContext
             : null,
@@ -714,6 +716,7 @@ class ChatController extends BaseController {
               ? 'Chat request timed out. Partial response discarded; saved messages retained.'
               : 'Chat request failed. Partial response discarded; saved messages retained.';
           error = switch (e) {
+            ChatBridgeUpdateRequired() => ChatBridgeUpdateRequired.guidance,
             ModelBusyFailure() =>
               'Your message is saved. ${ModelBusyFailure.guidance}',
             ModelRequestLimitFailure(inputCeiling: true) => 'The input exceeds the model token limit. Your message is saved. Recent messages and project details count toward the limit. Shorten the input before sending again.',

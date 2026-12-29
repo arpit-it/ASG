@@ -15,7 +15,6 @@ class AskStore {
   AskStore(this.records);
   final RecordStorage records;
   static const key = 'studio.ask.v1';
-  static const maxConversations = 100;
 
   static List<AskConversation> decode(String? raw) {
     if (raw == null) return [];
@@ -31,8 +30,7 @@ class AskStore {
           (c) => AskConversation.fromJson(Map<String, dynamic>.from(c as Map)),
         )
         .toList();
-    if (conversations.length > maxConversations ||
-        conversations.map((c) => c.id).toSet().length != conversations.length) {
+    if (conversations.map((c) => c.id).toSet().length != conversations.length) {
       throw const FormatException('Invalid Ask history.');
     }
     return List.unmodifiable(conversations);

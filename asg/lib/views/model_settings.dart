@@ -270,7 +270,9 @@ class _ModelSettingsState extends State<ModelSettings> {
             key: ValueKey(chatOutputTokens),
             initialValue: chatOutputTokens,
             isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Chat output tokens'),
+            decoration: const InputDecoration(
+              labelText: 'Chat output tokens (other servers)',
+            ),
             items: LocalModelConfig.chatTokenOptions
                 .map(
                   (value) =>
@@ -287,7 +289,7 @@ class _ModelSettingsState extends State<ModelSettings> {
                   }),
           ),
           const Text(
-            'Applies to the next chat request after Save. This is a requested output ceiling; the server may impose a lower limit. Connection tests, source edits and repairs use separate fixed limits.',
+            'Managed Qwen chat uses the remaining checkpoint context. This setting applies to other chat connections. Connection tests, source edits and repairs use separate fixed limits.',
           ),
           const SizedBox(height: 16),
           const Text(
