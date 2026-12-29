@@ -119,22 +119,30 @@ class ImportedDartDiagnosticsController extends BaseController {
     _saveReview = null;
   }
 
-  void _loadSavedObservation() {
-    _savedObservation = null;
+  Future<void> _loadSavedObservation() async {
     _savedHistoryError = null;
     _saveError = null;
     try {
-      _savedObservation = savedObservations.load(comparison.root);
+      final saved = await savedObservations.reload(comparison.root);
+      if (!isDisposed) _savedObservation = saved;
     } catch (_) {
+      if (isDisposed) return;
+      _savedObservation = null;
       _savedHistoryError = 'Saved historical observation is unavailable. Existing records are preserved.';
     }
   }
 
-  void reloadSavedObservation() {
+  Future<void> reloadSavedObservation() async {
     if (isDisposed || busy) return;
     _revokeSaveReview();
-    _loadSavedObservation();
+    _busy = true;
     update();
+    try {
+      if (!isDisposed) await _loadSavedObservation();
+    } finally {
+      _busy = false;
+      if (!isDisposed) update();
+    }
   }
 
   SavedDartObservationSelection? prepareObservationSave() {
@@ -285,7 +293,6 @@ class ImportedDartDiagnosticsController extends BaseController {
     if (isDisposed || busy) return;
     final generation = ++_generation;
     _revokeSaveReview();
-    _loadSavedObservation();
     _busy = true;
     _ready = false;
     _request = null;
@@ -294,6 +301,9 @@ class ImportedDartDiagnosticsController extends BaseController {
     _error = null;
     update();
     try {
+      _alive(generation);
+      await _loadSavedObservation();
+      _alive(generation);
       final selected = store.select(comparison, observation);
       await store.verify(selected, () => _alive(generation));
       _alive(generation);

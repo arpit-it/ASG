@@ -30188,3 +30188,17 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     acknowledgement. Reconcile the matching result, separate live work
     from unresolved history and require fresh consent without replay.
     Packaged peer Stop, physical reboot and restored Plan consent remain open.
+
+  - F17-MAC-A1 / #404. PR #1648 fixed interrupted verification status
+    and required fresh consent after acknowledgement. Review 6548070408
+    was COMMENTED on 62deee09 against da49d8e9. Run 52565876207 passed
+    scope 162644869826, focused 162646212794, Python 162648396015 and
+    Flutter 162648396057. Signed merge ad59a44c matched tree 866be5f9.
+    Main build 52567579497 passed job 162650833212. See #404 comment
+    8192998726 for the 19 live cases in 8m21s and native reopen results.
+    Three new failures on that merge showed that Reload saved history
+    could miss a peer's new diagnostics, show stale results or hide
+    corruption. Refresh only the requested history entry and revoke stale
+    save consent. Verify exact history after a cold database reopen without
+    replaying analysis or changing local edits. Packaged peer Stop, reboot
+    and approval for the restored Plan remain open.

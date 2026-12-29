@@ -31,6 +31,14 @@ class SavedLinkedDartObservationStore {
   static String key(String root) =>
       '$prefix${InspectedFolderStore.workspaceId(root)}';
 
+  Future<SavedLinkedDartObservation?> reload(String root) async {
+    final storage = records;
+    if (storage is DiagnosticHistoryStorage) {
+      await storage.refreshDiagnosticHistory(key(root));
+    }
+    return load(root);
+  }
+
   SavedLinkedDartObservation? load(String root) {
     final raw = records.getString(key(root));
     if (raw == null) return null;

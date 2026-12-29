@@ -3,7 +3,8 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'saved_linked_dart_observation_store_test.dart' show SavingRecords;
+import 'saved_linked_dart_observation_store_test.dart'
+    show SavingRecords, linkedSavedFixture;
 
 import 'package:asg/services/saved_linked_dart_observation_store.dart';
 import 'package:asg/services/imported_linked_dart_diagnostics_store.dart';
@@ -160,6 +161,32 @@ class TrackedCleanupStore extends ImportedLinkedDartDiagnosticsStore {
 }
 
 void main() {
+  test(
+    'saved history is readable while a different worker owns the comparison',
+    () async {
+      final records = ready(), host = Host();
+      final saved = linkedSavedFixture(status: 'issues');
+      records.values[SavedLinkedDartObservationStore.key(saved.root)] =
+          saved.recordJson;
+      final other = storeFor(records);
+      final lease = other.acquire();
+      final c = controller(records, host);
+      try {
+        await c.load();
+        expect(c.workerBlocked, isTrue);
+        expect(c.savedObservation?.recordJson, saved.recordJson);
+        expect(c.canPrepareSdkReview, isFalse);
+        expect(c.canDiagnose, isFalse);
+        expect(host.reviews, 0);
+        expect(host.analyses, 0);
+        other.requireLease(lease);
+      } finally {
+        other.release(lease);
+        await close(c);
+      }
+    },
+  );
+
   test('retained original cleanup waits every frame and notifies only live requester', () async {
     final records = ready(), host = Host(), nextHost = Host();
     final frame = Completer<ImportedLinkedDartSdkReviewObservation>();
@@ -540,7 +567,7 @@ void main() {
     expect(c.result!.completed, true);
     records.values[SavedLinkedDartObservationStore.key(c.compared.root)] =
         'corrupt';
-    c.reloadSavedObservation();
+    await c.reloadSavedObservation();
     expect(c.savedHistoryError, isNotNull);
     expect(c.canPrepareSave, false);
     expect(c.result!.completed, true);

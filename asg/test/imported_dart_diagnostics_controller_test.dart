@@ -13,6 +13,7 @@ import 'package:asg/models/imported_commit_edit_comparison.dart';
 import 'package:asg/models/imported_dart_diagnostics.dart';
 import 'package:asg/services/imported_dart_diagnostics_host.dart';
 import 'package:asg/services/imported_dart_diagnostics_store.dart';
+import 'package:asg/services/record_storage.dart';
 import 'package:asg/services/saved_dart_observation_store.dart';
 
 import 'saved_dart_observation_store_test.dart' show SaveBoundaryRecords;
@@ -214,7 +215,44 @@ ImportedDartDiagnosticsController framedDiagnostics(
   );
 }
 
+class DelayedHistory extends CopyRecords implements DiagnosticHistoryStorage {
+  Completer<void>? refreshGate;
+  int reads = 0;
+  @override
+  Future<void> refreshDiagnosticHistory(String key) async {
+    reads++;
+    await refreshGate?.future;
+  }
+}
+
 void main() {
+  test('pending history refresh blocks new work and ignores a late error after disposal', () async {
+    final records = DelayedHistory()
+      ..values.addAll((await comparisonRecords()).values);
+    final host = DiagnosticHost();
+    final c = diagnosticController(records, host);
+    await c.load();
+    expect(records.reads, 1);
+    final gate = records.refreshGate = Completer<void>();
+    var updates = 0;
+    c.addListener(() => updates++);
+    final refreshing = c.reloadSavedObservation();
+    expect(c.busy, isTrue);
+    expect(c.canReview, isFalse);
+    await c.reloadSavedObservation();
+    await c.reviewSdk('/trusted/sdk');
+    expect(records.reads, 2);
+    expect(host.reviews, 0);
+    c.dispose();
+    final retired = updates;
+    gate.completeError(StateError('private read error'));
+    await refreshing;
+    await c.cleanupFuture;
+    expect(updates, retired);
+    expect(c.savedHistoryError, isNull);
+    expect(host.calls, 0);
+  });
+
   test('support opt-in revokes the exact legacy intent and cannot restore consent from history', () async {
     final f = await supportControllerFixture(), c = f.controller;
     addTearDown(c.dispose);

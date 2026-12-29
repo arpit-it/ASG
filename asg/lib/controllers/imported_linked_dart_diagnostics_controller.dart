@@ -196,6 +196,7 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
   String? _savedHistoryError, _saveError;
   int _saveEpoch = 0;
   bool _saving = false;
+  bool _reloadingHistory = false;
   SavedLinkedDartObservation? get savedObservation => _savedObservation;
   String? get savedHistoryError => _savedHistoryError;
   String? get saveError => _saveError;
@@ -211,22 +212,33 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
     _saveReview = null;
   }
 
-  void _loadSavedObservation() {
-    _savedObservation = null;
+  Future<void> _loadSavedObservation() async {
     _savedHistoryError = null;
     _saveError = null;
     try {
-      _savedObservation = savedObservations.load(compared.root);
+      final saved = await savedObservations.reload(compared.root);
+      if (!isDisposed) _savedObservation = saved;
     } catch (_) {
+      if (isDisposed) return;
+      _savedObservation = null;
       _savedHistoryError = 'Saved historical observation is unavailable. Existing records are preserved.';
     }
   }
 
-  void reloadSavedObservation() {
-    if (isDisposed || _busy) return;
+  Future<void> reloadSavedObservation() async {
+    if (isDisposed || busy) return;
     _revokeSaveReview();
-    _loadSavedObservation();
+    _beginOperation();
+    _reloadingHistory = true;
     update();
+    try {
+      if (!isDisposed) await _loadSavedObservation();
+    } finally {
+      _reloadingHistory = false;
+      _busy = false;
+      _releaseIfSafe();
+      if (!isDisposed) update();
+    }
   }
 
   Future<SavedLinkedDartObservationSelection?> prepareObservationSave() async {
@@ -370,7 +382,7 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
   bool get busy => _busy;
   bool get cleanupUncertain => _cleanupBlocked || !host.cleanupConfirmed;
   bool get workerBlocked => store.readBusy && _lease == null;
-  bool get canStop => !isDisposed && _busy && !_stopped;
+  bool get canStop => !isDisposed && _busy && !_stopped && !_reloadingHistory;
   bool get stale {
     try {
       if (_selected == null) return true;
@@ -526,10 +538,18 @@ class ImportedLinkedDartDiagnosticsController extends BaseController {
   Future<void> load() async {
     if (isDisposed || _busy || cleanupUncertain) return;
     _clearCurrent();
-    _loadSavedObservation();
     _selected = null;
     _includeCapturedSupport = false;
+    // Historical evidence is independent of the comparison worker's lease.
+    if (store.readBusy) {
+      _error =
+          'Another source worker owns cleanup. Wait for confirmed cleanup.';
+      await reloadSavedObservation();
+      return;
+    }
     await _work((generation) async {
+      await _loadSavedObservation();
+      _alive(generation);
       final selected = await store.select(
         compared,
         observation,
