@@ -1115,3 +1115,15 @@ packaged peer Stop were outside this run.
     Preserve its completed steps and record one safe failure even when the
     screen closes. Retain each deliberate retry and any newer working build.
     Packaged peer Stop, physical reboot and T396 consent remain open.
+
+  - F17-MAC-A1/I1 and F15-MAC-R2 / #404 and #396. PR #1640 at
+    2f75bd9a against 9a8db48d passed fresh review 6545241777 (COMMENTED).
+    Run 52526884625 passed scope 162510097488, focused 162511179809,
+    Flutter 162512817058 and Python 162512817107. Signed merge 7c721023
+    matched tree b16151ab. Main run 52528662797 passed job 162516140148.
+    See #404 comment 8186822991 for the 19 live Qwen3.8-27B-4bit passes
+    in 7m55s, 20 isolated reconnect checks and one failure per attempt.
+    A chat limit change during health loss or inventory retired the last
+    matching observation and hid Retry. Retain it only for the same managed
+    worker, model and endpoint. Require fresh verification before dispatch.
+    Packaged peer Stop, physical reboot and T396 consent remain open.
