@@ -919,3 +919,39 @@ do not establish packaged Stop or reboot acceptance.
     The new Ask test reopens native storage in one process and checks
     admission before sending. Packaged UI, cold launch, peer Stop,
     reboot and separate Plan consent remain open.
+
+  - F15-MAC-R2/R3 and F17-MAC-I1 / #396. PR #1627 at 99da571a
+    passed fresh local review (6541952341 COMMENTED). Run 52479154140
+    passed scope 162349137915, focused 162350080198, Flutter 162351717905
+    and Python 162351717891. Signed main 6054e9e8 matched the tested tree.
+    Main builds passed in 52480142512, job 162352401086. All 19 MLX
+    cases passed on 99da571a, including Ask refusal and explicit Retry
+    with no replay. Across two rapid detached fixture launches, the
+    second Stop could replace the first notice before the first app
+    observed it. Retain bounded session replies and verify each against
+    its own session. Packaged peer Stop, cold launch, reboot and
+    separate Plan consent remain open.
+
+### Signed merge of #1627 and the next peer Stop regression
+
+29 December 2026. The serial command above ran all **19 cases in 15 files**
+on `99da571a3b2778d299a942d7843ddc69d39418dc` in 397 seconds.
+The 15 cases listed above all passed again. The additional cases were as
+follows. After verifying health, inventory and bridge source hashes, the
+same Qwen3.8-27B-4bit MLX/Metal worker (PID 80699) served the suite and
+returned to idle. No second worker or production profile was used.
+
+| Test source | Additional case | Result |
+| --- | --- | --- |
+| [ask_live](../../../test/ask_live_test.dart) | Stop midstream, explicit retry, reopen | Passed |
+| [ask_live](../../../test/ask_live_test.dart) | Stop, reopen pending question, explicit retry | Passed |
+| [ask_runtime_reconnect](../../../test/ask_runtime_reconnect_test.dart) | Wrong checkpoint, correct identity, reopen, retry once and reopen again | Passed |
+| [discuss_live](../../../test/discuss_live_test.dart) | Stop midstream and reopen before a distinct follow-up | Passed |
+
+The live log SHA-256 was
+`14de68db6ca1f6d54191fe8e86a8bc1b6a1a6466f5f64a09293b95f57c8dafbe`.
+The strict profile passed on this head, including JSON, streaming, an
+oversize HTTP 400, 4,083 input tokens and a successful retry. The worker
+became idle 0.218 seconds after disconnect. Four real SDK checks and
+seven disposable joint copy/edit cases passed. Browser inspection and
+packaged peer Stop were outside this run.

@@ -29916,3 +29916,15 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     The new Ask test reopens native storage in one process and checks
     admission before sending. Packaged UI, cold launch, peer Stop,
     reboot and separate Plan consent remain open.
+
+  - F15-MAC-R2/R3 and F17-MAC-I1 / #396. PR #1627 at 99da571a
+    passed fresh local review (6541952341 COMMENTED). Run 52479154140
+    passed scope 162349137915, focused 162350080198, Flutter 162351717905
+    and Python 162351717891. Signed main 6054e9e8 matched the tested tree.
+    Main builds passed in 52480142512, job 162352401086. All 19 MLX
+    cases passed on 99da571a, including Ask refusal and explicit Retry
+    with no replay. Across two rapid detached fixture launches, the
+    second Stop could replace the first notice before the first app
+    observed it. Retain bounded session replies and verify each against
+    its own session. Packaged peer Stop, cold launch, reboot and
+    separate Plan consent remain open.

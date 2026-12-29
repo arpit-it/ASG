@@ -215,6 +215,8 @@ class _Receipt {
   static const confirmationWindow = Duration(seconds: 3);
   static const _replySize = 64 + 1 + 32 + 1 + 64;
   File get _confirmation => File('${directory.path}/last-stop');
+  File get _sessionReply => File('${directory.path}/stop-$session');
+  static const _retainedReplies = 8;
 
   Future<bool> _privateDirectory() async {
     final stat = await directory.stat();
@@ -241,30 +243,95 @@ class _Receipt {
         throw const FileSystemException();
       }
       await file.rename(_confirmation.path);
+      // A second app can already have started and stopped a new session
+      // before the first app polls. Preserve this reply only after the
+      // legacy slot was published. Concurrent publishers own distinct paths.
+      await _retainReply(file);
     } finally {
       if (await file.exists()) await file.delete();
       await staging.delete();
     }
   }
 
-  Future<bool> _matchesStop() async {
-    final file = _confirmation;
+  Future<void> _retainReply(File staging) async {
+    // Preserve the bytes from this session, never copy a competing reply.
+    // Bound work even when the private directory has unrelated entries.
+    const scanLimit = 32;
+    Stream<FileSystemEntity> entries() => directory.list(followLinks: false);
+    if (!await _privateDirectory() ||
+        await entries().take(scanLimit + 1).length > scanLimit) {
+      throw const FileSystemException();
+    }
+    await staging.create(exclusive: true);
+    await staging.writeAsString(_stopReply);
+    if (!await _privateDirectory() ||
+        await FileSystemEntity.type(_sessionReply.path, followLinks: false) !=
+            FileSystemEntityType.notFound) {
+      throw const FileSystemException();
+    }
+    await staging.rename(_sessionReply.path);
+
+    // Publish before pruning. Concurrent publishers may observe the same
+    // old entry, but neither depends on that entry remaining in place.
+    final recent = <({File file, DateTime time})>[];
+    await for (final entry in entries().take(scanLimit)) {
+      if (entry is! File) continue;
+      final name = entry.uri.pathSegments.last;
+      if (!name.startsWith('stop-') || !_hex(name.substring(5), 32)) continue;
+      try {
+        if (await _readReply(entry) == null) continue;
+        final stat = await entry.stat();
+        if (stat.type == FileSystemEntityType.file) {
+          recent.add((file: entry, time: stat.modified));
+        }
+      } on PathNotFoundException {
+        continue;
+      }
+    }
+    recent.sort((a, b) {
+      final order = b.time.compareTo(a.time);
+      return order != 0 ? order : a.file.path.compareTo(b.file.path);
+    });
+    for (final old in recent.skip(_retainedReplies)) {
+      if (!await _privateDirectory()) throw const FileSystemException();
+      try {
+        if (await _readReply(old.file) != null) await old.file.delete();
+      } on PathNotFoundException {
+        continue;
+      }
+    }
+  }
+
+  Future<List<String>?> _readReply(File file) async {
     final stat = await file.stat();
     if (stat.type != FileSystemEntityType.file ||
         stat.size != _replySize ||
         await FileSystemEntity.isLink(file.path)) {
-      return false;
+      return null;
     }
     final bytes = await file
         .openRead(0, _replySize + 1)
         .expand<int>((part) => part)
         .toList();
-    if (bytes.length != _replySize) return false;
+    if (bytes.length != _replySize) return null;
     final parts = String.fromCharCodes(bytes).split(' ');
     return parts.length == 3 &&
-        _hex(parts.first, 64) &&
-        _hex(parts[1], 32) &&
-        parts.last == _proof('${parts.first} ${parts[1]} $port', 'stopping');
+            _hex(parts.first, 64) &&
+            _hex(parts[1], 32) &&
+            _hex(parts.last, 64)
+        ? parts
+        : null;
+  }
+
+  bool _authenticated(List<String> parts) =>
+      parts.last == _proof('${parts.first} ${parts[1]} $port', 'stopping');
+
+  Future<bool> _matchesStop() async {
+    final latest = await _readReply(_confirmation);
+    if (latest == null) return false;
+    if (_authenticated(latest)) return true;
+    final retained = await _readReply(_sessionReply);
+    return retained != null && _authenticated(retained);
   }
 
   Future<bool> peerStopped() async {

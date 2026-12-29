@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -31,6 +32,17 @@ class _ObservedHealth extends RuntimeConnection {
       loadedDevice: LoadedRuntimeDevice.mlxMetal,
     );
   }
+}
+
+enum _PeerCase {
+  loading('open hosts honor a peer Stop while loading'),
+  restarted('a peer Stop cannot mask an unexpected exit after relaunch'),
+  linked('a linked Stop acknowledgement cannot suppress recovery'),
+  overlap('a second session Stop preserves the first peer Stop'),
+  linkedBackup('a linked session reply cannot suppress recovery');
+
+  const _PeerCase(this.description);
+  final String description;
 }
 
 void main() {
@@ -149,12 +161,12 @@ signal.pause()
     skip: !Platform.isMacOS && !Platform.isLinux,
   );
 
-  for (final (name, loading, linked) in [
-    ('open hosts honor a peer Stop while loading', true, false),
-    ('a peer Stop cannot mask an unexpected exit after relaunch', false, false),
-    ('a linked Stop acknowledgement cannot suppress recovery', false, true),
-  ]) {
-    test(name, () async {
+  for (final scenario in _PeerCase.values) {
+    final loading = scenario == _PeerCase.loading;
+    final linked = scenario == _PeerCase.linked;
+    final linkedBackup = scenario == _PeerCase.linkedBackup;
+    final overlap = scenario == _PeerCase.overlap || linkedBackup;
+    test(scenario.description, () async {
       final root = await Directory.systemTemp.createTemp('asg service ');
       addTearDown(() => root.delete(recursive: true));
       final reservation = await ServerSocket.bind(
@@ -199,7 +211,22 @@ if __name__ == '__main__':""");
         python: '/usr/bin/python3',
         modelPath: root.path,
       );
-      await first.start(setup, 'fixture');
+      late void Function() tick;
+      if (overlap) {
+        // Hold this observer's control poll until both sessions have stopped.
+        await runZoned(
+          () => first.start(setup, 'fixture'),
+          zoneSpecification: ZoneSpecification(
+            createPeriodicTimer: (_, parent, zone, period, callback) {
+              final timer = parent.createPeriodicTimer(zone, period, (_) {});
+              tick = () => callback(timer);
+              return timer;
+            },
+          ),
+        );
+      } else {
+        await first.start(setup, 'fixture');
+      }
       expect(first.ownsProcess, isTrue);
       final file = File('${root.path}/managed-$port/service.json');
       final original = await file.readAsString();
@@ -277,9 +304,53 @@ if __name__ == '__main__':""");
       expect(reopened.ownsProcess, isFalse);
 
       final notice = File('${file.parent.path}/last-stop');
+      File retained(String receipt) {
+        final id = (jsonDecode(receipt) as Map<String, dynamic>)['session'];
+        return File('${file.parent.path}/stop-$id');
+      }
+
       final key =
           (jsonDecode(original) as Map<String, dynamic>)['key'] as String;
-      expect((await notice.readAsString()).contains(key), isFalse);
+      final reply = await notice.readAsString();
+      expect(reply.contains(key), isFalse);
+      final backup = retained(original);
+      if (loading) {
+        // An older app publishes the legacy reply alone.
+        await backup.delete();
+      }
+      if (overlap) {
+        expect(await backup.readAsString() == reply, isTrue);
+        final old = DateTime(2020);
+        for (var i = 0; i < 8; i++) {
+          final prior = File(
+            '${file.parent.path}/stop-${i.toString().padLeft(32, '0')}',
+          );
+          await prior.writeAsString("${'a' * 64} ${'b' * 32} ${'c' * 64}");
+          await prior.setLastModified(old);
+        }
+        final unrelated = File('${file.parent.path}/stop-${'d' * 32}');
+        final contents = 'x' * reply.length;
+        await unrelated.writeAsString(contents);
+        await unrelated.setLastModified(old);
+        final replacement = open();
+        await replacement.start(setup, 'fixture');
+        await replacement.stop();
+        expect(replacement.ownsProcess, isFalse);
+        expect(await notice.readAsString() == reply, isFalse);
+        expect(await unrelated.readAsString(), contents);
+        final notices = await file.parent
+            .list()
+            .where((entry) => entry.uri.pathSegments.last.startsWith('stop-'))
+            .length;
+        expect(notices, 9); // Eight receipts and the unrelated file.
+        if (linkedBackup) {
+          final moved = await backup.rename('${backup.path}.delayed');
+          await Link(backup.path).create(moved.path);
+        }
+        expect(first.ownsProcess, isTrue);
+        expect(peerStops, 0);
+        tick();
+      }
       if (loading || linked) {
         final delayed = await notice.rename('${notice.path}.delayed');
         if (linked) {
@@ -300,8 +371,8 @@ if __name__ == '__main__':""");
       }
       await lost.timeout(const Duration(seconds: 8));
       expect(first.ownsProcess, isFalse);
-      expect(peerStops, linked ? 0 : 1);
-      if (!linked) {
+      expect(peerStops, linked || linkedBackup ? 0 : 1);
+      if (!linked && !linkedBackup) {
         final checks = health.checks;
         await observer.check();
         await observer.retry();
@@ -312,16 +383,18 @@ if __name__ == '__main__':""");
       observer.dispose();
       await expectLater(first.stop(), throwsStateError);
 
-      if (loading) return;
+      if (loading || overlap) return;
       if (linked) {
         // A local Stop still succeeds if its notice cannot be published.
         final next = open();
         await next.start(setup, 'fixture');
+        final unpublished = retained(await file.readAsString());
         final stoppedLocally = next.stopRequests.first;
         await next.stop();
         await stoppedLocally.timeout(const Duration(seconds: 2));
         expect(next.ownsProcess, isFalse);
         expect(await FileSystemEntity.isLink(notice.path), isTrue);
+        expect(await unpublished.exists(), isFalse);
         return;
       }
       final fresh = open(crash: true);
@@ -339,6 +412,8 @@ if __name__ == '__main__':""");
       // Even a once-valid private receipt belongs to the previous session.
       final replacement = await file.readAsString();
       expect(replacement == original, isFalse);
+      // A correctly named copy of the prior session’s reply is still stale.
+      await retained(replacement).writeAsString(reply);
       final stale = await (await separate.createTemp()).rename(
         '${separate.path}/managed-$port',
       );
