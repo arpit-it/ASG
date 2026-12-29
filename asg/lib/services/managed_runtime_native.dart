@@ -18,6 +18,9 @@ class ManagedRuntimeNative {
   final void Function(String) log;
   final void Function() onStop;
   _Receipt? _owned;
+  // A losing launch can observe a peer before the next recovery poll.
+  // Retain it only to recognize Stop. It never authorizes control.
+  _Receipt? _observedPeer;
   Timer? _monitor;
   bool _checking = false;
   bool _loading = false;
@@ -27,11 +30,11 @@ class ManagedRuntimeNative {
   Object? get identity => _owned?.identity;
   bool get loading => ownsProcess && _loading;
 
-  Future<_Receipt?> _availableReceipt() async {
+  Future<_Receipt?> _availableReceipt(Directory? initialRoot) async {
     // The previous launch's record may be unreadable until the new bridge
     // publishes its own. Neither restore nor startup can trust it.
     try {
-      return await _readReceipt();
+      return await _readReceipt(initialRoot ?? await support());
     } on FileSystemException {
       return null;
     } on FormatException {
@@ -39,8 +42,7 @@ class ManagedRuntimeNative {
     }
   }
 
-  Future<_Receipt?> _readReceipt() async {
-    final root = await support();
+  Future<_Receipt?> _readReceipt(Directory root) async {
     final directory = Directory('${root.path}/managed-$port');
     final file = File('${directory.path}/service.json');
     for (final entity in [directory, file]) {
@@ -69,6 +71,7 @@ class ManagedRuntimeNative {
   }
 
   void _claim(_Receipt receipt, String status) {
+    _observedPeer = null;
     _owned = receipt;
     _loading = status == 'loading';
     _monitor ??= Timer.periodic(
@@ -102,10 +105,7 @@ class ManagedRuntimeNative {
       if (!identical(receipt, _owned) || identical(receipt, _stopping)) return;
       if (status == null) {
         _retire(receipt);
-        final stopped = await receipt.peerStopped().timeout(
-          _Receipt.confirmationWindow,
-          onTimeout: () => false,
-        );
+        final stopped = await receipt.peerStopped();
         if (!identical(receipt, _stopping)) _clear(receipt, stopped: stopped);
       } else {
         _loading = status == 'loading';
@@ -119,7 +119,10 @@ class ManagedRuntimeNative {
   // own private receipt. Share one monotonic budget across all polls and
   // status calls. Only time out observations, never a future that can claim
   // ownership or continue polling after the caller has moved on.
-  Future<({_Receipt receipt, String status})?> _confirm({String? key}) async {
+  Future<({_Receipt receipt, String status})?> _confirm({
+    String? key,
+    Directory? initialRoot,
+  }) async {
     const window = Duration(seconds: 12);
     const interval = Duration(milliseconds: 100);
     final clock = Stopwatch()..start();
@@ -134,7 +137,9 @@ class ManagedRuntimeNative {
         }
         final readBudget = window - clock.elapsed;
         if (readBudget <= Duration.zero) break;
-        final receipt = await _availableReceipt().timeout(readBudget);
+        final receipt = await _availableReceipt(initialRoot)
+            .timeout(readBudget);
+        initialRoot = null;
         if (receipt == null) continue;
         final statusBudget = window - clock.elapsed;
         if (statusBudget <= Duration.zero) break;
@@ -143,7 +148,10 @@ class ManagedRuntimeNative {
           // A live peer has already bound this port. End the losing
           // launch without claiming its worker. Only a separate restore
           // can take control. A stale receipt alone cannot end polling.
-          if (key != null && receipt.key != key) return null;
+          if (key != null && receipt.key != key) {
+            if (_owned == null) _observedPeer = receipt;
+            return null;
+          }
           return (receipt: receipt, status: status);
         }
       } while (key != null);
@@ -157,29 +165,110 @@ class ManagedRuntimeNative {
   Future<void> restoreOwnership() async {
     // Never replace an existing observation while a peer Stop is settling.
     if (_owned != null) return;
-    final verified = await _confirm();
-    if (verified != null && _owned == null) {
+    final peer = _observedPeer;
+    bool current() => _owned == null && identical(peer, _observedPeer);
+    var verified = await _confirm();
+    if (!current()) return;
+    if (peer != null &&
+        (verified?.receipt.session != peer.session ||
+            verified?.receipt.key != peer.key)) {
+      // The winner may have stopped before this window's first reconnect.
+      // Check its notice even if a replacement is already listening.
+      final stopped = await peer.peerStopped();
+      if (!current()) return;
+      if (stopped) {
+        _observedPeer = null;
+        onStop();
+        return;
+      }
+      // A missing notice is not Stop. Recheck a replacement after waiting.
+      if (verified != null) verified = await _confirm();
+      if (!current()) return;
+      _observedPeer = null;
+    }
+    if (verified != null) {
       _claim(verified.receipt, verified.status);
       log('Reconnected to managed runtime.');
     }
   }
 
+  // File locks coordinate separate apps. Within this isolate, avoid even
+  // opening a second descriptor, since closing it can release a POSIX lock.
+  static final _starting = <int>{};
+
+  Future<RandomAccessFile> _openLaunchLock(Directory root) async {
+    final file = File('${root.path}/managed-$port.launch');
+    final type = await FileSystemEntity.type(file.path, followLinks: false);
+    if (type != FileSystemEntityType.notFound &&
+        type != FileSystemEntityType.file) {
+      throw const FileSystemException('Invalid runtime launch lock.');
+    }
+    // Never write or delete the lock file. Closing releases the lock,
+    // including on app exit, without creating a second lock inode.
+    return file.open(mode: FileMode.append);
+  }
+
+  Future<void> _releaseLaunch(RandomAccessFile? file) async {
+    try {
+      await file?.close();
+    } finally {
+      _starting.remove(port);
+    }
+  }
+
+  Future<RandomAccessFile?> _reserveLaunch(Directory root) async {
+    if (!_starting.add(port)) return null;
+    RandomAccessFile? file;
+    var reserved = false;
+    try {
+      file = await _openLaunchLock(root);
+      // A peer can have started since the earlier host preflight.
+      try {
+        await file.lock(FileLock.exclusive);
+        final socket = await ServerSocket.bind(
+          InternetAddress.loopbackIPv4,
+          port,
+        );
+        await socket.close();
+      } on FileSystemException {
+        return null;
+      } on SocketException {
+        return null;
+      }
+      reserved = true;
+      return file;
+    } finally {
+      // Don't block a peer still completing its temporary port probe.
+      if (!reserved) await _releaseLaunch(file);
+    }
+  }
+
   Future<void> start(String executable, List<String> arguments) async {
     final key = _randomHex(32);
-    await Process.start(
-      executable,
-      arguments,
-      mode: ProcessStartMode.detached,
-      environment: {'ASG_MANAGED_RUNTIME_KEY': key},
-    );
-    final verified = await _confirm(key: key);
-    if (verified == null) {
-      throw StateError(
-        'Managed startup did not confirm ownership. Check Python, the model and port availability.',
-      );
+    final root = await support().timeout(const Duration(seconds: 12));
+    final reservation = await _reserveLaunch(root);
+    try {
+      if (reservation != null) {
+        await Process.start(
+          executable,
+          arguments,
+          mode: ProcessStartMode.detached,
+          environment: {'ASG_MANAGED_RUNTIME_KEY': key},
+        );
+      }
+      // A concurrent caller can observe the winner for Stop, but must
+      // never start another interpreter or claim the peer as its launch.
+      final verified = await _confirm(key: key, initialRoot: root);
+      if (reservation == null || verified == null) {
+        throw StateError(
+          'Managed startup did not confirm ownership. Check Python, the model and port availability.',
+        );
+      }
+      _claim(verified.receipt, verified.status);
+      log('Managed runtime started. Waiting for model readiness…');
+    } finally {
+      if (reservation != null) await _releaseLaunch(reservation);
     }
-    _claim(verified.receipt, verified.status);
-    log('Managed runtime started. Waiting for model readiness…');
   }
 
   Future<void> stop() async {
@@ -241,8 +330,8 @@ class _Receipt {
 
   // The control listener closes before the peer receives the signed reply.
   // Keep only that reply and its public challenges, never the control key or a
-  // signed command. Each launch has a fresh key. Only an already authenticated
-  // owner checks this slot, and only after losing the control connection.
+  // signed command. Each launch has a fresh key. Only a previously verified
+  // session can identify its Stop after the control connection closes.
   late String _stopReply;
   static const confirmationWindow = Duration(seconds: 3);
   static const _replySize = 64 + 1 + 32 + 1 + 64;
@@ -366,7 +455,10 @@ class _Receipt {
     return retained != null && _authenticated(retained);
   }
 
-  Future<bool> peerStopped() async {
+  Future<bool> peerStopped() =>
+      _waitForStop().timeout(confirmationWindow, onTimeout: () => false);
+
+  Future<bool> _waitForStop() async {
     // Allow for the two-second control exchange and local publication.
     final watch = Stopwatch()..start();
     do {

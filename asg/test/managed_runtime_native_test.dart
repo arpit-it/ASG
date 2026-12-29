@@ -304,41 +304,54 @@ signal.pause()
         addTearDown(() async {
           if (owner.ownsProcess) await owner.stop();
         });
-        await owner.start('/usr/bin/python3', [
+        final unexpected = File('${root.path}/duplicate');
+        Future<ManagedRuntimeNative> loseLaunch(void Function() onStop) async {
+          final contender = ManagedRuntimeNative(
+            port,
+            () async => root,
+            (_) {},
+            onStop,
+          );
+          // Record even a short-lived duplicate interpreter. It could
+          // otherwise bind after Stop frees the port.
+          await expectLater(
+            contender
+                .start('/usr/bin/python3', [
+                  '-I',
+                  '-S',
+                  '-B',
+                  '-c',
+                  'import sys; open(sys.argv[1], "w").close()',
+                  unexpected.path,
+                ])
+                .timeout(const Duration(seconds: 5)),
+            throwsStateError,
+          );
+          expect(contender.ownsProcess, isFalse);
+          expect(contender.identity, isNull);
+          await expectLater(contender.stop(), throwsStateError);
+          return contender;
+        }
+
+        var stops = 0;
+        var delayedStops = 0;
+        final starting = owner.start('/usr/bin/python3', [
           '-I',
           '-S',
           '-B',
           script.path,
           phase,
         ]);
+        final concurrent = loseLaunch(() => delayedStops++);
+        await starting;
+        final delayed = await concurrent;
         final record = File('${root.path}/managed-$port/service.json');
         final original = await record.readAsString();
-        var stops = 0;
-        final contender = ManagedRuntimeNative(
-          port,
-          () async => root,
-          (_) {},
-          () => stops++,
-        );
-        // Simulate a bridge losing the bind race. A live receipt is not
-        // proof that this detached launch succeeded.
-        await expectLater(
-          contender
-              .start('/usr/bin/python3', [
-                '-I',
-                '-S',
-                '-B',
-                '-c',
-                'raise SystemExit(2)',
-              ])
-              .timeout(const Duration(seconds: 5)),
-          throwsStateError,
-        );
-        expect(contender.ownsProcess, isFalse);
-        expect(contender.identity, isNull);
-        await expectLater(contender.stop(), throwsStateError);
-        expect(stops, 0);
+        final contender = await loseLaunch(() => stops++);
         expect(await record.readAsString() == original, isTrue);
+        expect(await unexpected.exists(), isFalse);
+        expect(stops, 0);
+        expect(delayedStops, 0);
 
         // Only the ordinary reconnect can restore this peer's control.
         await contender.restoreOwnership();
@@ -348,6 +361,38 @@ signal.pause()
         await closed.future.timeout(const Duration(seconds: 8));
         expect(stops, 1);
         expect(owner.ownsProcess, isFalse);
+
+        // The other window has observed this session but has not yet
+        // reconnected. Its first poll must still see the deliberate Stop,
+        // even if a fresh window already started a replacement.
+        final replacement = ManagedRuntimeNative(
+          port,
+          () async => root,
+          (_) {},
+          () {},
+        );
+        addTearDown(() async {
+          if (replacement.ownsProcess) await replacement.stop();
+        });
+        if (loading) {
+          await replacement.start('/usr/bin/python3', [
+            '-I',
+            '-S',
+            '-B',
+            script.path,
+            'ready',
+          ]);
+        }
+        await delayed.restoreOwnership();
+        expect(delayedStops, 1);
+        expect(delayed.ownsProcess, isFalse);
+        expect(delayed.identity, isNull);
+        await expectLater(delayed.stop(), throwsStateError);
+        expect(replacement.ownsProcess, loading);
+        if (loading) await replacement.stop();
+        await delayed.restoreOwnership();
+        expect(delayedStops, 1);
+        expect(delayed.ownsProcess, isFalse);
       },
       skip: !Platform.isMacOS && !Platform.isLinux,
     );
