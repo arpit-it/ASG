@@ -30075,3 +30075,16 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     keep Retry available without authorizing dispatch. Recheck idle health,
     inventory and saved launch. Preserve startup deadlines for new workers.
     Packaged peer Stop, physical reboot and T396 consent remain open.
+
+  - F15-MAC-R2/R3 and F17-MAC-I1/A1 / #396 and #404. PR #1639 at
+    a7c53508 against a17eae18 passed fresh review 6545040039 (COMMENTED).
+    Run 52524118789 passed scope 162500716506, focused 162501663529,
+    Python 162503594324 and Flutter 162503594428. Signed merge 9a8db48d
+    matched tree 13b096c4. Main run 52525838760 passed job 162506622070.
+    All 19 live Qwen3.8-27B-4bit MLX/Metal cases passed in 9m23s.
+    See #396 comment 8186362091 for the matrix, three Ask processes,
+    strict profile and isolated reconnect and peer Stop evidence.
+    A rethrown analyzer failure recorded two failed builds for one attempt.
+    Preserve its completed steps and record one safe failure even when the
+    screen closes. Retain each deliberate retry and any newer working build.
+    Packaged peer Stop, physical reboot and T396 consent remain open.

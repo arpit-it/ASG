@@ -629,42 +629,44 @@ class SourceGenerationController extends BaseController {
   static const _approvalMessage =
       'The current Plan approval could not be confirmed during verification. Check saved project data and review the current Plan before restarting Build.';
 
-  Future<void> _verificationProgress(
-    GeneratedProject value,
-    PlanApproval approval,
-  ) async {
+  Future<bool> _verify(
+    GeneratedProject project,
+    PlanApproval approval, {
+    bool resume = false,
+  }) async {
+    _verifying = true;
+    var observed = _result ?? project;
+    GenerationWrite? checkpoint, failedAfter;
     try {
-      _recheckPlan(approval);
-    } catch (_) {
-      // Keep actual completed command evidence, but never publish Ready after
-      // consent changed. Throwing stops the host before its next operation.
-      await _save(
-        value.copy(
-          phase: SourceGenerationPhase.failed,
-          error: _approvalMessage,
-        ),
-      );
-      rethrow;
+      final verified = await host.verify(project, (value) async {
+        if (isDisposed) throw StateError('Generation screen closed.');
+        observed = value;
+        // Validation and runner failures report the operation before rethrowing.
+        // Bind the eventual safe error message to this attempt's last write.
+        if (value.failedOperation.isNotEmpty) failedAfter = checkpoint;
+        _recheckPlan(approval);
+        if (_stopRequested) throw StateError(_stoppedMessage);
+        if (value.failedOperation.isNotEmpty) return;
+        if (value.phase == SourceGenerationPhase.ready) {
+          await _save(value, finalApproval: approval);
+          return;
+        }
+        checkpoint = await _save(value);
+        if (value.phase == SourceGenerationPhase.failed) return;
+        // A durable write is an async boundary. Recheck before further work.
+        if (_stopRequested) throw StateError(_stoppedMessage);
+        _recheckPlan(approval);
+      }, resume: resume);
+      if (observed.failedOperation.isNotEmpty) {
+        throw StateError('Verification operation failed.');
+      }
+      return !isDisposed &&
+          !_stopRequested &&
+          verified.phase == SourceGenerationPhase.ready;
+    } catch (error) {
+      await _failure(observed, error, failedAfter: failedAfter);
+      return false;
     }
-    if (_stopRequested) {
-      await _save(
-        value.copy(phase: SourceGenerationPhase.failed, error: _stoppedMessage),
-      );
-      throw StateError('Verification stopped by user.');
-    }
-    if (value.phase == SourceGenerationPhase.ready) {
-      await _save(value, finalApproval: approval);
-      return;
-    }
-    await _save(value);
-    if (_stopRequested) {
-      await _save(
-        value.copy(phase: SourceGenerationPhase.failed, error: _stoppedMessage),
-      );
-      throw StateError('Verification stopped by user.');
-    }
-    // A durable write is an async boundary; consent can change while it waits.
-    _recheckPlan(approval);
   }
 
   Future<String?> chooseDirectory(FolderPicker picker) async {
@@ -697,13 +699,19 @@ class SourceGenerationController extends BaseController {
     }
   }
 
-  Future<void> _save(
+  Future<GenerationWrite> _save(
     GeneratedProject value, {
     PlanApproval? finalApproval,
+    GenerationWrite? failedAfter,
   }) async {
-    if (isDisposed) throw StateError('Generation screen closed.');
+    if (isDisposed && failedAfter == null) {
+      throw StateError('Generation screen closed.');
+    }
+    late final GenerationWrite write;
     try {
-      final write = await store.save(project.id, value);
+      write = failedAfter == null
+          ? await store.save(project.id, value)
+          : await store.saveReportedFailure(failedAfter, value);
       if (finalApproval != null) {
         // Resolve Stop or withdrawal during the durable write before
         // notifying listeners. Finish the correction even if the screen closed.
@@ -732,18 +740,21 @@ class SourceGenerationController extends BaseController {
       }
       rethrow;
     }
-    if (isDisposed) return;
-    _result = value;
-    update();
+    if (!isDisposed) {
+      _result = value;
+      update();
+    }
+    return write;
   }
 
-  Future<void> _failure(GeneratedProject? active, Object error) async {
-    if (isDisposed || error is _RejectedReady) return;
-    if (_progressSaveUnconfirmed) {
-      _error = GenerationSaveUnconfirmed.guidance;
-      return;
-    }
-    _error = error is GenerationDirectoryFailure
+  Future<void> _failure(
+    GeneratedProject? active,
+    Object error, {
+    GenerationWrite? failedAfter,
+  }) async {
+    if ((isDisposed && failedAfter == null) || error is _RejectedReady) return;
+    if (_progressSaveUnconfirmed) return;
+    final guidance = error is GenerationDirectoryFailure
         ? error.guidance
         : _stopRequested
         ? _stoppedMessage
@@ -754,13 +765,15 @@ class SourceGenerationController extends BaseController {
         : error is FlutterSdkCacheMissing
         ? '${FlutterSdkCacheMissing.guidance} Existing files were preserved.'
         : 'Generation stopped; existing files were preserved. Check project data, current Plan approval, folder access and toolchain availability. Reopen Build after correcting saved data; retry with a current approved structured starter Plan.';
+    if (!isDisposed) _error = guidance;
     if (active == null) return;
-    final latest = _result?.directory == active.directory ? _result! : active;
     try {
       await _save(
-        latest.copy(phase: SourceGenerationPhase.failed, error: _error!),
+        active.copy(phase: SourceGenerationPhase.failed, error: guidance),
+        failedAfter: failedAfter,
       );
     } catch (_) {
+      if (isDisposed) return;
       if (_progressSaveUnconfirmed) {
         _error = GenerationSaveUnconfirmed.guidance;
       } else {
@@ -810,15 +823,7 @@ class SourceGenerationController extends BaseController {
       await _save(active);
       if (isDisposed) return false;
       _recheckPlan(approval);
-      _stopRequested = false;
-      _verifying = true;
-      final verified = await host.verify(
-        active,
-        (value) => _verificationProgress(value, approval),
-      );
-      return !isDisposed &&
-          !_stopRequested &&
-          verified.phase == SourceGenerationPhase.ready;
+      return await _verify(active, approval);
     } catch (error) {
       await _failure(active, error);
       return false;
@@ -845,7 +850,6 @@ class SourceGenerationController extends BaseController {
     _busy = true;
     _error = null;
     update();
-    var verificationStarted = false;
     _stopRequested = false;
     try {
       if (isDisposed) return false;
@@ -880,21 +884,9 @@ class SourceGenerationController extends BaseController {
       _recheckPlan(approval);
       if (isDisposed) return false;
       _preview = null;
-      verificationStarted = true;
-      _stopRequested = false;
-      _verifying = true;
-      final verified = await host.verify(
-        current,
-        (value) => _verificationProgress(value, approval),
-        resume: resume,
-      );
-      return !isDisposed &&
-          !_stopRequested &&
-          verified.phase == SourceGenerationPhase.ready;
-    } catch (error) {
-      if (verificationStarted) {
-        await _failure(current, error);
-      } else if (!isDisposed) {
+      return await _verify(current, approval, resume: resume);
+    } catch (_) {
+      if (!isDisposed) {
         _error = 'Build did not start; existing output is preserved. Check saved project data, the current prototype and approved structured starter Plan. For changed inputs, Generate a new folder. Resume requires unchanged saved toolchains and a safe checkpoint; model-written output requires a separate source review candidate. Reopen Build after resolving the problem.';
       }
       return false;
