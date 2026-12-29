@@ -317,8 +317,23 @@ class RuntimeRecoveryController extends BaseController {
         _error('Choose a local model in runtime setup.');
         return;
       }
+      void waitForPeer() {
+        _verified = null;
+        _set(RecoveryPhase.checking, 'Checking the local service…');
+      }
+
       final result = await connection.check(config);
       if (!valid()) return;
+      // A managed peer can appear after restore and answer health as if
+      // it were an external service. Preserve its Stop before dispatch.
+      if (result.ready && !host.ownsProcess) {
+        final observed = await service.observePeer();
+        if (!valid()) return;
+        if (observed) {
+          waitForPeer();
+          return;
+        }
+      }
       final identity = saved.record == null
           ? null
           : await recovery.identity(config.model);
@@ -417,7 +432,14 @@ class RuntimeRecoveryController extends BaseController {
 
       if (!canProceed()) return;
       if (!await recovery.portAvailable()) {
-        if (valid()) {
+        // A peer that bound after the health check can Stop before the next
+        // poll. Remember it now, leaving ownership and readiness to that poll.
+        if (!valid() || host.ownsProcess) return;
+        final observed = await service.observePeer();
+        if (!canProceed()) return;
+        if (observed) {
+          waitForPeer();
+        } else {
           _error('Local port occupied. Check the service before retrying.');
         }
         return;

@@ -41,11 +41,23 @@ class _FixtureRecovery extends NativeRuntimeRecovery {
   _FixtureRecovery(Directory root, this.port) : super(() async => root);
   final int port;
 
+  Future<void> Function()? beforeProbe;
+
   @override
   Future<bool> portAvailable() async {
-    final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, port);
-    await socket.close();
-    return true;
+    final bind = beforeProbe;
+    beforeProbe = null;
+    await bind?.call();
+    try {
+      final socket = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        port,
+      );
+      await socket.close();
+      return true;
+    } on SocketException {
+      return false;
+    }
   }
 }
 
@@ -53,8 +65,22 @@ class _FixtureConnection extends RuntimeConnection {
   _FixtureConnection(this.endpoint);
   final LocalModelConfig endpoint;
 
+  Future<void> Function()? beforeHealth;
+
   @override
-  Future<RuntimeHealth> check(LocalModelConfig config) => super.check(endpoint);
+  Future<RuntimeHealth> check(LocalModelConfig config) async {
+    final bind = beforeHealth;
+    beforeHealth = null;
+    if (bind == null) return super.check(endpoint);
+    await bind();
+    final wait = Stopwatch()..start();
+    while (wait.elapsed < const Duration(seconds: 5)) {
+      final result = await super.check(endpoint);
+      if (result.ready) return result;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    fail('Fixture peer did not become ready during health check.');
+  }
 }
 
 Future<int> _reservePort() async {
@@ -497,6 +523,92 @@ signal.pause()
     skip: !Platform.isMacOS,
     timeout: const Timeout(Duration(seconds: 75)),
   );
+
+  for (final (arrival, loading) in [
+    ('port probe', true),
+    ('port probe', false),
+    ('health check', false),
+  ]) {
+    test(
+      'initial port collision during $arrival honors Stop, loading=$loading',
+      () async {
+        final temp = await Directory.systemTemp.createTemp('asg-probe-');
+        final root = Directory(await temp.resolveSymbolicLinks());
+        addTearDown(() => root.delete(recursive: true));
+        final folder = await Directory('${root.path}/fixture').create();
+        await _checkpoint(folder);
+        final port = await _reservePort();
+        final setup = RuntimeSetup(
+          python: '/usr/bin/python3',
+          modelPath: folder.path,
+          backend: RuntimeBackend.mlx,
+        );
+        const config = LocalModelConfig(model: 'fixture');
+        SharedPreferences.setMockInitialValues({});
+        final settings = ModelSettingsStore.fromPreferences(
+          await SharedPreferences.getInstance(),
+        );
+        await settings.save(config);
+        final recovery = _FixtureRecovery(root, port);
+        await recovery.remember(
+          setup,
+          config.model,
+          LoadedRuntimeDevice.mlxMetal,
+        );
+        final peer = _bridge(
+          root,
+          port,
+          loading: loading,
+          observeLaunches: true,
+        );
+        final host = _bridge(root, port, observeLaunches: true);
+        final endpoint = LocalModelConfig(
+          model: config.model,
+          baseUrl: 'http://127.0.0.1:$port/v1',
+        );
+        final connection = _FixtureConnection(endpoint);
+        final controller = RuntimeRecoveryController(
+          host: host,
+          settings: settings,
+          recovery: recovery,
+          connection: connection,
+          inventory: (_) => ModelInventory.advertises(endpoint),
+          interval: const Duration(minutes: 1),
+        );
+        addTearDown(() async {
+          controller.dispose();
+          if (host.ownsProcess) await host.stop();
+          if (peer.ownsProcess) await peer.stop();
+        });
+
+        // The peer binds after ownership restoration and stops before
+        // the next poll. Even successful health must not lose its Stop.
+        Future<void> bindPeer() => peer.start(setup, config.model);
+        if (arrival == 'health check') {
+          connection.beforeHealth = bindPeer;
+        } else {
+          recovery.beforeProbe = bindPeer;
+        }
+        controller.initialize();
+        await controller.check();
+        final afterProbe = controller.phase;
+        expect(peer.ownsProcess, isTrue);
+        expect(host.ownsProcess, isFalse);
+        expect(host.serviceIdentity, isNull);
+        final dispatch = controller.canDispatch(config);
+        await peer.stop();
+        await controller.check();
+        await controller.retry();
+        expect(await File('${root.path}/launches').readAsLines(), hasLength(1));
+        expect(dispatch, isFalse);
+        expect(afterProbe, RecoveryPhase.checking);
+        expect(controller.phase, RecoveryPhase.stopped);
+        expect(await controller.permits(config), isFalse);
+        expect(host.ownsProcess, isFalse);
+      },
+      skip: !Platform.isMacOS,
+    );
+  }
 
   for (final scenario in _PeerCase.values) {
     final loading = scenario == _PeerCase.loading;
