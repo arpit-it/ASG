@@ -48,12 +48,19 @@ class AdvisoryPlanDraftStore {
       inspection: inspection,
       expectedInputs: inputs,
     );
-    await source.verifyPlanning(selected, alive);
-    alive();
     final plans = ImportedPlanStore(
       records,
       capturedLinkedCommit: selected.context,
     );
+    // Refresh only when preparing a new review. Saving must still compare
+    // against the exact plan shown when consent was requested.
+    final pending = plans.refresh(root);
+    if (pending != null) {
+      await pending;
+      alive();
+    }
+    await source.verifyPlanning(selected, alive);
+    alive();
     final previousRaw = records.getString(ImportedPlanStore.key(root));
     final previous = plans.load(root);
     if (records.getString(ImportedAdvisoryStore.key(root)) != answerRaw) {

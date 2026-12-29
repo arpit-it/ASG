@@ -44043,3 +44043,17 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     require fresh consent and prevent review during reads or after a read
     error. Packaged peer Stop, physical reboot and separate approval for
     the restored Plan remain pending.
+
+  - F17-MAC-A1 / #404. PR #1650 refreshed saved advisory answers when
+    opened or reloaded. Fresh review 6549006643 was COMMENTED on fc868ffa
+    against 7ec1d866. CI 52578801155 passed scope 162689968872, focused
+    162691464833, Python 162694188249 and Flutter 162694188364. Signed
+    merge b2167bf5 matched tree e57b2801. Main build 52580428119 passed
+    job 162695649079. See #404 comment 8194896688 for 230 VM cases,
+    seven Chrome tests, 19 live cases in 7m58s and the restart checks.
+    Six native plan cases then showed stale approval after replacement,
+    deletion or damage. Refresh only the saved plan on open, explicit
+    reload and preparation of a new advisory draft. Keep editor changes
+    and pinned review inputs. Existing review consent cannot transfer to
+    a replacement. Packaged peer Stop, reboot and separate consent for
+    the restored Plan remain pending.

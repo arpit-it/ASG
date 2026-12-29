@@ -27,7 +27,11 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
   final text = TextEditingController();
   ImportedPlanController get controller => widget.controller;
   bool edited = false;
-  VoidCallback? _planAction(VoidCallback? action, bool Function() eligible) {
+  VoidCallback? _planAction(
+    VoidCallback? action,
+    bool Function() eligible, {
+    VoidCallback? onUnavailable,
+  }) {
     final owner = controller;
     final plan = owner.plan;
     final screen = widget;
@@ -42,7 +46,14 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
         ModalRoute.of(context)?.isCurrent == true;
 
     return () {
-      if (current() && eligible() && current()) action();
+      if (!current()) return;
+      final available = eligible();
+      if (!current()) return;
+      if (available) {
+        action();
+      } else {
+        onUnavailable?.call();
+      }
     };
   }
 
@@ -235,16 +246,7 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
               ),
             ],
             if (controller.busy) const LinearProgressIndicator(),
-            if (controller.error != null) ...[
-              SelectableText(controller.error!),
-              TextButton(
-                onPressed: _planAction(
-                  load,
-                  () => !controller.busy && controller.error != null,
-                ),
-                child: const Text('Reload plan'),
-              ),
-            ],
+            if (controller.error != null) SelectableText(controller.error!),
             TextField(
               controller: text,
               onChanged: (_) => edited = true,
@@ -256,12 +258,24 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
                 labelText: 'Plan draft (user authored)',
               ),
             ),
-            FilledButton(
-              onPressed: _planAction(
-                () => controller.saveDraft(text.text),
-                () => !controller.busy,
-              ),
-              child: const Text('Save draft'),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _planAction(
+                      () => controller.saveDraft(text.text),
+                      () => !controller.busy,
+                    ),
+                    child: const Text('Save draft'),
+                  ),
+                ),
+                Expanded(
+                  child: TextButton(
+                    onPressed: _planAction(load, () => !controller.busy),
+                    child: const Text('Reload plan'),
+                  ),
+                ),
+              ],
             ),
             if (widget.onJointProposal != null &&
                 controller is ImportedLinkedSourceDocumentPlanController)
@@ -292,16 +306,24 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
                 ),
                 child: const Text('Review committed-source change'),
               ),
-            if (controller.plan != null) ...[
-              Text(
-                controller.approved
-                    ? 'Approved for captured planning context'
-                    : controller.current
-                    ? 'Saved draft · not approved'
-                    : 'Outdated or unavailable context · approval inactive',
-              ),
-              SelectableText('Saved plan: ${controller.plan!.text}'),
-              Text('Recorded: ${controller.plan!.recordedAt.toLocal()}'),
+            if (controller.plan case final plan?) ...[
+              if (controller.approved)
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: text,
+                  builder: (_, editor, _) => Text(
+                    editor.text == plan.text
+                        ? 'Approved for captured planning context'
+                        : 'Only the saved plan is approved. Your edits are unsaved.',
+                  ),
+                )
+              else
+                Text(
+                  controller.current
+                      ? 'Saved draft · not approved'
+                      : 'Outdated or unavailable context · approval inactive',
+                ),
+              SelectableText('Saved plan: ${plan.text}'),
+              Text('Recorded: ${plan.recordedAt.toLocal()}'),
               Wrap(
                 spacing: 8,
                 children: [
@@ -312,6 +334,7 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
                           !controller.busy &&
                           controller.current &&
                           controller.plan?.approved == false,
+                      onUnavailable: controller.reportStaleDecision,
                     ),
                     child: const Text('Approve saved plan'),
                   ),
@@ -322,6 +345,7 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
                           !controller.busy &&
                           controller.current &&
                           controller.plan?.approved == true,
+                      onUnavailable: controller.reportStaleDecision,
                     ),
                     child: const Text('Withdraw approval'),
                   ),
