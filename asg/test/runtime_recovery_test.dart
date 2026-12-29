@@ -1232,6 +1232,83 @@ void main() {
       });
     }
 
+    for (final stage in ['health loss', 'inventory']) {
+      test(
+        'chat preferences during $stage keep Retry but retire dispatch',
+        () async {
+          await controller.check();
+          expect(controller.canDispatch(_config), isTrue);
+          const edited = LocalModelConfig(chatOutputTokens: 512);
+          if (stage == 'health loss') {
+            connection.report = offline;
+            final held = connection.waiting = Completer<void>();
+            final poll = controller.check();
+            await settings.save(edited);
+            held.complete();
+            await poll;
+          } else {
+            inventory = () async {
+              await settings.save(edited);
+              return true;
+            };
+            await controller.check();
+          }
+          expect(controller.phase, RecoveryPhase.checking);
+          expect(controller.canDispatch(edited), isFalse);
+          expect(controller.canDispatch(_config), isFalse);
+
+          connection.report = offline;
+          expect(await controller.permits(edited), isFalse);
+          expect(controller.phase, RecoveryPhase.error);
+          expect(controller.message, contains('health check failed'));
+          await controller.retry();
+          expect(controller.phase, RecoveryPhase.error);
+          connection.report = _ready();
+          inventory = () async => false;
+          expect(await controller.permits(edited), isFalse);
+          inventory = () async => true;
+          expect(await controller.permits(edited), isTrue);
+          expect(settings.load().chatOutputTokens, 512);
+          expect(host.starts, 0);
+          expect(host.stops, 0);
+          expect(host.scans, 0);
+        },
+      );
+    }
+
+    for (final change in ['endpoint', 'model', 'worker']) {
+      test(
+        'changing $change during health loss retires the warm observation',
+        () async {
+          await controller.check();
+          connection.report = offline;
+          final held = connection.waiting = Completer<void>();
+          final poll = controller.check();
+          if (change == 'worker') {
+            host.serviceIdentity = Object();
+          } else {
+            await settings.save(
+              change == 'endpoint'
+                  ? alias
+                  : const LocalModelConfig(model: 'other'),
+            );
+          }
+          held.complete();
+          await poll;
+          expect(controller.phase, RecoveryPhase.checking);
+          await settings.save(_config);
+          await controller.check();
+          expect(controller.phase, RecoveryPhase.loading);
+          expect(controller.canDispatch(_config), isFalse);
+          now = now.add(controller.timeout);
+          await controller.check();
+          expect(controller.message, contains('startup timed out'));
+          expect(host.starts, 0);
+          expect(host.stops, 0);
+        },
+      );
+    }
+
     for (final state in [
       'a replacement worker',
       'reported loading',

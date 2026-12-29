@@ -119,9 +119,9 @@ class RuntimeRecoveryController extends BaseController {
   bool _verifiedFor(LocalModelConfig config) =>
       _sameConnection(_verified, config);
 
-  void _connectionChanged() {
+  void _connectionChanged({bool keepHealth = false}) {
     _verified = null;
-    _lastHealthy = null;
+    if (!keepHealth) _lastHealthy = null;
     _set(
       RecoveryPhase.checking,
       'Runtime connection changed. Checking local runtime…',
@@ -307,14 +307,20 @@ class RuntimeRecoveryController extends BaseController {
       final attemptedBeforeCheck = _attempted;
       bool valid() {
         if (!current()) return false;
-        if (_sameWorker(worker) &&
-            settings.loadForUpdate().record == saved.record) {
-          return true;
-        }
+        final latest = _sameWorker(worker) ? settings.loadForUpdate() : null;
+        if (latest != null && latest.record == saved.record) return true;
         // These checks precede host.start. A superseded scan must not
         // consume this launch or clear a failure from an earlier attempt.
         _attempted = attemptedBeforeCheck;
-        _connectionChanged();
+        // A chat preference save retires this poll, but the same managed
+        // model has already loaded. Keep that fact for Retry, never dispatch.
+        _connectionChanged(
+          keepHealth:
+              latest != null &&
+              host.ownsProcess &&
+              _sameConnection(_lastHealthy, config) &&
+              _sameConnection(_lastHealthy, latest.config),
+        );
         return false;
       }
 
