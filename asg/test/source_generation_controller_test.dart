@@ -90,6 +90,8 @@ class FixtureHost implements GenerationHost, ArtifactInspector {
   int writes = 0;
   bool failAfterResolveEvidence = false;
   bool throwAnalyze = false;
+  Object? analyzeError;
+  Future<void> Function()? afterFailureReport;
   Object? verificationError;
   final operations = <String>[];
   int generations = 0, verifications = 0;
@@ -140,15 +142,17 @@ class FixtureHost implements GenerationHost, ArtifactInspector {
     ].skip(current.steps.length)) {
       await progress(current.copy(phase: SourceGenerationPhase.verifying));
       operations.add(operation);
-      if (throwAnalyze && operation == 'analyze') {
+      if ((throwAnalyze || analyzeError != null) && operation == 'analyze') {
+        final error = analyzeError ?? StateError('Interpreter unavailable');
         await progress(
           current.copy(
             phase: SourceGenerationPhase.failed,
             failedOperation: operation,
-            error: 'Interpreter unavailable',
+            error: 'Analyze could not complete. $error',
           ),
         );
-        throw StateError('Interpreter unavailable');
+        await afterFailureReport?.call();
+        throw error;
       }
       current = current.copy(
         steps: [
@@ -1588,30 +1592,139 @@ void main() {
     );
   }
 
-  test('runner failure survives controller failure save and reopen', () async {
-    host.throwAnalyze = true;
-    expect(await generate(true), isFalse);
-    expect(c.result!.failedOperation, 'analyze');
-    expect(c.result!.steps.length, 1);
-    c.dispose();
-    host = FixtureHost();
-    c = SourceGenerationController(
-      project: project,
-      definition: definition,
-      store: store,
-      host: host,
+  test(
+    'runner exception saves one private failure and reopens blocked',
+    () async {
+      host.analyzeError = StateError('PRIVATE_RUNNER_DIAGNOSTIC');
+      expect(await generate(true), isFalse);
+      expect(store.history('p').single.project.toJson(), c.result!.toJson());
+      expect(
+        store.records.getString(ProgressDeliveryRecords.key),
+        isNot(contains('PRIVATE_RUNNER_DIAGNOSTIC')),
+      );
+      expect(c.result!.failedOperation, 'analyze');
+      expect(c.result!.steps.length, 1);
+      c.dispose();
+      host = FixtureHost();
+      c = SourceGenerationController(
+        project: project,
+        definition: definition,
+        store: store,
+        host: host,
+      );
+      expect(
+        c.result!.taskStatus(c.result!.tasks![1], active: false),
+        BuildTaskStatus.failed,
+      );
+      expect(
+        c.result!.taskStatus(c.result!.tasks![2], active: false),
+        BuildTaskStatus.blocked,
+      );
+      expect(await c.verifyAgain(approved: true), isTrue);
+      expect(store.load(project.id)!.failedOperation, isEmpty);
+    },
+  );
+
+  test(
+    'identical failed retries retain each attempt and the earlier success',
+    () async {
+      expect(await generate(true), isTrue);
+      final success = store.history('p').single;
+      host.analyzeError = const VerificationPythonUnavailable();
+      for (var attempt = 1; attempt <= 2; attempt++) {
+        expect(await c.verifyAgain(approved: true), isFalse);
+        final history = store.history('p');
+        expect(history, hasLength(attempt + 1));
+        expect(history.first.toJson(), success.toJson());
+        expect(c.canRollback(history.first), isTrue);
+        final failure = history.last.project;
+        expect(failure.toJson(), history[1].project.toJson());
+        expect(failure.error, contains('Restore it at the saved path'));
+        expect(failure.failedOperation, 'analyze');
+        expect(failure.steps.single.operation, 'resolve');
+      }
+    },
+  );
+
+  for (final superseded in [false, true]) {
+    test(
+      'closing after a reported operation preserves the attempt superseded=$superseded',
+      () async {
+        c.dispose();
+        final records = ConditionalProgressRecords(store.records, 'lost');
+        host = FixtureHost()
+          ..analyzeError = const VerificationPythonUnavailable();
+        c = SourceGenerationController(
+          project: project,
+          definition: definition,
+          store: SourceGenerationStore(records),
+          host: host,
+        );
+        host.afterFailureReport = () async {
+          c.dispose();
+          if (superseded) await store.save('p', generated);
+        };
+        expect(await generate(true), isFalse);
+        final saved = store.load('p')!;
+        expect(c.error, isNull);
+        expect(records.corrections, 1);
+        if (superseded) {
+          expect(saved.toJson(), generated.toJson());
+          expect(store.history('p'), isEmpty);
+        } else {
+          expect(store.history('p').single.project.toJson(), saved.toJson());
+          expect(saved.failedOperation, 'analyze');
+          expect(saved.error, contains('Restore it at the saved path'));
+        }
+      },
     );
-    expect(
-      c.result!.taskStatus(c.result!.tasks![1], active: false),
-      BuildTaskStatus.failed,
+  }
+
+  for (final action in ['stop', 'withdraw', 'stale', 'dispose']) {
+    test(
+      'reported failure delivery preserves one attempt during $action',
+      () async {
+        c.dispose();
+        final records = ProgressDeliveryRecords(
+          store.records,
+          action == 'stale' ? 'stale' : 'lost',
+          targetPhase: 'failed',
+        );
+        host = FixtureHost()..throwAnalyze = true;
+        c = SourceGenerationController(
+          project: project,
+          definition: definition,
+          store: SourceGenerationStore(records),
+          host: host,
+        );
+        records.afterTargetSave = () async {
+          switch (action) {
+            case 'stop':
+              c.stopVerification();
+            case 'withdraw':
+              final messages = ConversationStore(records).load('p');
+              await PlanApprovalStore(records).save(project, messages, false);
+            case 'dispose':
+              c.dispose();
+          }
+        };
+        expect(await generate(true), isFalse);
+        expect(records.triggered, isTrue);
+        expect(records.laterWrites, 0);
+        final saved = store.history('p').single.project;
+        expect(saved.phase, SourceGenerationPhase.failed);
+        expect(saved.failedOperation, 'analyze');
+        expect(saved.steps.single.output, 'fixture');
+        expect(host.operations, ['resolve', 'analyze']);
+        expect(c.progressSaveUnconfirmed, action == 'stale');
+        if (action == 'stale') {
+          expect(c.available, isFalse);
+          expect(await c.verifyAgain(approved: true), isFalse);
+          expect(host.verifications, 1);
+        }
+      },
     );
-    expect(
-      c.result!.taskStatus(c.result!.tasks![2], active: false),
-      BuildTaskStatus.blocked,
-    );
-    expect(await c.verifyAgain(approved: true), isTrue);
-    expect(store.load(project.id)!.failedOperation, isEmpty);
-  });
+  }
 
   for (final change in ['withdraw', 'prototype', 'dispose']) {
     test('generation write guard rejects $change after preparation', () async {
@@ -2055,6 +2168,7 @@ void main() {
             isFalse,
           );
           expect(host.operations, ['resolve']);
+          expect(store.history('p'), hasLength(retry ? 2 : 1));
           final saved = store.load('p')!;
           expect(saved.phase, SourceGenerationPhase.failed);
           expect(saved.steps.map((s) => s.operation), ['resolve']);

@@ -136,6 +136,23 @@ class SourceGenerationStore {
     return GenerationWrite._(key, project, previous, value);
   }
 
+  /// The runner can settle after Build closes. Only its own last checkpoint
+  /// may be completed, even if a newer run uses the same output directory.
+  Future<GenerationWrite> saveReportedFailure(
+    GenerationWrite checkpoint,
+    GeneratedProject failure,
+  ) async {
+    if (failure.phase != SourceGenerationPhase.failed ||
+        failure.failedOperation.isEmpty ||
+        failure.directory != checkpoint._project.directory) {
+      throw StateError('Expected a reported verification failure.');
+    }
+    final previous = jsonDecode(checkpoint._value) as Map<String, dynamic>;
+    final value = _encodeUpdate(previous, failure);
+    await _write(checkpoint._key, value, expected: checkpoint._value);
+    return GenerationWrite._(checkpoint._key, failure, previous, value);
+  }
+
   /// Stop or withdrawal arrived while the final verification was being saved.
   /// Rebuild from the journal before that write, never by dropping the latest
   /// successful entry or matching a directory. Refuse a superseded record.
