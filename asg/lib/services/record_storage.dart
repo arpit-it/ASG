@@ -36,6 +36,11 @@ abstract interface class DiagnosticHistoryStorage implements RecordStorage {
   Future<void> refreshDiagnosticHistory(String key);
 }
 
+/// Re-read one advisory answer without refreshing its inputs or authorizing work.
+abstract interface class AdvisoryHistoryStorage implements RecordStorage {
+  Future<void> refreshAdvisoryHistory(String key);
+}
+
 /// Narrow recovery access to the active model record, including unreadable bytes.
 /// Ordinary repositories must keep using validated reads.
 abstract interface class ModelSettingsRecoveryStorage

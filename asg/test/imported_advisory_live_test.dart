@@ -148,7 +148,8 @@ void main() {
                 );
         },
         requestLimit: const Duration(minutes: 2),
-      )..load();
+      );
+      await active.load();
       Future<Map<String, String>> snapshot() async => {
         for (final row in await StoreRef<String, String>(
           'records',
@@ -217,7 +218,8 @@ void main() {
         context: context,
         store: ImportedAdvisoryStore(records),
         createProvider: (_) => throw StateError('Reopening must not dispatch.'),
-      )..load();
+      );
+      await active.load();
       expect(active.saved!.encode(), encoded);
       expect(await snapshot(), completedRecords);
       expect(factories, mismatched ? 2 : 1);
@@ -290,7 +292,8 @@ void main() {
                 maxTokens: 512,
               );
             },
-          )..load();
+          );
+          await active.load();
           await active.ask('Seed owned answer.', confirm: (_) async => true);
           expect(active.error, isNull);
           final encoded = active.saved!.encode();
@@ -349,7 +352,8 @@ void main() {
             store: ImportedAdvisoryStore(records),
             createProvider: (_) =>
                 throw StateError('Cold reopen must not dispatch.'),
-          )..load();
+          );
+          await active.load();
           expect(active.saved!.encode(), encoded);
           expect(await snapshot(), before);
           expect(factories, 1);

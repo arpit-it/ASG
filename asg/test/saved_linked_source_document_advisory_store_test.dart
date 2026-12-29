@@ -377,7 +377,13 @@ void main() {
           context: context,
           inspection: linkedAdvisoryInspection(),
         );
-        active = jointQuestion(store, AdvisoryProvider());
+        active = ImportedAdvisoryController(
+          inspection: linkedAdvisoryInspection(),
+          context: store.context,
+          store: store,
+          createProvider: (_) => AdvisoryProvider(),
+        );
+        await active.load();
         await active.ask(
           'Explain both captured inputs',
           confirm: (_) async => true,

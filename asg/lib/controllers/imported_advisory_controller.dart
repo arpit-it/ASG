@@ -77,6 +77,7 @@ class ImportedAdvisoryController extends BaseController {
 
   bool ready = false,
       busy = false,
+      loadingHistory = false,
       confirming = false,
       saving = false,
       cleanupUncertain = false;
@@ -108,16 +109,30 @@ class ImportedAdvisoryController extends BaseController {
   bool get canAsk =>
       ready && !isDisposed && !busy && !cleanupUncertain && unsaved == null;
 
-  void load() {
-    if (isDisposed || busy || unsaved != null || cleanupUncertain) return;
+  bool get canLoad =>
+      !isDisposed && !busy && unsaved == null && !cleanupUncertain;
+
+  Future<void> load() async {
+    if (!canLoad) return;
+    busy = true;
+    loadingHistory = true;
     try {
+      final pending = store.refresh(inspection.root);
+      if (pending != null) {
+        update();
+        await pending;
+        if (isDisposed) return;
+      }
       saved = store.load(inspection.root);
       ready = true;
       error = null;
     } catch (_) {
+      if (isDisposed) return;
       ready = false;
       error = 'Saved advisory answer could not be loaded. Previous data has not been overwritten.';
     }
+    loadingHistory = false;
+    busy = false;
     update();
   }
 

@@ -41813,3 +41813,17 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     save consent. Verify exact history after a cold database reopen without
     replaying analysis or changing local edits. Packaged peer Stop, reboot
     and approval for the restored Plan remain open.
+
+  - F17-MAC-A1 / #404. PR #1649 refreshed saved diagnostics for original
+    and linked repositories. Review 6548714304 was COMMENTED on 7438953a
+    against ad59a44c. Run 52574830120 passed scope 162676131221, focused
+    162677309504, Flutter 162680731977 and Python 162680732059. Signed
+    merge 7ec1d866 matched tree 67c89e14. Main build 52576578679 passed
+    job 162682227779. See #404 comment 8194369542 for 211 selected tests,
+    five native Git flows, 19 live cases in 8m36s and the Ask retries.
+    Two more native cases found that Reload saved answer missed a peer's
+    first or replacement answer. Read only the folder's validated answer
+    when opening or reloading either advisory screen. Keep unsaved copies,
+    require fresh consent and prevent review during reads or after a read
+    error. Packaged peer Stop, physical reboot and separate approval for
+    the restored Plan remain pending.

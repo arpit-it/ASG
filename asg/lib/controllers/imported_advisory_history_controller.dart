@@ -48,6 +48,7 @@ class ImportedAdvisoryHistoryController extends BaseController {
   final ProjectInspection? inspection;
   bool get canReviewDraft =>
       !isDisposed &&
+      !loading &&
       _error == null &&
       _saved != null &&
       inspection?.root == root;
@@ -67,14 +68,26 @@ class ImportedAdvisoryHistoryController extends BaseController {
   ImportedAdvisoryRecord? get saved => _saved;
   String? get error => _error;
 
-  void load() {
-    if (isDisposed) return;
+  bool _loading = false;
+  bool get loading => _loading;
+
+  Future<void> load() async {
+    if (isDisposed || loading) return;
+    _loading = true;
     try {
+      final pending = store.refresh(root);
+      if (pending != null) {
+        update();
+        await pending;
+        if (isDisposed) return;
+      }
       _saved = store.load(root);
       _error = null;
     } catch (_) {
+      if (isDisposed) return;
       _error = 'Saved advisory answer could not be loaded. Previous data has not been overwritten.';
     }
+    _loading = false;
     update();
   }
 }

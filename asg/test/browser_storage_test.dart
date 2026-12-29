@@ -105,12 +105,13 @@ void main() {
             factories++;
             return provider;
           },
-        )..load();
+        );
     try {
       var records = await StudioDatabase.migrate(db, prefs);
       await InspectedFolderStore(records).save(inspection.root);
       await ModelSettingsStore(records).save(const LocalModelConfig());
       current = create(records);
+      await current.load();
       expect(factories, 0);
       await current.ask('Explain the source', confirm: (_) async => true);
       expect(current.error, isNull);
@@ -125,6 +126,7 @@ void main() {
       db = await databaseFactoryWeb.openDatabase(name);
       records = await StudioDatabase.migrate(db, prefs);
       current = create(records);
+      await current.load();
       expect(current.ready, true);
       expect(current.saved!.encode(), saved);
       expect(records.getString(key), raw);

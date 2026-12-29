@@ -46,7 +46,7 @@ void main() {
             inspection: planningInspection(),
             store: ImportedAdvisoryStore(records),
           );
-          history.load();
+          await history.load();
           expect(history.canReviewDraft, true);
           expect(await nativeRows(db), original);
           final draft = history.createPlanDraftReview()!;
