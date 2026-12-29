@@ -76,8 +76,10 @@ class RuntimeRecoveryController extends BaseController {
     }
   }
 
-  Future<void> connected() async {
+  Future<void> connected(LocalModelConfig config) async {
     if (isDisposed) return;
+    // Connecting elsewhere does not authorize restarting a stopped worker.
+    if (_stopped && !_supportedEndpoint(config.endpoint)) return;
     _generation++;
     _stopped = false;
     _deadline = null;

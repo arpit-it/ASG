@@ -1193,7 +1193,7 @@ class RuntimeSetupController extends BaseController {
     _connectionConfig = savedConfig;
     _health = result;
     _status = 'Connected. Project chat uses ${config.model}.';
-    await lifecycle?.connected();
+    await lifecycle?.connected(savedConfig);
   });
   Future<void> _saveSetup(RuntimeSetup values) async {
     if (_settingsLoadFailed) {

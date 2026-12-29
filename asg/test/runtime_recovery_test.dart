@@ -712,6 +712,58 @@ void main() {
     }
   }
 
+  for (final when in ['before', 'during']) {
+    test('managed Stop $when unrelated Connect prevents restart', () async {
+      RuntimeRecoveryController.instance = controller;
+      const other = LocalModelConfig(baseUrl: 'http://localhost:9000/v1');
+      final external = _Connection()..report = _ready();
+      final setup = RuntimeSetupController(
+        store: RuntimeSetupStore(settings.records),
+        modelStore: settings,
+        host: host,
+        connection: external,
+      );
+      addTearDown(setup.dispose);
+      host.ownsProcess = true;
+      connection.report = _ready();
+      controller.initialize();
+      await controller.check();
+      expect(controller.ready, isTrue);
+
+      if (when == 'during') {
+        final gate = external.waiting = Completer<void>();
+        final connecting = setup.connect(other);
+        await external.entered.future;
+        await host.stop();
+        gate.complete();
+        await connecting;
+      } else {
+        await setup.stop();
+        await setup.connect(other);
+      }
+      expect(setup.error, isNull);
+      expect(settings.load().baseUrl, other.baseUrl);
+      expect(await controller.permits(other), isTrue);
+
+      // Restoring settings alone must not restart the stopped worker.
+      await settings.save(_config);
+      connection.report = const RuntimeHealth(ready: false, detail: 'offline');
+      await controller.check();
+      expect(host.starts, 0);
+      await controller.retry();
+      expect(controller.phase, RecoveryPhase.stopped);
+      expect(await controller.permits(_config), isFalse);
+      expect(host.starts, 0);
+
+      // An explicit verified reconnect to the managed endpoint can resume.
+      connection.report = _ready();
+      await setup.connect(_config);
+      expect(setup.error, isNull);
+      expect(await controller.permits(_config), isTrue);
+      expect(host.starts, 0);
+    });
+  }
+
   test(
     'Connect validates the new endpoint before replacing a working connection',
     () async {
@@ -1054,7 +1106,7 @@ void main() {
       expect(controller.phase, RecoveryPhase.stopped);
       expect(host.starts, 0);
       connection.report = _ready();
-      await controller.connected();
+      await controller.connected(_config);
       expect(controller.ready, isTrue);
       expect(host.ownsProcess, isFalse);
     },
