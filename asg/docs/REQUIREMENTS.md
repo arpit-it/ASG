@@ -44213,3 +44213,10 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     and the next reconnect in both Ready and Loading. Keep stale controls
     unavailable and prevent automatic relaunch through polling or Retry.
     Recover normally without a matching Stop.
+  - F15-MAC-R3 / #396. [#1693](https://github.com/arpit-it/ASG/pull/1693)
+    merged as 191f7263. See [packaged timeout, Retry and cold startup](https://github.com/arpit-it/ASG/issues/396#issuecomment-8223642013).
+  - F15-MAC-R2/R3 / #396. If another window stops the same worker after
+    a failed reconnect poll, honor its confirmed Stop even when the reply
+    arrives after the listener closes. Prevent relaunch and dispatch in
+    Ready and Loading. Stale controls stay invalid. A stale socket alone
+    must neither establish Stop nor add a full wait to every poll.

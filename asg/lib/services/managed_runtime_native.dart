@@ -192,12 +192,36 @@ class ManagedRuntimeNative {
     return null;
   }
 
+  // A peer may have stopped since the last recovery poll. Its signed
+  // reply must take precedence over observing or starting a replacement.
+  Future<bool> _peerStoppedOrChanged(
+    _Receipt peer, {
+    bool waitForReply = true,
+  }) async {
+    final stopped = await peer.peerStopped(waitForReply: waitForReply);
+    if (_owned != null || !identical(peer, _observedPeer)) return true;
+    if (!stopped) return false;
+    _observedPeer = null;
+    _lastLaunch = null;
+    onStop();
+    return true;
+  }
+
   /// A peer may bind at any point between health check and startup.
   /// Remember only a verified session for Stop, without taking control.
   Future<bool> observePeer() async {
-    if (_owned != null || _observedPeer != null) return false;
+    final previous = _observedPeer;
+    if (_owned != null || (previous != null && !previous.missedRestore)) {
+      return false;
+    }
     final peer = await _confirm();
-    if (peer == null || _owned != null || _observedPeer != null) return false;
+    if (peer == null || _owned != null || !identical(previous, _observedPeer)) {
+      return false;
+    }
+    if (previous != null && !previous.matches(peer.receipt)) {
+      if (await _peerStoppedOrChanged(previous)) return false;
+      if (_owned != null || !identical(previous, _observedPeer)) return false;
+    }
     _observedPeer = peer.receipt;
     return true;
   }
@@ -209,17 +233,21 @@ class ManagedRuntimeNative {
     bool current() => _owned == null && identical(peer, _observedPeer);
     var verified = await _confirm();
     if (!current()) return;
-    if (peer != null &&
-        (verified?.receipt.session != peer.session ||
-            verified?.receipt.key != peer.key)) {
-      // The winner may have stopped before this window's first reconnect.
-      // Check its notice even if a replacement is already listening.
-      final stopped = await peer.peerStopped();
+    if (peer != null && !peer.matches(verified?.receipt)) {
+      // Stop closes the control socket before publishing the reply. Allow
+      // the full wait on first loss, socket disappearance or replacement.
+      // A stale socket after a crash must not delay every offline poll.
+      final present = verified == null ? await peer.controlPresent() : false;
       if (!current()) return;
-      if (stopped) {
-        _observedPeer = null;
-        _lastLaunch = null;
-        onStop();
+      final blocked = await _peerStoppedOrChanged(
+        peer,
+        waitForReply: present != true || !peer.missedRestore,
+      );
+      if (blocked || !current()) return;
+      // If the listener could still be present, another app may stop it
+      // later. Retain this observation solely to recognize that Stop.
+      if (present != false) {
+        peer.missedRestore = true;
         return;
       }
       // A missing notice is not Stop. Recheck a replacement after waiting.
@@ -289,6 +317,14 @@ class ManagedRuntimeNative {
     final root = await support().timeout(const Duration(seconds: 12));
     final reservation = await _reserveLaunch(root);
     try {
+      // Stop frees the port before its acknowledgement is published.
+      // Recheck after reservation, also when a peer won the launch race.
+      final previous = _observedPeer;
+      if (previous != null &&
+          (await _peerStoppedOrChanged(previous) ||
+              !identical(previous, _observedPeer))) {
+        throw StateError('Runtime changed. Check status before starting.');
+      }
       if (reservation != null) {
         await Process.start(
           executable,
@@ -357,6 +393,10 @@ class _Receipt {
   final String session;
   late ManagedRuntimeObservation identity;
   final String key;
+  bool missedRestore = false;
+
+  bool matches(_Receipt? other) =>
+      other != null && session == other.session && key == other.key;
 
   String _proof(String nonce, String message) {
     final bytes = [
@@ -496,10 +536,11 @@ class _Receipt {
     return retained != null && _authenticated(retained);
   }
 
-  Future<bool> peerStopped() =>
-      _waitForStop().timeout(confirmationWindow, onTimeout: () => false);
+  Future<bool> peerStopped({bool waitForReply = true}) =>
+      _waitForStop(waitForReply)
+          .timeout(confirmationWindow, onTimeout: () => false);
 
-  Future<bool> _waitForStop() async {
+  Future<bool> _waitForStop(bool waitForReply) async {
     // Allow for the two-second control exchange and local publication.
     final watch = Stopwatch()..start();
     do {
@@ -509,16 +550,35 @@ class _Receipt {
       } on FileSystemException {
         // Atomic replacement can race a read. Missing evidence is never Stop.
       }
+      if (!waitForReply) return false;
       await Future<void>.delayed(const Duration(milliseconds: 100));
     } while (watch.elapsed < confirmationWindow);
     return false;
+  }
+
+  String get _controlPath => '/tmp/asg-$session/control';
+
+  // Presence only affects how long to remember a previously verified peer.
+  // Neither ownership nor a Stop can be inferred from a filesystem entry.
+  Future<bool?> controlPresent() async {
+    try {
+      final type = await FileSystemEntity.type(
+        _controlPath,
+        followLinks: false,
+      ).timeout(confirmationWindow);
+      return type == FileSystemEntityType.unixDomainSock;
+    } on TimeoutException {
+      return null;
+    } on FileSystemException {
+      return null;
+    }
   }
 
   Future<String?> request(String command) async {
     Socket? socket;
     try {
       final endpoint = InternetAddress(
-        '/tmp/asg-$session/control',
+        _controlPath,
         type: InternetAddressType.unix,
       );
       final client = await Socket.connect(
