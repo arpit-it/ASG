@@ -31006,3 +31006,25 @@ remain open. These observations predate the pending Retry change.
   to recognize a matching Stop. Require fresh verification for control.
 - Packaged delayed startup, physical keyboard and reboot remain open.
   Plan and starter consent are separate pending decisions under #404.
+
+## 30 December 2026 — #396 Stop after a failed reconnect poll
+
+- [#1693](https://github.com/arpit-it/ASG/pull/1693) covered Stop before
+  the next reconnect. Fresh review 6561105452 was COMMENTED on
+  9324ecdd8b637ca0e9d7884ce0c19fd7f164306a against 37ce1fce.
+  Actions 52762764425 passed scope 163307435167, focused 163307964107,
+  Python 163309153697 and Flutter 163309153720. Signed main
+  191f7263ede6b74aab106daa8420968161c0c3d2 matched tree
+  e648c84d1eeca9f7e5ce3a86f4d871f77dfc36f5. Main build 52763399713
+  passed job 163309615054.
+- [Packaged verification](https://github.com/arpit-it/ASG/issues/396#issuecomment-8223642013)
+  on that merge reached the startup timeout during a controlled delay.
+  Retry reused the same worker. The live Ask answer survived both a
+  warm reconnect and an ordinary cold launch. The managed worker exited
+  30.007 seconds after last contact. The original installation was preserved.
+- On that base, losing an entire reconnect poll before peer Stop caused
+  two launches in both Ready and Loading. Checking only once also failed
+  when the Stop reply arrived just after the first read. Keep the last
+  verified observation for Stop only. Require fresh proof for control.
+- Physical input, machine reboot and separate consent for the restored
+  Plan and starter under #404 remain pending.

@@ -463,7 +463,18 @@ signal.pause()
           (_) {},
           () => observedStops++,
         );
-        await observer.observePeer();
+        expect(await observer.observePeer(), isTrue);
+        // A missed restore must not forget a live peer. Keep the control
+        // socket in place while its receipt is temporarily unavailable.
+        final hidden = await record.rename('${record.path}.hidden');
+        try {
+          await observer.restoreOwnership();
+          expect(observer.ownsProcess, isFalse);
+          // A lingering socket should not incur another publication wait.
+          await observer.restoreOwnership().timeout(const Duration(seconds: 2));
+        } finally {
+          await hidden.rename(record.path);
+        }
         expect(observer.ownsProcess, isFalse);
         expect(observer.identity, isNull);
         await expectLater(observer.stop(), throwsStateError);
@@ -492,18 +503,21 @@ signal.pause()
           () {},
         );
         addTearDown(() async {
+          if (observer.ownsProcess) await observer.stop();
           if (replacement.ownsProcess) await replacement.stop();
         });
+        // The old worker stopped between the missed restore and the
+        // follow-up port check. Neither path may forget that Stop.
+        final args = ['-I', '-S', '-B', script.path, 'ready'];
         if (loading) {
-          await replacement.start('/usr/bin/python3', [
-            '-I',
-            '-S',
-            '-B',
-            script.path,
-            'ready',
-          ]);
+          await replacement.start('/usr/bin/python3', args);
+          expect(await observer.observePeer(), isFalse);
+        } else {
+          await expectLater(
+            observer.start('/usr/bin/python3', args),
+            throwsStateError,
+          );
         }
-        await observer.restoreOwnership();
         expect(observedStops, 1);
         expect(observer.ownsProcess, isFalse);
         await delayed.restoreOwnership();
@@ -606,9 +620,15 @@ signal.pause()
     timeout: const Timeout(Duration(seconds: 75)),
   );
 
-  for (final loading in [false, true]) {
+  for (final (loading, missedRestore) in const [
+    (false, false),
+    (true, false),
+    (false, true),
+    (true, true),
+  ]) {
     test(
-      'peer Stop between control loss and reconnect, loading=$loading',
+      'peer Stop between control loss and reconnect, loading=$loading, '
+      'missed restore=$missedRestore',
       () async {
         const config = LocalModelConfig(model: 'fixture');
         final (:root, :port, :setup, :endpoint, :settings, :recovery) =
@@ -658,6 +678,17 @@ signal.pause()
         expect(guard(), isFalse);
         await expectLater(host.stop(), throwsStateError);
 
+        if (missedRestore) {
+          // Drop both the restore and the subsequent peer observation in
+          // one complete recovery poll while the original worker is alive.
+          await (await File('$marker.tmp').writeAsString('2')).rename(marker);
+          await controller.check();
+          expect(await File(marker).exists(), isFalse);
+          expect(host.ownsProcess, isFalse);
+          expect(guard(), isFalse);
+          await expectLater(host.stop(), throwsStateError);
+        }
+
         await peer.restoreOwnership();
         expect(peer.ownsProcess, isTrue);
         await peer.stop();
@@ -668,7 +699,30 @@ signal.pause()
           }
           await Future<void>.delayed(const Duration(milliseconds: 50));
         }
-        await controller.check();
+        if (missedRestore) {
+          // Stop closes both listeners before publishing the reply. Make
+          // the first read see no notice, then publish it for the next read.
+          final notice = File('${root.path}/managed-$port/last-stop');
+          final delayed = await notice.rename('${notice.path}.delayed');
+          final original = Zone.current;
+          var published = false;
+          await IOOverrides.runZoned(
+            controller.check,
+            stat: (path) async {
+              final result = await original.run(() => FileStat.stat(path));
+              if (!published && path == notice.path) {
+                expect(result.type, FileSystemEntityType.notFound);
+                await delayed.rename(notice.path);
+                published = true;
+              }
+              return result;
+            },
+          );
+          expect(published, isTrue);
+        } else {
+          await controller.check();
+        }
+        expect(await File('${root.path}/launches').readAsLines(), hasLength(1));
         expect(controller.phase, RecoveryPhase.stopped);
         await controller.retry();
         expect(controller.phase, RecoveryPhase.stopped);
