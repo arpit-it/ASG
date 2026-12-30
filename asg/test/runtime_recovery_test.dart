@@ -628,6 +628,22 @@ void main() {
     );
   });
 
+  test('paused parent-bound process offers status and Stop only', () async {
+    controller.initialize();
+    host.requests.add(null);
+    controller.manualLaunch(true);
+    host.ownsProcess = true;
+    controller.manualLaunch(false);
+    expect(controller.phase, RecoveryPhase.paused);
+    expect(controller.message, contains('Refresh status'));
+    expect(controller.message, contains('Stop runtime'));
+    expect(controller.message, isNot(contains('Connect & save')));
+    expect(await controller.permits(_config), isFalse);
+    await host.stop();
+    expect(controller.phase, RecoveryPhase.stopped);
+    expect(host.starts, 0);
+  });
+
   test('parent-bound process flag does not suppress health polling', () async {
     RuntimeRecoveryController.instance = controller;
     host.ownsProcess = true;
@@ -750,6 +766,57 @@ void main() {
       host.onStart = () => host.serviceIdentity = Object();
       connection.report = _ready();
     });
+
+    for (final action in ['Connect', 'Stop', 'worker exit']) {
+      test('timed-out restart after Stop handles $action', () async {
+        host.ownsProcess = true;
+        host.serviceLoading = true;
+        controller.initialize();
+        await controller.check();
+        await host.stop();
+        host.serviceLoading = false;
+        expect(controller.phase, RecoveryPhase.stopped);
+
+        final held = connection.waiting = Completer<void>();
+        final pending = setup.start(_saved);
+        await connection.entered.future.timeout(const Duration(seconds: 2));
+        runtimeTime = runtimeTime.add(const Duration(minutes: 3));
+        held.complete();
+        await pending;
+
+        expect(setup.error, contains('timed out'));
+        expect(host.ownsProcess, isTrue);
+        expect(settings.load().model, 'previous');
+        expect(controller.phase, RecoveryPhase.paused);
+        expect(controller.message, contains('Connect & save'));
+        expect(controller.message, contains('Stop runtime'));
+        expect(controller.message, isNot(contains('Stopped.')));
+        await controller.retry();
+        expect(await controller.permits(_config), isFalse);
+        expect(settings.load().model, 'previous');
+        expect(host.stops, 1);
+
+        if (action == 'Connect') {
+          await setup.connect(_config);
+          expect(controller.canDispatch(_config), isTrue);
+          expect(settings.load().model, _config.model);
+        } else if (action == 'worker exit') {
+          host.ownsProcess = false;
+          host.serviceIdentity = null;
+          await controller.check();
+          expect(controller.phase, RecoveryPhase.stopped);
+          expect(await controller.permits(_config), isFalse);
+          expect(host.stops, 1);
+        } else {
+          await setup.stop();
+          expect(host.ownsProcess, isFalse);
+          expect(controller.message, startsWith('Stopped.'));
+          expect(await controller.permits(_config), isFalse);
+          expect(host.stops, 2);
+        }
+        expect(host.starts, 1);
+      });
+    }
 
     for (final event in ['retired worker', 'peer Stop', 'unexpected exit']) {
       testWidgets('manual loading wait ends on $event', (tester) async {
@@ -1756,6 +1823,97 @@ void main() {
         now: () => now,
       );
     });
+
+    for (final change in ['Stop', 'replacement']) {
+      test('$change during verification takes priority over timeout', () async {
+        host.serviceLoading = true;
+        controller.initialize();
+        await controller.check();
+        expect(controller.phase, RecoveryPhase.loading);
+        host.serviceLoading = false;
+        final entered = Completer<void>();
+        final held = Completer<void>();
+        inventory = () async {
+          if (!entered.isCompleted) entered.complete();
+          await held.future;
+          return true;
+        };
+        final pending = controller.permits(_config);
+        await entered.future.timeout(const Duration(seconds: 2));
+        now = now.add(controller.timeout);
+        if (change == 'Stop') {
+          await host.stop();
+        } else {
+          host.serviceIdentity = Object();
+        }
+        held.complete();
+        expect(await pending, isFalse);
+        if (change == 'Stop') {
+          expect(controller.phase, RecoveryPhase.stopped);
+          await controller.retry();
+          expect(await controller.permits(_config), isFalse);
+        } else {
+          expect(controller.phase, RecoveryPhase.checking);
+          expect(await controller.permits(_config), isTrue);
+        }
+        expect(host.starts, 0);
+      });
+    }
+
+    for (final stage in ['health', 'inventory', 'launch confirmation']) {
+      for (final late in [false, true]) {
+        final timing = late ? 'at' : 'just before';
+        test('restored $stage returns $timing the deadline', () async {
+          host.serviceLoading = true;
+          await controller.check();
+          expect(controller.phase, RecoveryPhase.loading);
+          host.serviceLoading = false;
+          final before = settings.loadForUpdate().record;
+          const tick = Duration(microseconds: 1);
+          now = now.add(controller.timeout - tick);
+          final held = Completer<void>();
+          final entered = Completer<void>();
+          if (stage == 'health') {
+            connection.waiting = held;
+          } else if (stage == 'inventory') {
+            inventory = () async {
+              if (!entered.isCompleted) entered.complete();
+              await held.future;
+              return true;
+            };
+          } else {
+            var reads = 0;
+            recovery.onIdentity = () async {
+              if (++reads == 2) {
+                entered.complete();
+                await held.future;
+              }
+            };
+          }
+
+          final dispatch = controller.permits(_config);
+          await (stage == 'health' ? connection.entered : entered).future
+              .timeout(const Duration(seconds: 2));
+          if (late) now = now.add(tick);
+          held.complete();
+          expect(await dispatch, !late);
+          if (late) {
+            expect(controller.message, contains('timed out'));
+            expect(controller.canDispatch(_config), isFalse);
+            // A fresh automatic poll or a user retry can verify the same worker.
+            if (stage == 'inventory') {
+              await controller.retry();
+            } else {
+              await controller.check();
+            }
+          }
+          expect(controller.canDispatch(_config), isTrue);
+          expect(settings.loadForUpdate().record, before);
+          expect(host.starts, 0);
+          expect(host.stops, 0);
+        });
+      }
+    }
 
     for (final (prior, reopen) in [
       ('ready', false),
