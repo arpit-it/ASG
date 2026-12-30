@@ -417,26 +417,38 @@ class RuntimeRecoveryController extends BaseController {
       // A loading peer can time out health. A chat preference save would
       // retire this poll before the port probe, so check for its Stop now.
       // Readiness and startup still require the full snapshot in valid().
-      bool shouldObservePeer({required bool occupied}) {
+      bool shouldObservePeer({required bool checkIfUnchanged}) {
         if (!current() || !_sameWorker(worker) || host.ownsProcess) {
           return false;
         }
         final latest = settings.loadForUpdate();
-        if (latest.record == saved.record) return occupied;
+        if (latest.record == saved.record) return checkIfUnchanged;
         return latest.config.endpoint == config.endpoint &&
             latest.config.model == config.model;
       }
 
+      const waitingForSetup = 'Waiting for runtime setup…';
       void waitForPeer() {
         _verified = null;
-        _set(RecoveryPhase.checking, 'Checking the local service…');
+        _set(
+          RecoveryPhase.checking,
+          host.working ? waitingForSetup : 'Checking the local service…',
+        );
       }
 
       final result = await connection.check(config);
+      // A previously admitted request may finish preparing during the next
+      // await. Retire Ready immediately when health no longer allows dispatch.
+      if (current() &&
+          ready &&
+          (!result.ready || !result.idle || result.requestActive)) {
+        _verified = null;
+        _set(RecoveryPhase.checking, 'Checking the local service…');
+      }
       // A managed peer can appear after restore and answer health as if
       // it were an external service. Preserve its Stop before dispatch.
       final peerObserved =
-          shouldObservePeer(occupied: result.ready) &&
+          shouldObservePeer(checkIfUnchanged: result.ready) &&
           await service.observePeer();
       if (!valid()) return;
       if (peerObserved) {
@@ -446,6 +458,14 @@ class RuntimeRecoveryController extends BaseController {
       final identity = saved.record == null
           ? null
           : await recovery.identity(config.model);
+      // Setup, a previous launch attempt or a preference save can skip the
+      // port probe. Remember a loading peer before retiring this poll.
+      if (!result.ready &&
+          shouldObservePeer(checkIfUnchanged: host.working || _attempted) &&
+          await service.observePeer()) {
+        if (valid()) waitForPeer();
+        return;
+      }
       final target = identity?.setup;
       const reconnectOnly =
           'Automatic startup is off. Start with an absolute Python path in Runtime setup when the port is free.';
@@ -541,7 +561,7 @@ class RuntimeRecoveryController extends BaseController {
         if (!valid() || host.ownsProcess) return false;
         if (!host.working) return true;
         _attempted = attemptedBeforeCheck;
-        _set(RecoveryPhase.checking, 'Waiting for runtime setup…');
+        _set(RecoveryPhase.checking, waitingForSetup);
         return false;
       }
 
@@ -550,7 +570,8 @@ class RuntimeRecoveryController extends BaseController {
         // A peer that bound after the health check can Stop before the next
         // poll. Remember it now, leaving ownership and readiness to that poll.
         final observed =
-            shouldObservePeer(occupied: true) && await service.observePeer();
+            shouldObservePeer(checkIfUnchanged: true) &&
+            await service.observePeer();
         if (!canProceed()) return;
         if (observed) {
           waitForPeer();

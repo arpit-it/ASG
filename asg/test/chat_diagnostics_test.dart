@@ -170,6 +170,113 @@ void main() {
     });
   }
 
+  for (final stop in [true, false]) {
+    testWidgets(
+      'Discuss scrolls a wide table and reopens after ${stop ? 'Stop' : 'save'}',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(320, 710);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 184);
+        addTearDown(tester.view.reset);
+        final provider = ProbeProvider();
+        var requests = 0;
+        Future<ChatController> openChat() async {
+          final controller = ChatController(
+            project,
+            openStore: () async => ConversationStore.fromPreferences(
+              await SharedPreferences.getInstance(),
+            ),
+            createProvider: (_) {
+              requests++;
+              return provider;
+            },
+          );
+          await tester.pumpWidget(
+            MaterialApp(
+              home: ModelChat(project: project, controller: controller),
+            ),
+          );
+          await tester.pumpAndSettle();
+          return controller;
+        }
+
+        Finder cell(String label) => find.byWidgetPredicate(
+          (widget) =>
+              widget is SelectableText &&
+              widget.textSpan?.toPlainText() == label,
+        );
+        Future<void> scrollTable() async {
+          final first = cell('Mac');
+          final last = cell('Passed');
+          await tester.ensureVisible(first);
+          await tester.pump();
+          expect(first.hitTestable(), findsOneWidget);
+          expect(tester.getSize(first).width, greaterThan(0));
+          expect(last.hitTestable(), findsNothing);
+          // Start on the padding to scroll instead of selecting cell text.
+          await tester.dragFrom(
+            tester.getCenter(first) +
+                Offset(tester.getSize(first).width / 2 + 4, 0),
+            const Offset(-1500, 0),
+          );
+          await tester.pump();
+          expect(last.hitTestable(), findsOneWidget);
+        }
+
+        final controller = await openChat();
+        const question = 'Show the build results';
+        const headers =
+            '| Target | Step | Runner | Tests | Branch | Stage | Job | Status |\n'
+            '| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n';
+        const row =
+            '| Mac | Check | Metal | 42 | main | Build | Verify | **Passed** |';
+        final send = find.byTooltip('Send');
+        await tester.ensureVisible(find.byType(TextField));
+        await tester.enterText(find.byType(TextField), question);
+        await tester.ensureVisible(send);
+        await tester.pumpAndSettle();
+        await tester.tap(send);
+        await tester.pump();
+        provider.events.add(const GenerationEvent.text(headers));
+        await tester.pump();
+        provider.events.add(const GenerationEvent.text(row));
+        await tester.pump();
+        await tester.pump();
+        final stopButton = find.text('Stop');
+        final position = tester.getCenter(stopButton);
+        await scrollTable();
+        expect(stopButton.hitTestable(), findsOneWidget);
+        expect(tester.getCenter(stopButton), position);
+        if (stop) {
+          await tester.tap(stopButton);
+          await tester.pump();
+          expect(provider.cancelled, isTrue);
+        }
+        unawaited(provider.events.close());
+        await _waitForIdle(tester, controller);
+        await tester.pumpAndSettle();
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        final reopened = await openChat();
+        expect(reopened.messages.map((m) => m.content), [
+          question,
+          if (!stop) headers + row,
+        ]);
+        if (stop) {
+          expect(cell('Passed'), findsNothing);
+        } else {
+          await scrollTable();
+        }
+        await tester.ensureVisible(send);
+        await tester.pumpAndSettle();
+        expect(send.hitTestable(), findsOneWidget);
+        expect(reopened.canSend, isTrue);
+        expect(requests, 1);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   for (final (size, lateRefusal) in [
     (const Size(960, 740), false),
     (const Size(560, 440), true),

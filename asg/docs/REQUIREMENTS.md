@@ -44116,3 +44116,20 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     Command or Control. Only a fresh press may submit a draft. Plain
     newlines, key repeats and additional modifiers must never submit.
     Verify native key delivery separately from simulated Flutter events.
+
+  - F22 and F17-MAC-I1 / #396. [#1679](https://github.com/arpit-it/ASG/pull/1679)
+    merged as 519127f9. Wide Markdown tables now scroll horizontally.
+    On reviewed 702eaf57, [all 23 live cases and the six MLX checks](https://github.com/arpit-it/ASG/issues/396#issuecomment-8216359950)
+    passed. Keep Discuss tables selectable with a keyboard open. Stop
+    must leave the saved question and discard draft text. A completed
+    table must reopen without another request. Packaged delayed startup,
+    physical keyboard and reboot checks remain open.
+  - F15-MAC-R3 / #396. During failed health and saved identity checks,
+    remember a matching managed peer's Stop even when setup is busy
+    or a chat preference changes. Retry must respect Stop. Keep changed
+    endpoints and models separate and require fresh readiness.
+  - F17-MAC-I1 / #396. On Chrome and the VM, a synchronous Stop,
+    disposal or change of connection from the first Thinking callback
+    must prevent HTTP dispatch. Keep the final connection check.
+    Revoke prior permission as soon as health is offline or busy.
+    Preserve peer Stop even after a failed automatic startup.
