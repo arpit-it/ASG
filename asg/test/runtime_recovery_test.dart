@@ -845,6 +845,56 @@ void main() {
     }
   });
 
+  for (final event in ['peer Stop', 'worker replacement', 'missing model']) {
+    test('Connect draft edit after $event during pre-save inventory', () async {
+      RuntimeRecoveryController.instance = controller;
+      host.ownsProcess = true;
+      host.serviceIdentity = Object();
+      connection.report = _ready();
+      controller.initialize();
+      await controller.check();
+      final records = settings.records as _ConnectionRecords;
+      final setup = RuntimeSetupController(
+        store: RuntimeSetupStore(records),
+        modelStore: settings,
+        host: host,
+        connection: connection,
+      );
+      addTearDown(setup.dispose);
+      await settings.save(const LocalModelConfig(model: 'previous'));
+      final before = records.writes;
+      final entered = Completer<void>();
+      final release = Completer<bool>();
+      inventory = () {
+        entered.complete();
+        return release.future;
+      };
+
+      final pending = setup.connect(_config);
+      await entered.future.timeout(const Duration(seconds: 2));
+      if (event == 'peer Stop') host.requests.add(null);
+      if (event == 'worker replacement') host.serviceIdentity = Object();
+      release.complete(event != 'missing model');
+      await pending;
+      final refusal = setup.error;
+      setup.connectionDraftChanged();
+
+      expect(records.writes, before);
+      expect(settings.load().model, 'previous');
+      expect(setup.health.ready, isFalse);
+      expect(host.starts, 0);
+      expect(host.stops, 0);
+      if (event == 'missing model') {
+        expect(refusal, contains('inventory'));
+        expect(setup.error, isNull);
+      } else {
+        expect(setup.error, contains('Runtime changed'));
+        expect(setup.error, refusal);
+        expect(setup.status, 'Connection not verified.');
+      }
+    });
+  }
+
   for (final event in [
     'peer Stop',
     'local Stop',

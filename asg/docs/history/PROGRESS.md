@@ -42094,3 +42094,33 @@ remain open. These observations predate the pending Retry change.
   A managed process that exits during startup should leave a failure state.
   Keep any committed settings and respect Stop. Physical reboot, remaining
   native failure cases and restored #404 Plan and starter consent stay open.
+
+## 30 December 2026 · #396 · Connection feedback and managed startup
+
+- #1669 head 17e25ade against 22073acd received fresh review 6555920708
+  (COMMENTED). CI 52688147823 passed scope 163058159294, focused tests
+  163059076005, Python 163060462586 and Flutter 163060462620.
+  Signed merge 804160dc matched tree 2845bb50. Main builds 52688961042
+  passed job 163060839044. See #396 comment 8211468467.
+- Nine startup regressions reproduced stale loading or premature readiness
+  during inventory and launch record persistence. After the fix 623 Flutter
+  and 88 selection tests passed. An incremental release had an invalid
+  App.framework seal. The clean macOS build passed strict verification.
+- Packaged client 84225 reused worker 13467. Health, inventory and the
+  completed reply identified Qwen3.8-27B-4bit on MLX/Metal. Test inference
+  displayed both IDs, 609 ms to first text and 1204 ms to completion.
+  Connect & save refused an unavailable ID. The project stayed ready.
+  Restoring the correct draft left the previous refusal visible. Editing
+  should clear that refusal without hiding a save that may have committed.
+- F17-MAC-I1 on 17e25ade20e16b3762c4af2c29627caf8e87ae8b, macOS 27.0.1
+  arm64. All 22 distinct live tests across 15 files passed in two serial
+  selections (7 in 74 seconds, 15 in 753 seconds). The Ask long-input,
+  saved-history and long-output cases used 4506 input, 4434 input and
+  4212 output tokens respectively. The 7811-character reply reopened
+  intact. The candidate and automatic repair both passed their confined
+  checks, builds and preview refresh. The default Python lacked MLX package
+  metadata. All six strict profile checks passed in the existing ASG MLX
+  environment, including disconnect, retry and 4083-token marker retrieval.
+  See [case groups and log hashes](https://github.com/arpit-it/ASG/issues/396#issuecomment-8211705815).
+  Physical reboot, remaining native failure cases and explicit consent
+  for the restored #404 Plan and starter remain open.
