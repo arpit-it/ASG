@@ -44230,3 +44230,9 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     Follow explicit Retry through long replies, respect readers who
     scroll back and keep save failures visible. A retained save or
     discard action must never affect another unsaved answer.
+  - F17-MAC-I1 / #396. [#1695](https://github.com/arpit-it/ASG/pull/1695)
+    merged as ddb4db47. See [Ask verification](https://github.com/arpit-it/ASG/issues/396#issuecomment-8224829586).
+  - F17-MAC-I1 / #396. Bind Retry saving response to the visible reply
+    in project Discuss, Plan and Review. Reject stale, covered or disposed
+    callbacks even when a later reply has identical text. The current
+    action saves once with provenance intact and no additional inference.

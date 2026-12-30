@@ -42669,3 +42669,24 @@ remain open. These observations predate the pending Retry change.
   measures its contents. Stop correcting the scroll when the reader moves.
 - Packaged physical input, reboot and separate approval for the restored
   Plan and starter under #404 remain pending.
+
+## 30 December 2026 — #396 Project chat response recovery
+
+- [#1695](https://github.com/arpit-it/ASG/pull/1695) made Ask recovery
+  visible after reopen and protected unsaved replies. Fresh review
+  6561942108 was COMMENTED on e64a2713a6f9b349a0b65dafdb49b3e9296ac2c3
+  against 413dd54d. Actions 52773683789 passed scope 163344633139,
+  focused 163345332763, Python 163347277759 and Flutter 163347277892.
+  Signed main ddb4db47f52061ba9a4ef275c60f303ce8a4dc4e matched tree
+  054d213900b5d7b6a1cbe1f4caae5f73df0b296f. Post-merge builds 52774647755
+  passed job 163347945086. Local results included 165 VM, 33 Chrome and 102
+  policy passes. Two opt-in live checks were skipped on that head.
+- A retained project chat save retry wrote a different response with
+  identical content in Discuss, Plan and Review. A covered Plan could
+  also save. Check the route and the exact unsaved response at invocation.
+  A current retry retains the original request details without replay.
+- Chrome also timed out on the unchanged Plan navigation fixture. Let
+  pending stream cleanup finish within a bounded number of browser turns
+  and assert idle before waiting for animations to settle.
+- The macOS live matrix remains specific to 191f7263. Physical input,
+  reboot and the restored Plan and starter decisions under #404 remain open.
