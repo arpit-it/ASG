@@ -191,14 +191,22 @@ class _AskScreenState extends State<AskScreen> {
                 constraints: BoxConstraints(
                   maxWidth: MediaQuery.sizeOf(context).width * 0.38,
                 ),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: FilledButton.icon(
-                    onPressed: controller.canSend ? send : null,
-                    icon: const Icon(Icons.send),
-                    label: const Text('Ask model'),
-                  ),
-                ),
+                child: controller.unsavedReply != null
+                    ? FilledButton(
+                        onPressed: controller.retrySaving,
+                        child: const Text(
+                          'Retry saving',
+                          textAlign: TextAlign.center,
+                        ),
+                      )
+                    : FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: FilledButton.icon(
+                          onPressed: controller.canSend ? send : null,
+                          icon: const Icon(Icons.send),
+                          label: const Text('Ask model'),
+                        ),
+                      ),
               ),
           ],
         ),
@@ -411,34 +419,27 @@ class _AskScreenState extends State<AskScreen> {
                           ? 'Thinking…'
                           : 'Writing…',
                     ),
+                  // Keep the retained answer in place during a save retry.
+                  // Only the first write has a streaming draft to show.
                   if (controller.draft.isNotEmpty)
                     AskMessage(
                       role: 'Streaming suggestion',
                       text: controller.draft,
+                    )
+                  else if (controller.unsavedReply case final reply?) ...[
+                    AskMessage(
+                      role: 'Unsaved suggestion',
+                      text: reply.content,
+                      modelRequest: reply.modelRequest,
                     ),
-                  if (controller.unsavedAnswer != null && !controller.busy) ...[
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        AskMessage(
-                          role: 'Unsaved suggestion',
-                          text: controller.unsavedAnswer!,
-                          modelRequest: controller.unsavedReply?.modelRequest,
-                        ),
-                        Wrap(
-                          spacing: 12,
-                          children: [
-                            FilledButton(
-                              onPressed: controller.retrySaving,
-                              child: const Text('Retry saving'),
-                            ),
-                            TextButton(
-                              onPressed: controller.discardAnswer,
-                              child: const Text('Discard unsaved answer'),
-                            ),
-                          ],
-                        ),
-                      ],
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton(
+                        onPressed: controller.busy
+                            ? null
+                            : controller.discardAnswer,
+                        child: const Text('Discard unsaved answer'),
+                      ),
                     ),
                   ],
                   if (controller.canRetryAnswer && !_showRetryBanner)

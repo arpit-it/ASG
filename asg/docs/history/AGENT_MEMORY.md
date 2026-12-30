@@ -30769,3 +30769,22 @@ remain open. These observations predate the pending Retry change.
   The database reopens happen in one process. Packaged timeout, physical
   shortcuts and reboot remain open under #396. Restored Plan approval
   and separate starter consent remain pending under #404.
+
+## 30 December 2026 — #396 continued chat and save recovery
+
+- [#1682](https://github.com/arpit-it/ASG/pull/1682) added twelve-question
+  Ask and Discuss regressions. Review 6558738945 recorded COMMENTED on
+  f4a85d7ea54f9a993f4a1ab238be2211baa365e4 against f26b132b. Run
+  52729754866 passed scope 163195999245, focused 163196549838,
+  Python 163197880222 and Flutter 163197880234. Verified signed merge
+  1b4a5262a63aab4bd29b0d9246ff816076f9118b and tree
+  6c55b7f1575bf4c4254b10d589b48d81209abccf. Main build 52731203867
+  passed job 163200949381. Local checks covered 26 offline, 378 related and
+  102 policy cases. [Live results](https://github.com/arpit-it/ASG/issues/396#issuecomment-8218046474)
+  on f4a85d7e include eight opt-in cases on Qwen3.8-27B-4bit using MLX/Metal.
+- At f26b132b, a simulated failed write while reading a long thread
+  left Send disabled and the only save retry offscreen. Keep recovery
+  visible in both chats and test repeated failure, exact persistence and
+  a single provider request. The cause of the original intermittent stall
+  remains unconfirmed. Packaged lifecycle checks and #404 Plan and
+  starter consent remain pending.

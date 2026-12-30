@@ -44145,3 +44145,9 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     discard the partial reply. Allow explicit Ask retry or a different
     Discuss follow-up. Keep all saved messages as prompt history rolls
     forward and never resend on load.
+  - F17-MAC-I1 / #396. [#1682](https://github.com/arpit-it/ASG/pull/1682)
+    merged as 1b4a5262 with [chat evidence](https://github.com/arpit-it/ASG/issues/396#issuecomment-8218046474).
+    When saving a completed answer fails in Ask or project chat, keep
+    Retry saving reachable while the user reads earlier messages. Preserve
+    the reply through another failed write and allow retry without a new
+    model request. Restore Send after the original answer is saved.

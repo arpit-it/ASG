@@ -229,14 +229,6 @@ class _ModelChatState extends State<ModelChat> {
                 const Text(
                   'Keep this screen open to retain the response. Retry saves it without asking the model again.',
                 ),
-                const SizedBox(height: 8),
-                FilledButton.icon(
-                  onPressed: controller.busy
-                      ? null
-                      : controller.retrySavingResponse,
-                  icon: const Icon(Icons.save_outlined),
-                  label: const Text('Retry saving response'),
-                ),
               ],
             ),
           ),
@@ -401,7 +393,7 @@ class _ModelChatState extends State<ModelChat> {
       body: LayoutBuilder(
         builder: (context, constraints) {
           // Let the composer scroll with history when vertical space is tight.
-          // Keep Stop outside that scroll even as the draft grows.
+          // Keep Stop and save recovery outside the scrolling transcript.
           final compact =
               constraints.maxHeight <
               520 * MediaQuery.textScalerOf(context).scale(1);
@@ -412,6 +404,12 @@ class _ModelChatState extends State<ModelChat> {
                       ? 'Saving response…'
                       : null,
                   onStop: controller.cancelGeneration,
+                )
+              : controller.hasUnsavedResponse
+              ? FilledButton.icon(
+                  onPressed: controller.retrySavingResponse,
+                  icon: const Icon(Icons.save_outlined),
+                  label: const Text('Retry saving response'),
                 )
               : null;
           final content = Column(
