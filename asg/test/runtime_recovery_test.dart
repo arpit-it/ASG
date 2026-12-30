@@ -1824,6 +1824,63 @@ void main() {
       );
     });
 
+    for (final stage in ['health', 'inventory']) {
+      for (final late in [false, true]) {
+        final timing = late ? 'at' : 'just before';
+        test(
+          'chat edit during startup $stage rechecks $timing the deadline',
+          () async {
+            host.serviceLoading = true;
+            await controller.check();
+            expect(controller.phase, RecoveryPhase.loading);
+            host.serviceLoading = false;
+
+            final started = now;
+            now = started.add(const Duration(minutes: 1));
+            const edited = LocalModelConfig(chatOutputTokens: 512);
+            if (stage == 'health') {
+              final held = connection.waiting = Completer<void>();
+              final first = controller.permits(_config);
+              await connection.entered.future.timeout(
+                const Duration(seconds: 2),
+              );
+              await settings.save(edited);
+              held.complete();
+              expect(await first, isFalse);
+            } else {
+              inventory = () async {
+                await settings.save(edited);
+                return true;
+              };
+              expect(await controller.permits(_config), isFalse);
+            }
+            expect(controller.canDispatch(edited), isFalse);
+            final record = settings.loadForUpdate().record;
+            const tick = Duration(microseconds: 1);
+            now = started.add(controller.timeout - tick);
+            inventory = () async {
+              if (late) now = now.add(tick);
+              return true;
+            };
+            expect(await controller.permits(edited), !late);
+            if (late) {
+              expect(controller.message, contains('timed out'));
+              expect(controller.canDispatch(edited), isFalse);
+              if (stage == 'health') {
+                await controller.check();
+              } else {
+                await controller.retry();
+              }
+            }
+            expect(controller.canDispatch(edited), isTrue);
+            expect(settings.loadForUpdate().record, record);
+            expect(host.starts, 0);
+            expect(host.stops, 0);
+          },
+        );
+      }
+    }
+
     for (final change in ['Stop', 'replacement']) {
       test('$change during verification takes priority over timeout', () async {
         host.serviceLoading = true;

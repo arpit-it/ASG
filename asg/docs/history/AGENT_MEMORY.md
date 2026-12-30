@@ -30628,3 +30628,24 @@ remain open. These observations predate the pending Retry change.
   reproduced these failures and now cover deliberate submission, focus
   after save, extra modifiers and repeats. Keep packaged startup timeout,
   physical reboot and the separate restored Plan and starter approval open.
+
+## 30 December 2026 — #396 chat startup and Stop
+
+- F17-MAC-I1. [#1676](https://github.com/arpit-it/ASG/pull/1676) fixed
+  deliberate Ask shortcuts. Review 6557273328 on b65b9a23 against ae558774
+  was COMMENTED with no blockers. CI 52709209310 passed scope 163127010863,
+  focused regressions 163127544318, Flutter 163129334650 and Python
+  163129334756. Signed merge e3a82eae matched tree 7f50fafd. Main build
+  52710571405 passed job 163131514753. [Eight live Ask tests](https://github.com/arpit-it/ASG/issues/396#issuecomment-8214862693)
+  passed on Qwen3.8-27B-4bit with MLX/Metal, including exact reopen of
+  4,212 generated tokens, Stop, explicit retry and saved model reconnection.
+  Physical modifier delivery still needs a keyboard check.
+- F15-MAC-R3. Changing chat preferences during initial health or inventory
+  verification retired the poll and lost the startup deadline. Keep the
+  same worker’s deadline. Refuse dispatch at expiry and allow a fresh
+  check or Retry without discarding settings or spawning another worker.
+- F17-MAC-I1. Long replies moved Stop outside three compact project chat
+  viewports. Keep it visible above the keyboard and independent of history
+  scrolling. Cancellation retains the question and discards the partial
+  reply. Packaged startup timeout, physical reboot and separate approval
+  of the restored Plan and starter under #404 remain open.

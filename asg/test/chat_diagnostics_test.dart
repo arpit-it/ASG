@@ -50,6 +50,19 @@ Future<ChatController> create(List<ProbeProvider> providers) async {
   );
 }
 
+// Browser tasks can finish after stream closure or an admission refusal.
+// Let cleanup complete before settling the animated progress indicator.
+Future<void> _waitForIdle(
+  WidgetTester tester,
+  ChatController controller,
+) async {
+  for (var i = 0; controller.busy && i < 10; i++) {
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+  }
+  expect(controller.busy, isFalse);
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
   test(
@@ -87,6 +100,76 @@ void main() {
       controller.dispose();
     },
   );
+  for (final (size, scale, keyboard) in [
+    (const Size(960, 740), 1.0, 0.0),
+    (const Size(560, 440), 1.0, 0.0),
+    (const Size(320, 700), 2.0, 0.0),
+    (const Size(360, 480), 1.0, 368.0),
+  ]) {
+    testWidgets('Discuss keeps Stop visible during long replies at $size', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetViewInsets);
+      final provider = ProbeProvider();
+      final controller = await create([provider]);
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: ModelChat(project: project, controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byType(TextField));
+      await tester.enterText(find.byType(TextField), 'New question');
+      await tester.ensureVisible(find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Send'));
+      await tester.pump();
+      await tester.pump();
+      final stop = find.text('Stop');
+      expect(stop.hitTestable(), findsOneWidget);
+      provider.events.add(GenerationEvent.text('Part of a long reply.\n' * 80));
+      await tester.pump();
+      await tester.pump();
+      expect(controller.draftResponse.length, greaterThan(1000));
+      expect(stop.hitTestable(), findsOneWidget);
+      final position = tester.getCenter(stop);
+      await tester.dragFrom(size.center(Offset.zero), const Offset(0, -100));
+      await tester.pump();
+      expect(tester.getCenter(stop), position);
+      if (keyboard > 0) {
+        tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+        await tester.pump();
+        expect(tester.getCenter(stop).dy, lessThan(size.height - keyboard));
+      }
+      expect(stop.hitTestable(), findsOneWidget);
+      await tester.tap(stop);
+      await tester.pump();
+      expect(provider.cancelled, isTrue);
+      final button = find.ancestor(
+        of: stop,
+        matching: find.bySubtype<TextButton>(),
+      );
+      expect(tester.widget<TextButton>(button).onPressed, isNull);
+      unawaited(provider.events.close());
+      await _waitForIdle(tester, controller);
+      await tester.pumpAndSettle();
+      expect(stop, findsNothing);
+      expect(controller.canSend, isTrue);
+      expect(controller.messages.single.content, 'New question');
+      expect(controller.draftResponse, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   for (final (size, lateRefusal) in [
     (const Size(960, 740), false),
     (const Size(560, 440), true),
@@ -140,6 +223,7 @@ void main() {
       expect(find.text('Question 0').hitTestable(), findsNothing);
       expect(find.byTooltip('Send').hitTestable(), findsOneWidget);
       await tester.tap(find.byTooltip('Send'));
+      await _waitForIdle(tester, controller);
       await tester.pumpAndSettle();
 
       expect(requests, 0);
@@ -370,12 +454,7 @@ void main() {
     await tester.pump();
     provider.events.addError(TimeoutException('private-timeout-sentinel'));
     await provider.events.close();
-    // On web the stream can close before its consumer finishes cleanup.
-    for (var i = 0; controller.busy && i < 10; i++) {
-      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      await tester.pump();
-    }
-    expect(controller.busy, isFalse);
+    await _waitForIdle(tester, controller);
     await sending;
     await tester.pumpAndSettle();
     expect(find.textContaining('The model request timed out'), findsOneWidget);
