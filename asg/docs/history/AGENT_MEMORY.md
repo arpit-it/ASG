@@ -30649,3 +30649,22 @@ remain open. These observations predate the pending Retry change.
   scrolling. Cancellation retains the question and discards the partial
   reply. Packaged startup timeout, physical reboot and separate approval
   of the restored Plan and starter under #404 remain open.
+
+## 30 December 2026 — #396 stalled checkpoint chat
+
+- F15-MAC-R3 and F17-MAC-I1. [#1677](https://github.com/arpit-it/ASG/pull/1677)
+  retained the startup deadline across chat edits and pinned compact Stop.
+  Review 6557487893 on 75d4041d against e3a82eae was COMMENTED with no
+  blockers. CI 52712711936 passed scope 163138652769, focused regressions
+  163139116479, Python 163140374348 and Flutter 163140374436. Signed merge
+  5c8a6588 matched tree 19d2060e. Main build 52713335557 passed job
+  163140709860. [Five live checks](https://github.com/arpit-it/ASG/issues/396#issuecomment-8215276783)
+  passed on Qwen3.8-27B-4bit MLX/Metal for saved-model reconnection,
+  Discuss streaming, Stop and follow-up after reopen, and disposable Plan
+  persistence.
+- F17-MAC-I1. In a simulated checkpoint stream, one token followed by
+  keepalives left Ask busy with Retry unavailable. Renew the deadline
+  only for generated text. A stalled response must retain the question,
+  discard partial text and allow an explicit retry before the old stream
+  closes. Keep continuous chat free of app token limits. The simulation
+  does not establish the cause of an earlier stall on the owner's Mac.
