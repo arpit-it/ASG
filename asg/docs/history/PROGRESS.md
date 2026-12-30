@@ -42124,3 +42124,20 @@ remain open. These observations predate the pending Retry change.
   See [case groups and log hashes](https://github.com/arpit-it/ASG/issues/396#issuecomment-8211705815).
   Physical reboot, remaining native failure cases and explicit consent
   for the restored #404 Plan and starter remain open.
+
+## 30 December 2026 — #396 connection correction and manual startup
+
+- #1670 head ca30e829 against 804160dc received fresh review 6556113022
+  (COMMENTED). CI 52691178395 passed scope 163068065800, focused tests
+  163068482020, Flutter 163069449782 and Python 163069449836.
+  Signed merge 9eb23dbc matched tree baab4cc9. Main builds 52691802633
+  passed job 163070087560. See [macOS evidence](https://github.com/arpit-it/ASG/issues/396#issuecomment-8211901534).
+- The packaged client reused the existing MLX/Metal worker. It refused an
+  unavailable model without changing project chat. Correcting the ID cleared
+  the refusal. Inference returned Qwen3.8-27B-4bit both before and after
+  correction (1119 and 1115 ms). The original client and worker remained
+  active. All 585 focused Flutter and 102 policy cases passed on that tree.
+- F15-MAC-R3. Held health and inventory replies at the three-minute cutoff
+  each reached a connection write on 9eb23dbc. Manual Start now checks
+  elapsed time again before accepting each reply. Boundary tests use a
+  controlled clock. Packaged timeout and physical reboot remain unverified.

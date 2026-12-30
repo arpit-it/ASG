@@ -1019,10 +1019,10 @@ class RuntimeSetupController extends BaseController {
     var waitingForIdle = false;
     _status = 'Loading selected model…';
     update();
-    final deadline = DateTime.now().add(const Duration(minutes: 3));
-    while (!_startupCancelled &&
-        host.ownsProcess &&
-        DateTime.now().isBefore(deadline)) {
+    final now = lifecycle?.now ?? DateTime.now;
+    final deadline = now().add(const Duration(minutes: 3));
+    bool expired() => !now().isBefore(deadline);
+    while (!_startupCancelled && host.ownsProcess && !expired()) {
       if (recovery?.service.serviceLoading == true) {
         await Future<void>.delayed(const Duration(seconds: 1));
         continue;
@@ -1031,6 +1031,8 @@ class RuntimeSetupController extends BaseController {
       if (_startupCancelled) return;
       if (!host.ownsProcess) break;
       _requireCurrentRuntime(current);
+      // A probe started in time can finish after the readiness deadline.
+      if (expired()) break;
       final selectedReady =
           result.ready &&
           result.model == candidate.name &&
@@ -1061,6 +1063,7 @@ class RuntimeSetupController extends BaseController {
           if (_startupCancelled) return;
           if (!host.ownsProcess) break;
           _requireCurrentRuntime(current);
+          if (expired()) break;
           if (!verified) {
             _status = 'Project chat connection unchanged.';
             _error = 'Cannot verify model, backend and inventory. Check setup and retry.';
@@ -1119,15 +1122,11 @@ class RuntimeSetupController extends BaseController {
         'Runtime exited before becoming ready. Inspect the log and Python environment.',
       );
     }
-    if (waitingForIdle) {
-      _status = 'Project chat connection unchanged.';
-      throw StateError(
-        'The selected model has not confirmed it is idle. Check its status before connecting. Stop is available.',
-      );
-    }
-    throw StateError(
-      'Model is still loading. Refresh status; Stop is available if needed.',
-    );
+    _requireCurrentRuntime(current);
+    _status = 'Project chat connection unchanged.';
+    _error = waitingForIdle
+        ? 'The runtime timed out waiting for the selected model to become idle. Check its status before connecting. Stop is available.'
+        : 'Runtime startup timed out. Check the runtime status before connecting. Stop is available.';
   });
 
   void _beginRuntimeAttempt() {
