@@ -106,14 +106,14 @@ class ManagedRuntimeNative {
       var status = await receipt.request('status');
       if (!current()) return;
       if (status == null) {
-        final wasReady = !_loading;
-        _retire(receipt);
-        // One missed poll must not strand an active stream while recovery
-        // is busy. Recheck only this ready worker, never the old admission.
-        if (wasReady) {
-          status = await receipt.request('status');
-          if (!current()) return;
-        }
+        // Invalidate Ready immediately. A loading worker is already gated.
+        // Keep its identity during one same-receipt retry so a missed poll
+        // cannot grant it another startup interval.
+        final wasLoading = _loading;
+        if (!wasLoading) _retire(receipt);
+        status = await receipt.request('status');
+        if (!current()) return;
+        if (status == null && wasLoading) _retire(receipt);
       }
       if (status == null) {
         final stopped = await receipt.peerStopped();

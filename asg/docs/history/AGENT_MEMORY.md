@@ -30941,3 +30941,25 @@ remain open. These observations predate the pending Retry change.
   never rely on these observations.
 - Native input, packaged delayed startup, physical reboot and the separate
   Plan and starter decisions under #404 remain open.
+
+## 30 December 2026 — #396 Loading deadline on reconnect
+
+- [#1690](https://github.com/arpit-it/ASG/pull/1690) recovered a missed
+  ready status and recorded private exit observations. Review 6560629452
+  was COMMENTED on 50220abc8c8f3565fa6170a94ec4f52bc5dd1031 against
+  85bfe89f. Actions 52756441761 passed scope 163285996002, focused
+  163286572487, Python 163288216196 and Flutter 163288216346. Signed main
+  8d7e27fc33aab7403b36bc62c866f8e29f4f3a3f matched tree
+  dc0cd7fe951b16e630f69825051a7336731dd548. Post-merge builds 52757261866
+  passed job 163288745195.
+- [Mac evidence](https://github.com/arpit-it/ASG/issues/396#issuecomment-8222086257)
+  includes two live Qwen reconnect cases, a 36.690-second synthetic Ask
+  through one missed status and real-time delayed loading with Retry and
+  peer Stop. The earlier live exit remains unexplained.
+- On 85bfe89f and 50220abc one missed loading heartbeat reset the deadline
+  despite a single launch. The worker remained in Loading at the original
+  deadline. Keep the identity while rechecking that loading worker once.
+  Retire a ready observation immediately. Continue to gate dispatch during
+  loading and after timeout until successful verification.
+- Packaged delayed startup, physical keyboard and reboot checks remain
+  open. The restored Plan and starter still need separate consent under #404.
