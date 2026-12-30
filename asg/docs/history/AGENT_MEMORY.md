@@ -30572,3 +30572,22 @@ remain open. These observations predate the pending Retry change.
   paused. The boundary tests use a controlled clock. Packaged timeout,
   physical reboot and consent for the restored #404 Plan and starter
   remain open.
+
+## 30 December 2026 — #396 paused recovery and Ask reply visibility
+
+- #1673 head f9073baf against 77b133fb received fresh review 6556545756
+  (COMMENTED). CI 52698459809 passed scope 163091802982, focused tests
+  163092297917, Flutter 163093304036 and Python 163093304079. Signed
+  merge b18341ca matched tree 1c1b3a22. Main builds 52699479145 passed
+  job 163095120056. See [native recovery evidence](https://github.com/arpit-it/ASG/issues/396#issuecomment-8213125103).
+- Seven selected live Ask and Discuss cases passed on that head. Four
+  isolated macOS launches reused the original Qwen3.8-27B-4bit MLX/Metal
+  worker. Code identified itself and the Flutter root. Ask preserved the
+  exact database through three relaunches. The first automated Quit
+  shortcut once left the client open. Menu Quit and fresh shortcut checks
+  with and without composer focus exited normally.
+- F17-MAC-I1. At 360 × 640 the end of the saved Ask reply was 120 logical
+  pixels below the viewport when the database write spanned frames.
+  Follow the completed reply or save recovery controls only for readers
+  already following the stream. The composer stays in place. Packaged
+  startup timeout, physical reboot and restored Plan approval remain open.

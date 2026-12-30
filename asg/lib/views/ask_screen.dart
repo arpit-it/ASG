@@ -29,13 +29,18 @@ class _AskScreenState extends State<AskScreen> {
   }
 
   bool _sending = false;
+  bool _savingAnswer = false;
 
   void refresh() {
     if (!mounted) return;
     final follow =
         transcript.hasClients && transcript.position.extentAfter < 64;
+    // A save can outlast the frame that displayed the last streaming
+    // chunk. Model details and recovery actions change the final height.
+    final finishedSave = _savingAnswer && !controller.saving;
+    _savingAnswer = controller.saving && controller.unsavedReply != null;
     setState(() {});
-    if (controller.busy && (follow || _sending)) {
+    if ((controller.busy || finishedSave) && (follow || _sending)) {
       _sending = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && transcript.hasClients) {
