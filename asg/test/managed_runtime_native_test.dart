@@ -114,12 +114,57 @@ Future<void> _checkpoint(Directory folder) async {
   }
 }
 
+Future<
+  ({
+    Directory root,
+    int port,
+    RuntimeSetup setup,
+    LocalModelConfig endpoint,
+    ModelSettingsStore settings,
+    _FixtureRecovery recovery,
+  })
+>
+_savedPeer(LocalModelConfig config) async {
+  final temp = await Directory.systemTemp.createTemp('asg-restore-');
+  final root = Directory(await temp.resolveSymbolicLinks());
+  addTearDown(() => root.delete(recursive: true));
+  final folder = await Directory('${root.path}/fixture').create();
+  await _checkpoint(folder);
+  final port = await _reservePort();
+  final endpoint = LocalModelConfig(
+    model: config.model,
+    baseUrl: 'http://127.0.0.1:$port/v1',
+  );
+  final setup = RuntimeSetup(
+    python: '/usr/bin/python3',
+    modelPath: folder.path,
+    backend: RuntimeBackend.mlx,
+  );
+  SharedPreferences.setMockInitialValues({});
+  final settings = ModelSettingsStore.fromPreferences(
+    await SharedPreferences.getInstance(),
+  );
+  await settings.save(config);
+  final recovery = _FixtureRecovery(root, port);
+  await recovery.remember(setup, config.model, LoadedRuntimeDevice.mlxMetal);
+
+  return (
+    root: root,
+    port: port,
+    setup: setup,
+    endpoint: endpoint,
+    settings: settings,
+    recovery: recovery,
+  );
+}
+
 // Use the real detached bridge with a bounded synthetic loader. Never signal
 // a PID. The first worker can retire itself on request after reaching Ready.
 NativeRuntimeHost _bridge(
   Directory root,
   int port, {
   bool loading = false,
+  bool holdLoading = false,
   bool crash = false,
   bool observeLaunches = false,
 }) => NativeRuntimeHost(
@@ -137,6 +182,9 @@ signal.signal(signal.SIGALRM, signal.default_int_handler)
 signal.alarm(${crash ? 2 : 35})
 select_backend = lambda *args, **kwargs: 'mlx'
 def load_backend(*args, **kwargs):
+    if ${holdLoading ? 'True' : 'False'}:
+        while not (Path(__file__).parent / 'finish-loading').exists():
+            time.sleep(0.05)
     time.sleep(${loading ? 30 : 0})
     return type('Fixture', (), dict(kind='mlx', device='metal'))()
 
@@ -537,6 +585,84 @@ signal.pause()
     timeout: const Timeout(Duration(seconds: 75)),
   );
 
+  for (final stop in [false, true]) {
+    test(
+      'Retry after restoring a loading worker respects ${stop ? 'peer Stop' : 'readiness'}',
+      () async {
+        const config = LocalModelConfig(model: 'fixture');
+        final (:root, :port, :setup, :endpoint, :settings, :recovery) =
+            await _savedPeer(config);
+        final saved = settings.loadForUpdate().record;
+        final peer = _bridge(
+          root,
+          port,
+          holdLoading: true,
+          observeLaunches: true,
+        );
+        final host = _bridge(root, port, observeLaunches: true);
+        var clock = DateTime.utc(2026);
+        final controller = RuntimeRecoveryController(
+          host: host,
+          settings: settings,
+          recovery: recovery,
+          connection: _FixtureConnection(endpoint),
+          inventory: (_) => ModelInventory.advertises(endpoint),
+          interval: const Duration(milliseconds: 250),
+          now: () => clock,
+        );
+        addTearDown(() async {
+          controller.dispose();
+          if (host.ownsProcess) {
+            await host.stop();
+          } else if (peer.ownsProcess) {
+            await peer.stop();
+          }
+        });
+
+        await peer.start(setup, config.model);
+        controller.initialize();
+        await controller.check();
+        final worker = host.serviceIdentity;
+        expect(worker, isNotNull);
+        expect(host.ownsProcess, isTrue);
+        expect(controller.phase, RecoveryPhase.loading);
+        expect(controller.canDispatch(config), isFalse);
+
+        // Advance only the controller clock. The native bridge keeps loading
+        // until the test releases it or a second window requests Stop.
+        clock = clock.add(controller.timeout);
+        await controller.check();
+        expect(controller.phase, RecoveryPhase.error);
+        expect(controller.message, contains('timed out'));
+        expect(controller.canDispatch(config), isFalse);
+        await controller.retry();
+        expect(controller.phase, RecoveryPhase.loading);
+        expect(host.serviceIdentity, same(worker));
+        expect(controller.canDispatch(config), isFalse);
+
+        if (stop) {
+          final stopped = host.stopRequests.first;
+          await peer.stop();
+          await stopped.timeout(const Duration(seconds: 8));
+          await controller.check();
+          await controller.retry();
+          expect(controller.phase, RecoveryPhase.stopped);
+          expect(controller.canDispatch(config), isFalse);
+          expect(host.ownsProcess, isFalse);
+        } else {
+          await File('${root.path}/finish-loading').create(exclusive: true);
+          await _waitForReady(controller);
+          expect(host.serviceIdentity, same(worker));
+          expect(controller.canDispatch(config), isTrue);
+        }
+        expect(await File('${root.path}/launches').readAsLines(), hasLength(1));
+        expect(settings.loadForUpdate().record, saved);
+      },
+      skip: !Platform.isMacOS,
+      timeout: const Timeout(Duration(seconds: 45)),
+    );
+  }
+
   for (final (arrival, loading, changeLimit) in [
     for (final changed in [false, true]) ...[
       ('identity lookup', true, changed),
@@ -549,29 +675,9 @@ signal.pause()
     test(
       'initial port collision during $arrival honors Stop, loading=$loading, changeLimit=$changeLimit',
       () async {
-        final temp = await Directory.systemTemp.createTemp('asg-probe-');
-        final root = Directory(await temp.resolveSymbolicLinks());
-        addTearDown(() => root.delete(recursive: true));
-        final folder = await Directory('${root.path}/fixture').create();
-        await _checkpoint(folder);
-        final port = await _reservePort();
-        final setup = RuntimeSetup(
-          python: '/usr/bin/python3',
-          modelPath: folder.path,
-          backend: RuntimeBackend.mlx,
-        );
         const config = LocalModelConfig(model: 'fixture');
-        SharedPreferences.setMockInitialValues({});
-        final settings = ModelSettingsStore.fromPreferences(
-          await SharedPreferences.getInstance(),
-        );
-        await settings.save(config);
-        final recovery = _FixtureRecovery(root, port);
-        await recovery.remember(
-          setup,
-          config.model,
-          LoadedRuntimeDevice.mlxMetal,
-        );
+        final (:root, :port, :setup, :endpoint, :settings, :recovery) =
+            await _savedPeer(config);
         final peer = _bridge(
           root,
           port,
@@ -579,10 +685,6 @@ signal.pause()
           observeLaunches: true,
         );
         final host = _bridge(root, port, observeLaunches: true);
-        final endpoint = LocalModelConfig(
-          model: config.model,
-          baseUrl: 'http://127.0.0.1:$port/v1',
-        );
         final connection = _FixtureConnection(endpoint);
         final controller = RuntimeRecoveryController(
           host: host,
@@ -615,7 +717,7 @@ signal.pause()
             await bindPeer();
             if (!changeLimit) {
               // Keep setup busy when the controller resumes the poll.
-              scanning = host.scan(folder.path).then((value) {
+              scanning = host.scan(setup.modelPath).then((value) {
                 expect(value, isNotEmpty);
               });
               expect(host.working, isTrue);
