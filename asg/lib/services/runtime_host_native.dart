@@ -342,7 +342,9 @@ class NativeRuntimeHost
             architecture.length == 1 &&
             architecture.single == 'Qwen3_5ForConditionalGeneration';
         String? problem;
-        if (!known) problem = 'Unsupported architecture. Initial managed runtime supports Qwen3.5 Transformers checkpoints.';
+        if (!known) {
+          problem = 'Unsupported architecture. Choose a checkpoint whose config.json lists only Qwen3_5ForConditionalGeneration under architectures.';
+        }
         final indexPath = '$folder/model.safetensors.index.json';
         final files = <String>{};
         // A broken index cannot fall back to standalone weights.
@@ -490,9 +492,7 @@ class NativeRuntimeHost
             weightBytes: problem == null && known ? weightBytes : null,
             quantized: quantized,
             detail:
-                problem ??
-                mlxIssue?.guidance ??
-                'Qwen3.5 · complete local Safetensors checkpoint',
+                problem ?? mlxIssue?.guidance ?? 'Local Safetensors checkpoint',
           ),
         );
       } catch (error) {
@@ -510,7 +510,7 @@ class NativeRuntimeHost
     }
     if (result.isEmpty) {
       throw const FormatException(
-        'No checkpoint config.json found. Choose a complete supported Qwen3.5 checkpoint, including MLX Safetensors metadata; a standalone weight file or GGUF file is insufficient.',
+        'No checkpoint config.json found. For MLX, select a checkpoint folder containing config.json, Safetensors weights and tokenizer files. A standalone weight file or GGUF file is insufficient.',
       );
     }
     return result;

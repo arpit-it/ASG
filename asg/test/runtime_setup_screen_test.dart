@@ -150,6 +150,21 @@ VoidCallback _picker(WidgetTester t, String tooltip) => t
     .onPressed!;
 
 void main() {
+  testWidgets('MLX guidance distinguishes model IDs from compatibility', (
+    t,
+  ) async {
+    final host = _SelectionHost();
+    await _showSelection(t, host);
+    final help = find.textContaining('mlx-lm');
+    expect(help, findsOneWidget);
+    final text = t.widget<Text>(help).data!;
+    expect(text, contains('compatible 4-bit Qwen checkpoints'));
+    expect(text, contains('Apple Silicon'));
+    expect(text, isNot(contains('Qwen3.5')));
+    expect(host.preparations, 0);
+    expect(host.downloads, 0);
+  });
+
   for (final field in [
     'Model folder / local repository',
     'Python executable',
