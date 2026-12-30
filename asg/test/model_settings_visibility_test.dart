@@ -30,6 +30,59 @@ Future<void> _open(WidgetTester tester, AdmissionRecords records) async {
 }
 
 void main() {
+  testWidgets('narrow settings explain launch and fixed output scope', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 820);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final records = AdmissionRecords();
+    await _open(tester, records);
+
+    Future<void> reveal(Finder guidance) async {
+      expect(guidance, findsOneWidget);
+      await tester.ensureVisible(guidance);
+      await tester.pumpAndSettle();
+      final viewport = tester.getRect(
+        find
+            .ancestor(
+              of: guidance,
+              matching: find.byType(SingleChildScrollView),
+            )
+            .first,
+      );
+      final bounds = tester.getRect(guidance);
+      expect(bounds.top, greaterThanOrEqualTo(viewport.top - 0.01));
+      expect(bounds.bottom, lessThanOrEqualTo(viewport.bottom + 0.01));
+    }
+
+    await reveal(find.textContaining('In the macOS app, open Set up runtime'));
+    expect(find.textContaining('choose or download a model'), findsOneWidget);
+    expect(
+      find.textContaining('verified launch with an absolute Python path'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('does not install a runtime'), findsNothing);
+    await reveal(find.text('Fixed output tokens'));
+    await reveal(
+      find.textContaining(
+        'saved limit for imported project advisory questions you approve',
+      ),
+    );
+    expect(
+      find.textContaining(
+        'Ask and project chat request the remaining checkpoint context',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('other chat connections'), findsOneWidget);
+    expect(find.textContaining('separate limits'), findsOneWidget);
+    expect(find.text('Chat output tokens (other servers)'), findsNothing);
+    expect(records.values, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final (action, size) in [
     ('Test model', const Size(960, 740)),
     ('Test JSON format', const Size(560, 440)),

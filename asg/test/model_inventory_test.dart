@@ -378,6 +378,34 @@ void main() {
       }
     },
   );
+  test('only the managed endpoint requests checkpoint chat for Qwen', () async {
+    final client = MockClient(
+      (_) async => http.Response(
+        jsonEncode({
+          'data': [
+            {'id': 'Qwen3.8-27B-4bit', 'asg_request_limits': limits(null)},
+          ],
+        }),
+        200,
+      ),
+    );
+    addTearDown(client.close);
+    final managed = await ModelInventory.check(
+      const LocalModelConfig(),
+      client: client,
+    );
+    expect(managed, contains('Checkpoint total context is unknown'));
+    expect(managed, contains('Ask and project chat request the remaining'));
+    expect(managed, contains('support and usable capacity remain unverified'));
+    expect(managed, isNot(contains('Draft chat output budget')));
+    final other = await ModelInventory.check(
+      const LocalModelConfig(baseUrl: 'http://127.0.0.1:8766/v1'),
+      client: client,
+    );
+    expect(other, contains('Draft chat output budget: 1536 tokens'));
+    expect(other, isNot(contains('remaining checkpoint context')));
+  });
+
   test('draft budget comparisons never certify prompt fit', () {
     for (final ceiling in [511, 512, 513]) {
       for (final context in [null, 511, 512, 513]) {
@@ -730,68 +758,117 @@ void main() {
     await c.inspectInventory(const LocalModelConfig());
     expect(calls, 1);
   });
-  testWidgets('narrow enlarged comparison clears after budget and ID edits', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(320, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final records = PresetRecords();
-    await tester.pumpWidget(
-      MaterialApp(
-        home: MediaQuery(
-          data: const MediaQueryData(textScaler: TextScaler.linear(2)),
-          child: Scaffold(
-            body: ModelSettings(
-              store: ModelSettingsStore(records),
-              inspectInventory: (config) async =>
-                  'Observed draft only ${AdvertisedRequestLimits.fromJson({...limits(1024), 'max_output_tokens': 512}).describeDraftOutput(config.chatOutputTokens)}',
+  testWidgets(
+    'narrow inventory follows chat policy and clears on draft edits',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final records = PresetRecords();
+      final client = MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            'data': [
+              for (final id in ['Qwen3.8-27B-4bit', 'other'])
+                {
+                  'id': id,
+                  'asg_request_limits': {
+                    ...limits(1024),
+                    'max_output_tokens': 512,
+                  },
+                },
+            ],
+          }),
+          200,
+        ),
+      );
+      addTearDown(client.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+            child: Scaffold(
+              body: ModelSettings(
+                store: ModelSettingsStore(records),
+                inspectInventory: (config) =>
+                    ModelInventory.check(config, client: client),
+              ),
             ),
           ),
         ),
-      ),
-    );
-    final inspect = find.text('Inspect draft model ID');
-    await tester.ensureVisible(inspect);
-    await tester.pumpAndSettle();
-    await tester.tap(inspect);
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Observed draft only'), findsOneWidget);
-    expect(
-      find.textContaining('exceeds the server-declared output ceiling of 512'),
-      findsOneWidget,
-    );
-    expect(tester.takeException(), isNull);
-    final budget = find.byType(DropdownButtonFormField<int>);
-    await tester.ensureVisible(budget);
-    await tester.pumpAndSettle();
-    await tester.tap(budget);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('512').last);
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Observed draft only'), findsNothing);
-    await tester.ensureVisible(inspect);
-    await tester.pumpAndSettle();
-    await tester.tap(inspect);
-    await tester.pumpAndSettle();
-    expect(
-      find.textContaining('Draft chat output budget: 512 tokens'),
-      findsOneWidget,
-    );
-    expect(
-      find.textContaining('does not exceed the server-declared output'),
-      findsOneWidget,
-    );
-    final field = find.widgetWithText(TextField, 'Exact server model ID');
-    await tester.ensureVisible(field);
-    await tester.pumpAndSettle();
-    await tester.enterText(field, 'other');
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Observed draft only'), findsNothing);
-    expect(records.values, isEmpty);
-    expect(tester.takeException(), isNull);
-  });
+      );
+      final inspect = find.text('Inspect draft model ID');
+      Future<void> inspectDraft() async {
+        await tester.ensureVisible(inspect);
+        await tester.pumpAndSettle();
+        await tester.tap(inspect);
+        await tester.pumpAndSettle();
+      }
+
+      await inspectDraft();
+      final observed = find.textContaining('Server advertises the exact draft');
+      expect(observed, findsOneWidget);
+      expect(
+        find.textContaining(
+          'fixed-budget API requests the server declares limits of 4096 input tokens and 512 output tokens',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Checkpoint-declared total context is 1024 tokens'),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<Text>(observed).data,
+        contains(
+          'Ask and project chat request the remaining checkpoint context',
+        ),
+      );
+      expect(find.textContaining('Draft chat output budget'), findsNothing);
+      expect(find.textContaining('output reservation'), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      final field = find.widgetWithText(TextField, 'Exact server model ID');
+      await tester.ensureVisible(field);
+      await tester.pumpAndSettle();
+      await tester.enterText(field, 'other');
+      await tester.pumpAndSettle();
+      expect(observed, findsNothing);
+      await inspectDraft();
+      expect(
+        find.textContaining(
+          'exceeds the server-declared output ceiling of 512',
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      final budget = find.byType(DropdownButtonFormField<int>);
+      await tester.ensureVisible(budget);
+      await tester.pumpAndSettle();
+      await tester.tap(budget);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('512').last);
+      await tester.pumpAndSettle();
+      expect(observed, findsNothing);
+      await inspectDraft();
+      expect(
+        find.textContaining('Draft chat output budget: 512 tokens'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('does not exceed the server-declared output'),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(field);
+      await tester.pumpAndSettle();
+      await tester.enterText(field, 'Qwen3.8-27B-4bit');
+      await tester.pumpAndSettle();
+      expect(observed, findsNothing);
+      expect(records.values, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
   for (final phase in ['before dispatch', 'success', 'failure']) {
     test('cleared inventory stays clear on $phase and permits retry', () async {
       final records = PresetRecords();
