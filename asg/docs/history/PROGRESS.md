@@ -42596,3 +42596,24 @@ remain open. These observations predate the pending Retry change.
 - Delayed startup in the packaged app, physical keyboard and reboot
   checks remain open. The restored Plan and starter need separate consent
   under #404.
+
+## 30 December 2026 — #396 Stop between control loss and reconnect
+
+- [#1692](https://github.com/arpit-it/ASG/pull/1692) preserved the original
+  startup deadline after full reauthentication. Review 6560913385 was
+  COMMENTED on 8deffe255de350a32b751221900d333c14b64a63 against 294d0837.
+  Actions 52760536311 passed scope 163299854844, focused 163300531128,
+  Python 163301858189 and Flutter 163301858192. Signed main
+  37ce1fcee71b1aa313dac7907e9d2f1964c14935 matched tree
+  d1a3c5e793b514a657f4cd8d495e5631a95fa267. Post-merge builds
+  52761325575 passed job 163302523104.
+- [macOS observations](https://github.com/arpit-it/ASG/issues/396#issuecomment-8222730707)
+  include an isolated timeout after 180.302 s and a single live Ask reply
+  with 4,212 completion tokens that reopened exactly. The earlier worker
+  exit remains unexplained.
+- In two isolated fixtures on that tree, a second window stopped the
+  worker between control loss and reconnect. Both Ready and Loading
+  cases launched another worker. Preserve the previous observation solely
+  to recognize a matching Stop. Require fresh verification for control.
+- Packaged delayed startup, physical keyboard and reboot remain open.
+  Plan and starter consent are separate pending decisions under #404.
