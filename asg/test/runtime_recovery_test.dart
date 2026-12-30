@@ -101,6 +101,7 @@ class _Recovery implements RuntimeRecovery {
   bool invalidInterpreter = false;
   void Function()? onTrust;
   Future<void> Function()? onIdentity;
+  Future<void> Function()? onRemember;
   FutureOr<void> Function()? onPortCheck;
   @override
   Future<bool> portAvailable() async {
@@ -130,6 +131,7 @@ class _Recovery implements RuntimeRecovery {
     String model,
     LoadedRuntimeDevice device,
   ) async {
+    await onRemember?.call();
     launch = setup;
   }
 }
@@ -727,6 +729,121 @@ void main() {
       });
     }
   }
+
+  group('Managed Start', () {
+    late RuntimeSetupController setup;
+
+    setUp(() async {
+      RuntimeRecoveryController.instance = controller;
+      await settings.save(const LocalModelConfig(model: 'previous'));
+      setup = RuntimeSetupController(
+        store: RuntimeSetupStore(settings.records),
+        modelStore: settings,
+        host: host,
+        connection: connection,
+      );
+      addTearDown(setup.dispose);
+      await setup.inspect(_saved.modelPath);
+      host.onStart = () => host.serviceIdentity = Object();
+      connection.report = _ready();
+    });
+
+    for (final (exits, listed) in [
+      (true, false),
+      (true, true),
+      (false, false),
+    ]) {
+      test(
+        'Start preserves the connection after inventory (exits=$exits, listed=$listed)',
+        () async {
+          final entered = Completer<void>();
+          final release = Completer<bool>();
+          inventory = () {
+            if (!entered.isCompleted) entered.complete();
+            return release.future;
+          };
+          final pending = setup.start(_saved);
+          await entered.future.timeout(const Duration(seconds: 2));
+          if (exits) {
+            host.ownsProcess = false;
+            host.serviceIdentity = null;
+          }
+          release.complete(listed);
+          await pending;
+
+          final records = settings.records as _ConnectionRecords;
+          expect(records.entered.isCompleted, isFalse);
+          expect(settings.load().model, 'previous');
+          if (exits) {
+            expect(setup.status, 'Managed runtime exited.');
+            expect(setup.error, contains('Runtime exited'));
+          } else {
+            expect(setup.status, 'Project chat connection unchanged.');
+            expect(setup.error, contains('Cannot verify model'));
+          }
+          expect(setup.health.ready, isFalse);
+          expect(setup.busy, isFalse);
+          expect(host.stops, 0);
+        },
+      );
+    }
+
+    for (final event in ['exit', 'replacement', 'Stop', 'unchanged']) {
+      for (final fails in [false, true]) {
+        final outcome = fails ? 'fails' : 'succeeds';
+        test('worker $event while the launch record save $outcome', () async {
+          final entered = Completer<void>();
+          final release = Completer<void>();
+          recovery.onRemember = () async {
+            entered.complete();
+            await release.future;
+            if (fails) throw StateError('PRIVATE_LAUNCH_RECORD');
+          };
+          final pending = setup.start(_saved);
+          await entered.future.timeout(const Duration(seconds: 2));
+          final interim = (status: setup.status, ready: setup.health.ready);
+          expect(settings.load().model, _config.model);
+          if (event == 'exit') {
+            host.ownsProcess = false;
+            host.serviceIdentity = null;
+          } else if (event == 'replacement') {
+            host.serviceIdentity = Object();
+          } else if (event == 'Stop') {
+            await setup.stop();
+          }
+          release.complete();
+          await pending;
+
+          expect(settings.load().model, _config.model);
+          expect(setup.busy, isFalse);
+          expect(host.stops, event == 'Stop' ? 1 : 0);
+          expect(setup.error, isNot(contains('PRIVATE_LAUNCH_RECORD')));
+          if (event == 'unchanged') {
+            expect(setup.status, startsWith('Runtime ready.'));
+            expect(setup.health.ready, isTrue);
+            expect(
+              setup.error,
+              fails ? contains('automatic startup was not saved') : isNull,
+            );
+          } else {
+            expect(setup.health.ready, isFalse);
+            expect(setup.status, isNot(startsWith('Runtime ready.')));
+            if (event == 'exit') {
+              expect(setup.status, 'Managed runtime exited.');
+              expect(setup.error, contains('Runtime exited'));
+            } else if (event == 'replacement') {
+              expect(setup.error, contains('Runtime changed'));
+            } else {
+              expect(setup.status, 'Managed runtime stopped.');
+              expect(setup.error, isNull);
+            }
+          }
+          expect(interim.ready, isFalse);
+          expect(interim.status, isNot(startsWith('Runtime ready.')));
+        });
+      }
+    }
+  });
 
   for (final event in [
     'peer Stop',

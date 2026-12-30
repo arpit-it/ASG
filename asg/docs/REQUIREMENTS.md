@@ -44105,5 +44105,8 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     other servers and reviewed operations. Preserve questions and older
     threads across reload. Stop remains explicit. Expire managed MLX after
     30 seconds without an authenticated ASG heartbeat. A model-free process
-    exited and released its listener after 30.079 seconds. Real packaged
-    quit and reconnect with the updated bridge remain to be verified.
+    exited and released its listener after 30.079 seconds. On this Mac,
+    the packaged app also confirmed shutdown after the last client quit
+    (about 29.7 seconds), cold startup and reconnection during the grace
+    period. See the 30 December F15-MAC-R3 record in [progress history](history/PROGRESS.md).
+    Physical reboot and remaining native failure paths are still open.

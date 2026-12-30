@@ -327,10 +327,11 @@ void main() {
         expect(records.writes, 0);
         expect(records.values, {'unrelated': 'preserved'});
         expect(controller.connectionConfig, same(prior));
-        expect(controller.status, status);
         if (event == 'process exit') {
+          expect(controller.status, 'Managed runtime exited.');
           expect(controller.error, contains('Runtime exited'));
         } else {
+          expect(controller.status, status);
           expect(controller.error, isNull);
         }
         if (event == 'Stop') expect(status, 'Managed runtime stopped.');

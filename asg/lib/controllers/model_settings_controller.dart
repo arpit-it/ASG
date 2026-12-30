@@ -623,13 +623,17 @@ class ModelSettingsController extends BaseController {
             }
             runtimeMetrics = metrics;
           }
+          final identity = responseModel == null
+              ? 'Response model ID unavailable.'
+              : 'Server-reported model ID: $responseModel. Loaded weights remain unverified.';
           final timing = successful && firstTextLatency != null
-              ? ' Client-observed first text: ${firstTextLatency.inMilliseconds} ms; completed response: ${completed.inMilliseconds} ms. Requested model ID: ${config.model}. This observation is not saved automatically.'
+              ? ' Client-observed first text: ${firstTextLatency.inMilliseconds} ms; completed response: ${completed.inMilliseconds} ms. '
+                    'Requested model ID: ${config.model}. $identity This observation is not saved automatically.'
               : '';
           _finish(
             (jsonFormat
                     ? successful
-                          ? 'Draft connection returned the expected JSON object in one completed response. Requested model ID: ${config.model}. Loaded identity and general schema/tool compatibility remain unverified. Settings are unchanged; this observation is not saved.'
+                          ? 'Draft connection returned the expected JSON object in one completed response. General schema and tool compatibility remain unverified. Settings are unchanged.'
                           : 'JSON format test failed: response did not match the expected JSON object. Response text is omitted. Check the model and retry; settings are unchanged.'
                     : hasText
                     ? 'Local server completed the connection test. Response text is omitted.'

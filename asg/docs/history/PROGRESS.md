@@ -42076,3 +42076,21 @@ remain open. These observations predate the pending Retry change.
   with 4434 prompt tokens, nine completion tokens and eight updates.
   Native reopen, Stop, retry, Discuss and corrected checkpoint checks
   passed. Physical reboot and restored Plan and starter consent remain open.
+
+## 30 December 2026 · #396 · F22 and F15-MAC-R3 runtime status
+
+- #1668 head 4ba0f965 against 83a02687 received fresh review 6555683279
+  (COMMENTED). CI 52685080724 passed jobs 163048161608, 163049112810,
+  163050409689 and 163050409768. Signed merge 22073acd matched tree
+  6a77e827. Main builds 52685874876 passed job 163050735899.
+  See #396 comment 8210984331.
+- 486 focused tests, 143 recovery fixtures and 204 identity checks passed.
+  On macOS, packaged client 72470 showed the exact checkpoint name with
+  a neutral Safetensors subtitle. It reused worker 13467 on MLX/Metal.
+  Test inference reported 8009 ms to first text and 8578 ms to completion.
+  Health, inventory and a separate response identified Qwen3.8-27B-4bit.
+- The setup result showed only the requested ID. Show the server response
+  ID separately when available. Neither ID proves which weights are loaded.
+  A managed process that exits during startup should leave a failure state.
+  Keep any committed settings and respect Stop. Physical reboot, remaining
+  native failure cases and restored #404 Plan and starter consent stay open.
