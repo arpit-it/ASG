@@ -3,10 +3,13 @@
 
 import 'dart:convert';
 
+import 'package:asg/controllers/ask_controller.dart';
 import 'package:asg/controllers/chat_controller.dart';
 import 'package:asg/models/local_model_config.dart';
 import 'package:asg/models/chat_message.dart';
+import 'package:asg/services/ask_store.dart';
 import 'package:asg/services/conversation_store.dart';
+import 'package:asg/services/record_storage.dart';
 import 'package:asg/services/local_model.dart';
 import 'package:asg/services/model_settings_store.dart';
 import 'package:asg/views/model_settings.dart';
@@ -94,6 +97,60 @@ void main() {
     await controller.load();
     expect(controller.messages.last.modelRequest!.checkpointChat, isTrue);
   });
+
+  for (final truncated in [false, true]) {
+    test(
+      'managed chat suggests a smaller request after truncated=$truncated',
+      () async {
+        LocalModelProvider create(
+          LocalModelConfig config,
+        ) => LocalModelProvider.chat(
+          config,
+          client: MockClient(
+            (_) async => http.Response(
+              truncated
+                  ? 'data: {"choices":[{"delta":{"content":"Partial"}}]}\n\n'
+                        'data: {"choices":[{"finish_reason":"length"}]}\n\n'
+                  : 'event: error\ndata: {"code":"request_token_limit"}\n\n',
+              200,
+              headers: {
+                'content-type': 'text/event-stream',
+                'x-asg-chat-context': 'checkpoint',
+              },
+            ),
+          ),
+        );
+        final ask = AskController(
+          AskStore(PreferenceRecords(prefs)),
+          createProvider: create,
+        )..load();
+        final chat = ChatController(
+          project,
+          openStore: () async => ConversationStore.fromPreferences(prefs),
+          createProvider: create,
+        );
+        addTearDown(ask.dispose);
+        addTearDown(chat.dispose);
+        await chat.load();
+        expect(await ask.send('Explain this'), isTrue);
+        expect(await chat.send('Explain this'), isTrue);
+        for (final message in [ask.error, chat.error]) {
+          expect(message, contains('smaller'));
+          expect(
+            message,
+            contains(truncated ? 'output limit' : 'model context'),
+          );
+          expect(message, isNot(contains('chat output limit')));
+        }
+        expect(ask.canRetryAnswer, isTrue);
+        expect(chat.canSend, isTrue);
+        ask.load();
+        await chat.load();
+        expect(ask.messages.single.content, 'Explain this');
+        expect(chat.messages.single.content, 'Explain this');
+      },
+    );
+  }
 
   test('other chat connections reload saved ceiling for each actual transport request', () async {
     await settings.save(
