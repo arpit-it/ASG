@@ -42202,3 +42202,22 @@ remain open. These observations predate the pending Retry change.
   Follow the completed reply or save recovery controls only for readers
   already following the stream. The composer stays in place. Packaged
   startup timeout, physical reboot and restored Plan approval remain open.
+
+## 30 December 2026 — #396 saved answers and keyboard follow-ups
+
+- F17-MAC-I1. Fresh review 6556678330 on #1674 head e60a12cb against
+  b18341ca was COMMENTED. Actions 52700804248 passed scope 163099471952,
+  focused tests 163099945583, Flutter 163101275202 and Python 163101275219.
+  Signed merge ea733804 matched tree ada597ee. Main builds 52703458273
+  passed job 163108206524. See [native Ask evidence](https://github.com/arpit-it/ASG/issues/396#issuecomment-8213784086).
+- After a saved reply the last line stayed visible. An isolated macOS app
+  using Qwen3.8-27B-4bit on MLX/Metal recalled item 12 as Stack and,
+  after reopening, item 4 as Row. An automated Command-Q left the same
+  process open once. Menu Quit exited and the database hash was unchanged.
+  The keyboard probes found no Ask handler consuming Command-Q.
+- Command-Enter and Control-Enter both left the composer unfocused after
+  the answer was saved. Restore it only for successful keyboard submissions
+  when the same screen and conversation remain active and no other control
+  has focus. Keep Stop, save recovery and touch input independent.
+  Packaged startup timeout, physical reboot and restored Plan and starter
+  consent remain open.

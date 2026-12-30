@@ -20,6 +20,7 @@ class AskScreen extends StatefulWidget {
 class _AskScreenState extends State<AskScreen> {
   final transcript = ScrollController();
   final input = TextEditingController();
+  final inputFocus = FocusNode();
   AskController get controller => widget.controller;
   @override
   void initState() {
@@ -50,12 +51,29 @@ class _AskScreenState extends State<AskScreen> {
     }
   }
 
-  Future<void> send() async {
+  Future<void> send({bool fromKeyboard = false}) async {
     final text = input.text;
     _sending = true;
     final accepted = await controller.send(text);
     _sending = false;
-    if (mounted && accepted && input.text == text) input.clear();
+    if (!mounted || !accepted || input.text != text) return;
+    input.clear();
+    if (!fromKeyboard || controller.error != null || !controller.canSend) {
+      return;
+    }
+
+    // Disabling the composer during generation drops keyboard focus. Wait
+    // for the enabled field, and leave any new focus or route alone.
+    final saved = controller.messages;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          controller.canSend &&
+          identical(saved, controller.messages) &&
+          ModalRoute.isCurrentOf(context) == true &&
+          FocusScope.of(context).hasPrimaryFocus) {
+        inputFocus.requestFocus();
+      }
+    });
   }
 
   @override
@@ -63,6 +81,7 @@ class _AskScreenState extends State<AskScreen> {
     controller.removeListener(refresh);
     controller.dispose();
     transcript.dispose();
+    inputFocus.dispose();
     input.dispose();
     super.dispose();
   }
@@ -137,17 +156,18 @@ class _AskScreenState extends State<AskScreen> {
                     LogicalKeyboardKey.enter,
                     control: true,
                   ): () {
-                    if (controller.canSend) send();
+                    if (controller.canSend) send(fromKeyboard: true);
                   },
                   const SingleActivator(
                     LogicalKeyboardKey.enter,
                     meta: true,
                   ): () {
-                    if (controller.canSend) send();
+                    if (controller.canSend) send(fromKeyboard: true);
                   },
                 },
                 child: TextField(
                   controller: input,
+                  focusNode: inputFocus,
                   enabled: controller.canSend,
                   minLines: 1,
                   maxLines: 4,
