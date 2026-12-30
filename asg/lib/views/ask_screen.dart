@@ -252,7 +252,8 @@ class _AskScreenState extends State<AskScreen> {
       body: SafeArea(
         child: _withRetryBanner(
           children: [
-            if (controller.busy) const LinearProgressIndicator(),
+            if (controller.loadingHistory || controller.busy)
+              const LinearProgressIndicator(),
             Expanded(
               child: ListView(
                 controller: transcript,
@@ -270,38 +271,39 @@ class _AskScreenState extends State<AskScreen> {
                     'Managed Qwen chat uses the remaining model context. Use Stop to end a reply.',
                   ),
                   const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    key: ValueKey(
-                      '${controller.selectedId}:${controller.history.length}',
-                    ),
-                    initialValue: controller.selectedId ?? '',
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Saved Ask conversations',
-                    ),
-                    items: [
-                      const DropdownMenuItem(
-                        value: '',
-                        child: Text('New conversation'),
+                  if (controller.ready)
+                    DropdownButtonFormField<String>(
+                      key: ValueKey(
+                        '${controller.selectedId}:${controller.history.length}',
                       ),
-                      ...controller.history.reversed.map(
-                        (c) => DropdownMenuItem(
-                          value: c.id,
-                          child: Text(
-                            c.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                      initialValue: controller.selectedId ?? '',
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Saved Ask conversations',
+                      ),
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('New conversation'),
+                        ),
+                        ...controller.history.reversed.map(
+                          (c) => DropdownMenuItem(
+                            value: c.id,
+                            child: Text(
+                              c.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                    onChanged: controller.canChangeConversation
-                        ? (id) {
-                            controller.select(id == '' ? null : id);
-                            input.clear();
-                          }
-                        : null,
-                  ),
+                      ],
+                      onChanged: controller.canChangeConversation
+                          ? (id) {
+                              controller.select(id == '' ? null : id);
+                              input.clear();
+                            }
+                          : null,
+                    ),
                   if (controller.ready) ...[
                     const SizedBox(height: 12),
                     Column(
@@ -394,7 +396,9 @@ class _AskScreenState extends State<AskScreen> {
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       child: _error(),
                     ),
-                  if (!controller.ready)
+                  if (controller.loadingHistory)
+                    const Text('Loading Ask history…')
+                  else if (!controller.ready)
                     TextButton(
                       onPressed: controller.load,
                       child: const Text('Retry loading Ask history'),
@@ -405,12 +409,13 @@ class _AskScreenState extends State<AskScreen> {
                     const Text(
                       'Stop the request, or save/discard its completed answer, before leaving Ask.',
                     ),
-                  for (final message in controller.messages)
-                    AskMessage(
-                      role: message.role,
-                      text: message.content,
-                      modelRequest: message.modelRequest,
-                    ),
+                  if (controller.ready)
+                    for (final message in controller.messages)
+                      AskMessage(
+                        role: message.role,
+                        text: message.content,
+                        modelRequest: message.modelRequest,
+                      ),
                   if (controller.busy)
                     Text(
                       controller.saving

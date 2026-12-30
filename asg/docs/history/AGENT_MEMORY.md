@@ -30810,3 +30810,25 @@ remain open. These observations predate the pending Retry change.
   when approval data is unreadable and block approval until recovery.
   No original project or owner approval was changed. Packaged lifecycle,
   physical reboot and separate #404 Plan and starter consent remain open.
+
+## 30 December 2026 — #404 project chat reopen and #396 Ask history
+
+- [#1684](https://github.com/arpit-it/ASG/pull/1684) refreshed project
+  messages and the corresponding Plan decision together on open. Fresh
+  review 6559020576 recorded COMMENTED on
+  7f0e0fbdb2340cf194a554477b8b52fb327c0b3f against 11790953. Run
+  52734169247 passed scope 163210936989, focused 163211413193,
+  Python 163212777532 and Flutter 163212777582. Verified signed merge
+  a8169060317045fbcfa2ad0773b174abcd2f1fd9 and tree
+  520d43013608dc9d13139c426f39eae4a1f30cf7. Main build 52734838314
+  passed job 163213198077. Local checks passed 40 selected, 206 companion
+  and 102 policy tests plus strict macOS release signature verification.
+  [Live results](https://github.com/arpit-it/ASG/issues/404#issuecomment-8218592227)
+  on 7f0e0fbd covered Discuss, Stop and follow-up, disposable Plan and
+  prototype Review with Qwen3.8-27B-4bit on MLX/Metal.
+- F17-MAC-I1 reproduced two stale Ask displays with separate adapters
+  on one database handle. A new thread appeared empty or an answered
+  question still offered Retry. Cold reopen showed both saved messages.
+  Refresh only Ask history before presenting the saved conversation.
+  Keep explicit consent for the restored #404 Plan and starter separate
+  from these disposable tests. Packaged and reboot checks remain pending.

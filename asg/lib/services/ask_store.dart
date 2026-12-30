@@ -36,6 +36,13 @@ class AskStore {
     return List.unmodifiable(conversations);
   }
 
+  // Only a deliberate open can replace the snapshot behind a pending question.
+  // Save and retry must still compare against the original conversation.
+  Future<void>? refreshHistory() {
+    final storage = records;
+    return storage is AskHistoryStorage ? storage.refreshAskHistory() : null;
+  }
+
   List<AskConversation> load() => decode(records.getString(key));
 
   static String encode(List<AskConversation> history) => jsonEncode({

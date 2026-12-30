@@ -55,8 +55,8 @@ void main() {
           throw StateError('Unexpected model request');
         }
 
-        final ask = AskController(AskStore(first), createProvider: refuse)
-          ..load();
+        final ask = AskController(AskStore(first), createProvider: refuse);
+        await ask.load();
         final chat = ChatController(
           project,
           openStore: () async => ConversationStore(first),
