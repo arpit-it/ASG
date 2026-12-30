@@ -9,6 +9,7 @@ import 'package:asg/models/local_model_config.dart';
 import 'package:asg/models/model_download.dart';
 import 'package:asg/models/runtime_setup.dart';
 import 'package:asg/services/model_download_host.dart';
+import 'package:asg/services/model_provider.dart';
 import 'package:asg/services/model_settings_store.dart';
 import 'package:asg/services/runtime_connection.dart';
 import 'package:asg/services/runtime_setup_store.dart';
@@ -20,6 +21,13 @@ import 'package:http/testing.dart';
 
 import 'model_settings_save_confirmation_test.dart' show Probe;
 import 'runtime_setup_save_confirmation_test.dart' as fixture;
+
+class _IdentityProbe extends Probe implements ModelResponseIdentityProvider {
+  _IdentityProbe(this.completedResponseModel);
+
+  @override
+  final String? completedResponseModel;
+}
 
 class _ConnectOnlyHost extends fixture.SuppliedHost {
   @override
@@ -150,6 +158,71 @@ VoidCallback _picker(WidgetTester t, String tooltip) => t
     .onPressed!;
 
 void main() {
+  for (final reported in ['saved', null, 'PRIVATE_OTHER_MODEL']) {
+    testWidgets('Test inference shows only returned identity for $reported', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(400, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final records = fixture.ConditionalRecords();
+      final settings = ModelSettingsStore(records);
+      await settings.save(const LocalModelConfig(model: 'saved'));
+      final before = Map.of(records.values);
+      records.writes = 0;
+      final probe = _IdentityProbe(reported);
+      final setup = RuntimeSetupController(
+        store: RuntimeSetupStore(records),
+        modelStore: settings,
+        host: _ConnectOnlyHost(),
+        connection: fixture.SuppliedConnection(),
+        createProvider: (_) => probe,
+      );
+      await tester.pumpWidget(
+        MaterialApp(home: RuntimeSetupScreen(controller: setup)),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Test inference'));
+      await tester.pump();
+      probe.output.add('PRIVATE_ANSWER');
+      unawaited(probe.output.close());
+      await tester.pumpAndSettle();
+      expect(probe.calls, 1);
+      await tester.scrollUntilVisible(
+        find.text(setup.status),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(setup.status), findsOneWidget);
+      expect(setup.status, isNot(contains('PRIVATE')));
+      if (reported == 'PRIVATE_OTHER_MODEL') {
+        expect(setup.status, contains('different model ID'));
+        expect(setup.status, isNot(contains('completed the connection test')));
+      } else {
+        expect(setup.status, contains('Requested model ID: saved.'));
+        expect(
+          setup.status,
+          contains(
+            reported == null
+                ? 'Response model ID unavailable.'
+                : 'Server-reported model ID: saved.',
+          ),
+        );
+      }
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Exact runtime model ID'),
+        'edited',
+      );
+      await tester.pump();
+      expect(setup.status, ModelSettingsController.draftChangedGuidance);
+      expect(records.values, before);
+      expect(records.writes, 0);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('MLX guidance distinguishes model IDs from compatibility', (
     t,
   ) async {

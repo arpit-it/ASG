@@ -2915,6 +2915,7 @@ void main() {
         release.complete();
         await pending;
         expect(c.error, contains('Runtime exited before becoming ready'));
+        expect(c.status, 'Managed runtime exited.', reason: status);
         expect(c.health.ready, isFalse);
         expect(c.busy, isFalse);
         expect(prefs.getString('studio.localModel.v1'), before);

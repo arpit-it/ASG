@@ -109,6 +109,34 @@ void main() {
   });
 
   for (final json in [false, true]) {
+    test(
+      'completed probe distinguishes returned and absent ID json=$json',
+      () async {
+        final before = Map.of(records.values);
+        final writes = records.writes;
+        for (final reported in [config.model, null]) {
+          probe = _IdentityProbe()..completedResponseModel = reported;
+          await complete(json: json);
+          final result = controller.status;
+          expect(
+            'Requested model ID: requested.'.allMatches(result),
+            hasLength(1),
+          );
+          expect(
+            result.contains('Server-reported model ID: requested.'),
+            reported != null,
+          );
+          expect(
+            result.contains('Response model ID unavailable.'),
+            reported == null,
+          );
+          expect(result, isNot(contains('private answer')));
+          expect(result, isNot(contains('asg_probe')));
+          expect(records.values, before);
+          expect(records.writes, writes);
+        }
+      },
+    );
     for (final length in [257, 4096]) {
       final id = 'm' * length;
       final active = LocalModelConfig(model: id, chatOutputTokens: 512);

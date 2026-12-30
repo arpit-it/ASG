@@ -1036,17 +1036,20 @@ class RuntimeSetupController extends BaseController {
       }
       if (selectedReady && (!waitingForIdle || result.idle)) {
         if (lifecycle != null) {
-          if (!result.idle ||
-              result.loadedDevice == null ||
-              (config.model == LocalModelConfig.defaultModel &&
-                  result.loadedDevice != LoadedRuntimeDevice.mlxMetal) ||
-              !await lifecycle.inventory(config)) {
-            if (!_startupCancelled) {
-              _error = 'Cannot verify model, backend and inventory. Check setup and retry.';
-            }
+          final verified =
+              result.idle &&
+              result.loadedDevice != null &&
+              (config.model != LocalModelConfig.defaultModel ||
+                  result.loadedDevice == LoadedRuntimeDevice.mlxMetal) &&
+              await lifecycle.inventory(config);
+          if (_startupCancelled) return;
+          if (!host.ownsProcess) break;
+          _requireCurrentRuntime(current);
+          if (!verified) {
+            _status = 'Project chat connection unchanged.';
+            _error = 'Cannot verify model, backend and inventory. Check setup and retry.';
             return;
           }
-          if (_startupCancelled || !host.ownsProcess) return;
         }
         final savedConfig = await _saveConnection(
           config,
@@ -1058,36 +1061,56 @@ class RuntimeSetupController extends BaseController {
         if (savedConfig == null || !host.ownsProcess) break;
         _requireCurrentRuntime(current);
         _connectionConfig = savedConfig;
-        _health = result;
-        _status = 'Runtime ready. Project chat now uses ${candidate.name}.';
-        if (lifecycle != null && result.loadedDevice != null && result.idle) {
+        if (lifecycle != null) {
+          // The connection is committed. Only this worker can confirm readiness
+          // after the separate automatic startup record finishes saving.
+          final worker = lifecycle.service.serviceIdentity;
+          final saving = lifecycle.remember(
+            saved,
+            candidate.name,
+            result.loadedDevice!,
+          );
+          // remember starts a new recovery generation before awaiting storage.
+          final active = lifecycle.captureConnectionGuard(config);
+          var remembered = true;
           try {
-            await lifecycle.remember(
-              saved,
-              candidate.name,
-              result.loadedDevice!,
-            );
+            await saving;
           } catch (_) {
-            if (!_startupCancelled) {
-              _error = 'Connected, but automatic startup was not saved. Select an absolute Python executable and start again.';
-            }
+            remembered = false;
+          }
+          if (_startupCancelled) return;
+          if (!host.ownsProcess) break;
+          _requireCurrentRuntime(
+            () =>
+                identical(lifecycle, recovery) &&
+                identical(worker, lifecycle.service.serviceIdentity) &&
+                active(),
+          );
+          if (!remembered) {
+            _error = 'Connected, but automatic startup was not saved. Select an absolute Python executable and start again.';
           }
         }
+        _health = result;
+        _status = 'Runtime ready. Project chat now uses ${candidate.name}.';
         return;
       }
       await Future<void>.delayed(const Duration(seconds: 1));
     }
     if (isDisposed || _runtime.stopRequested) return;
-    if (host.ownsProcess && waitingForIdle) {
+    if (!host.ownsProcess) {
+      _status = 'Managed runtime exited.';
+      throw StateError(
+        'Runtime exited before becoming ready. Inspect the log and Python environment.',
+      );
+    }
+    if (waitingForIdle) {
       _status = 'Project chat connection unchanged.';
       throw StateError(
         'The selected model has not confirmed it is idle. Check its status before connecting. Stop is available.',
       );
     }
     throw StateError(
-      host.ownsProcess
-          ? 'Model is still loading. Refresh status; Stop is available if needed.'
-          : 'Runtime exited before becoming ready. Inspect the log and Python environment.',
+      'Model is still loading. Refresh status; Stop is available if needed.',
     );
   });
 
