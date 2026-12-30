@@ -405,6 +405,94 @@ void main() {
   });
 
   testWidgets(
+    'narrow Ask scrolls through a long saved Markdown reply above the composer',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+      addTearDown(tester.view.reset);
+      const marker = 'Final result';
+      final lines = List.generate(718, (i) => '${i + 1}: READY');
+      final reply = [...lines, '', '**$marker**'].join('\n');
+      expect(reply.length, greaterThan(4096));
+      final records = AskRecords();
+      records.values[AskStore.key] = AskStore.encode([
+        AskConversation(
+          id: 'ask-1',
+          messages: [
+            const ChatMessage(role: 'user', content: 'Show all results'),
+            ChatMessage(
+              role: 'assistant',
+              content: reply,
+              modelRequest: const ModelRequestProvenance(
+                model: LocalModelConfig.defaultModel,
+                responseModel: LocalModelConfig.defaultModel,
+                outputTokens: 0,
+                checkpointChat: true,
+              ),
+            ),
+          ],
+        ),
+      ]);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AskScreen(
+            controller: AskController(
+              AskStore(records),
+              createProvider: (_) => fail('Reopening must not replay Ask'),
+            ),
+          ),
+        ),
+      );
+      final field = find.byType(TextField);
+      await tester.enterText(field, 'Next question');
+      await tester.pumpAndSettle();
+      final composer = tester.getRect(field);
+      final send = find.text('Ask model').hitTestable();
+      final sendPosition = tester.getCenter(send);
+      expect(composer.bottom, lessThanOrEqualTo(440));
+      final end = find.byWidgetPredicate(
+        (w) => w is SelectableText && w.textSpan?.toPlainText() == marker,
+      );
+      expect(end.hitTestable(), findsNothing);
+      await tester.scrollUntilVisible(
+        end,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(end.hitTestable(), findsOneWidget);
+      // Markdown may fold soft line breaks, but no result may disappear.
+      final replyText = find.descendant(
+        of: find.byWidgetPredicate(
+          (w) => w is AskMessage && w.role == 'assistant',
+        ),
+        matching: find.byType(SelectableText),
+      );
+      final rendered = tester
+          .widgetList<SelectableText>(replyText)
+          .map((text) => text.data ?? text.textSpan!.toPlainText())
+          .join(' ')
+          .replaceAll(RegExp(r'\s+'), ' ');
+      expect(rendered, [...lines, marker].join(' '));
+      final span = tester.widget<SelectableText>(end).textSpan!;
+      expect(
+        span
+            .getSpanForPosition(const TextPosition(offset: 1))
+            ?.style
+            ?.fontWeight,
+        FontWeight.bold,
+      );
+      expect(tester.getBottomLeft(end).dy, lessThan(composer.top));
+      expect(tester.getRect(field), composer);
+      expect(tester.widget<TextField>(field).controller!.text, 'Next question');
+      expect(tester.getCenter(send), sendPosition);
+      expect(records.writes, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'Ask Stop remains reachable without scrolling through a long stream',
     (tester) async {
       tester.view.physicalSize = const Size(320, 600);
