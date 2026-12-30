@@ -172,10 +172,12 @@ void main() {
   late _Connection connection;
   late ModelSettingsStore settings;
   late RuntimeRecoveryController controller;
+  late DateTime runtimeTime;
   bool advertised = true;
   late Future<bool> Function() inventory;
 
   setUp(() async {
+    runtimeTime = DateTime.utc(2026);
     host = _Host();
     recovery = _Recovery();
     connection = _Connection();
@@ -189,6 +191,7 @@ void main() {
       connection: connection,
       recovery: recovery,
       inventory: (_) => inventory(),
+      now: () => runtimeTime,
       timeout: Duration.zero,
     );
     addTearDown(() async {
@@ -747,6 +750,88 @@ void main() {
       host.onStart = () => host.serviceIdentity = Object();
       connection.report = _ready();
     });
+
+    for (final stage in ['health', 'inventory']) {
+      for (final expires in [false, true]) {
+        final timing = expires ? 'at' : 'just before';
+        test('$stage returns $timing the startup deadline', () async {
+          final records = settings.records as _ConnectionRecords;
+          final previous = records.values[ModelSettingsStore.activeKey];
+          final release = Completer<void>();
+          final entered = Completer<void>();
+          if (stage == 'health') {
+            connection.waiting = release;
+          } else {
+            inventory = () async {
+              if (!entered.isCompleted) entered.complete();
+              await release.future;
+              return true;
+            };
+          }
+          final pending = setup.start(_saved);
+          await (stage == 'health' ? connection.entered : entered).future
+              .timeout(const Duration(seconds: 2));
+          runtimeTime = runtimeTime.add(const Duration(minutes: 3));
+          if (!expires) {
+            runtimeTime = runtimeTime.subtract(const Duration(microseconds: 1));
+          }
+          release.complete();
+          await pending;
+
+          expect(setup.busy, isFalse);
+          expect(host.starts, 1);
+          expect(host.stops, 0);
+          expect(host.ownsProcess, isTrue);
+          if (!expires) {
+            expect(settings.load().model, _config.model);
+            expect(setup.health.ready, isTrue);
+            expect(setup.error, isNull);
+            return;
+          }
+          expect(records.entered.isCompleted, isFalse);
+          expect(records.values[ModelSettingsStore.activeKey], previous);
+          expect(setup.health.ready, isFalse);
+          expect(setup.status, 'Project chat connection unchanged.');
+          expect(setup.error, contains('timed out'));
+          expect(setup.error, contains('Stop'));
+          expect(setup.error, isNot(contains('Bad state')));
+          await setup.stop();
+          expect(host.stops, 1);
+          expect(setup.error, isNull);
+        });
+      }
+    }
+
+    test('a busy startup times out without leaving a waiting status', () async {
+      connection.report = _ready(busy: true);
+      setup.addListener(() {
+        if (setup.status.startsWith('The runtime is busy.')) {
+          runtimeTime = runtimeTime.add(const Duration(minutes: 3));
+        }
+      });
+      await setup.start(_saved);
+      expect(setup.status, 'Project chat connection unchanged.');
+      expect(setup.error, contains('timed out'));
+      expect(setup.error, contains('idle'));
+      expect(settings.load().model, 'previous');
+      expect(host.stops, 0);
+    });
+
+    test(
+      'an on-time verification can finish saving after the deadline',
+      () async {
+        final records = settings.records as _ConnectionRecords;
+        final gate = records.gate = Completer<void>();
+        final pending = setup.start(_saved);
+        await records.entered.future.timeout(const Duration(seconds: 2));
+        runtimeTime = runtimeTime.add(const Duration(minutes: 3));
+        gate.complete();
+        await pending;
+        expect(setup.health.ready, isTrue);
+        expect(setup.error, isNull);
+        expect(settings.load().model, _config.model);
+      },
+    );
 
     for (final (exits, listed) in [
       (true, false),
