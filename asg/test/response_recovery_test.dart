@@ -17,6 +17,24 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'planning_conversation_test.dart'
     show project, ControlledRecords, PlanningProvider, tick, chat;
 
+Future<void> _finishReply(
+  WidgetTester tester,
+  ChatController controller,
+  PlanningProvider provider,
+  String text,
+) async {
+  provider.events.add(GenerationEvent.text(text));
+  await provider.events.close();
+  // Chrome can finish stream cleanup on a browser task. Wait for it before
+  // settling the progress indicator, which animates while the chat is busy.
+  for (var i = 0; controller.busy && i < 10; i++) {
+    await tester.runAsync(tick);
+    await tester.pump();
+  }
+  expect(controller.busy, isFalse);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
   for (final mode in [
@@ -84,6 +102,73 @@ void main() {
       expect(records.writes, 4);
       expect(calls, 1);
       expect(records.values.keys, ['studio.chat.v1.planning']);
+    });
+
+    testWidgets('${mode.label} retry cannot save a later identical reply', (
+      tester,
+    ) async {
+      final records = ControlledRecords();
+      final store = ConversationStore(records);
+      final providers = [PlanningProvider(), PlanningProvider()];
+      var calls = 0;
+      final controller = ChatController(
+        project,
+        openStore: () async => store,
+        createProvider: (_) => providers[calls++],
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ModelChat(project: project, controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(mode.label));
+      await tester.pumpAndSettle();
+      final retry = find.widgetWithText(FilledButton, 'Retry saving response');
+
+      Future<ChatMessage> failSave(String question) async {
+        records.failWrite = records.writes + 2;
+        final provider = providers[calls];
+        await tester.enterText(find.byType(TextField), question);
+        await tester.tap(find.byTooltip('Send'));
+        await tester.pump();
+        await _finishReply(tester, controller, provider, 'Same response');
+        expect(retry.hitTestable(), findsOneWidget);
+        return controller.unsavedResponse!;
+      }
+
+      final first = await failSave('First question');
+      final stale = tester.widget<FilledButton>(retry).onPressed!;
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(store.load(project.id).last.toJson(), first.toJson());
+
+      final second = await failSave('Second question');
+      expect(second.content, mode.labelResponse('Same response'));
+      expect(second.toJson(), first.toJson());
+      expect(second.modelRequest, isNotNull);
+      final writes = records.writes;
+      stale();
+      await tester.pumpAndSettle();
+      expect(records.writes, writes);
+      expect(controller.unsavedResponse, same(second));
+      expect(store.load(project.id), hasLength(3));
+
+      final current = tester.widget<FilledButton>(retry).onPressed!;
+      records.gate = Completer<void>();
+      await tester.tap(retry);
+      current();
+      await tester.pump();
+      expect(records.writes, writes + 1);
+      expect(store.load(project.id), hasLength(3));
+      records.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(retry, findsNothing);
+      final saved = store.load(project.id);
+      expect(saved, hasLength(4));
+      expect(saved.last.toJson(), second.toJson());
+      expect(calls, 2);
+      expect(records.writes, writes + 1);
     });
   }
 
@@ -157,9 +242,7 @@ void main() {
       await tester.tap(send);
       await tester.pump();
       final reply = List.filled(80, 'Retain every line.').join('\n');
-      provider.events.add(GenerationEvent.text(reply));
-      await provider.events.close();
-      await tester.pumpAndSettle();
+      await _finishReply(tester, controller, provider, reply);
 
       if (size.width < 400) {
         tester.view.viewInsets = const FakeViewPadding(bottom: 192);
@@ -222,9 +305,7 @@ void main() {
     await tester.enterText(find.byType(TextField), 'Make a plan');
     await tester.tap(find.byTooltip('Send'));
     await tester.pump();
-    provider.events.add(const GenerationEvent.text('Recovered plan'));
-    await provider.events.close();
-    await tester.pumpAndSettle();
+    await _finishReply(tester, controller, provider, 'Recovered plan');
     // Markdown can render the line break after the Plan label as a space.
     const rawPlan = '[Plan draft — not approved]\nRecovered plan';
     final visiblePlan = find.textContaining(
@@ -257,8 +338,19 @@ void main() {
     expect(ConversationStore(records).load(project.id), hasLength(1));
     await tester.drag(find.byType(ListView), const Offset(0, -300));
     await tester.pumpAndSettle();
-    expect(find.text('Retry saving response').hitTestable(), findsOneWidget);
-    await tester.tap(find.text('Retry saving response'));
+    final retry = find.widgetWithText(FilledButton, 'Retry saving response');
+    expect(retry.hitTestable(), findsOneWidget);
+    final retained = tester.widget<FilledButton>(retry).onPressed!;
+    final navigator = Navigator.of(tester.element(retry));
+    navigator.push(MaterialPageRoute<void>(builder: (_) => const Scaffold()));
+    await tester.pumpAndSettle();
+    retained();
+    await tester.pumpAndSettle();
+    expect(records.writes, 2);
+    expect(controller.unsavedResponse?.content, rawPlan);
+    navigator.pop();
+    await tester.pumpAndSettle();
+    await tester.tap(retry);
     await tester.pumpAndSettle();
     expect(find.text('Response not saved yet'), findsNothing);
     expect(visiblePlan, findsOneWidget);
@@ -268,5 +360,8 @@ void main() {
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
     expect(find.text('Open chat'), findsOneWidget);
+    retained();
+    await tester.pumpAndSettle();
+    expect(records.writes, 3);
   });
 }

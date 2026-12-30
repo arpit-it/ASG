@@ -397,6 +397,7 @@ class _ModelChatState extends State<ModelChat> {
           final compact =
               constraints.maxHeight <
               520 * MediaQuery.textScalerOf(context).scale(1);
+          final response = controller.unsavedResponse;
           final status = controller.busy
               ? GenerationStatusView(
                   phase: controller.phase,
@@ -405,9 +406,15 @@ class _ModelChatState extends State<ModelChat> {
                       : null,
                   onStop: controller.cancelGeneration,
                 )
-              : controller.hasUnsavedResponse
+              : response != null
               ? FilledButton.icon(
-                  onPressed: controller.retrySavingResponse,
+                  onPressed: () async {
+                    if (context.mounted &&
+                        ModalRoute.of(context)?.isCurrent == true &&
+                        identical(response, controller.unsavedResponse)) {
+                      await controller.retrySavingResponse();
+                    }
+                  },
                   icon: const Icon(Icons.save_outlined),
                   label: const Text('Retry saving response'),
                 )
