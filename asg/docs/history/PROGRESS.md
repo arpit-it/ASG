@@ -42485,3 +42485,23 @@ remain open. These observations predate the pending Retry change.
   reopen, and only an explicit retry can save the full answer. The cause
   of the earlier live worker exit remains unknown. Packaged delayed startup,
   physical input, reboot and separate Plan and starter consent remain open.
+
+## 30 December 2026 — #396 interrupted chat guidance
+
+- [#1687](https://github.com/arpit-it/ASG/pull/1687) added native reconnect
+  and interrupted Ask regressions. Review 6559718021 was COMMENTED on
+  bd837631fafe29ed4b1b1e7805cf0b2818fe8507 against 5fe15f0c. Actions
+  52742844408 passed scope 163240133498, focused 163240549255, Flutter
+  163242094503 and Python 163242094641. Signed merge
+  47e2f1ad1f7d6bb01676c8fe528655fa1279bc91 matched tree
+  f5f9fbe7895033934516df7936ec5d374dd20b52. Main builds 52745281923
+  passed job 163248379898.
+- [The exact-revision matrix](https://github.com/arpit-it/ASG/issues/396#issuecomment-8220308351)
+  records 23 live passes in 15 test files and six strict MLX/Metal checks.
+  Qwen3.8-27B-4bit completed one 4,212-token reply that reopened intact.
+  Separate simulated loaders exercised peer Stop and the three-minute
+  startup deadline. Packaged delayed startup, keyboard and reboot evidence
+  remain open. The earlier worker exit is unexplained.
+- On premature stream closure, Ask offers Retry answer and project chat
+  suggests a follow-up. Discard the incomplete reply and retain the saved
+  user turn. Do not send another request without user action.

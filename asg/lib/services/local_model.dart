@@ -37,6 +37,14 @@ final class ModelBusyFailure extends _SafeModelFailure {
       'The local model is busy or limiting requests. Wait a moment and retry.';
 }
 
+/// The SSE connection closed without its final completion event.
+final class ModelStreamInterruptedFailure extends _SafeModelFailure {
+  ModelStreamInterruptedFailure._()
+    : super(
+        'The model stream ended before completion. Your application was not changed.',
+      );
+}
+
 /// The server ended a reply because its output budget was exhausted.
 final class ModelOutputLimitFailure extends _SafeModelFailure {
   ModelOutputLimitFailure()
@@ -432,9 +440,7 @@ class LocalModelProvider
       }
     }
     if (!_cancelled) {
-      throw _SafeModelFailure(
-        'The model stream ended before completion. Your application was not changed.',
-      );
+      throw ModelStreamInterruptedFailure._();
     }
   }
 

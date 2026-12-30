@@ -301,6 +301,13 @@ class AskController extends BaseController {
               'When the runtime is ready, select Retry answer.';
         }
         return accepted;
+      } on ModelStreamInterruptedFailure {
+        if (!isDisposed && !_stopped) {
+          error =
+              'The reply ended early. Your question is saved. '
+              'When the runtime is ready, select Retry answer.';
+        }
+        return accepted;
       } on ModelBusyFailure {
         if (!isDisposed && !_stopped) {
           error =

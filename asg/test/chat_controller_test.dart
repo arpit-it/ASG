@@ -11,6 +11,8 @@ import 'package:asg/services/local_model.dart';
 import 'package:asg/services/model_provider.dart';
 import 'package:asg/services/model_settings_store.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'chat_diagnostics_test.dart' show project;
 import 'model_request_provenance_test.dart' show Records;
@@ -161,6 +163,54 @@ void main() {
       );
     }
   }
+
+  test(
+    'early project stream closure keeps the turn and explains how to continue',
+    () async {
+      final store = ConversationStore(Records());
+      var requests = 0;
+      ChatController openChat() => ChatController(
+        project,
+        openStore: () async => store,
+        createProvider: (config) => LocalModelProvider(
+          config,
+          client: MockClient((request) async {
+            requests++;
+            final chunk = jsonEncode({
+              'model': config.model,
+              'choices': [
+                {
+                  'delta': {'content': 'private-draft'},
+                },
+              ],
+            });
+            return http.Response(
+              'data: $chunk\n\n',
+              200,
+              headers: {'content-type': 'text/event-stream'},
+            );
+          }),
+        ),
+      );
+      final chat = openChat();
+      addTearDown(chat.dispose);
+      await chat.load();
+      expect(await chat.send('private-question'), isTrue);
+      expect(chat.error, contains('reply ended early'));
+      expect(chat.error, contains('Your message is saved'));
+      expect(chat.error, contains('send a follow-up'));
+      expect(chat.requestDiagnostic, contains('interrupted'));
+      expect(chat.requestDiagnostic, isNot(contains('private-')));
+      expect(chat.error, isNot(contains('private-')));
+      expect(chat.draftResponse, isEmpty);
+      expect(chat.busy, isFalse);
+      final reopened = openChat();
+      addTearDown(reopened.dispose);
+      await reopened.load();
+      expect(reopened.messages.single.content, 'private-question');
+      expect(requests, 1);
+    },
+  );
 
   for (final (failure, guidance) in [
     (ModelRequestLimitFailure(inputCeiling: true), 'Shorten the input'),
