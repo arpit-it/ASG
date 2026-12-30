@@ -395,7 +395,12 @@ void main() {
         ),
       );
       final refresh = find.text('Refresh saved connection presets');
-      final scrollable = find.byType(Scrollable).first;
+      final scrollable = find
+          .descendant(
+            of: find.byType(ListView),
+            matching: find.byType(Scrollable),
+          )
+          .first;
       await tester.scrollUntilVisible(refresh, 180, scrollable: scrollable);
       await Scrollable.ensureVisible(tester.element(refresh), alignment: 0.9);
       await tester.pumpAndSettle();
@@ -794,7 +799,8 @@ void main() {
         final route = ModalRoute.of(tester.element(field))!;
         expect(controller.unsavedAnswer, answer);
         expect(retry, findsOneWidget);
-        expect(discard, readingEarlier ? findsNothing : findsOneWidget);
+        expect(discard, findsOneWidget);
+        expect(find.text(controller.error!).hitTestable(), findsOneWidget);
         expect(find.text('Ask model'), findsNothing);
         expect(tester.widget<TextField>(field).enabled, isFalse);
         expect(route.popDisposition, RoutePopDisposition.doNotPop);
@@ -972,6 +978,140 @@ void main() {
     },
   );
 
+  testWidgets('Ask recovery actions only affect the displayed unsaved reply', (
+    tester,
+  ) async {
+    final records = AskRecords();
+    final replies = [AskProvider(), AskProvider()];
+    var requests = 0;
+    final controller = AskController(
+      AskStore(records),
+      createProvider: (_) => replies[requests++],
+    );
+    await tester.pumpWidget(
+      MaterialApp(home: AskScreen(controller: controller)),
+    );
+
+    Future<void> failReply(int i) async {
+      records.failWrite = records.writes + 2;
+      await tester.enterText(find.byType(TextField), 'Question $i');
+      await tester.tap(find.text('Ask model'));
+      await tester.pump();
+      replies[i].stream.add('Reply $i');
+      await replies[i].stream.close();
+      await tester.pumpAndSettle();
+      expect(controller.unsavedAnswer, 'Reply $i');
+    }
+
+    await failReply(0);
+    final save = find.widgetWithText(FilledButton, 'Retry saving');
+    final discard = find.widgetWithText(TextButton, 'Discard unsaved answer');
+    final oldSave = tester.widget<FilledButton>(save).onPressed!;
+    final oldDiscard = tester.widget<TextButton>(discard).onPressed!;
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    await failReply(1);
+    final failure = controller.error;
+    oldDiscard();
+    await tester.pumpAndSettle();
+    expect(controller.unsavedAnswer, 'Reply 1');
+    oldSave();
+    await tester.pumpAndSettle();
+    expect(controller.error, failure);
+    expect(controller.unsavedAnswer, 'Reply 1');
+    expect(records.writes, 5);
+    await tester.tap(discard);
+    await tester.pumpAndSettle();
+    expect(controller.unsavedAnswer, isNull);
+    expect(controller.canRetryAnswer, isTrue);
+    expect(AskStore(records).load().single.messages.map((m) => m.content), [
+      'Question 0',
+      'Reply 0',
+      'Question 1',
+    ]);
+    expect(requests, 2);
+    expect(records.writes, 5);
+  });
+
+  testWidgets(
+    'Ask reopens a long unanswered thread with retry in reach and no replay',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 600);
+      tester.view.devicePixelRatio = 1;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 160);
+      addTearDown(tester.view.reset);
+      const question = 'How do I cancel the subscription?';
+      final records = AskRecords();
+      records.values[AskStore.key] = AskStore.encode([
+        AskConversation(
+          id: 'ask-1',
+          messages: [
+            const ChatMessage(role: 'user', content: 'How do streams work?'),
+            ChatMessage(
+              role: 'assistant',
+              content: 'Each event contains a value.\n' * 70,
+            ),
+            const ChatMessage(role: 'user', content: question),
+          ],
+        ),
+      ]);
+      final provider = AskProvider();
+      final controller = AskController(
+        AskStore(records),
+        createProvider: (_) => provider,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(1.5)),
+            child: child!,
+          ),
+          home: AskScreen(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(controller.error, isNull);
+      expect(provider.prompts, isEmpty);
+      expect(records.writes, 0);
+      final retry = find.text('Retry answer');
+      final notice = find.text('Last question has no saved answer.');
+      expect(retry.hitTestable(), findsOneWidget);
+      expect(notice.hitTestable(), findsOneWidget);
+      final field = find.byType(TextField);
+      final composer = tester.getRect(field);
+      expect(composer.bottom, lessThanOrEqualTo(440));
+      expect(find.text('Ask model').hitTestable(), findsOneWidget);
+
+      await tester.tap(retry);
+      await tester.pump();
+      expect(provider.prompts.single, contains(question));
+      // The progress indicator prevents pumpAndSettle while streaming.
+      final thinking = find.text('Thinking…').hitTestable();
+      for (var i = 0; i < 5 && thinking.evaluate().isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(thinking, findsOneWidget);
+      expect(records.writes, 0);
+      expect(retry, findsNothing);
+      expect(notice, findsNothing);
+      provider.stream.add('Call cancel on the subscription.');
+      await provider.stream.close();
+      await tester.pumpAndSettle();
+      expect(provider.prompts, hasLength(1));
+      expect(records.writes, 1);
+      final saved = AskStore(records).load().single.messages;
+      expect(saved, hasLength(4));
+      expect(saved.last.content, 'Call cancel on the subscription.');
+      final list = tester.widget<ListView>(find.byType(ListView));
+      expect(list.controller!.position.extentAfter, lessThan(1));
+      expect(retry, findsNothing);
+      expect(notice, findsNothing);
+      expect(tester.getRect(field), composer);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   for (final size in [
     const Size(960, 740),
     const Size(360, 520),
@@ -1096,9 +1236,13 @@ void main() {
         await tester.pumpAndSettle();
         expect(checks, 2);
         expect(controller.error, isNull);
+        expect(find.textContaining('Runtime setup'), findsNothing);
+        expect(find.text('Last question has no saved answer.'), findsOneWidget);
+        expect(find.text('Retry answer').hitTestable(), findsOneWidget);
         await tester.tap(find.byTooltip('New Ask conversation'));
         await tester.pumpAndSettle();
         expect(find.textContaining('Runtime setup'), findsNothing);
+        expect(find.text('Last question has no saved answer.'), findsNothing);
         expect(find.text('Retry answer'), findsNothing);
         expect(checks, 2);
         expect(tester.takeException(), isNull);
