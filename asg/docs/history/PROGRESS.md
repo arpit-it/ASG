@@ -42221,3 +42221,21 @@ remain open. These observations predate the pending Retry change.
   has focus. Keep Stop, save recovery and touch input independent.
   Packaged startup timeout, physical reboot and restored Plan and starter
   consent remain open.
+
+## 30 December 2026 — #396 deliberate Ask shortcuts
+
+- F17-MAC-I1. Fresh review 6557025263 on #1675 head 0766f2f3 against
+  ea733804 was COMMENTED. CI 52705195493 passed scope 163113861118,
+  focused tests 163114243835, Flutter 163115489026 and Python 163115489097.
+  Signed merge ae558774 matched tree f288de58. Main builds 52706709849
+  passed job 163118782977. See [native Ask evidence](https://github.com/arpit-it/ASG/issues/396#issuecomment-8214362865).
+- On the packaged build, button sends saved **147** and **149** from
+  Qwen3.8-27B-4bit on MLX/Metal. Automated keyboard submission left
+  the draft unsent. A disposable macOS Flutter field distinguished
+  Return and keypad Enter but reported no modifiers on any of eight
+  automated presses. Physical shortcut verification remains open.
+- On ae558774 a held Return could submit a draft when Command or Control
+  was added. Keypad Enter did not send with either modifier. Four tests
+  reproduced these failures and now cover deliberate submission, focus
+  after save, extra modifiers and repeats. Keep packaged startup timeout,
+  physical reboot and the separate restored Plan and starter approval open.

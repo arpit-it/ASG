@@ -44110,3 +44110,9 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     (about 29.7 seconds), cold startup and reconnection during the grace
     period. See the 30 December F15-MAC-R3 record in [progress history](history/PROGRESS.md).
     Physical reboot and remaining native failure paths are still open.
+  - F17-MAC-I1 / #396. [#1675](https://github.com/arpit-it/ASG/pull/1675)
+    merged as ae558774. Ask restores keyboard focus after a successful
+    keyboard send. Keep both Return and keypad Enter available with
+    Command or Control. Only a fresh press may submit a draft. Plain
+    newlines, key repeats and additional modifiers must never submit.
+    Verify native key delivery separately from simulated Flutter events.
