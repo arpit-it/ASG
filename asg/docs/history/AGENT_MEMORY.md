@@ -30410,3 +30410,21 @@ remain open. These observations predate the pending Retry change.
   with 4212 output tokens and exact content. The worker answered again.
   This measured the bridge only. Physical reboot and restored Plan consent
   remain open.
+
+## 30 December 2026 · #396 · F17-MAC-I1 long Ask output
+
+- #1665 head ffa0307c against c1229708 received fresh review 6555330475
+  (COMMENTED). CI 52678663362 passed jobs 163027136269, 163027940620,
+  163029750483 and 163029750512. Signed merge 505c9f46 matched tree
+  63be5092. Main builds 52680740009 passed job 163033947368.
+  See #396 comment 8210180741.
+- 113 focused tests passed with six opt-in skips, plus 14 Chrome tests.
+  All 21 live cases passed serially in 926 seconds with health, inventory
+  and response identity checked on Qwen3.8-27B-4bit, MLX/Metal. The strict
+  profile passed all six probes. One Ask request used 242 prompt tokens and
+  4212 completion tokens over 4211 updates. All 720 lines and 7811 characters
+  survived native reopen without another request.
+- A separate 320 × 640 widget test reached the final bold line of the saved
+  Markdown reply and preserved the draft and fixed composer with a 200 px
+  keyboard inset. This measures one example. Physical reboot and explicit
+  approval of the restored Plan and starter remain pending.

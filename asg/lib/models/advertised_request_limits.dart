@@ -57,6 +57,13 @@ class AdvertisedRequestLimits {
         'This comparison does not change budgets or authorize a request.';
   }
 
+  String get checkpointChatDescription =>
+      'For fixed-budget API requests the server declares limits of $input input tokens and $output output tokens. '
+      '${context == null ? 'Checkpoint total context is unknown.' : 'Checkpoint-declared total context is $context tokens.'} '
+      'Ask and project chat request the remaining checkpoint context after the prompt. '
+      'Server support and usable capacity remain unverified. '
+      'Requests and settings are unchanged.';
+
   String get description =>
       'Server-declared request ceilings: $input input tokens, $output output tokens. '
       '${context == null ? 'Checkpoint total context is unknown.' : 'Checkpoint-declared total context: $context tokens; prompt plus full requested output must fit.'} '

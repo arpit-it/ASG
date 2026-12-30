@@ -145,10 +145,17 @@ class ModelInventory {
             );
           }
         }
-        if (ids.contains(config.model)) onVerified?.call();
-        return ids.contains(config.model)
-            ? 'Server advertises the exact draft model ID. This is a server assertion; loaded weights, context limits, structured output and inference remain unverified.${selectedLimits == null ? '' : ' ${selectedLimits.description} ${selectedLimits.describeDraftOutput(config.chatOutputTokens)}'}'
-            : 'Server does not advertise the exact draft model ID. Check the ID and runtime before testing. Settings are unchanged.';
+        if (!ids.contains(config.model)) {
+          return 'Server does not advertise the exact draft model ID. Check the ID and runtime before testing. Settings are unchanged.';
+        }
+        onVerified?.call();
+        const match =
+            'Server advertises the exact draft model ID. This is a server assertion; loaded weights, context limits, structured output and inference remain unverified.';
+        if (selectedLimits == null) return match;
+        final detail = config.checkpointChat
+            ? selectedLimits.checkpointChatDescription
+            : '${selectedLimits.description} ${selectedLimits.describeDraftOutput(config.chatOutputTokens)}';
+        return '$match $detail';
       })().timeout(timeout);
     } on TimeoutException {
       return 'Model inventory timed out after 3 seconds. Check the local server and retry.';

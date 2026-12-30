@@ -253,7 +253,9 @@ class _ModelSettingsState extends State<ModelSettings> {
           const Text(AsgWorker.description),
           const SizedBox(height: 8),
           const Text(
-            'Start your existing model in a local server with a compatible /v1/chat/completions API. This app connects to it; it does not install a runtime or download weights.',
+            'Connect to a local server that supports /v1/chat/completions. '
+            'In the macOS app, open Set up runtime to choose or download a model. '
+            'ASG can restart it automatically after a verified launch with an absolute Python path.',
           ),
           const SizedBox(height: 16),
           TextField(
@@ -280,9 +282,7 @@ class _ModelSettingsState extends State<ModelSettings> {
             key: ValueKey(chatOutputTokens),
             initialValue: chatOutputTokens,
             isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'Chat output tokens (other servers)',
-            ),
+            decoration: const InputDecoration(labelText: 'Fixed output tokens'),
             items: LocalModelConfig.chatTokenOptions
                 .map(
                   (value) =>
@@ -299,7 +299,10 @@ class _ModelSettingsState extends State<ModelSettings> {
                   }),
           ),
           const Text(
-            'Managed Qwen chat uses the remaining checkpoint context. This setting applies to other chat connections. Connection tests, source edits and repairs use separate fixed limits.',
+            'On managed Qwen, Ask and project chat request the remaining checkpoint context. '
+            'This limit applies to other chat connections. '
+            'ASG uses the saved limit for imported project advisory questions you approve. '
+            'Connection tests, source edits and repairs use separate limits.',
           ),
           const SizedBox(height: 16),
           const Text(
