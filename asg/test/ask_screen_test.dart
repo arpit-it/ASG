@@ -26,6 +26,78 @@ import 'package:asg/views/studio_home.dart';
 import 'ask_controller_test.dart' show AskRecords, AskProvider;
 
 void main() {
+  for (final enter in [
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+  ]) {
+    for (final modifier in [
+      LogicalKeyboardKey.controlLeft,
+      LogicalKeyboardKey.metaLeft,
+    ]) {
+      testWidgets(
+        'Ask sends only a deliberate ${modifier.keyLabel} + ${enter.keyLabel}',
+        (tester) async {
+          final records = AskRecords();
+          final provider = AskProvider();
+          final controller = AskController(
+            AskStore(records),
+            createProvider: (_) => provider,
+          );
+          await tester.pumpWidget(
+            MaterialApp(home: AskScreen(controller: controller)),
+          );
+          final field = find.byType(TextField);
+          await tester.enterText(field, 'Keep this draft');
+
+          // Adding a modifier while holding Return must not send the draft.
+          await tester.sendKeyDownEvent(enter);
+          expect(controller.busy, isFalse);
+          await tester.sendKeyDownEvent(modifier);
+          await tester.sendKeyRepeatEvent(enter);
+          await tester.sendKeyUpEvent(enter);
+          await tester.sendKeyUpEvent(modifier);
+          await tester.pump();
+          expect(controller.busy, isFalse);
+          for (final extra in [
+            LogicalKeyboardKey.shiftLeft,
+            LogicalKeyboardKey.altLeft,
+            modifier == LogicalKeyboardKey.metaLeft
+                ? LogicalKeyboardKey.controlLeft
+                : LogicalKeyboardKey.metaLeft,
+          ]) {
+            await tester.sendKeyDownEvent(modifier);
+            await tester.sendKeyDownEvent(extra);
+            await tester.sendKeyEvent(enter);
+            await tester.sendKeyUpEvent(extra);
+            await tester.sendKeyUpEvent(modifier);
+            await tester.pump();
+            expect(controller.busy, isFalse);
+          }
+          expect(records.writes, 0);
+          expect(provider.prompts, isEmpty);
+          await tester.sendKeyDownEvent(modifier);
+          await tester.sendKeyEvent(enter);
+          await tester.sendKeyUpEvent(modifier);
+          await tester.pump();
+          await tester.pump();
+          expect(provider.prompts, hasLength(1));
+          expect(controller.messages.single.content, 'Keep this draft');
+          provider.stream.add('Saved.');
+          await provider.stream.close();
+          await tester.pumpAndSettle();
+          expect(controller.messages.last.content, 'Saved.');
+          tester.testTextInput.enterText('Next question');
+          await tester.pump();
+          expect(
+            tester.widget<TextField>(field).controller!.text,
+            'Next question',
+          );
+          expect(provider.prompts, hasLength(1));
+        },
+      );
+    }
+  }
+
   for (final mode in [
     'command',
     'control',

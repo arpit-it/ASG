@@ -51,6 +51,10 @@ class _AskScreenState extends State<AskScreen> {
     }
   }
 
+  void _sendFromKeyboard() {
+    if (controller.canSend) send(fromKeyboard: true);
+  }
+
   Future<void> send({bool fromKeyboard = false}) async {
     final text = input.text;
     _sending = true;
@@ -152,17 +156,17 @@ class _AskScreenState extends State<AskScreen> {
             Expanded(
               child: CallbackShortcuts(
                 bindings: {
-                  const SingleActivator(
+                  for (final enter in const [
                     LogicalKeyboardKey.enter,
-                    control: true,
-                  ): () {
-                    if (controller.canSend) send(fromKeyboard: true);
-                  },
-                  const SingleActivator(
-                    LogicalKeyboardKey.enter,
-                    meta: true,
-                  ): () {
-                    if (controller.canSend) send(fromKeyboard: true);
+                    LogicalKeyboardKey.numpadEnter,
+                  ]) ...{
+                    SingleActivator(
+                      enter,
+                      control: true,
+                      includeRepeats: false,
+                    ): _sendFromKeyboard,
+                    SingleActivator(enter, meta: true, includeRepeats: false):
+                        _sendFromKeyboard,
                   },
                 },
                 child: TextField(
