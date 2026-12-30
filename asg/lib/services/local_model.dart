@@ -60,7 +60,8 @@ typedef ModelAdmission = ({
 /// Revalidate a saved request and return a synchronous guard for the send.
 typedef ModelDispatchVerifier = Future<void Function()> Function();
 
-/// Token streaming with bounded startup, inactivity and total request duration.
+/// Token streaming with bounded startup and inactivity. Checkpoint chat can
+/// keep generating while text advances. Other requests have a fixed deadline.
 class LocalModelProvider
     implements
         StreamingModelProvider,
@@ -140,6 +141,23 @@ class LocalModelProvider
       unawaited(output.close());
     }
 
+    void armDeadline() {
+      deadline?.cancel();
+      deadline = Timer(totalTimeout, () {
+        if (finished) return;
+        _cancelled = true;
+        output.addError(
+          TimeoutException(
+            checkpointChat
+                ? 'Local model timed out waiting for chat text.'
+                : 'Local model exceeded the total generation limit.',
+          ),
+        );
+        finish();
+        _closeClient();
+      });
+    }
+
     void stopListening() {
       if (finished) return;
       _cancelled = true;
@@ -163,21 +181,13 @@ class LocalModelProvider
         _pendingMetrics = null;
         _transportSucceeded = false;
         _activeOutputs.add(finish);
-        deadline = Timer(totalTimeout, () {
-          if (finished) return;
-          _cancelled = true;
-          output.addError(
-            TimeoutException(
-              'Local model exceeded the total generation limit.',
-            ),
-          );
-          finish();
-          _closeClient();
-        });
+        armDeadline();
         _generateEvents(prompt, verifyDispatch).listen(
           (event) {
-            if (checkpointChat && event.text.isNotEmpty) deadline?.cancel();
-            if (!finished) output.add(event);
+            if (finished || _cancelled) return;
+            // Match the bridge. Pings and phase updates can outlast inference.
+            if (checkpointChat && event.text.isNotEmpty) armDeadline();
+            output.add(event);
           },
           onError: (Object error, StackTrace stack) {
             // Request abortion can finish before an outer async generator's

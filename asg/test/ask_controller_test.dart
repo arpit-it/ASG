@@ -17,6 +17,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'local_model_test.dart' show HeaderOnlyClient, drainResponse;
+
 class AskRecords implements RecordStorage {
   final values = <String, String>{};
   int writes = 0;
@@ -366,6 +368,81 @@ void main() {
       expect(reopened.messages.length, 2);
       expect(reopened.messages.where((m) => m.role == 'user').length, 1);
       reopened.dispose();
+    },
+  );
+  testWidgets(
+    'Ask can retry a stalled checkpoint reply before the old stream closes',
+    (tester) async {
+      final body = StreamController<List<int>>();
+      const headers = {
+        'content-type': 'text/event-stream',
+        'x-asg-chat-context': 'checkpoint',
+      };
+      final client = HeaderOnlyClient(
+        http.StreamedResponse(body.stream, 200, headers: headers),
+      );
+      var attempts = 0;
+      String chunk(String text) =>
+          'data: {"model":"${LocalModelConfig.defaultModel}","choices":[{"delta":{"content":"$text"}}]}\n\n';
+      final ask = AskController(
+        AskStore(records),
+        createProvider: (config) => LocalModelProvider(
+          config,
+          checkpointChat: true,
+          totalTimeout: const Duration(seconds: 2),
+          client: ++attempts == 1
+              ? client
+              : MockClient(
+                  (_) async => http.Response(
+                    '${chunk("complete")}data: [DONE]\n\n',
+                    200,
+                    headers: headers,
+                  ),
+                ),
+        ),
+      )..load();
+      try {
+        final sending = ask.send('Keep my question');
+        await tester.pump();
+        await drainResponse(tester, () => body.hasListener);
+        expect(body.hasListener, isTrue);
+        body.add(utf8.encode(chunk('partial')));
+        await tester.pump();
+        await drainResponse(tester, () => ask.draft.isNotEmpty);
+        expect(ask.draft, 'partial');
+        for (var i = 0; i < 4; i++) {
+          await tester.pump(const Duration(milliseconds: 500));
+          body.add(utf8.encode('event: ping\ndata: {}\n\n'));
+          await tester.pump();
+        }
+        await drainResponse(tester, () => !ask.busy);
+        expect(ask.canRetryAnswer, isTrue);
+        expect(await sending, isTrue);
+        expect(ask.draft, isEmpty);
+        expect(ask.error, contains('timed out'));
+        expect(
+          AskStore(records).load().single.messages.single.content,
+          'Keep my question',
+        );
+        expect(client.closes, 1);
+        final retry = ask.retryAnswer();
+        await tester.pump();
+        await drainResponse(tester, () => !ask.busy);
+        expect(ask.busy, isFalse);
+        expect(await retry, isTrue);
+        expect(ask.error, isNull);
+        body.add(utf8.encode(chunk('late')));
+        await tester.pump();
+        expect(attempts, 2);
+        expect(AskStore(records).load().single.messages.map((m) => m.content), [
+          'Keep my question',
+          'complete',
+        ]);
+      } finally {
+        ask.dispose();
+        unawaited(body.close());
+        await tester.pump();
+      }
     },
   );
   test('Stop immediately ends stalled stream, discards partial and permits new context', () async {

@@ -247,6 +247,93 @@ void main() {
     });
   }
 
+  for (final mode in ['thinking', 'stalled', 'progress', 'fixed', 'Stop']) {
+    testWidgets('SSE text progress deadline: $mode', (tester) async {
+      final body = StreamController<List<int>>();
+      final client = HeaderOnlyClient(
+        http.StreamedResponse(
+          body.stream,
+          200,
+          headers: {
+            'content-type': 'text/event-stream',
+            'x-asg-chat-context': 'checkpoint',
+          },
+        ),
+      );
+      final provider = LocalModelProvider(
+        const LocalModelConfig(),
+        client: client,
+        checkpointChat: mode != 'fixed',
+        idleTimeout: const Duration(milliseconds: 800),
+        totalTimeout: const Duration(seconds: 2),
+      );
+      final text = <String>[];
+      final errors = <Object>[];
+      var done = false;
+      provider
+          .generateEvents('question')
+          .listen(
+            (event) {
+              if (event.text.isNotEmpty) text.add(event.text);
+            },
+            onError: errors.add,
+            onDone: () => done = true,
+          );
+      await tester.pump();
+      await drainResponse(tester, () => body.hasListener);
+      const token =
+          'data: {"model":"${LocalModelConfig.defaultModel}","choices":[{"delta":{"content":"a"}}]}\n\n';
+      const heartbeat =
+          'event: ping\ndata: {}\n\nevent: status\ndata: {"phase":"writing"}\n\n';
+      const end = 'data: [DONE]\n\n';
+      Future<void> emit(String event) async {
+        body.add(utf8.encode(event));
+        await tester.pump();
+      }
+
+      try {
+        if (mode != 'thinking') {
+          await emit(token);
+          await drainResponse(tester, () => text.isNotEmpty);
+          expect(text, ['a']);
+        }
+        if (mode == 'Stop') await provider.cancel();
+        // Keep the byte stream active for twice the generation interval.
+        final writing = mode == 'progress' || mode == 'fixed';
+        for (var i = 0; i < 8; i++) {
+          await tester.pump(const Duration(milliseconds: 500));
+          if (done) break;
+          await emit(writing ? token : heartbeat);
+        }
+        if (mode == 'progress') await emit(end);
+        await drainResponse(tester, () => done);
+        expect(done, isTrue);
+        if (mode == 'progress') {
+          expect(text, hasLength(9));
+          expect(errors, isEmpty);
+          expect(
+            provider.completedResponseModel,
+            LocalModelConfig.defaultModel,
+          );
+          expect(client.closes, 0);
+        } else {
+          final received = text.toList();
+          await emit('$token$end');
+          await tester.pump(provider.totalTimeout);
+          expect(text, received);
+          expect(errors, mode == 'Stop' ? isEmpty : [isA<TimeoutException>()]);
+          expect(client.closes, 1);
+          expect(provider.completedResponseModel, isNull);
+          expect(provider.completedMetrics, isNull);
+        }
+      } finally {
+        await provider.cancel();
+        unawaited(body.close());
+        await tester.pump();
+      }
+    });
+  }
+
   for (final lateError in [false, true]) {
     testWidgets(
       'Stop settles before a stalled body or deadline, late error=$lateError',
