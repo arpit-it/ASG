@@ -44164,3 +44164,9 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     the current saved answer, including one written by another adapter
     on the same database handle. Keep Send and Retry unavailable until
     the read succeeds. Protect unsaved replies and unrelated records.
+  - F17-MAC-I1 / #396. [#1685](https://github.com/arpit-it/ASG/pull/1685)
+    merged as 8ab9e8a2 with [Ask reopen and inference evidence](https://github.com/arpit-it/ASG/issues/396#issuecomment-8219200711).
+  - F15-MAC-R3 / #396. Only the current Home or Runtime setup screen
+    can retry a failed connection. Ignore a queued Retry while the route
+    is covered or closing, after recovery or after the runtime owner changes.
+    A fresh Retry must work when the user returns to the error.

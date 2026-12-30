@@ -4,14 +4,17 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:asg/controllers/model_settings_controller.dart';
+import 'package:asg/controllers/runtime_recovery_controller.dart';
 import 'package:asg/controllers/runtime_setup_controller.dart';
 import 'package:asg/models/local_model_config.dart';
 import 'package:asg/models/model_download.dart';
 import 'package:asg/models/runtime_setup.dart';
+import 'package:asg/services/managed_runtime_service.dart';
 import 'package:asg/services/model_download_host.dart';
 import 'package:asg/services/model_provider.dart';
 import 'package:asg/services/model_settings_store.dart';
 import 'package:asg/services/runtime_connection.dart';
+import 'package:asg/services/runtime_recovery.dart';
 import 'package:asg/services/runtime_setup_store.dart';
 import 'package:asg/views/runtime_setup_screen.dart';
 import 'package:flutter/material.dart';
@@ -21,6 +24,7 @@ import 'package:http/testing.dart';
 
 import 'model_settings_save_confirmation_test.dart' show Probe;
 import 'runtime_setup_save_confirmation_test.dart' as fixture;
+import 'studio_home_test.dart' show verifyRetryRoute;
 
 class _IdentityProbe extends Probe implements ModelResponseIdentityProvider {
   _IdentityProbe(this.completedResponseModel);
@@ -59,6 +63,37 @@ class _SetupHost extends fixture.ManagedHost implements ModelDownloadHost {
     RuntimeBackend backend = RuntimeBackend.auto,
   }) async {
     preparations++;
+  }
+}
+
+class _RetryHost extends _SetupHost implements ManagedRuntimeService {
+  @override
+  bool get serviceLoading => false;
+  @override
+  Object? get serviceIdentity => null;
+}
+
+class _UnusedRecovery extends Fake implements RuntimeRecovery {}
+
+class _RetryController extends RuntimeRecoveryController {
+  _RetryController(_RetryHost host, ModelSettingsStore settings)
+    : super(
+        host: host,
+        settings: settings,
+        recovery: _UnusedRecovery(),
+        connection: _SetupConnection(host),
+      ) {
+    phase = RecoveryPhase.error;
+    message = 'Runtime startup timed out.';
+  }
+
+  int retries = 0;
+
+  @override
+  Future<void> retry() async {
+    retries++;
+    phase = RecoveryPhase.ready;
+    update();
   }
 }
 
@@ -158,6 +193,32 @@ VoidCallback _picker(WidgetTester t, String tooltip) => t
     .onPressed!;
 
 void main() {
+  for (final closing in [false, true]) {
+    testWidgets(
+      'Setup Retry connection ignores a ${closing ? 'closing' : 'covered'} route',
+      (tester) async {
+        final host = _RetryHost();
+        final records = fixture.ConditionalRecords();
+        final settings = ModelSettingsStore(records);
+        final recovery = _RetryController(host, settings);
+        final setup = RuntimeSetupController(
+          store: RuntimeSetupStore(records),
+          modelStore: settings,
+          host: host,
+          connection: _SetupConnection(host),
+        );
+        await verifyRetryRoute(
+          tester,
+          screen: RuntimeSetupScreen(controller: setup),
+          closing: closing,
+          recovery: recovery,
+          retries: () => recovery.retries,
+        );
+        expect(host.unexpected, 0);
+      },
+    );
+  }
+
   for (final reported in ['saved', null, 'PRIVATE_OTHER_MODEL']) {
     testWidgets('Test inference shows only returned identity for $reported', (
       tester,

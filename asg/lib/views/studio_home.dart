@@ -162,7 +162,18 @@ class _StudioHomeState extends State<StudioHome> {
                   children: [
                     Text(runtime.message),
                     TextButton(
-                      onPressed: runtime.retry,
+                      onPressed: () async {
+                        if (!context.mounted ||
+                            ModalRoute.of(context)?.isCurrent != true ||
+                            !identical(
+                              runtime,
+                              RuntimeRecoveryController.instance,
+                            ) ||
+                            runtime.phase != RecoveryPhase.error) {
+                          return;
+                        }
+                        await runtime.retry();
+                      },
                       child: const Text('Retry connection'),
                     ),
                   ],

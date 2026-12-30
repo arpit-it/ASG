@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'dart:async';
+
 import 'package:asg/controllers/runtime_recovery_controller.dart';
 import 'package:asg/models/project.dart';
 import 'package:asg/services/record_storage.dart';
@@ -37,7 +39,77 @@ class _EmptyRecords extends Fake implements RecordStorage {
   String? getString(String key) => null;
 }
 
+// Home and setup both expose Retry for the shared runtime. Exercise callbacks
+// before the first transition frame as well as after the route settles.
+Future<void> verifyRetryRoute(
+  WidgetTester tester, {
+  required Widget screen,
+  required bool closing,
+  required RuntimeRecoveryController recovery,
+  required int Function() retries,
+}) async {
+  RuntimeRecoveryController.instance = recovery;
+  addTearDown(() {
+    RuntimeRecoveryController.instance = null;
+    recovery.dispose();
+  });
+  await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+  final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+  unawaited(navigator.push<void>(MaterialPageRoute(builder: (_) => screen)));
+  await tester.pumpAndSettle();
+
+  final retry = find.widgetWithText(TextButton, 'Retry connection');
+  final queued = tester.widget<TextButton>(retry).onPressed!;
+  if (closing) {
+    navigator.pop();
+  } else {
+    unawaited(
+      navigator.push<void>(MaterialPageRoute(builder: (_) => const Scaffold())),
+    );
+  }
+  queued();
+  await tester.pumpAndSettle();
+  queued();
+  expect(retries(), 0);
+  if (!closing) {
+    navigator.pop();
+    await tester.pumpAndSettle();
+    final current = tester.widget<TextButton>(retry).onPressed!;
+    RuntimeRecoveryController.instance = null;
+    current();
+    RuntimeRecoveryController.instance = recovery;
+    expect(retries(), 0);
+    await tester.ensureVisible(retry);
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(retry, findsNothing);
+    current();
+    expect(retries(), 1);
+  }
+  expect(tester.takeException(), isNull);
+  await tester.pumpWidget(const SizedBox());
+}
+
 void main() {
+  for (final closing in [false, true]) {
+    testWidgets(
+      'Home Retry connection ignores a ${closing ? 'closing' : 'covered'} route',
+      (tester) async {
+        final recovery = _Recovery();
+        await verifyRetryRoute(
+          tester,
+          screen: StudioHome(
+            store: StudioStore(_EmptyRecords()),
+            projects: const [],
+          ),
+          closing: closing,
+          recovery: recovery,
+          retries: () => recovery.retries,
+        );
+      },
+    );
+  }
+
   const project = StudioProject(
     id: 'local',
     name: 'Demo',

@@ -335,7 +335,12 @@ class _RuntimeSetupScreenState extends State<RuntimeSetupScreen> {
                       ),
                       if (recovery.phase == RecoveryPhase.error)
                         TextButton(
-                          onPressed: recovery.retry,
+                          onPressed: _setupAction(
+                            recovery.retry,
+                            enabled: () =>
+                                identical(controller.recovery, recovery) &&
+                                recovery.phase == RecoveryPhase.error,
+                          ),
                           child: const Text('Retry connection'),
                         ),
                       const Text(
