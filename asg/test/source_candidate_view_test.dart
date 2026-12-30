@@ -1,13 +1,55 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+import 'package:asg/controllers/source_candidate_controller.dart';
 import 'package:asg/views/source_candidate_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'candidate_failure_test.dart' show failure;
 import 'fixtures/source_candidate_fixture.dart';
 
 void main() {
+  for (final status in ['cancelled', 'timed out', 'failed']) {
+    testWidgets('restored test shows $status without replay', (tester) async {
+      final f = await seed();
+      final controller = SourceCandidateController(
+        project: project,
+        candidate: failure(
+          operation: 'test',
+          exitCode: -1,
+          cancelled: status == 'cancelled',
+          timedOut: status == 'timed out',
+        ),
+        evidence: f.basis.evidence,
+        records: f.records,
+        host: SuppliedHost(),
+        publish: (_, _, _) async => throw StateError('Unexpected promotion'),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: SourceCandidateView(controller: controller),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('Candidate checks: $status'), findsOneWidget);
+      expect(find.text('test: $status'), findsOneWidget);
+      expect(find.text('analyze: passed'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Verify candidate in sandbox'),
+            )
+            .onPressed,
+        isNull,
+      );
+    });
+  }
+
   for (final atGuard in [false, true]) {
     final point = atGuard ? 'at publication' : 'before the tap';
     testWidgets('promotion shows Plan withdrawal $point beside the action', (

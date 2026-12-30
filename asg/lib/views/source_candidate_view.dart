@@ -21,6 +21,12 @@ class SourceCandidateView extends StatefulWidget {
 }
 
 class _SourceCandidateViewState extends State<SourceCandidateView> {
+  String _stepStatus(GenerationStep step) {
+    if (step.cancelled) return 'cancelled';
+    if (step.timedOut) return 'timed out';
+    return step.succeeded ? 'passed' : 'failed';
+  }
+
   bool consent = false;
   @override
   void didUpdateWidget(covariant SourceCandidateView oldWidget) {
@@ -36,13 +42,19 @@ class _SourceCandidateViewState extends State<SourceCandidateView> {
     final result = controller.result;
     final interrupted = controller.interruptedRun;
     final ready = result.phase == SourceGenerationPhase.ready;
+    final status =
+        controller.checkStatus == 'failed' &&
+            result.steps.isNotEmpty &&
+            !result.steps.last.succeeded
+        ? _stepStatus(result.steps.last)
+        : controller.checkStatus;
     final error = controller.error;
     final diagnosis = controller.failureDiagnosis;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Divider(),
-        Text('Candidate checks: ${controller.checkStatus}'),
+        Text('Candidate checks: $status'),
         Text(result.sourceRequestDescription),
         if (controller.busy) const LinearProgressIndicator(),
         const Text(
@@ -127,9 +139,7 @@ class _SourceCandidateViewState extends State<SourceCandidateView> {
           ),
         for (final step in result.steps)
           ExpansionTile(
-            title: Text(
-              '${step.operation}: ${step.succeeded ? 'passed' : 'failed'}',
-            ),
+            title: Text('${step.operation}: ${_stepStatus(step)}'),
             children: [SelectableText(step.output)],
           ),
         if (result.error.isNotEmpty) SelectableText(result.error),
