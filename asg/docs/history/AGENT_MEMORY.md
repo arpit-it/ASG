@@ -30725,3 +30725,25 @@ remain open. These observations predate the pending Retry change.
   could skip observation entirely. Withdraw Ready before waiting and
   observe the peer even when automatic launch has already been tried.
   All three focused regressions passed after the fix.
+
+## 30 December 2026 — #396 Retry after restoring a loading worker
+
+- [#1680](https://github.com/arpit-it/ASG/pull/1680) preserved peer Stop
+  and withdrew dispatch permission on busy or offline health. Fresh review
+  6558352379 was COMMENTED on 4321bada against 519127f9. Actions
+  52724466886 passed scope 163178158995, focused tests 163178624540,
+  Flutter 163180594166 and Python 163180594201. Signed main ff7022d9
+  matched tree e317675f. Build 52725298721 passed job 163180969426.
+- [Verification on the reviewed tree](https://github.com/arpit-it/ASG/issues/396#issuecomment-8217137045)
+  included seven live Ask and Discuss cases and six MLX/Metal checks with
+  Qwen3.8-27B-4bit on 4321bada. A clean macOS release passed signature
+  verification after the incremental build retained a stale framework seal.
+- A temporary native bridge with a simulated loader reached the default
+  deadline at 180.675 seconds. Retry reached Ready on the same worker at
+  183.542 seconds. Separate client processes reconnected during grace.
+  After the launching client exited during loading, a separate run observed
+  port release after 29.828 seconds and one replacement on reopen.
+- F15-MAC-R3. Exercise a restored native worker with a controlled clock
+  and loader. After Retry, verify the original worker becomes ready or
+  honors Stop from the first window. Packaged timeout, physical shortcuts,
+  reboot and separate Plan and starter consent under #404 remain open.

@@ -44133,3 +44133,8 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     must prevent HTTP dispatch. Keep the final connection check.
     Revoke prior permission as soon as health is offline or busy.
     Preserve peer Stop even after a failed automatic startup.
+  - F15-MAC-R3 / #396. [#1680](https://github.com/arpit-it/ASG/pull/1680)
+    merged as ff7022d9 with [live and native evidence](https://github.com/arpit-it/ASG/issues/396#issuecomment-8217137045).
+    On restoring a loading worker, deny dispatch through timeout and
+    Retry. Require one launch, stable settings and the same identity on
+    readiness. A peer Stop during Retry must survive further attempts.
