@@ -43,12 +43,29 @@ class _AskScreenState extends State<AskScreen> {
     setState(() {});
     if ((controller.busy || finishedSave) && (follow || _sending)) {
       _sending = false;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && transcript.hasClients) {
-          transcript.jumpTo(transcript.position.maxScrollExtent);
-        }
-      });
+      _followLatest();
     }
+  }
+
+  void _followLatest([double? previousTarget]) {
+    final conversation = controller.selectedId;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !transcript.hasClients) return;
+      final position = transcript.position;
+      if (conversation != null && conversation != controller.selectedId) return;
+      if (previousTarget != null &&
+          ((position.isScrollingNotifier.value && !position.outOfRange) ||
+              position.pixels != previousTarget)) {
+        return;
+      }
+      // ListView estimates the height of unseen messages. A long reply
+      // can change that estimate as it comes into view. Follow only as
+      // long as the reader stays where our last jump left them.
+      final target = position.maxScrollExtent;
+      if (!target.isFinite || position.pixels == target) return;
+      position.jumpTo(target);
+      _followLatest(target);
+    });
   }
 
   static final _sendShortcuts = [
@@ -114,9 +131,6 @@ class _AskScreenState extends State<AskScreen> {
     super.dispose();
   }
 
-  bool get _showRetryBanner =>
-      controller.error != null && controller.canRetryAnswer;
-
   Widget _error() => Text(
     controller.error!,
     style: TextStyle(color: Theme.of(context).colorScheme.error),
@@ -130,14 +144,35 @@ class _AskScreenState extends State<AskScreen> {
         if (mounted &&
             ModalRoute.of(context)?.isCurrent == true &&
             identical(messages, controller.messages)) {
+          _sending = true;
           await controller.retryAnswer();
+          _sending = false;
         }
       },
       child: const Text('Retry answer'),
     );
   }
 
-  Widget _retryBanner(double height) {
+  bool get _showRecovery =>
+      controller.canRetryAnswer ||
+      (!controller.busy && controller.unsavedReply != null);
+
+  VoidCallback _forCurrentReply(VoidCallback action) {
+    final reply = controller.unsavedReply;
+    return () {
+      if (mounted &&
+          ModalRoute.isCurrentOf(context) == true &&
+          reply != null &&
+          identical(reply, controller.unsavedReply)) {
+        action();
+      }
+    };
+  }
+
+  Widget _recoveryBanner(double height) {
+    final guidance = controller.error == null
+        ? const Text('Last question has no saved answer.')
+        : _error();
     // When a keyboard leaves too little room for the button and a line of
     // guidance, let the entire banner scroll instead of clipping the action.
     final compact =
@@ -150,12 +185,18 @@ class _AskScreenState extends State<AskScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (compact)
-          _error()
+          guidance
         else
           Flexible(
-            child: SingleChildScrollView(primary: false, child: _error()),
+            child: SingleChildScrollView(primary: false, child: guidance),
           ),
-        _retryAnswer(),
+        if (controller.canRetryAnswer)
+          _retryAnswer()
+        else
+          TextButton(
+            onPressed: _forCurrentReply(controller.discardAnswer),
+            child: const Text('Discard unsaved answer'),
+          ),
       ],
     );
     return ConstrainedBox(
@@ -201,7 +242,7 @@ class _AskScreenState extends State<AskScreen> {
                 ),
                 child: controller.unsavedReply != null
                     ? FilledButton(
-                        onPressed: controller.retrySaving,
+                        onPressed: _forCurrentReply(controller.retrySaving),
                         child: const Text(
                           'Retry saving',
                           textAlign: TextAlign.center,
@@ -222,10 +263,10 @@ class _AskScreenState extends State<AskScreen> {
     ),
   );
 
-  Widget _withRetryBanner({required List<Widget> children}) => LayoutBuilder(
+  Widget _withRecoveryBanner({required List<Widget> children}) => LayoutBuilder(
     builder: (context, bounds) => Column(
       children: [
-        if (_showRetryBanner) _retryBanner(bounds.maxHeight * 0.6),
+        if (_showRecovery) _recoveryBanner(bounds.maxHeight * 0.6),
         ...children,
         _composer(bounds.maxHeight * 0.35),
       ],
@@ -258,7 +299,7 @@ class _AskScreenState extends State<AskScreen> {
         ],
       ),
       body: SafeArea(
-        child: _withRetryBanner(
+        child: _withRecoveryBanner(
           children: [
             if (controller.loadingHistory || controller.busy)
               const LinearProgressIndicator(),
@@ -399,7 +440,7 @@ class _AskScreenState extends State<AskScreen> {
                       ],
                     ),
                   ],
-                  if (controller.error != null && !_showRetryBanner)
+                  if (controller.error != null && !_showRecovery)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       child: _error(),
@@ -445,18 +486,7 @@ class _AskScreenState extends State<AskScreen> {
                       text: reply.content,
                       modelRequest: reply.modelRequest,
                     ),
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: TextButton(
-                        onPressed: controller.busy
-                            ? null
-                            : controller.discardAnswer,
-                        child: const Text('Discard unsaved answer'),
-                      ),
-                    ),
                   ],
-                  if (controller.canRetryAnswer && !_showRetryBanner)
-                    _retryAnswer(),
                 ],
               ),
             ),

@@ -44220,3 +44220,13 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     arrives after the listener closes. Prevent relaunch and dispatch in
     Ready and Loading. Stale controls stay invalid. A stale socket alone
     must neither establish Stop nor add a full wait to every poll.
+  - F15-MAC-R2/R3 / #396. [#1694](https://github.com/arpit-it/ASG/pull/1694)
+    merged as 413dd54d. See [peer Stop verification](https://github.com/arpit-it/ASG/issues/396#issuecomment-8224265297).
+  - F17-MAC-I1 / #396. Show Retry answer within reach when reopening
+    or selecting a long Ask conversation whose last question lacks a
+    saved reply. Explain the gap, keep the composer fixed and never
+    resubmit automatically. Hide recovery after completion or a switch
+    to a new conversation. A stale action must never send another turn.
+    Follow explicit Retry through long replies, respect readers who
+    scroll back and keep save failures visible. A retained save or
+    discard action must never affect another unsaved answer.

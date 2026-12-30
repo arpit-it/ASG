@@ -31028,3 +31028,33 @@ remain open. These observations predate the pending Retry change.
   verified observation for Stop only. Require fresh proof for control.
 - Physical input, machine reboot and separate consent for the restored
   Plan and starter under #404 remain pending.
+
+## 30 December 2026 — #396 Recover an unanswered Ask question
+
+- [#1694](https://github.com/arpit-it/ASG/pull/1694) fixed peer Stop after
+  a missing reconnect poll. Fresh review 6561664348 was COMMENTED on
+  839669db91059c0048a580c6f4e13efd9f9496c3 against 191f7263.
+  Actions 52770209389 passed scope 163332779393, focused 163333517131,
+  Python 163335308338 and Flutter 163335308529. Signed main
+  413dd54dff173ee5c69c14c7a2bb44c2b6cbca4e matched tree
+  38c3ba76fa1ae320766e26375e60590187e32648. Main build 52771087736
+  passed job 163335747398.
+- [Live macOS matrix](https://github.com/arpit-it/ASG/issues/396#issuecomment-8224352983)
+  applies to 191f7263 only. All 23 inference tests across 15 files
+  passed with Qwen3.8-27B-4bit on MLX/Metal. Both additional generated
+  previews passed browser interaction checks. The managed worker exited
+  after 30.006 seconds without contact. The original ASG app started
+  its worker and returned READY. Its database and launch settings were
+  unchanged. The isolated verification profile remains separate.
+- A saved unanswered Ask question in a long conversation could appear
+  unresponsive. On 413dd54d the narrow layout with the keyboard visible
+  had no tappable Retry answer in view. Reuse the bounded banner above
+  the transcript. Opening history does no work on the model. Explicit
+  Retry submits once and saves the reply without duplicating the question.
+- A second fixture reproduced an old Discard clearing a later reply.
+  Check the active route and reply identity for both persistence actions.
+  Keep save guidance and Discard in view alongside the fixed Retry saving
+  action. On explicit Retry answer, follow the latest turn as the list
+  measures its contents. Stop correcting the scroll when the reader moves.
+- Packaged physical input, reboot and separate approval for the restored
+  Plan and starter under #404 remain pending.
