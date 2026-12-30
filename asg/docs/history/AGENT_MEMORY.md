@@ -30530,3 +30530,23 @@ remain open. These observations predate the pending Retry change.
   each reached a connection write on 9eb23dbc. Manual Start now checks
   elapsed time again before accepting each reply. Boundary tests use a
   controlled clock. Packaged timeout and physical reboot remain unverified.
+
+## 30 December 2026 — #396 startup deadline and saved connection recovery
+
+- #1671 head 36f4315d against 9eb23dbc received fresh review 6556212642
+  (COMMENTED). CI 52692901552 passed scope 163073683959, focused tests
+  163074116019, Flutter 163074945747 and Python 163074945783. Signed
+  merge fbd45801 matched tree 1fa365a6. Main builds 52693410024 passed
+  job 163075343957. All 609 related Flutter cases and 102 policy cases
+  passed. See [macOS evidence](https://github.com/arpit-it/ASG/issues/396#issuecomment-8212226646).
+- In a separate macOS profile without a launch record, a saved mismatch
+  survived reopen and Retry. Correcting the ID restored Ready without
+  restarting the shared Qwen3.8-27B-4bit worker. Ask reopened the answer
+  73, used it to answer a follow-up with **78** and displayed the Markdown
+  without literal asterisks. The four-message database hash was unchanged
+  across another reopen. Quit from Ask needed a second attempt once and
+  worked on retest. Physical reboot and packaged timeout remain open.
+- F17-MAC-I1. The Ask reconnect test now reopens a refused question before
+  correcting either a saved model ID or a checkpoint path. Retrying the
+  connection must leave the question untouched. Only an explicit answer
+  retry may send the request.
