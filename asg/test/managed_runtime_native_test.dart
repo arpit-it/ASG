@@ -167,6 +167,7 @@ NativeRuntimeHost _bridge(
   bool holdLoading = false,
   bool crash = false,
   bool observeLaunches = false,
+  bool missLoadingStatus = false,
 }) => NativeRuntimeHost(
   port: port,
   persistent: true,
@@ -189,9 +190,25 @@ def load_backend(*args, **kwargs):
     return type('Fixture', (), dict(kind='mlx', device='metal'))()
 
 ${observeLaunches ? _observeLaunches : ''}
+${missLoadingStatus ? _missLoadingStatus : ''}
 $entry""");
   },
 );
+
+// Drop one periodic status after launch, while leaving Stop available.
+const _missLoadingStatus = """
+root = Path(__file__).parent
+contact = _ManagedAppLifetime.contact
+def miss_once(self, *, stopping):
+    if not stopping and (root / 'miss-loading').exists():
+        (root / 'miss-loading').rename(root / 'missed')
+        return False
+    accepted = contact(self, stopping=stopping)
+    if accepted and not stopping and (root / 'missed').exists():
+        (root / 'missed').rename(root / 'contact-restored')
+    return accepted
+_ManagedAppLifetime.contact = miss_once
+""";
 
 const _observeLaunches = """
 import _thread
@@ -583,6 +600,66 @@ signal.pause()
     },
     skip: !Platform.isMacOS,
     timeout: const Timeout(Duration(seconds: 75)),
+  );
+
+  test(
+    'one missed loading status cannot extend the same startup deadline',
+    () async {
+      const config = LocalModelConfig(model: 'fixture');
+      final (:root, :port, :setup, :endpoint, :settings, :recovery) =
+          await _savedPeer(config);
+      final host = _bridge(
+        root,
+        port,
+        holdLoading: true,
+        observeLaunches: true,
+        missLoadingStatus: true,
+      );
+      final started = DateTime.utc(2026);
+      var now = started;
+      final controller = RuntimeRecoveryController(
+        host: host,
+        settings: settings,
+        recovery: recovery,
+        connection: _FixtureConnection(endpoint),
+        inventory: (_) => ModelInventory.advertises(endpoint),
+        interval: const Duration(milliseconds: 250),
+        now: () => now,
+      );
+      addTearDown(() async {
+        controller.dispose();
+        if (host.ownsProcess) await host.stop();
+      });
+      await host.start(setup, config.model);
+      controller.initialize();
+      await controller.check();
+      expect(controller.phase, RecoveryPhase.loading);
+      final worker = host.serviceIdentity;
+      expect(worker, isNotNull);
+      now = started.add(controller.timeout - const Duration(seconds: 1));
+      await File('${root.path}/miss-loading').create(exclusive: true);
+      final recovered = File('${root.path}/contact-restored');
+      final wait = Stopwatch()..start();
+      while (!await recovered.exists() && wait.elapsed.inSeconds < 12) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      expect(await recovered.exists(), isTrue);
+      expect(controller.canDispatch(config), isFalse);
+      now = started.add(controller.timeout);
+      await controller.check();
+      expect(controller.phase, RecoveryPhase.error);
+      expect(controller.message, contains('timed out'));
+      expect(host.serviceIdentity, same(worker));
+      expect(controller.canDispatch(config), isFalse);
+      await controller.retry();
+      expect(controller.phase, RecoveryPhase.loading);
+      await File('${root.path}/finish-loading').create(exclusive: true);
+      await _waitForReady(controller);
+      expect(host.serviceIdentity, same(worker));
+      expect(await File('${root.path}/launches').readAsLines(), hasLength(1));
+    },
+    skip: !Platform.isMacOS,
+    timeout: const Timeout(Duration(seconds: 45)),
   );
 
   for (final stop in [false, true]) {

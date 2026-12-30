@@ -44195,3 +44195,9 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     recheck the same worker once. Preserve Stop, loading deadlines and
     the 30-second grace period. Distinguish grace expiry from a Stop
     reply across restart without storing prompts or control material.
+  - F15-MAC-R3 / #396. [#1690](https://github.com/arpit-it/ASG/pull/1690)
+    merged as 8d7e27fc. See [contact and expiry checks](https://github.com/arpit-it/ASG/issues/396#issuecomment-8222086257).
+  - F15-MAC-R3 / #396. One missed loading status on a worker that
+    reconnects immediately must preserve the original startup deadline.
+    Keep dispatch blocked until verification. Retry may start a fresh
+    interval. Stop and genuine worker replacement retain priority.
