@@ -44182,3 +44182,9 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
   - F17-MAC-I1 / #396. Explain when a chat stream ends before completion.
     Confirm the saved question or message and show the action available
     on that screen. Keep explicit Stop, timeout and limit outcomes distinct.
+  - F17-MAC-I1 / #396. [#1688](https://github.com/arpit-it/ASG/pull/1688)
+    merged as e7bf17ea with [live interruption and recovery evidence](https://github.com/arpit-it/ASG/issues/396#issuecomment-8221097136).
+  - F17-MAC-I1 / #396. While an input method is composing an Ask draft,
+    leave Command or Control with Return or keypad Enter to the input
+    method. Save and send only on an explicit action after the text is
+    committed, or when the user presses the Ask model button.

@@ -20,7 +20,7 @@ class AskScreen extends StatefulWidget {
 class _AskScreenState extends State<AskScreen> {
   final transcript = ScrollController();
   final input = TextEditingController();
-  final inputFocus = FocusNode();
+  late final inputFocus = FocusNode(onKeyEvent: _onComposerKey);
   AskController get controller => widget.controller;
   @override
   void initState() {
@@ -51,8 +51,32 @@ class _AskScreenState extends State<AskScreen> {
     }
   }
 
-  void _sendFromKeyboard() {
-    if (controller.canSend) send(fromKeyboard: true);
+  static final _sendShortcuts = [
+    for (final enter in const [
+      LogicalKeyboardKey.enter,
+      LogicalKeyboardKey.numpadEnter,
+    ]) ...[
+      SingleActivator(enter, control: true, includeRepeats: false),
+      SingleActivator(enter, meta: true, includeRepeats: false),
+    ],
+  ];
+
+  KeyEventResult _onComposerKey(FocusNode node, KeyEvent event) {
+    if (!mounted || !node.hasPrimaryFocus || !controller.canSend) {
+      return KeyEventResult.ignored;
+    }
+    // The input method may need Enter to commit its current candidate.
+    final value = input.value;
+    if (value.isComposingRangeValid && !value.composing.isCollapsed) {
+      return KeyEventResult.ignored;
+    }
+    for (final shortcut in _sendShortcuts) {
+      if (shortcut.accepts(event, HardwareKeyboard.instance)) {
+        send(fromKeyboard: true);
+        return KeyEventResult.handled;
+      }
+    }
+    return KeyEventResult.ignored;
   }
 
   Future<void> send({bool fromKeyboard = false}) async {
@@ -154,34 +178,18 @@ class _AskScreenState extends State<AskScreen> {
         child: Row(
           children: [
             Expanded(
-              child: CallbackShortcuts(
-                bindings: {
-                  for (final enter in const [
-                    LogicalKeyboardKey.enter,
-                    LogicalKeyboardKey.numpadEnter,
-                  ]) ...{
-                    SingleActivator(
-                      enter,
-                      control: true,
-                      includeRepeats: false,
-                    ): _sendFromKeyboard,
-                    SingleActivator(enter, meta: true, includeRepeats: false):
-                        _sendFromKeyboard,
-                  },
-                },
-                child: TextField(
-                  controller: input,
-                  focusNode: inputFocus,
-                  enabled: controller.canSend,
-                  minLines: 1,
-                  maxLines: 4,
-                  decoration: const InputDecoration(
-                    isDense: true,
-                    counterText: '',
-                    labelText: 'Engineering question or pasted code',
-                    hintText: 'Ask a question. Ctrl/⌘ + Enter to send.',
-                    border: OutlineInputBorder(),
-                  ),
+              child: TextField(
+                controller: input,
+                focusNode: inputFocus,
+                enabled: controller.canSend,
+                minLines: 1,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  isDense: true,
+                  counterText: '',
+                  labelText: 'Engineering question or pasted code',
+                  hintText: 'Ask a question. Ctrl/⌘ + Enter to send.',
+                  border: OutlineInputBorder(),
                 ),
               ),
             ),

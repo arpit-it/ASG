@@ -30894,3 +30894,23 @@ remain open. These observations predate the pending Retry change.
 - On premature stream closure, Ask offers Retry answer and project chat
   suggests a follow-up. Discard the incomplete reply and retain the saved
   user turn. Do not send another request without user action.
+
+## 30 December 2026 — #396 Ask keyboard composition
+
+- [#1688](https://github.com/arpit-it/ASG/pull/1688) explains an interrupted
+  model reply. Fresh review 6559976116 was COMMENTED on
+  0f628f4e3602e92127b9650e6b0808e6831c3e7a against 47e2f1ad. Actions
+  52747097241 passed scope 163254457640, focused 163255089036, Python
+  163256446123 and Flutter 163256446291. Signed main
+  e7bf17eaf63ff9c47d2c9d1d52ff97fea3bc792e matched tree
+  7737c60c6fa6d1ebb6d1fc08c5e72d2a56874f48. Main builds 52747874445
+  passed job 163257101711.
+- [The macOS matrix](https://github.com/arpit-it/ASG/issues/396#issuecomment-8221097136)
+  records 23 live passes across runs, three controlled interruptions and
+  six strict Qwen3.8-27B-4bit MLX/Metal checks. An actual worker exit
+  interrupted the long-output case. A replacement started five seconds
+  later and passed on retry. The exit cause remains open.
+- All four Ask shortcuts submitted unfinished composition in a widget
+  test. Check the composing range when handling the key. Preserve focus,
+  the draft and normal send after composition. Physical input, packaged
+  delayed startup, reboot and separate Plan and starter consent remain open.
