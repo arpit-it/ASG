@@ -201,7 +201,11 @@ root = Path(__file__).parent
 contact = _ManagedAppLifetime.contact
 def miss_once(self, *, stopping):
     if not stopping and (root / 'miss-loading').exists():
-        (root / 'miss-loading').rename(root / 'missed')
+        marker = root / 'miss-loading'
+        if marker.read_text() == '2':
+            marker.write_text('1')
+        else:
+            marker.rename(root / 'missed')
         return False
     accepted = contact(self, stopping=stopping)
     if accepted and not stopping and (root / 'missed').exists():
@@ -602,66 +606,76 @@ signal.pause()
     timeout: const Timeout(Duration(seconds: 75)),
   );
 
-  test(
-    'one missed loading status cannot extend the same startup deadline',
-    () async {
-      const config = LocalModelConfig(model: 'fixture');
-      final (:root, :port, :setup, :endpoint, :settings, :recovery) =
-          await _savedPeer(config);
-      final host = _bridge(
-        root,
-        port,
-        holdLoading: true,
-        observeLaunches: true,
-        missLoadingStatus: true,
-      );
-      final started = DateTime.utc(2026);
-      var now = started;
-      final controller = RuntimeRecoveryController(
-        host: host,
-        settings: settings,
-        recovery: recovery,
-        connection: _FixtureConnection(endpoint),
-        inventory: (_) => ModelInventory.advertises(endpoint),
-        interval: const Duration(milliseconds: 250),
-        now: () => now,
-      );
-      addTearDown(() async {
-        controller.dispose();
-        if (host.ownsProcess) await host.stop();
-      });
-      await host.start(setup, config.model);
-      controller.initialize();
-      await controller.check();
-      expect(controller.phase, RecoveryPhase.loading);
-      final worker = host.serviceIdentity;
-      expect(worker, isNotNull);
-      now = started.add(controller.timeout - const Duration(seconds: 1));
-      await File('${root.path}/miss-loading').create(exclusive: true);
-      final recovered = File('${root.path}/contact-restored');
-      final wait = Stopwatch()..start();
-      while (!await recovered.exists() && wait.elapsed.inSeconds < 12) {
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      }
-      expect(await recovered.exists(), isTrue);
-      expect(controller.canDispatch(config), isFalse);
-      now = started.add(controller.timeout);
-      await controller.check();
-      expect(controller.phase, RecoveryPhase.error);
-      expect(controller.message, contains('timed out'));
-      expect(host.serviceIdentity, same(worker));
-      expect(controller.canDispatch(config), isFalse);
-      await controller.retry();
-      expect(controller.phase, RecoveryPhase.loading);
-      await File('${root.path}/finish-loading').create(exclusive: true);
-      await _waitForReady(controller);
-      expect(host.serviceIdentity, same(worker));
-      expect(await File('${root.path}/launches').readAsLines(), hasLength(1));
-    },
-    skip: !Platform.isMacOS,
-    timeout: const Timeout(Duration(seconds: 45)),
-  );
-
+  for (final misses in [1, 2]) {
+    test(
+      'startup deadline survives $misses missed loading replies',
+      () async {
+        const config = LocalModelConfig(model: 'fixture');
+        final (:root, :port, :setup, :endpoint, :settings, :recovery) =
+            await _savedPeer(config);
+        final host = _bridge(
+          root,
+          port,
+          holdLoading: true,
+          observeLaunches: true,
+          missLoadingStatus: true,
+        );
+        final started = DateTime.utc(2026);
+        var now = started;
+        final controller = RuntimeRecoveryController(
+          host: host,
+          settings: settings,
+          recovery: recovery,
+          connection: _FixtureConnection(endpoint),
+          inventory: (_) => ModelInventory.advertises(endpoint),
+          interval: const Duration(milliseconds: 250),
+          now: () => now,
+        );
+        addTearDown(() async {
+          controller.dispose();
+          if (host.ownsProcess) await host.stop();
+        });
+        await host.start(setup, config.model);
+        controller.initialize();
+        await controller.check();
+        expect(controller.phase, RecoveryPhase.loading);
+        final worker = host.serviceIdentity;
+        expect(worker, isNotNull);
+        now = started.add(controller.timeout - const Duration(seconds: 1));
+        final guard = controller.captureConnectionGuard(config);
+        final path = '${root.path}/miss-loading';
+        await (await File('$path.tmp').writeAsString('$misses')).rename(path);
+        final recovered = File('${root.path}/contact-restored');
+        final wait = Stopwatch()..start();
+        while ((!await recovered.exists() || !host.ownsProcess) &&
+            wait.elapsed.inSeconds < 12) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+        expect(await recovered.exists(), isTrue);
+        expect(host.ownsProcess, isTrue);
+        expect(host.serviceLoading, isTrue);
+        final reconnected = host.serviceIdentity;
+        expect(reconnected, isNotNull);
+        expect(identical(worker, reconnected), misses == 1);
+        expect(guard(), misses == 1);
+        expect(controller.canDispatch(config), isFalse);
+        now = started.add(controller.timeout);
+        await controller.check();
+        expect(controller.phase, RecoveryPhase.error);
+        expect(controller.message, contains('timed out'));
+        expect(host.serviceIdentity, same(reconnected));
+        expect(controller.canDispatch(config), isFalse);
+        await controller.retry();
+        expect(controller.phase, RecoveryPhase.loading);
+        await File('${root.path}/finish-loading').create(exclusive: true);
+        await _waitForReady(controller);
+        expect(host.serviceIdentity, same(reconnected));
+        expect(await File('${root.path}/launches').readAsLines(), hasLength(1));
+      },
+      skip: !Platform.isMacOS,
+      timeout: const Timeout(Duration(seconds: 45)),
+    );
+  }
   for (final stop in [false, true]) {
     test(
       'Retry after restoring a loading worker respects ${stop ? 'peer Stop' : 'readiness'}',

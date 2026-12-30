@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
 
+/// Each authenticated observation is fresh, even on the same launch.
+/// Only startup timeout accounting may compare [launch] across observations.
+final class ManagedRuntimeObservation {
+  ManagedRuntimeObservation(this.launch);
+
+  final Object launch;
+}
+
 /// Optional lifecycle operations for a managed service that outlives the UI.
 abstract interface class ManagedRuntimeService {
   /// Remember a verified peer's Stop until the next ownership check.
@@ -13,7 +21,7 @@ abstract interface class ManagedRuntimeService {
   /// Only a detached service provides authenticated loading status.
   bool get serviceLoading;
 
-  /// Opaque identity for retiring controls when this worker exits.
+  /// Opaque observation for retiring controls on loss or replacement.
   Object? get serviceIdentity;
 
   /// Deliberate Stop requests suppress recovery during this app session.

@@ -8,6 +8,8 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 
+import 'managed_runtime_service.dart';
+
 /// Control is separate from the public loopback model API. Never pass a
 /// credential to the HTTP listener or use a PID to stop a detached process.
 class ManagedRuntimeNative {
@@ -18,6 +20,9 @@ class ManagedRuntimeNative {
   final void Function(String) log;
   final void Function() onStop;
   _Receipt? _owned;
+  // One process-local match for deadline accounting. No control material
+  // survives here, and a match is considered only after authentication.
+  ({Digest fingerprint, Object launch})? _lastLaunch;
   // A losing launch can observe a peer before the next recovery poll.
   // Retain it only to recognize Stop. It never authorizes control.
   _Receipt? _observedPeer;
@@ -71,6 +76,15 @@ class ManagedRuntimeNative {
   }
 
   void _claim(_Receipt receipt, String status) {
+    final fingerprint = sha256.convert(
+      ascii.encode('$port ${receipt.session} ${receipt.key}'),
+    );
+    final previous = _lastLaunch;
+    final launch = previous != null && previous.fingerprint == fingerprint
+        ? previous.launch
+        : Object();
+    _lastLaunch = (fingerprint: fingerprint, launch: launch);
+    receipt.identity = ManagedRuntimeObservation(launch);
     _observedPeer = null;
     _owned = receipt;
     _loading = status == 'loading';
@@ -83,7 +97,7 @@ class ManagedRuntimeNative {
   // Retire observations immediately and keep the startup slot until the
   // result of a local or racing peer Stop is known.
   void _retire(_Receipt receipt) {
-    receipt.identity = Object();
+    receipt.identity = ManagedRuntimeObservation(receipt.identity.launch);
     _loading = true;
   }
 
@@ -92,7 +106,10 @@ class ManagedRuntimeNative {
     _owned = null;
     _monitor?.cancel();
     _monitor = null;
-    if (stopped) onStop();
+    if (stopped) {
+      _lastLaunch = null;
+      onStop();
+    }
     log('Managed runtime control closed.');
   }
 
@@ -199,6 +216,7 @@ class ManagedRuntimeNative {
       if (!current()) return;
       if (stopped) {
         _observedPeer = null;
+        _lastLaunch = null;
         onStop();
         return;
       }
@@ -335,7 +353,7 @@ class _Receipt {
   final Directory directory;
   final int port;
   final String session;
-  Object identity = Object();
+  late ManagedRuntimeObservation identity;
   final String key;
 
   String _proof(String nonce, String message) {

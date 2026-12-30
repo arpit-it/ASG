@@ -30963,3 +30963,25 @@ remain open. These observations predate the pending Retry change.
   loading and after timeout until successful verification.
 - Packaged delayed startup, physical keyboard and reboot checks remain
   open. The restored Plan and starter still need separate consent under #404.
+
+## 30 December 2026 — #396 Startup timing after ownership recovery
+
+- [#1691](https://github.com/arpit-it/ASG/pull/1691) kept the startup
+  deadline through a missed loading status. Fresh review 6560751021 was
+  COMMENTED on 7baa97eb2da073dff845c680d1c8cd9c65abcb4b against 8d7e27fc.
+  Actions 52758322036 passed scope 163292348202, focused 163293068431,
+  Python 163294487176 and Flutter 163294487210. Signed main
+  294d083782eb62071c729058f646f3b1ebcf9d55 matched tree
+  4fe792173e60450566e0adc8faf4132da51dcfb9. Main builds 52759106036
+  passed job 163294993159.
+- [Isolated macOS checks](https://github.com/arpit-it/ASG/issues/396#issuecomment-8222378090)
+  showed a timeout at 180.324 s after one missed status and successful
+  Retry on the same worker. Two consecutive misses caused a full loss of
+  control and extended the same launch's deadline on 7baa97eb.
+- Keep an opaque launch identity solely for deadline comparisons after
+  reauthentication. Revoke stale readiness, health checks and controls
+  on loss. Replacement and deliberate Stop discard the prior match.
+  Preserve explicit Retry and require fresh model verification.
+- Delayed startup in the packaged app, physical keyboard and reboot
+  checks remain open. The restored Plan and starter need separate consent
+  under #404.

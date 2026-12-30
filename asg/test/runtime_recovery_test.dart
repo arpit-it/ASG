@@ -1824,6 +1824,46 @@ void main() {
       );
     });
 
+    for (final replacement in [false, true]) {
+      test(
+        'reverified readiness at deadline, replacement $replacement',
+        () async {
+          final launch = Object();
+          host.serviceIdentity = ManagedRuntimeObservation(launch);
+          host.serviceLoading = true;
+          await controller.check();
+          final current = controller.captureConnectionGuard(_config);
+          expect(current(), isTrue);
+
+          now = now.add(controller.timeout);
+          host.serviceIdentity = ManagedRuntimeObservation(
+            replacement ? Object() : launch,
+          );
+          host.serviceLoading = false;
+          expect(current(), isFalse);
+          expect(await controller.permits(_config), replacement);
+          if (!replacement) {
+            expect(controller.message, contains('timed out'));
+            expect(controller.canDispatch(_config), isFalse);
+          }
+          expect(host.starts, 0);
+        },
+      );
+    }
+
+    test('reclaiming a launch cannot admit stale health', () async {
+      final launch = Object();
+      host.serviceIdentity = ManagedRuntimeObservation(launch);
+      final held = connection.waiting = Completer<void>();
+      final admitted = controller.permits(_config);
+      await connection.entered.future.timeout(const Duration(seconds: 2));
+      host.serviceIdentity = ManagedRuntimeObservation(launch);
+      held.complete();
+      expect(await admitted, isFalse);
+      expect(controller.canDispatch(_config), isFalse);
+      expect(await controller.permits(_config), isTrue);
+    });
+
     for (final stage in ['health', 'inventory']) {
       for (final late in [false, true]) {
         final timing = late ? 'at' : 'just before';
