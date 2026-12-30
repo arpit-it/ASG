@@ -30914,3 +30914,30 @@ remain open. These observations predate the pending Retry change.
   test. Check the composing range when handling the key. Preserve focus,
   the draft and normal send after composition. Physical input, packaged
   delayed startup, reboot and separate Plan and starter consent remain open.
+
+## 30 December 2026 — #396 Managed contact during long replies
+
+- [#1689](https://github.com/arpit-it/ASG/pull/1689) kept unfinished Ask
+  composition local. Review 6560332628 was COMMENTED on
+  ff83be2c9d6411d9c1d7e414ea700b8f3a281632 against e7bf17ea. Actions
+  52752328251 passed scope 163272124885, focused 163272720408, Flutter
+  163274755322 and Python 163274755365. Signed main
+  85bfe89f8f3d4fb8e24d21fa35a02567640f1648 matched tree
+  8fe3f75aa5a5e2958bf7ad42c6c87a30bfc9d2e2. Main builds 52753271456
+  passed job 163275306685.
+- [Two isolated Ask streams](https://github.com/arpit-it/ASG/issues/396#issuecomment-8221446399)
+  showed recovery after disconnection at 30.016 seconds and completion
+  with contact at 37.242 seconds. The earlier live exit remains unexplained.
+- A single missed status stopped periodic contact in the isolated native
+  monitor while a reply was active. Invalidate the previous identity and
+  retry once for a ready worker. Recheck Stop and ownership after each
+  wait. Keep model verification separate.
+- Managed MLX writes at most two lines per launch to private
+  `managed-<port>/lifetime.jsonl` and keeps one previous launch in
+  `lifetime-previous.jsonl`. Match the start timestamp and PID first.
+  The second line gives the last accepted status time, if any, and
+  distinguishes grace expiry, a Stop request and a sent Stop reply. Missing
+  or incomplete records leave the cause unknown. Control and recovery
+  never rely on these observations.
+- Native input, packaged delayed startup, physical reboot and the separate
+  Plan and starter decisions under #404 remain open.

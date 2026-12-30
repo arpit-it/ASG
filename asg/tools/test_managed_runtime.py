@@ -2,9 +2,11 @@
 # Copyright 2026 Arpit Sinha
 """No inference. Verify the managed bridge's pre-load admission boundary."""
 
+import json
 import os
 from pathlib import Path
 import socket
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -106,6 +108,88 @@ class ManagedRuntimeTests(unittest.TestCase):
             clock.sleep.side_effect = lambda _: lifetime.contact(stopping=True)
             lifetime.watch(lambda: self.fail('expiry raced explicit Stop'))
             self.assertFalse(lifetime.contact(stopping=False))
+
+    def test_expiry_records_only_the_last_accepted_status(self):
+        with patch.object(bridge, 'time') as clock:
+            clock.monotonic.return_value = 1
+            clock.time_ns.return_value = 1_000_000_000
+            lifetime = bridge._ManagedAppLifetime(self.root)
+            for at in (4, 16):
+                clock.monotonic.return_value = at
+                clock.time_ns.return_value = at * 1_000_000_000
+                self.assertTrue(lifetime.contact(stopping=False))
+            clock.monotonic.return_value = 46
+            clock.time_ns.return_value = 46_000_000_000
+            self.assertFalse(lifetime.contact(stopping=False))
+            lifetime.watch(lambda: lifetime.record_exit('grace_expired'))
+
+        path = self.root / 'lifetime.jsonl'
+        self.assertEqual(path.stat().st_mode & 0o077, 0)
+        self.assertEqual([json.loads(line) for line in path.read_text().splitlines()], [
+            {'pid': os.getpid(), 'started_ms': 1000, 'grace_seconds': 30},
+            {'reason': 'grace_expired', 'ended_ms': 46000, 'last_status_ms': 16000},
+        ])
+
+    def test_late_stop_cannot_be_attributed_to_a_new_launch(self):
+        old = bridge._ManagedAppLifetime(self.root)
+        self.assertTrue(old.contact(stopping=True))
+        new = bridge._ManagedAppLifetime(self.root)
+        old.record_exit('stop_reply_sent')
+        current = self.root / 'lifetime.jsonl'
+        previous = self.root / 'lifetime-previous.jsonl'
+        stop = json.loads(previous.read_text().splitlines()[1])
+        self.assertEqual(stop['reason'], 'stop_reply_sent')
+        self.assertIsNone(stop['last_status_ms'])
+        # A missing end record means unknown, even across another restart.
+        start = current.read_text()
+        self.assertEqual(len(start.splitlines()), 1)
+        self.assertNotIn('reason', json.loads(start))
+        new._events.close()
+        third = bridge._ManagedAppLifetime(self.root)
+        third.record_exit('grace_expired')
+        self.assertEqual(previous.read_text(), start)
+        self.assertEqual(len(list(self.root.glob('lifetime*'))), 2)
+
+    def test_unavailable_diagnostics_do_not_disable_stop_or_expiry(self):
+        with patch.object(bridge.os, 'open', side_effect=PermissionError):
+            lifetime = bridge._ManagedAppLifetime(self.root)
+            self.assertTrue(lifetime.contact(stopping=True))
+            lifetime.record_exit('stop_reply_sent')
+        with patch.object(bridge._ManagedAppLifetime, '_grace_seconds', 0):
+            lifetime = bridge._ManagedAppLifetime(self.root)
+            with patch.object(lifetime._events, 'write', side_effect=OSError):
+                lifetime.watch(lambda: lifetime.record_exit('grace_expired'))
+            self.assertTrue(lifetime._events.closed)
+            self.assertFalse(lifetime.contact(stopping=False))
+
+    @unittest.skipUnless(os.name == 'posix', 'Private control requires Unix sockets')
+    def test_managed_watcher_writes_expiry_before_exiting(self):
+        # Use a child for the real os._exit path. No model, HTTP or app contact.
+        child = subprocess.run([sys.executable, '-B', '-c', """
+import sys, time
+from unittest.mock import Mock
+import qwen_server as bridge
+bridge.__file__ = sys.argv[1]
+bridge._ManagedAppLifetime._grace_seconds = 0
+bridge._managed_control(Mock(), 'a' * 64, 12345, expire_when_disconnected=True)
+time.sleep(5)
+sys.exit(1)
+""", str(self.root / 'qwen_server.py')], cwd=Path(bridge.__file__).parent, timeout=10)
+        self.assertEqual(child.returncode, 0)
+        record = self.root / 'managed-12345' / 'lifetime.jsonl'
+        start, end = map(json.loads, record.read_text().splitlines())
+        self.assertEqual(start['grace_seconds'], 0)
+        self.assertEqual(end['reason'], 'grace_expired')
+        self.assertIsNone(end['last_status_ms'])
+
+    def test_conflicting_diagnostic_path_does_not_move_unrelated_data(self):
+        current = self.root / 'lifetime.jsonl'
+        current.mkdir()
+        lifetime = bridge._ManagedAppLifetime(self.root)
+        self.assertTrue(lifetime.contact(stopping=True))
+        lifetime.record_exit('stop_reply_sent')
+        self.assertTrue(current.is_dir())
+        self.assertFalse((self.root / 'lifetime-previous.jsonl').exists())
 
     def test_occupied_loopback_port_prevents_loading_and_receipt_replacement(self):
         with socket.socket() as occupied:

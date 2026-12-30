@@ -99,14 +99,25 @@ class ManagedRuntimeNative {
   Future<void> _check() async {
     final receipt = _owned;
     if (_checking || receipt == null) return;
+    bool current() =>
+        identical(receipt, _owned) && !identical(receipt, _stopping);
     _checking = true;
     try {
-      final status = await receipt.request('status');
-      if (!identical(receipt, _owned) || identical(receipt, _stopping)) return;
+      var status = await receipt.request('status');
+      if (!current()) return;
       if (status == null) {
+        final wasReady = !_loading;
         _retire(receipt);
+        // One missed poll must not strand an active stream while recovery
+        // is busy. Recheck only this ready worker, never the old admission.
+        if (wasReady) {
+          status = await receipt.request('status');
+          if (!current()) return;
+        }
+      }
+      if (status == null) {
         final stopped = await receipt.peerStopped();
-        if (!identical(receipt, _stopping)) _clear(receipt, stopped: stopped);
+        if (current()) _clear(receipt, stopped: stopped);
       } else {
         _loading = status == 'loading';
       }

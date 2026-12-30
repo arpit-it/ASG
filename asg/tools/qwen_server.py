@@ -10,6 +10,7 @@ import math
 import os
 import queue
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -723,9 +724,53 @@ class _ManagedAppLifetime:
 
     _grace_seconds = 30
 
-    def __init__(self):
+    def __init__(self, root=None):
         self._lock = Lock()
+        self._events = self._open_events(root) if root is not None else None
+        self._last_status_ms = None
         self._expires = time.monotonic() + self._grace_seconds
+
+    def _open_events(self, root):
+        # Best-effort observations only. A launch without a complete second
+        # line has no known exit reason. Never use these files for control.
+        current = root / 'lifetime.jsonl'
+        try:
+            try:
+                if not stat.S_ISREG(current.lstat().st_mode):
+                    return None
+                os.replace(current, root / 'lifetime-previous.jsonl')
+            except FileNotFoundError:
+                pass
+            # Keep this descriptor through shutdown. A replacement can bind
+            # and rotate the file before our Stop reply reaches the client.
+            events = open(current, 'xb', buffering=0,
+                          opener=lambda path, flags: os.open(path, flags, 0o600))
+        except OSError:
+            return None
+        try:
+            start = {'pid': os.getpid(), 'started_ms': time.time_ns() // 1_000_000,
+                     'grace_seconds': self._grace_seconds}
+            line = (json.dumps(start) + '\n').encode()
+            if events.write(line) == len(line):
+                return events
+        except OSError:
+            pass
+        try:
+            events.close()
+        except OSError:
+            pass
+        return None
+
+    def record_exit(self, reason):
+        if self._events is None:
+            return
+        try:
+            with self._events as events:
+                end = {'reason': reason, 'ended_ms': time.time_ns() // 1_000_000,
+                       'last_status_ms': self._last_status_ms}
+                events.write((json.dumps(end) + '\n').encode())
+        except OSError:
+            pass
 
     def contact(self, *, stopping):
         with self._lock:
@@ -739,6 +784,7 @@ class _ManagedAppLifetime:
             if now >= self._expires:
                 # Leave the expired deadline for the watcher to consume once.
                 return False
+            self._last_status_ms = time.time_ns() // 1_000_000
             self._expires = now + self._grace_seconds
             return True
 
@@ -763,7 +809,6 @@ def _managed_control(server, key, port, *, expire_when_disconnected=False):
     import hmac
     import secrets
     import socket
-    import stat
     import tempfile
 
     if not re.fullmatch('[a-f0-9]{64}', key):
@@ -794,7 +839,14 @@ def _managed_control(server, key, port, *, expire_when_disconnected=False):
     control.bind(str(path))
     control.listen(4)
     ready = Event()
-    lifetime = _ManagedAppLifetime() if expire_when_disconnected else None
+    lifetime = _ManagedAppLifetime(root) if expire_when_disconnected else None
+
+    def finish(reason):
+        try:
+            if lifetime is not None:
+                lifetime.record_exit(reason)
+        finally:
+            os._exit(0)
 
     def expire():
         # No Stop acknowledgement: the next app may start its trusted worker.
@@ -804,7 +856,7 @@ def _managed_control(server, key, port, *, expire_when_disconnected=False):
             server.server_close()
             cleanup()
         finally:
-            os._exit(0)
+            finish('grace_expired')
 
     def sign(message):
         return hmac.digest(bytes.fromhex(key), message, 'sha256').hex().encode()
@@ -832,12 +884,14 @@ def _managed_control(server, key, port, *, expire_when_disconnected=False):
         if command == b'stop':
             # Close the listener before acknowledging Stop so immediate
             # restarts can bind. No external process is signalled by PID.
+            reason = 'stop_requested'
             try:
                 server.server_close()
                 cleanup()
                 client.sendall(reply)
+                reason = 'stop_reply_sent'
             finally:
-                os._exit(0)
+                finish(reason)
         client.sendall(reply)
 
     def run():
