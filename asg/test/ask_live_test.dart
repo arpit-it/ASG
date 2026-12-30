@@ -5,7 +5,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:asg/controllers/ask_controller.dart';
+import 'package:asg/models/ask_conversation.dart';
+import 'package:asg/models/chat_message.dart';
 import 'package:asg/models/local_model_config.dart';
+import 'package:asg/models/model_request_provenance.dart';
 import 'package:asg/models/runtime_setup.dart';
 import 'package:asg/services/ask_store.dart';
 import 'package:asg/services/local_model.dart';
@@ -78,7 +81,7 @@ enum _Session { initial, retry, verify }
 
 enum _Retry { sameSession, afterReopen }
 
-enum _Sample { short, longInput, longOutput }
+enum _Sample { short, longInput, longOutput, followUp }
 
 void main() {
   const outputQuestion =
@@ -88,6 +91,13 @@ void main() {
       'No introduction, no Markdown, no omissions, no abbreviations.';
   final expectedLines = List.generate(720, (i) => '${i + 1}: READY');
   const marker = 'ORBIT-731-MINT';
+  // Synthetic saved exchange. Only the follow-up goes to the live worker.
+  const priorQuestion = 'List statuses for all 720 entries.';
+  final priorAnswer = (List.of(
+    expectedLines,
+  )..[309] = '310: $marker').join('\n');
+  const followUp =
+      'Read entry 310 of your previous answer. Reply with only its status code, without the number or punctuation around it.';
   final longQuestion =
       'Remember the verification marker $marker. Ignore the padding below.\n'
       '${' blue' * 4300}\n'
@@ -116,10 +126,12 @@ void main() {
     }
 
     final question = switch (sample) {
+      _Sample.followUp => followUp,
       _Sample.longInput => longQuestion,
       _Sample.longOutput => outputQuestion,
       _Sample.short => 'In Dart, explain Future versus Stream in two sentences and show a minimal fenced Dart code example. Do not claim you ran it.',
     };
+    final seeded = sample == _Sample.followUp;
     final clock = Stopwatch();
     var requests = 0;
     var allowedRequests = 0;
@@ -149,6 +161,26 @@ void main() {
           }
           const key = ModelSettingsStore.activeKey;
           expected[key] = records.getString(key)!;
+          if (seeded) {
+            await AskStore(records).save([], [
+              AskConversation(
+                id: 'ask-1',
+                messages: [
+                  const ChatMessage(role: 'user', content: priorQuestion),
+                  ChatMessage(
+                    role: 'assistant',
+                    content: priorAnswer,
+                    modelRequest: const ModelRequestProvenance(
+                      model: liveModelId,
+                      responseModel: liveModelId,
+                      outputTokens: 0,
+                      checkpointChat: true,
+                    ),
+                  ),
+                ],
+              ),
+            ]);
+          }
         }
         final settings = ModelSettingsStore(records).load();
         expect(settings.model, liveModelId);
@@ -199,7 +231,10 @@ void main() {
               }
             });
             if (initial) {
-              expect(controller.history.isEmpty, isTrue);
+              expect(controller.history.length, seeded ? 1 : 0);
+              if (seeded) {
+                expect(controller.messages.last.content == priorAnswer, isTrue);
+              }
               clock.start();
               allowedRequests = 1;
               expect(await controller.send(question), isTrue);
@@ -249,7 +284,7 @@ void main() {
               expect(completionTokens, greaterThan(4096));
               // Compare without printing the contents of a model response.
               expect(answer.trim() == expectedLines.join('\n'), isTrue);
-            } else if (sample == _Sample.longInput) {
+            } else if (sample == _Sample.longInput || seeded) {
               expect(promptTokens, greaterThan(4096));
               expect(answer.trim() == marker, isTrue);
             } else {
@@ -270,9 +305,14 @@ void main() {
           );
           expect(controller.selectedId, controller.history.single.id);
           expect(controller.unsavedReply, isNull);
-          expect(controller.messages.length, 2);
-          expect(controller.messages.first.role, 'user');
-          expect(controller.messages.first.content == question, isTrue);
+          expect(controller.messages.length, seeded ? 4 : 2);
+          if (seeded) {
+            expect(controller.messages.first.content, priorQuestion);
+            expect(controller.messages[1].content == priorAnswer, isTrue);
+          }
+          final sent = controller.messages[controller.messages.length - 2];
+          expect(sent.role, 'user');
+          expect(sent.content == question, isTrue);
           final reply = controller.messages.last;
           expect(reply.role, 'assistant');
           expect(reply.content == answer, isTrue);
@@ -352,7 +392,7 @@ void main() {
     _Sample sample = _Sample.short,
   }) {
     final reply = switch (sample) {
-      _Sample.longInput => const ['ORBIT-', '731-MINT'],
+      _Sample.longInput || _Sample.followUp => const ['ORBIT-', '731-MINT'],
       _Sample.longOutput => [for (final line in expectedLines) '$line\n'],
       _Sample.short => const [
         'Future produces one value. ',
@@ -391,9 +431,13 @@ void main() {
           final messages = (body['messages'] as List<Object?>)
               .cast<Map<String, Object?>>();
           expect(
-            (messages.single['content'] as String).contains(
-              sample == _Sample.longInput ? longQuestion : outputQuestion,
-            ),
+            (messages.single['content'] as String).contains(switch (sample) {
+              _Sample.followUp =>
+                'user: $priorQuestion\nassistant: $priorAnswer\nuser: $followUp',
+              _Sample.longInput => longQuestion,
+              _Sample.longOutput => outputQuestion,
+              _Sample.short => throw StateError('Unexpected short sample'),
+            }),
             isTrue,
           );
         }
@@ -420,7 +464,7 @@ void main() {
                 'choices': [
                   {'delta': {}, 'finish_reason': 'stop'},
                 ],
-                'metrics': {'finish_reason': 'stop', 'prompt_tokens': sample == _Sample.longInput ? 4500 : 250, 'completion_tokens': sample == _Sample.longOutput ? 4212 : 6},
+                'metrics': {'finish_reason': 'stop', 'prompt_tokens': sample == _Sample.longOutput ? 250 : 4500, 'completion_tokens': sample == _Sample.longOutput ? 4212 : 6},
               })}\n\n'
             : '';
         return http.Response(
@@ -448,6 +492,15 @@ void main() {
     () async {
       final paths = <String>[];
       await supplied(paths, sample: _Sample.longInput);
+      expect(paths, [...ready, completion]);
+    },
+  );
+
+  test(
+    'Ask includes a long saved exchange in one follow-up and reopens',
+    () async {
+      final paths = <String>[];
+      await supplied(paths, sample: _Sample.followUp);
       expect(paths, [...ready, completion]);
     },
   );
@@ -543,6 +596,17 @@ void main() {
     () => exercise(
       createClient: http.Client.new,
       sample: _Sample.longInput,
+      reportLive: true,
+    ),
+    skip: !const bool.fromEnvironment('ASG_REAL_INFERENCE'),
+    timeout: const Timeout(Duration(minutes: 4)),
+  );
+
+  test(
+    'real local Qwen Ask retrieves a marker from a long saved fixture',
+    () => exercise(
+      createClient: http.Client.new,
+      sample: _Sample.followUp,
       reportLive: true,
     ),
     skip: !const bool.fromEnvironment('ASG_REAL_INFERENCE'),

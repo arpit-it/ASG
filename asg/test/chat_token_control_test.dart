@@ -98,6 +98,97 @@ void main() {
     expect(controller.messages.last.modelRequest!.checkpointChat, isTrue);
   });
 
+  for (final managed in [true, false]) {
+    test(
+      'reopened Ask and project follow-ups after a long reply, managed=$managed',
+      () async {
+        final answer = List.generate(720, (i) => '${i + 1}: READY').join('\n');
+        const question = 'List the status of all 720 lines.';
+        const followUp = 'Explain line 310.';
+        final prompts = <String>[];
+        LocalModelProvider create(LocalModelConfig config) =>
+            LocalModelProvider.chat(
+              config,
+              client: MockClient((request) async {
+                final body = jsonDecode(request.body) as Map<String, Object?>;
+                final messages = (body['messages'] as List<Object?>)
+                    .cast<Map<String, Object?>>();
+                prompts.add(messages.single['content'] as String);
+                final reply = prompts.length <= 2 ? answer : 'Reviewed';
+                final event = jsonEncode({
+                  'model': config.model,
+                  'choices': [
+                    {
+                      'delta': {'content': reply},
+                      'finish_reason': 'stop',
+                    },
+                  ],
+                });
+                return http.Response(
+                  'data: $event\n\ndata: [DONE]\n\n',
+                  200,
+                  headers: {
+                    'content-type': 'text/event-stream',
+                    if (config.checkpointChat)
+                      'x-asg-chat-context': 'checkpoint',
+                  },
+                );
+              }),
+            );
+
+        await settings.save(const LocalModelConfig());
+        for (final reopen in [false, true]) {
+          if (reopen && !managed) {
+            await settings.save(const LocalModelConfig(model: 'legacy'));
+          }
+          final ask = AskController(
+            AskStore(PreferenceRecords(prefs)),
+            createProvider: create,
+          )..load();
+          final chat = ChatController(
+            project,
+            openStore: () async => ConversationStore.fromPreferences(prefs),
+            createProvider: create,
+          );
+          try {
+            await chat.load();
+            if (reopen) {
+              expect(prompts, hasLength(2));
+              for (final history in [ask.messages, chat.messages]) {
+                expect(history.last.content == answer, isTrue);
+                expect(history.last.modelRequest?.checkpointChat, isTrue);
+              }
+            }
+            final text = reopen ? followUp : question;
+            expect(await ask.send(text), isTrue);
+            expect(ask.error, isNull);
+            expect(await chat.send(text), isTrue);
+            expect(chat.error, isNull);
+          } finally {
+            ask.dispose();
+            chat.dispose();
+          }
+        }
+        expect(prompts, hasLength(4));
+        for (final prompt in prompts.skip(2)) {
+          expect(prompt.contains('user: $followUp'), isTrue);
+          if (managed) {
+            expect(
+              prompt.contains(
+                'user: $question\nassistant: $answer\nuser: $followUp',
+              ),
+              isTrue,
+            );
+          } else {
+            expect(prompt.contains('Older messages omitted'), isTrue);
+            expect(prompt.contains('READY'), isFalse);
+            expect(prompt.contains(question), isFalse);
+          }
+        }
+      },
+    );
+  }
+
   for (final truncated in [false, true]) {
     test(
       'managed chat suggests a smaller request after truncated=$truncated',
