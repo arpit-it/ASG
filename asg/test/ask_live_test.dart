@@ -78,7 +78,15 @@ enum _Session { initial, retry, verify }
 
 enum _Retry { sameSession, afterReopen }
 
+enum _Sample { short, longInput, longOutput }
+
 void main() {
+  const outputQuestion =
+      'Print exactly 720 lines, one for each integer from 1 through 720 inclusive. '
+      'Each line consists of the integer, a colon, a space and the word READY. '
+      'Begin with 1: READY and end with 720: READY. '
+      'No introduction, no Markdown, no omissions, no abbreviations.';
+  final expectedLines = List.generate(720, (i) => '${i + 1}: READY');
   const marker = 'ORBIT-731-MINT';
   final longQuestion =
       'Remember the verification marker $marker. Ignore the padding below.\n'
@@ -90,7 +98,7 @@ void main() {
     _Retry? retry,
     String? expectedAnswer,
     bool reportLive = false,
-    bool longContext = false,
+    _Sample sample = _Sample.short,
   }) async {
     final root = await Directory.systemTemp.createTemp('asg-ask-reopen-');
     addTearDown(() => root.delete(recursive: true));
@@ -107,14 +115,16 @@ void main() {
       }
     }
 
-    final question = longContext
-        ? longQuestion
-        : 'In Dart, explain Future versus Stream in two sentences and show a minimal fenced Dart code example. Do not claim you ran it.';
+    final question = switch (sample) {
+      _Sample.longInput => longQuestion,
+      _Sample.longOutput => outputQuestion,
+      _Sample.short => 'In Dart, explain Future versus Stream in two sentences and show a minimal fenced Dart code example. Do not claim you ran it.',
+    };
     final clock = Stopwatch();
     var requests = 0;
     var allowedRequests = 0;
     var streamedUpdates = 0;
-    int? promptTokens;
+    int? promptTokens, completionTokens;
     var answer = '';
     for (final session in [
       _Session.initial,
@@ -170,7 +180,9 @@ void main() {
             controller.addListener(() {
               // Provider cleanup clears telemetry after saving the answer.
               if (controller.unsavedReply != null) {
-                promptTokens = liveProvider.completedMetrics?.promptTokens;
+                final metrics = liveProvider.completedMetrics;
+                promptTokens = metrics?.promptTokens;
+                completionTokens = metrics?.completionTokens;
               }
               if (initial &&
                   retry != null &&
@@ -233,7 +245,11 @@ void main() {
               liveModelId,
             );
             expect(streamedUpdates, greaterThan(1));
-            if (longContext) {
+            if (sample == _Sample.longOutput) {
+              expect(completionTokens, greaterThan(4096));
+              // Compare without printing the contents of a model response.
+              expect(answer.trim() == expectedLines.join('\n'), isTrue);
+            } else if (sample == _Sample.longInput) {
               expect(promptTokens, greaterThan(4096));
               expect(answer.trim() == marker, isTrue);
             } else {
@@ -277,7 +293,7 @@ void main() {
       // Bounded metadata only; no response, prompt or endpoint in diagnostics.
       // ignore: avoid_print
       print(
-        'Actual Ask MLX smoke: ${clock.elapsedMilliseconds}ms; $requests requests; $promptTokens prompt tokens; $streamedUpdates streamed updates; ${answer.length} answer characters; reopened exact saved answer.',
+        'Actual Ask MLX smoke: ${clock.elapsedMilliseconds}ms; $requests requests; $promptTokens prompt tokens; $completionTokens completion tokens; $streamedUpdates streamed updates; ${answer.length} answer characters; reopened exact saved answer.',
       );
     }
   }
@@ -333,20 +349,22 @@ void main() {
     List<String> paths, {
     _Retry? retry,
     String retryMode = 'ready',
-    bool longContext = false,
+    _Sample sample = _Sample.short,
   }) {
-    final reply = longContext
-        ? const ['ORBIT-', '731-MINT']
-        : const [
-            'Future produces one value. ',
-            'Stream produces multiple values.\n```dart\nStream<int> values() async* { yield 1; }\n```',
-          ];
+    final reply = switch (sample) {
+      _Sample.longInput => const ['ORBIT-', '731-MINT'],
+      _Sample.longOutput => [for (final line in expectedLines) '$line\n'],
+      _Sample.short => const [
+        'Future produces one value. ',
+        'Stream produces multiple values.\n```dart\nStream<int> values() async* { yield 1; }\n```',
+      ],
+    };
     String? firstBody;
     var checks = 0;
     return exercise(
       retry: retry,
       expectedAnswer: reply.join(),
-      longContext: longContext,
+      sample: sample,
       createMetadataClient: () {
         checks++;
         return metadataClient(
@@ -369,11 +387,13 @@ void main() {
         expect(request.headers['x-asg-chat-context'], 'checkpoint');
         expect(body.containsKey('max_tokens'), isFalse);
         expect(body.containsKey('max_completion_tokens'), isFalse);
-        if (longContext) {
+        if (sample != _Sample.short) {
           final messages = (body['messages'] as List<Object?>)
               .cast<Map<String, Object?>>();
           expect(
-            (messages.single['content'] as String).contains(longQuestion),
+            (messages.single['content'] as String).contains(
+              sample == _Sample.longInput ? longQuestion : outputQuestion,
+            ),
             isTrue,
           );
         }
@@ -394,13 +414,13 @@ void main() {
                   })}\n\n',
             )
             .join();
-        final terminal = longContext
+        final terminal = sample != _Sample.short
             ? 'data: ${jsonEncode({
                 'model': liveModelId,
                 'choices': [
                   {'delta': {}, 'finish_reason': 'stop'},
                 ],
-                'metrics': {'finish_reason': 'stop', 'prompt_tokens': 4500, 'completion_tokens': 6},
+                'metrics': {'finish_reason': 'stop', 'prompt_tokens': sample == _Sample.longInput ? 4500 : 250, 'completion_tokens': sample == _Sample.longOutput ? 4212 : 6},
               })}\n\n'
             : '';
         return http.Response(
@@ -427,10 +447,16 @@ void main() {
     'Ask reopens a supplied checkpoint reply beyond 4096 prompt tokens',
     () async {
       final paths = <String>[];
-      await supplied(paths, longContext: true);
+      await supplied(paths, sample: _Sample.longInput);
       expect(paths, [...ready, completion]);
     },
   );
+
+  test('Ask reopens a supplied reply beyond 4096 completion tokens', () async {
+    final paths = <String>[];
+    await supplied(paths, sample: _Sample.longOutput);
+    expect(paths, [...ready, completion]);
+  });
 
   for (final retry in _Retry.values) {
     final suffix = retry == _Retry.afterReopen ? ' across database close' : '';
@@ -516,11 +542,22 @@ void main() {
     'real local Qwen Ask retrieves an early marker beyond 4096 prompt tokens and reopens',
     () => exercise(
       createClient: http.Client.new,
-      longContext: true,
+      sample: _Sample.longInput,
       reportLive: true,
     ),
     skip: !const bool.fromEnvironment('ASG_REAL_INFERENCE'),
     timeout: const Timeout(Duration(minutes: 4)),
+  );
+
+  test(
+    'real local Qwen Ask persists over 4096 completion tokens without replay',
+    () => exercise(
+      createClient: http.Client.new,
+      sample: _Sample.longOutput,
+      reportLive: true,
+    ),
+    skip: !const bool.fromEnvironment('ASG_REAL_INFERENCE'),
+    timeout: const Timeout(Duration(minutes: 15)),
   );
 
   test(

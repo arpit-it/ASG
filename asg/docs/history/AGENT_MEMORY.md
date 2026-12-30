@@ -30392,3 +30392,21 @@ remain open. These observations predate the pending Retry change.
   retrieval at 4083 prompt tokens, JSON, structured SSE, disconnect and retry.
   This fixed-budget result does not measure managed chat capacity. Physical
   reboot and remaining lifecycle failures still need native verification.
+
+## 30 December 2026 · #396 · F17-MAC-I1 long Ask input
+
+- #1664 head 8c58a39a against 95e7e79b received fresh review 6555045075
+  (COMMENTED). CI 52673578676 passed jobs 163010406914, 163011236773,
+  163012608891 and 163012608916. Signed merge c1229708 matched tree
+  05e89a54. Main builds 52674918516 passed job 163014799560.
+  See #396 comment 8209567011.
+- 109 offline tests passed with five live skips. All 20 opt-in cases then
+  passed serially in 585 seconds on Qwen3.8-27B-4bit, MLX/Metal. Ask
+  retrieved an early marker at 4506 prompt tokens, streamed eight updates
+  and reopened the saved question and answer without another request.
+  The strict bridge profile passed all six probes.
+- A separate direct stream hit the observer's 420-second deadline. The
+  worker returned to idle. A 720-line probe completed in 475.8 seconds
+  with 4212 output tokens and exact content. The worker answered again.
+  This measured the bridge only. Physical reboot and restored Plan consent
+  remain open.
