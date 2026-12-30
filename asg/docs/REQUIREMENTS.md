@@ -44151,3 +44151,10 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     Retry saving reachable while the user reads earlier messages. Preserve
     the reply through another failed write and allow retry without a new
     model request. Restore Send after the original answer is saved.
+  - F17-MAC-I1 / #396. [#1683](https://github.com/arpit-it/ASG/pull/1683)
+    merged as 11790953 with [save recovery evidence](https://github.com/arpit-it/ASG/issues/396#issuecomment-8218338371).
+  - F20-CH1 / #404. On native project chat open, read the latest saved
+    messages and Plan approval together. A withdrawn approval must stay
+    withdrawn even when a new Discuss turn follows the same Plan. Keep
+    unrelated conversations untouched. Preserve the unsaved response
+    and refuse stale writes without asking the model again.

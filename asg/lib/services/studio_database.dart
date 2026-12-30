@@ -101,6 +101,7 @@ class StudioDatabase
     implements
         ModelSettingsRecoveryStorage,
         DiagnosticHistoryStorage,
+        ProjectChatHistoryStorage,
         AdvisoryHistoryStorage,
         ImportedPlanHistoryStorage,
         LinkedComparisonStorage,
@@ -245,7 +246,7 @@ class StudioDatabase
         'studio.runtimeSetup.v1',
         'studio.lastProject.v1',
       ].contains(key) ||
-      key.startsWith('studio.chat.v1.') ||
+      key.startsWith(ConversationStore.historyPrefix) ||
       key.startsWith('studio.requirements.v1.') ||
       key.startsWith('studio.planApproval.v1.') ||
       key.startsWith('studio.application.v1.');
@@ -556,8 +557,9 @@ class StudioDatabase
       RuntimeSetupStore(source).load();
     } else if (key.startsWith(ConversationStore.selectionPrefix)) {
       ConversationStore.decodeConnection(value);
-    } else if (key.startsWith('studio.chat.v1.')) {
-      ConversationStore(source).load(key.substring('studio.chat.v1.'.length));
+    } else if (key.startsWith(ConversationStore.historyPrefix)) {
+      ConversationStore(source)
+          .load(key.substring(ConversationStore.historyPrefix.length));
     } else if (key.startsWith('studio.application.v1.')) {
       ApplicationStore(source).load(
         StudioProject(
@@ -626,6 +628,19 @@ class StudioDatabase
   }
 
   @override
+  Future<void> refreshProjectChatHistory(String key) async {
+    if (!key.startsWith(ConversationStore.historyPrefix) ||
+        key.length == ConversationStore.historyPrefix.length) {
+      throw ArgumentError('Expected a project chat history key.');
+    }
+    final projectId = key.substring(ConversationStore.historyPrefix.length);
+    await _refreshHistory(
+      key,
+      approvalKey: 'studio.planApproval.v1.$projectId',
+    );
+  }
+
+  @override
   Future<void> refreshAdvisoryHistory(String key) async {
     if (!key.startsWith(ImportedAdvisoryStore.prefix)) {
       throw ArgumentError('Expected a saved advisory answer key.');
@@ -657,27 +672,35 @@ class StudioDatabase
     await _refreshHistory(key);
   }
 
-  Future<void> _refreshHistory(String key) async {
-    // Serialize the read and cache update with commits. Never rewrite a row
-    // or use a stale snapshot as a fallback for missing or unreadable history.
+  Future<void> _refreshHistory(String key, {String? approvalKey}) async {
+    // Serialize the read and cache update with commits. A new Discuss turn
+    // may leave the same Plan in place after its approval was withdrawn.
     await database.transaction((txn) async {
       final value = await _records.record(key).get(txn);
-      if (value == null) {
-        _values.remove(key);
-      } else {
-        try {
-          validate(key, value);
-        } catch (_) {
-          _values.remove(key);
-          _recordErrors[key] = const FormatException(
-            'Unreadable saved history.',
-          );
-          return;
-        }
-        _values[key] = value;
-      }
-      _recordErrors.remove(key);
+      final approval = approvalKey == null
+          ? null
+          : await _records.record(approvalKey).get(txn);
+      _cacheHistory(key, value);
+      if (approvalKey != null) _cacheHistory(approvalKey, approval);
     });
+  }
+
+  // Validate rows independently so an unreadable decision blocks approval
+  // without hiding a valid conversation. Never fall back to stale bytes.
+  void _cacheHistory(String key, String? value) {
+    if (value == null) {
+      _values.remove(key);
+    } else {
+      try {
+        validate(key, value);
+      } catch (_) {
+        _values.remove(key);
+        _recordErrors[key] = const FormatException('Unreadable saved history.');
+        return;
+      }
+      _values[key] = value;
+    }
+    _recordErrors.remove(key);
   }
 
   @override
