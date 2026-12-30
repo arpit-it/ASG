@@ -715,10 +715,15 @@ class ChatController extends BaseController {
           _failureDiagnostic = e is TimeoutException
               ? 'Chat request timed out. Partial response discarded; saved messages retained.'
               : 'Chat request failed. Partial response discarded; saved messages retained.';
+          final provider = _provider;
+          final automatic =
+              provider is LocalModelProvider && provider.checkpointChat;
           error = switch (e) {
             ChatBridgeUpdateRequired() => ChatBridgeUpdateRequired.guidance,
             ModelBusyFailure() =>
               'Your message is saved. ${ModelBusyFailure.guidance}',
+            ModelRequestLimitFailure() when automatic => 'Your message is saved. The request exceeds the model context. Recent messages and project details count too. Send a smaller request.',
+            ModelOutputLimitFailure() when automatic => 'Your message is saved. The reply reached the model output limit. Ask for one smaller part at a time.',
             ModelRequestLimitFailure(inputCeiling: true) => 'The input exceeds the model token limit. Your message is saved. Recent messages and project details count toward the limit. Shorten the input before sending again.',
             ModelRequestLimitFailure() => 'The request exceeds a model token limit. Your message is saved. Recent messages and project details count toward this limit. A shorter follow-up may still exceed it. Try to lower the chat output limit in the selected model settings.',
             ModelOutputLimitFailure() => 'The reply reached the model output limit. Your message is saved. Try a smaller request or raise the chat output limit in the selected model settings.',

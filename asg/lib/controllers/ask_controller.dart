@@ -200,6 +200,7 @@ class AskController extends BaseController {
     var accepted = input == null;
     Timer? deadline;
     var verifying = true;
+    var automatic = false;
     try {
       if (isDisposed || _stopped) return accepted;
       final preset = connectionPreset;
@@ -252,8 +253,7 @@ class AskController extends BaseController {
       }
 
       final prompt = _prompt(updated);
-      final automatic =
-          provider is LocalModelProvider && provider.checkpointChat;
+      automatic = provider is LocalModelProvider && provider.checkpointChat;
       final stream = provider is LocalModelProvider
           ? provider.generate(prompt, verifyDispatch: verifyBeforeSend)
           : provider.generate(prompt);
@@ -313,13 +313,17 @@ class AskController extends BaseController {
       if (!isDisposed && !_stopped) error = ChatBridgeUpdateRequired.guidance;
     } on ModelRequestLimitFailure catch (failure) {
       if (!isDisposed && !_stopped) {
-        error = failure.inputCeiling
+        error = automatic
+            ? 'Your question is saved. The question and recent messages exceed the model context. Start a new conversation with a smaller question.'
+            : failure.inputCeiling
             ? 'The input exceeds the model token limit. Your question is saved. Try a shorter question in a new conversation.'
             : 'The request exceeds a model token limit. Your question is saved. Try a shorter question in a new conversation, or lower the chat output limit if available and select Retry answer.';
       }
     } on ModelOutputLimitFailure {
       if (!isDisposed && !_stopped) {
-        error = 'The reply reached the model output limit. Your question is saved. Try a shorter question in a new conversation, or raise the chat output limit if available and select Retry answer.';
+        error = automatic
+            ? 'Your question is saved. The reply reached the model output limit. Ask for one smaller part at a time in a new conversation.'
+            : 'The reply reached the model output limit. Your question is saved. Try a shorter question in a new conversation, or raise the chat output limit if available and select Retry answer.';
       }
     } catch (_) {
       if (!isDisposed && !_stopped) {
