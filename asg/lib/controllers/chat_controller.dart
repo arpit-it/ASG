@@ -726,14 +726,19 @@ class ChatController extends BaseController {
             'in Runtime setup. When the runtime is ready, send a follow-up.';
       } else if (requestingModel) {
         if (!cancelled) {
-          _failureDiagnostic = e is TimeoutException
-              ? 'Chat request timed out. Partial response discarded; saved messages retained.'
-              : 'Chat request failed. Partial response discarded; saved messages retained.';
+          _failureDiagnostic = switch (e) {
+            ModelStreamInterruptedFailure() => 'Chat reply interrupted. Incomplete reply discarded. Saved messages retained.',
+            TimeoutException() => 'Chat request timed out. Partial response discarded; saved messages retained.',
+            _ => 'Chat request failed. Partial response discarded; saved messages retained.',
+          };
           final provider = _provider;
           final automatic =
               provider is LocalModelProvider && provider.checkpointChat;
           error = switch (e) {
             ChatBridgeUpdateRequired() => ChatBridgeUpdateRequired.guidance,
+            ModelStreamInterruptedFailure() =>
+              'The reply ended early. Your message is saved. '
+                  'When the runtime is ready, send a follow-up.',
             ModelBusyFailure() =>
               'Your message is saved. ${ModelBusyFailure.guidance}',
             ModelRequestLimitFailure() when automatic => 'Your message is saved. The request exceeds the model context. Recent messages and project details count too. Send a smaller request.',

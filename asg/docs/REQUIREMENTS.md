@@ -44177,3 +44177,8 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     An interrupted Ask stream must retain the exact question and discard
     the unfinished answer. Confirm retry after reopening and refusal
     when the worker is busy or its model or device does not match.
+  - F15-MAC-R2/R3 and F17-MAC-I1 / #396. [#1687](https://github.com/arpit-it/ASG/pull/1687)
+    merged as 47e2f1ad with [interrupted-stream and live evidence](https://github.com/arpit-it/ASG/issues/396#issuecomment-8220308351).
+  - F17-MAC-I1 / #396. Explain when a chat stream ends before completion.
+    Confirm the saved question or message and show the action available
+    on that screen. Keep explicit Stop, timeout and limit outcomes distinct.

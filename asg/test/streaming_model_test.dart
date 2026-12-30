@@ -100,7 +100,16 @@ void main() {
         const LocalModelConfig(),
         client: sseClient(Stream.value(utf8.encode(wire))),
       );
-      await expectLater(provider.generate('Hi').join(), throwsStateError);
+      await expectLater(
+        provider.generate('Hi').join(),
+        throwsA(
+          ending.isEmpty
+              ? isA<ModelStreamInterruptedFailure>()
+              : isA<ModelOutputLimitFailure>(),
+        ),
+      );
+      expect(provider.completedResponseModel, isNull);
+      expect(provider.completedMetrics, isNull);
       await provider.cancel();
     }
   });

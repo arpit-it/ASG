@@ -252,9 +252,14 @@ void main() {
                 expect(client.streamed, isTrue);
                 expect(
                   controller.error,
-                  startsWith(
-                    retry.unexpectedEof ? 'Ask failed' : 'Ask stopped',
-                  ),
+                  retry.unexpectedEof
+                      ? allOf(
+                          contains('reply ended early'),
+                          contains('Your question is saved'),
+                          contains('Retry answer'),
+                          isNot(contains('discard me')),
+                        )
+                      : startsWith('Ask stopped'),
                 );
                 expected[AskStore.key] = AskStore.encode(controller.history);
               }
