@@ -32,8 +32,20 @@ class ConversationStore {
   ConversationStore.fromPreferences(SharedPreferences preferences)
     : this(PreferenceRecords(preferences));
   final RecordStorage records;
+
+  static const historyPrefix = 'studio.chat.v1.';
+
+  /// Only explicit opens refresh the snapshot. Writes and retries continue
+  /// to compare against the exact history that the original screen saw.
+  Future<void>? refreshHistory(String projectId) {
+    final storage = records;
+    return storage is ProjectChatHistoryStorage
+        ? storage.refreshProjectChatHistory('$historyPrefix$projectId')
+        : null;
+  }
+
   List<ChatMessage> load(String projectId) {
-    final raw = records.getString('studio.chat.v1.$projectId');
+    final raw = records.getString('$historyPrefix$projectId');
     if (raw == null) return [];
     final value = jsonDecode(raw);
     rejectDuplicateJsonMembers(raw);
@@ -46,7 +58,7 @@ class ConversationStore {
   ({List<ChatMessage> messages, String? record}) loadForUpdate(
     String projectId,
   ) {
-    final key = 'studio.chat.v1.$projectId';
+    final key = '$historyPrefix$projectId';
     final raw = records.getString(key);
     final messages = load(projectId); // Preserve injected load behavior.
     if (records.getString(key) != raw) throw const ConversationChanged();
@@ -65,7 +77,7 @@ class ConversationStore {
     required String? expectedRecord,
     ChatRequestConnection? promptConnection,
   }) async {
-    final key = 'studio.chat.v1.$projectId';
+    final key = '$historyPrefix$projectId';
     // A completed reply or a save retry belongs to the original request,
     // even if the project now uses a different connection.
     final expected = {key: expectedRecord, ...?promptConnection?._expected};
@@ -116,7 +128,7 @@ class ConversationStore {
     ChatRequestConnection connection,
   ) async {
     final expected = {
-      'studio.chat.v1.$projectId': acceptedRecord,
+      '$historyPrefix$projectId': acceptedRecord,
       ...connection._expected,
     };
     _checkCached(expected);
@@ -138,14 +150,14 @@ class ConversationStore {
     ChatRequestConnection connection,
   ) {
     _checkCached({
-      'studio.chat.v1.$projectId': acceptedRecord,
+      '$historyPrefix$projectId': acceptedRecord,
       ...connection._expected,
     });
   }
 
   Future<void> save(String projectId, List<ChatMessage> messages) async {
     if (!await records.setString(
-      'studio.chat.v1.$projectId',
+      '$historyPrefix$projectId',
       _encode(messages),
     )) {
       throw StateError('Conversation could not be saved.');

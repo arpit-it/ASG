@@ -13,6 +13,7 @@ import 'package:asg/models/model_connection_preset.dart';
 import 'package:asg/models/project.dart';
 import 'package:asg/services/conversation_store.dart';
 import 'package:asg/services/model_settings_store.dart';
+import 'package:asg/services/plan_approval_store.dart';
 import 'package:asg/services/studio_database.dart';
 import 'package:asg/views/model_chat.dart';
 import 'package:flutter/material.dart';
@@ -22,6 +23,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ask_controller_test.dart' show AskRecords, AskProvider, tick;
 import 'chat_diagnostics_test.dart' show project;
+
+class _PendingHistory extends AskRecords implements ProjectChatHistoryStorage {
+  final started = Completer<void>();
+  final finish = Completer<void>();
+
+  @override
+  Future<void> refreshProjectChatHistory(String key) {
+    started.complete();
+    return finish.future;
+  }
+}
 
 class AtomicChatRecords extends AskRecords implements ConditionalRecordStorage {
   Future<void> Function()? beforeCommit;
@@ -237,6 +249,40 @@ void main() {
           expect(controller.unsavedResponse?.content, 'Completed old response');
           expect(providers, 1);
         }
+        // The workspace reuses its original adapter when a chat is opened
+        // again. Refresh it without rebasing an already open writer.
+        final fresh = ChatController(
+          project,
+          openStore: () async => ConversationStore(native),
+          createProvider: (_) {
+            providers++;
+            throw StateError('Unexpected replay');
+          },
+        );
+        try {
+          await fresh.load();
+          expect(fresh.ready, isTrue);
+          expect(fresh.messages.map((m) => m.content), [
+            'Newer durable question',
+            'Newer durable answer',
+          ]);
+          if (boundary == 'response') {
+            await controller.load();
+            await controller.retrySavingResponse();
+            expect(
+              controller.unsavedResponse?.content,
+              'Completed old response',
+            );
+            expect(
+              controller.messages.single.content,
+              'Accepted original question',
+            );
+          } else {
+            expect(await controller.send('Still stale'), isFalse);
+          }
+        } finally {
+          fresh.dispose();
+        }
         expect({
           for (final row in await StoreRef<String, String>('records').find(db))
             row.key: row.value,
@@ -260,6 +306,149 @@ void main() {
         await root.delete(recursive: true);
       }
     });
+  }
+
+  test('native reopen refreshes only the selected history and never reuses stale Plan consent', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final root = await Directory.systemTemp.createTemp('asg-chat-reload-');
+    addTearDown(() => root.delete(recursive: true));
+    final db = await databaseFactoryIo.openDatabase('${root.path}/records.db');
+    addTearDown(db.close);
+    final native = await StudioDatabase.migrate(db, preferences);
+    final store = ConversationStore(native);
+    final context = PlanApprovalStore(native).contextFor(project);
+    List<ChatMessage> plan(String text) => [
+      const ChatMessage(role: 'user', content: 'Plan a weekly view'),
+      ChatMessage(role: 'assistant', content: text, planContext: context),
+    ];
+    await store.save(project.id, plan('Old draft'));
+    final approvalKey = 'studio.planApproval.v1.${project.id}';
+    final approval = jsonEncode({
+      'messageIndex': 1,
+      'content': 'Old draft',
+      'context': context,
+      'approved': true,
+      'recordedAt': '2026-12-30T00:00:00Z',
+    });
+    await native.setString(approvalKey, approval);
+    final controller = ChatController(
+      project,
+      openStore: () async => store,
+      createProvider: (_) => AskProvider()
+        ..stream.add('Fresh answer')
+        ..stream.close(),
+    );
+    addTearDown(controller.dispose);
+    await controller.load();
+    expect(controller.planApproved, isTrue);
+
+    final peer = ConversationStore(
+      await StudioDatabase.migrate(db, preferences),
+    );
+    // A peer can withdraw consent without replacing the Plan. An appended
+    // Discuss turn must not pair current messages with the cached grant.
+    final rows = StoreRef<String, String>('records');
+    await peer.save(project.id, [
+      ...plan('Old draft'),
+      const ChatMessage(role: 'user', content: 'New discussion'),
+    ]);
+    final decision = rows.record(approvalKey);
+    final revoked = approval.replaceFirst(
+      '"approved":true',
+      '"approved":false',
+    );
+    await decision.put(db, revoked);
+    await controller.load();
+    expect(controller.messages.last.content, 'New discussion');
+    expect(controller.planApproved, isFalse);
+    expect(controller.hasApproval, isFalse);
+    expect(controller.approvalError, isNull);
+    expect(await decision.get(db), revoked);
+
+    await decision.put(db, approval);
+    await controller.load();
+    expect(controller.planApproved, isTrue);
+    await decision.put(db, '{PRIVATE_DECISION');
+    await controller.load();
+    expect(controller.ready, isTrue);
+    expect(controller.messages.last.content, 'New discussion');
+    expect(controller.planApproved, isFalse);
+    expect(controller.canApprovePlan, isFalse);
+    expect(controller.approvalError, contains('could not be loaded'));
+    expect(controller.approvalError, isNot(contains('PRIVATE_DECISION')));
+    expect(await decision.get(db), '{PRIVATE_DECISION');
+
+    await decision.put(db, approval);
+    await peer.save(other.id, plan('Unrelated'));
+    await peer.save(project.id, plan('New draft'));
+    await controller.load();
+    expect(controller.latestPlan?.content, 'New draft');
+    expect(controller.planApproved, isFalse);
+    expect(controller.outdatedApproval, isTrue);
+    expect(native.getString(approvalKey), approval);
+    expect(store.load(other.id), isEmpty);
+    await expectLater(
+      native.refreshProjectChatHistory(approvalKey),
+      throwsArgumentError,
+    );
+    expect(await controller.send('Fresh question'), isTrue);
+    expect(controller.messages.map((m) => m.content), [
+      'Plan a weekly view',
+      'New draft',
+      'Fresh question',
+      'Fresh answer',
+    ]);
+
+    final row = StoreRef<String, String>('records')
+        .record('studio.chat.v1.${project.id}');
+    await row.put(db, '{PRIVATE_CORRUPT');
+    await controller.load();
+    expect(controller.ready, isFalse);
+    expect(controller.messages, isEmpty);
+    expect(controller.error, isNot(contains('PRIVATE_CORRUPT')));
+    expect(await controller.send('Blocked'), isFalse);
+    expect(await row.get(db), '{PRIVATE_CORRUPT');
+    await row.delete(db);
+    await controller.load();
+    expect(controller.ready, isTrue);
+    expect(controller.error, isNull);
+    expect(controller.messages, isEmpty);
+    expect(controller.planApproved, isFalse);
+    expect(await row.get(db), isNull);
+  });
+
+  for (final dispose in [true, false]) {
+    test(
+      'failed chat history refresh cannot publish cached data, dispose=$dispose',
+      () async {
+        final records = _PendingHistory();
+        final store = ConversationStore(records);
+        await store.save(project.id, const [
+          ChatMessage(role: 'user', content: 'Old cached question'),
+        ]);
+        final controller = ChatController(
+          project,
+          openStore: () async => store,
+        );
+        final pending = controller.load();
+        await records.started.future.timeout(const Duration(seconds: 2));
+        expect(controller.busy, isTrue);
+        expect(await controller.send('Blocked'), isFalse);
+        if (dispose) controller.dispose();
+        records.finish.completeError(StateError('PRIVATE_DETAILS'));
+        await pending;
+        expect(controller.messages, isEmpty);
+        expect(controller.ready, isFalse);
+        expect(
+          controller.error,
+          dispose ? isNull : contains('could not be loaded'),
+        );
+        expect(controller.error, isNot(contains('PRIVATE_DETAILS')));
+        expect(records.writes, 1);
+        if (!dispose) controller.dispose();
+      },
+    );
   }
 
   test('project snapshot survives deletion/reopen; other projects and global default remain separate', () async {

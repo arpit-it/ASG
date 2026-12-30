@@ -36,6 +36,11 @@ abstract interface class DiagnosticHistoryStorage implements RecordStorage {
   Future<void> refreshDiagnosticHistory(String key);
 }
 
+/// Re-read one project's chat and Plan decision without granting new consent.
+abstract interface class ProjectChatHistoryStorage implements RecordStorage {
+  Future<void> refreshProjectChatHistory(String key);
+}
+
 /// Re-read one advisory answer without refreshing its inputs or authorizing work.
 abstract interface class AdvisoryHistoryStorage implements RecordStorage {
   Future<void> refreshAdvisoryHistory(String key);

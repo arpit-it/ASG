@@ -484,9 +484,17 @@ class ChatController extends BaseController {
     busy = true;
     update();
     try {
+      if (isDisposed) return;
       final store = await _openStore();
+      if (isDisposed) return;
+      final refresh = store.refreshHistory(project.id);
+      if (refresh != null) {
+        await refresh;
+        if (isDisposed) return;
+      }
       final saved = store.loadForUpdate(project.id);
       if (isDisposed) return;
+      error = null;
       _store = store;
       _messages = saved.messages;
       _historyRecord = saved.record;
@@ -514,9 +522,16 @@ class ChatController extends BaseController {
         approvalError = null;
         _approvalOutcomeUncertain = false;
       } catch (_) {
+        _approval = null;
         approvalError = 'Plan approval could not be loaded. Saved evidence has not been overwritten.';
       }
     } catch (_) {
+      if (isDisposed) return;
+      // A failed explicit reload cannot leave the old snapshot actionable.
+      _store = null;
+      _historyRecord = null;
+      _messages = [];
+      _approval = null;
       error = 'Conversation could not be loaded. Saved data has not been overwritten.';
     } finally {
       busy = false;

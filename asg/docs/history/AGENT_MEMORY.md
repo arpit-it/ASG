@@ -30788,3 +30788,25 @@ remain open. These observations predate the pending Retry change.
   a single provider request. The cause of the original intermittent stall
   remains unconfirmed. Packaged lifecycle checks and #404 Plan and
   starter consent remain pending.
+
+## 30 December 2026 — #396 visible recovery and #404 chat reopen
+
+- [#1683](https://github.com/arpit-it/ASG/pull/1683) kept save retry within
+  reach in Ask and project chat. Review 6558904412 recorded COMMENTED on
+  bff3e4841fd52555f9e34cd65ecbbb3634fd066c against 1b4a5262. Run
+  52732368679 passed scope 163204823820, focused 163205253729,
+  Python 163207127165 and Flutter 163207127366. Signed merge
+  117909534fda5d57b46c1604cc5d27bec7e78766 matched tree
+  c52f52b0b4324541065b84a0101c07f29cb6b636. Main build 52733192634
+  passed job 163207636816. Local checks passed 37 VM, 30 Chrome, 202
+  companion and 102 policy cases, plus a signed macOS release build.
+  [Live probes](https://github.com/arpit-it/ASG/issues/396#issuecomment-8218338371)
+  on bff3e484 used Qwen3.8-27B-4bit on MLX/Metal. Both chats reopened
+  the original reply after two simulated save failures and one model
+  call apiece. Two reconnect cases, disposable Plan and Review passed.
+- F20-CH1 reproduced stale messages on reopen using two adapters on
+  one Sembast handle. Refreshing only the messages still showed a revoked
+  Plan approval. Read both rows together on open. Retain valid messages
+  when approval data is unreadable and block approval until recovery.
+  No original project or owner approval was changed. Packaged lifecycle,
+  physical reboot and separate #404 Plan and starter consent remain open.
