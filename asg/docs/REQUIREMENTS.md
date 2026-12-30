@@ -44201,3 +44201,9 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     reconnects immediately must preserve the original startup deadline.
     Keep dispatch blocked until verification. Retry may start a fresh
     interval. Stop and genuine worker replacement retain priority.
+  - F15-MAC-R3 / #396. [#1691](https://github.com/arpit-it/ASG/pull/1691)
+    merged as 294d0837. See [startup deadline checks](https://github.com/arpit-it/ASG/issues/396#issuecomment-8222378090).
+  - F15-MAC-R3 / #396. After a complete loss of control, keep the
+    original startup deadline if ASG authenticates the same launch.
+    Invalidate old controls and health results. A new launch gets its
+    own full interval. Preserve deliberate Stop and explicit Retry.

@@ -104,7 +104,11 @@ class RuntimeRecoveryController extends BaseController {
 
   Timer? _timer;
   StreamSubscription<void>? _stop;
-  ({Object? worker, DateTime expires})? _deadline;
+  ({Object? launch, DateTime expires})? _deadline;
+
+  // Hosts without separate launch observations retain per-worker deadlines.
+  Object? _launchOf(Object? worker) =>
+      worker is ManagedRuntimeObservation ? worker.launch : worker;
   bool _managed(Uri endpoint) =>
       const {'127.0.0.1', 'localhost', '::1'}.contains(endpoint.host) &&
       endpoint.port == 8765;
@@ -299,13 +303,13 @@ class RuntimeRecoveryController extends BaseController {
     _lastHealthy = null;
     // A restored worker can exit during loading. Give its replacement a
     // full interval without extending the deadline on each status poll.
-    final worker = service.serviceIdentity;
+    final launch = _launchOf(service.serviceIdentity);
     final time = now();
     final previous = _deadline;
-    final expires = previous != null && identical(previous.worker, worker)
+    final expires = previous != null && identical(previous.launch, launch)
         ? previous.expires
         : time.add(timeout);
-    _deadline = (worker: worker, expires: expires);
+    _deadline = (launch: launch, expires: expires);
     if (!time.isBefore(expires)) {
       _error(_startupTimeout);
     } else {
@@ -350,7 +354,7 @@ class RuntimeRecoveryController extends BaseController {
       final deadline = phase == RecoveryPhase.loading ? _deadline : null;
       bool startupExpired() {
         if (deadline == null ||
-            !identical(deadline.worker, worker) ||
+            !identical(deadline.launch, _launchOf(worker)) ||
             now().isBefore(deadline.expires)) {
           return false;
         }
@@ -387,7 +391,7 @@ class RuntimeRecoveryController extends BaseController {
         if (latest != null &&
             host.ownsProcess &&
             deadline != null &&
-            identical(deadline.worker, worker) &&
+            identical(deadline.launch, _launchOf(worker)) &&
             _sameConnection(observed, latest.config)) {
           _verified = null;
           _set(RecoveryPhase.loading, 'Rechecking saved model…');
