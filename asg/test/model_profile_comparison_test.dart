@@ -154,7 +154,16 @@ void main() {
                       profileNotes: testNotes,
                     ),
                   ),
-                  preset('Legacy'),
+                  ModelConnectionPreset(
+                    name: 'Legacy',
+                    config: const LocalModelConfig(model: 'Legacy-model'),
+                    profileNotes: currentNotes == null
+                        ? null
+                        : ModelProfileNotes(
+                            contextTokens: currentNotes.contextTokens,
+                          ),
+                    testObservation: preset('Legacy').testObservation,
+                  ),
                 ],
               ),
             ),
@@ -210,7 +219,25 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.text('Saved chat output limit is 1536 tokens.'),
-        findsNWidgets(2),
+        findsOneWidget,
+      );
+      final managed = find.ancestor(
+        of: find.text('Snapshot'),
+        matching: find.byType(Card),
+      );
+      expect(
+        find.descendant(
+          of: managed,
+          matching: find.textContaining('remaining checkpoint context'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: managed,
+          matching: find.textContaining('lower the chat limit'),
+        ),
+        findsNothing,
       );
       expect(
         find.textContaining('leaves no room for a prompt'),
