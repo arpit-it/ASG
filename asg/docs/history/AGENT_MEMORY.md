@@ -30550,3 +30550,25 @@ remain open. These observations predate the pending Retry change.
   correcting either a saved model ID or a checkpoint path. Retrying the
   connection must leave the question untouched. Only an explicit answer
   retry may send the request.
+
+## 30 December 2026 — #396 recovery after Stop and delayed readiness
+
+- #1672 head 03df9b45 against fbd45801 received fresh review 6556385671
+  (COMMENTED). CI 52695613337 passed scope 163082560320, focused tests
+  163083017560, Flutter 163084112284 and Python 163084112304. Signed
+  merge 77b133fb matched tree 2521b476. Main builds 52696200157 passed
+  job 163084486916. See [startup and reconnect evidence](https://github.com/arpit-it/ASG/issues/396#issuecomment-8212581902).
+  A retired worker releases manual Start. Confirmed peer Stop and an
+  unexpected process exit now have different outcomes.
+- On 03df9b45 all 23 opt-in inference cases across 15 files passed in
+  16m48s on the same Qwen3.8-27B-4bit MLX/Metal worker. Ask reopened a
+  4,212-token answer after one request. Both saved identity corrections
+  required an explicit answer retry. The six strict MLX probes and four
+  installed Flutter SDK checks passed. See the [case matrix and log hashes](https://github.com/arpit-it/ASG/issues/396#issuecomment-8212837832).
+- F15-MAC-R2/R3. On 77b133fb a pending startup check could admit chat at
+  the deadline. A timed-out manual restart after Stop could display
+  Stopped while the app still owned the process. Recheck elapsed time
+  before dispatch and show the available actions while recovery is
+  paused. The boundary tests use a controlled clock. Packaged timeout,
+  physical reboot and consent for the restored #404 Plan and starter
+  remain open.

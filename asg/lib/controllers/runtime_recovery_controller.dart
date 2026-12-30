@@ -28,6 +28,7 @@ enum RecoveryPhase {
   ready,
   busy,
   stopped,
+  paused,
   error,
 }
 
@@ -71,7 +72,18 @@ class RuntimeRecoveryController extends BaseController {
     if (active) {
       _set(RecoveryPhase.starting, 'Starting selected runtime…');
     } else if (_stopped) {
-      _set(RecoveryPhase.stopped, 'Stopped. Use runtime setup to start again.');
+      // A previous Stop still blocks automatic recovery. A failed manual
+      // restart can nevertheless leave an unverified process to manage.
+      if (host.ownsProcess && phase == RecoveryPhase.starting) {
+        _set(
+          RecoveryPhase.paused,
+          service.serviceIdentity == null
+              ? 'Automatic recovery paused. In runtime setup, use Refresh status or Stop runtime.'
+              : 'Automatic recovery paused. In runtime setup, use Connect & save when ready or Stop runtime.',
+        );
+      } else {
+        _showStopped();
+      }
     } else {
       _set(RecoveryPhase.checking, 'Checking local runtime…');
       unawaited(check());
@@ -213,7 +225,7 @@ class RuntimeRecoveryController extends BaseController {
     _stop = service.stopRequests.listen((_) {
       _generation++;
       _stopped = true;
-      _set(RecoveryPhase.stopped, 'Stopped. Use runtime setup to start again.');
+      _showStopped();
     });
     _timer = Timer.periodic(interval, (_) => unawaited(check()));
     unawaited(check());
@@ -227,6 +239,9 @@ class RuntimeRecoveryController extends BaseController {
     message = detail;
     update();
   }
+
+  void _showStopped() =>
+      _set(RecoveryPhase.stopped, 'Stopped. Use runtime setup to start again.');
 
   void _error(String reason) => _set(RecoveryPhase.error, reason);
 
@@ -277,6 +292,9 @@ class RuntimeRecoveryController extends BaseController {
     await check();
   }
 
+  static const _startupTimeout =
+      'Runtime startup timed out. Check setup, stop or retry.';
+
   void _loading() {
     _lastHealthy = null;
     // A restored worker can exit during loading. Give its replacement a
@@ -289,14 +307,18 @@ class RuntimeRecoveryController extends BaseController {
         : time.add(timeout);
     _deadline = (worker: worker, expires: expires);
     if (!time.isBefore(expires)) {
-      _error('Runtime startup timed out. Check setup, stop or retry.');
+      _error(_startupTimeout);
     } else {
       _set(RecoveryPhase.loading, 'Loading saved model…');
     }
   }
 
   Future<void> check() {
-    if (_manual || _stopped || isDisposed) return Future.value();
+    if (_manual || isDisposed) return Future.value();
+    if (_stopped) {
+      if (phase == RecoveryPhase.paused && !host.ownsProcess) _showStopped();
+      return Future.value();
+    }
     return _pending ??= _check().whenComplete(() => _pending = null);
   }
 
@@ -323,6 +345,19 @@ class RuntimeRecoveryController extends BaseController {
         return;
       }
       final worker = service.serviceIdentity;
+      // Bound the poll completing startup, not fresh checks after a timeout
+      // or the next worker's readiness on the same endpoint.
+      final deadline = phase == RecoveryPhase.loading ? _deadline : null;
+      bool startupExpired() {
+        if (deadline == null ||
+            !identical(deadline.worker, worker) ||
+            now().isBefore(deadline.expires)) {
+          return false;
+        }
+        _error(_startupTimeout);
+        return true;
+      }
+
       final saved = settings.loadForUpdate();
       final config = saved.config;
       final observed = (
@@ -416,6 +451,7 @@ class RuntimeRecoveryController extends BaseController {
           _set(RecoveryPhase.busy, 'Local model busy.');
           return;
         }
+        if (startupExpired()) return;
         if (!ready) {
           _set(RecoveryPhase.connecting, 'Verifying model inventory…');
           if (!valid()) return;
@@ -434,6 +470,7 @@ class RuntimeRecoveryController extends BaseController {
             return;
           }
         }
+        if (startupExpired()) return;
         _verified = observed;
         _attempted = false;
         _deadline = null;
