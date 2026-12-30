@@ -492,6 +492,70 @@ void main() {
     },
   );
 
+  for (final mode in ['saved', 'reading earlier', 'save failed']) {
+    testWidgets('Ask transcript after a delayed write, $mode', (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final records = AskRecords();
+      final provider = AskProvider()
+        ..completedResponseModel = LocalModelConfig.defaultModel;
+      final controller = AskController(
+        AskStore(records),
+        createProvider: (_) => provider,
+      );
+      await tester.pumpWidget(
+        MaterialApp(home: AskScreen(controller: controller)),
+      );
+      final field = find.byType(TextField);
+      await tester.enterText(field, 'Explain streams');
+      await tester.tap(find.text('Ask model'));
+      await tester.pump();
+      await tester.pump();
+      provider.stream.add('A line of Markdown.\n\n' * 16 + '**Last line**');
+      await tester.pump();
+      await tester.pump();
+      final position = tester
+          .widget<ListView>(find.byType(ListView))
+          .controller!
+          .position;
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pump();
+      final readingEarlier = mode == 'reading earlier';
+      if (readingEarlier) {
+        position.jumpTo(position.pixels - 500);
+        await tester.pump();
+      }
+      final offset = position.pixels;
+      final composer = tester.getBottomLeft(field);
+      if (mode == 'save failed') records.failWrite = 2;
+      final write = records.gate = Completer<void>();
+      await provider.stream.close();
+      await tester.pump();
+      await tester.pump();
+      expect(controller.saving, isTrue);
+      write.complete();
+      await tester.pumpAndSettle();
+
+      expect(controller.busy, isFalse);
+      if (mode == 'save failed') {
+        expect(controller.unsavedAnswer, endsWith('**Last line**'));
+        expect(find.text('Retry saving').hitTestable(), findsOneWidget);
+      } else {
+        expect(controller.messages.last.content, endsWith('**Last line**'));
+      }
+      expect(provider.prompts, hasLength(1));
+      expect(tester.getBottomLeft(field).dy, closeTo(composer.dy, 1));
+      if (readingEarlier) {
+        expect(position.pixels, closeTo(offset, 1));
+      } else {
+        expect(position.extentAfter, lessThan(1));
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets(
     'Ask Stop remains reachable without scrolling through a long stream',
     (tester) async {
