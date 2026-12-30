@@ -26,6 +26,108 @@ import 'package:asg/views/studio_home.dart';
 import 'ask_controller_test.dart' show AskRecords, AskProvider;
 
 void main() {
+  for (final mode in [
+    'command',
+    'control',
+    'button',
+    'stop',
+    'moved',
+    'covered',
+    'failed save',
+    'disposed',
+  ]) {
+    testWidgets('Ask keyboard follow-up after reply: $mode', (tester) async {
+      final records = AskRecords();
+      final provider = AskProvider();
+      final controller = AskController(
+        AskStore(records),
+        createProvider: (_) => provider,
+      );
+      final other = FocusNode();
+      addTearDown(other.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Column(
+            children: [
+              Focus(focusNode: other, child: const SizedBox.shrink()),
+              Expanded(child: AskScreen(controller: controller)),
+            ],
+          ),
+        ),
+      );
+      final field = find.byType(TextField);
+      final editor = tester.widget<EditableText>(
+        find.descendant(of: field, matching: find.byType(EditableText)),
+      );
+      await tester.enterText(field, 'What is a Row?');
+      if (mode == 'button') {
+        await tester.tap(find.text('Ask model'));
+      } else {
+        final modifier = mode == 'control'
+            ? LogicalKeyboardKey.controlLeft
+            : LogicalKeyboardKey.metaLeft;
+        await tester.sendKeyDownEvent(modifier);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.sendKeyUpEvent(modifier);
+      }
+      await tester.pump();
+      await tester.pump();
+      expect(controller.busy, isTrue);
+      expect(tester.widget<TextField>(field).enabled, isFalse);
+      provider.stream.add('A horizontal layout.');
+      await tester.pump();
+      if (mode == 'stop') {
+        await tester.tap(find.text('Stop'));
+        await tester.pumpAndSettle();
+        addTearDown(provider.stream.close);
+        expect(controller.canRetryAnswer, isTrue);
+        expect(editor.focusNode.hasFocus, isFalse);
+        expect(provider.prompts, hasLength(1));
+        return;
+      }
+      final write = records.gate = Completer<void>();
+      if (mode == 'failed save') records.failWrite = 2;
+      await provider.stream.close();
+      await tester.pump();
+      expect(controller.saving, isTrue);
+      if (mode == 'moved') {
+        other.requestFocus();
+        await tester.pump();
+        expect(other.hasPrimaryFocus, isTrue);
+      }
+      if (mode == 'covered') {
+        Navigator.of(tester.element(field)).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('Other page')),
+          ),
+        );
+        await tester.pump();
+      }
+      if (mode == 'disposed') await tester.pumpWidget(const SizedBox.shrink());
+      write.complete();
+      await tester.pumpAndSettle();
+      if (mode == 'command' || mode == 'control') {
+        expect(editor.focusNode.hasPrimaryFocus, isTrue);
+        // Enter through the active keyboard connection, without tapping the field.
+        tester.testTextInput.enterText('And a Column?');
+        await tester.pump();
+        expect(editor.controller.text, 'And a Column?');
+      } else if (mode == 'button') {
+        expect(editor.focusNode.hasFocus, isFalse);
+      } else if (mode == 'moved') {
+        expect(other.hasPrimaryFocus, isTrue);
+      } else if (mode == 'covered') {
+        expect(find.text('Other page'), findsOneWidget);
+        expect(editor.focusNode.hasFocus, isFalse);
+      } else if (mode == 'failed save') {
+        expect(find.text('Retry saving'), findsOneWidget);
+        expect(editor.focusNode.hasFocus, isFalse);
+      }
+      expect(provider.prompts, hasLength(1));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   const retained = ModelConnectionPreset(
     name: 'Coding',
     config: LocalModelConfig(
