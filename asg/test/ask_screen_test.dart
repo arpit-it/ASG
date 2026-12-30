@@ -83,7 +83,34 @@ void main() {
             MaterialApp(home: AskScreen(controller: controller)),
           );
           final field = find.byType(TextField);
-          await tester.enterText(field, 'Keep this draft');
+          await tester.showKeyboard(field);
+          final editor = tester.widget<EditableText>(find.byType(EditableText));
+          const composing = TextEditingValue(
+            text: 'Keep this dr',
+            selection: TextSelection.collapsed(offset: 12),
+            composing: TextRange(start: 10, end: 12),
+          );
+          // Composition can start between a rebuild and the key event.
+          tester.testTextInput.updateEditingValue(composing);
+          await tester.sendKeyDownEvent(modifier);
+          final handled = await tester.sendKeyDownEvent(enter);
+          await tester.sendKeyUpEvent(enter);
+          await tester.sendKeyUpEvent(modifier);
+          await tester.pump();
+          expect(provider.prompts, isEmpty);
+          expect(records.writes, 0);
+          expect(handled, isFalse);
+          expect(editor.controller.value, composing);
+          expect(editor.focusNode.hasPrimaryFocus, isTrue);
+          tester.testTextInput.updateEditingValue(
+            const TextEditingValue(
+              text: 'Keep this draft',
+              selection: TextSelection.collapsed(offset: 15),
+              composing: TextRange.collapsed(15),
+            ),
+          );
+          await tester.pump();
+          expect(controller.busy, isFalse);
 
           // Adding a modifier while holding Return must not send the draft.
           await tester.sendKeyDownEvent(enter);
@@ -116,7 +143,8 @@ void main() {
           await tester.sendKeyUpEvent(modifier);
           await tester.pump();
           await tester.pump();
-          expect(provider.prompts, hasLength(1));
+          expect(provider.prompts.single, contains('Keep this draft'));
+          expect(records.writes, 1);
           expect(controller.messages.single.content, 'Keep this draft');
           provider.stream.add('Saved.');
           await provider.stream.close();
@@ -169,6 +197,12 @@ void main() {
       );
       await tester.enterText(field, 'What is a Row?');
       if (mode == 'button') {
+        tester.testTextInput.updateEditingValue(
+          editor.controller.value.copyWith(
+            composing: const TextRange(start: 10, end: 13),
+          ),
+        );
+        await tester.pump();
         await tester.tap(find.text('Ask model'));
       } else {
         final modifier = mode == 'control'
