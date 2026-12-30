@@ -400,11 +400,20 @@ class _ModelChatState extends State<ModelChat> {
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {
-          // Keep the composer fixed when there is room; scroll the entire screen
-          // when the keyboard or enlarged text leaves insufficient vertical space.
+          // Let the composer scroll with history when vertical space is tight.
+          // Keep Stop outside that scroll even as the draft grows.
           final compact =
               constraints.maxHeight <
               520 * MediaQuery.textScalerOf(context).scale(1);
+          final status = controller.busy
+              ? GenerationStatusView(
+                  phase: controller.phase,
+                  label: controller.phase == GenerationPhase.applying
+                      ? 'Saving response…'
+                      : null,
+                  onStop: controller.cancelGeneration,
+                )
+              : null;
           final content = Column(
             children: [
               Padding(
@@ -437,15 +446,7 @@ class _ModelChatState extends State<ModelChat> {
                 ),
               ),
               if (compact) history(true) else Expanded(child: history(false)),
-              if (controller.busy)
-                GenerationStatusView(
-                  phase: controller.phase,
-                  label: controller.phase == GenerationPhase.applying
-                      ? 'Saving response…'
-                      : null,
-                  onStop: controller.cancelGeneration,
-                ),
-
+              if (!compact && status != null) status,
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: Row(
@@ -477,12 +478,22 @@ class _ModelChatState extends State<ModelChat> {
               ),
             ],
           );
-          return compact
-              ? SingleChildScrollView(
+          if (!compact) return content;
+          return Column(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
                   controller: _historyScroll,
                   child: content,
-                )
-              : content;
+                ),
+              ),
+              if (status != null)
+                ConstrainedBox(
+                  constraints: constraints.loosen(),
+                  child: status,
+                ),
+            ],
+          );
         },
       ),
     ),

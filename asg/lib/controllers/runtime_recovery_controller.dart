@@ -382,6 +382,17 @@ class RuntimeRecoveryController extends BaseController {
             _sameConnection(refused, latest.config)) {
           return false;
         }
+        // A chat-only edit invalidates this poll, but the same worker still
+        // owes its first verification within the original startup deadline.
+        if (latest != null &&
+            host.ownsProcess &&
+            deadline != null &&
+            identical(deadline.worker, worker) &&
+            _sameConnection(observed, latest.config)) {
+          _verified = null;
+          _set(RecoveryPhase.loading, 'Rechecking saved model…');
+          return false;
+        }
         // A chat preference save retires this poll, but the same managed
         // model has already loaded. Keep that fact for Retry, never dispatch.
         _connectionChanged(
