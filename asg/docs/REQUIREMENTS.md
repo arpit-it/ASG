@@ -44188,3 +44188,10 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     leave Command or Control with Return or keypad Enter to the input
     method. Save and send only on an explicit action after the text is
     committed, or when the user presses the Ask model button.
+  - F17-MAC-I1 / #396. [#1689](https://github.com/arpit-it/ASG/pull/1689)
+    merged as 85bfe89f. See [Ask and stream recovery evidence](https://github.com/arpit-it/ASG/issues/396#issuecomment-8221446399).
+  - F15-MAC-R3 / #396. Keep a long reply connected after one missed
+    status from an otherwise ready worker. Retire stale readiness and
+    recheck the same worker once. Preserve Stop, loading deadlines and
+    the 30-second grace period. Distinguish grace expiry from a Stop
+    reply across restart without storing prompts or control material.

@@ -14,7 +14,12 @@ import 'package:flutter_test/flutter_test.dart';
 const _grace = Duration(seconds: 9);
 const _python = '/usr/bin/python3';
 
-Future<void> _client(String root, int port, {required bool launch}) async {
+Future<bool> _client(
+  String root,
+  int port, {
+  required bool launch,
+  required bool missStatus,
+}) async {
   final client = ManagedRuntimeNative(
     port,
     () async => Directory(root),
@@ -28,21 +33,37 @@ Future<void> _client(String root, int port, {required bool launch}) async {
   }
   final worker = client.identity;
   if (worker == null) throw StateError('No managed worker');
-  if (!launch) {
-    await Future<void>.delayed(_grace + const Duration(seconds: 1));
-    if (client.loading || !identical(client.identity, worker)) {
-      throw StateError('Restored worker did not stay ready');
-    }
-  }
+  if (launch) return true;
+  if (missStatus) await File('$root/miss-status').create(exclusive: true);
+  await Future<void>.delayed(_grace + const Duration(seconds: 1));
+  // A missed poll retires prior admission even on successful reconnection.
+  return client.ownsProcess &&
+      !client.loading &&
+      (missStatus
+          ? !identical(client.identity, worker)
+          : identical(client.identity, worker));
 }
 
 // Exiting the isolate drops its periodic timer without sending Stop.
-Future<void> _window(String root, int port, {required bool launch}) =>
-    Isolate.run(() => _client(root, port, launch: launch));
+Future<bool> _window(
+  String root,
+  int port, {
+  required bool launch,
+  bool missStatus = false,
+}) => Isolate.run(
+  () => _client(root, port, launch: launch, missStatus: missStatus),
+);
 
 void main() {
+  _streamTest(missStatus: false);
+  _streamTest(missStatus: true);
+}
+
+void _streamTest({required bool missStatus}) {
   test(
-    'an active stream survives reconnect but cannot keep an abandoned worker alive',
+    missStatus
+        ? 'an active stream survives one missed ready status and expires on exit'
+        : 'an active stream survives reconnect but cannot keep an abandoned worker alive',
     () async {
       final root = await Directory.systemTemp.createTemp('asg-stream-');
       addTearDown(() => root.delete(recursive: true));
@@ -62,6 +83,17 @@ from pathlib import Path
 root = Path(__file__).parent
 sys.path.insert(0, str(root))
 from qwen_server import create_handler, _managed_control, _ManagedAppLifetime
+
+# Drop one authenticated status before extending the lifetime. The listener
+# and generation stay available. Stop always goes through the real handler.
+contact = _ManagedAppLifetime.contact
+def miss_once(self, *, stopping):
+    marker = root / 'miss-status'
+    if not stopping and marker.exists():
+        marker.unlink()
+        return False
+    return contact(self, stopping=stopping)
+_ManagedAppLifetime.contact = miss_once
 
 class Output:
     kind = 'mlx'
@@ -144,8 +176,15 @@ server.serve_forever()
       addTearDown(subscription.cancel);
       await first.future.timeout(const Duration(seconds: 4));
       await Future<void>.delayed(const Duration(seconds: 2));
-      await _window(root.path, port, launch: false);
+      final monitored = await _window(
+        root.path,
+        port,
+        launch: false,
+        missStatus: missStatus,
+      );
+      expect(await File('${root.path}/miss-status').exists(), isFalse);
       expect(closed.isCompleted, isFalse);
+      expect(monitored, isTrue);
 
       // The original deadline has passed. Keep consuming the same stream
       // through the new grace period without any further app contacts.
@@ -160,6 +199,37 @@ server.serve_forever()
         port,
       );
       await released.close();
+      final directory = '${root.path}/managed-$port';
+      final current = File('$directory/lifetime.jsonl');
+      final lines = await current.readAsLines();
+      expect(lines, hasLength(2));
+      final end = jsonDecode(lines.last) as Map<String, dynamic>;
+      expect(end['reason'], 'grace_expired');
+      expect(end['last_status_ms'], isA<int>());
+
+      if (missStatus) {
+        // The next launch rotates the expired worker's record. A signed
+        // Stop of its replacement must leave that observation intact.
+        await _window(root.path, port, launch: true);
+        final replacement = ManagedRuntimeNative(
+          port,
+          () async => root,
+          (_) {},
+          () {},
+        );
+        await replacement.restoreOwnership();
+        await replacement.stop();
+        final previous = File('$directory/lifetime-previous.jsonl');
+        expect(await previous.readAsLines(), lines);
+        // The worker sends its reply before writing the observation.
+        final wait = Stopwatch()..start();
+        while ((await current.readAsLines()).length < 2 &&
+            wait.elapsed < const Duration(seconds: 2)) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        final stop = jsonDecode((await current.readAsLines()).last);
+        expect(stop['reason'], 'stop_reply_sent');
+      }
     },
     skip: !Platform.isMacOS && !Platform.isLinux,
     timeout: const Timeout(Duration(seconds: 45)),
