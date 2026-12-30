@@ -44170,3 +44170,10 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     can retry a failed connection. Ignore a queued Retry while the route
     is covered or closing, after recovery or after the runtime owner changes.
     A fresh Retry must work when the user returns to the error.
+  - F15-MAC-R3 / #396. [#1686](https://github.com/arpit-it/ASG/pull/1686)
+    merged as 5fe15f0c with [active-screen Retry evidence](https://github.com/arpit-it/ASG/issues/396#issuecomment-8219496891).
+  - F15-MAC-R2/R3 and F17-MAC-I1 / #396. Verify one active response
+    across managed reconnection and expiry after the last client leaves.
+    An interrupted Ask stream must retain the exact question and discard
+    the unfinished answer. Confirm retry after reopening and refusal
+    when the worker is busy or its model or device does not match.

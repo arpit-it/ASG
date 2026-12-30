@@ -30853,3 +30853,24 @@ remain open. These observations predate the pending Retry change.
   runtime from hidden or closing screens. Home and Runtime setup now check
   the route, runtime owner and error state before retrying. Packaged timeout,
   physical shortcuts, reboot and separate #404 Plan and starter consent remain open.
+
+## 30 December 2026 — #396 reconnecting and recovering interrupted responses
+
+- [#1686](https://github.com/arpit-it/ASG/pull/1686) restricted runtime
+  Retry to the active Home or setup screen. Fresh review 6559428974 was
+  COMMENTED on f4598a08b7534560c3be4f78caffe3b3b7aa26ce against 8ab9e8a2.
+  Run 52740028892 passed scope 163230631643, focused tests 163231213843,
+  Flutter 163232489989 and Python 163232490000. Signed merge
+  5fe15f0cc1c2befcd1ee31efbf15cf6cd14d4840 matched tree
+  8bd336207216a9915ae5467a1711d95e9486c592. Main build 52740759678
+  passed job 163233138959. [Three live reconnect checks and disposable process results](https://github.com/arpit-it/ASG/issues/396#issuecomment-8219496891)
+  included a second client returning after 21.251 seconds. The test worker
+  released its listener 29.291 seconds after that client exited.
+- F15-MAC-R2/R3. Run the native client and actual streaming handler
+  with a simulated backend and nine-second fixture grace period. Check
+  the same stream across reconnect, eventual closure and port reuse.
+- F17-MAC-I1. End the first supplied stream without a completion event.
+  Verify that a partial draft cannot survive, including across a database
+  reopen, and only an explicit retry can save the full answer. The cause
+  of the earlier live worker exit remains unknown. Packaged delayed startup,
+  physical input, reboot and separate Plan and starter consent remain open.

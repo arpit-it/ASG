@@ -60,7 +60,7 @@ Future<void> _waitForRetry(
           health.model != liveModelId ||
           health.loadedDevice != LoadedRuntimeDevice.mlxMetal ||
           (!health.idle && !health.requestActive)) {
-        throw StateError('Cannot verify the Ask worker after Stop.');
+        throw StateError('Cannot verify the Ask worker before retry.');
       }
       if (health.idle) {
         await checkSourceRequestLiveReadiness(
@@ -71,7 +71,7 @@ Future<void> _waitForRetry(
       }
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }
-    throw StateError('Ask worker did not return to idle after Stop.');
+    throw StateError('Ask worker did not return to idle before retry.');
   } finally {
     connection.close();
   }
@@ -79,7 +79,16 @@ Future<void> _waitForRetry(
 
 enum _Session { initial, retry, verify }
 
-enum _Retry { sameSession, afterReopen }
+enum _Retry {
+  sameSession(),
+  afterReopen(reopen: true),
+  afterEof(unexpectedEof: true),
+  afterEofAndReopen(unexpectedEof: true, reopen: true);
+
+  const _Retry({this.unexpectedEof = false, this.reopen = false});
+  final bool unexpectedEof;
+  final bool reopen;
+}
 
 enum _Sample { short, longInput, longOutput, followUp }
 
@@ -140,7 +149,7 @@ void main() {
     var answer = '';
     for (final session in [
       _Session.initial,
-      if (retry == _Retry.afterReopen) _Session.retry,
+      if (retry?.reopen == true) _Session.retry,
       _Session.verify,
     ]) {
       final initial = session == _Session.initial;
@@ -208,7 +217,7 @@ void main() {
           expect(controller.ready, isTrue);
           expect(controller.error, isNull);
           if (session != _Session.verify) {
-            var stopped = false;
+            var sawPartial = false;
             controller.addListener(() {
               // Provider cleanup clears telemetry after saving the answer.
               if (controller.unsavedReply != null) {
@@ -218,11 +227,11 @@ void main() {
               }
               if (initial &&
                   retry != null &&
-                  !stopped &&
+                  !sawPartial &&
                   controller.draft.isNotEmpty) {
                 expect(liveProvider.completedResponseModel, isNull);
-                stopped = true;
-                controller.stop();
+                sawPartial = true;
+                if (!retry.unexpectedEof) controller.stop();
                 return;
               }
               if (controller.draft.isNotEmpty && controller.draft != answer) {
@@ -239,9 +248,14 @@ void main() {
               allowedRequests = 1;
               expect(await controller.send(question), isTrue);
               if (retry != null) {
-                expect(stopped, isTrue);
+                expect(sawPartial, isTrue);
                 expect(client.streamed, isTrue);
-                expect(controller.error, startsWith('Ask stopped'));
+                expect(
+                  controller.error,
+                  startsWith(
+                    retry.unexpectedEof ? 'Ask failed' : 'Ask stopped',
+                  ),
+                );
                 expected[AskStore.key] = AskStore.encode(controller.history);
               }
             }
@@ -261,7 +275,7 @@ void main() {
               await checkRows(db);
               // Both finally blocks run before reconstructing the controller
               // and rechecking the pending question from disk.
-              if (initial && retry == _Retry.afterReopen) continue;
+              if (initial && retry.reopen) continue;
               try {
                 await _waitForRetry(settings, createMetadataClient);
               } catch (_) {
@@ -388,6 +402,7 @@ void main() {
   http.Response suppliedStream(
     List<String> chunks, {
     _Sample sample = _Sample.short,
+    bool truncated = false,
   }) {
     final wire = chunks
         .map(
@@ -412,7 +427,7 @@ void main() {
           })}\n\n'
         : '';
     return http.Response(
-      '$wire${terminal}data: [DONE]\n\n',
+      truncated ? wire : '$wire${terminal}data: [DONE]\n\n',
       200,
       headers: {
         'content-type': 'text/event-stream',
@@ -480,6 +495,10 @@ void main() {
         final partial = firstBody == null && retry != null;
         firstBody ??= request.body;
         expect(request.body == firstBody, isTrue);
+        if (partial && retry.unexpectedEof) {
+          // The first delta arrives, then the worker disappears before DONE.
+          return suppliedStream(['discard me'], truncated: true);
+        }
         final chunks = partial ? ['discard me', 'late text'] : reply;
         return suppliedStream(chunks, sample: sample);
       }),
@@ -667,9 +686,10 @@ void main() {
   });
 
   for (final retry in _Retry.values) {
-    final suffix = retry == _Retry.afterReopen ? ' across database close' : '';
+    final cause = retry.unexpectedEof ? 'unexpected EOF' : 'Stop';
+    final suffix = retry.reopen ? ' across database close' : '';
     test(
-      'Ask Stop waits for idle and rechecks readiness before one retry and reopen$suffix',
+      'Ask $cause waits for idle and rechecks readiness before one retry and reopen$suffix',
       () async {
         final paths = <String>[];
         await supplied(paths, retry: retry);
@@ -690,7 +710,7 @@ void main() {
       'wrong-model',
       'busy',
     ]) {
-      test('Ask Stop refuses $mode without retry$suffix', () async {
+      test('Ask $cause refuses $mode without retry$suffix', () async {
         final paths = <String>[];
         await expectLater(
           supplied(paths, retry: retry, retryMode: mode),
