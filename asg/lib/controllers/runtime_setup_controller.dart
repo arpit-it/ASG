@@ -93,8 +93,12 @@ class RuntimeSetupController extends BaseController {
 
   bool get managedLoading =>
       recovery?.service.serviceLoading == true || recovery?.loading == true;
-  String? _error;
-  String? get error => _error;
+  ({String message, bool draftOnly})? _problem;
+  String? get error => _problem?.message;
+  set _error(String? message) {
+    _problem = message == null ? null : (message: message, draftOnly: false);
+  }
+
   String _runtimeStatus = 'Choose local model files or download a repository.';
   String? _probeStatus;
   String get _status => _probeStatus ?? _runtimeStatus;
@@ -158,9 +162,21 @@ class RuntimeSetupController extends BaseController {
     update();
   }
 
+  // Only refusals before a save depend solely on the submitted draft.
+  void _refuseConnectionDraft(String message) {
+    _status = 'Project chat connection unchanged.';
+    _problem = (message: message, draftOnly: true);
+  }
+
   void connectionDraftChanged() {
-    if (isDisposed || busy || _probeStatus == null) return;
-    _probe.connectionDraftChanged();
+    if (isDisposed || busy) return;
+    if (_problem?.draftOnly == true) {
+      _error = null;
+      _status = ModelSettingsController.draftChangedGuidance;
+      update();
+    } else if (_probeStatus != null) {
+      _probe.connectionDraftChanged();
+    }
   }
 
   void Function() get stopTest => _probe.stopTest;
@@ -464,7 +480,7 @@ class RuntimeSetupController extends BaseController {
         _candidates.any((candidate) => identical(candidate, value))) {
       _failedScan = null;
       _selected = value;
-      if (_error == _checkpointChanged || _error == _downloadScanGuidance) {
+      if (error == _checkpointChanged || error == _downloadScanGuidance) {
         _error = null;
       }
       if (_status == _selectionCleared ||
@@ -1180,9 +1196,10 @@ class RuntimeSetupController extends BaseController {
       config.endpoint;
     } on FormatException {
       // URI parser exceptions can include the private input URL.
-      throw const FormatException(
+      _refuseConnectionDraft(
         'Invalid connection settings. Use a local HTTP URL without credentials, query or fragment and a nonempty model ID.',
       );
+      return;
     }
     final initial = _loadSavedConnection().config;
     final lifecycle = recovery;
@@ -1191,22 +1208,27 @@ class RuntimeSetupController extends BaseController {
     if (isDisposed || generation != _stopGeneration) return;
     _requireCurrentRuntime(current);
     if (!result.ready || result.model != config.model) {
-      throw StateError(
+      _refuseConnectionDraft(
         'No ready runtime reporting this model ID. Check the URL and model ID.',
       );
+      return;
     }
     if (result.requestActive) {
-      throw StateError(
+      _refuseConnectionDraft(
         'The runtime is busy. Wait for its current request to finish, then retry Connect & save.',
       );
+      return;
     }
     if (lifecycle != null) {
       final verified = await lifecycle.canConnect(config, result);
       if (isDisposed || generation != _stopGeneration) return;
+      // Keep a peer Stop or worker change visible across draft edits.
+      _requireCurrentRuntime(current);
       if (!verified) {
-        throw StateError(
+        _refuseConnectionDraft(
           'Cannot verify the saved checkpoint, backend and model inventory. Connection unchanged.',
         );
+        return;
       }
     }
     final savedConfig = await _saveConnection(
@@ -1334,6 +1356,7 @@ class RuntimeSetupController extends BaseController {
       if (withdrawn()) return null;
       _requireCurrentRuntime(current);
       // Storage errors may contain private paths or serialized record content.
+      _status = 'Connection save unconfirmed.';
       throw StateError(
         'Connection settings save could not be confirmed. Changes may already have been saved. Keep any unsaved connection details you need before closing. Reopen to check saved values before retrying. '
         'A started managed runtime can still be stopped with Stop.',

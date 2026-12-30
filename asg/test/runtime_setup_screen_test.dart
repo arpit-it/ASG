@@ -1064,6 +1064,87 @@ void main() {
     }
   }
 
+  for (final field in ['Exact runtime model ID', 'Local API base URL']) {
+    testWidgets('editing $field retires a refused Connect without retrying', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(480, 1800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final records = fixture.ConditionalRecords();
+      final settings = ModelSettingsStore(records);
+      const saved = LocalModelConfig(model: 'saved');
+      await settings.save(saved);
+      records.writes = 0;
+      final before = Map.of(records.values);
+      var checks = 0;
+      final setup = RuntimeSetupController(
+        store: RuntimeSetupStore(records),
+        modelStore: settings,
+        host: _ConnectOnlyHost(),
+        connection: RuntimeConnection(
+          client: MockClient((request) async {
+            checks++;
+            expect(request.url.path, '/health');
+            return http.Response(
+              '{"status":"ready","phase":"idle","model":"saved"}',
+              200,
+            );
+          }),
+        ),
+        createProvider: (_) => throw StateError('Unexpected inference'),
+      );
+      await tester.pumpWidget(
+        MaterialApp(home: RuntimeSetupScreen(controller: setup)),
+      );
+      await tester.pumpAndSettle();
+      final model = find.widgetWithText(TextField, 'Exact runtime model ID');
+      final url = find.widgetWithText(TextField, 'Local API base URL');
+      final connect = find.text('Connect & save');
+      await tester.enterText(model, 'unavailable');
+      await tester.pump();
+      await tester.tap(connect);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('No ready runtime'), findsOneWidget);
+      expect(setup.status, 'Project chat connection unchanged.');
+      expect(find.textContaining('Bad state:'), findsNothing);
+      final afterRefusal = checks;
+      if (field == 'Exact runtime model ID') {
+        await tester.enterText(model, saved.model);
+      } else {
+        await tester.enterText(url, 'http://127.0.0.1:8767/v1');
+      }
+      await tester.pump();
+      expect(setup.error, isNull);
+      expect(find.textContaining('No ready runtime'), findsNothing);
+      expect(setup.status, ModelSettingsController.draftChangedGuidance);
+      expect(checks, afterRefusal);
+      expect(records.values, before);
+      expect(records.writes, 0);
+      expect(setup.connectionConfig.model, saved.model);
+
+      // A lost acknowledgement may have committed. Editing cannot dismiss it.
+      await tester.enterText(model, saved.model);
+      await tester.enterText(url, 'http://127.0.0.1:8767/v1');
+      await tester.pump();
+      records.fail = true;
+      await tester.tap(connect);
+      await tester.pumpAndSettle();
+      final warning = setup.error;
+      expect(warning, contains('save could not be confirmed'));
+      expect(warning, isNot(contains('PRIVATE_ACK')));
+      await tester.enterText(model, 'another');
+      await tester.pump();
+      expect(setup.error, warning);
+      expect(setup.status, isNot(contains('settings are unchanged')));
+      expect(records.writes, 1);
+      expect(checks, afterRefusal + 1);
+      await tester.pumpWidget(const SizedBox());
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('Setup reconnect requires the exact saved model ID', (
     tester,
   ) async {
@@ -1133,8 +1214,16 @@ void main() {
     expect(checks, priorChecks);
     expect(records.values, before);
 
-    input.text = reported = exact;
+    expect(setup.error, contains('Invalid connection settings'));
+    reported = exact;
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Exact runtime model ID'),
+      exact,
+    );
     await tester.pump();
+    expect(setup.error, isNull);
+    expect(checks, priorChecks);
+    expect(records.writes, 0);
     await tester.tap(connect);
     await tester.pumpAndSettle();
     expect(setup.error, isNull);
@@ -1201,6 +1290,13 @@ void main() {
     expect(draft.controller!.text, model);
     expect(draft.enabled, isNot(isFalse));
 
+    await tester.enterText(input, 'edited');
+    await tester.pump();
+    expect(find.textContaining('runtime is busy'), findsNothing);
+    expect(setup.error, isNull);
+    await tester.enterText(input, model);
+    await tester.pump();
+    expect(records.writes, 0);
     phase = 'idle';
     await tester.tap(connect);
     await tester.pumpAndSettle();
