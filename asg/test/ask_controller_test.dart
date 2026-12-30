@@ -36,6 +36,17 @@ class AskRecords implements RecordStorage {
   }
 }
 
+class PendingAskRecords extends AskRecords implements AskHistoryStorage {
+  int reads = 0;
+  var read = Completer<void>();
+
+  @override
+  Future<void> refreshAskHistory() {
+    reads++;
+    return read.future;
+  }
+}
+
 class AskProvider implements ModelResponseIdentityProvider {
   @override
   String? completedResponseModel;
@@ -58,6 +69,56 @@ class AskProvider implements ModelResponseIdentityProvider {
 
 Future<void> tick() => Future<void>.delayed(Duration.zero);
 void main() {
+  for (final dispose in [true, false]) {
+    test(
+      'Ask load blocks replay until refresh settles, dispose=$dispose',
+      () async {
+        final pending = PendingAskRecords();
+        final ask = AskController(AskStore(pending));
+        addTearDown(() {
+          if (!ask.isDisposed) ask.dispose();
+        });
+        pending.values[AskStore.key] = AskStore.encode([
+          AskConversation(
+            id: 'ask-1',
+            messages: const [
+              ChatMessage(role: 'user', content: 'Previous question'),
+            ],
+          ),
+        ]);
+        pending.read.complete();
+        await ask.load();
+        expect(ask.canRetryAnswer, isTrue);
+        pending.read = Completer<void>();
+        final loading = ask.load();
+        expect(ask.loadingHistory, isTrue);
+        expect(ask.canChangeConversation, isFalse);
+        expect(ask.canRetryAnswer, isFalse);
+        expect(await ask.send('Blocked'), isFalse);
+        expect(await ask.retryAnswer(), isFalse);
+        await ask.load();
+        expect(pending.reads, 2);
+        if (dispose) ask.dispose();
+        pending.read.completeError(StateError('PRIVATE_STORAGE_FAILURE'));
+        await loading;
+        expect(ask.ready, isFalse);
+        expect(ask.canSend, isFalse);
+        expect(ask.error, dispose ? isNull : contains('could not be loaded'));
+        expect(ask.error, isNot(contains('PRIVATE_STORAGE_FAILURE')));
+        if (!dispose) {
+          pending.values.remove(AskStore.key);
+          pending.read = Completer<void>()..complete();
+          await ask.load();
+          expect(ask.error, isNull);
+          expect(ask.canSend, isTrue);
+          expect(ask.messages, isEmpty);
+          expect(ask.selectedId, isNull);
+        }
+        expect(pending.writes, 0);
+      },
+    );
+  }
+
   late AskRecords records;
   late AskProvider provider;
   late AskController controller;

@@ -23,9 +23,45 @@ import 'package:asg/views/ask_screen.dart';
 import 'package:asg/views/studio_app.dart';
 import 'package:asg/views/studio_home.dart';
 
-import 'ask_controller_test.dart' show AskRecords, AskProvider;
+import 'ask_controller_test.dart'
+    show AskRecords, AskProvider, PendingAskRecords;
 
 void main() {
+  testWidgets(
+    'Ask waits for saved history without offering generation controls',
+    (tester) async {
+      final records = PendingAskRecords();
+      final controller = AskController(AskStore(records));
+      await tester.pumpWidget(
+        MaterialApp(home: AskScreen(controller: controller)),
+      );
+      await tester.pump();
+      final field = find.byType(TextField);
+      expect(tester.widget<TextField>(field).enabled, isFalse);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.text('Stop'), findsNothing);
+      expect(find.text('Retry loading Ask history'), findsNothing);
+      expect(find.text('Retry answer'), findsNothing);
+      records.read.completeError(StateError('PRIVATE_FAILURE'));
+      await tester.pumpAndSettle();
+      final retry = find.text('Retry loading Ask history');
+      await tester.ensureVisible(retry);
+      expect(find.textContaining('PRIVATE_FAILURE'), findsNothing);
+      expect(tester.widget<TextField>(field).enabled, isFalse);
+      records.read = Completer<void>();
+      await tester.tap(retry);
+      await tester.pump();
+      expect(retry, findsNothing);
+      expect(records.reads, 2);
+      records.read.complete();
+      await tester.pumpAndSettle();
+      expect(controller.ready, isTrue);
+      expect(tester.widget<TextField>(field).enabled, isTrue);
+      expect(records.writes, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   for (final enter in [
     LogicalKeyboardKey.enter,
     LogicalKeyboardKey.numpadEnter,

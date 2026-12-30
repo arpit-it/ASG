@@ -108,6 +108,7 @@ class AskController extends BaseController {
   }
 
   bool ready = false, busy = false, saving = false;
+  bool loadingHistory = false;
   String? error;
   String draft = '';
   ChatMessage? _unsavedReply;
@@ -123,9 +124,18 @@ class AskController extends BaseController {
   Completer<void>? _completion;
   bool _stopped = false;
 
-  void load() {
-    if (busy || _unsavedReply != null || isDisposed) return;
+  Future<void> load() async {
+    if (loadingHistory || busy || _unsavedReply != null || isDisposed) return;
     try {
+      final refresh = store.refreshHistory();
+      if (refresh != null) {
+        loadingHistory = true;
+        ready = false;
+        error = null;
+        update();
+        await refresh;
+        if (isDisposed) return;
+      }
       final saved = store.load();
       _history = saved;
       _unconfirmedConnections.clear();
@@ -133,11 +143,17 @@ class AskController extends BaseController {
       ready = true;
       error = null;
     } catch (_) {
+      if (isDisposed) return;
       ready = false;
       error = 'Ask history could not be loaded. Saved data has not been overwritten.';
+    } finally {
+      loadingHistory = false;
     }
-    if (ready) refreshPresets();
-    update();
+    if (ready) {
+      refreshPresets();
+    } else {
+      update();
+    }
   }
 
   void select(String? id) {

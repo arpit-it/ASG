@@ -40,7 +40,8 @@ Future<void> verifyAskStorage(DatabaseFactory factory, String name) async {
     final controller = AskController(
       AskStore(records),
       createProvider: (_) => _Answer(),
-    )..load();
+    );
+    await controller.load();
     await controller.choosePreset(controller.presets.single);
     expect(await controller.send('Explain a future Ω'), isTrue);
     controller.select(null);
@@ -54,7 +55,8 @@ Future<void> verifyAskStorage(DatabaseFactory factory, String name) async {
       final reopened = AskController(
         AskStore(records),
         createProvider: (_) => _Answer(),
-      )..load();
+      );
+      await reopened.load();
       expect(reopened.history.length, 2);
       expect(reopened.selectedId, 'ask-2');
       expect(reopened.connectionPreset, isNull);
@@ -92,7 +94,8 @@ Future<void> verifyAskStorage(DatabaseFactory factory, String name) async {
     await db.close();
     db = await factory.openDatabase(name);
     records = await StudioDatabase.migrate(db, prefs);
-    final damaged = AskController(AskStore(records))..load();
+    final damaged = AskController(AskStore(records));
+    await damaged.load();
     expect(damaged.ready, isFalse);
     expect(await damaged.send('overwrite'), isFalse);
     expect(await raw.record(AskStore.key).get(db), '{broken');

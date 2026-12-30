@@ -101,6 +101,7 @@ class StudioDatabase
     implements
         ModelSettingsRecoveryStorage,
         DiagnosticHistoryStorage,
+        AskHistoryStorage,
         ProjectChatHistoryStorage,
         AdvisoryHistoryStorage,
         ImportedPlanHistoryStorage,
@@ -626,6 +627,9 @@ class StudioDatabase
     }
     await _refreshHistory(key);
   }
+
+  @override
+  Future<void> refreshAskHistory() => _refreshHistory(AskStore.key);
 
   @override
   Future<void> refreshProjectChatHistory(String key) async {

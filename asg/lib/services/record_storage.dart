@@ -36,6 +36,11 @@ abstract interface class DiagnosticHistoryStorage implements RecordStorage {
   Future<void> refreshDiagnosticHistory(String key);
 }
 
+/// Refresh just the saved standalone conversations on explicit Ask open.
+abstract interface class AskHistoryStorage implements RecordStorage {
+  Future<void> refreshAskHistory();
+}
+
 /// Re-read one project's chat and Plan decision without granting new consent.
 abstract interface class ProjectChatHistoryStorage implements RecordStorage {
   Future<void> refreshProjectChatHistory(String key);

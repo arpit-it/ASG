@@ -44158,3 +44158,9 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     withdrawn even when a new Discuss turn follows the same Plan. Keep
     unrelated conversations untouched. Preserve the unsaved response
     and refuse stale writes without asking the model again.
+  - F20-CH1 / #404. [#1684](https://github.com/arpit-it/ASG/pull/1684)
+    merged as a8169060 with [native and live evidence](https://github.com/arpit-it/ASG/issues/404#issuecomment-8218592227).
+  - F17-MAC-I1 / #396. Reopening or explicitly reloading Ask must show
+    the current saved answer, including one written by another adapter
+    on the same database handle. Keep Send and Retry unavailable until
+    the read succeeds. Protect unsaved replies and unrelated records.

@@ -204,7 +204,7 @@ void main() {
           },
         );
         try {
-          controller.load();
+          await controller.load();
           expect(controller.ready, isTrue);
           expect(controller.error, isNull);
           if (session != _Session.verify) {
@@ -550,7 +550,7 @@ void main() {
         );
         try {
           final atOpen = requests;
-          controller.load();
+          await controller.load();
           void checkHistory() {
             expect(controller.canSend, isTrue);
             expect(controller.unsavedReply, isNull);

@@ -134,7 +134,7 @@ Future<void> _reconnect({bool wrongModel = false}) async {
         ),
       );
       try {
-        ask.load();
+        await ask.load();
         expect(ask.ready, isTrue);
         monitor.initialize();
         await monitor.check();
