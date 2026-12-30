@@ -385,6 +385,42 @@ void main() {
     return http.Response(jsonEncode(metadata), 200);
   });
 
+  http.Response suppliedStream(
+    List<String> chunks, {
+    _Sample sample = _Sample.short,
+  }) {
+    final wire = chunks
+        .map(
+          (text) =>
+              'data: ${jsonEncode({
+                'model': liveModelId,
+                'choices': [
+                  {
+                    'delta': {'content': text},
+                  },
+                ],
+              })}\n\n',
+        )
+        .join();
+    final terminal = sample != _Sample.short
+        ? 'data: ${jsonEncode({
+            'model': liveModelId,
+            'choices': [
+              {'delta': {}, 'finish_reason': 'stop'},
+            ],
+            'metrics': {'finish_reason': 'stop', 'prompt_tokens': sample == _Sample.longOutput ? 250 : 4500, 'completion_tokens': sample == _Sample.longOutput ? 4212 : 6},
+          })}\n\n'
+        : '';
+    return http.Response(
+      '$wire${terminal}data: [DONE]\n\n',
+      200,
+      headers: {
+        'content-type': 'text/event-stream',
+        'x-asg-chat-context': 'checkpoint',
+      },
+    );
+  }
+
   Future<void> supplied(
     List<String> paths, {
     _Retry? retry,
@@ -445,42 +481,161 @@ void main() {
         firstBody ??= request.body;
         expect(request.body == firstBody, isTrue);
         final chunks = partial ? ['discard me', 'late text'] : reply;
-        final wire = chunks
-            .map(
-              (text) =>
-                  'data: ${jsonEncode({
-                    'model': liveModelId,
-                    'choices': [
-                      {
-                        'delta': {'content': text},
-                      },
-                    ],
-                  })}\n\n',
-            )
-            .join();
-        final terminal = sample != _Sample.short
-            ? 'data: ${jsonEncode({
-                'model': liveModelId,
-                'choices': [
-                  {'delta': {}, 'finish_reason': 'stop'},
-                ],
-                'metrics': {'finish_reason': 'stop', 'prompt_tokens': sample == _Sample.longOutput ? 250 : 4500, 'completion_tokens': sample == _Sample.longOutput ? 4212 : 6},
-              })}\n\n'
-            : '';
-        return http.Response(
-          '$wire${terminal}data: [DONE]\n\n',
-          200,
-          headers: {
-            'content-type': 'text/event-stream',
-            'x-asg-chat-context': 'checkpoint',
-          },
-        );
+        return suppliedStream(chunks, sample: sample);
       }),
     );
   }
 
   const ready = ['/health', '/v1/models'];
   const completion = '/v1/chat/completions';
+  test('Ask continues across Stop, explicit retry and three database reopens', () async {
+    final root = await Directory.systemTemp.createTemp('asg-ask-continuity-');
+    addTearDown(() => root.delete(recursive: true));
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final expected = <ChatMessage>[];
+    const provenance = ModelRequestProvenance(
+      model: liveModelId,
+      responseModel: liveModelId,
+      outputTokens: 0,
+      checkpointChat: true,
+    );
+    var requests = 0;
+    var turn = 1;
+    String? stoppedRequest;
+    http.Client readyClient() => metadataClient('ready', []);
+
+    // Stop on six. Retry the saved question on reopen, then continue past
+    // the recent history window. The last reopen must send nothing.
+    for (final through in [6, 9, 12, 12]) {
+      final db = await databaseFactoryIo.openDatabase('${root.path}/studio.db');
+      try {
+        final records = await StudioDatabase.migrate(db, preferences);
+        if (expected.isEmpty) {
+          await selectLiveModel(records, createMetadataClient: readyClient);
+        }
+        final settings = ModelSettingsStore(records).load();
+        final stopHere = through == 6;
+        var stopped = false;
+        late String question;
+        Future<http.Response> respond(http.Request request) async {
+          requests++;
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          final messages = (body['messages'] as List<Object?>)
+              .cast<Map<String, Object?>>();
+          final prompt = messages.single['content'] as String;
+          expect(prompt.endsWith('user: $question\nAssistant:'), isTrue);
+          expect(prompt, isNot(contains('discarded draft')));
+          if (turn == 12) {
+            expect(prompt, isNot(contains(expected.first.content)));
+            expect(prompt, contains('assistant: Answer 11'));
+          }
+          if (turn == 6) {
+            if (stopHere) {
+              stoppedRequest = request.body;
+              return suppliedStream(['discarded draft', 'late text']);
+            }
+            expect(request.body == stoppedRequest, isTrue);
+          }
+          return suppliedStream(['Answer ', '$turn']);
+        }
+
+        late _AskStreamClient client;
+        final controller = AskController(
+          AskStore(records),
+          createProvider: (config) => LocalModelProvider.chat(
+            config,
+            client: client = _AskStreamClient(MockClient(respond)),
+          ),
+        );
+        try {
+          final atOpen = requests;
+          controller.load();
+          void checkHistory() {
+            expect(controller.canSend, isTrue);
+            expect(controller.unsavedReply, isNull);
+            expect(controller.draft, isEmpty);
+            expect(jsonEncode(controller.messages), jsonEncode(expected));
+            final history = [
+              if (expected.isNotEmpty)
+                AskConversation(id: 'ask-1', messages: expected),
+            ];
+            final encoded = AskStore.encode(history);
+            expect(controller.selectedId, expected.isEmpty ? null : 'ask-1');
+            expect(AskStore.encode(controller.history) == encoded, isTrue);
+            expect(
+              records.getString(AskStore.key) ==
+                  (expected.isEmpty ? null : encoded),
+              isTrue,
+            );
+          }
+
+          checkHistory();
+          expect(requests, atOpen);
+          final stoppedDrafts = <String>{};
+          controller.addListener(() {
+            if (stopHere && turn == 6 && controller.draft.isNotEmpty) {
+              stoppedDrafts.add(controller.draft);
+              if (!stopped) {
+                stopped = true;
+                controller.stop();
+              }
+            }
+          });
+          while (turn <= through) {
+            question =
+                'Question $turn. ${'Keep this conversation available. ' * 10}Marker $turn';
+            final retry = turn == 6 && !stopHere;
+            if (retry) {
+              expect(controller.canRetryAnswer, isTrue);
+              expect(controller.messages.last.content, question);
+              await _waitForRetry(settings, readyClient);
+            } else {
+              expected.add(ChatMessage(role: 'user', content: question));
+            }
+            final before = requests;
+            expect(
+              await (retry
+                  ? controller.retryAnswer()
+                  : controller.send(question)),
+              isTrue,
+            );
+            expect(requests, before + 1);
+            expect(client.streamed, isTrue);
+            if (stopped) {
+              expect(controller.error, startsWith('Ask stopped'));
+              expect(stoppedDrafts, {'discarded draft'});
+              expect(controller.canRetryAnswer, isTrue);
+              checkHistory();
+              break;
+            }
+            expect(controller.error, isNull);
+            expected.add(
+              ChatMessage(
+                role: 'assistant',
+                content: 'Answer $turn',
+                modelRequest: provenance,
+              ),
+            );
+            checkHistory();
+            turn++;
+          }
+          expect(stopped, stopHere);
+        } finally {
+          controller.dispose();
+        }
+      } finally {
+        await db.close();
+      }
+    }
+    expect(requests, 13);
+    expect(expected, hasLength(24));
+    expect(
+      utf8.encode(expected.map((m) => m.content).join()).length,
+      greaterThan(3000),
+    );
+  });
+
   test('Ask acceptance harness checks supplied readiness before streaming and reopen', () async {
     final paths = <String>[];
     await supplied(paths);

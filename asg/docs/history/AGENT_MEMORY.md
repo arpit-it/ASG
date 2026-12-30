@@ -30747,3 +30747,25 @@ remain open. These observations predate the pending Retry change.
   and loader. After Retry, verify the original worker becomes ready or
   honors Stop from the first window. Packaged timeout, physical shortcuts,
   reboot and separate Plan and starter consent under #404 remain open.
+
+## 30 December 2026 — #396 recovery and conversation continuity
+
+- [#1681](https://github.com/arpit-it/ASG/pull/1681) verified peer Stop and
+  Retry while restoring a loading worker. Fresh review 6558515313 recorded
+  COMMENTED on c3c5fef832db7e293551af4b42980956df2bb671 against ff7022d9.
+  Run 52726790598 passed scope 163185988608, selection 163186504633,
+  Python 163187868493 and Flutter 163187868541. Verified signed merge
+  f26b132b22c2f1b4d4216ae43f5c47ce93075743 and tree
+  f281d3062a18712c3f31d8274f8d4ae27e3d9c6f. Main build 52727549590
+  passed job 163188531428. Local checks passed 22 native cases, 339
+  companion tests, 102 policy tests and strict release signature verification.
+- [Live observations on c3c5fef8](https://github.com/arpit-it/ASG/issues/396#issuecomment-8217484258)
+  used Qwen3.8-27B-4bit on MLX/Metal. Temporary controller probes confirmed
+  Code’s identity and capability limits. After Stop on question six and
+  three database reopens, Ask retained 24 messages in 13 requests with
+  explicit retry. Discuss retained 23 in 12 requests with a new follow-up.
+  The intermittent stall did not reproduce in these probes.
+- Added repeatable supplied-stream checks for both paths under F17-MAC-I1.
+  The database reopens happen in one process. Packaged timeout, physical
+  shortcuts and reboot remain open under #396. Restored Plan approval
+  and separate starter consent remain pending under #404.

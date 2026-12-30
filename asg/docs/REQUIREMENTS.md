@@ -44138,3 +44138,10 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     On restoring a loading worker, deny dispatch through timeout and
     Retry. Require one launch, stable settings and the same identity on
     readiness. A peer Stop during Retry must survive further attempts.
+  - F17-MAC-I1 / #396. [#1681](https://github.com/arpit-it/ASG/pull/1681)
+    merged as f26b132b with [native and live evidence](https://github.com/arpit-it/ASG/issues/396#issuecomment-8217484258).
+    Keep Ask and Discuss usable across twelve questions and three database
+    reopens. Stop on the sixth partial reply. Preserve that question and
+    discard the partial reply. Allow explicit Ask retry or a different
+    Discuss follow-up. Keep all saved messages as prompt history rolls
+    forward and never resend on load.
