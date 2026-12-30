@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:asg/controllers/ask_controller.dart';
 import 'package:asg/controllers/runtime_recovery_controller.dart';
+import 'package:asg/models/local_model_config.dart';
 import 'package:asg/models/runtime_setup.dart';
 import 'package:asg/services/ask_store.dart';
 import 'package:asg/services/local_model.dart';
@@ -23,7 +24,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'initial_request_live_readiness.dart';
 import 'live_model_config.dart';
 
-enum _Launch { refuse, retry, verify }
+enum _Launch { refuse, correct, retry, verify }
 
 class _AskClient extends http.BaseClient {
   _AskClient(this.authorize);
@@ -38,6 +39,8 @@ class _AskClient extends http.BaseClient {
     expect(request.url, Uri.parse('http://127.0.0.1:8765/v1/chat/completions'));
     expect(request.headers['x-asg-chat-context'], 'checkpoint');
     final body = jsonDecode((request as http.Request).body);
+    expect(body['model'], liveModelId);
+    expect(body['stream'], isTrue);
     expect(body, isNot(contains('max_tokens')));
     expect(body, isNot(contains('max_completion_tokens')));
     final response = await _client.send(request);
@@ -50,7 +53,8 @@ class _AskClient extends http.BaseClient {
   void close() => _client.close();
 }
 
-Future<void> _reconnect() async {
+Future<void> _reconnect({bool wrongModel = false}) async {
+  const unavailable = '$liveModelId-unavailable';
   const question = 'What is 31 plus 48? Reply with only the number.';
   final root = await Directory.systemTemp.createTemp('asg-ask-reconnect-');
   addTearDown(() => root.delete(recursive: true));
@@ -83,16 +87,23 @@ Future<void> _reconnect() async {
       }
 
       final first = launch == _Launch.refuse;
-      if (first) {
+      if (first && !wrongModel) {
         await selectLiveModel(records);
         await remember('${root.path}/other/$liveModelId');
       } else {
         await checkSourceRequestLiveReadiness();
+        if (first) {
+          await settings.save(const LocalModelConfig(model: unavailable));
+        }
       }
       expect(records.getString(ModelSettingsStore.activeKey), isNotNull);
       expect(records.getString(AskStore.key), saved);
       final config = settings.load();
-      expect(config.model, liveModelId);
+      final correcting = launch == _Launch.correct;
+      expect(
+        config.model,
+        wrongModel && (first || correcting) ? unavailable : liveModelId,
+      );
       expect(config.baseUrl, 'http://127.0.0.1:8765/v1');
       final host = NativeRuntimeHost(
         persistent: true,
@@ -135,17 +146,44 @@ Future<void> _reconnect() async {
           expect(ask.error, contains('Runtime setup'));
           expect(ask.messages.single.content, question);
           expect(posts, 0);
-          // Correct only the launch identity in the disposable profile.
-          final health = await connection.check(config);
-          expect(health.loadedDevice, LoadedRuntimeDevice.mlxMetal);
-          expect(health.model, liveModelId);
-          expect(health.idle, isTrue);
-          expect(health.modelPath, endsWith('/$liveModelId'));
-          expect(health.modelPath, isNot('${root.path}/other/$liveModelId'));
-          await remember(health.modelPath!);
+        } else if (correcting) {
+          // Reopen the refused question before fixing anything. Retrying
+          // the connection must never retry the unanswered turn.
+          expect(monitor.message, contains('Different model'));
+          expect(monitor.canDispatch(config), isFalse);
+          await monitor.retry();
+          expect(monitor.message, contains('Different model'));
+          expect(monitor.canDispatch(config), isFalse);
+          expect(settings.load().model, config.model);
+          expect(records.getString(AskStore.key), saved);
+          expect(posts, 0);
+          if (wrongModel) {
+            await selectLiveModel(records);
+          } else {
+            final health = await connection.check(config);
+            expect(health.loadedDevice, LoadedRuntimeDevice.mlxMetal);
+            expect(health.model, liveModelId);
+            expect(health.idle, isTrue);
+            expect(health.modelPath, endsWith('/$liveModelId'));
+            expect(health.modelPath, isNot('${root.path}/other/$liveModelId'));
+            await remember(health.modelPath!);
+          }
+          await monitor.check();
+          expect(
+            monitor.canDispatch(settings.load()),
+            isTrue,
+            reason: monitor.message,
+          );
+          if (wrongModel) expect(monitor.canDispatch(config), isFalse);
+          expect(ask.canRetryAnswer, isTrue);
+          expect(records.getString(AskStore.key), saved);
+          expect(posts, 0);
         } else {
           expect(monitor.ready, isTrue, reason: monitor.message);
           expect(monitor.canDispatch(config), isTrue);
+          if (wrongModel) {
+            expect(monitor.message, contains('Automatic startup is off'));
+          }
           if (launch == _Launch.retry) {
             expect(ask.messages.single.content, question);
             expect(ask.canRetryAnswer, isTrue);
@@ -165,6 +203,10 @@ Future<void> _reconnect() async {
           expect(posts, 1);
         }
         expect(host.ownsProcess, isFalse);
+        if (wrongModel) {
+          expect(await recovery.identity(liveModelId), isNull);
+          expect(await recovery.identity(unavailable), isNull);
+        }
         saved = records.getString(AskStore.key);
         expect(saved, isNotNull);
       } finally {
@@ -233,6 +275,18 @@ void main() {
     'Ask reconnect preserves the refused question and waits for explicit retry',
     () => http.runWithClient(_reconnect, _supplied),
     skip: Platform.isWindows,
+  );
+  test(
+    'Ask reconnect refuses the saved model ID until correction without replay',
+    () => http.runWithClient(() => _reconnect(wrongModel: true), _supplied),
+    skip: Platform.isWindows,
+  );
+  test(
+    'real local Qwen Ask verifies the corrected saved ID without a launch record',
+    () => _reconnect(wrongModel: true),
+    skip:
+        !Platform.isMacOS || !const bool.fromEnvironment('ASG_REAL_INFERENCE'),
+    timeout: const Timeout(Duration(minutes: 2)),
   );
   test(
     'real local Qwen Ask verifies the corrected checkpoint after reopen without replay',

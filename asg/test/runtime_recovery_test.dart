@@ -751,6 +751,64 @@ void main() {
       connection.report = _ready();
     });
 
+    for (final event in ['retired worker', 'peer Stop', 'unexpected exit']) {
+      testWidgets('manual loading wait ends on $event', (tester) async {
+        host.serviceLoading = true;
+        final pending = setup.start(_saved);
+        await tester.pump();
+        final oldStop = setup.stop;
+        controller.initialize();
+        try {
+          const poll = Duration(seconds: 1);
+          await tester.pump(poll);
+          expect(setup.busy, isTrue);
+          expect(connection.entered.isCompleted, isFalse);
+
+          // The monitor retires identity before it finishes checking for a
+          // peer Stop. Until then the service still owns the loading slot.
+          if (event == 'retired worker') {
+            host.serviceIdentity = Object();
+          } else {
+            host.serviceIdentity = null;
+            host.serviceLoading = false;
+            host.ownsProcess = false;
+            if (event == 'peer Stop') host.requests.add(null);
+          }
+          await tester.pump(poll);
+          expect(setup.busy, isFalse);
+          await pending;
+          await oldStop();
+          expect(host.starts, 1);
+          expect(host.stops, 0);
+          expect(settings.load().model, 'previous');
+          expect(setup.health.ready, isFalse);
+          if (event == 'retired worker') {
+            expect(host.ownsProcess, isTrue);
+            expect(connection.entered.isCompleted, isFalse);
+            expect(setup.error, contains('Runtime changed'));
+            // Recovery must still honor a notice confirmed after Start ends.
+            host.ownsProcess = false;
+            host.serviceIdentity = null;
+            host.serviceLoading = false;
+            host.requests.add(null);
+            await controller.retry();
+            expect(controller.phase, RecoveryPhase.stopped);
+            expect(host.starts, 1);
+            expect(host.stops, 0);
+          } else if (event == 'peer Stop') {
+            expect(controller.phase, RecoveryPhase.stopped);
+            expect(setup.status, 'Managed runtime stopped.');
+            expect(setup.error, isNull);
+          } else {
+            expect(setup.status, 'Managed runtime exited.');
+            expect(setup.error, contains('Runtime exited'));
+          }
+        } finally {
+          controller.dispose();
+        }
+      });
+    }
+
     for (final stage in ['health', 'inventory']) {
       for (final expires in [false, true]) {
         final timing = expires ? 'at' : 'just before';

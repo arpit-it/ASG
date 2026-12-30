@@ -1023,6 +1023,9 @@ class RuntimeSetupController extends BaseController {
     final deadline = now().add(const Duration(minutes: 3));
     bool expired() => !now().isBefore(deadline);
     while (!_startupCancelled && host.ownsProcess && !expired()) {
+      // A retired worker can still hold the loading slot while the native
+      // monitor checks for a peer Stop. Leave that check to recovery.
+      _requireCurrentRuntime(current);
       if (recovery?.service.serviceLoading == true) {
         await Future<void>.delayed(const Duration(seconds: 1));
         continue;
@@ -1117,6 +1120,10 @@ class RuntimeSetupController extends BaseController {
     }
     if (isDisposed || _runtime.stopRequested) return;
     if (!host.ownsProcess) {
+      if (lifecycle?.phase == RecoveryPhase.stopped) {
+        _status = 'Managed runtime stopped.';
+        return;
+      }
       _status = 'Managed runtime exited.';
       throw StateError(
         'Runtime exited before becoming ready. Inspect the log and Python environment.',
