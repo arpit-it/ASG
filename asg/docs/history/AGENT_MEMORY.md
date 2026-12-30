@@ -30687,3 +30687,41 @@ remain open. These observations predate the pending Retry change.
   text left no width for some table cells. Let the table scroll across,
   with the question field and Stop accessible. Verify the last column
   while streaming and after completion. Preserve the saved Markdown.
+
+## 30 December 2026 — #396 Stop during runtime setup and Discuss table recovery
+
+- F22 and F17-MAC-I1. [#1679](https://github.com/arpit-it/ASG/pull/1679)
+  made wide Markdown tables scrollable. Fresh review 6557741874 was
+  COMMENTED on 702eaf57 against 139378ae. Actions 52716622444 passed
+  scope 163151801453, focused regressions 163152319223, Python
+  163153562437 and Flutter 163153562442. Verified signed main 519127f9
+  with the same tree 29e0d7f2. Build 52717347815 job 163154205157 passed.
+- [Live case matrix and report hashes](https://github.com/arpit-it/ASG/issues/396#issuecomment-8216359950)
+  cover all 23 opt-in cases in 15 files on 702eaf57. The existing
+  Qwen3.8-27B-4bit worker on MLX/Metal passed all six profile checks.
+  One response streamed 4,212 tokens in 426.514 s and reopened exactly.
+  Both promoted previews returned HTTP 200 in disposable projects.
+  The running packaged app was an older release. Delayed startup,
+  physical keyboard, reboot and separate #404 consent remain open.
+- F22. Exercise Discuss with an eight-column table and keyboard insets
+  at 320 logical pixels. Reach the last selectable cell with Stop in
+  place. Reopen after Stop and after save, check exact stored content
+  and keep Send available without replaying the question.
+- F15-MAC-R3. Failed health followed by setup contention or a chat
+  preference save during identity lookup could skip the port probe and
+  miss a managed peer's Stop. Four simulated failures reproduced during
+  setup contention and a fifth reproduced without contention. Observe
+  only a matching managed peer and recheck the saved connection after
+  waiting. A peer observation grants neither ownership nor dispatch.
+- Two temporary macOS peers reproduced a second launch on 519127f9
+  after Stop and Retry. Each fixed case stayed stopped at one launch.
+  These tests use disposable native bridges and simulated checkpoints.
+- F17-MAC-I1. On Chrome, five existing admission tests and a direct
+  listener test dispatched too early. Give the asynchronous Thinking
+  listener one microtask to Stop or invalidate the connection before
+  sending HTTP. Select these regressions on Chrome as well as the VM.
+- Review reproduced three additional races. Failed or busy health still
+  allowed dispatch during peer observation. An earlier failed launch
+  could skip observation entirely. Withdraw Ready before waiting and
+  observe the peer even when automatic launch has already been tried.
+  All three focused regressions passed after the fix.

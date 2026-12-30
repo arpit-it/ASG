@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:asg/services/local_model.dart';
+import 'package:asg/models/generation_event.dart';
 import 'package:asg/models/local_model_config.dart';
 import 'package:asg/services/model_settings_store.dart';
 
@@ -40,6 +41,36 @@ Future<void> drainResponse(WidgetTester tester, bool Function() settled) async {
 }
 
 void main() {
+  test(
+    'Stop from the first Thinking listener prevents HTTP dispatch',
+    () async {
+      final client = HeaderOnlyClient(
+        http.StreamedResponse(
+          Stream.value(
+            utf8.encode('{"choices":[{"message":{"content":"late"}}]}'),
+          ),
+          200,
+        ),
+      );
+      final provider = LocalModelProvider(
+        const LocalModelConfig(),
+        client: client,
+      );
+      addTearDown(provider.cancel);
+      final phases = <GenerationPhase>[];
+      await provider.generateEvents('question').forEach((event) {
+        phases.add(event.phase);
+        if (phases.length == 1) unawaited(provider.cancel());
+      });
+
+      expect(phases, [GenerationPhase.thinking]);
+      expect(client.request, isNull);
+      expect(client.closes, 1);
+      expect(provider.completedResponseModel, isNull);
+      expect(provider.completedMetrics, isNull);
+    },
+  );
+
   for (final name in ['ping', 'status', 'error']) {
     test('empty SSE $name ends at the blank line', () async {
       final wire =

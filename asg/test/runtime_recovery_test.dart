@@ -2317,7 +2317,13 @@ void main() {
     },
   );
 
-  for (final stage in ['ready health', 'health timeout', 'port probe']) {
+  for (final stage in [
+    'ready health',
+    'health timeout',
+    'identity',
+    'busy identity',
+    'port probe',
+  ]) {
     for (final change in const {
       'chat limit': LocalModelConfig(chatOutputTokens: 512),
       'endpoint': LocalModelConfig(baseUrl: 'http://127.0.0.1:9001/v1'),
@@ -2331,6 +2337,12 @@ void main() {
           if (stage == 'port probe') {
             recovery.available = false;
             recovery.onPortCheck = () => settings.save(change.value);
+            await controller.check();
+          } else if (stage == 'identity' || stage == 'busy identity') {
+            recovery.onIdentity = () async {
+              host.working = stage == 'busy identity';
+              await settings.save(change.value);
+            };
             await controller.check();
           } else {
             if (stage == 'ready health') connection.report = _ready();
@@ -2372,17 +2384,145 @@ void main() {
     },
   );
 
-  test('first peer observation cannot publish after disposal', () async {
-    recovery.available = false;
-    late String previous;
-    host.onObserve = () async {
-      previous = controller.message;
-      controller.dispose();
-      return false;
+  for (final busy in [false, true]) {
+    test(
+      'first peer observation cannot publish after disposal, busy=$busy',
+      () async {
+        recovery.available = false;
+        host.working = busy;
+        late String previous;
+        host.onObserve = () async {
+          previous = controller.message;
+          controller.dispose();
+          return busy;
+        };
+        await controller.check();
+        expect(controller.isDisposed, isTrue);
+        expect(controller.message, previous);
+        expect(host.starts, 0);
+      },
+    );
+  }
+
+  for (final stage in ['health', 'identity']) {
+    test(
+      'setup busy during $stage preserves peer Stop before port check',
+      () async {
+        recovery.available = false;
+        final held = connection.waiting = Completer<void>();
+        host.onObserve = () async {
+          host.requests.add(null);
+          return true;
+        };
+        controller.initialize();
+        await connection.entered.future.timeout(const Duration(seconds: 2));
+        if (stage == 'health') {
+          host.working = true;
+        } else {
+          recovery.onIdentity = () async {
+            host.working = true;
+          };
+        }
+        held.complete();
+        await controller.check();
+        host.working = false;
+        host.onObserve = null;
+        recovery.onIdentity = null;
+        recovery.available = true;
+        await controller.check();
+        await controller.retry();
+        expect(controller.phase, RecoveryPhase.stopped);
+        expect(controller.canDispatch(_config), isFalse);
+        expect(host.scans, 0);
+        expect(host.starts, 0);
+        expect(host.stops, 0);
+      },
+    );
+  }
+
+  for (final busy in [false, true]) {
+    test(
+      'failed or busy health revokes dispatch before observation, busy=$busy',
+      () async {
+        connection.report = _ready();
+        await controller.check();
+        expect(controller.canDispatch(_config), isTrue);
+
+        host.working = true;
+        connection.report = busy
+            ? _ready(busy: true)
+            : const RuntimeHealth(ready: false, detail: 'offline');
+        final observing = Completer<void>();
+        final release = Completer<void>();
+        host.onObserve = () async {
+          observing.complete();
+          await release.future;
+          return false;
+        };
+        final poll = controller.check();
+        try {
+          await observing.future.timeout(const Duration(seconds: 2));
+          expect(controller.canDispatch(_config), isFalse);
+        } finally {
+          release.complete();
+          await poll;
+        }
+        expect(controller.canDispatch(_config), isFalse);
+        expect(host.starts, 0);
+      },
+    );
+  }
+
+  test('a peer Stop after a failed launch survives Retry', () async {
+    host.fail = true;
+    controller.initialize();
+    await controller.check();
+    expect(controller.phase, RecoveryPhase.error);
+    expect(host.starts, 1);
+    host.fail = false;
+    recovery.onIdentity = () async {
+      host.onObserve = () async {
+        host.requests.add(null);
+        return true;
+      };
     };
     await controller.check();
-    expect(controller.isDisposed, isTrue);
-    expect(controller.message, previous);
+    recovery.onIdentity = null;
+    host.onObserve = null;
+    await controller.retry();
+    expect(controller.phase, RecoveryPhase.stopped);
+    expect(controller.canDispatch(_config), isFalse);
+    expect(host.starts, 1);
+  });
+
+  test('setup busy without a peer defers one automatic startup', () async {
+    host.working = true;
+    await controller.check();
+    expect(controller.message, contains('Waiting for runtime setup'));
+    expect(controller.canDispatch(_config), isFalse);
+    expect(host.scans, 0);
+    expect(host.starts, 0);
+
+    host.working = false;
+    await controller.check();
+    expect(host.scans, 1);
+    expect(host.starts, 1);
+  });
+
+  test('setup release during observation waits for peer reconnect', () async {
+    host.working = true;
+    host.onObserve = () async {
+      host.working = false;
+      return true;
+    };
+    await controller.check();
+    expect(controller.message, contains('Checking the local service'));
+    expect(controller.canDispatch(_config), isFalse);
+    expect(host.ownsProcess, isFalse);
+    host.recovered = true;
+    connection.report = _ready();
+    expect(await controller.permits(_config), isTrue);
+    expect(host.scans, 0);
     expect(host.starts, 0);
   });
 

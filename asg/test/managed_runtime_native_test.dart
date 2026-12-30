@@ -14,6 +14,7 @@ import 'package:asg/services/model_settings_store.dart';
 import 'package:asg/services/runtime_connection.dart';
 import 'package:asg/services/runtime_host_native.dart';
 import 'package:asg/services/runtime_recovery_native.dart';
+import 'package:asg/services/runtime_recovery.dart' show RuntimeLaunchIdentity;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -42,6 +43,16 @@ class _FixtureRecovery extends NativeRuntimeRecovery {
   final int port;
 
   Future<void> Function()? beforeProbe;
+  Future<void> Function()? duringIdentity;
+
+  @override
+  Future<RuntimeLaunchIdentity?> identity(String model) async {
+    final result = await super.identity(model);
+    final action = duringIdentity;
+    duringIdentity = null;
+    await action?.call();
+    return result;
+  }
 
   @override
   Future<bool> portAvailable() async {
@@ -528,6 +539,7 @@ signal.pause()
 
   for (final (arrival, loading, changeLimit) in [
     for (final changed in [false, true]) ...[
+      ('identity lookup', true, changed),
       ('port probe', true, changed),
       ('port probe', false, changed),
       ('health check', true, changed),
@@ -597,7 +609,19 @@ signal.pause()
           }
         }
 
-        if (arrival == 'health check') {
+        Future<void>? scanning;
+        if (arrival == 'identity lookup') {
+          recovery.duringIdentity = () async {
+            await bindPeer();
+            if (!changeLimit) {
+              // Keep setup busy when the controller resumes the poll.
+              scanning = host.scan(folder.path).then((value) {
+                expect(value, isNotEmpty);
+              });
+              expect(host.working, isTrue);
+            }
+          };
+        } else if (arrival == 'health check') {
           connection.beforeHealth = bindPeer;
           connection.expectLoading = loading;
         } else {
@@ -606,6 +630,7 @@ signal.pause()
         controller.initialize();
         await controller.check();
         final afterProbe = controller.phase;
+        await scanning;
         expect(peer.ownsProcess, isTrue);
         expect(host.ownsProcess, isFalse);
         expect(host.serviceIdentity, isNull);

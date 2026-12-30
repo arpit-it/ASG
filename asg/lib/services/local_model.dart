@@ -242,6 +242,9 @@ class LocalModelProvider
     }
     final abort = _requestAbort = Completer<void>();
     yield const GenerationEvent.phase(GenerationPhase.thinking);
+    // The public stream forwards events asynchronously. On web the generator
+    // can resume before the queued Thinking callback has had a chance to Stop.
+    await Future<void>.microtask(() {});
     if (_cancelled) return;
     final request =
         http.AbortableRequest(
