@@ -42443,3 +42443,24 @@ remain open. These observations predate the pending Retry change.
   Refresh only Ask history before presenting the saved conversation.
   Keep explicit consent for the restored #404 Plan and starter separate
   from these disposable tests. Packaged and reboot checks remain pending.
+
+## 30 December 2026 — #396 Ask reopen and runtime Retry
+
+- [#1685](https://github.com/arpit-it/ASG/pull/1685) refreshed the saved
+  Ask conversation before showing Retry. Fresh review 6559170223 was
+  COMMENTED on 263597b6c698ce43fe26b1fe4b1afc39796462ce against a8169060.
+  Actions 52736247593 passed scope 163217984762, focused 163218748228,
+  Python 163220781877 and Flutter 163220781889. Signed merge
+  8ab9e8a24722fd8eac20e2d4c7f263efd6d75825 matched tree
+  6daa2cf16987033f6d8380c96506c6edcee5cedd. Main build 52738771221
+  passed job 163226435143. [Results and limits](https://github.com/arpit-it/ASG/issues/396#issuecomment-8219200711).
+- The first worker exited during the long answer. Its exit cause is unknown.
+  The packaged app remained open. The replacement returned the requested
+  Qwen3.8-27B-4bit ID on MLX/Metal. All eight live Ask and reconnect cases
+  passed on rerun, including exact reopen of the long reply. Ten supplied
+  disconnect checks kept the question, discarded the incomplete answer and
+  required explicit retry after readiness checks.
+- F15-MAC-R3. Four tests reproduced retained Retry callbacks invoking the
+  runtime from hidden or closing screens. Home and Runtime setup now check
+  the route, runtime owner and error state before retrying. Packaged timeout,
+  physical shortcuts, reboot and separate #404 Plan and starter consent remain open.
