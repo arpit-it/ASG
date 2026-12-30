@@ -36,7 +36,12 @@ class _AskClient extends http.BaseClient {
     expect(request.method, 'POST');
     expect(request.followRedirects, isFalse);
     expect(request.url, Uri.parse('http://127.0.0.1:8765/v1/chat/completions'));
+    expect(request.headers['x-asg-chat-context'], 'checkpoint');
+    final body = jsonDecode((request as http.Request).body);
+    expect(body, isNot(contains('max_tokens')));
+    expect(body, isNot(contains('max_completion_tokens')));
     final response = await _client.send(request);
+    expect(response.headers['x-asg-chat-context'], 'checkpoint');
     expect(response.headers['content-type'], startsWith('text/event-stream'));
     return response;
   }
@@ -107,9 +112,8 @@ Future<void> _reconnect() async {
       var explicitRetry = false;
       final ask = AskController(
         AskStore(records),
-        createProvider: (config) => LocalModelProvider(
+        createProvider: (config) => LocalModelProvider.chat(
           config,
-          maxTokens: config.chatOutputTokens,
           client: _AskClient(() {
             posts++;
             if (!explicitRetry || posts != 1) {
@@ -153,6 +157,8 @@ Future<void> _reconnect() async {
           expect(ask.messages, hasLength(2));
           expect(ask.messages.first.content, question);
           final answer = ask.messages.last;
+          expect(answer.modelRequest?.checkpointChat, isTrue);
+          expect(answer.modelRequest?.outputTokens, 0);
           expect(answer.modelRequest?.model, liveModelId);
           expect(answer.modelRequest?.responseModel, liveModelId);
           expect(answer.content.trim(), '79');
@@ -212,7 +218,10 @@ http.Client _supplied() => MockClient((request) async {
         'data: {"model":"$liveModelId","choices":[{"delta":{"content":"79"}}]}\n\n'
         'data: [DONE]\n\n',
         200,
-        headers: {'content-type': 'text/event-stream'},
+        headers: {
+          'content-type': 'text/event-stream',
+          'x-asg-chat-context': 'checkpoint',
+        },
       );
     default:
       throw StateError('Unexpected route.');
