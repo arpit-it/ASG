@@ -41923,3 +41923,26 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     with ASG_REAL_INFERENCE=true. Ordinary Ask, Stop/retry and reopen/retry
     each streamed 203 updates and restored the exact 833-character answer.
     This verifies the client against that bridge, not #1657 live startup.
+
+  - F17-MAC-I1 / #396. The Ask reconnect test now exercises the production
+    chat factory, checks checkpoint negotiation and reopens the reply.
+    The configured Qwen3.8-27B-4bit worker on MLX/Metal (bridge 1583dd3c)
+    answered after ASG initially blocked dispatch for a mismatched path.
+    Correcting the disposable profile and reopening did not replay the
+    question. Explicit retry sent one request and restored the answer 79
+    with the expected response model and checkpoint mode. No restart.
+    The earlier #1658 scope check rejected a shared helper change on
+    a03d89c8. Using the production factory removed the shared change.
+    - #1658 Ask at aac2cc04 against 3f76dc32.
+      Fresh review 6552786855 was COMMENTED. Required CI
+      52635298093 passed jobs 162883458367, 162884461146, 162886258356, 162886258413.
+      Signed merge ee266908 matched tree 2815d080.
+      Main builds 52636286108 passed job 162886729683.
+    - #1659 Discuss, Plan and Review at c5076b2d against ee266908.
+      Fresh review 6552891502 was COMMENTED. Required CI
+      52637000796 passed jobs 162889146876, 162890149198, 162891705434, 162891705484.
+      Signed merge 0f4baf95 matched tree 0876dc35.
+      Main builds 52637925217 passed job 162892165674.
+    The #1659 tree passed three live Ask cases, four project chat cases,
+    a fixed-budget reconnect baseline and a saved prototype revision.
+    Physical reboot and packaged multi-window validation remain open.
