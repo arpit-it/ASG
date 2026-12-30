@@ -606,6 +606,81 @@ signal.pause()
     timeout: const Timeout(Duration(seconds: 75)),
   );
 
+  for (final loading in [false, true]) {
+    test(
+      'peer Stop between control loss and reconnect, loading=$loading',
+      () async {
+        const config = LocalModelConfig(model: 'fixture');
+        final (:root, :port, :setup, :endpoint, :settings, :recovery) =
+            await _savedPeer(config);
+        final host = _bridge(
+          root,
+          port,
+          holdLoading: loading,
+          observeLaunches: true,
+          missLoadingStatus: true,
+        );
+        final peer = _bridge(root, port, observeLaunches: true);
+        final controller = RuntimeRecoveryController(
+          host: host,
+          settings: settings,
+          recovery: recovery,
+          connection: _FixtureConnection(endpoint),
+          inventory: (_) => ModelInventory.advertises(endpoint),
+          // Advance the next recovery poll explicitly after the peer stops.
+          interval: const Duration(minutes: 1),
+        );
+        addTearDown(() async {
+          controller.dispose();
+          if (peer.ownsProcess) await peer.stop();
+          if (host.ownsProcess) await host.stop();
+        });
+        await host.start(setup, config.model);
+        controller.initialize();
+        await controller.check();
+        final startup = Stopwatch()..start();
+        while (!loading && !controller.ready && startup.elapsed.inSeconds < 8) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          await controller.check();
+        }
+        expect(
+          controller.phase,
+          loading ? RecoveryPhase.loading : RecoveryPhase.ready,
+        );
+        final guard = controller.captureConnectionGuard(config);
+        final lost = host.events.firstWhere(
+          (line) => line == 'Managed runtime control closed.',
+        );
+        final marker = '${root.path}/miss-loading';
+        await (await File('$marker.tmp').writeAsString('2')).rename(marker);
+        await lost.timeout(const Duration(seconds: 12));
+        expect(host.ownsProcess, isFalse);
+        expect(guard(), isFalse);
+        await expectLater(host.stop(), throwsStateError);
+
+        await peer.restoreOwnership();
+        expect(peer.ownsProcess, isTrue);
+        await peer.stop();
+        final wait = Stopwatch()..start();
+        while (!await recovery.portAvailable()) {
+          if (wait.elapsed.inSeconds >= 5) {
+            fail('Peer did not release its port');
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+        await controller.check();
+        expect(controller.phase, RecoveryPhase.stopped);
+        await controller.retry();
+        expect(controller.phase, RecoveryPhase.stopped);
+        expect(await controller.permits(config), isFalse);
+        expect(host.ownsProcess, isFalse);
+        expect(await File('${root.path}/launches').readAsLines(), hasLength(1));
+      },
+      skip: !Platform.isMacOS,
+      timeout: const Timeout(Duration(seconds: 45)),
+    );
+  }
+
   for (final misses in [1, 2]) {
     test(
       'startup deadline survives $misses missed loading replies',

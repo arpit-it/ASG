@@ -23,7 +23,7 @@ class ManagedRuntimeNative {
   // One process-local match for deadline accounting. No control material
   // survives here, and a match is considered only after authentication.
   ({Digest fingerprint, Object launch})? _lastLaunch;
-  // A losing launch can observe a peer before the next recovery poll.
+  // A launch race or lost control can leave a peer between polls.
   // Retain it only to recognize Stop. It never authorizes control.
   _Receipt? _observedPeer;
   Timer? _monitor;
@@ -104,6 +104,8 @@ class ManagedRuntimeNative {
   void _clear(_Receipt receipt, {required bool stopped}) {
     if (!identical(receipt, _owned)) return;
     _owned = null;
+    // Another window can still stop this worker before the next restore.
+    _observedPeer = stopped ? null : receipt;
     _monitor?.cancel();
     _monitor = null;
     if (stopped) {

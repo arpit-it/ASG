@@ -44207,3 +44207,9 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     original startup deadline if ASG authenticates the same launch.
     Invalidate old controls and health results. A new launch gets its
     own full interval. Preserve deliberate Stop and explicit Retry.
+  - F15-MAC-R3 / #396. [#1692](https://github.com/arpit-it/ASG/pull/1692)
+    merged as 37ce1fce. See [reauthentication and live Ask evidence](https://github.com/arpit-it/ASG/issues/396#issuecomment-8222730707).
+  - F15-MAC-R3 / #396. Honor peer Stop between losing runtime control
+    and the next reconnect in both Ready and Loading. Keep stale controls
+    unavailable and prevent automatic relaunch through polling or Retry.
+    Recover normally without a matching Stop.
