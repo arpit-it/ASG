@@ -1326,6 +1326,88 @@ void main() {
     },
   );
 
+  for (final change in ['endpoint', 'model', 'launch', 'preferences']) {
+    test('pending Retry checks for changes to $change', () async {
+      host.fail = true;
+      await controller.check();
+      expect(host.starts, 1);
+      expect(controller.phase, RecoveryPhase.error);
+
+      host.fail = false;
+      final held = connection.waiting = Completer<void>();
+      final poll = controller.check();
+      await Future<void>.delayed(Duration.zero);
+      final retry = controller.retry();
+      switch (change) {
+        case 'endpoint':
+          await settings.save(alias);
+        case 'model':
+          await settings.save(const LocalModelConfig(model: 'other'));
+        case 'launch':
+          controller.manualLaunch(true);
+          controller.manualLaunch(false);
+        case 'preferences':
+          await settings.save(const LocalModelConfig(chatOutputTokens: 512));
+      }
+      held.complete();
+      await Future.wait([poll, retry]);
+
+      // A preference alone does not invalidate the same connection's Retry.
+      if (change != 'preferences') {
+        await controller.check();
+        expect(host.starts, 1);
+        expect(host.scans, 1);
+        if (change == 'model') await settings.save(_config);
+        await controller.retry();
+      }
+      expect(host.starts, 2);
+      expect(host.scans, 2);
+      expect(host.stops, 0);
+    });
+  }
+
+  test(
+    'pending Retry cannot refund a launch with unreadable settings',
+    () async {
+      host.fail = true;
+      await controller.check();
+      final held = connection.waiting = Completer<void>();
+      final poll = controller.check();
+      final retry = controller.retry();
+      final cache = (settings.records as ConditionalRecords).cache;
+      final before = cache[ModelSettingsStore.activeKey]!;
+      cache[ModelSettingsStore.activeKey] = '{PRIVATE_SETTINGS';
+      held.complete();
+      await Future.wait([poll, retry]);
+      expect(controller.phase, RecoveryPhase.error);
+      expect(controller.message, isNot(contains('PRIVATE_SETTINGS')));
+      cache[ModelSettingsStore.activeKey] = before;
+      await controller.check();
+      expect(host.starts, 1);
+      expect(host.scans, 1);
+    },
+  );
+
+  test('pending Retry cannot launch after the observed worker exits', () async {
+    host.serviceIdentity = Object();
+    host.ownsProcess = true;
+    await controller.check();
+    expect(controller.phase, RecoveryPhase.error);
+    final held = connection.waiting = Completer<void>();
+    final poll = controller.check();
+    final retry = controller.retry();
+    host.ownsProcess = false;
+    host.serviceIdentity = null;
+    held.complete();
+    await Future.wait([poll, retry]);
+    expect(host.starts, 0);
+    expect(host.scans, 0);
+
+    await controller.retry();
+    expect(host.starts, 1);
+    expect(host.stops, 0);
+  });
+
   test('a changed connection does not retry a failed start or scan', () async {
     host.fail = true;
     await controller.check();

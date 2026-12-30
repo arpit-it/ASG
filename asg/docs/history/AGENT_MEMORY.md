@@ -30335,3 +30335,43 @@ F20 recheck dispatch started. All three flows dispatched a stale read after navi
     The #1659 tree passed three live Ask cases, four project chat cases,
     a fixed-budget reconnect baseline and a saved prototype revision.
     Physical reboot and packaged multi-window validation remain open.
+
+## 30 December 2026 · #396 · F15-MAC-R3, F17-MAC-I1 and F22
+
+- #1660 checkpoint context at 44722f05 against 0f4baf95.
+  Fresh review 6553264373 was COMMENTED. Required CI
+  52643109061 passed jobs 162909544128, 162910603712, 162912083453, 162912083474.
+  Signed merge 4375c71e matched tree a6512175.
+  Main builds 52644173910 passed job 162913116146.
+- #1661 managed chat recovery at 0b2491e0 against 4375c71e.
+  Fresh review 6553792795 was COMMENTED. Required CI
+  52651940828 passed jobs 162939072476, 162940081631, 162941424384, 162941424489.
+  Signed merge eae21b21 matched tree 6ce5704a.
+  Main builds 52652786421 passed job 162941858195.
+- #1662 profile warnings at 4fc9ba95 against eae21b21.
+  Fresh review 6553867202 was COMMENTED. Required CI
+  52653355107 passed jobs 162943741679, 162944763082, 162946180644, 162946180669.
+  Signed merge 1c00d0bc matched tree b0db3a65.
+  Main builds 52654232814 passed job 162946648124.
+
+On the #1662 tree, 19 selected live cases passed with the earlier bridge
+(18 together and one with the installed SDK, #396 comment 8207122272).
+The packaged macOS release used the normal app identity. Its first launch
+requested setup after Stop in a separate test bundle. Starting the existing
+checkpoint once in setup enabled automatic startup. No installation was needed.
+
+- The strict MLX profile on PID 11984 required source and response identity.
+  Qwen3.8-27B-4bit on Metal, bridge f4c2c1069d2d, passed JSON, structured
+  SSE, disconnect, retry, fixed input refusal and marker retrieval at 4083
+  prompt tokens. This does not establish full checkpoint capacity.
+- After explicit Stop, a new app launch (12405) started worker 12463 in
+  about six seconds. A second client (12592) shared the listener. Both
+  windows showed Stopped after Stop in the second window.
+- After the last connected test client (12826) quit, worker 12833 exited
+  in about 29.7 seconds and released port 8765. Reopening (13461) started
+  worker 13467. Relaunching (13524) within the grace period reused 13467.
+  Health, inventory and live reply identified Qwen3.8-27B-4bit. The same
+  worker answered again beyond the original deadline.
+
+Physical reboot, remaining negative lifecycle cases and workflow approvals
+remain open. These observations predate the pending Retry change.

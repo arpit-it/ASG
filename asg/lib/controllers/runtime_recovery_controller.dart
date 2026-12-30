@@ -232,8 +232,30 @@ class RuntimeRecoveryController extends BaseController {
 
   Future<void> retry() async {
     if (_manual || _stopped || isDisposed) return;
-    await _pending;
-    if (_manual || _stopped || isDisposed) return;
+    // Retry only grants another attempt to the connection that requested it.
+    // A pending health check can outlive a save, launch or worker replacement.
+    final generation = _generation;
+    try {
+      final config = settings.load();
+      final observed = (
+        endpoint: config.endpoint,
+        model: config.model,
+        worker: service.serviceIdentity,
+      );
+      await _pending;
+      if (_manual ||
+          _stopped ||
+          isDisposed ||
+          generation != _generation ||
+          !_sameConnection(observed, settings.load())) {
+        return;
+      }
+    } catch (_) {
+      if (generation == _generation) {
+        _error('Cannot verify saved runtime settings. Check setup and retry.');
+      }
+      return;
+    }
     _attempted = false;
     _deadline = null;
     _set(RecoveryPhase.checking, 'Checking local runtime…');
