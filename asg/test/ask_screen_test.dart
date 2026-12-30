@@ -666,7 +666,12 @@ void main() {
     },
   );
 
-  for (final mode in ['saved', 'reading earlier', 'save failed']) {
+  for (final (mode, readingEarlier, failSave) in [
+    ('saved', false, false),
+    ('reading earlier', true, false),
+    ('save failed', false, true),
+    ('save failed while reading earlier', true, true),
+  ]) {
     testWidgets('Ask transcript after a delayed write, $mode', (tester) async {
       tester.view.physicalSize = const Size(360, 640);
       tester.view.devicePixelRatio = 1;
@@ -687,7 +692,8 @@ void main() {
       await tester.tap(find.text('Ask model'));
       await tester.pump();
       await tester.pump();
-      provider.stream.add('A line of Markdown.\n\n' * 16 + '**Last line**');
+      final answer = 'A line of Markdown.\n\n' * 16 + '**Last line**';
+      provider.stream.add(answer);
       await tester.pump();
       await tester.pump();
       final position = tester
@@ -696,14 +702,13 @@ void main() {
           .position;
       position.jumpTo(position.maxScrollExtent);
       await tester.pump();
-      final readingEarlier = mode == 'reading earlier';
       if (readingEarlier) {
         position.jumpTo(position.pixels - 500);
         await tester.pump();
       }
       final offset = position.pixels;
       final composer = tester.getBottomLeft(field);
-      if (mode == 'save failed') records.failWrite = 2;
+      if (failSave) records.failWrite = 2;
       final write = records.gate = Completer<void>();
       await provider.stream.close();
       await tester.pump();
@@ -713,11 +718,49 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(controller.busy, isFalse);
-      if (mode == 'save failed') {
-        expect(controller.unsavedAnswer, endsWith('**Last line**'));
-        expect(find.text('Retry saving').hitTestable(), findsOneWidget);
+      if (failSave) {
+        final retry = find.text('Retry saving').hitTestable();
+        final discard = find.text('Discard unsaved answer').hitTestable();
+        final route = ModalRoute.of(tester.element(field))!;
+        expect(controller.unsavedAnswer, answer);
+        expect(retry, findsOneWidget);
+        expect(discard, readingEarlier ? findsNothing : findsOneWidget);
+        expect(find.text('Ask model'), findsNothing);
+        expect(tester.widget<TextField>(field).enabled, isFalse);
+        expect(route.popDisposition, RoutePopDisposition.doNotPop);
+        if (readingEarlier) {
+          expect(position.pixels, closeTo(offset, 1));
+          records.failWrite = 3;
+          final retryWrite = records.gate = Completer<void>();
+          await tester.tap(retry);
+          await tester.pump();
+          expect(controller.saving, isTrue);
+          expect(retry, findsNothing);
+          expect(position.pixels, closeTo(offset, 1));
+          retryWrite.complete();
+          await tester.pumpAndSettle();
+          expect(controller.unsavedAnswer, answer);
+          expect(AskStore(records).load().single.messages, hasLength(1));
+          expect(retry, findsOneWidget);
+          expect(position.pixels, closeTo(offset, 1));
+          await tester.tap(retry);
+          await tester.pumpAndSettle();
+          expect(records.writes, 4);
+          expect(controller.unsavedAnswer, isNull);
+          expect(controller.canSend, isTrue);
+          expect(tester.widget<TextField>(field).enabled, isTrue);
+          expect(find.text('Ask model').hitTestable(), findsOneWidget);
+          expect(route.popDisposition, isNot(RoutePopDisposition.doNotPop));
+          final messages = AskStore(records).load().single.messages;
+          expect(messages, hasLength(2));
+          expect(messages.last.content, answer);
+          expect(
+            messages.last.modelRequest?.responseModel,
+            LocalModelConfig.defaultModel,
+          );
+        }
       } else {
-        expect(controller.messages.last.content, endsWith('**Last line**'));
+        expect(controller.messages.last.content, answer);
       }
       expect(provider.prompts, hasLength(1));
       expect(tester.getBottomLeft(field).dy, closeTo(composer.dy, 1));
@@ -843,13 +886,11 @@ void main() {
       await provider.stream.close();
       await tester.pumpAndSettle();
       expect(controller.unsavedAnswer, isNotNull);
-      await tester.scrollUntilVisible(
-        find.text('Retry saving'),
-        160,
-        scrollable: find.byType(Scrollable).first,
-      );
+      final retry = find.text('Retry saving').hitTestable();
+      expect(retry, findsOneWidget);
+      expect(tester.getBottomLeft(retry).dy, lessThanOrEqualTo(440));
       records.failWrite = null;
-      await tester.tap(find.text('Retry saving'));
+      await tester.tap(retry);
       await tester.pumpAndSettle();
       expect(controller.unsavedAnswer, isNull);
       expect(provider.prompts.length, 1);
