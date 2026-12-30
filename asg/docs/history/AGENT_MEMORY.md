@@ -30668,3 +30668,22 @@ remain open. These observations predate the pending Retry change.
   discard partial text and allow an explicit retry before the old stream
   closes. Keep continuous chat free of app token limits. The simulation
   does not establish the cause of an earlier stall on the owner's Mac.
+
+## 30 December 2026 — #396 selectable Markdown tables
+
+- F17-MAC-I1. [PR #1678](https://github.com/arpit-it/ASG/pull/1678)
+  restored Retry when the worker sent only keepalives after partial text.
+  Fresh review 6557579745 was COMMENTED on 25dd1513 against 5c8a6588.
+  GitHub Actions 52714229032 passed scope 163143703439, selection
+  163144322630, Flutter 163145395850 and Python 163145396026. Verified
+  signed merge 139378ae and tree 1671d730. Main build 52715645258 job
+  163148456407 passed. [Live evidence](https://github.com/arpit-it/ASG/issues/396#issuecomment-8215645323)
+  covers ten serial Qwen3.8-27B-4bit cases on MLX/Metal, including an
+  exact 4,212-token reply after reopening. Ask and Discuss independently
+  identified Code, ASG, the Flutter root and chat capabilities in two
+  further checks. Physical keyboard, packaged startup delay, reboot and
+  separate #404 restored Plan and starter consent remain open.
+- F22. Eight columns at 320 logical pixels and ten at 360 with larger
+  text left no width for some table cells. Let the table scroll across,
+  with the question field and Stop accessible. Verify the last column
+  while streaming and after completion. Preserve the saved Markdown.

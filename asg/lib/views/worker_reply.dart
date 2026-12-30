@@ -13,6 +13,10 @@ class WorkerReply extends StatelessWidget {
   Widget build(BuildContext context) => MarkdownBody(
     data: text,
     selectable: true,
+    // Let wide tables scroll so cell padding cannot squeeze text to zero width.
+    styleSheet: MarkdownStyleSheet(
+      tableColumnWidth: const IntrinsicColumnWidth(),
+    ),
     imageBuilder: (_, _, alt) => Text(alt ?? 'Image omitted'),
   );
 }
