@@ -30445,3 +30445,23 @@ remain open. These observations predate the pending Retry change.
 - The saved 720-line Ask reply from #1665 exceeded the ordinary 3000-byte
   history window. A regression reproduced the missing exchange in the
   next prompt. Physical reboot and Plan and starter consent remain open.
+
+## 30 December 2026 · #396 · F22 managed follow-ups
+
+- #1667 head 252d4158 against 9cad480b received fresh review 6555587821
+  (COMMENTED). CI 52683352709 passed jobs 163042505719, 163043297959,
+  163044449223 and 163044449277. Signed merge 83a02687 matched tree
+  593ab03f. Main builds 52684068573 passed job 163044860499.
+  See #396 comment 8210702421.
+- Ask and project chat can include a previous completed managed exchange
+  up to 16 KiB in UTF-8 when the saved response model matches. This
+  allowance covers prior history only. Fixed connections keep the old
+  window. The current question stays intact and the bridge checks tokens.
+- 264 focused tests passed with ten opt-in skips. Format, analysis and
+  an isolated macOS release build passed. Six selected tests passed in
+  92 seconds on the reviewed head with Qwen3.8-27B-4bit MLX/Metal after
+  health, inventory and response identity checks. One Ask request
+  recovered the marker at line 310 of a synthetic 720-line saved reply
+  with 4434 prompt tokens, nine completion tokens and eight updates.
+  Native reopen, Stop, retry, Discuss and corrected checkpoint checks
+  passed. Physical reboot and restored Plan and starter consent remain open.

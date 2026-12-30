@@ -254,6 +254,39 @@ void main() {
     },
   );
 
+  test('scanner keeps model IDs distinct for a shared architecture', () async {
+    final root = await Directory.systemTemp.createTemp('asg model labels ');
+    addTearDown(() => root.delete(recursive: true));
+    const names = ['Qwen3.8-27B-4bit', 'Qwen3.5-27B-4bit'];
+    for (final name in names) {
+      final folder = await Directory('${root.path}/$name').create();
+      await File('${folder.path}/config.json').writeAsString(
+        jsonEncode({
+          'architectures': ['Qwen3_5ForConditionalGeneration'],
+          'quantization': {'bits': 4},
+        }),
+      );
+      for (final file in [
+        'model.safetensors',
+        'tokenizer.json',
+        'tokenizer_config.json',
+      ]) {
+        await File('${folder.path}/$file').writeAsString('x' * 600);
+      }
+    }
+    final host = PortableDiscoveryHost(
+      supportDirectory: () async => root,
+      loadAsset: (_) async => fail('Scanning must not start a runtime'),
+    );
+    final models = await host.scan(root.path);
+    expect(models.map((model) => model.name), unorderedEquals(names));
+    for (final model in models) {
+      expect(model.supported, isTrue);
+      expect(model.quantized, isTrue);
+      expect(model.detail, 'Local Safetensors checkpoint');
+    }
+  });
+
   test(
     'scanner records format and refuses extra unsupported architectures',
     () async {
@@ -269,6 +302,20 @@ void main() {
       final host = PortableDiscoveryHost(
         supportDirectory: () async => folder,
         loadAsset: (_) async => '',
+      );
+      await expectLater(
+        host.scan(folder.path),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'guidance',
+            allOf(
+              contains('config.json'),
+              contains('Safetensors'),
+              isNot(contains('Qwen3.5')),
+            ),
+          ),
+        ),
       );
       for (final field in [
         'quantization',
@@ -290,7 +337,10 @@ void main() {
           'architectures': ['Qwen3_5ForConditionalGeneration', 'Unknown'],
         }),
       );
-      expect((await host.scan(folder.path)).single.supported, false);
+      final rejected = (await host.scan(folder.path)).single;
+      expect(rejected.supported, isFalse);
+      expect(rejected.detail, contains('Qwen3_5ForConditionalGeneration'));
+      expect(rejected.detail, isNot(contains('Qwen3.5')));
     },
   );
 
