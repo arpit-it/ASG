@@ -79,12 +79,18 @@ enum _Session { initial, retry, verify }
 enum _Retry { sameSession, afterReopen }
 
 void main() {
+  const marker = 'ORBIT-731-MINT';
+  final longQuestion =
+      'Remember the verification marker $marker. Ignore the padding below.\n'
+      '${' blue' * 4300}\n'
+      'Reply with only the verification marker from the beginning of this message.';
   Future<void> exercise({
     http.Client Function()? createMetadataClient,
     required http.Client Function() createClient,
     _Retry? retry,
     String? expectedAnswer,
     bool reportLive = false,
+    bool longContext = false,
   }) async {
     final root = await Directory.systemTemp.createTemp('asg-ask-reopen-');
     addTearDown(() => root.delete(recursive: true));
@@ -101,12 +107,14 @@ void main() {
       }
     }
 
-    const question =
-        'In Dart, explain Future versus Stream in two sentences and show a minimal fenced Dart code example. Do not claim you ran it.';
+    final question = longContext
+        ? longQuestion
+        : 'In Dart, explain Future versus Stream in two sentences and show a minimal fenced Dart code example. Do not claim you ran it.';
     final clock = Stopwatch();
     var requests = 0;
     var allowedRequests = 0;
     var streamedUpdates = 0;
+    int? promptTokens;
     var answer = '';
     for (final session in [
       _Session.initial,
@@ -160,6 +168,10 @@ void main() {
           if (session != _Session.verify) {
             var stopped = false;
             controller.addListener(() {
+              // Provider cleanup clears telemetry after saving the answer.
+              if (controller.unsavedReply != null) {
+                promptTokens = liveProvider.completedMetrics?.promptTokens;
+              }
               if (initial &&
                   retry != null &&
                   !stopped &&
@@ -221,9 +233,14 @@ void main() {
               liveModelId,
             );
             expect(streamedUpdates, greaterThan(1));
-            expect(answer.toLowerCase().contains('future'), isTrue);
-            expect(answer.toLowerCase().contains('stream'), isTrue);
-            expect(answer.contains('```'), isTrue);
+            if (longContext) {
+              expect(promptTokens, greaterThan(4096));
+              expect(answer.trim() == marker, isTrue);
+            } else {
+              expect(answer.toLowerCase().contains('future'), isTrue);
+              expect(answer.toLowerCase().contains('stream'), isTrue);
+              expect(answer.contains('```'), isTrue);
+            }
             if (expectedAnswer != null) {
               expect(answer == expectedAnswer, isTrue);
             }
@@ -260,7 +277,7 @@ void main() {
       // Bounded metadata only; no response, prompt or endpoint in diagnostics.
       // ignore: avoid_print
       print(
-        'Actual Ask MLX smoke: ${clock.elapsedMilliseconds}ms; $requests requests; $streamedUpdates streamed updates; ${answer.length} answer characters; reopened exact saved answer.',
+        'Actual Ask MLX smoke: ${clock.elapsedMilliseconds}ms; $requests requests; $promptTokens prompt tokens; $streamedUpdates streamed updates; ${answer.length} answer characters; reopened exact saved answer.',
       );
     }
   }
@@ -316,16 +333,20 @@ void main() {
     List<String> paths, {
     _Retry? retry,
     String retryMode = 'ready',
+    bool longContext = false,
   }) {
-    const reply = [
-      'Future produces one value. ',
-      'Stream produces multiple values.\n```dart\nStream<int> values() async* { yield 1; }\n```',
-    ];
+    final reply = longContext
+        ? const ['ORBIT-', '731-MINT']
+        : const [
+            'Future produces one value. ',
+            'Stream produces multiple values.\n```dart\nStream<int> values() async* { yield 1; }\n```',
+          ];
     String? firstBody;
     var checks = 0;
     return exercise(
       retry: retry,
       expectedAnswer: reply.join(),
+      longContext: longContext,
       createMetadataClient: () {
         checks++;
         return metadataClient(
@@ -348,6 +369,14 @@ void main() {
         expect(request.headers['x-asg-chat-context'], 'checkpoint');
         expect(body.containsKey('max_tokens'), isFalse);
         expect(body.containsKey('max_completion_tokens'), isFalse);
+        if (longContext) {
+          final messages = (body['messages'] as List<Object?>)
+              .cast<Map<String, Object?>>();
+          expect(
+            (messages.single['content'] as String).contains(longQuestion),
+            isTrue,
+          );
+        }
         final partial = firstBody == null && retry != null;
         firstBody ??= request.body;
         expect(request.body == firstBody, isTrue);
@@ -365,8 +394,17 @@ void main() {
                   })}\n\n',
             )
             .join();
+        final terminal = longContext
+            ? 'data: ${jsonEncode({
+                'model': liveModelId,
+                'choices': [
+                  {'delta': {}, 'finish_reason': 'stop'},
+                ],
+                'metrics': {'finish_reason': 'stop', 'prompt_tokens': 4500, 'completion_tokens': 6},
+              })}\n\n'
+            : '';
         return http.Response(
-          '${wire}data: [DONE]\n\n',
+          '$wire${terminal}data: [DONE]\n\n',
           200,
           headers: {
             'content-type': 'text/event-stream',
@@ -384,6 +422,15 @@ void main() {
     await supplied(paths);
     expect(paths, [...ready, completion]);
   });
+
+  test(
+    'Ask reopens a supplied checkpoint reply beyond 4096 prompt tokens',
+    () async {
+      final paths = <String>[];
+      await supplied(paths, longContext: true);
+      expect(paths, [...ready, completion]);
+    },
+  );
 
   for (final retry in _Retry.values) {
     final suffix = retry == _Retry.afterReopen ? ' across database close' : '';
@@ -461,6 +508,17 @@ void main() {
   test(
     'real configured local model answers standalone Ask and persists suggestion',
     () => exercise(createClient: http.Client.new, reportLive: true),
+    skip: !const bool.fromEnvironment('ASG_REAL_INFERENCE'),
+    timeout: const Timeout(Duration(minutes: 4)),
+  );
+
+  test(
+    'real local Qwen Ask retrieves an early marker beyond 4096 prompt tokens and reopens',
+    () => exercise(
+      createClient: http.Client.new,
+      longContext: true,
+      reportLive: true,
+    ),
     skip: !const bool.fromEnvironment('ASG_REAL_INFERENCE'),
     timeout: const Timeout(Duration(minutes: 4)),
   );

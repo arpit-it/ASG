@@ -30375,3 +30375,20 @@ checkpoint once in setup enabled automatic startup. No installation was needed.
 
 Physical reboot, remaining negative lifecycle cases and workflow approvals
 remain open. These observations predate the pending Retry change.
+
+## 30 December 2026 · #396 · Retry and live MLX verification
+
+- #1663 a2801c07 against 1c00d0bc fixed a pending Retry applying to a
+  replacement worker or connection. Four failures reproduced before the fix.
+  Fresh review 6554942219 was COMMENTED. CI 52671536959 passed jobs
+  163003755156, 163004748589, 163006275163 and 163006275351. Signed merge
+  95e7e79b matched tree b29820d9. Main builds 52672965888 passed job
+  163008411484. See #396 comment 8208964223.
+- Analysis, format, macOS release and 612 focused cases passed with one
+  live skip. With the installed SDK and live inference enabled, 19 cases
+  passed serially in 590 seconds. The packaged client shared worker 13467.
+  Health, inventory and response model matched Qwen3.8-27B-4bit on MLX/Metal.
+  The strict profiler verified bridge f4c2c1069d2d, fixed input refusal,
+  retrieval at 4083 prompt tokens, JSON, structured SSE, disconnect and retry.
+  This fixed-budget result does not measure managed chat capacity. Physical
+  reboot and remaining lifecycle failures still need native verification.
