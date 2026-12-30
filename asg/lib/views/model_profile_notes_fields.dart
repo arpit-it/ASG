@@ -14,7 +14,7 @@ class ModelProfileNotesFields extends StatelessWidget {
   });
   final List<TextEditingController> fields;
   final bool enabled;
-  final int chatOutputTokens;
+  final int? chatOutputTokens;
   static const labels = [
     'Model revision note',
     'License note',
@@ -48,7 +48,9 @@ class ModelProfileNotesFields extends StatelessWidget {
         valueListenable: fields[5],
         builder: (context, draft, _) {
           final limit = ModelProfileNotes.parseContextDraft(draft.text);
-          if (limit == null || limit > chatOutputTokens) {
+          final output = chatOutputTokens;
+          if (limit == null ||
+              (limit > 0 && (output == null || limit > output))) {
             return const SizedBox.shrink();
           }
           return Semantics(

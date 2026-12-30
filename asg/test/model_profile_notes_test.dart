@@ -321,10 +321,7 @@ void main() {
       ]) {
         await tester.enterText(contextField, input);
         await tester.pumpAndSettle();
-        expect(
-          find.textContaining('no room for a prompt'),
-          ['1536', '1', '512'].contains(input) ? findsOneWidget : findsNothing,
-        );
+        expect(find.textContaining('no room for a prompt'), findsNothing);
         expect(
           find.textContaining('Enter a whole number'),
           ['0', '1e3', '1048577'].contains(input)
@@ -332,6 +329,27 @@ void main() {
               : findsNothing,
         );
         expect(field('Declared context tokens'), input);
+        if (input == '512') {
+          const config = LocalModelConfig();
+          final warning = find.textContaining('no room for a prompt');
+          for (final (initial, other) in [
+            (config.model, 'other-model'),
+            (config.baseUrl, 'http://127.0.0.1:8766/v1'),
+          ]) {
+            final draft = tester
+                .widget<TextField>(find.widgetWithText(TextField, initial))
+                .controller!;
+            draft.text = other;
+            await tester.pumpAndSettle();
+            expect(warning, findsOneWidget);
+            draft.clear();
+            await tester.pumpAndSettle();
+            expect(warning, findsNothing);
+            draft.text = initial;
+            await tester.pumpAndSettle();
+            expect(warning, findsNothing);
+          }
+        }
         expect(records.writes, writes);
       }
       await select('Legacy');

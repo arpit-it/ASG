@@ -78,6 +78,16 @@ class _ModelSettingsState extends State<ModelSettings> {
     chatOutputTokens: chatOutputTokens,
     disablePrototypeEdits: disablePrototypeEdits,
   );
+  int? get fixedChatOutputTokens {
+    if (!LocalModelConfig.isValidModelId(model.text)) return null;
+    try {
+      return config.checkpointChat ? null : chatOutputTokens;
+    } on FormatException {
+      // A partially entered endpoint has no known output policy yet.
+      return null;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -346,7 +356,7 @@ class _ModelSettingsState extends State<ModelSettings> {
           ),
           ModelProfileNotesFields(
             fields: profileFields,
-            chatOutputTokens: chatOutputTokens,
+            chatOutputTokens: fixedChatOutputTokens,
             enabled:
                 !controller.busy &&
                 !controller.presetsLoadFailed &&
