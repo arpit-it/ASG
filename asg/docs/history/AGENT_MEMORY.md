@@ -30428,3 +30428,20 @@ remain open. These observations predate the pending Retry change.
   Markdown reply and preserved the draft and fixed composer with a 200 px
   keyboard inset. This measures one example. Physical reboot and explicit
   approval of the restored Plan and starter remain pending.
+
+## 30 December 2026 · #396 · F22 managed model settings
+
+- #1666 head f9ac249c against 505c9f46 received fresh review 6555484672
+  (COMMENTED). CI 52681638333 passed jobs 163036872532, 163037713614,
+  163038886521 and 163038886527. Signed merge 9cad480b matched tree
+  6fc392cf. Main builds 52682375520 passed job 163039295561.
+  See #396 comment 8210435579.
+- The inventory distinguishes managed chat from fixed API requests.
+  Settings explain verified macOS startup and when the saved output
+  budget applies to imported advisory questions. One combined test
+  matched both the help text and the inspection result. After targeting
+  the result, 310 focused Flutter tests passed with two opt-in skips.
+  Formatting, analysis and an isolated macOS release build passed.
+- The saved 720-line Ask reply from #1665 exceeded the ordinary 3000-byte
+  history window. A regression reproduced the missing exchange in the
+  next prompt. Physical reboot and Plan and starter consent remain open.
