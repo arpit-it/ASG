@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'package:asg/controllers/imported_plan_controller.dart';
+import 'package:asg/services/imported_plan_store.dart';
+import 'package:asg/views/imported_plan_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/controllers/advisory_plan_draft_controller.dart';
@@ -80,6 +83,28 @@ void main() {
       await t.tap(find.text('Save unapproved draft'));
       await t.pumpAndSettle();
       expect(c.saved!.approved, false);
+      final savedText = c.saved!.text;
+      final planning = ImportedPlanController(
+        '/project',
+        ImportedPlanStore(
+          f.records,
+          capturedLinkedCommit: contextWithText('void main() {}\n'),
+        ),
+        inspection: planningInspection(),
+      );
+      await t.pumpWidget(
+        MaterialApp(home: ImportedPlanScreen(controller: planning)),
+      );
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(
+        find.byType(TextField),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      final field = t.widget<TextField>(find.byType(TextField));
+      expect(field.decoration!.labelText, 'Plan draft');
+      expect(field.controller!.text, savedText);
+      expect(planning.approved, isFalse);
       expect(t.takeException(), isNull);
     },
   );

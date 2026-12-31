@@ -271,10 +271,7 @@ void main() {
             .controller;
         expect(original.error, isNull);
         expect(original.busy, false);
-        final draft = find.widgetWithText(
-          TextField,
-          'Plan draft (user authored)',
-        );
+        final draft = find.widgetWithText(TextField, 'Plan draft');
         await tester.enterText(draft, 'Unsaved owner-authored planning work');
         expect(records.values, before);
         expect(records.writes, 0);
