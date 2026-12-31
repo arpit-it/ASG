@@ -254,9 +254,7 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
               maxLength: 12000,
               minLines: 5,
               maxLines: 12,
-              decoration: const InputDecoration(
-                labelText: 'Plan draft (user authored)',
-              ),
+              decoration: const InputDecoration(labelText: 'Plan draft'),
             ),
             Row(
               children: [
