@@ -49,6 +49,13 @@ class ImportedLinkedCommitCopyStore {
   void release(Object token) => _proposals.release(token);
   void requireLease(Object token) => _proposals.requireLease(token);
 
+  Future<void>? refresh(String root, {required bool includeReview}) {
+    final storage = records;
+    return storage is LinkedCopyStorage
+        ? storage.refreshLinkedCopy(root, includeReview: includeReview)
+        : null;
+  }
+
   ImportedLinkedCommitCopyHistory history(String root) {
     try {
       final target = key(root), raw = records.getString(key(root));
