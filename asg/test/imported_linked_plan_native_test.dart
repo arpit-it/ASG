@@ -40,8 +40,11 @@ import 'imported_linked_plan_save_test.dart'
     show reviewLinkedPlan, original, replacement;
 
 void main() {
+  const live = bool.fromEnvironment('ASG_REAL_INFERENCE');
+  // Keep the opt-in run visible to the serial macOS live test selector.
+  const prefix = live ? 'real local Qwen: ' : '';
   testWidgets(
-    'linked Git source survives approval, copy, recheck, edit and comparison without changing the original',
+    '${prefix}linked Git source survives approval, copy, recheck, edit and comparison without changing the original',
     (t) async {
       late String root, dest;
       late ProjectInspection inspection;
@@ -165,7 +168,7 @@ void main() {
         t,
         inspection,
         source: native,
-        live: const bool.fromEnvironment('ASG_REAL_INFERENCE'),
+        live: live,
       );
       await t.runAsync(() async {
         final copyOwner = ImportedLinkedCommitCopyController(
