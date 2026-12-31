@@ -61,6 +61,11 @@ abstract interface class LinkedComparisonStorage implements RecordStorage {
   Future<void> refreshLinkedComparison(String key);
 }
 
+/// Refresh linked copy history, including its plan and comparison only for active review.
+abstract interface class LinkedCopyStorage implements RecordStorage {
+  Future<void> refreshLinkedCopy(String root, {required bool includeReview});
+}
+
 /// Refresh only the original repository comparison history.
 abstract interface class OriginalComparisonStorage implements RecordStorage {
   Future<void> refreshOriginalComparison(String key);

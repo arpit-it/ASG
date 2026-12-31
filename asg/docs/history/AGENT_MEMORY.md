@@ -31092,3 +31092,19 @@ remain open. These observations predate the pending Retry change.
 - A disposable native database and widget probe showed that the saved
   advisory reopened unapproved. Separate test approval and review were
   required to request comparison. Packaged live acceptance remains open.
+
+### 31 December 2026 — #404 linked copy recovery
+
+- F17-MAC-A1. PR #1699 clarified advisory consent before linked planning.
+  Fresh review 6572964418 was COMMENTED without blocking findings on
+  19e01f2ea59d3f03386149040406e20f5a51a74e against 73156fe3ba4e9b083be50a0c7c91a66da1f37ed6.
+  GitHub run 52945952012 passed scope 163923456400, focused 163923954071,
+  Flutter 163925101283 and Python 163925101360. Verified merge
+  8d7a409abfbf707b172e44e2ce48a617f5556051 matched the tested tree.
+  Main build 163925673204 passed.
+- F17-MAC-I1. [Live diagnostics and advisory evidence](https://github.com/arpit-it/ASG/issues/404#issuecomment-8252422378)
+  on that merge covers the seven deferred controls and isolated Qwen
+  draft handoff. Packaged end-to-end acceptance remains open.
+- Two database sessions reproduced stale linked copy history and an
+  obsolete proposal still displayed after reload. Regression tests cover
+  peer acknowledgement, replacement, plan repair and disposal.

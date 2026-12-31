@@ -106,6 +106,7 @@ class StudioDatabase
         AdvisoryHistoryStorage,
         ImportedPlanHistoryStorage,
         LinkedComparisonStorage,
+        LinkedCopyStorage,
         OriginalComparisonStorage {
   StudioDatabase._(this.database, this._values, this._recordErrors);
   final Database database;
@@ -666,6 +667,24 @@ class StudioDatabase
       throw ArgumentError('Expected a linked comparison key.');
     }
     await _refreshHistory(key);
+  }
+
+  @override
+  Future<void> refreshLinkedCopy(
+    String root, {
+    required bool includeReview,
+  }) async {
+    final keys = [
+      ImportedLinkedCommitCopyStore.key(root),
+      if (includeReview) ImportedLinkedCommitProposalStore.key(root),
+      if (includeReview) ImportedPlanStore.key(root),
+    ];
+    await database.transaction((txn) async {
+      final rows = {
+        for (final key in keys) key: await _records.record(key).get(txn),
+      };
+      rows.forEach(_cacheHistory);
+    });
   }
 
   @override
