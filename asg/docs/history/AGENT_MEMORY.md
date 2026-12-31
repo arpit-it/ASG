@@ -31122,3 +31122,7 @@ passed [CI](https://github.com/arpit-it/ASG/actions/runs/53048796729).
 [Fresh review](https://github.com/arpit-it/ASG/pull/1701#pullrequestreview-6579378074)
 was COMMENTED. No approval or merge is asserted. The documented selector
 now includes the linked plan opt-in and the isolated live check passed.
+
+The adjacent joint edit journal also failed after a peer saved its first
+pending attempt. Refresh that journal under its lease and discard stale
+selection before decoding. Never dispatch a read or edit during recovery.

@@ -100,6 +100,7 @@ import '../models/html/html_approved_preview_observation.dart';
 class StudioDatabase
     implements
         ModelSettingsRecoveryStorage,
+        JointEditHistoryStorage,
         DiagnosticHistoryStorage,
         AskHistoryStorage,
         JointCopyHistoryStorage,
@@ -620,6 +621,10 @@ class StudioDatabase
       validate(key, value);
     }
   }
+
+  @override
+  Future<void> refreshJointEditHistory(String root) =>
+      _refreshHistory(ImportedJointCommitEditStore.key(root));
 
   @override
   Future<void> refreshDiagnosticHistory(String key) async {

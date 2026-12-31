@@ -51,6 +51,11 @@ abstract interface class JointCopyHistoryStorage implements RecordStorage {
   Future<void> refreshJointCopyHistory(String root);
 }
 
+/// Reload the proposed-copy journal without changing the approved inputs.
+abstract interface class JointEditHistoryStorage implements RecordStorage {
+  Future<void> refreshJointEditHistory(String root);
+}
+
 /// Re-read one advisory answer without refreshing its inputs or authorizing work.
 abstract interface class AdvisoryHistoryStorage implements RecordStorage {
   Future<void> refreshAdvisoryHistory(String key);
