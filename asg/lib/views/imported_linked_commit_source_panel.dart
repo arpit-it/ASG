@@ -291,7 +291,7 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Use this historical immutable source and saved ASG requirements for a local, user-authored plan. Opening the plan performs no source read or model request. Saving stores the captured text and provenance in ASG app records only.',
+                'Review a local plan against this historical immutable source and saved ASG requirements. The plan may include a saved advisory draft. Opening the plan performs no source read or model request. Saving stores the captured text and provenance in ASG app records only.',
               ),
               SelectableText('Explicit commit: ${captured.commit}'),
               SelectableText('Commit tree: ${captured.tree}'),

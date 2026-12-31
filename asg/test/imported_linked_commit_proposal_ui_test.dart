@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'package:asg/services/advisory_plan_draft_store.dart';
+import 'package:asg/services/imported_advisory_store.dart';
+
+import 'advisory_plan_draft_store_test.dart' show draftFixture;
+
 import 'package:asg/views/imported_linked_commit_proposal_screen.dart';
 import 'package:asg/services/imported_linked_commit_proposal_store.dart';
 import 'package:asg/services/imported_plan_store.dart';
@@ -102,6 +107,28 @@ ImportedLinkedCommitProposalController previewController(
   context: contexts[records]!,
   store: ImportedLinkedCommitProposalStore(records),
 );
+
+Future<void> openPlanningReview(WidgetTester t, ProposalRecords records) async {
+  final source = sources[records]!;
+  await t.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: ImportedLinkedCommitSourcePanel(
+            root: '/project',
+            records: records,
+            head: source.head,
+            controller: source,
+            inspection: planningInspection(),
+          ),
+        ),
+      ),
+    ),
+  );
+  await t.ensureVisible(find.text('Review linked-source planning'));
+  await t.tap(find.text('Review linked-source planning'));
+  await t.pumpAndSettle();
+}
 
 void main() {
   testWidgets('linked file switching preserves independent authored drafts', (
@@ -431,31 +458,64 @@ void main() {
     },
   );
 
+  testWidgets('saved advisory needs fresh approval before linked comparison', (
+    t,
+  ) async {
+    final records = await previewRecords();
+    final answer = draftFixture().answer;
+    records.values[ImportedAdvisoryStore.key('/project')] = answer.encode();
+    final drafts = AdvisoryPlanDraftStore(records);
+    final selection = await drafts.prepare(planningInspection(), answer, () {});
+    final draft = await drafts.save(selection, () {});
+    final before = Map.of(records.values);
+    final host = hosts[records]!;
+    final calls = host.calls;
+    await openPlanningReview(t, records);
+    expect(find.textContaining('saved advisory draft'), findsOneWidget);
+    await t.tap(find.text('Open local plan'));
+    await t.pumpAndSettle();
+    final plan = t
+        .widget<ImportedPlanScreen>(find.byType(ImportedPlanScreen))
+        .controller;
+    expect(plan.plan?.text, draft.text);
+    expect(plan.canReviewLinkedProposal, false);
+    expect(records.values, before);
+    await reveal(t, find.text('Approve saved plan'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Approve saved plan'));
+    await t.pumpAndSettle();
+    expect(plan.canReviewLinkedProposal, true);
+    expect(find.byType(ImportedLinkedCommitProposalScreen), findsNothing);
+    final review = find.text('Review linked-source comparison');
+    await t.scrollUntilVisible(
+      review,
+      -160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.pumpAndSettle();
+    await t.ensureVisible(review);
+    await t.pumpAndSettle();
+    await t.tap(review);
+    await t.pumpAndSettle();
+    await reveal(t, find.byType(TextField));
+    expect(
+      t.widget<TextField>(find.byType(TextField)).controller!.text,
+      contexts[records]!.files.first.source.text,
+    );
+    expect(host.calls, calls);
+    expect(
+      records.values[ImportedLinkedCommitProposalStore.key('/project')],
+      isNull,
+    );
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'source planning opens only the separate linked route after current plan approval',
     (t) async {
-      final records = await previewRecords(),
-          source = sources[records]!,
-          host = hosts[records]!;
+      final records = await previewRecords(), host = hosts[records]!;
       final calls = host.calls, before = Map.of(records.values);
-      await t.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: ImportedLinkedCommitSourcePanel(
-                root: '/project',
-                records: records,
-                head: source.head,
-                controller: source,
-                inspection: planningInspection(),
-              ),
-            ),
-          ),
-        ),
-      );
-      await t.ensureVisible(find.text('Review linked-source planning'));
-      await t.tap(find.text('Review linked-source planning'));
-      await t.pumpAndSettle();
+      await openPlanningReview(t, records);
       await t.tap(find.text('Open local plan'));
       await t.pumpAndSettle();
       final plan = t.widget<ImportedPlanScreen>(

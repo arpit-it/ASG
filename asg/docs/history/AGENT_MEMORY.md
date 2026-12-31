@@ -31079,3 +31079,16 @@ remain open. These observations predate the pending Retry change.
   and assert idle before waiting for animations to settle.
 - The macOS live matrix remains specific to 191f7263. Physical input,
   reboot and the restored Plan and starter decisions under #404 remain open.
+
+### 31 December 2026 — F17-MAC-A1 / #404
+
+- PR #1698 removed the user-authored label from the imported plan editor.
+  Fresh review 6572421342 was COMMENTED with no blocking findings on
+  927fd084ac3fe1a81d2221efdfa943ebfca3e60d against 8a8d8d9086dbed82eae55020155f91189c2a7824.
+  Run 52937324076 passed scope 163894598081, focused 163895117603,
+  Flutter 163896020291 and Python 163896020191. Verified squash
+  73156fe3ba4e9b083be50a0c7c91a66da1f37ed6 matched the tested tree.
+  Post-merge build 163896398212 passed.
+- A disposable native database and widget probe showed that the saved
+  advisory reopened unapproved. Separate test approval and review were
+  required to request comparison. Packaged live acceptance remains open.
