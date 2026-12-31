@@ -42719,3 +42719,15 @@ remain open. These observations predate the pending Retry change.
 - Two database sessions reproduced stale linked copy history and an
   obsolete proposal still displayed after reload. Regression tests cover
   peer acknowledgement, replacement, plan repair and disposal.
+
+## 31 December 2026 — F17-MAC-A1 / #404
+
+- Joint copy journal reload reproduced stale peer state, then passed 126
+  Flutter cases and 114 CI policy tests with clean changed-file analysis.
+  Full existing-repository acceptance remains open.
+- #1701 at 4691a2bb78fd99d529888bc39b35859f462932f3, base c26a931f.
+  [Run 53048796729](https://github.com/arpit-it/ASG/actions/runs/53048796729)
+  passed scope 164265848004, focused 164266266608, Flutter 164267651680
+  and Python 164267651707. Review 6579378074 was COMMENTED with no open
+  threads observed. Merge pending. The linked Git test went from no live
+  selector match to one MLX pass. All 35 changed-file tests passed offline.

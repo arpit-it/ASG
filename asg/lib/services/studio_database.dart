@@ -102,6 +102,7 @@ class StudioDatabase
         ModelSettingsRecoveryStorage,
         DiagnosticHistoryStorage,
         AskHistoryStorage,
+        JointCopyHistoryStorage,
         ProjectChatHistoryStorage,
         AdvisoryHistoryStorage,
         ImportedPlanHistoryStorage,
@@ -628,6 +629,10 @@ class StudioDatabase
     }
     await _refreshHistory(key);
   }
+
+  @override
+  Future<void> refreshJointCopyHistory(String root) =>
+      _refreshHistory(ImportedJointCommitCopyStore.key(root));
 
   @override
   Future<void> refreshAskHistory() => _refreshHistory(AskStore.key);

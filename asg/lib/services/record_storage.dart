@@ -46,6 +46,11 @@ abstract interface class ProjectChatHistoryStorage implements RecordStorage {
   Future<void> refreshProjectChatHistory(String key);
 }
 
+/// Reload a joint copy journal without renewing the reviewed proposal.
+abstract interface class JointCopyHistoryStorage implements RecordStorage {
+  Future<void> refreshJointCopyHistory(String root);
+}
+
 /// Re-read one advisory answer without refreshing its inputs or authorizing work.
 abstract interface class AdvisoryHistoryStorage implements RecordStorage {
   Future<void> refreshAdvisoryHistory(String key);

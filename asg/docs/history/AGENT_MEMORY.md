@@ -31108,3 +31108,17 @@ remain open. These observations predate the pending Retry change.
 - Two database sessions reproduced stale linked copy history and an
   obsolete proposal still displayed after reload. Regression tests cover
   peer acknowledgement, replacement, plan repair and disposal.
+
+## Joint copy recovery — #404, 31 December 2026
+
+F17-MAC-A1. A second database view failed to reopen a pending joint copy
+after another session saved it. Refresh only the copy journal under the
+existing lease. Invalidate the previous selection before reading and check
+the generation after awaiting storage. A bad row stays on disk for repair.
+Regression coverage includes peer acknowledgement, deletion and disposal.
+
+[PR #1701](https://github.com/arpit-it/ASG/pull/1701) at 4691a2bb78fd99d529888bc39b35859f462932f3
+passed [CI](https://github.com/arpit-it/ASG/actions/runs/53048796729).
+[Fresh review](https://github.com/arpit-it/ASG/pull/1701#pullrequestreview-6579378074)
+was COMMENTED. No approval or merge is asserted. The documented selector
+now includes the linked plan opt-in and the isolated live check passed.
