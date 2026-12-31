@@ -105,6 +105,7 @@ class StudioDatabase
         ProjectChatHistoryStorage,
         AdvisoryHistoryStorage,
         ImportedPlanHistoryStorage,
+        JointProposalHistoryStorage,
         LinkedComparisonStorage,
         LinkedCopyStorage,
         OriginalComparisonStorage {
@@ -660,6 +661,10 @@ class StudioDatabase
     }
     await _refreshHistory(key);
   }
+
+  @override
+  Future<void> refreshJointProposal(String root) =>
+      _refreshHistory(ImportedJointCommitProposalStore.key(root));
 
   @override
   Future<void> refreshLinkedComparison(String key) async {

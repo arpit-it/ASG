@@ -1,5 +1,15 @@
 # Progress and delivery history
 
+## Joint proposal reload — 31 December 2026
+
+F17-MAC-A1 / #404. The proposal, copy, native recheck, database and
+architecture group passed 242 tests after correcting a Stop regression.
+[PR #1702](https://github.com/arpit-it/ASG/pull/1702) at ef3d4ea6 passed
+[CI](https://github.com/arpit-it/ASG/actions/runs/53051027346) with jobs
+164273211305, 164273626099, 164274440349 and 164274440356. Review
+6579472992 was COMMENTED. All 368 cases passed locally in a single
+serial run with native opt-ins. No merge or full acceptance is asserted.
+
 ## Coding engine requirements — 17 November 2026 UTC
 
 PR #684 added the coding-engine roadmap under #404. Both required jobs passed on reviewed revision fa7f115. Main at 45575ac matched the reviewed tree. [PR #684](https://github.com/arpit-it/ASG/pull/684) · [CI](https://github.com/arpit-it/ASG/actions/runs/44081696925)

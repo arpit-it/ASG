@@ -1,5 +1,12 @@
 # Durable project memory
 
+## Joint comparison recovery — 31 December 2026
+
+F17-MAC-A1 / #404. Reload the saved joint proposal under its lease before
+checking the original inputs. A peer save must not grant review authority.
+Keep the last confirmed result on Stop and withdraw unreadable history.
+Two live database views reproduced the failure before correction.
+
 ## Snapshot recovery destination visibility — 14 November 2026
 
 Snapshot recovery guidance keeps the retained path scoped to its original destination. See the [verified delivery record](PROGRESS.md#snapshot-recovery-destination-visibility--14-november-2026).

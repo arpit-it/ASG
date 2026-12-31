@@ -41,6 +41,11 @@ abstract interface class AskHistoryStorage implements RecordStorage {
   Future<void> refreshAskHistory();
 }
 
+/// Read a saved joint proposal without replacing its reviewed inputs.
+abstract interface class JointProposalHistoryStorage implements RecordStorage {
+  Future<void> refreshJointProposal(String root);
+}
+
 /// Re-read one project's chat and Plan decision without granting new consent.
 abstract interface class ProjectChatHistoryStorage implements RecordStorage {
   Future<void> refreshProjectChatHistory(String key);
