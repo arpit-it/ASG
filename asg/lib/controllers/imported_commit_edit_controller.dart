@@ -158,12 +158,18 @@ class ImportedCommitEditController extends BaseController {
     final generation = ++_generation;
     _busy = true;
     _ready = false;
+    _selected = null;
     _stopped = false;
     _error = null;
     _stale = _draft != null;
     update();
     try {
       _success(generation);
+      final refresh = store.refresh(root, includeReview: !historyOnly);
+      if (refresh != null) {
+        await refresh;
+        _success(generation);
+      }
       final history = store.history(root);
       await store.verify(history.inputs, () => _success(generation));
       _success(generation);

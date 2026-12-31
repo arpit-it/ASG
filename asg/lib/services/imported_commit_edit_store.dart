@@ -49,6 +49,13 @@ class ImportedCommitEditStore {
   void release(Object token) => _copies.release(token);
   void requireLease(Object token) => _copies.requireLease(token);
 
+  Future<void>? refresh(String root, {required bool includeReview}) {
+    final storage = records;
+    return storage is OriginalEditStorage
+        ? storage.refreshOriginalEdit(root, includeReview: includeReview)
+        : null;
+  }
+
   ImportedCommitEditHistory history(String root) {
     try {
       final target = key(root), raw = records.getString(key(root));
