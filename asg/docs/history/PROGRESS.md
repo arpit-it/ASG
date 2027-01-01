@@ -42963,3 +42963,26 @@ remain open. These observations predate the pending Retry change.
   before consent. They use saved fixtures and do not run diagnostics.
   Full analysis, formatting, 146 Flutter tests across 13 suites and
   114 CI policy tests passed. Packaged acceptance remains open.
+
+## 1 January 2027 — Proposed-copy review on macOS (#404)
+
+- PR #1715 passed fresh review of f310c10594c5c0c5425d5ea7a19d6f0847824c8d
+  against 7a3cce07. GitHub review 6582365528 was COMMENTED. Local
+  reviewer approval was recorded separately with no unresolved threads.
+  Run 53117590004 passed scope 164485293150, focused tests 164485623863,
+  Flutter 164486543078 and Python 164486543121. Verified protected merge
+  7a6b52ae1f818ecfe0b4b6c028b41ef34526e133 matched reviewed tree
+  bba3a2f984a711fcf15b3820a43c8c317b133346. Build 53118063531 passed
+  in job 164486774064.
+- A disposable macOS Git worktree exercised the linked proposed-copy
+  read, write and comparison dialogs. Cancelling kept both journals
+  and file contents intact. One confirmed edit produced a matching
+  comparison and enabled SDK review. The separate scratch title test
+  failed on the original and passed on the fixed replacement.
+  Reopened comparisons covered a match, peer edit, deletion and restore.
+  This used scripted consent, fixed source and an explicit local test
+  harness. It did not run repository commands through the app or
+  establish packaged acceptance.
+  The native case passed offline and in 50s with a verified
+  Qwen3.8-27B-4bit MLX/Metal response. Formatting, analysis,
+  52 focused Flutter tests and 114 CI policy tests passed.

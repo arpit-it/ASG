@@ -44305,3 +44305,11 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     the proposed-copy screen reached via the original copy, as well
     as workspace history. Keep the selected attempt and whole edit
     journal fixed. Require fresh consent before reading either copy.
+  - F17-MAC-A1 / #404. [PR #1715](https://github.com/arpit-it/ASG/pull/1715)
+    merged at 7a6b52ae. Linked copy history and the active proposal
+    now share the workspace comparison review and its consent checks.
+  - F17-MAC-A1 / #404, in progress. On a disposable linked Flutter
+    repository, cancel and retry original-copy read, proposed-copy
+    creation and comparison in the UI. Verify one prepared attempt,
+    no extra output, and SDK review only after a current match.
+    Repeat the title check and reopen after external edits and recovery.

@@ -31245,3 +31245,11 @@ saved proposed-copy history but the baseline route omitted the action.
 Both paths should share the same explicit comparison and SDK reviews.
 The original-copy history route stays read-only. Each new controller
 belongs to one navigation gesture and survives route rebuilds.
+
+## 1 January 2027 — Proposed copy through comparison (#404)
+
+PR #1715 merged at 7a6b52ae. The native fixture keeps the baseline
+page mounted through proposed-copy review and comparison. Dispose the
+comparison, edit and copy workers before reopening the database.
+Clear the three shared helper asset futures only at the transition
+from simulated widget time to real native comparisons.
