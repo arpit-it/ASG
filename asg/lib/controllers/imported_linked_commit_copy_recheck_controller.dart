@@ -10,6 +10,8 @@ import '../services/imported_linked_commit_copy_recheck_host.dart';
 import '../services/imported_linked_commit_copy_recheck_store.dart';
 import 'base_controller.dart';
 
+enum _RecheckOperation { load, read }
+
 class ImportedLinkedCommitCopyRecheckController extends BaseController {
   ImportedLinkedCommitCopyRecheckController({
     required this.root,
@@ -51,15 +53,10 @@ class ImportedLinkedCommitCopyRecheckController extends BaseController {
   }
 
   bool _cleanupUncertain = false;
-  bool _busy = false,
-      _checking = false,
-      _stopped = false,
-      _ready = false,
-      _resultValid = false;
-  bool _operationPending = false,
-      _cancelPending = false,
-      _disposePending = false,
-      _cleanupFailed = false;
+  _RecheckOperation? _operation;
+  bool get loading => _operation == _RecheckOperation.load;
+  bool _stopped = false, _ready = false, _resultValid = false;
+  bool _cancelPending = false, _disposePending = false, _cleanupFailed = false;
   Future<void>? _cancelFuture, _disposeFuture;
   Future<void>? get cleanupFuture => _disposeFuture ?? _cancelFuture;
   String? _error;
@@ -68,13 +65,15 @@ class ImportedLinkedCommitCopyRecheckController extends BaseController {
   ImportedLinkedCommitCopyRecheckObservation? get result => _result;
   ImportedLinkedCommitCopyRecheckObservation? get lastObserved => _lastObserved;
   String? get error => _error;
-  bool get busy =>
-      _busy || _operationPending || _cancelPending || _disposePending;
+  bool get busy => _operation != null || _cancelPending || _disposePending;
   bool get cleanupUncertain =>
       _cleanupUncertain || _cleanupFailed || !host.cleanupConfirmed;
   bool get workerBlocked => store.readBusy && _lease == null;
   bool get canStop =>
-      !isDisposed && _busy && _checking && _lease != null && !_stopped;
+      !isDisposed &&
+      _operation != null &&
+      !_stopped &&
+      (loading || _lease != null);
   bool get canRecheck =>
       !isDisposed &&
       !busy &&
@@ -138,14 +137,12 @@ class ImportedLinkedCommitCopyRecheckController extends BaseController {
       return;
     }
     final generation = ++_generation;
-    _busy = true;
+    _operation = _RecheckOperation.load;
     _ready = false;
     _selected = null;
-    _history = null;
     _resultValid = false;
     _stopped = false;
     _error = null;
-    _operationPending = true;
     try {
       final refresh = store.refresh(root);
       if (refresh != null) {
@@ -153,7 +150,8 @@ class ImportedLinkedCommitCopyRecheckController extends BaseController {
         await refresh;
         _success(generation);
       }
-      _history = store.history(root).record;
+      // Keep the last readable receipt historical until verification succeeds.
+      if (_history?.lastPrepared == null) _history = store.history(root).record;
       _lease = store.acquire();
       update();
       _success(generation);
@@ -165,14 +163,16 @@ class ImportedLinkedCommitCopyRecheckController extends BaseController {
       );
       await store.verify(selected, () => _success(generation), lease: _lease!);
       _success(generation);
+      _history = selected.request.history;
       _selected = selected;
       _ready = true;
     } catch (_) {
-      if (!isDisposed) _error = 'Saved copy inputs cannot be reviewed. Resolve pending recovery and check the current trusted Python configuration, then reopen history.';
+      if (!isDisposed && !_stopped) {
+        _error = 'Saved copy inputs cannot be reviewed. Resolve pending recovery and check the current trusted Python configuration, then reopen history.';
+      }
     } finally {
-      _operationPending = false;
+      _operation = null;
       _releaseIfSafe();
-      _busy = false;
       update();
     }
   }
@@ -197,9 +197,7 @@ class ImportedLinkedCommitCopyRecheckController extends BaseController {
       return;
     }
     final generation = ++_generation;
-    _operationPending = true;
-    _busy = true;
-    _checking = true;
+    _operation = _RecheckOperation.read;
     _ready = false;
     _resultValid = false;
     _stopped = false;
@@ -256,15 +254,13 @@ class ImportedLinkedCommitCopyRecheckController extends BaseController {
       } else if (cleanupUncertain) {
         await _cancelOwned();
       }
-      _operationPending = false;
-      _busy = false;
-      _checking = false;
+      _operation = null;
       _releaseIfSafe();
       update();
     }
   }
 
-  /// A new recheck can start before the previous Stop button repaints.
+  /// A new reload or read can start before the previous Stop button repaints.
   Future<void> Function()? get stopAction {
     if (!canStop) return null;
     final generation = _generation;
@@ -276,18 +272,18 @@ class ImportedLinkedCommitCopyRecheckController extends BaseController {
   Future<void> stop() async {
     if (!canStop) return;
     _stopped = true;
+    if (loading) {
+      // No native worker started. Keep any lease until the read settles.
+      _error = 'Copy review reload stopped. Reload before rechecking.';
+      update();
+      return;
+    }
     await _cancelOwned(notify: true);
   }
 
   void _releaseIfSafe() {
     final lease = _lease;
-    if (lease == null ||
-        _operationPending ||
-        _cancelPending ||
-        _disposePending ||
-        cleanupUncertain) {
-      return;
-    }
+    if (lease == null || busy || cleanupUncertain) return;
     try {
       store.requireLease(lease);
       store.release(lease);
@@ -329,6 +325,7 @@ class ImportedLinkedCommitCopyRecheckController extends BaseController {
   void dispose() {
     if (isDisposed) return;
     _retired = true;
+    _history = null;
     _generation++;
     _stopped = true;
     _disposePending = true;

@@ -43234,3 +43234,23 @@ the candidate accepted a task and toggled its checkbox. The repaired
 preview added and removed a task after a real analyzer failure.
 The temporary worker exited cleanly. This run does not establish
 packaged app behavior across a physical reboot.
+
+## 1 January 2027 — Source review retry and dirty Flutter repositories (#404)
+
+[Full verification record](https://github.com/arpit-it/ASG/issues/404#issuecomment-8283027495)
+covers source review recovery and the separate live checks. The
+local reviewer accepted the tested head. GitHub recorded a comment.
+The signed protected merge matched tree 4b117a5a053b2c72f57e2239bca63432a2d67ebc.
+The jobs are scope, selected regressions, Flutter and Python in order.
+
+| PR | Tested head | Fresh review | Passing CI jobs | Merge | Main build |
+| --- | --- | --- | --- | --- | --- |
+| [#1725](https://github.com/arpit-it/ASG/pull/1725) | 8c816486162f04d9a5851a5030190083162637f6 | [COMMENTED](https://github.com/arpit-it/ASG/pull/1725#pullrequestreview-6583820002) | [164586143349, 164586546822, 164587431733, 164587431685](https://github.com/arpit-it/ASG/actions/runs/53149788788) | 7ae77d468d1b7fd182b404d23af25e5922f09957 | [164588078567](https://github.com/arpit-it/ASG/actions/runs/53150406692/job/164588078567) |
+
+Nine source-retry cases, 167 linked tests and a broader 420-test
+suite passed with overlapping coverage. Ten live source and repair
+cases and seven installed SDK checks passed on the PR head. On
+merged main, a temporary test preserved staged and unstaged changes
+to the same file, the index and an untracked file through an isolated
+Flutter edit, deletion, restoration and review. No untracked file
+entered either output. The full 25-case run belongs to c3b3fd99.

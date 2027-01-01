@@ -64,6 +64,69 @@ const _baselineFiles = {
   'lib/main.dart': original,
 };
 
+// The linked checkout has its own index. Stage just the first local change,
+// leaving a different version on disk and a file Git has never tracked.
+class _LinkedCheckout {
+  _LinkedCheckout(this.root, this.git, {required this.dirty});
+
+  final String root;
+  final Future<String> Function(List<String>) git;
+  final bool dirty;
+  static const _staged = '$original// staged local change\n';
+  static const _working = '$_staged// additional unstaged edit\n';
+  static const _sentinel = 'private-note.txt';
+  static const _note = 'Untracked work stays in this checkout.\n';
+  String get mainText => dirty ? _working : original;
+  late final String head, stagedOid, workingOid;
+  late final File _index;
+  late final List<int> _indexBytes;
+
+  Future<void> prepare(String metadata) async {
+    head = (await git(['rev-parse', 'HEAD'])).trim();
+    final source = File('$root/lib/main.dart');
+    if (dirty) {
+      await source.writeAsString(_staged);
+      await git(['add', '--', 'lib/main.dart']);
+    }
+    stagedOid = (await git(['hash-object', 'lib/main.dart'])).trim();
+    if (dirty) {
+      await source.writeAsString(_working);
+      await File('$root/$_sentinel').writeAsString(_note);
+    }
+    workingOid = (await git(['hash-object', 'lib/main.dart'])).trim();
+    expect(workingOid == stagedOid, !dirty);
+    _index = File('$metadata/index');
+    _indexBytes = await _index.readAsBytes();
+    await verify();
+  }
+
+  Future<void> verify({List<String> outputs = const []}) async {
+    expect(await _index.readAsBytes(), _indexBytes);
+    expect((await git(['rev-parse', 'HEAD'])).trim(), head);
+    expect((await git(['rev-parse', ':lib/main.dart'])).trim(), stagedOid);
+    expect(
+      await git(['cat-file', 'blob', stagedOid]),
+      dirty ? _staged : original,
+    );
+    expect(
+      await File('$root/lib/main.dart').readAsBytes(),
+      utf8.encode(mainText),
+    );
+    if (!dirty) return;
+    expect(
+      (await git(['ls-files', '--others', '--', _sentinel])).trim(),
+      _sentinel,
+    );
+    expect(await File('$root/$_sentinel').readAsBytes(), utf8.encode(_note));
+    for (final path in outputs) {
+      expect(
+        await FileSystemEntity.type('$path/$_sentinel', followLinks: false),
+        FileSystemEntityType.notFound,
+      );
+    }
+  }
+}
+
 enum _TitleStage { original, edited, recovered }
 
 // Exercise only the three known fixture files. Flutter writes its own metadata
@@ -579,6 +642,7 @@ Future<ImportedLinkedCommitEditRecord> _createProposed(
   ImportedLinkedCommitEditController owner,
   ImportedLinkedCommitCopyRecord copies,
   String destination,
+  _LinkedCheckout checkout,
 ) async {
   final records = owner.store.records;
   final copyKey = ImportedLinkedCommitCopyStore.key(owner.root);
@@ -599,10 +663,14 @@ Future<ImportedLinkedCommitEditRecord> _createProposed(
     expect(records.getString(proposalKey), saved);
     await t.runAsync(() async {
       expect(await Directory(destination).list().isEmpty, isTrue);
+      await checkout.verify(outputs: [baseline]);
       for (final folder in [owner.root, baseline]) {
         for (final entry in _baselineFiles.entries) {
           final bytes = await File('$folder/${entry.key}').readAsBytes();
-          expect(bytes, utf8.encode(entry.value), reason: entry.key);
+          final expected = folder == owner.root && entry.key == 'lib/main.dart'
+              ? checkout.mainText
+              : entry.value;
+          expect(bytes, utf8.encode(expected), reason: entry.key);
         }
       }
     });
@@ -676,6 +744,7 @@ _createCopies(
   WidgetTester t,
   ImportedLinkedCommitCopyController owner,
   String destination, {
+  required _LinkedCheckout checkout,
   required bool checkTitle,
 }) async {
   final records = owner.store.records;
@@ -720,6 +789,7 @@ _createCopies(
         expect(records.getString(copyKey), isNull);
         await t.runAsync(() async {
           expect(await Directory(destination).list().isEmpty, isTrue);
+          await checkout.verify();
         });
       }
     }
@@ -730,6 +800,7 @@ _createCopies(
     final editDestination = '$destination-edited';
     await t.runAsync(() async {
       final copy = copies.lastPrepared!.observation!;
+      await checkout.verify(outputs: [copy.copyPath!]);
       final scratch = await Directory('$destination-check').create();
       await _stageTitleFixture(
         scratch,
@@ -749,7 +820,21 @@ _createCopies(
           find.byType(ImportedLinkedCommitEditScreen),
         )
         .controller;
-    final edits = await _createProposed(t, editOwner, copies, editDestination);
+    final edits = await _createProposed(
+      t,
+      editOwner,
+      copies,
+      editDestination,
+      checkout,
+    );
+    await t.runAsync(
+      () => checkout.verify(
+        outputs: [
+          copies.lastPrepared!.observation!.copyPath!,
+          edits.lastPrepared!.observation!.copyPath!,
+        ],
+      ),
+    );
     final openComparison = find.text('Compare saved linked proposed copy');
     await _reveal(t, openComparison);
     await t.tap(openComparison);
@@ -792,12 +877,25 @@ _createCopies(
 }
 
 void main() {
+  // Cached asset futures belong to the previous widget test's simulated clock.
+  setUp(rootBundle.clear);
   const live = bool.fromEnvironment('ASG_REAL_INFERENCE');
-  const checkTitle = live || bool.fromEnvironment('ASG_LINKED_FLUTTER_TEST');
-  // Keep the opt-in run visible to the serial macOS live test selector.
-  const prefix = live ? 'real local Qwen: ' : '';
+  // Always run both offline. Select just one case for a serial live run.
+  const dirtyLive = bool.fromEnvironment('ASG_LINKED_DIRTY_PLAN');
+  for (final dirty in [false, true]) {
+    if (!live || dirty == dirtyLive) _linkedPlan(live: live, dirty: dirty);
+  }
+}
+
+void _linkedPlan({required bool live, required bool dirty}) {
+  final checkTitle =
+      live || const bool.fromEnvironment('ASG_LINKED_FLUTTER_TEST');
+  final prefix = live ? 'real local Qwen: ' : '';
+  final scenario = dirty
+      ? 'dirty linked Git source preserves staged, unstaged and untracked work across copy and recovery'
+      : 'linked Git source survives approval, copy, recheck, edit, comparison and SDK review without changing the original';
   testWidgets(
-    '${prefix}linked Git source survives approval, copy, recheck, edit, comparison and SDK review without changing the original',
+    '$prefix$scenario',
     (t) async {
       if (live &&
           (Platform.environment['ASG_PUBLISHER_SDK'] ?? '').trim().isEmpty) {
@@ -806,6 +904,7 @@ void main() {
         );
       }
       late String root, dest;
+      late _LinkedCheckout checkout;
       late ProjectInspection inspection;
       late ImportedLinkedCommitContext native;
       await t.runAsync(() async {
@@ -840,7 +939,7 @@ void main() {
             },
           );
           expect(r.exitCode, 0, reason: r.stderr.toString());
-          return r.stdout.toString().trim();
+          return r.stdout.toString();
         }
 
         await git(['init', '-q']);
@@ -854,6 +953,15 @@ void main() {
         await git(['commit', '-qm', 'fixture']);
         await git(['worktree', 'add', '--detach', root, 'HEAD']);
         final common = '${repo.path}/.git';
+        final metadata = '$common/worktrees/linked';
+        checkout = _LinkedCheckout(
+          root,
+          (args) => git(['-C', root, ...args]),
+          dirty: dirty,
+        );
+        await checkout.prepare(metadata);
+        expect(checkout.head, (await git(['rev-parse', 'HEAD'])).trim());
+
         final python = await File(
           (await Process.run('which', ['python3'])).stdout.toString().trim(),
         ).resolveSymbolicLinks();
@@ -867,7 +975,7 @@ void main() {
         final indexRequest = ImportedIndexReadRequest.linked(
           intent: ImportedLinkedIndexIntent(
             root: root,
-            metadataRoot: '$common/worktrees/linked',
+            metadataRoot: metadata,
             python: python,
           ),
           readId: 'a' * 32,
@@ -899,9 +1007,13 @@ void main() {
         );
         expect(
           headObservation.headOid,
-          await git(['rev-parse', 'HEAD']),
+          checkout.head,
           reason: headObservation.reason,
         );
+        expect(headRequest.files.single.indexOid, checkout.stagedOid);
+        expect(headRequest.files.single.workingRawBlob, checkout.workingOid);
+        expect(headObservation.files.single.indexMatchesTree, !dirty);
+        expect(headObservation.files.single.workingBytesMatchTree, !dirty);
         final sourceRequest = ImportedLinkedCommitSourceIntent(
           headRequest: headRequest,
           headObservation: headObservation,
@@ -918,6 +1030,8 @@ void main() {
           ),
           inspection: inspection,
         );
+        expect(native.capturedFiles.single.text, original);
+        await checkout.verify();
       });
 
       final reviewed = await reviewLinkedPlan(
@@ -930,6 +1044,7 @@ void main() {
         t,
         reviewed.copy,
         dest,
+        checkout: checkout,
         checkTitle: checkTitle,
       );
       // Reopened controllers use the real clock. Discard their three
@@ -941,6 +1056,7 @@ void main() {
         final copy = copies.lastPrepared!.observation!;
         final scratch = Directory('$dest-check');
         final edited = edits.lastPrepared!.observation!;
+        final outputs = [copy.copyPath!, edited.copyPath!];
         final edit = edits.lastPrepared!.request;
         final copyKey = ImportedLinkedCommitCopyStore.key(root);
         final editKey = ImportedLinkedCommitEditStore.key(root);
@@ -977,6 +1093,7 @@ void main() {
             expect(owner.result?.selectedMatches, status == 'matching');
             expect(viewer.getString(copyKey), copies.recordJson);
             expect(viewer.getString(editKey), edits.recordJson);
+            await checkout.verify(outputs: outputs);
           } finally {
             owner.dispose();
             await owner.cleanupFuture;
@@ -1025,12 +1142,14 @@ void main() {
           expect(viewer.getString(copyKey), copies.recordJson);
           expect(viewer.getString(editKey), edits.recordJson);
         }
+        await checkout.verify(outputs: outputs);
         for (final entry in _baselineFiles.entries) {
           for (final path in [root, copy.copyPath!, edited.copyPath!]) {
-            final expected =
-                path == edited.copyPath && entry.key == 'lib/main.dart'
-                ? replacement
-                : entry.value;
+            final expected = switch (entry.key) {
+              'lib/main.dart' when path == root => checkout.mainText,
+              'lib/main.dart' when path == edited.copyPath => replacement,
+              _ => entry.value,
+            };
             expect(
               await File('$path/${entry.key}').readAsBytes(),
               utf8.encode(expected),

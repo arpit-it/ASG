@@ -60,6 +60,50 @@ void main() {
       await owner.cleanupFuture;
     },
   );
+  testWidgets('Stop reload leaves history visible until a new review', (
+    t,
+  ) async {
+    final records = await linkedRecheckRecords();
+    final host = fixture.LinkedRecheckHost();
+    final owner = fixture.linkedRecheckController(records, host);
+    await t.pumpWidget(
+      MaterialApp(
+        home: ImportedLinkedCommitCopyRecheckScreen(controller: owner),
+      ),
+    );
+    await t.pumpAndSettle();
+    final reload = find.text('Reload copy review');
+    final read = find.widgetWithText(
+      FilledButton,
+      'Read all copy contents once',
+    );
+    await reveal(t, reload);
+    records.gate = Completer<void>();
+    await t.tap(reload);
+    await t.pump();
+    try {
+      await t.tap(find.text('Stop reload'));
+      await t.pump();
+      expect(find.text('Stop reload'), findsNothing);
+      expect(owner.store.readBusy, isTrue);
+    } finally {
+      records.gate!.complete();
+      await t.pumpAndSettle();
+    }
+    expect(find.text('Saved original copy — historical'), findsOneWidget);
+    expect(t.widget<FilledButton>(read).onPressed, isNull);
+    expect(owner.store.readBusy, isFalse);
+    await t.tap(reload);
+    await t.pumpAndSettle();
+    await reveal(t, read);
+    expect((host.calls, host.cancels), (0, 0));
+    await t.tap(read);
+    await t.pumpAndSettle();
+    expect(host.calls, 1);
+    expect(owner.resultCurrent, isTrue);
+    await t.pumpWidget(const SizedBox());
+    await owner.cleanupFuture;
+  });
   testWidgets('retained Stop cannot cancel a later linked recheck', (t) async {
     t.view.devicePixelRatio = 1;
     t.view.physicalSize = const Size(1200, 2600);

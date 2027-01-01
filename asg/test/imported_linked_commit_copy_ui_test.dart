@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'dart:async';
+
 import 'package:asg/services/imported_linked_commit_copy_store.dart';
 import 'package:asg/services/imported_plan_store.dart';
 import 'package:asg/services/imported_linked_commit_proposal_store.dart';
@@ -35,6 +37,90 @@ Future<void> review(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'Stop reload leaves copy review disabled until fresh inputs arrive',
+    (tester) async {
+      final r = await fixture.copyRecords(), host = fixture.CopyHost();
+      final store = fixture.FramedCopyStore(r)
+        ..hold = 'pre'
+        ..fence = Completer<void>();
+      final c = fixture.framedController(r, host, store);
+      await tester.pumpWidget(
+        MaterialApp(home: ImportedLinkedCommitCopyScreen(controller: c)),
+      );
+      final stop = find.text('Stop reload');
+      try {
+        expect(stop, findsOneWidget);
+        await tester.ensureVisible(stop);
+        await tester.pump();
+        await tester.tap(stop);
+        await tester.pump();
+        expect(stop, findsNothing);
+      } finally {
+        store.fence!.complete();
+        await tester.pumpAndSettle();
+      }
+      expect(c.canReview, isFalse);
+      expect(find.textContaining('Reload stopped'), findsOneWidget);
+      final reload = find.text('Reload copy inputs and history');
+      await reveal(tester, reload);
+      await tester.tap(reload);
+      await tester.pumpAndSettle();
+      expect(c.canReview, isTrue);
+      expect(host.cancels, 0);
+      expect(host.calls, 0);
+      expect(r.updatesSeen, everyElement(isEmpty));
+    },
+  );
+
+  testWidgets('Stop review keeps the destination and requires a new review', (
+    tester,
+  ) async {
+    final r = await fixture.copyRecords(), host = fixture.CopyHost();
+    final store = fixture.FramedCopyStore(r);
+    final c = fixture.framedController(r, host, store);
+    await tester.pumpWidget(
+      MaterialApp(home: ImportedLinkedCommitCopyScreen(controller: c)),
+    );
+    await tester.pumpAndSettle();
+    await reveal(tester, find.byType(TextField));
+    await tester.enterText(find.byType(TextField), '/copies');
+    await reveal(tester, find.text('Review original copy'));
+    store.verifies = 0;
+    store.hold = 'pre';
+    store.fence = Completer<void>();
+    try {
+      await tester.tap(find.text('Review original copy'));
+      await tester.pump();
+      expect(find.text('Stop copy'), findsNothing);
+      final stop = find.text('Stop review');
+      expect(stop, findsOneWidget);
+      await tester.ensureVisible(stop);
+      await tester.pump();
+      await tester.tap(stop);
+      await tester.pump();
+      expect(stop, findsNothing);
+      expect(store.readBusy, isTrue);
+    } finally {
+      store.fence!.complete();
+      await tester.pumpAndSettle();
+    }
+    expect(find.textContaining('Copy review stopped'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '/copies',
+    );
+    expect(c.draft, isNull);
+    expect(c.canPrepare, isFalse);
+    await reveal(tester, find.text('Review original copy'));
+    await tester.tap(find.text('Review original copy'));
+    await tester.pumpAndSettle();
+    expect(c.canPrepare, isTrue);
+    expect(host.calls, 0);
+    expect(host.cancels, 0);
+    expect(r.updatesSeen, everyElement(isEmpty));
+  });
+
   testWidgets(
     'review and Cancel do not dispatch; explicit consent confirms original copy',
     (tester) async {

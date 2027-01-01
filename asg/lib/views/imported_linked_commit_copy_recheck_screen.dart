@@ -133,7 +133,7 @@ class _ImportedLinkedCommitCopyRecheckScreenState
               if (c.stopAction case final stop?)
                 FilledButton(
                   onPressed: stop,
-                  child: const Text('Stop recheck'),
+                  child: Text(c.loading ? 'Stop reload' : 'Stop recheck'),
                 ),
             ],
           ),
