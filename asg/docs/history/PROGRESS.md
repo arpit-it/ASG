@@ -43275,3 +43275,22 @@ case. Seven installed SDK checks passed. The temporary worker exited
 cleanly. The isolated edits preserved HEAD, the index, staged and
 unstaged content and an untracked file. Remote connection and
 packaged reboot acceptance remain open.
+
+## 1 January 2027 — Restored originals across windows (#404)
+
+[Full verification](https://github.com/arpit-it/ASG/issues/404#issuecomment-8283731251)
+covers linked comparison and the original and proposed copy screens.
+The local reviewer accepted the head. GitHub recorded a comment.
+The signed main tree matched b9abc2c2fcbbbe5d5c398c863e35558393740fd3.
+Job IDs cover scope, selected regressions, Flutter and Python in order.
+
+| PR | Tested head | Fresh review | Passing CI jobs | Merge | Main build |
+| --- | --- | --- | --- | --- | --- |
+| [#1727](https://github.com/arpit-it/ASG/pull/1727) | 6592e0d47b3ac0591c8250e9fd138bfbd8edc8a9 | [COMMENTED](https://github.com/arpit-it/ASG/pull/1727#pullrequestreview-6584049218) | [164600911134, 164601303885, 164601968639, 164601968621](https://github.com/arpit-it/ASG/actions/runs/53154489475) | c387adaacf52d22c096c348574d5022dd355fa40 | [164602354690](https://github.com/arpit-it/ASG/actions/runs/53154948727/job/164602354690) |
+
+On the integrated tree, analysis, formatting, 496 related tests,
+two native repository scenarios and 114 policy checks passed. The
+single offline skip ran successfully on the PR head alongside both
+live Flutter scenarios. The existing Qwen3.8-27B-4bit checkpoint
+ran on MLX/Metal. Restoring the original did not revive authority
+to use an old preview. Remote repository acceptance remains open.

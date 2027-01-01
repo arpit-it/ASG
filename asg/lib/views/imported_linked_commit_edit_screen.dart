@@ -484,10 +484,16 @@ class _ImportedLinkedCommitEditScreenState
                   onPressed: owner.busy ? null : reload,
                   child: const Text('Reload proposal inputs and history'),
                 ),
-                if (c.stopAction case final stop?)
+                if (owner.stopAction case final stop?)
                   FilledButton(
                     onPressed: stop,
-                    child: Text(c.reviewing ? 'Stop review' : 'Stop copy'),
+                    child: Text(
+                      owner.reloading
+                          ? 'Stop reload'
+                          : owner.reviewing
+                          ? 'Stop review'
+                          : 'Stop copy',
+                    ),
                   ),
                 if (owner.canAcknowledge && history != null)
                   OutlinedButton(

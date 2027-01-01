@@ -44408,3 +44408,8 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     the same session. Each needs a fresh review. Old preview and copy
     actions stay inert. Opening history alone must leave the original
     untouched. Preserve the Plan-only fallback for other adapters.
+  - F17-MAC-A1 / F20 under #404. [PR #1727](https://github.com/arpit-it/ASG/pull/1727)
+    merged at c387adaa. Stop during a proposed copy reload must keep
+    the previous receipt historical and prevent comparison, recovery
+    and preparation until the next verified reload. A delayed response
+    or retained Stop action must not affect the next operation.

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:asg/services/runtime_setup_store.dart';
 import 'package:asg/models/runtime_setup.dart';
@@ -57,13 +59,18 @@ class _Picker implements FolderPicker {
 }
 
 void main() {
-  for (final refused in [true, false]) {
+  for (final scenario in [
+    'verification refusal',
+    'corrupt history',
+    'Stop reload',
+  ]) {
     testWidgets(
-      'compare receipt after ${refused ? "verification refusal" : "corrupt history"}',
+      'compare receipt after $scenario requires a fresh load and new action',
       (t) async {
         await t.binding.setSurfaceSize(const Size(1200, 2600));
         addTearDown(() => t.binding.setSurfaceSize(null));
         final records = ready();
+        Completer<void>? gate;
         final before = Map.of(records.values);
         final root = intent().root;
         final key = ImportedLinkedCommitEditStore.key(root);
@@ -75,7 +82,10 @@ void main() {
           reader: reader,
           store: ImportedLinkedCommitEditStore(
             records,
-            journalRunner: (job) async => runLinkedEditJournalJob(job),
+            journalRunner: (job) async {
+              await gate?.future;
+              return runLinkedEditJournalJob(job);
+            },
           ),
         );
         final compared = <String>[];
@@ -100,12 +110,41 @@ void main() {
         );
         VoidCallback? current() => t.widget<OutlinedButton>(button).onPressed;
         final queued = current()!;
-        if (refused) {
-          records.beforeCommit = () => throw StateError('refused');
+        if (scenario == 'Stop reload') {
+          gate = Completer();
+          await t.tap(find.text('Reload proposal inputs and history'));
+          await t.pump();
+          try {
+            expect(
+              t
+                  .widget<OutlinedButton>(
+                    find.widgetWithText(
+                      OutlinedButton,
+                      'Reload proposal inputs and history',
+                    ),
+                  )
+                  .onPressed,
+              isNull,
+            );
+            await t.tap(find.text('Stop reload'));
+            await t.pump();
+            expect(find.text('Stop reload'), findsNothing);
+            expect(c.store.readBusy, isTrue);
+          } finally {
+            gate.complete();
+            await t.pumpAndSettle();
+          }
+          expect((host.cancels, reader.cancels), (0, 0));
+          expect(c.store.readBusy, isFalse);
+          expect(c.error, contains('stopped'));
         } else {
-          records.values[key] = '{';
+          if (scenario == 'verification refusal') {
+            records.beforeCommit = () => throw StateError('refused');
+          } else {
+            records.values[key] = '{';
+          }
+          await c.load();
         }
-        await c.load();
         expect(c.error, isNotNull);
         expect(c.history, same(history));
         records.beforeCommit = null;
