@@ -1,5 +1,18 @@
 # Progress and delivery history
 
+## Selected repair history reload — 1 January 2027 UTC
+
+F17-MAC-A1 / #404 remains open. Two ASG sessions reproduced a missing peer
+repair after explicit reload. Added coverage for late reads, disposal, deleted
+and unreadable history, and newly available repair origins. 155 local tests
+passed. This does not convert imported diagnostics into approved test runs.
+
+PR #1706 at 2cadf1b170057ed746b24d7131f062708b59d3b4 passed run 53083758254
+(scope 164379279723, focused 164379633220, Python 164381167779, Flutter
+164381167921). Fresh review 6580907863 was COMMENTED. No merge recorded.
+A separate native repair journal check preserved the Qwen3.8-27B-4bit
+response identity on reopen on that revision.
+
 ## Coding engine requirements — 17 November 2026 UTC
 
 PR #684 added the coding-engine roadmap under #404. Both required jobs passed on reviewed revision fa7f115. Main at 45575ac matched the reviewed tree. [PR #684](https://github.com/arpit-it/ASG/pull/684) · [CI](https://github.com/arpit-it/ASG/actions/runs/44081696925)

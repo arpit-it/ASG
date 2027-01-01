@@ -60,6 +60,7 @@ import '../models/portable_project_archive.dart';
 
 import '../models/repair_attempt.dart';
 import '../models/selected_repair_request.dart';
+import 'selected_repair_request_store.dart';
 import '../models/candidate_repair_lineage.dart';
 
 import 'package:sembast/sembast.dart';
@@ -99,6 +100,7 @@ import '../models/html/html_approved_preview_observation.dart';
 /// One database/session per application isolate. Original preferences are retained.
 class StudioDatabase
     implements
+        SelectedRepairHistoryStorage,
         ModelSettingsRecoveryStorage,
         DiagnosticHistoryStorage,
         AskHistoryStorage,
@@ -619,6 +621,18 @@ class StudioDatabase
       validate(key, value);
     }
   }
+
+  @override
+  Future<SelectedRepairHistory> readRepairHistory(
+    String projectId,
+    String sessionId,
+  ) => database.transaction(
+    (txn) => SelectedRepairRequestStore.readSnapshot(
+      projectId,
+      sessionId,
+      (key) => _records.record(key).get(txn),
+    ),
+  );
 
   @override
   Future<void> refreshDiagnosticHistory(String key) async {

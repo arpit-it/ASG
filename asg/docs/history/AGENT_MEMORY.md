@@ -1,5 +1,12 @@
 # Durable project memory
 
+## Selected repair history reload — 1 January 2027 UTC
+
+Reload selected repair history from one database transaction. Keep its
+journal and at most 32 visible task origins separate from execution caches.
+Malformed journals retain the last displayed page. Missing optional origins
+cannot grant task identity or execution rights. See PROGRESS for #404.
+
 ## Snapshot recovery destination visibility — 14 November 2026
 
 Snapshot recovery guidance keeps the retained path scoped to its original destination. See the [verified delivery record](PROGRESS.md#snapshot-recovery-destination-visibility--14-november-2026).

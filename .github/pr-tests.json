@@ -2,14 +2,12 @@
   "version": 1,
   "flutter": [
     "asg/test/architecture_test.dart",
-    "asg/test/ask_persistence_test.dart",
-    "asg/test/ask_model_selection_test.dart",
-    "asg/test/ask_subscription_cleanup_test.dart",
-    "asg/test/model_provenance_native_storage_test.dart"
+    "asg/test/selected_repair_history_duplicate_json_test.dart",
+    "asg/test/selected_repair_request_test.dart",
+    "asg/test/selected_repair_peer_reload_test.dart",
+    "asg/test/source_review_controller_test.dart",
+    "asg/test/studio_database_test.dart"
   ],
-  "browser": [
-    "asg/test/browser_ask_storage_test.dart",
-    "asg/test/ask_screen_test.dart"
-  ],
+  "browser": [],
   "python": []
 }

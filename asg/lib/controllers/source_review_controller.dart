@@ -66,7 +66,7 @@ class SourceReviewController extends BaseController {
     ApprovedSourceProposer? proposer,
     SourceSnapshotReader? readSnapshot,
     SessionRequestHistoryReader? readRequestHistory,
-    SelectedRepairHistory Function(String)? readSelectedRepairHistory,
+    FutureOr<SelectedRepairHistory> Function(String)? readSelectedRepairHistory,
     SourceCandidatePreparer? prepareCandidate,
     FolderPicker? folderPicker,
     this.publishCandidate,
@@ -83,7 +83,7 @@ class SourceReviewController extends BaseController {
            ).load().requests),
        _readSelectedRepairHistory =
            readSelectedRepairHistory ??
-           SelectedRepairRequestStore(records, project.id).load,
+           SelectedRepairRequestStore(records, project.id).reload,
        _prepareCandidate = prepareCandidate ?? prepareSourceCandidate,
        _folderPicker = folderPicker ?? FolderPicker(),
        _createCandidateHost = createCandidateHost ?? createGenerationHost {
@@ -97,7 +97,7 @@ class SourceReviewController extends BaseController {
     refreshApproval();
     refreshPresets();
     refreshRequestHistory();
-    refreshSelectedRepairHistory();
+    unawaited(refreshSelectedRepairHistory());
   }
 
   AgentSession? _selectedSession;
@@ -584,7 +584,8 @@ class SourceReviewController extends BaseController {
     update();
   }
 
-  final SelectedRepairHistory Function(String) _readSelectedRepairHistory;
+  final FutureOr<SelectedRepairHistory> Function(String)
+  _readSelectedRepairHistory;
   SelectedRepairHistory? _selectedRepairHistory;
   SelectedRepairHistory? get selectedRepairHistory => _selectedRepairHistory;
   String? _selectedRepairHistoryError;
@@ -592,13 +593,16 @@ class SourceReviewController extends BaseController {
   int _repairHistoryEpoch = 0;
 
   /// Read-only reload remains independent of proposal success and execution.
-  void refreshSelectedRepairHistory() {
+  Future<void> refreshSelectedRepairHistory() async {
     if (isDisposed) return;
     final selected = selectedSession;
     if (selected == null) return;
     final epoch = ++_repairHistoryEpoch;
     try {
-      final page = _readSelectedRepairHistory(selected.sessionId);
+      final result = _readSelectedRepairHistory(selected.sessionId);
+      final page = result is Future<SelectedRepairHistory>
+          ? await result
+          : result;
       if (isDisposed ||
           epoch != _repairHistoryEpoch ||
           !identical(selected, selectedSession)) {
@@ -997,7 +1001,7 @@ class SourceReviewController extends BaseController {
     } finally {
       _busy = false;
       refreshRequestHistory();
-      refreshSelectedRepairHistory();
+      unawaited(refreshSelectedRepairHistory());
       if (_cancelled) _status = 'Review cancelled. No files changed.';
       update();
     }
