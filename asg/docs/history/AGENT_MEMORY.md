@@ -31340,3 +31340,17 @@ still run on each side of the SDK call. Reload grants no SDK consent.
 If the transaction detects a change while the cache still matches,
 discard the unverified selection. The SDK result stays historical
 and another review must wait for a successful Reload.
+
+## 1 January 2027 — Linked diagnostic save conflicts (#404)
+
+[PR #1722](https://github.com/arpit-it/ASG/pull/1722) merged at 2d430501.
+The same reviewed revision passed ten live local Qwen cases. On merged
+main, twelve native database cases and two widget cases verified
+recovery after a peer changed a receipt. [Results](https://github.com/arpit-it/ASG/issues/404#issuecomment-8281161370).
+
+A save involves both the input receipts and a separate slot for
+historical findings. A failed write alone cannot tell us which changed.
+Recheck the source before treating a result as current. Withdrawing
+a write leaves this read-only verification independent of consent.
+A verified historical result can be saved again with fresh consent
+after restoring the receipts, without another SDK call.

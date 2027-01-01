@@ -44368,3 +44368,12 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     refresh must leave SDK access unavailable.
     A transaction that detects changed records before or during SDK
     review must also disable further review until a successful reload.
+  - F17-MAC-A1 / #404. [PR #1722](https://github.com/arpit-it/ASG/pull/1722)
+    merged at 2d430501. [Mac recovery evidence](https://github.com/arpit-it/ASG/issues/404#issuecomment-8281161370).
+    If a linked receipt changes before or during analysis, reject
+    late findings. If preparing or confirming a save fails, recheck
+    the comparison inputs. Keep verified results current when only
+    the history slot changed. Otherwise keep the last completed
+    result as history, preserve the existing saved bytes and require
+    a successful comparison reload and fresh consent before saving.
+    Withdrawal must prevent writes and preserve its own message.

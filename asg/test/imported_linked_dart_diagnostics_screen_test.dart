@@ -24,13 +24,129 @@ import 'imported_linked_dart_diagnostics_store_test.dart'
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/views/imported_linked_dart_diagnostics_screen.dart';
+import 'package:asg/services/imported_linked_commit_copy_store.dart';
+import 'package:asg/services/imported_linked_commit_edit_store.dart';
+import 'package:asg/services/record_storage.dart' show CopyReviewStorage;
 import 'package:asg/services/inspected_folder_store.dart';
 
 import 'imported_linked_dart_diagnostics_controller_test.dart' as f;
-import 'imported_linked_commit_edit_comparison_store_test.dart' show ready;
+import 'imported_linked_commit_edit_comparison_store_test.dart'
+    show Records, ready;
 import 'imported_commit_copy_screen_test.dart' show reveal;
 
+// A peer changes durable receipts without updating this screen's cached view.
+class _PeerReceipts extends Records implements CopyReviewStorage {
+  final peer = ready().values;
+
+  _PeerReceipts() {
+    values.addAll(peer);
+  }
+
+  @override
+  Future<void> refreshEditComparison(
+    String root, {
+    required bool linked,
+  }) async {
+    if (!linked) throw StateError('Expected linked comparison');
+    for (final key in [
+      ImportedLinkedCommitCopyStore.key(root),
+      ImportedLinkedCommitEditStore.key(root),
+    ]) {
+      final receipt = peer[key];
+      if (receipt == null) {
+        values.remove(key);
+      } else {
+        values[key] = receipt;
+      }
+    }
+  }
+
+  @override
+  Future<void> commitRecords({
+    required Map<String, String?> expected,
+    required Map<String, String> updates,
+    required void Function() authorize,
+  }) async {
+    if (expected.entries.any((e) => peer[e.key] != e.value)) {
+      throw StateError('A peer changed the comparison');
+    }
+    await super.commitRecords(
+      expected: expected,
+      updates: updates,
+      authorize: authorize,
+    );
+  }
+}
+
 void _linkedPromptTests() {
+  for (final (receipt, keyFor) in [
+    ('original', ImportedLinkedCommitCopyStore.key),
+    ('edited', ImportedLinkedCommitEditStore.key),
+  ]) {
+    testWidgets(
+      'restoring the $receipt receipt needs a comparison reload and fresh SDK consent',
+      (t) async {
+        final records = _PeerReceipts(), host = f.Host();
+        final owner = f.controller(records, host);
+        await t.pumpWidget(
+          MaterialApp(
+            home: ImportedLinkedDartDiagnosticsScreen(controller: owner),
+          ),
+        );
+        await t.pumpAndSettle();
+        const review = 'Review SDK read scope';
+        const allow = 'Allow one SDK review read';
+        const reload = 'Reload current comparison';
+        final read = find.widgetWithText(OutlinedButton, review);
+        final analysis = find.widgetWithText(
+          FilledButton,
+          'Review isolated analysis scope',
+        );
+        Future<void> press(String text) async {
+          if (text != allow) await reveal(t, find.text(text));
+          await t.tap(find.text(text));
+          await t.pumpAndSettle();
+        }
+
+        await t.enterText(find.byType(TextField), '/installed/dart-sdk');
+        await press(review);
+        final oldId = owner.preparedSdkRequest!.reviewId;
+        final key = keyFor(owner.compared.root);
+        final initial = records.peer.remove(key)!;
+        expect(records.values[key], initial);
+        await press(allow);
+        expect(host.reviews, 0);
+        expect(owner.preparedSdkRequest, isNull);
+        expect(t.widget<OutlinedButton>(read).onPressed, isNull);
+        await press(reload);
+        expect(records.values[key], isNull);
+        expect(t.widget<OutlinedButton>(read).onPressed, isNull);
+
+        records.peer[key] = initial;
+        await press('Reload saved history');
+        expect(records.values[key], isNull);
+        expect(t.widget<OutlinedButton>(read).onPressed, isNull);
+        await press(reload);
+        expect(records.values[key], initial);
+        expect(t.widget<OutlinedButton>(read).onPressed, isNotNull);
+        expect(t.widget<FilledButton>(analysis).onPressed, isNull);
+        expect(find.text(allow), findsNothing);
+        await press(review);
+        expect(owner.preparedSdkRequest!.reviewId, isNot(oldId));
+        expect(host.reviews, 0);
+        await press(allow);
+        expect(host.reviews, 1);
+        expect(t.widget<FilledButton>(analysis).onPressed, isNotNull);
+        expect(host.analyses, 0);
+        expect(records.writes, everyElement(isEmpty));
+        expect(records.values, records.peer);
+        expect(t.takeException(), isNull);
+        await t.pumpWidget(const SizedBox());
+        await owner.cleanupFuture;
+      },
+    );
+  }
+
   for (final (entry, accept) in [
     ('Review SDK read scope', 'Allow one SDK review read'),
     ('Review isolated analysis scope', 'Allow one isolated analysis'),
