@@ -149,6 +149,36 @@ void main() {
     });
   }
 
+  testWidgets('saved target changes only the commit draft', (t) async {
+    final (c, host) = await mount(t);
+    final fields = find.byType(TextField);
+    const draft = 'test/b.dart\n\nlib/a.dart\n';
+    await t.enterText(fields.last, draft);
+    await t.pumpAndSettle();
+    final paths = t.widget<TextField>(fields.last).controller!;
+    paths.selection = const TextSelection.collapsed(offset: 4);
+    final before = paths.value;
+    for (final choice in ['Cancel', use]) {
+      entry(t, target)();
+      await t.pumpAndSettle();
+      answer(t, choice)();
+      await t.pumpAndSettle();
+      expect(paths.value, before);
+      expect(c.paths, ['lib/a.dart', 'test/b.dart']);
+      expect(c.publicTarget != null, choice == use);
+      expect(t.widget<TextField>(fields.first).controller!.text, c.commit);
+      expect(host.calls, 0);
+    }
+    expect(c.commit, c.publicTarget!.commit);
+    entry(t, source)();
+    await t.pumpAndSettle();
+    expect(find.text('test/b.dart'), findsOneWidget);
+    expect(find.text('lib/a.dart'), findsOneWidget);
+    answer(t, 'Cancel')();
+    await t.pumpAndSettle();
+    expect(host.calls, 0);
+  });
+
   testWidgets('invalid commit drafts explain review limits without reading', (
     t,
   ) async {

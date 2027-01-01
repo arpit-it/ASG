@@ -31520,3 +31520,9 @@ An empty draft stays quiet. Editing a draft grants no read permission.
 
 Use the same full Git ID validator for feedback and review eligibility.
 An empty field stays quiet. Correcting an ID cannot start a source read.
+
+## Saved targets and path drafts (#404)
+
+The linked source controller sorts paths for review. Keep the raw editable
+text when accepting a saved commit. Synchronize both fields on workspace
+or controller replacement.

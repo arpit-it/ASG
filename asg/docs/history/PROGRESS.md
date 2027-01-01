@@ -43549,3 +43549,15 @@ GitHub recorded a comment. Jobs cover scope, focused tests, Flutter and Python.
 | PR | Tested head | Fresh review | Passing CI jobs | Merge | Main build |
 | --- | --- | --- | --- | --- | --- |
 | [#1741](https://github.com/arpit-it/ASG/pull/1741) | 93fbed48935915b822706f0f5660233734acc2a6 | [COMMENTED](https://github.com/arpit-it/ASG/pull/1741#pullrequestreview-6585474678) | [164696929110, 164697299143, 164698354875, 164698354773](https://github.com/arpit-it/ASG/actions/runs/53184942416) | eda08802e018cb6b34d46aa16fd63d93047eab36 | [164698650801](https://github.com/arpit-it/ASG/actions/runs/53185489415/job/164698650801) |
+
+## 1 January 2027 — Linked commit ID feedback (#404)
+
+[Verification](https://github.com/arpit-it/ASG/issues/404#issuecomment-8289873153)
+covered 373 Flutter tests, 114 policy checks and a live Qwen3.8-27B-4bit
+advisory. Signed main matched 2db910286cfcd93a19d3ba58c6ca2ca6725a1e5e.
+Local review accepted the revision. GitHub recorded a comment.
+Jobs cover scope, focused tests, Flutter and Python.
+
+| PR | Tested head | Fresh review | Passing CI jobs | Merge | Main build |
+| --- | --- | --- | --- | --- | --- |
+| [#1742](https://github.com/arpit-it/ASG/pull/1742) | 768d6222843ccf017340ce00ed05c3eeee8b1bbb | [COMMENTED](https://github.com/arpit-it/ASG/pull/1742#pullrequestreview-6585756996) | [164718898023, 164719380251, 164720313347, 164720313308](https://github.com/arpit-it/ASG/actions/runs/53191884810) | 01a929b4c2edbef14ec92abb6f887b3b154fbd1c | [164720848319](https://github.com/arpit-it/ASG/actions/runs/53192493636/job/164720848319) |

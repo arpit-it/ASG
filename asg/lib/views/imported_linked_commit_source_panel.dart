@@ -214,7 +214,10 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
         stillCurrent: current,
       ),
     );
-    if (_currentPage(panel) && identical(owner.publicTarget, target)) _sync();
+    if (_currentPage(panel) && identical(owner.publicTarget, target)) {
+      // The canonical path list is sorted. Keep the user's editing order and cursor.
+      _commit.text = owner.commit;
+    }
   }
 
   Future<void> _request() async {
