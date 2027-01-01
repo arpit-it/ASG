@@ -43525,3 +43525,15 @@ GitHub recorded a comment. Jobs cover scope, focused checks, Flutter and Python.
 
 The connector response replay passed a real database cold reopen. Direct
 product network acceptance remains pending.
+
+## 1 January 2027 — Missing committed paths (#404)
+
+[Verification](https://github.com/arpit-it/ASG/issues/404#issuecomment-8287499602)
+covered 290 Flutter tests, 114 policy checks and live Qwen3.8-27B-4bit
+on a modified checkout. Signed main matched ac88730b376b1e7573ebcc28d5db0ce955f3d9b6.
+The local reviewer accepted the head. GitHub recorded a comment.
+Jobs cover scope, focused tests, Flutter and Python.
+
+| PR | Tested head | Fresh review | Passing CI jobs | Merge | Main build |
+| --- | --- | --- | --- | --- | --- |
+| [#1740](https://github.com/arpit-it/ASG/pull/1740) | 1ea1d2704086b115977c9a98f15f71cbf6db1892 | [COMMENTED](https://github.com/arpit-it/ASG/pull/1740#pullrequestreview-6585139408) | [164672059405, 164672488647, 164673250374, 164673250349](https://github.com/arpit-it/ASG/actions/runs/53177071730) | b2c90f7bf1af078bd10ef256c29d5f0678906a6c | [164673601665](https://github.com/arpit-it/ASG/actions/runs/53177567558/job/164673601665) |

@@ -60,6 +60,15 @@ class ImportedLinkedCommitSourceController extends BaseController {
   List<String> _paths = const [];
   String get commit => _commit;
   List<String> get paths => _paths;
+  String? get pathError =>
+      switch (ProjectSourceObservation.selectionIssue(_paths)) {
+        SourcePathIssue.empty || null => null,
+        SourcePathIssue.tooMany => 'Select at most four Dart files.',
+        SourcePathIssue.duplicate =>
+          'Remove duplicate paths. Capitalization does not distinguish files.',
+        SourcePathIssue.invalid =>
+          'Use relative Dart paths under lib/ or test/ with simple file names.',
+      };
   void setCommit(String value) {
     if (isDisposed || value == _commit) return;
     _commit = value;

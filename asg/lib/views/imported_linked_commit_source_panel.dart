@@ -547,7 +547,9 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
             onChanged: controller.setPathText,
             minLines: 2,
             maxLines: 4,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
+              errorText: controller.pathError,
+              errorMaxLines: 3,
               labelText: 'Selected lib/ or test/ Dart paths, one per line',
             ),
           ),

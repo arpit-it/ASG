@@ -31510,3 +31510,8 @@ from a successful historical read. A retry needs separate approval.
 A path present in the working folder can be absent from the selected
 commit. Keep the requested paths editable. Never fill a missing selection
 from the working folder or grant planning access from historical results.
+
+## Linked path validation (#404)
+
+Use the shared selection rules for both the field and the Review button.
+An empty draft stays quiet. Editing a draft grants no read permission.
