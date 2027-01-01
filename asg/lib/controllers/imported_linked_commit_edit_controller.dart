@@ -47,6 +47,7 @@ class ImportedLinkedCommitEditController extends BaseController {
   final DateTime Function() _clock;
   final String Function() _attemptId;
   ImportedLinkedCommitEditRecord? _history;
+  bool _historyVerified = false;
   ImportedLinkedCommitEditSelection? _selected;
   ImportedLinkedCommitEditRequest? _draft;
   ImportedLinkedCommitEditObservation? _reported;
@@ -98,6 +99,31 @@ class ImportedLinkedCommitEditController extends BaseController {
       (_copying || _reading) &&
       _lease != null &&
       !_stopped;
+
+  // A failed reload can leave the last receipt and its cached bytes unchanged.
+  // Verify history separately so viewing it does not depend on a current Plan.
+  int get operationRevision => _generation;
+
+  bool canCompareReceipt(ImportedLinkedCommitEditRecord receipt) {
+    if (isDisposed ||
+        busy ||
+        cleanupUncertain ||
+        !_historyVerified ||
+        !identical(receipt, _history) ||
+        receipt.needsRecovery ||
+        receipt.lastPrepared == null) {
+      return false;
+    }
+    try {
+      store.requireInputs({
+        ImportedLinkedCommitEditStore.key(root): receipt.recordJson,
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   bool get canReview =>
       !isDisposed &&
       !busy &&
@@ -160,6 +186,7 @@ class ImportedLinkedCommitEditController extends BaseController {
     final generation = ++_generation;
     _busy = true;
     _ready = false;
+    _historyVerified = false;
     _selected = null;
     _stopped = false;
     _error = null;
@@ -184,6 +211,7 @@ class ImportedLinkedCommitEditController extends BaseController {
       );
       _success(generation);
       _history = history.record;
+      _historyVerified = true;
       if (historyOnly) return;
       final selected = await store.read(
         inspection!,

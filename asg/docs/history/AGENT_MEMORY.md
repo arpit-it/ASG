@@ -31306,3 +31306,15 @@ Verify the receipt independently of preparation eligibility so a
 missing Plan does not hide verified history. Check the current record
 and retire old actions even when the receipt object stays the same.
 The separate destination screens still require their own consent.
+
+## 1 January 2027 — Proposed-copy history and Compare (#404)
+
+PR #1720 merged at a9427816. The two baseline receipt probes passed.
+The proposed-copy view has a separate journal. Its Compare action
+could still dispatch with the last receipt after a transaction refusal,
+a malformed journal or removal before a press. These probes observed
+navigation only. They made no calls to the recording hosts.
+
+Keep the original cleanup and recovery checks. Compare also needs
+a verified proposed receipt and the same operation, route and handler.
+Do not infer history validity from current Plan or draft eligibility.
