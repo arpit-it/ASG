@@ -44477,3 +44477,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     must give the same refusal. Distinguish incomplete packs. Preserve
     the previous read as history, block planning and require fresh
     confirmation before retry. Do not fetch or substitute a commit.
+  - F17-MAC-A1 / F20-PL1 under #404. [PR #1739](https://github.com/arpit-it/ASG/pull/1739)
+    merged at 9e5556a6533f2c86293c7214d3060fc3eb0553d1. Explain missing paths in a
+    committed-source selection. Preserve the draft and previous evidence,
+    block partial results and require a fresh review after correction.

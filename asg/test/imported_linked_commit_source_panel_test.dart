@@ -149,6 +149,44 @@ void main() {
     });
   }
 
+  testWidgets('missing committed paths require a corrected review', (t) async {
+    final (c, host) = await mount(t, observed: true);
+    final prior = c.lastObserved!.recordJson;
+    final paths = find.byType(TextField).last;
+    await t.enterText(paths, 'lib/main.dart\nlib/untracked.dart');
+    host.refused = true;
+    host.refusalReason = 'missing_selection';
+    await readSource(c);
+    await t.pumpAndSettle();
+
+    expect(
+      find.textContaining('Every selected path must exist'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('missing_selection'), findsNothing);
+    expect(c.paths, ['lib/main.dart', 'lib/untracked.dart']);
+    expect(c.canPreparePlanning, isFalse);
+    expect(c.canCreateAdvisory, isFalse);
+    await t.enterText(paths, 'lib/main.dart');
+    entry(t, source)();
+    await t.pumpAndSettle();
+    answer(t, 'Cancel')();
+    await t.pumpAndSettle();
+    expect(host.calls, 2);
+    expect(c.lastObserved!.recordJson, prior);
+    expect(c.canPreparePlanning, isFalse);
+
+    host.refused = false;
+    entry(t, source)();
+    await t.pumpAndSettle();
+    answer(t, read)();
+    await t.pumpAndSettle();
+    expect(host.calls, 3);
+    expect(c.observationCurrent, isTrue);
+    expect(c.observation!.observed, isTrue);
+    expect(find.textContaining('Every selected path must exist'), findsNothing);
+  });
+
   testWidgets('covering the source panel after approval prevents dispatch', (
     t,
   ) async {

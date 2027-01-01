@@ -31504,3 +31504,9 @@ reader checks Stop and reports a missing object for an empty catalog.
 Lone sidecars, partial pairs and unexpected entries still fail layout
 validation. Keep the draft editable and distinguish a source refusal
 from a successful historical read. A retry needs separate approval.
+
+## 1 January 2027 — Linked source selection (#404)
+
+A path present in the working folder can be absent from the selected
+commit. Keep the requested paths editable. Never fill a missing selection
+from the working folder or grant planning access from historical results.
