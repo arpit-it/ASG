@@ -44355,3 +44355,16 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     Compare after a failed journal verification. Require a new press
     on the same verified attempt after recovery. Removing the journal
     before activation must prevent the comparison from opening.
+  - F17-MAC-A1 / #404. [PR #1721](https://github.com/arpit-it/ASG/pull/1721)
+    merged at 1ed7fe00. [Receipt and repair evidence](https://github.com/arpit-it/ASG/issues/404#issuecomment-8280329543).
+    Verify that deleting or replacing a linked copy receipt in another
+    window blocks a pending read or invalidates a late response.
+    Preserve the other receipt and show the last good observation
+    only as history. Restoration must require a new review. Reopening
+    the database must preserve both receipts without replaying a read.
+    Diagnostics Reload must recognize an exact repair by another
+    window without restarting ASG. Keep saved findings visible and
+    require a fresh SDK review. Stop, disposal or a failed read during
+    refresh must leave SDK access unavailable.
+    A transaction that detects changed records before or during SDK
+    review must also disable further review until a successful reload.

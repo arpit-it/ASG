@@ -31318,3 +31318,25 @@ navigation only. They made no calls to the recording hosts.
 Keep the original cleanup and recovery checks. Compare also needs
 a verified proposed receipt and the same operation, route and handler.
 Do not infer history validity from current Plan or draft eligibility.
+
+## 1 January 2027 — Linked copy changes during a read (#404)
+
+PR #1721 merged at 1ed7fe00. The proposed-copy Compare action
+requires verified history. The live Flutter workflow used fixed edits
+and Qwen advice. A separate test checked an actual single-file Qwen
+repair with the installed Dart SDK. Keep these results distinct.
+
+Independent storage views can hold different cached values. To test a
+change after review, change the durable journal from a peer without
+refreshing the viewer. Check both sides of the host call. Restore
+the exact original bytes before testing whether old consent revives.
+A new database view alone does not exercise closing and reopening
+the file. The comparison test also closes and reopens the database.
+
+Diagnostics previously kept a cached missing or corrupt copy receipt
+after another window restored the journal. Reload now refreshes both
+linked receipts under the read lease before selection. Durable checks
+still run on each side of the SDK call. Reload grants no SDK consent.
+If the transaction detects a change while the cache still matches,
+discard the unverified selection. The SDK result stays historical
+and another review must wait for a successful Reload.
