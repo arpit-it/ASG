@@ -7,6 +7,13 @@ checking the original inputs. A peer save must not grant review authority.
 Keep the last confirmed result on Stop and withdraw unreadable history.
 Two live database views reproduced the failure before correction.
 
+## Selected repair history reload — 1 January 2027 UTC
+
+Reload selected repair history from one database transaction. Keep its
+journal and at most 32 visible task origins separate from execution caches.
+Malformed journals retain the last displayed page. Missing optional origins
+cannot grant task identity or execution rights. See PROGRESS for #404.
+
 ## Snapshot recovery destination visibility — 14 November 2026
 
 Snapshot recovery guidance keeps the retained path scoped to its original destination. See the [verified delivery record](PROGRESS.md#snapshot-recovery-destination-visibility--14-november-2026).
@@ -31167,3 +31174,7 @@ Verified #1702 merged at 6b612ae247af220b0ac22ec2a0d64f92d1f919fb. See PROGRESS 
 ## 1 January 2027 — #404 integration through #1703
 
 Verified #1703 merged at a27b0bc8acee219e76f5f02d1c8a8352120a9287. See PROGRESS for job and review evidence. Local reviewer decisions are distinct from GitHub COMMENTED reviews. #404 stays open.
+
+## 1 January 2027 — #404 integration through #1706
+
+Verified #1706 merged at f1221ce1ee0ccdeba8488653efb5df431e50ae0a. See PROGRESS for job and review evidence. Local reviewer decisions are distinct from GitHub COMMENTED reviews. #404 stays open.

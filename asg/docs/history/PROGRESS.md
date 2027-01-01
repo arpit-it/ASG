@@ -10,6 +10,19 @@ architecture group passed 242 tests after correcting a Stop regression.
 6579472992 was COMMENTED. All 368 cases passed locally in a single
 serial run with native opt-ins. No merge or full acceptance is asserted.
 
+## Selected repair history reload — 1 January 2027 UTC
+
+F17-MAC-A1 / #404 remains open. Two ASG sessions reproduced a missing peer
+repair after explicit reload. Added coverage for late reads, disposal, deleted
+and unreadable history, and newly available repair origins. 155 local tests
+passed. This does not convert imported diagnostics into approved test runs.
+
+PR #1706 at 2cadf1b170057ed746b24d7131f062708b59d3b4 passed run 53083758254
+(scope 164379279723, focused 164379633220, Python 164381167779, Flutter
+164381167921). Fresh review 6580907863 was COMMENTED. No merge recorded.
+A separate native repair journal check preserved the Qwen3.8-27B-4bit
+response identity on reopen on that revision.
+
 ## Coding engine requirements — 17 November 2026 UTC
 
 PR #684 added the coding-engine roadmap under #404. Both required jobs passed on reviewed revision fa7f115. Main at 45575ac matched the reviewed tree. [PR #684](https://github.com/arpit-it/ASG/pull/684) · [CI](https://github.com/arpit-it/ASG/actions/runs/44081696925)
@@ -42783,3 +42796,9 @@ remain open. These observations predate the pending Retry change.
 ## 1 January 2027 — #404 integration through #1703
 
 - #1703 reviewed b1895ec65ff7c40e927f7b5da8c109cc98d68ba4 (local approval, GitHub COMMENTED 6581225719). GitHub run 53092028464 completed success 2027-01-01T05:08:24Z Flutter checks and web build 164406917034, Python runtime fixtures 164406917033, Focused implemented regressions 164405905540, Classify and validate CI scope 164405507935. Verified merged tree at a27b0bc8acee219e76f5f02d1c8a8352120a9287.
+
+## 1 January 2027 — #404 integration through #1706
+
+- #1704 reviewed f00ea39b436a905a8e113ae0d6290ec433e14e3a (local approval, GitHub COMMENTED 6581248870). GitHub run 53092676660 completed success 2027-01-01T05:13:34Z Python runtime fixtures 164408718830, Flutter checks and web build 164408718779, Focused implemented regressions 164407927653, Classify and validate CI scope 164407607625. Verified merged tree at 4538a34325089d40e2fd1534dcf57d79a6bc7265.
+- #1705 reviewed 4d2dd5fa8038f424d2a6ca21f76cff03a7bb7837 (local approval, GitHub COMMENTED 6581265350). GitHub run 53093141940 completed success 2027-01-01T05:18:02Z Python runtime fixtures 164410176528, Flutter checks and web build 164410176502, Focused implemented regressions 164409429543, Classify and validate CI scope 164409086290. Verified merged tree at 3c7fd03a162652c9a1f1f1cb1fd0ae61a5d5c0c0.
+- #1706 reviewed 0a2c092932deb5e639e42f91a48f5af0005ed6c9 (local approval, GitHub COMMENTED 6581282449). GitHub run 53093620206 completed success 2027-01-01T05:24:27Z Python runtime fixtures 164412209042, Flutter checks and web build 164412208980, Focused implemented regressions 164410937676, Classify and validate CI scope 164410581237. Verified merged tree at f1221ce1ee0ccdeba8488653efb5df431e50ae0a.
