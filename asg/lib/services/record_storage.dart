@@ -9,6 +9,12 @@ abstract interface class RecordStorage {
   Future<bool> setString(String key, String value);
 }
 
+/// Snapshots of one open database share this stable object for in-process
+/// linked source cleanup coordination. Each snapshot retains its own release authority.
+abstract interface class SourceReadScope implements RecordStorage {
+  Object get sourceReadScope;
+}
+
 /// Legacy adapter for migration validation and existing injected repositories.
 /// Production bootstrap uses StudioDatabase instead.
 class PreferenceRecords implements RecordStorage {

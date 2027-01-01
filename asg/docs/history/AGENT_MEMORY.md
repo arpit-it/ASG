@@ -31526,3 +31526,11 @@ An empty field stays quiet. Correcting an ID cannot start a source read.
 The linked source controller sorts paths for review. Keep the raw editable
 text when accepting a saved commit. Synchronize both fields on workspace
 or controller replacement.
+
+## Source read ownership (#404)
+
+Snapshots of an open database can inspect source concurrently. During
+linked source Stop or disposal they block new linked reads until all
+pending cleanup finishes. Release still requires the original records
+object and token. Stores without a shared scope keep per-object behavior.
+This provides no coordination across isolates or separate processes.

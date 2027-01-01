@@ -101,6 +101,7 @@ import '../models/html/html_approved_preview_observation.dart';
 /// One database/session per application isolate. Original preferences are retained.
 class StudioDatabase
     implements
+        SourceReadScope,
         SourceReviewHistoryStorage,
         JointReviewStorage,
         ModelSettingsRecoveryStorage,
@@ -124,6 +125,8 @@ class StudioDatabase
         CopyReviewStorage {
   StudioDatabase._(this.database, this._values, this._recordErrors);
   final Database database;
+  @override
+  Object get sourceReadScope => database;
   final Map<String, String> _values;
   final Map<String, FormatException> _recordErrors;
   // At most one marker per reviewed original still present in this session.
