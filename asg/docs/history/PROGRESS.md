@@ -43083,3 +43083,22 @@ remain open. These observations predate the pending Retry change.
   performed by these two tests.
 - Combined local validation passed all 187 selected Flutter cases
   and 114 policy tests. Analysis, whitespace and formatting passed.
+
+## 1 January 2027 — Reopening baseline-copy receipts (#404)
+
+- PR #1719 reviewed head 7f45edf5d7686e34054c039871756d62e033cbd8.
+  [Fresh review](https://github.com/arpit-it/ASG/pull/1719#pullrequestreview-6582982652)
+  was COMMENTED on GitHub. Local review accepted the revision.
+  [CI run 53130914508](https://github.com/arpit-it/ASG/actions/runs/53130914508)
+  passed scope 164527001315, focused 164527377915, Flutter
+  164528319993 and Python 164528320039. Protected merge
+  71feb196bdc7b679a2940931d00d7435f7309ccb matched reviewed tree
+  63009deb1ea4e7684159719f8a619057114c20b2. [Main build 164528636747](https://github.com/arpit-it/ASG/actions/runs/53131438758/job/164528636747)
+  passed. The reviewed code passed 65 additional host tests and the
+  disposable Flutter title test with scripted decisions. Two recovery
+  probes passed on main. [Evidence](https://github.com/arpit-it/ASG/issues/404#issuecomment-8279955714).
+- Three new widget regressions first opened stale recheck or proposed
+  copy routes after a transaction refusal. They now keep the receipt
+  visible, disable both actions and reject queued presses after reload
+  or removal of the receipt. The selected 315 Flutter cases passed.
+  The tests do not establish packaged or live model acceptance.

@@ -215,27 +215,60 @@ class _ImportedLinkedCommitCopyScreenState
     }
   }
 
-  VoidCallback? _editAction(ImportedLinkedCommitCopyRecord history) {
+  VoidCallback? _historyAction(
+    ImportedLinkedCommitCopyRecord history,
+    void Function(
+      ImportedLinkedCommitCopyController,
+      ImportedLinkedCommitCopyRecord,
+    )
+    open,
+  ) {
     final owner = c;
-    bool available() =>
-        !owner.busy &&
-        !history.needsRecovery &&
-        identical(owner.history, history);
-    if (!available()) return null;
+    final revision = _actionRevision;
+    if (!owner.canReviewReceipt(history)) return null;
     return () {
-      if (!_showing(owner) || !available()) return;
-      openLinkedCommitEdit(
-        context,
-        ImportedLinkedCommitEditController(
-          root: owner.root,
-          inspection: owner.inspection,
-          expectedCopyDigest: history.digest,
-          store: ImportedLinkedCommitEditStore(owner.store.records),
-          host: createImportedLinkedCommitEditHost(),
-          reader: createImportedLinkedCommitCopyRecheckHost(),
-        ),
-      );
+      if (!_showing(owner) ||
+          revision != _actionRevision ||
+          !owner.canReviewReceipt(history)) {
+        return;
+      }
+      open(owner, history);
     };
+  }
+
+  void _openEdit(
+    ImportedLinkedCommitCopyController owner,
+    ImportedLinkedCommitCopyRecord history,
+  ) {
+    openLinkedCommitEdit(
+      context,
+      ImportedLinkedCommitEditController(
+        root: owner.root,
+        inspection: owner.inspection,
+        expectedCopyDigest: history.digest,
+        store: ImportedLinkedCommitEditStore(owner.store.records),
+        host: createImportedLinkedCommitEditHost(),
+        reader: createImportedLinkedCommitCopyRecheckHost(),
+      ),
+    );
+  }
+
+  void _openRecheck(
+    ImportedLinkedCommitCopyController owner,
+    ImportedLinkedCommitCopyRecord history,
+  ) {
+    final controller = ImportedLinkedCommitCopyRecheckController(
+      root: owner.root,
+      expectedHistoryDigest: history.digest,
+      store: ImportedLinkedCommitCopyRecheckStore(owner.store.records),
+      host: createImportedLinkedCommitCopyRecheckHost(),
+    );
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            ImportedLinkedCommitCopyRecheckScreen(controller: controller),
+      ),
+    );
   }
 
   List<Widget> _history(ImportedLinkedCommitCopyRecord history) => [
@@ -256,27 +289,11 @@ class _ImportedLinkedCommitCopyScreenState
       ),
       SelectableText('Original commit: ${saved.request.commit}'),
       OutlinedButton(
-        onPressed: c.busy || history.needsRecovery
-            ? null
-            : () {
-                final controller = ImportedLinkedCommitCopyRecheckController(
-                  root: c.root,
-                  expectedHistoryDigest: history.digest,
-                  store: ImportedLinkedCommitCopyRecheckStore(c.store.records),
-                  host: createImportedLinkedCommitCopyRecheckHost(),
-                );
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => ImportedLinkedCommitCopyRecheckScreen(
-                      controller: controller,
-                    ),
-                  ),
-                );
-              },
+        onPressed: _historyAction(history, _openRecheck),
         child: const Text('Review this saved copy for a read-only recheck'),
       ),
       OutlinedButton(
-        onPressed: _editAction(history),
+        onPressed: _historyAction(history, _openEdit),
         child: Text(
           c.historyOnly
               ? 'Open linked proposed-copy history'

@@ -37,6 +37,7 @@ class ImportedLinkedCommitCopyController extends BaseController {
   final DateTime Function() _clock;
   final String Function() _attemptId;
   ImportedLinkedCommitCopyRecord? _history;
+  bool _historyVerified = false;
   ImportedLinkedCommitCopySelection? _selected;
   ImportedLinkedCommitCopyRequest? _draft;
   ImportedLinkedCommitCopyObservation? _reported;
@@ -84,6 +85,27 @@ class ImportedLinkedCommitCopyController extends BaseController {
   bool get workerBlocked => store.readBusy && _lease == null;
   bool get canStop =>
       !isDisposed && _busy && _copying && _lease != null && !_stopped;
+  // A receipt can be verified independently of the current Plan. A failed
+  // reload leaves the receipt visible but cannot authorize another review.
+  bool canReviewReceipt(ImportedLinkedCommitCopyRecord receipt) {
+    if (isDisposed ||
+        busy ||
+        !_historyVerified ||
+        !identical(receipt, _history) ||
+        receipt.needsRecovery ||
+        receipt.lastPrepared == null) {
+      return false;
+    }
+    try {
+      store.requireInputs({
+        ImportedLinkedCommitCopyStore.key(root): receipt.recordJson,
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   bool get canReview =>
       !isDisposed &&
       !busy &&
@@ -147,6 +169,7 @@ class ImportedLinkedCommitCopyController extends BaseController {
     final generation = ++_generation;
     _busy = true;
     _ready = false;
+    _historyVerified = false;
     _selected = null;
     _stopped = false;
     _error = null;
@@ -165,6 +188,7 @@ class ImportedLinkedCommitCopyController extends BaseController {
       await _verify(history.inputs, () => _success(generation));
       _success(generation);
       _history = history.record;
+      _historyVerified = true;
       if (historyOnly) return;
       final selected = store.read(inspection!);
       if (selected.saved.root != root ||
