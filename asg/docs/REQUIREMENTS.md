@@ -44393,3 +44393,12 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     Retire consent if HEAD changes during refresh. Stop, cancellation
     or disposal must leave the last good result intact. Never update
     the reviewed selection during confirmation or a running read.
+  - F17-MAC-A1 / F20 under #404. [PR #1725](https://github.com/arpit-it/ASG/pull/1725)
+    merged at 7ae77d46. Stop during review of an original copy or
+    reload of a saved receipt must discard pending consent. Keep the
+    last confirmed copy visible as history. Hold any acquired lease
+    until the read settles. A new review is required before dispatch.
+    Verify both clean and modified linked Flutter checkouts. Preserve
+    HEAD, index bytes, separate staged and unstaged content and an
+    untracked file across isolated editing, removal, repair and reopen.
+    Neither output should contain the untracked file.

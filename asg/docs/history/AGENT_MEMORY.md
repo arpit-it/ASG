@@ -31379,3 +31379,17 @@ Refresh just the original on explicit preparation. Keep confirmation
 bound to its original snapshot and recheck the exact HEAD evidence
 across the asynchronous refresh. A restored history row cannot
 authorize a read. Consent is required for each new review.
+
+## 1 January 2027 — Interrupted original copy reviews (#404)
+
+Original copy verification uses read-only storage transactions. A
+stopped review can finish reading but cannot issue new consent.
+A stopped reload requires a fresh load before acting on a receipt.
+Only a copy or native recheck can have a worker to cancel.
+
+The linked native test runs clean and modified repositories on macOS.
+Each widget test clears cached asset futures from the previous test
+clock. For live testing, use the installed SDK settings and
+`ASG_REAL_INFERENCE=true` for the clean case. Run again separately
+with `ASG_LINKED_DIRTY_PLAN=true` added as a Dart define for staged,
+unstaged and untracked changes. Each live run selects one scenario.

@@ -272,6 +272,180 @@ ImportedLinkedCommitCopyController framedController(
 }
 
 void main() {
+  for (final frame in ['pre', 'postAck']) {
+    test(
+      'Stop reload at $frame preserves history without restoring consent',
+      () async {
+        final r = await copyRecords(), host = CopyHost();
+        final store = FramedCopyStore(r), c = framedController(r, host, store);
+        addTearDown(() async {
+          c.dispose();
+          await c.cleanupFuture;
+        });
+        await c.load();
+        await c.review('/copies');
+        await c.prepare(c.draft!);
+        await c.load();
+        await c.review('/next');
+        final previous = c.history!, before = Map.of(r.values);
+        expect(c.canReviewReceipt(previous), isTrue);
+        store.verifies = 0;
+        store.hold = frame;
+        store.fence = Completer<void>();
+        final pending = c.load();
+        try {
+          await waitUntil(() => store.entered == frame);
+          expect(c.stopAction, isNotNull);
+          await c.stopAction!();
+          expect(c.canStop, isFalse);
+          expect(store.readBusy, isTrue);
+          expect(c.canReviewReceipt(previous), isFalse);
+        } finally {
+          store.fence!.complete();
+          await pending;
+        }
+        expect(c.error, contains('Reload stopped'));
+        expect(store.readBusy, isFalse);
+        expect(c.history, same(previous));
+        expect(c.canReviewReceipt(previous), isFalse);
+        expect(c.canReview, isFalse);
+        expect(c.canPrepare, isFalse);
+        expect(c.stale, isTrue);
+        await c.load();
+        expect(c.canReviewReceipt(c.history!), isTrue);
+        expect(c.canReview, isTrue);
+        expect(c.canPrepare, isFalse);
+        expect(host.calls, 1);
+        expect(host.cancels, 0);
+        expect(r.values, before);
+      },
+    );
+  }
+
+  test('Stop reload cannot authorize recovery with the old receipt', () async {
+    final r = await copyRecords(), host = CopyHost()..fail = true;
+    final c = copyController(r, host);
+    addTearDown(() async {
+      c.dispose();
+      await c.cleanupFuture;
+    });
+    await c.load();
+    await c.review('/copies');
+    await c.prepare(c.draft!);
+    final previous = c.history!, before = Map.of(r.values);
+    expect(c.canAcknowledge, isTrue);
+    void stop() => c.stopAction?.call();
+    c.addListener(stop);
+    await c.load();
+    c.removeListener(stop);
+    expect(c.canAcknowledge, isFalse);
+    await c.acknowledge(previous, inspectedAndStopped: true);
+    expect(c.history, same(previous));
+    expect(r.values, before);
+    await c.load();
+    expect(c.canAcknowledge, isTrue);
+  });
+
+  for (final fails in [false, true]) {
+    test(
+      'Stop review drains the read without replacing a receipt, failure=$fails',
+      () async {
+        final r = await copyRecords(), host = CopyHost();
+        final store = FramedCopyStore(r), c = framedController(r, host, store);
+        addTearDown(() async {
+          c.dispose();
+          await c.cleanupFuture;
+        });
+        await c.load();
+        await c.review('/copies');
+        await c.prepare(c.draft!);
+        await c.load();
+        await c.review('/next');
+        final previous = c.draft!, receipt = c.reported!;
+        final history = c.history!, before = Map.of(r.values);
+        expect(history.lastPrepared, isNotNull);
+        store.verifies = 0;
+        store.hold = 'preAck';
+        store.fence = Completer<void>();
+        final pending = c.review('/other');
+        late Future<void> Function() stop;
+        try {
+          await waitUntil(() => store.entered == 'preAck');
+          expect(c.stopAction, isNotNull);
+          stop = c.stopAction!;
+          await stop();
+          await stop();
+          expect(c.stopAction, isNull);
+          expect(c.busy, isTrue);
+          expect(c.canReview, isFalse);
+          expect(c.canPrepare, isFalse);
+          expect(
+            () => ImportedLinkedCommitCopyStore(r).acquire(),
+            throwsStateError,
+          );
+        } finally {
+          if (fails) {
+            store.fence!.completeError(StateError('late read failure'));
+          } else {
+            store.fence!.complete();
+          }
+          await pending;
+        }
+        expect(c.error, contains('Copy review stopped'));
+        expect(c.history, same(history));
+        expect(c.reported, same(receipt));
+        expect(c.draft, same(previous));
+        expect(c.stale, isTrue);
+        expect(store.readBusy, isFalse);
+        expect(c.canReview, isTrue);
+        await c.prepare(previous);
+        expect(c.canPrepare, isFalse);
+        store.verifies = 0;
+        store.entered = null;
+        store.fence = Completer<void>();
+        final retry = c.review('/other');
+        try {
+          await waitUntil(() => store.entered == 'preAck');
+          await stop();
+          expect(c.canStop, isTrue);
+        } finally {
+          store.fence!.complete();
+          await retry;
+        }
+        expect(c.error, isNull);
+        expect(c.draft, isNot(same(previous)));
+        expect(c.canPrepare, isTrue);
+        expect(host.calls, 1);
+        expect(host.cancels, 0);
+        expect(r.values, before);
+      },
+    );
+  }
+
+  test(
+    'Stop review at first notification skips verification and dispatch',
+    () async {
+      final r = await copyRecords(), host = CopyHost();
+      final store = FramedCopyStore(r), c = framedController(r, host, store);
+      addTearDown(() async {
+        c.dispose();
+        await c.cleanupFuture;
+      });
+      await c.load();
+      expect(c.canReview, isTrue);
+      c.addListener(() => c.stopAction?.call());
+      store.verifies = 0;
+      await c.review('/copies');
+      expect(store.verifies, 0);
+      expect(c.draft, isNull);
+      expect(store.readBusy, isFalse);
+      expect(c.error, contains('Copy review stopped'));
+      expect(host.calls, 0);
+      expect(host.cancels, 0);
+      expect(r.updatesSeen, everyElement(isEmpty));
+    },
+  );
+
   test(
     'destination reversal during final input check prevents dispatch',
     () async {

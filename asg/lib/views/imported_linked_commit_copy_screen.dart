@@ -438,10 +438,16 @@ class _ImportedLinkedCommitCopyScreenState
                     onPressed: owner.canPick ? pick : null,
                     child: const Text('Choose folder'),
                   ),
-                  FilledButton(
-                    onPressed: owner.canReview ? review : null,
-                    child: const Text('Review original copy'),
-                  ),
+                  if (owner.stopAction case final stop? when owner.reviewing)
+                    FilledButton(
+                      onPressed: stop,
+                      child: const Text('Stop review'),
+                    )
+                  else
+                    FilledButton(
+                      onPressed: owner.canReview ? review : null,
+                      child: const Text('Review original copy'),
+                    ),
                   FilledButton(
                     onPressed: owner.canPrepare && draft != null
                         ? () => _prepare(owner, draft)
@@ -468,8 +474,11 @@ class _ImportedLinkedCommitCopyScreenState
                   onPressed: owner.busy ? null : reload,
                   child: const Text('Reload copy inputs and history'),
                 ),
-                if (c.stopAction case final stop?)
-                  FilledButton(onPressed: stop, child: const Text('Stop copy')),
+                if (owner.stopAction case final stop? when !owner.reviewing)
+                  FilledButton(
+                    onPressed: stop,
+                    child: Text(owner.reloading ? 'Stop reload' : 'Stop copy'),
+                  ),
                 if (owner.canAcknowledge && history != null)
                   OutlinedButton(
                     onPressed: () => _acknowledge(owner, history),

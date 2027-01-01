@@ -13,6 +13,8 @@ import '../services/imported_linked_commit_copy_store.dart';
 import '../services/imported_linked_commit_copy_host.dart';
 import 'base_controller.dart';
 
+enum _CopyOperation { reload, review, prepare }
+
 class ImportedLinkedCommitCopyController extends BaseController {
   ImportedLinkedCommitCopyController({
     required this.root,
@@ -62,11 +64,10 @@ class ImportedLinkedCommitCopyController extends BaseController {
     }
   }
 
-  bool _busy = false,
-      _ready = false,
-      _stopped = false,
-      _stale = false,
-      _copying = false;
+  bool _busy = false, _ready = false, _stopped = false, _stale = false;
+  _CopyOperation? _operation;
+  bool get reloading => _operation == _CopyOperation.reload;
+  bool get reviewing => _operation == _CopyOperation.review;
   bool _operationPending = false,
       _cancelPending = false,
       _disposePending = false,
@@ -84,7 +85,7 @@ class ImportedLinkedCommitCopyController extends BaseController {
   bool get cleanupUncertain => _cleanupFailed || !host.cleanupConfirmed;
   bool get workerBlocked => store.readBusy && _lease == null;
   bool get canStop =>
-      !isDisposed && _busy && _copying && _lease != null && !_stopped;
+      !isDisposed && _busy && _operation != null && _lease != null && !_stopped;
   // A receipt can be verified independently of the current Plan. A failed
   // reload leaves the receipt visible but cannot authorize another review.
   bool canReviewReceipt(ImportedLinkedCommitCopyRecord receipt) {
@@ -130,6 +131,7 @@ class ImportedLinkedCommitCopyController extends BaseController {
       !busy &&
       !cleanupUncertain &&
       !store.readBusy &&
+      _historyVerified &&
       (_history?.needsRecovery ?? false);
   static String _nonce() {
     final random = Random.secure();
@@ -166,6 +168,8 @@ class ImportedLinkedCommitCopyController extends BaseController {
 
   Future<void> load() async {
     if (isDisposed || busy || _lease != null) return;
+    final previous = _history;
+    _operation = _CopyOperation.reload;
     final generation = ++_generation;
     _busy = true;
     _ready = false;
@@ -203,8 +207,14 @@ class ImportedLinkedCommitCopyController extends BaseController {
       _history = selected.history;
       _ready = true;
     } catch (_) {
-      if (!isDisposed) _error = 'Saved copy inputs or history could not be loaded. Existing history is retained. Review the linked plan and runtime, then reload or reopen the app.';
+      if (_stopped) {
+        _history = previous;
+        _historyVerified = false;
+      } else if (!isDisposed) {
+        _error = 'Saved copy inputs or history could not be loaded. Existing history is retained. Review the linked plan and runtime, then reload or reopen the app.';
+      }
     } finally {
+      _operation = null;
       _operationPending = false;
       _releaseIfSafe();
       _busy = false;
@@ -244,6 +254,7 @@ class ImportedLinkedCommitCopyController extends BaseController {
 
   Future<void> review(String destination) async {
     if (!canReview) return;
+    _operation = _CopyOperation.review;
     final destinationRevision = _destinationRevision;
     final generation = ++_generation;
     _busy = true;
@@ -276,8 +287,9 @@ class ImportedLinkedCommitCopyController extends BaseController {
       _draft = request;
       _stale = destinationRevision != _destinationRevision;
     } catch (_) {
-      if (!isDisposed) _error = 'Copy review failed. Choose a canonical parent outside all source/storage roots and trusted Python, with a current approved saved linked comparison. Reload if inputs changed.';
+      if (!isDisposed && !_stopped) _error = 'Copy review failed. Choose a canonical parent outside all source/storage roots and trusted Python, with a current approved saved linked comparison. Reload if inputs changed.';
     } finally {
+      _operation = null;
       _operationPending = false;
       _releaseIfSafe();
       _busy = false;
@@ -305,7 +317,7 @@ class ImportedLinkedCommitCopyController extends BaseController {
     final destinationRevision = _destinationRevision;
     final generation = ++_generation;
     _operationPending = true;
-    _copying = true;
+    _operation = _CopyOperation.prepare;
     _busy = true;
     _stopped = false;
     _error = null;
@@ -399,7 +411,7 @@ class ImportedLinkedCommitCopyController extends BaseController {
         await _cancelOwned();
       }
       _operationPending = false;
-      _copying = false;
+      _operation = null;
       _busy = false;
       _releaseIfSafe();
       update();
@@ -418,6 +430,14 @@ class ImportedLinkedCommitCopyController extends BaseController {
   Future<void> stop() async {
     if (!canStop) return;
     _stopped = true;
+    if (reviewing || reloading) {
+      // The read owns the lease until it settles. No copy worker was started.
+      _error = reloading
+          ? 'Reload stopped. Reload copy inputs and history to continue.'
+          : 'Copy review stopped. Review the destination again before copying.';
+      update();
+      return;
+    }
     await _cancelOwned(notify: true);
   }
 

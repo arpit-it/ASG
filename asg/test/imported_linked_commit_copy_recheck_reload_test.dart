@@ -54,16 +54,18 @@ void main() {
   test(
     'reload retires the review after peer copy deletion and repair',
     () async {
-      final old = owner.request!;
+      final old = owner.request!, history = owner.history!;
       await row.delete(db);
       await owner.load();
       expect(owner.error, isNotNull);
       expect(owner.request, isNull);
       expect(owner.canRecheck, false);
+      expect(owner.history, same(history));
       expect(viewer.getString(key), isNull);
       await row.put(db, '{');
       await owner.load();
       expect(owner.request, isNull);
+      expect(owner.history, same(history));
       expect(() => viewer.getString(key), throwsFormatException);
       await row.put(db, raw);
       await owner.load();
@@ -78,6 +80,30 @@ void main() {
       expect(owner.request, isNull);
       expect(owner.history, isNull);
       expect(host.calls, 0);
+    },
+  );
+
+  test(
+    'Stop reload keeps the last receipt while a peer deletion refreshes',
+    () async {
+      final history = owner.history!, old = owner.request!;
+      await row.delete(db);
+      final loading = owner.load();
+      expect(owner.canStop, isTrue);
+      await owner.stop();
+      await loading;
+      expect(viewer.getString(key), isNull);
+      expect(await row.get(db), isNull);
+      expect(owner.history, same(history));
+      expect(owner.request, isNull);
+      expect(owner.canRecheck, isFalse);
+      expect(owner.error, contains('stopped'));
+      expect((host.calls, host.cancels), (0, 0));
+
+      await row.put(db, raw);
+      await owner.load();
+      expect(owner.request!.recheckId, isNot(old.recheckId));
+      expect(owner.canRecheck, isTrue);
     },
   );
 

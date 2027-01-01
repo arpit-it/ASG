@@ -116,6 +116,10 @@ class FramedLinkedRecheckStore extends ImportedLinkedCommitCopyRecheckStore {
     return acquired = super.acquire();
   }
 
+  @override
+  Future<void>? refresh(String root) =>
+      hold == 'refresh' ? waitFrame('refresh') : super.refresh(root);
+
   Future<void> waitFrame(String frame) async {
     if (hold == frame) {
       entered = frame;
@@ -326,6 +330,66 @@ void main() {
     expect(c.resultCurrent, false);
     c.dispose();
   });
+  for (final phase in ['refresh', 'pre', 'preAck']) {
+    test('Stop reload during $phase retires only that review', () async {
+      final records = await linkedRecheckRecords(), host = LinkedRecheckHost();
+      final store = FramedLinkedRecheckStore(records);
+      final owner = framedLinked(records, host, store);
+      addTearDown(owner.dispose);
+      await owner.load();
+      final request = owner.request!, history = owner.history!;
+      await owner.recheck(request);
+      final result = owner.result!, before = Map.of(records.values);
+      var acquisitions = 0;
+      store.onAcquire = () => acquisitions++;
+      store.verifies = 0;
+      store.hold = phase;
+      store.fence = Completer<void>();
+      final pending = owner.load();
+      final leased = phase != 'refresh';
+      late Future<void> Function() oldStop;
+      try {
+        await waitFrameUntil(() => store.entered == phase);
+        expect(owner.canStop, isTrue);
+        oldStop = owner.stopAction!;
+        await oldStop();
+        expect(owner.stopAction, isNull);
+        expect(owner.busy, isTrue);
+        expect(owner.history, same(history));
+        expect(owner.request, isNull);
+        expect(owner.resultCurrent, isFalse);
+        expect(store.readBusy, leased);
+        if (leased) store.requireLease(store.acquired!);
+      } finally {
+        store.fence!.complete();
+        await pending;
+      }
+      expect(acquisitions, leased ? 1 : 0);
+      expect(store.readBusy, isFalse);
+      expect(owner.error, contains('stopped'));
+      expect(owner.canRecheck, isFalse);
+      expect(owner.request, isNull);
+      expect(owner.result, same(result));
+      expect(owner.resultCurrent, isFalse);
+      expect((host.calls, host.cancels), (1, 0));
+
+      store.hold = null;
+      await owner.load();
+      expect(owner.canRecheck, isTrue);
+      expect(owner.request!.recheckId, isNot(request.recheckId));
+      host.gate = Completer();
+      host.received = null;
+      final retry = owner.recheck(owner.request!);
+      await entered(host);
+      await oldStop();
+      host.gate!.complete(host.value(owner.request!));
+      await retry;
+      expect((host.calls, host.cancels), (2, 0));
+      expect(owner.resultCurrent, isTrue);
+      expect(records.values, before);
+      expect(records.updatesSeen, everyElement(isEmpty));
+    });
+  }
   for (final phase in ['pre', 'preAck']) {
     test(
       'linked load original $phase response retains token after clean disposal',
