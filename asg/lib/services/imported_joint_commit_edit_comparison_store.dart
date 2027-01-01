@@ -78,6 +78,13 @@ class ImportedJointCommitEditComparisonStore {
   static const runtimeKey = 'studio.runtimeSetup.v1';
   ImportedJointCommitCopyStore get _copies =>
       ImportedJointCommitCopyStore(records);
+  Future<void>? refreshReview(String root) {
+    final storage = records;
+    return storage is JointReviewStorage
+        ? storage.refreshJointReview(root, includeEdit: true)
+        : null;
+  }
+
   bool get readBusy => _copies.readBusy;
   Object acquire() => _copies.acquire();
   void release(Object lease) => _copies.release(lease);

@@ -99,6 +99,7 @@ import '../models/html/html_approved_preview_observation.dart';
 /// One database/session per application isolate. Original preferences are retained.
 class StudioDatabase
     implements
+        JointReviewStorage,
         ModelSettingsRecoveryStorage,
         JointEditHistoryStorage,
         DiagnosticHistoryStorage,
@@ -617,6 +618,24 @@ class StudioDatabase
     } else {
       throw FormatException('Unsupported database record: $key');
     }
+  }
+
+  @override
+  Future<void> refreshJointReview(
+    String root, {
+    required bool includeEdit,
+  }) async {
+    final copy = ImportedJointCommitCopyStore.key(root);
+    final edit = ImportedJointCommitEditStore.key(root);
+    await database.transaction((txn) async {
+      // Finish both reads before publishing either journal to the viewer.
+      final original = await _records.record(copy).get(txn);
+      final proposed = includeEdit
+          ? await _records.record(edit).get(txn)
+          : null;
+      _cacheHistory(copy, original);
+      if (includeEdit) _cacheHistory(edit, proposed);
+    });
   }
 
   static Future<void> _validateForPersistence(String key, String value) async {

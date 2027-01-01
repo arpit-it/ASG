@@ -14,6 +14,16 @@ serial run with native opt-ins. No merge or full acceptance is asserted.
 
 PR #684 added the coding-engine roadmap under #404. Both required jobs passed on reviewed revision fa7f115. Main at 45575ac matched the reviewed tree. [PR #684](https://github.com/arpit-it/ASG/pull/684) · [CI](https://github.com/arpit-it/ASG/actions/runs/44081696925)
 
+## Joint review reload — 1 January 2027
+
+F17-MAC-A1 / #404. Three stale-reader failures reproduced on c26a931f.
+The two-viewer regression group passed 215 tests including both native
+host paths, disposal, corruption, deletion and recovery without dispatch.
+[PR #1703](https://github.com/arpit-it/ASG/pull/1703) at 74b9554a passed
+[CI](https://github.com/arpit-it/ASG/actions/runs/53056221483) with jobs
+164290058185, 164290466334, 164291242994 and 164291243027. Review
+6579704645 was COMMENTED. No merge or full acceptance is asserted.
+
 ## Bridge token refusal reasons — 17 November 2026 UTC
 
 F22 (#396). JSON and streaming responses identify input ceiling and combined context budget refusals. Backend, bridge and inventory fixtures passed. Both required checks passed on reviewed revision 99188ca. PR #682 merged at c11f597 and main matched the tested tree. [PR #682](https://github.com/arpit-it/ASG/pull/682) · [Required CI](https://github.com/arpit-it/ASG/actions/runs/44064766887)
@@ -42769,3 +42779,7 @@ remain open. These observations predate the pending Retry change.
 ## 1 January 2027 — #404 integration through #1702
 
 - #1702 reviewed e9e68d45d6c5867b23a460b1a5b1b792c58eacb7 (local approval, GitHub COMMENTED 6581203354). GitHub run 53091416130 completed success 2027-01-01T05:01:44Z Flutter checks and web build 164404837013, Python runtime fixtures 164404836970, Focused implemented regressions 164403911340, Classify and validate CI scope 164403601148. Verified merged tree at 6b612ae247af220b0ac22ec2a0d64f92d1f919fb.
+
+## 1 January 2027 — #404 integration through #1703
+
+- #1703 reviewed b1895ec65ff7c40e927f7b5da8c109cc98d68ba4 (local approval, GitHub COMMENTED 6581225719). GitHub run 53092028464 completed success 2027-01-01T05:08:24Z Flutter checks and web build 164406917034, Python runtime fixtures 164406917033, Focused implemented regressions 164405905540, Classify and validate CI scope 164405507935. Verified merged tree at a27b0bc8acee219e76f5f02d1c8a8352120a9287.
