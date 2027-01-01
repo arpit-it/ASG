@@ -20,7 +20,14 @@ import 'saved_dart_observation_native_test.dart' show nativeRows;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  for (final mode in ['cancel', 'save', 'replaced', 'deleted']) {
+  for (final mode in [
+    'cancel',
+    'save',
+    'replaced',
+    'deleted',
+    'replaced before review',
+    'deleted before review',
+  ]) {
     test(
       'cold-reopened history explicit draft review $mode retains exact native records',
       () async {
@@ -51,23 +58,34 @@ void main() {
           expect(await nativeRows(db), original);
           final draft = history.createPlanDraftReview()!;
           try {
+            final answerKey = ImportedAdvisoryStore.key('/project');
+            final row = StoreRef<String, String>('records').record(answerKey);
+            Future<void> changeAnswer() async {
+              if (mode.startsWith('replaced')) {
+                await row.put(
+                  db,
+                  draftFixture(answer: 'Replacement answer').answer.encode(),
+                );
+              } else if (mode.startsWith('deleted')) {
+                await row.delete(db);
+              }
+            }
+
+            if (mode.endsWith('before review')) {
+              await changeAnswer();
+              final current = await nativeRows(db);
+              await draft.prepare();
+              expect(draft.selection, isNull);
+              expect(draft.error, isNotNull);
+              expect(await nativeRows(db), current);
+              await history.load();
+              expect(history.canReviewDraft, mode.startsWith('replaced'));
+              return;
+            }
             await draft.prepare();
             expect(draft.selection, isNotNull);
             expect(await nativeRows(db), original);
-            final answerKey = ImportedAdvisoryStore.key('/project');
-            if (mode == 'replaced') {
-              await StoreRef<String, String>('records')
-                  .record(answerKey)
-                  .put(
-                    db,
-                    draftFixture(answer: 'Replacement answer').answer.encode(),
-                  );
-            }
-            if (mode == 'deleted') {
-              await StoreRef<String, String>('records')
-                  .record(answerKey)
-                  .delete(db);
-            }
+            await changeAnswer();
             final beforeSave = await nativeRows(db);
             await draft.save(consent: mode != 'cancel');
             final after = await nativeRows(db);

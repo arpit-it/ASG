@@ -42802,3 +42802,23 @@ remain open. These observations predate the pending Retry change.
 - #1704 reviewed f00ea39b436a905a8e113ae0d6290ec433e14e3a (local approval, GitHub COMMENTED 6581248870). GitHub run 53092676660 completed success 2027-01-01T05:13:34Z Python runtime fixtures 164408718830, Flutter checks and web build 164408718779, Focused implemented regressions 164407927653, Classify and validate CI scope 164407607625. Verified merged tree at 4538a34325089d40e2fd1534dcf57d79a6bc7265.
 - #1705 reviewed 4d2dd5fa8038f424d2a6ca21f76cff03a7bb7837 (local approval, GitHub COMMENTED 6581265350). GitHub run 53093141940 completed success 2027-01-01T05:18:02Z Python runtime fixtures 164410176528, Flutter checks and web build 164410176502, Focused implemented regressions 164409429543, Classify and validate CI scope 164409086290. Verified merged tree at 3c7fd03a162652c9a1f1f1cb1fd0ae61a5d5c0c0.
 - #1706 reviewed 0a2c092932deb5e639e42f91a48f5af0005ed6c9 (local approval, GitHub COMMENTED 6581282449). GitHub run 53093620206 completed success 2027-01-01T05:24:27Z Python runtime fixtures 164412209042, Flutter checks and web build 164412208980, Focused implemented regressions 164410937676, Classify and validate CI scope 164410581237. Verified merged tree at f1221ce1ee0ccdeba8488653efb5df431e50ae0a.
+
+## 1 January 2027 — #404 linked Flutter handoff
+
+- #1707 reviewed c4146bbe3ee3dc613af1c971faf0cf7925f2b6ba against
+  f1221ce1ee0ccdeba8488653efb5df431e50ae0a. Local approval, GitHub
+  COMMENTED 6581308871. Run 53094358072 passed scope 164412892581,
+  focused 164413238710, Python 164413880011 and Flutter 164413880024.
+  Merge 876d087e6dcc640a5f72d97c399b5dff53033e0d matched reviewed tree
+  9194747fb480f82ace1f9670bf8c655e02a5171e. Main build 164414260182
+  passed. Six serial MLX/Metal cases passed on that merge.
+- Reproduced an unrelated diagnostic answer reaching draft review.
+  The cold-reopened draft also selected a deleted or replaced answer.
+  Check observation identity and verify the answer with its source.
+- Integrated macOS sources passed analysis and 116 focused tests. The
+  live linked plan test passed with Qwen3.8-27B-4bit on MLX/Metal.
+  In the same disposable Flutter test workspace the baseline failed
+  specifically on the missing After title. Substituting the approved
+  edited source passed the same widget test. Reopened comparison
+  detected peer edits and deletion, then matched the restored bytes.
+  Consent and edit text are scripted. No packaged repair claim.

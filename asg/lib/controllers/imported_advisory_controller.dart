@@ -8,6 +8,7 @@ import '../models/imported_advisory_request.dart';
 import '../models/imported_advisory_record.dart';
 import '../models/imported_repository_context.dart';
 import '../models/project_inspection.dart';
+import '../models/saved_diagnostics_advisory_context.dart';
 import '../services/imported_advisory_store.dart';
 import '../services/local_model.dart';
 import '../services/model_provider.dart';
@@ -108,6 +109,17 @@ class ImportedAdvisoryController extends BaseController {
       cleanupUncertain || (_owner?.isDisposed == true && _owner?.busy == false);
   bool get canAsk =>
       ready && !isDisposed && !busy && !cleanupUncertain && unsaved == null;
+
+  // The folder shares one advisory answer across all captured contexts.
+  bool get diagnosticAnswerMismatch {
+    final answer = saved;
+    return context is SavedDiagnosticsAdvisoryContext &&
+        answer != null &&
+        answer.contextDigest != context.digest;
+  }
+
+  bool get canReviewDraft =>
+      canAsk && saved != null && !diagnosticAnswerMismatch;
 
   bool get canLoad =>
       !isDisposed && !busy && unsaved == null && !cleanupUncertain;

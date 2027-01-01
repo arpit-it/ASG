@@ -44236,3 +44236,13 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     in project Discuss, Plan and Review. Reject stale, covered or disposed
     callbacks even when a later reply has identical text. The current
     action saves once with provenance intact and no additional inference.
+  - F17-MAC-A1 / #404. PR #1707 merged at 876d087e. The selected
+    repair snapshot and the generated-project repair check are separate
+    from existing-repository repair. See [merged validation](https://github.com/arpit-it/ASG/issues/404#issuecomment-8274079277).
+  - F17-MAC-A1 / #404, in progress. Keep a diagnostic plan draft tied
+    to the displayed observation and the durable answer at review.
+    Refuse stale callbacks and peer replacement or deletion. Retain
+    historical advice and require fresh consent. In one linked Flutter
+    fixture, verify the missing title on the baseline and the passing
+    test with approved edited bytes, then reopen and compare. Keep the
+    original untouched. Packaged repair and final review remain open.

@@ -2,6 +2,13 @@
 // Copyright 2026 Arpit Sinha
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:asg/controllers/advisory_plan_draft_controller.dart';
+import 'package:asg/models/imported_advisory_record.dart';
+import 'package:asg/models/imported_advisory_request.dart';
+import 'package:asg/models/local_model_config.dart';
+import 'package:asg/models/saved_diagnostics_advisory_context.dart';
+import 'package:asg/services/imported_advisory_store.dart';
+import 'package:asg/views/advisory_plan_draft_screen.dart';
 import 'package:asg/views/imported_advisory_screen.dart';
 import 'package:asg/views/imported_linked_dart_diagnostics_screen.dart';
 
@@ -11,8 +18,82 @@ import 'imported_linked_dart_diagnostics_store_test.dart'
     show recordsForDiagnosticFixture;
 
 import 'saved_diagnostics_advisory_test.dart' show advisoryFixture;
+import 'saved_linked_dart_observation_store_test.dart' show linkedSavedFixture;
 
 void main() {
+  testWidgets(
+    'diagnostic draft requires an answer for the displayed observation',
+    (t) async {
+      final f = advisoryFixture();
+      final c = f.controller;
+      final key = ImportedAdvisoryStore.key(c.inspection.root);
+      Future<void> reload(
+        SavedDiagnosticsAdvisoryContext context,
+        String answer,
+      ) async {
+        final request = ImportedAdvisoryRequest.prepare(
+          question: 'Explain these findings',
+          context: context,
+          config: const LocalModelConfig(),
+        );
+        final record = ImportedAdvisoryRecord.complete(
+          request,
+          answer,
+          request.config.model,
+        );
+        expect(record.root, c.inspection.root);
+        f.records.values[key] = record.encode();
+        await c.load();
+        await t.pumpAndSettle();
+      }
+
+      await t.pumpWidget(
+        MaterialApp(home: ImportedAdvisoryScreen(controller: c)),
+      );
+      await reload(f.context, 'Matching answer');
+      final review = find.widgetWithText(
+        OutlinedButton,
+        'Review as plan draft',
+      );
+      Future<VoidCallback?> action() async {
+        await t.scrollUntilVisible(
+          review,
+          180,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await t.pumpAndSettle();
+        return t.widget<OutlinedButton>(review).onPressed;
+      }
+
+      final retained = (await action())!;
+      await reload(
+        SavedDiagnosticsAdvisoryContext(linkedSavedFixture(status: 'issues')),
+        'Different findings',
+      );
+      final previous = f.records.values[key];
+      expect(c.saved?.answer, 'Different findings');
+      expect(c.canAsk, isTrue);
+      expect(
+        () => AdvisoryPlanDraftController.fromAdvisory(c),
+        throwsStateError,
+      );
+      expect(await action(), isNull);
+      expect(find.textContaining('different context'), findsOneWidget);
+      retained();
+      await t.pumpAndSettle();
+      expect(find.byType(AdvisoryPlanDraftScreen), findsNothing);
+      expect(f.records.values[key], previous);
+      await reload(f.context, 'New matching answer');
+      (await action())!();
+      await t.pumpAndSettle();
+      final draft = t.widget<AdvisoryPlanDraftScreen>(
+        find.byType(AdvisoryPlanDraftScreen),
+      );
+      expect(draft.controller.answer.answer, 'New matching answer');
+      expect(f.provider.calls, 0);
+      expect(f.records.saves, 0);
+    },
+  );
   testWidgets('narrow dialog discloses findings before sending', (t) async {
     t.view.physicalSize = const Size(360, 800);
     t.view.devicePixelRatio = 1;
