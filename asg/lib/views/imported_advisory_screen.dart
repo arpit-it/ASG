@@ -29,6 +29,7 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
   void initState() {
     super.initState();
     _question.addListener(_trackQuestion);
+    c.addListener(_retireReload);
     unawaited(c.load());
   }
 
@@ -36,7 +37,9 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
   void didUpdateWidget(covariant ImportedAdvisoryScreen old) {
     super.didUpdateWidget(old);
     if (!identical(old.controller, c)) {
+      old.controller.removeListener(_retireReload);
       old.controller.dispose();
+      c.addListener(_retireReload);
       _question.clear();
       unawaited(c.load());
     }
@@ -228,6 +231,22 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
     };
   }
 
+  // Empty or failed reads can leave the visible answer unchanged.
+  Object _reloadToken = Object();
+
+  void _retireReload() => _reloadToken = Object();
+
+  VoidCallback _reloadAction(ImportedAdvisoryController owner) {
+    final token = _reloadToken;
+    return () {
+      if (_currentPage(owner) &&
+          identical(token, _reloadToken) &&
+          owner.canLoad) {
+        unawaited(owner.load());
+      }
+    };
+  }
+
   VoidCallback? _askAction(ImportedAdvisoryController owner) {
     if (!owner.canAsk) return null;
     return () {
@@ -242,6 +261,7 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
 
   @override
   void dispose() {
+    c.removeListener(_retireReload);
     _question.removeListener(_trackQuestion);
     _question.dispose();
     c.dispose();
@@ -368,7 +388,7 @@ class _ImportedAdvisoryScreenState extends State<ImportedAdvisoryScreen> {
                   ),
                 if (c.canLoad)
                   OutlinedButton(
-                    onPressed: c.load,
+                    onPressed: _reloadAction(c),
                     child: const Text('Reload saved answer'),
                   ),
               ],

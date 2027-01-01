@@ -42822,3 +42822,15 @@ remain open. These observations predate the pending Retry change.
   edited source passed the same widget test. Reopened comparison
   detected peer edits and deletion, then matched the restored bytes.
   Consent and edit text are scripted. No packaged repair claim.
+
+## 1 January 2027 — #404 advisory reload controls
+
+- #1708 reviewed 2907add6fd8996e80272a7b435f04624a1101f9a against
+  876d087e6dcc640a5f72d97c399b5dff53033e0d. Local approval, GitHub
+  COMMENTED 6581383528. Run 53096413080 passed scope 164419299521,
+  focused 164419627072, Flutter 164420452183 and Python 164420452194.
+  Merge 9442b463ddb8de2ab469242205966dadb61ce6c9 matched reviewed tree
+  c447d4b2f3aa52a3709a88c43b34b0b83fbae407.
+- Reproduced four unwanted reads on saved history and three on the
+  active advisory page. Guarded reloads passed 66 focused tests and
+  Flutter analysis. No change to model consent or Stop.
