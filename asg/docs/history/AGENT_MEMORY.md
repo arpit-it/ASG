@@ -31237,3 +31237,11 @@ workspace to recover the selected proposal. Check its digest before
 copy review. The widget test loads a shared helper asset on the fake
 clock. Evict that single cached future before switching back to real
 native work. The recheck otherwise stalls after the database reopens.
+
+## 1 January 2027 — Linked comparison navigation (#404)
+
+PR #1714 merged at 7a3cce07. The workspace offered comparison from
+saved proposed-copy history but the baseline route omitted the action.
+Both paths should share the same explicit comparison and SDK reviews.
+The original-copy history route stays read-only. Each new controller
+belongs to one navigation gesture and survives route rebuilds.

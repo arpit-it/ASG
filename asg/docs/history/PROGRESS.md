@@ -42944,3 +42944,22 @@ remain open. These observations predate the pending Retry change.
   and 114 CI policy tests. The revised isolated native workflow also
   passed with the verified Qwen3.8-27B-4bit response on MLX/Metal
   in 43s. Proposed edits and comparison still used controllers.
+
+## 1 January 2027 — Linked comparison access (#404)
+
+- PR #1714 passed fresh review of 80c3898e3f9ff111fbffa969f753a64fa5a1edef
+  against 3bc8e7c4. GitHub review 6582312711 was COMMENTED and the local
+  reviewer approved integration separately. No unresolved threads.
+  Run 53116538208 passed scope 164481981608, focused tests 164482264165,
+  Python 164483035765 and Flutter 164483035780. Verified protected merge
+  7a3cce07a76d042ed297b20e2c8153108e832d6d matched reviewed tree
+  1f44d5d5b0534b34178837476cf89d1c6aa99190. Build 53116965829 passed
+  in job 164483326099. Ten live source and repair cases passed in
+  3m32s on the reviewed head with Qwen3.8-27B-4bit on MLX/Metal.
+- Reproduced a missing comparison action through baseline history while
+  the workspace proposed-copy entry passed. Both now share a route with
+  the active proposal flow. All three tests check the selected attempt,
+  complete history digest, unchanged records and no comparison result
+  before consent. They use saved fixtures and do not run diagnostics.
+  Full analysis, formatting, 146 Flutter tests across 13 suites and
+  114 CI policy tests passed. Packaged acceptance remains open.
