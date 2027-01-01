@@ -31221,3 +31221,11 @@ A comparison may finish without replacing its request. A queued
 reload can then mark a newer result historical. Check the issuing
 screen, controller state and active route before reloading. Keep
 explicit reload, comparison consent and Stop available.
+
+## 1 January 2027 — Linked source identity (#404)
+
+PR #1712 merged at 7c7c2519. Reading the same commit and paths again
+issues a new source record. Retire callbacks tied to earlier evidence.
+Reopening a saved advisory draft must exercise the source panel and
+fresh review. Passing an old capture directly to the plan screen masks
+the required Save draft step. Approval does not authorize a copy.

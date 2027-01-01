@@ -332,6 +332,13 @@ class _ImportedPlanScreenState extends State<ImportedPlanScreen> {
                       ? 'Saved draft · not approved'
                       : 'Outdated or unavailable context · approval inactive',
                 ),
+              if (!controller.busy &&
+                  controller.error == null &&
+                  controller.capturedLinkedCommit != null &&
+                  !controller.current)
+                const Text(
+                  'Review the draft against the newly read source. If the plan changed elsewhere, choose Reload plan first. Choose Save draft to link your draft to this source, then approve it separately.',
+                ),
               SelectableText('Saved plan: ${plan.text}'),
               Text('Recorded: ${plan.recordedAt.toLocal()}'),
               Wrap(

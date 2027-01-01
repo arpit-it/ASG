@@ -1,38 +1,50 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright 2026 Arpit Sinha
-import 'package:asg/controllers/imported_linked_commit_proposal_controller.dart';
-import 'package:asg/services/imported_linked_commit_proposal_store.dart';
-import 'package:asg/views/imported_linked_commit_proposal_screen.dart';
-
 import 'dart:io';
 
-import 'package:asg/services/imported_advisory_store.dart';
-import 'package:asg/controllers/imported_advisory_controller.dart';
-import 'package:asg/models/local_model_config.dart';
-import 'package:asg/services/model_settings_store.dart';
-
-import 'live_model_config.dart';
-import 'initial_request_live_readiness.dart';
-
-import 'package:asg/services/studio_database.dart';
-import 'package:asg/services/imported_plan_store.dart';
-import 'package:asg/services/advisory_plan_draft_store.dart';
 import 'package:asg/controllers/advisory_plan_draft_controller.dart';
-import 'package:sembast/sembast_io.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:flutter_test/flutter_test.dart';
-
-import 'imported_linked_commit_context_test.dart' show planningInspection;
-import 'advisory_plan_draft_store_test.dart' show draftFixture;
-
-import 'package:flutter/material.dart';
-import 'package:asg/views/advisory_plan_draft_screen.dart';
-import 'package:asg/views/imported_plan_screen.dart';
-import 'package:asg/controllers/imported_plan_controller.dart';
-
+import 'package:asg/controllers/imported_advisory_controller.dart';
+import 'package:asg/controllers/imported_head_index_controller.dart';
+import 'package:asg/controllers/imported_index_controller.dart';
+import 'package:asg/controllers/imported_linked_commit_proposal_controller.dart';
+import 'package:asg/controllers/imported_linked_commit_source_controller.dart';
+import 'package:asg/controllers/imported_workfile_controller.dart';
 import 'package:asg/models/imported_linked_commit_context.dart';
 import 'package:asg/models/imported_linked_commit_proposal_record.dart';
+import 'package:asg/models/local_model_config.dart';
 import 'package:asg/models/project_inspection.dart';
+import 'package:asg/services/advisory_plan_draft_store.dart';
+import 'package:asg/services/imported_advisory_store.dart';
+import 'package:asg/services/imported_head_index_host_native.dart';
+import 'package:asg/services/imported_head_index_store.dart';
+import 'package:asg/services/imported_index_host_native.dart';
+import 'package:asg/services/imported_index_store.dart';
+import 'package:asg/services/imported_linked_commit_proposal_store.dart';
+import 'package:asg/services/imported_linked_commit_source_host_native.dart';
+import 'package:asg/services/imported_linked_commit_source_store.dart';
+import 'package:asg/services/imported_plan_store.dart';
+import 'package:asg/services/imported_workfile_host_native.dart';
+import 'package:asg/services/imported_workfile_store.dart';
+import 'package:asg/services/model_settings_store.dart';
+import 'package:asg/services/studio_database.dart';
+import 'package:asg/views/advisory_plan_draft_screen.dart';
+import 'package:asg/views/imported_linked_commit_proposal_screen.dart';
+import 'package:asg/views/imported_linked_commit_source_panel.dart';
+import 'package:asg/views/imported_plan_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sembast/sembast_io.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'advisory_plan_draft_store_test.dart' show draftFixture;
+import 'imported_linked_commit_context_test.dart'
+    show linkedContext, planningInspection;
+import 'imported_linked_commit_source_controller_test.dart' show SourceHost;
+import 'imported_linked_head_index_flow_test.dart' show LinkedHeadHost;
+import 'imported_linked_index_flow_test.dart' show LinkedHost;
+import 'imported_linked_workfile_flow_test.dart' show LinkedWorkfileHost;
+import 'initial_request_live_readiness.dart';
+import 'live_model_config.dart';
 
 const original =
     "import 'package:flutter/widgets.dart';\nvoid main() => runApp(const Text('Before', textDirection: TextDirection.ltr));\n";
@@ -45,6 +57,72 @@ void main() {
       await reviewLinkedPlan(t, planningInspection());
     },
   );
+}
+
+// Reopening the database restores evidence, never a current source read.
+// The supplied and native hosts use the same production controller chain.
+Future<ImportedLinkedCommitSourceController> _readAgain(
+  StudioDatabase records,
+  ImportedLinkedCommitContext captured, {
+  required bool native,
+}) async {
+  final root = captured.root;
+  final request = captured.sourceRecord.request;
+  final index = ImportedIndexController(
+    root: root,
+    store: ImportedIndexStore(records),
+    host: native ? NativeImportedIndexHost() : LinkedHost(),
+  );
+  final work = ImportedWorkfileController(
+    root: root,
+    index: index,
+    store: ImportedWorkfileStore(records),
+    host: native ? NativeImportedWorkfileHost() : LinkedWorkfileHost(),
+  );
+  final head = ImportedHeadIndexController(
+    root: root,
+    store: ImportedHeadIndexStore(records),
+    workfile: work,
+    host: native ? NativeImportedHeadIndexHost() : LinkedHeadHost(),
+  )..setCommonRoot(request.commonRoot);
+  final source =
+      ImportedLinkedCommitSourceController(
+          root: root,
+          head: head,
+          store: ImportedLinkedCommitSourceStore(records),
+          host: native ? NativeImportedLinkedCommitSourceHost() : SourceHost(),
+        )
+        ..setCommit(captured.commit)
+        ..setPaths(request.selectedPaths);
+  addTearDown(() async {
+    source.dispose();
+    head.dispose();
+    await head.cleanupFuture;
+    work.dispose();
+    await work.cleanupFuture;
+    index.dispose();
+    await index.cleanupFuture;
+  });
+  expect(
+    source.lastObserved?.recordJson,
+    captured.sourceRecord.observation.recordJson,
+  );
+  expect(source.canPreparePlanning, false);
+  final ir = await index.prepare(metadataRoot: request.roots.metadataRoot);
+  expect(ir, isNotNull, reason: index.error);
+  await index.inspect(ir!, confirmed: true);
+  final wr = await work.prepare(request.selectedPaths);
+  expect(wr, isNotNull, reason: work.error);
+  await work.inspect(wr!, confirmed: true);
+  final hr = await head.prepare();
+  expect(hr, isNotNull, reason: head.error);
+  await head.inspect(hr!, confirmed: true);
+  final sr = await source.prepare();
+  expect(sr, isNotNull, reason: source.error);
+  expect(sr!.digest, isNot(request.digest));
+  await source.inspect(sr, confirmed: true);
+  expect(source.canPreparePlanning, true, reason: source.error);
+  return source;
 }
 
 Future<
@@ -61,8 +139,7 @@ reviewLinkedPlan(
 }) async {
   final root = inspection.root;
   final f = draftFixture(
-    captured: source,
-    sourceText: original,
+    captured: source ?? linkedContext(),
     answer: 'Change the title from Before to After.',
   );
   late AdvisoryPlanDraftController c;
@@ -163,37 +240,54 @@ reviewLinkedPlan(
     await db.close();
     await open();
   });
-  final nav = GlobalKey<NavigatorState>();
-  int calls = 0;
-  final p = ImportedPlanController(
-    root,
-    ImportedPlanStore(records, capturedLinkedCommit: captured),
-    inspection: inspection,
+  final planKey = ImportedPlanStore.key(root);
+  final prior = records.getString(planKey);
+  expect(prior, isNotNull);
+  final owner = await t.runAsync(
+    () => _readAgain(records, captured, native: source != null),
   );
+  expect(owner, isNotNull);
   await t.pumpWidget(
     MaterialApp(
-      navigatorKey: nav,
-      home: ImportedPlanScreen(
-        controller: p,
-        onLinkedProposal: () {
-          calls++;
-          final q = ImportedLinkedCommitProposalController(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: ImportedLinkedCommitSourcePanel(
+            root: root,
+            records: records,
+            head: owner!.head,
+            controller: owner,
             inspection: inspection,
-            context: captured,
-            store: ImportedLinkedCommitProposalStore(records),
-          );
-          nav.currentState!.push(
-            MaterialPageRoute(
-              builder: (_) => ImportedLinkedCommitProposalScreen(controller: q),
-            ),
-          );
-        },
+          ),
+        ),
       ),
     ),
   );
-  await t.pumpAndSettle();
+  final enter = find.text('Review linked-source planning');
+  for (final decision in ['Cancel', 'Open local plan']) {
+    await t.ensureVisible(enter);
+    await t.pumpAndSettle();
+    await t.tap(enter);
+    await t.pumpAndSettle();
+    expect(find.text('Review linked-source planning?'), findsOneWidget);
+    expect(find.text('Explicit commit: ${captured.commit}'), findsOneWidget);
+    await t.tap(find.text(decision));
+    await t.pumpAndSettle();
+    expect(records.getString(planKey), prior);
+    if (decision == 'Cancel') {
+      expect(find.byType(ImportedPlanScreen), findsNothing);
+      expect(owner.canPreparePlanning, true);
+    }
+  }
+  final p = t
+      .widget<ImportedPlanScreen>(find.byType(ImportedPlanScreen))
+      .controller;
   expect(p.error, isNull);
   expect(p.approved, false);
+  expect(p.current, false);
+  final fresh = p.capturedLinkedCommit!;
+  expect(fresh.sourceRecordDigest, isNot(captured.sourceRecordDigest));
+  expect(fresh.commit, captured.commit);
+  expect(fresh.files.single.source.digest, captured.files.single.source.digest);
   await t.scrollUntilVisible(
     find.byType(TextField),
     240,
@@ -202,15 +296,58 @@ reviewLinkedPlan(
   await t.pumpAndSettle();
   expect(p.busy, false);
   expect(t.widget<TextField>(find.byType(TextField)).controller!.text, text);
+  final inactive = find.text(
+    'Outdated or unavailable context · approval inactive',
+  );
   await t.scrollUntilVisible(
-    find.text("Saved draft · not approved"),
-    200,
+    inactive,
+    180,
     scrollable: find.byType(Scrollable).first,
   );
   await t.pumpAndSettle();
-  expect(find.text('Saved draft · not approved'), findsOneWidget);
+  expect(inactive, findsOneWidget);
+  expect(
+    find.textContaining('Review the draft against the newly read source'),
+    findsOneWidget,
+  );
   expect(p.canReviewLinkedProposal, false);
-  expect(calls, 0);
+  final approveAction = find.widgetWithText(
+    OutlinedButton,
+    'Approve saved plan',
+  );
+  await t.scrollUntilVisible(
+    approveAction,
+    120,
+    scrollable: find.byType(Scrollable).first,
+  );
+  expect(t.widget<OutlinedButton>(approveAction).onPressed, isNull);
+  expect(records.getString(planKey), prior);
+  final resave = find.text('Save draft');
+  await t.scrollUntilVisible(
+    resave,
+    -160,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await t.ensureVisible(resave);
+  await t.pumpAndSettle();
+  await t.runAsync(() async {
+    await t.tap(resave);
+    for (int i = 0; i < 100 && p.busy; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+  });
+  await t.pumpAndSettle();
+  expect(p.error, isNull);
+  expect(p.plan!.context, fresh.recordJson);
+  expect(p.plan!.text, text.trim());
+  expect(p.current, true);
+  expect(p.approved, false);
+  expect(p.canReviewLinkedProposal, false);
+  expect(find.text('Saved draft · not approved'), findsOneWidget);
+  expect(
+    find.textContaining('Review the draft against the newly read source'),
+    findsNothing,
+  );
   final approve = find.text('Approve saved plan');
   await t.scrollUntilVisible(
     approve,
@@ -228,7 +365,7 @@ reviewLinkedPlan(
   });
   await t.pumpAndSettle();
   expect(p.approved, true, reason: p.error);
-  expect(calls, 0);
+  expect(find.byType(ImportedLinkedCommitProposalScreen), findsNothing);
   final review = find.text('Review linked-source comparison');
   await t.scrollUntilVisible(
     review,
@@ -240,7 +377,6 @@ reviewLinkedPlan(
   await t.pumpAndSettle();
   await t.tap(review);
   await t.pumpAndSettle();
-  expect(calls, 1);
   expect(find.byType(ImportedLinkedCommitProposalScreen), findsOneWidget);
   await t.scrollUntilVisible(
     find.byType(TextField),
@@ -250,7 +386,7 @@ reviewLinkedPlan(
   await t.pumpAndSettle();
   expect(
     t.widget<TextField>(find.byType(TextField)).controller!.text,
-    original,
+    captured.files.single.source.text,
   );
   expect(
     records.getString(ImportedLinkedCommitProposalStore.key(root)),
@@ -329,6 +465,7 @@ reviewLinkedPlan(
   await t.tap(reviewCopy);
   expect(delivered, [saved]);
   expect(history.saved!.proposal.replacement, replacement);
+  expect(history.saved!.context.digest, fresh.digest);
   final reviewed = history.saved!;
   await t.pumpWidget(const SizedBox());
   return (
