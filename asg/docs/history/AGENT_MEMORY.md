@@ -1,5 +1,12 @@
 # Durable project memory
 
+## Joint comparison recovery — 31 December 2026
+
+F17-MAC-A1 / #404. Reload the saved joint proposal under its lease before
+checking the original inputs. A peer save must not grant review authority.
+Keep the last confirmed result on Stop and withdraw unreadable history.
+Two live database views reproduced the failure before correction.
+
 ## Snapshot recovery destination visibility — 14 November 2026
 
 Snapshot recovery guidance keeps the retained path scoped to its original destination. See the [verified delivery record](PROGRESS.md#snapshot-recovery-destination-visibility--14-november-2026).
@@ -31144,3 +31151,7 @@ selection before decoding. Never dispatch a read or edit during recovery.
 ## 1 January 2027 — #404 integration through #1701
 
 Verified #1701 merged at 141ac181e44389ec774ab86a0dbb68da89cf2de3. See PROGRESS for job and review evidence. Local reviewer decisions are distinct from GitHub COMMENTED reviews. #404 stays open.
+
+## 1 January 2027 — #404 integration through #1702
+
+Verified #1702 merged at 6b612ae247af220b0ac22ec2a0d64f92d1f919fb. See PROGRESS for job and review evidence. Local reviewer decisions are distinct from GitHub COMMENTED reviews. #404 stays open.

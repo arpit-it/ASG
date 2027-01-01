@@ -1,5 +1,15 @@
 # Progress and delivery history
 
+## Joint proposal reload — 31 December 2026
+
+F17-MAC-A1 / #404. The proposal, copy, native recheck, database and
+architecture group passed 242 tests after correcting a Stop regression.
+[PR #1702](https://github.com/arpit-it/ASG/pull/1702) at ef3d4ea6 passed
+[CI](https://github.com/arpit-it/ASG/actions/runs/53051027346) with jobs
+164273211305, 164273626099, 164274440349 and 164274440356. Review
+6579472992 was COMMENTED. All 368 cases passed locally in a single
+serial run with native opt-ins. No merge or full acceptance is asserted.
+
 ## Coding engine requirements — 17 November 2026 UTC
 
 PR #684 added the coding-engine roadmap under #404. Both required jobs passed on reviewed revision fa7f115. Main at 45575ac matched the reviewed tree. [PR #684](https://github.com/arpit-it/ASG/pull/684) · [CI](https://github.com/arpit-it/ASG/actions/runs/44081696925)
@@ -42755,3 +42765,7 @@ remain open. These observations predate the pending Retry change.
 ## 1 January 2027 — #404 integration through #1701
 
 - #1701 reviewed 4691a2bb78fd99d529888bc39b35859f462932f3 (local approval, GitHub COMMENTED 6579378074). Python runtime fixtures 164267651707, Flutter checks and web build 164267651680, Focused implemented regressions 164266266608, Classify and validate CI scope 164265848004. Verified merged tree at 141ac181e44389ec774ab86a0dbb68da89cf2de3.
+
+## 1 January 2027 — #404 integration through #1702
+
+- #1702 reviewed e9e68d45d6c5867b23a460b1a5b1b792c58eacb7 (local approval, GitHub COMMENTED 6581203354). GitHub run 53091416130 completed success 2027-01-01T05:01:44Z Flutter checks and web build 164404837013, Python runtime fixtures 164404836970, Focused implemented regressions 164403911340, Classify and validate CI scope 164403601148. Verified merged tree at 6b612ae247af220b0ac22ec2a0d64f92d1f919fb.

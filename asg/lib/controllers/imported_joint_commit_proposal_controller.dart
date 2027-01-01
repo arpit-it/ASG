@@ -245,6 +245,8 @@ class ImportedJointCommitProposalController extends BaseController {
     final generation = ++_generation;
     _busy = true;
     _ready = false;
+    _selected = null;
+    var historyVerified = false;
     _stopped = false;
     _error = null;
     _stale = _proposal != null;
@@ -252,6 +254,11 @@ class ImportedJointCommitProposalController extends BaseController {
     try {
       _alive(generation);
       _lease = store.acquire();
+      final refresh = store.refreshHistory(root);
+      if (refresh != null) {
+        await refresh;
+        _alive(generation);
+      }
       final prior = store.history(root);
       await store.verifyHistory(
         prior,
@@ -260,6 +267,7 @@ class ImportedJointCommitProposalController extends BaseController {
       );
       _alive(generation);
       _saved = prior.record;
+      historyVerified = true;
       if (!historyOnly) {
         final selected = store.read();
         if (selected.inputs[ImportedJointCommitProposalStore.key(root)] !=
@@ -272,6 +280,9 @@ class ImportedJointCommitProposalController extends BaseController {
         _ready = true;
       }
     } catch (_) {
+      // Stop preserves the last confirmed result. A failed history read
+      // must not present a superseded proposal as the current record.
+      if (!isDisposed && !_stopped && !historyVerified) _saved = null;
       if (!isDisposed) _error = 'Joint comparison could not be loaded. Previous history is retained; review the original approved joint plan and reload.';
     } finally {
       _release();
