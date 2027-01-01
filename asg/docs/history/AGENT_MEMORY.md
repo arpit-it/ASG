@@ -31229,3 +31229,11 @@ issues a new source record. Retire callbacks tied to earlier evidence.
 Reopening a saved advisory draft must exercise the source panel and
 fresh review. Passing an old capture directly to the plan screen masks
 the required Save draft step. Approval does not authorize a copy.
+
+## 1 January 2027 — Reopened linked comparison (#404)
+
+PR #1713 merged at 3bc8e7c4. Use the saved comparison in the
+workspace to recover the selected proposal. Check its digest before
+copy review. The widget test loads a shared helper asset on the fake
+clock. Evict that single cached future before switching back to real
+native work. The recheck otherwise stalls after the database reopens.

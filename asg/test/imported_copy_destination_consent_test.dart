@@ -29,6 +29,7 @@ Future<void> exercise(
   await t.pumpAndSettle();
   final field = t.widget<TextField>(find.byType(TextField)).controller!;
   field.text = '/copies';
+  await t.pump();
   Future<void> tap(String label) async {
     await t.tap(find.text(label));
     await t.pumpAndSettle();
@@ -167,6 +168,70 @@ void main() {
     await t.pumpAndSettle();
     expect(fresh.draft!.destination, '/fresh');
   });
+
+  for (final label in ['Choose folder', 'Review original copy']) {
+    testWidgets('queued linked $label cannot target edited text', (t) async {
+      await t.binding.setSurfaceSize(const Size(1200, 3600));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final records = await linked.copyRecords();
+      final before = Map.of(records.values);
+      final picker = linked.DeferredCopyPicker();
+      final host = linked.CopyHost();
+      final owner = ImportedLinkedCommitCopyController(
+        root: '/project',
+        inspection: planningInspection(),
+        store: ImportedLinkedCommitCopyStore(records),
+        host: host,
+        picker: picker,
+      );
+      await t.pumpWidget(
+        MaterialApp(home: ImportedLinkedCommitCopyScreen(controller: owner)),
+      );
+      await t.pumpAndSettle();
+      final field = t.widget<TextField>(find.byType(TextField)).controller!;
+      field.text = '/copies';
+      await t.pumpAndSettle();
+      VoidCallback currentAction() => t
+          .widget<ButtonStyleButton>(
+            find.ancestor(
+              of: find.text(label),
+              matching: find.bySubtype<ButtonStyleButton>(),
+            ),
+          )
+          .onPressed!;
+      final queued = currentAction();
+      field.text = '/newer';
+      queued();
+      await t.pump();
+      expect(owner.busy, isFalse);
+      expect(owner.draft, isNull);
+      expect(field.text, '/newer');
+      expect(currentAction(), isNot(same(queued)));
+
+      // Restoring the old path must not revive the original action.
+      field.text = '/copies';
+      await t.pump();
+      queued();
+      await t.idle();
+      expect(owner.busy, isFalse);
+      expect(owner.draft, isNull);
+      expect(field.text, '/copies');
+      field.selection = const TextSelection.collapsed(offset: 2);
+      await t.tap(find.text(label));
+      if (label == 'Choose folder') {
+        expect(owner.busy, isTrue);
+        picker.gate.complete('/picked');
+        await t.pumpAndSettle();
+        expect(field.text, '/picked');
+        await t.tap(find.text('Review original copy'));
+      }
+      await t.pumpAndSettle();
+      expect(owner.draft?.destination, field.text);
+      expect(owner.canPrepare, isTrue);
+      expect(host.calls, 0);
+      expect(records.values, before);
+    });
+  }
 
   test(
     'linked destination edit retires a pending picker and prior approval',

@@ -6,6 +6,7 @@ import 'package:asg/models/runtime_setup.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/controllers/imported_linked_commit_edit_controller.dart';
 import 'package:asg/views/imported_linked_commit_edit_screen.dart';
+import 'package:asg/services/folder_picker.dart';
 import 'package:asg/services/imported_linked_commit_edit_store.dart';
 
 import 'imported_linked_commit_edit_store_test.dart' show readyOriginalCopy;
@@ -42,7 +43,82 @@ VoidCallback _action(WidgetTester t, String label) => t
 CheckboxListTile _inspection(WidgetTester t) =>
     t.widget<CheckboxListTile>(find.byType(CheckboxListTile));
 
+class _Picker implements FolderPicker {
+  int calls = 0;
+  @override
+  bool get supported => true;
+  @override
+  Future<String?> pick() async {
+    calls++;
+    return '/picked';
+  }
+}
+
 void main() {
+  const choose = 'Choose folder';
+  for (final label in [choose, 'Reload proposal inputs and history']) {
+    for (final scenario in ['earlier review', 'covered page']) {
+      testWidgets('linked edit $label ignores $scenario', (t) async {
+        await t.binding.setSurfaceSize(const Size(1200, 2800));
+        addTearDown(() => t.binding.setSurfaceSize(null));
+        final f = await readyOriginalCopy();
+        final before = Map.of(f.records.values);
+        final reader = LinkedRecheckHost(), writer = LinkedEditHost();
+        final picker = _Picker();
+        final owner = ImportedLinkedCommitEditController(
+          root: '/project',
+          inspection: planningInspection(),
+          store: ImportedLinkedCommitEditStore(
+            f.records,
+            journalRunner: (job) async => runLinkedEditJournalJob(job),
+          ),
+          host: writer,
+          reader: reader,
+          picker: picker,
+        );
+        await t.pumpWidget(
+          MaterialApp(home: ImportedLinkedCommitEditScreen(controller: owner)),
+        );
+        await t.pumpAndSettle();
+        final field = t.widget<TextField>(find.byType(TextField)).controller!;
+        await t.enterText(find.byType(TextField), '/proposal-output');
+        await t.pumpAndSettle();
+        final earlier = _action(t, label);
+        await t.tap(find.text('Review proposed copy'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Read original copy'));
+        await t.pumpAndSettle();
+        expect(owner.canPrepare, isTrue);
+        final draft = owner.draft;
+        if (scenario == 'covered page') {
+          final covered = _action(t, label);
+          await t.tap(find.text('Prepare proposed copy'));
+          await t.pumpAndSettle();
+          covered();
+          await t.pumpAndSettle();
+          await t.tap(find.text('Cancel'));
+        } else {
+          earlier();
+        }
+        await t.pumpAndSettle();
+        expect(picker.calls, 0);
+        expect(owner.canPrepare, isTrue);
+        expect(owner.draft, same(draft));
+        expect(field.text, '/proposal-output');
+
+        await t.tap(find.text(label));
+        await t.pumpAndSettle();
+        expect(owner.canPrepare, isFalse);
+        expect(owner.canReview, isTrue);
+        expect(picker.calls, label == choose ? 1 : 0);
+        expect(field.text, label == choose ? '/picked' : '/proposal-output');
+        expect(reader.calls, 1);
+        expect(writer.calls, 0);
+        expect(f.records.values, before);
+      });
+    }
+  }
+
   testWidgets('saved comparison ignores replaced and removed handlers', (
     t,
   ) async {

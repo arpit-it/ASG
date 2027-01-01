@@ -42921,3 +42921,26 @@ remain open. These observations predate the pending Retry change.
   The fixed title test failed on baseline and passed on the edited
   scratch copy. The original was unchanged. Consent was scripted and
   the edit was fixed. Packaged acceptance remains open.
+
+## 1 January 2027 — Original copy consent (#404)
+
+- PR #1713 passed fresh review of 3db58e194a43307951fa7cea9f2529f31ed1cb53
+  against 7c7c2519. GitHub review 6582252640 was COMMENTED. The local
+  reviewer approved integration separately. No unresolved threads.
+  Run 53115133843 passed scope 164477573596, focused tests 164477944477,
+  Python 164478581527 and Flutter 164478581539. Verified protected merge
+  3bc8e7c4d765d63360562d567d64874672b0c5ac matched reviewed tree
+  4e1c604bacb5360b4aa8b438d3af7c22e1d55853. Build 53115555750 passed
+  in job 164478888518. Ten serial source and repair cases passed in
+  3m25s on the PR head using Qwen3.8-27B-4bit on MLX/Metal.
+- Reopening now exercises the workspace, comparison history and copy
+  screens in the isolated test. The first consent was cancelled with
+  an empty destination and no copy entry. Explicit creation recorded
+  one matching attempt. The scratch title test failed on the baseline
+  and passed after the fixed edit. The original remained unchanged.
+  Reproduced stale destination picker and review actions plus stale
+  or covered edit reloads. Fresh actions and separate consent remain.
+  Analysis and formatting passed with 357 Flutter tests in 40 files
+  and 114 CI policy tests. The revised isolated native workflow also
+  passed with the verified Qwen3.8-27B-4bit response on MLX/Metal
+  in 43s. Proposed edits and comparison still used controllers.

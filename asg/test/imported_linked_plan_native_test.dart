@@ -4,41 +4,39 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:asg/controllers/imported_linked_commit_copy_controller.dart';
+import 'package:asg/controllers/imported_linked_commit_edit_comparison_controller.dart';
 import 'package:asg/controllers/imported_linked_commit_edit_controller.dart';
-
-import 'package:asg/models/project_inspection.dart';
-import 'package:asg/services/project_inspector.dart';
-
+import 'package:asg/models/imported_head_index_observation.dart';
+import 'package:asg/models/imported_index_observation.dart';
+import 'package:asg/models/imported_linked_commit_context.dart';
 import 'package:asg/models/imported_linked_commit_copy_record.dart';
 import 'package:asg/models/imported_linked_commit_edit_record.dart';
-import 'package:asg/controllers/imported_linked_commit_edit_comparison_controller.dart';
-import 'package:asg/services/imported_linked_commit_copy_store.dart';
-import 'package:asg/services/imported_linked_commit_edit_store.dart';
-import 'package:asg/services/imported_linked_commit_edit_comparison_store.dart';
-import 'package:asg/services/imported_linked_commit_copy_recheck_host_native.dart';
-import 'package:asg/services/imported_linked_commit_edit_host_native.dart';
-import 'package:asg/services/imported_linked_commit_edit_comparison_host_native.dart';
-
-import 'package:asg/models/imported_index_observation.dart';
+import 'package:asg/models/imported_linked_commit_source_history.dart';
+import 'package:asg/models/imported_linked_commit_source_intent.dart';
+import 'package:asg/models/imported_linked_head_index_intent.dart';
 import 'package:asg/models/imported_linked_index_intent.dart';
 import 'package:asg/models/imported_linked_workfile_intent.dart';
 import 'package:asg/models/imported_workfile_comparison.dart';
-import 'package:asg/models/imported_linked_head_index_intent.dart';
-import 'package:asg/models/imported_head_index_observation.dart';
-import 'package:asg/models/imported_linked_commit_source_intent.dart';
-import 'package:asg/models/imported_linked_commit_source_history.dart';
-import 'package:asg/models/imported_linked_commit_context.dart';
-import 'package:asg/services/imported_index_host_native.dart';
-import 'package:asg/services/imported_workfile_host_native.dart';
+import 'package:asg/models/project_inspection.dart';
 import 'package:asg/services/imported_head_index_host_native.dart';
+import 'package:asg/services/imported_index_host_native.dart';
+import 'package:asg/services/imported_linked_commit_copy_recheck_host_native.dart';
+import 'package:asg/services/imported_linked_commit_copy_store.dart';
+import 'package:asg/services/imported_linked_commit_edit_comparison_host_native.dart';
+import 'package:asg/services/imported_linked_commit_edit_comparison_store.dart';
+import 'package:asg/services/imported_linked_commit_edit_host_native.dart';
+import 'package:asg/services/imported_linked_commit_edit_store.dart';
+import 'package:asg/services/imported_linked_commit_proposal_store.dart';
 import 'package:asg/services/imported_linked_commit_source_host_native.dart';
-import 'package:asg/services/imported_linked_commit_copy_host_native.dart';
-
+import 'package:asg/services/imported_workfile_host_native.dart';
+import 'package:asg/services/project_inspector.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'imported_linked_commit_context_test.dart' show linkedContext;
 import 'imported_linked_plan_save_test.dart'
-    show reviewLinkedPlan, original, replacement;
+    show reviewLinkedPlan, settleLinkedCopy, original, replacement;
 
 const _manifest =
     'name: fixture\nenvironment:\n  sdk: ">=3.6.0 <4.0.0"\ndependencies:\n  flutter:\n    sdk: flutter\ndev_dependencies:\n  flutter_test:\n    sdk: flutter\n';
@@ -94,6 +92,74 @@ Future<void> _checkTitle(Directory scratch, {required bool edited}) async {
   } else {
     expect(output, contains('Found 0 widgets with text "After"'));
     expect(output, contains('test/title_test.dart: title'));
+  }
+}
+
+Future<ImportedLinkedCommitCopyRecord> _createBaseline(
+  WidgetTester t,
+  ImportedLinkedCommitCopyController owner,
+  String destination,
+) async {
+  final records = owner.store.records;
+  final key = ImportedLinkedCommitProposalStore.key(owner.root);
+  final saved = records.getString(key);
+  final copyKey = ImportedLinkedCommitCopyStore.key(owner.root);
+  Future<void> reveal(Finder target) async {
+    await t.scrollUntilVisible(
+      target,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.ensureVisible(target);
+    await t.pumpAndSettle();
+  }
+
+  try {
+    expect(owner.canReview, isTrue, reason: owner.error);
+    final field = find.byType(TextField);
+    await reveal(field);
+    await t.enterText(field, destination);
+    await t.pump();
+    final review = find.text('Review original copy');
+    await reveal(review);
+    await t.tap(review);
+    await settleLinkedCopy(t, owner);
+    expect(owner.canPrepare, isTrue, reason: owner.error);
+    final request = owner.draft!;
+    expect(request.destination, destination);
+    expect(request.historyDigest, owner.expectedHistoryDigest);
+    for (final decision in ['Cancel', 'Create copy']) {
+      final prepare = find.text('Prepare original copy');
+      await reveal(prepare);
+      await t.tap(prepare);
+      await t.pumpAndSettle();
+      expect(find.text('Create original commit copy?'), findsOneWidget);
+      expect(
+        find.text('Destination parent: ${request.destination}'),
+        findsOneWidget,
+      );
+      expect(records.getString(copyKey), isNull);
+      await t.tap(find.text(decision));
+      await settleLinkedCopy(t, owner);
+      expect(records.getString(key), saved);
+      if (decision == 'Cancel') {
+        expect(owner.canPrepare, true);
+        expect(owner.draft, same(request));
+        expect(owner.host.lastObservation, isNull);
+        expect(records.getString(copyKey), isNull);
+        await t.runAsync(() async {
+          expect(await Directory(destination).list().isEmpty, isTrue);
+        });
+      }
+    }
+    expect(owner.history?.lastPrepared, isNotNull, reason: owner.error);
+    final copies = owner.history!;
+    expect(copies.attempts.single.request.digest, request.digest);
+    expect(records.getString(copyKey), copies.recordJson);
+    return copies;
+  } finally {
+    await t.pumpWidget(const SizedBox());
+    await t.runAsync(() async => await owner.cleanupFuture);
   }
 }
 
@@ -226,31 +292,11 @@ void main() {
         source: native,
         live: live,
       );
+      final copies = await _createBaseline(t, reviewed.copy, dest);
+      // The widget loaded this shared asset on the fake test clock. Reload
+      // it on the real clock used by the native recheck and edit below.
+      rootBundle.evict('tools/prepare_self_candidate.py');
       await t.runAsync(() async {
-        final copyOwner = ImportedLinkedCommitCopyController(
-          root: root,
-          inspection: inspection,
-          expectedHistoryDigest: reviewed.proposal.digest,
-          store: ImportedLinkedCommitCopyStore(await reviewed.reopen()),
-          host: NativeImportedLinkedCommitCopyHost(),
-        );
-        late ImportedLinkedCommitCopyRecord copies;
-        try {
-          await copyOwner.load();
-          expect(copyOwner.canReview, isTrue, reason: copyOwner.error);
-          await copyOwner.review(dest);
-          expect(copyOwner.canPrepare, isTrue, reason: copyOwner.error);
-          await copyOwner.prepare(copyOwner.draft!);
-          expect(
-            copyOwner.history?.lastPrepared,
-            isNotNull,
-            reason: copyOwner.error,
-          );
-          copies = copyOwner.history!;
-        } finally {
-          copyOwner.dispose();
-          await copyOwner.cleanupFuture;
-        }
         final copy = copies.lastPrepared!.observation!;
         final scratch = await Directory('$dest-check').create();
         await _stageTitleFixture(scratch, copy.copyPath!, edited: false);
