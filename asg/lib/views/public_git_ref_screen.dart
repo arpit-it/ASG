@@ -28,12 +28,15 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
   late PublicGitRefController controller;
   late TextEditingController owner, repository, branch;
 
+  bool _filling = false;
+
   TextEditingController _field() {
     final input = TextEditingController(), current = controller;
     var text = input.text;
     input.addListener(() {
       if (text == input.text) return;
       text = input.text;
+      if (_filling) return;
       if (identical(current, controller)) _retirePrompt();
       current.inputsChanged();
     });
@@ -137,6 +140,29 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
         action();
       }
     };
+  }
+
+  bool get _emptyDraft =>
+      owner.text.isEmpty && repository.text.isEmpty && branch.text.isEmpty;
+
+  VoidCallback? get _reuseAction {
+    final current = controller;
+    final reuse = current.savedBranchAction;
+    if (reuse == null || !_emptyDraft) return null;
+    return _onCurrentPage(current, () {
+      final request = reuse();
+      if (request == null || !_emptyDraft) return;
+      // Publish a single input change after all three fields are ready.
+      _filling = true;
+      try {
+        owner.text = request.owner;
+        repository.text = request.repository;
+        branch.text = request.branch;
+      } finally {
+        _filling = false;
+      }
+      current.inputsChanged();
+    });
   }
 
   VoidCallback? get _reloadAction {
@@ -322,6 +348,14 @@ class _PublicGitRefScreenState extends State<PublicGitRefScreen> {
             ),
             SelectableText('Historical commit: ${saved.observation.commit}'),
             Text('Observed: ${saved.observation.observedAt.toLocal()}'),
+            if (saved.observation.request.supportsBranchLookup)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  onPressed: _reuseAction,
+                  child: const Text('Use saved branch'),
+                ),
+              ),
           ],
           TextField(
             controller: owner,

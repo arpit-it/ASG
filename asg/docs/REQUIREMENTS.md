@@ -44452,3 +44452,8 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     typed path and last receipt. Keep reload and valid choices available.
     A covered joint edit screen must neither open the folder chooser from
     a queued press nor apply a late result. A fresh visible press still works.
+  - F20-PR1 / #404. [PR #1735](https://github.com/arpit-it/ASG/pull/1735)
+    merged at 11ee8b8b81d5465d4f606ea114e1731597fa87dc. On reopen, offer explicit
+    reuse of saved public identifiers in an empty draft. Preserve any
+    typed field. Filling the form cannot request a branch or save a tip.
+    Require fresh confirmation, retaining unsupported names as history only.
