@@ -43510,3 +43510,18 @@ changed the branch at the same commit. Separate confirmation, planning,
 copy, edit, comparison, recovery and SDK review preserved the clean and
 modified original checkouts. The GitHub 404 and 429 replies were fixtures.
 Real provider access and delivery remain separate acceptance work.
+
+## 1 January 2027 — Local Git object recovery (#404)
+
+[Mac evidence](https://github.com/arpit-it/ASG/issues/404#issuecomment-8286900213)
+covers loose and packed checkouts, mixed selections and a live Qwen3.8-27B-4bit
+workflow with modified originals. Signed main matched the tested tree
+bcf0f17304a571930053692658278c39ccf89ae8. Local review accepted the exact head.
+GitHub recorded a comment. Jobs cover scope, focused checks, Flutter and Python.
+
+| PR | Tested head | Fresh review | Passing CI jobs | Merge | Main build |
+| --- | --- | --- | --- | --- | --- |
+| [#1739](https://github.com/arpit-it/ASG/pull/1739) | d87fccec828355412d0a3e53fa552042255b9d53 | [COMMENTED](https://github.com/arpit-it/ASG/pull/1739#pullrequestreview-6584962436) | [164659977352, 164660450977, 164661399269, 164661399304](https://github.com/arpit-it/ASG/actions/runs/53173251135) | 9e5556a6533f2c86293c7214d3060fc3eb0553d1 | [164661805364](https://github.com/arpit-it/ASG/actions/runs/53173844299/job/164661805364) |
+
+The connector response replay passed a real database cold reopen. Direct
+product network acceptance remains pending.

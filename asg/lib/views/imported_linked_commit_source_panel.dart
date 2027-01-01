@@ -486,6 +486,10 @@ class _LinkedSourceState extends State<ImportedLinkedCommitSourcePanel> {
             : 'Previous source refusal — historical',
       ),
       Text(switch (value.reason) {
+        'missing_selection' =>
+          'Every selected path must exist in the chosen commit. '
+              'Check the spelling or remove missing paths, then review again. '
+              'ASG cannot use files found only in the working folder.',
         'object_unavailable' =>
           'A Git object needed for this commit is missing locally. '
               'Choose a commit available in this checkout and review the source read again.',
