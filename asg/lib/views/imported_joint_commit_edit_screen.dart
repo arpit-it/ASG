@@ -80,11 +80,10 @@ class _ImportedJointCommitEditScreenState
     ImportedJointCommitEditController owner,
     int revision,
   ) async {
-    if (!_current(owner, revision)) return;
+    bool current() => _current(owner, revision) && _currentRoute(context);
+    if (!current()) return;
     final value = await owner.pickDestination();
-    if (_current(owner, revision) && value != null) {
-      _destination.text = value;
-    }
+    if (current() && value != null) _destination.text = value;
   }
 
   Future<void> _review(

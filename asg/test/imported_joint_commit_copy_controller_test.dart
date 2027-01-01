@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/controllers/imported_joint_commit_copy_controller.dart';
 import 'package:asg/services/folder_picker.dart';
 import 'package:asg/services/imported_joint_commit_copy_store.dart';
+import 'package:asg/services/imported_joint_commit_proposal_store.dart';
 import 'package:asg/models/imported_joint_commit_copy_observation.dart';
 
 import 'imported_joint_commit_copy_store_test.dart'
@@ -219,6 +220,67 @@ void main() {
         await c.prepare(c.draft!);
         expect(host.calls, 1);
         expect(c.history!.lastPrepared!.request.destination, '/output');
+      },
+    );
+  }
+
+  for (final change in ['comparison', 'journal', 'listener']) {
+    test(
+      'a joint copy folder requires the same saved inputs ($change)',
+      () async {
+        final (records, joint, plan, parent, store) = await jointCopyFixture();
+        final picker = _DelayedPicker(), host = JointCopyHost();
+        final c = ImportedJointCommitCopyController(
+          root: parent.root,
+          parent: parent,
+          inspection: store.original!.plans.selection.inspection,
+          store: store,
+          host: host,
+          picker: picker,
+        );
+        addTearDown(() async {
+          c.dispose();
+          await c.cleanupFuture;
+          closeJointCopy(joint, plan, parent);
+        });
+        await c.load();
+        await c.review('/previous');
+        await c.prepare(c.draft!);
+        await c.load();
+        await c.review('/typed');
+        final previous = c.history!.lastPrepared!;
+        final draft = c.draft!;
+        final before = Map.of(records.values);
+        final key = change == 'journal'
+            ? ImportedJointCommitCopyStore.key(c.root)
+            : ImportedJointCommitProposalStore.key(c.root);
+        final pending = c.pickDestination();
+        expect(c.busy, isTrue);
+        void removeSavedInput() {
+          records.values.remove(key);
+        }
+
+        // A separate local view can refresh the cache without notifying the parent.
+        if (change == 'listener') {
+          c.addListener(removeSavedInput);
+        } else {
+          removeSavedInput();
+        }
+        picker.result.complete('/picked');
+        final choice = await pending;
+        c.removeListener(removeSavedInput);
+        expect(choice, isNull);
+        expect(c.error, contains('Reload'));
+        expect(records.values, Map.of(before)..remove(key));
+        records.values[key] = before[key]!;
+        expect(c.draft, same(draft));
+        expect(c.canPrepare, isFalse);
+        expect(c.history!.lastPrepared, same(previous));
+        expect(host.calls, 1);
+        await c.load();
+        expect(c.error, isNull);
+        expect(await c.pickDestination(), '/picked');
+        expect(records.values, before);
       },
     );
   }

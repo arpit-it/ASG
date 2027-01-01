@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:asg/controllers/imported_joint_commit_edit_controller.dart';
 import 'package:asg/services/folder_picker.dart';
 import 'package:asg/services/imported_joint_commit_edit_store.dart';
+import 'package:asg/services/imported_joint_commit_proposal_store.dart';
 import 'package:asg/models/imported_joint_commit_edit_observation.dart';
 
 import 'imported_joint_commit_edit_wire_test.dart' show jointEditReceipt;
@@ -271,6 +272,80 @@ void main() {
       expect(host.calls, 1);
       expect(active.history!.lastPrepared!.request.destination, '/proposed');
     });
+  }
+
+  for (final change in ['comparison', 'journal', 'listener']) {
+    test(
+      'a joint edit folder requires the same saved inputs ($change)',
+      () async {
+        final (records, joint, plan, parent, copy, store) =
+            await jointEditFixture();
+        final picker = _DelayedPicker(),
+            host = JointEditHost(),
+            reader = JointRecheckHost();
+        final c = ImportedJointCommitEditController(
+          root: parent.root,
+          parent: parent,
+          inspection: store.original!.plans.selection.inspection,
+          store: store,
+          host: host,
+          reader: reader,
+          picker: picker,
+        );
+        addTearDown(() async {
+          c.dispose();
+          await c.cleanupFuture;
+          await closeEditFixture(joint, plan, parent, copy);
+        });
+        await c.load();
+        await c.review(
+          '/previous',
+          readAuthorized: true,
+          expectedReview: c.readReview,
+        );
+        await c.prepare(c.draft!);
+        await c.load();
+        await c.review(
+          '/typed',
+          readAuthorized: true,
+          expectedReview: c.readReview,
+        );
+        final previous = c.history!.lastPrepared!;
+        final draft = c.draft!;
+        final before = Map.of(records.values);
+        final key = change == 'journal'
+            ? ImportedJointCommitEditStore.key(c.root)
+            : ImportedJointCommitProposalStore.key(c.root);
+        final pending = c.pickDestination();
+        expect(c.busy, isTrue);
+        void removeSavedInput() {
+          records.values.remove(key);
+        }
+
+        // A separate local view can refresh the cache without notifying the parent.
+        if (change == 'listener') {
+          c.addListener(removeSavedInput);
+        } else {
+          removeSavedInput();
+        }
+        picker.result.complete('/picked');
+        final choice = await pending;
+        c.removeListener(removeSavedInput);
+        expect(choice, isNull);
+        expect(c.error, contains('Reload'));
+        expect(records.values, Map.of(before)..remove(key));
+        records.values[key] = before[key]!;
+        expect(c.draft, same(draft));
+        expect(c.canPrepare, isFalse);
+        expect(c.history!.lastPrepared, same(previous));
+        expect(host.calls, 1);
+        expect(reader.calls, 2);
+        await c.load();
+        expect(c.error, isNull);
+        expect(await c.pickDestination(), '/picked');
+        expect(records.values, before);
+      },
+    );
   }
 
   test(

@@ -43411,3 +43411,22 @@ Reload preserves typed inputs and does not call a provider.
 Analysis, formatting, 247 related Flutter cases and 114 CI policy tests
 passed. The published head passed a repeat of 24 focused cases.
 Controlled branch replies do not establish private repository access.
+
+## 1 January 2027 — Saved public targets and copy approvals (#404)
+
+[Verification](https://github.com/arpit-it/ASG/issues/404#issuecomment-8285654686) covers the two-session review and picker cases.
+Local review accepted the precise head. GitHub recorded a comment.
+All required checks passed on the current base with zero unresolved
+threads. The signed merge matched tree 5adbd2f278c1aa0af792025698ed09dfe281c717.
+The jobs cover scope, selected regressions, Flutter and Python in that order.
+
+| PR | Tested head | Fresh review | Passing CI jobs | Merge | Main build |
+| --- | --- | --- | --- | --- | --- |
+| [#1734](https://github.com/arpit-it/ASG/pull/1734) | c3f4c90522723aea1f846baef26a8dd6e4b8991a | [COMMENTED](https://github.com/arpit-it/ASG/pull/1734#pullrequestreview-6584628161) | [164636104286, 164636513089, 164637378645, 164637378668](https://github.com/arpit-it/ASG/actions/runs/53165700735) | 65bcb1b8d26e75de68c5a60464afa5f4e81c9157 | [164637704503](https://github.com/arpit-it/ASG/actions/runs/53166195858/job/164637704503) |
+
+Passed analysis, formatting, 883 related tests across 85 files,
+the separate opt-in native joint recheck and 114 policy tests.
+On the published head, 111 focused cases and both isolated offline
+macOS Flutter workflows passed with the installed SDK. The walkthrough
+covered approval, copies, comparison and preservation of staged,
+unstaged and untracked work. It did not use a private remote.
