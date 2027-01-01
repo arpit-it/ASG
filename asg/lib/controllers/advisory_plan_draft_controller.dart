@@ -4,6 +4,7 @@ import '../models/advisory_plan_draft_selection.dart';
 import '../models/imported_advisory_record.dart';
 import '../models/imported_plan.dart';
 import '../models/project_inspection.dart';
+import '../models/saved_diagnostics_advisory_context.dart';
 import '../services/advisory_plan_draft_store.dart';
 import 'base_controller.dart';
 import 'imported_advisory_controller.dart';
@@ -13,7 +14,11 @@ class AdvisoryPlanDraftController extends BaseController {
     required this.inspection,
     required this.answer,
     required this.store,
-  });
+    SavedDiagnosticsAdvisoryContext? diagnostic,
+  }) : diagnostic = diagnostic?.digest == answer.contextDigest
+           ? diagnostic
+           : null;
+
   factory AdvisoryPlanDraftController.fromAdvisory(
     ImportedAdvisoryController owner,
   ) {
@@ -21,7 +26,9 @@ class AdvisoryPlanDraftController extends BaseController {
     if (!owner.canReviewDraft || answer == null) {
       throw StateError('A matching saved advisory answer is required.');
     }
+    final context = owner.context;
     return AdvisoryPlanDraftController(
+      diagnostic: context is SavedDiagnosticsAdvisoryContext ? context : null,
       inspection: owner.inspection,
       answer: answer,
       store: AdvisoryPlanDraftStore(owner.store.records),
@@ -31,6 +38,7 @@ class AdvisoryPlanDraftController extends BaseController {
   final ProjectInspection inspection;
   final ImportedAdvisoryRecord answer;
   final AdvisoryPlanDraftStore store;
+  final SavedDiagnosticsAdvisoryContext? diagnostic;
   AdvisoryPlanDraftSelection? selection;
   ImportedPlan? saved;
   String? error;

@@ -144,6 +144,7 @@ class _ImportedLinkedDartDiagnosticsScreenState
                 'This replaces the previously saved observation from ${previous.observation.recordedAt.toIso8601String()}.',
               ),
             Text('Observed result: ${record.observation.status.name}'),
+            DiagnosticScopeNotice(observation: record.observation),
             ..._supportScope(record.request),
             SelectableText('Observed SDK: ${record.request.sdk.root}'),
             SelectableText(
@@ -323,6 +324,7 @@ class _ImportedLinkedDartDiagnosticsScreenState
       '${current ? 'Current isolated-file result' : 'Historical isolated-file result'}: ${value.status.name}',
     ),
     SelectableText('Observed at: ${value.recordedAt.toIso8601String()}'),
+    DiagnosticScopeNotice(observation: value),
     SelectableText('Diagnostic request SHA-256: ${value.requestDigest}'),
     ..._supportScope(value.request),
     SelectableText('Diagnostic SDK: ${value.request.sdk.root}'),

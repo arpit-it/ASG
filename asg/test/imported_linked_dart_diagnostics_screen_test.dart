@@ -18,7 +18,7 @@ import 'package:asg/models/imported_linked_dart_diagnostics.dart';
 import 'package:asg/models/saved_linked_dart_observation.dart';
 
 import 'imported_linked_dart_diagnostics_test.dart'
-    show reviewData, diagnosticsData, Fixture;
+    show reviewData, diagnosticsData, Fixture, row;
 import 'imported_linked_dart_diagnostics_store_test.dart'
     show recordsForDiagnosticFixture, storeFor;
 
@@ -862,6 +862,66 @@ void main() {
       await t.pumpAndSettle();
     },
   );
+  testWidgets(
+    'incomplete URI guidance follows the result through save and history',
+    (t) async {
+      final records = SavingRecords()..values.addAll(ready().values);
+      final host = f.Host()
+        ..analysis = (r) async {
+          final data = diagnosticsData(r)
+            ..['status'] = 'incomplete'
+            ..['diagnostics'] = [row(code: 'uri_does_not_exist')];
+          return ImportedLinkedDartDiagnosticsObservation.fromJson(
+            jsonEncode(data),
+            request: r,
+          );
+        };
+      final c = f.controller(records, host);
+      await t.pumpWidget(
+        MaterialApp(home: ImportedLinkedDartDiagnosticsScreen(controller: c)),
+      );
+      await t.pumpAndSettle();
+      await f.sdkReady(c);
+      await c.diagnose(c.diagnosticRequest!);
+      await t.pumpAndSettle();
+      final warning = find.textContaining(
+        'Check the full project before changing imports.',
+      );
+      await reveal(t, find.text('Current isolated-file result: incomplete'));
+      expect(warning, findsOneWidget);
+      final save = find.text('Review observation save');
+      await t.scrollUntilVisible(
+        save,
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.pumpAndSettle();
+      await t.tap(save);
+      await t.pumpAndSettle();
+      expect(
+        find.descendant(of: find.byType(AlertDialog), matching: warning),
+        findsOneWidget,
+      );
+      expect(records.saves, 0);
+      await t.tap(find.text('Save observation locally'));
+      await t.pumpAndSettle();
+      await t.pumpWidget(const SizedBox());
+      await t.pumpAndSettle();
+      final next = f.controller(records, host);
+      await t.pumpWidget(
+        MaterialApp(
+          home: ImportedLinkedDartDiagnosticsScreen(controller: next),
+        ),
+      );
+      await t.pumpAndSettle();
+      await reveal(t, find.text('Historical isolated-file result: incomplete'));
+      expect(warning, findsOneWidget);
+      expect(next.canDiagnose, false);
+      expect(records.saves, 1);
+      expect(host.analyses, 1);
+    },
+  );
+
   testWidgets(
     'separate linked save dialog cancels without writes and saves exactly once',
     (t) async {

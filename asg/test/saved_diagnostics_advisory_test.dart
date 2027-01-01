@@ -28,8 +28,8 @@ import 'imported_advisory_test.dart' show AdvisoryProvider, tick;
   ImportedAdvisoryController controller,
   AdvisoryProvider provider,
 })
-advisoryFixture() {
-  final saved = linkedSavedFixture();
+advisoryFixture({String status = 'clean'}) {
+  final saved = linkedSavedFixture(status: status);
   final context = SavedDiagnosticsAdvisoryContext(saved);
   final records = SavingRecords();
   final base = jsonDecode(context.base.recordJson) as Map;
@@ -64,6 +64,40 @@ advisoryFixture() {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  for (final status in ['clean', 'issues', 'incomplete']) {
+    test('isolated URI guidance follows the saved status $status', () async {
+      final f = advisoryFixture(status: status);
+      final original = f.context.recordJson;
+      const question =
+          'Does this incomplete uri_does_not_exist finding mean the build failed?';
+      String? reviewed;
+      await f.controller.ask(
+        question,
+        confirm: (request) async {
+          reviewed = request.prompt;
+          return true;
+        },
+      );
+      expect(f.provider.calls, 1);
+      expect(f.provider.prompt, reviewed);
+      final parts = reviewed!.split('User data JSON follows:\n');
+      expect(parts, hasLength(2));
+      expect(
+        parts.first.contains('The isolated Dart check was incomplete.'),
+        status == 'incomplete',
+      );
+      if (status == 'incomplete') {
+        expect(parts.first, contains('project build'));
+        expect(parts.first, contains('removing an import'));
+      }
+      final payload = jsonDecode(parts.last) as Map;
+      expect(payload['question'], question);
+      expect(payload['captured_context'], jsonDecode(original));
+      expect(reviewed, isNot(contains(f.context.saved.request.sdk.root)));
+      expect(f.controller.saved!.contextDigest, f.context.digest);
+      expect(f.context.recordJson, original);
+    });
+  }
   test(
     'confirmed saved findings retain digest association and omit raw request',
     () async {

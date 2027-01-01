@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../controllers/advisory_plan_draft_controller.dart';
+import 'saved_diagnostic_source.dart';
 
 class AdvisoryPlanDraftScreen extends StatefulWidget {
   const AdvisoryPlanDraftScreen({super.key, required this.controller});
@@ -84,6 +85,17 @@ class _AdvisoryPlanDraftScreenState extends State<AdvisoryPlanDraftScreen> {
             for (final file in selected.source.capturedFiles)
               SelectableText('Original ${file.path} · SHA-256: ${file.digest}'),
             SelectableText('Original tree: ${selected.source.tree}'),
+            if (c.diagnostic case final diagnostic?) ...[
+              const Text('Historical diagnostic used for this answer'),
+              SavedDiagnosticSource(saved: diagnostic.saved),
+              Text(
+                'Observed result: ${diagnostic.saved.observation.status.name}',
+              ),
+              DiagnosticScopeNotice(observation: diagnostic.saved.observation),
+              SelectableText(
+                'Saved observation SHA-256: ${diagnostic.observationDigest}',
+              ),
+            ],
             SelectableText('Answer SHA-256: ${selected.answerDigest}'),
             if (selected.previous != null)
               const Text(
