@@ -44413,3 +44413,8 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     the previous receipt historical and prevent comparison, recovery
     and preparation until the next verified reload. A delayed response
     or retained Stop action must not affect the next operation.
+  - F17-MAC-A1 / F20 under #404. [PR #1728](https://github.com/arpit-it/ASG/pull/1728)
+    merged at 5877f4fc. Stop during comparison reload must retire the
+    current selection. Never enable SDK review from a late response.
+    A restored receipt still needs a fresh load and comparison.
+    Keep prior observations historical and the native worker untouched.

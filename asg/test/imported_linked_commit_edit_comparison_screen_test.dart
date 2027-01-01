@@ -226,6 +226,67 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Stop reload retires SDK review until a new confirmed comparison',
+    (t) async {
+      await t.binding.setSurfaceSize(const Size(1200, 2600));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final records = ready(), host = f.Host();
+      final store = f.TrackingComparisonStore(records);
+      final owner = f.trackedController(records, host, store);
+      var reviews = 0;
+      await t.pumpWidget(
+        MaterialApp(
+          home: ImportedLinkedCommitEditComparisonScreen(
+            controller: owner,
+            onReviewSdk: (_, _) => reviews++,
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      await owner.compare(owner.request!);
+      await t.pumpAndSettle();
+      final reload = find.text('Reload comparison review');
+      final compare = find.widgetWithText(
+        FilledButton,
+        'Compare current copies',
+      );
+      final sdk = find.widgetWithText(OutlinedButton, 'Review linked SDK read');
+      final oldReview = t.widget<OutlinedButton>(sdk).onPressed!;
+      final gate = Completer<void>();
+      store.onRefresh = () => gate.future;
+      await t.tap(reload);
+      await t.pump();
+      try {
+        await t.tap(find.text('Stop reload'));
+        await t.pump();
+        expect(find.text('Stop reload'), findsNothing);
+        expect(store.readBusy, isTrue);
+      } finally {
+        gate.complete();
+        await t.pumpAndSettle();
+      }
+      expect(find.text('Previous read — historical: matching'), findsOneWidget);
+      expect(t.widget<FilledButton>(compare).onPressed, isNull);
+      expect(t.widget<OutlinedButton>(sdk).onPressed, isNull);
+      await t.tap(reload);
+      await t.pumpAndSettle();
+      await t.tap(compare);
+      await t.pumpAndSettle();
+      expect((host.calls, host.cancels), (1, 0));
+      await t.tap(find.text('Allow one comparison read'));
+      await t.pumpAndSettle();
+      oldReview();
+      expect(reviews, 0);
+      await t.tap(sdk);
+      expect(reviews, 1);
+      expect(host.calls, 2);
+      expect(records.writes, everyElement(isEmpty));
+      await t.pumpWidget(const SizedBox());
+      await owner.cleanupFuture;
+    },
+  );
+
   testWidgets('retained Stop cannot cancel a later linked comparison', (
     t,
   ) async {

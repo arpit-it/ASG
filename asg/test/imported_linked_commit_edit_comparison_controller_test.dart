@@ -105,6 +105,21 @@ class TrackingComparisonStore extends ImportedLinkedCommitEditComparisonStore {
   Object? acquired;
   @override
   Object acquire() => acquired = super.acquire();
+
+  Future<void> Function()? onRefresh, afterVerification;
+  @override
+  Future<void>? refresh(String root) =>
+      onRefresh?.call() ?? super.refresh(root);
+
+  @override
+  Future<void> verify(
+    ImportedLinkedCommitEditComparisonSelection selected,
+    void Function() alive, {
+    required Object lease,
+  }) async {
+    await super.verify(selected, alive, lease: lease);
+    if (afterVerification != null) await afterVerification!();
+  }
 }
 
 ImportedLinkedCommitEditComparisonController trackedController(
@@ -143,6 +158,70 @@ void main() {
       own.dispose();
     },
   );
+  for (final phase in ['refresh', 'verification']) {
+    test(
+      'Stop reload during $phase keeps the previous comparison historical',
+      () async {
+        final records = ready(), host = Host();
+        final store = TrackingComparisonStore(records);
+        final owner = trackedController(records, host, store);
+        addTearDown(owner.dispose);
+        final before = Map.of(records.values);
+        await owner.load();
+        final old = owner.request!;
+        await owner.compare(old);
+        final previous = owner.result!;
+        final entered = Completer<void>(), gate = Completer<void>();
+        Future<void> hold() {
+          entered.complete();
+          return gate.future;
+        }
+
+        if (phase == 'refresh') {
+          store.onRefresh = hold;
+        } else {
+          store.afterVerification = hold;
+        }
+        final pending = owner.load();
+        late Future<void> Function() stop;
+        try {
+          await entered.future;
+          expect(owner.canStop, isTrue);
+          stop = owner.stopAction!;
+          await stop();
+          expect(owner.stopAction, isNull);
+          expect(owner.busy, isTrue);
+          expect(owner.request, isNull);
+          store.requireLease(store.acquired!);
+        } finally {
+          gate.complete();
+          await pending;
+        }
+        expect(store.readBusy, isFalse);
+        expect(owner.error, contains('stopped'));
+        expect(owner.canCompare, isFalse);
+        expect(owner.request, isNull);
+        expect(owner.resultCurrent, isFalse);
+        expect(owner.result, same(previous));
+        expect(owner.lastObserved, same(previous));
+        expect((host.calls, host.cancels), (1, 0));
+
+        store.onRefresh = store.afterVerification = null;
+        await owner.load();
+        expect(owner.canCompare, isTrue);
+        await owner.compare(old);
+        expect(host.calls, 1);
+        final retry = owner.compare(owner.request!);
+        await stop();
+        await retry;
+        expect(owner.resultCurrent, isTrue);
+        expect((host.calls, host.cancels), (2, 0));
+        expect(records.values, before);
+        expect(records.writes, everyElement(isEmpty));
+      },
+    );
+  }
+
   test('reload revokes old dialog even when bound wire is equal', () async {
     final host = Host();
     final own = controller(ready(), host);

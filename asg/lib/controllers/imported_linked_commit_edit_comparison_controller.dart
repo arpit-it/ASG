@@ -9,6 +9,8 @@ import '../services/imported_linked_commit_edit_comparison_host.dart';
 import '../services/imported_linked_commit_edit_comparison_store.dart';
 import 'base_controller.dart';
 
+enum _ComparisonOperation { reload, compare }
+
 class ImportedLinkedCommitEditComparisonController extends BaseController {
   ImportedLinkedCommitEditComparisonController({
     required this.root,
@@ -48,13 +50,12 @@ class ImportedLinkedCommitEditComparisonController extends BaseController {
     }
   }
 
-  bool _busy = false,
-      _checking = false,
-      _stopped = false,
+  _ComparisonOperation? _operation;
+  bool get reloading => _operation == _ComparisonOperation.reload;
+  bool _stopped = false,
       _ready = false,
       _resultValid = false,
-      _cleanupBlocked = false,
-      _inFlight = false;
+      _cleanupBlocked = false;
   bool _cancelPending = false, _disposePending = false;
   Future<void>? _cancelFuture, _disposeFuture;
   Future<void>? get cleanupFuture => _disposeFuture ?? _cancelFuture;
@@ -66,11 +67,14 @@ class ImportedLinkedCommitEditComparisonController extends BaseController {
   ImportedLinkedCommitEditComparisonObservation? get lastObserved =>
       _lastObserved;
   String? get error => _error;
-  bool get busy => _busy || _inFlight || _cancelPending || _disposePending;
+  bool get busy => _operation != null || _cancelPending || _disposePending;
   bool get cleanupUncertain => _cleanupBlocked || !host.cleanupConfirmed;
   bool get workerBlocked => store.readBusy && _lease == null;
   bool get canStop =>
-      !isDisposed && _busy && _checking && _lease != null && !_stopped;
+      !isDisposed &&
+      _operation != null &&
+      !_stopped &&
+      (reloading || _lease != null);
   bool get canCompare =>
       !isDisposed &&
       !busy &&
@@ -128,7 +132,7 @@ class ImportedLinkedCommitEditComparisonController extends BaseController {
   Future<void> load() async {
     if (isDisposed || busy || cleanupUncertain) return;
     final generation = ++_generation;
-    _busy = true;
+    _operation = _ComparisonOperation.reload;
     _ready = false;
     _selected = null;
     _resultValid = false;
@@ -156,12 +160,12 @@ class ImportedLinkedCommitEditComparisonController extends BaseController {
       _selected = selected;
       _ready = true;
     } catch (_) {
-      if (!isDisposed) {
+      if (!isDisposed && !_stopped) {
         _error = 'Saved copy inputs cannot be reviewed. Resolve pending recovery and check the current trusted Python configuration, then reopen history.';
       }
     } finally {
+      _operation = null;
       _releaseIfSafe();
-      _busy = false;
       update();
     }
   }
@@ -184,9 +188,7 @@ class ImportedLinkedCommitEditComparisonController extends BaseController {
       return;
     }
     final generation = ++_generation;
-    _busy = true;
-    _checking = true;
-    _inFlight = true;
+    _operation = _ComparisonOperation.compare;
     _ready = false;
     _resultValid = false;
     _stopped = false;
@@ -229,15 +231,13 @@ class ImportedLinkedCommitEditComparisonController extends BaseController {
         await _cancelOwned();
       }
       _observeCleanup(host.lastObservation);
-      _inFlight = false;
+      _operation = null;
       _releaseIfSafe();
-      _busy = false;
-      _checking = false;
       update();
     }
   }
 
-  /// A second comparison can start before the first Stop button repaints.
+  /// Another reload or comparison can start before Stop repaints.
   Future<void> Function()? get stopAction {
     if (!canStop) return null;
     final generation = _generation;
@@ -249,6 +249,12 @@ class ImportedLinkedCommitEditComparisonController extends BaseController {
   Future<void> stop() async {
     if (!canStop) return;
     _stopped = true;
+    if (reloading) {
+      // No native worker started. Keep any lease until the read settles.
+      _error = 'Reload stopped. Reload the comparison review to continue.';
+      update();
+      return;
+    }
     await _cancelOwned(notify: true);
   }
 
@@ -287,13 +293,7 @@ class ImportedLinkedCommitEditComparisonController extends BaseController {
 
   void _releaseIfSafe() {
     final lease = _lease;
-    if (_inFlight ||
-        _cancelPending ||
-        _disposePending ||
-        cleanupUncertain ||
-        lease == null) {
-      return;
-    }
+    if (busy || cleanupUncertain || lease == null) return;
     try {
       store.requireLease(lease);
       store.release(lease);
@@ -327,8 +327,7 @@ class ImportedLinkedCommitEditComparisonController extends BaseController {
     } finally {
       _observeCleanup(host.lastObservation);
       _disposePending = false;
-      // The original app/codec frame still owns settlement and its lease.
-      if (!_busy) _releaseIfSafe();
+      _releaseIfSafe();
     }
   }
 }

@@ -275,11 +275,11 @@ class _ImportedLinkedCommitEditComparisonScreenState
               if (c.stopAction case final stop?)
                 FilledButton(
                   onPressed: stop,
-                  child: const Text('Stop comparison'),
+                  child: Text(c.reloading ? 'Stop reload' : 'Stop comparison'),
                 ),
             ],
           ),
-          if (c.stale)
+          if (c.request != null && c.stale)
             const Text(
               'Current input selection is unavailable or changed. Reopen history after resolving recovery.',
             ),
