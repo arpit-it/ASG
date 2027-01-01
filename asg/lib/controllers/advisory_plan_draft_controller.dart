@@ -15,7 +15,7 @@ class AdvisoryPlanDraftController extends BaseController {
     required this.answer,
     required this.store,
     SavedDiagnosticsAdvisoryContext? diagnostic,
-  }) : diagnostic = diagnostic?.digest == answer.contextDigest
+  }) : _diagnostic = diagnostic?.digest == answer.contextDigest
            ? diagnostic
            : null;
 
@@ -38,7 +38,9 @@ class AdvisoryPlanDraftController extends BaseController {
   final ProjectInspection inspection;
   final ImportedAdvisoryRecord answer;
   final AdvisoryPlanDraftStore store;
-  final SavedDiagnosticsAdvisoryContext? diagnostic;
+  final SavedDiagnosticsAdvisoryContext? _diagnostic;
+  SavedDiagnosticsAdvisoryContext? get diagnostic =>
+      _diagnostic ?? selection?.diagnostic;
   AdvisoryPlanDraftSelection? selection;
   ImportedPlan? saved;
   String? error;

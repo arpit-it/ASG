@@ -76,6 +76,15 @@ abstract interface class ImportedPlanHistoryStorage implements RecordStorage {
   Future<void> refreshImportedPlan(String key);
 }
 
+/// Reload the saved original and, for linked Plan review, its Plan together.
+abstract interface class LinkedCommitSourceHistoryStorage
+    implements RecordStorage {
+  Future<void> refreshLinkedCommitSource(
+    String root, {
+    required bool includePlan,
+  });
+}
+
 /// Re-read only the saved linked comparison for this workspace.
 abstract interface class LinkedComparisonStorage implements RecordStorage {
   Future<void> refreshLinkedComparison(String key);

@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:asg/controllers/advisory_plan_draft_controller.dart';
 import 'package:asg/controllers/imported_advisory_controller.dart';
+import 'package:asg/controllers/imported_advisory_history_controller.dart';
 import 'package:asg/controllers/imported_linked_commit_copy_controller.dart';
 import 'package:asg/controllers/imported_linked_commit_edit_comparison_controller.dart';
 import 'package:asg/controllers/imported_linked_commit_edit_controller.dart';
@@ -407,6 +408,37 @@ Future<void> _reviewSavedDraft(
     expect(draft.saved, isNull);
     expect(records.getString(key), previousPlan);
 
+    // A cold history entry has no reference to the original advisory owner.
+    final history = ImportedAdvisoryHistoryController(
+      root: advisory.inspection.root,
+      inspection: advisory.inspection,
+      store: ImportedAdvisoryStore(records),
+    );
+    try {
+      await history.load();
+      final reopened = history.createPlanDraftReview()!;
+      try {
+        await reopened.prepare();
+        expect(reopened.error, isNull);
+        expect(
+          reopened.diagnostic?.observationDigest,
+          context.observationDigest,
+        );
+        expect(reopened.diagnostic?.saved.recordJson, context.saved.recordJson);
+        expect(reopened.diagnostic?.sourceVerified, isFalse);
+        expect(reopened.selection?.text, reviewed.text);
+        expect(reopened.selection?.previousPlanRaw, previousPlan);
+        await reopened.save(consent: false);
+        expect(reopened.selection, isNull);
+        expect(reopened.diagnostic, isNull);
+        expect(records.getString(key), previousPlan);
+      } finally {
+        reopened.dispose();
+      }
+    } finally {
+      history.dispose();
+    }
+
     await draft.prepare();
     expect(draft.selection?.text, reviewed.text, reason: draft.error);
     await draft.save(consent: true);
@@ -767,6 +799,12 @@ void main() {
   testWidgets(
     '${prefix}linked Git source survives approval, copy, recheck, edit, comparison and SDK review without changing the original',
     (t) async {
+      if (live &&
+          (Platform.environment['ASG_PUBLISHER_SDK'] ?? '').trim().isEmpty) {
+        fail(
+          'Set ASG_PUBLISHER_SDK to the installed Dart SDK for live diagnostic and draft review.',
+        );
+      }
       late String root, dest;
       late ProjectInspection inspection;
       late ImportedLinkedCommitContext native;
@@ -971,7 +1009,8 @@ void main() {
           stage: _TitleStage.recovered,
           checkTitle: checkTitle,
         );
-        if (live && savedJson != null) {
+        if (live) {
+          expect(savedJson, isNotNull);
           expect(savedAdvice, isNotNull);
           final viewer = await reviewed.reopen();
           final draft = ImportedPlanStore(viewer).load(root)!;

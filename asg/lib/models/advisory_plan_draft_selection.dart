@@ -8,6 +8,7 @@ import 'imported_advisory_record.dart';
 import 'imported_linked_commit_context.dart';
 import 'imported_plan.dart';
 import 'project_inspection.dart';
+import 'saved_diagnostics_advisory_context.dart';
 
 /// Frozen review input, never approval or tool authority.
 final class AdvisoryPlanDraftSelection {
@@ -21,12 +22,16 @@ final class AdvisoryPlanDraftSelection {
     required this.source,
     required this.inspection,
     required this.previous,
+    this.diagnostic,
   }) {
     answer = ImportedAdvisoryRecord.decode(answerRaw);
     if (answer.root != source.root || inspection.root != source.root) {
       throw const FormatException(
         'Advisory and selected source folders differ.',
       );
+    }
+    if (diagnostic != null && diagnostic?.digest != answer.contextDigest) {
+      throw const FormatException('Diagnostic and advisory contexts differ.');
     }
     answerDigest = sha256.convert(utf8.encode(answerRaw)).toString();
     text =
@@ -45,6 +50,7 @@ final class AdvisoryPlanDraftSelection {
   final ImportedLinkedCommitContext source;
   final ProjectInspection inspection;
   final ImportedPlan? previous;
+  final SavedDiagnosticsAdvisoryContext? diagnostic;
   late final ImportedAdvisoryRecord answer;
   late final String answerDigest, text;
 }

@@ -43177,3 +43177,26 @@ failed write. The controller now preserves valid results on a
 history-only conflict and retires a result when the source can
 no longer be verified. All six reproductions passed in the 189
 affected tests. Analysis, formatting and 114 policy tests passed.
+
+## 1 January 2027 — Linked diagnostic save and Plan recovery (#404)
+
+The authorized local reviewer accepted the exact head. GitHub recorded
+a comment. The signed merge matched tree 02085b58fb60fb361378d7152cee1740b313f127.
+The jobs are scope, focused regressions, Flutter and Python in that order.
+
+| PR | Tested head | Fresh review | Passing CI jobs | Merge | Main builds |
+| --- | --- | --- | --- | --- | --- |
+| [#1723](https://github.com/arpit-it/ASG/pull/1723) | 9ed1ec738be6fbe0c00f744700feaf8b045685cd | [COMMENTED](https://github.com/arpit-it/ASG/pull/1723#pullrequestreview-6583590271) | [164569631386, 164570054727, 164573786870, 164573786891](https://github.com/arpit-it/ASG/actions/runs/53144545969) | a23f33854750749c0625bf67b9951f8ffdd66c88 | [164573989497](https://github.com/arpit-it/ASG/actions/runs/53145932315/job/164573989497) |
+
+The isolated Flutter Git workflow preserved the original and
+retested the restored title in a fresh directory. On the same head,
+ten live Qwen3.8-27B-4bit cases and seven installed SDK checks passed.
+The source run included native reopens and diagnostic repair.
+Packaged multi-window acceptance and reboot remain open.
+
+Two database sessions reproduced a stale approval on replacement,
+deletion and corruption of the original. Even after the old draft
+save was correctly refused, preparing a new review could fail until
+the session was restarted. The saved-answer screen also lost the
+edited-file disclosure. The combined fix checks both recovery and
+cancellation, including a 360-pixel screen and a cold database reopen.

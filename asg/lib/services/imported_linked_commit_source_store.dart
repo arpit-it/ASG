@@ -54,6 +54,15 @@ class ImportedLinkedCommitSourceStore {
   void requireLease(Object token) => _source.requireLease(token);
   void requireInputs(Map<String, String?> inputs) =>
       _source.requireInputs(inputs);
+
+  /// Read saved history only. Never recapture source from the repository.
+  Future<void>? refresh(String root, {bool includePlan = false}) {
+    final storage = records;
+    return storage is LinkedCommitSourceHistoryStorage
+        ? storage.refreshLinkedCommitSource(root, includePlan: includePlan)
+        : null;
+  }
+
   ImportedLinkedCommitSourceHistory? history(String root) {
     final raw = records.getString(key(root));
     if (raw == null) return null;

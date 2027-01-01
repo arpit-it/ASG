@@ -111,7 +111,7 @@ class ImportedPlanController extends BaseController {
       if (inspection.root != root) {
         throw StateError('Folder identity changed. Reopen the workspace.');
       }
-      final pending = store.refresh(root);
+      final pending = store.refreshForReview(root);
       if (pending != null) {
         await pending;
         if (isDisposed) return;
