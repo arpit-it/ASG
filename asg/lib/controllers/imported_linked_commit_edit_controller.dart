@@ -292,6 +292,7 @@ class ImportedLinkedCommitEditController extends BaseController {
     String? picked;
     try {
       _success(generation);
+      if (!_inputsCurrent) return null;
       picked = await _picker.pick();
       _success(generation);
       if (picked != null) _stale = _draft != null;
@@ -306,7 +307,8 @@ class ImportedLinkedCommitEditController extends BaseController {
     return !isDisposed &&
             generation == _generation &&
             !_stopped &&
-            revision == _destinationRevision
+            revision == _destinationRevision &&
+            _inputsCurrent
         ? picked
         : null;
   }

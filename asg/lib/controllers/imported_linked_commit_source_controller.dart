@@ -77,11 +77,11 @@ class ImportedLinkedCommitSourceController extends BaseController {
     _invalidate();
   }
 
-  // A manual edit retires public target consent even if the text is restored.
-  int _targetRevision = 0;
+  bool _checkingTarget = false;
+  bool get checkingTarget => _checkingTarget;
 
+  // A manual edit retires public target consent even if the text is restored.
   void _invalidate() {
-    _targetRevision++;
     _valid = false;
     _confirmation = null;
     _publicConfirmation = null;
@@ -222,7 +222,9 @@ class ImportedLinkedCommitSourceController extends BaseController {
 
   void _headChanged() {
     if (isDisposed) return;
-    if (_selected != null && !_headMatches) {
+    if (_checkingTarget ||
+        _publicConfirmation != null ||
+        (_selected != null && !_headMatches)) {
       _invalidate();
     } else {
       update();
@@ -257,55 +259,81 @@ class ImportedLinkedCommitSourceController extends BaseController {
       head.observationCurrent &&
       head.observation?.observed == true &&
       head.resultRequest?.directDirectory == false;
-  PublicGitRefLocalSourceSelection? preparePublicTarget() {
+
+  bool reviewingPublicTarget(PublicGitRefLocalSourceSelection target) =>
+      !isDisposed && identical(_publicConfirmation, target);
+
+  Future<PublicGitRefLocalSourceSelection?> preparePublicTarget({
+    bool Function()? stillCurrent,
+  }) async {
     if (!canReviewPublicTarget) return null;
-    final revision = ++_targetRevision;
-    try {
-      final selected = store.capturePublicTarget(root);
-      if (!canReviewPublicTarget || revision != _targetRevision) return null;
-      _publicConfirmation = selected;
-      _error = null;
-      update();
-      return identical(selected, _publicConfirmation) ? selected : null;
-    } catch (_) {
-      if (isDisposed || revision != _targetRevision) return null;
-      _error = 'Saved public commit cannot be reviewed. Check the saved selection and workspace. No local files were read.';
-      update();
-      return null;
-    }
+    return _checkPublicTarget(stillCurrent: stillCurrent);
   }
 
-  void acceptPublicTarget(
+  Future<void> acceptPublicTarget(
     PublicGitRefLocalSourceSelection expected, {
     required bool confirmed,
-  }) {
-    if (isDisposed || _busy || !identical(expected, _publicConfirmation)) {
+    bool Function()? stillCurrent,
+  }) async {
+    if (_busy || !reviewingPublicTarget(expected)) {
       return;
     }
     _publicConfirmation = null;
-    final revision = _targetRevision;
     if (!confirmed) {
       update();
       return;
     }
+    await _checkPublicTarget(expected: expected, stillCurrent: stillCurrent);
+  }
+
+  // Refresh on each side of the dialog. A peer change must never silently
+  // substitute a different target for the one the user just reviewed.
+  Future<PublicGitRefLocalSourceSelection?> _checkPublicTarget({
+    PublicGitRefLocalSourceSelection? expected,
+    bool Function()? stillCurrent,
+  }) async {
+    final generation = ++_generation;
+    _busy = _checkingTarget = true;
+    _stopped = false;
+    _error = null;
+    update();
+    bool current() => !isDisposed && !_stopped && _generation == generation;
+    PublicGitRefLocalSourceSelection? selected;
+    var applied = false;
     try {
+      if (!current()) return null;
+      await store.refreshPublicTarget(root);
+      if (!current() || stillCurrent?.call() == false) return null;
+      // The page callback can synchronously retire this review.
+      if (!current()) return null;
       if (!_publicPrerequisites) {
         throw StateError('Local source review prerequisites changed.');
       }
-      store.requirePublicTarget(root, expected);
-      if (isDisposed || !_publicPrerequisites) {
-        throw StateError('Local target review retired.');
+      if (expected == null) {
+        selected = store.capturePublicTarget(root);
+        if (_publicPrerequisites && current()) _publicConfirmation = selected;
+      } else {
+        store.requirePublicTarget(root, expected);
+        if (!_publicPrerequisites || !current()) return null;
+        _publicTarget = expected;
+        _commit = expected.commit;
+        applied = true;
       }
-      if (revision != _targetRevision || _busy || confirming) return;
-      _publicTarget = expected;
-      _commit = expected.commit;
-      _error = null;
-      _invalidate();
     } catch (_) {
-      if (isDisposed || revision != _targetRevision) return;
-      _error = 'Saved public commit or local review inputs changed. Review again. Existing draft and readings are retained.';
-      update();
+      if (current()) {
+        _error = expected == null
+            ? 'Saved public commit cannot be reviewed. Check the saved selection and workspace. No local files were read.'
+            : 'Saved public commit or local review inputs changed. Review again. Existing draft and readings are retained.';
+      }
+    } finally {
+      _busy = _checkingTarget = false;
+      if (applied) {
+        _invalidate();
+      } else {
+        update();
+      }
     }
+    return identical(selected, _publicConfirmation) ? selected : null;
   }
 
   bool get canCreateAdvisory =>

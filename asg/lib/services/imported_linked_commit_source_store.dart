@@ -73,6 +73,9 @@ class ImportedLinkedCommitSourceStore {
     return value;
   }
 
+  Future<void> refreshPublicTarget(String root) =>
+      PublicGitRefSelectionStore(records, root).refresh();
+
   PublicGitRefLocalSourceSelection capturePublicTarget(String root) =>
       PublicGitRefSelectionStore(records, root).captureLocalSource();
   void requirePublicTarget(

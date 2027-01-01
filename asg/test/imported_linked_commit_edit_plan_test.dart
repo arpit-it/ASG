@@ -16,6 +16,8 @@ import 'package:sembast/sembast_io.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'imported_linked_commit_context_test.dart' show planningInspection;
+import 'imported_linked_commit_copy_controller_test.dart'
+    show DeferredCopyPicker;
 import 'imported_linked_commit_copy_recheck_controller_test.dart'
     show LinkedRecheckHost;
 import 'imported_linked_commit_edit_controller_test.dart'
@@ -27,6 +29,9 @@ enum _PlanChange {
   withdrawn,
   reapproved,
   withdrawnDuringConfirmation,
+  withdrawnDuringPick,
+  reapprovedDuringPick,
+  unchangedDuringPick,
   unseenWithdrawal,
   unchanged,
 }
@@ -34,8 +39,17 @@ enum _PlanChange {
 void main() {
   for (final change in _PlanChange.values) {
     testWidgets('proposed copy review with ${change.name} Plan', (t) async {
-      final withdraw = change != _PlanChange.unchanged;
-      final approve = change == _PlanChange.reapproved;
+      final pick =
+          change == _PlanChange.withdrawnDuringPick ||
+          change == _PlanChange.reapprovedDuringPick ||
+          change == _PlanChange.unchangedDuringPick;
+      final withdraw =
+          change != _PlanChange.unchanged &&
+          change != _PlanChange.unchangedDuringPick;
+      final approve =
+          change == _PlanChange.reapproved ||
+          change == _PlanChange.reapprovedDuringPick;
+      final picker = DeferredCopyPicker();
       final openDialog = change == _PlanChange.withdrawnDuringConfirmation;
       final observed = change != _PlanChange.unseenWithdrawal;
       await t.binding.setSurfaceSize(const Size(1300, 2600));
@@ -98,6 +112,7 @@ void main() {
           inspection: inspection,
           store: ImportedLinkedCommitEditStore(session),
           reader: reader,
+          picker: picker,
           host: host,
           expectedCopyDigest: ImportedLinkedCommitCopyStore(session)
               .history(root)
@@ -141,7 +156,11 @@ void main() {
       await type('/earlier-choice');
       final revision = owner.operationRevision;
       final queued = t.widget<FilledButton>(review).onPressed!;
-      if (openDialog) {
+      if (pick) {
+        await t.tap(find.text('Choose folder'));
+        await t.pump();
+        expect(owner.busy, isTrue);
+      } else if (openDialog) {
         await t.tap(review);
         await t.pumpAndSettle();
         expect(dialog, findsOneWidget);
@@ -175,7 +194,17 @@ void main() {
         expect(after, {...before, key: peer.getString(key)!});
       });
 
-      if (openDialog) {
+      if (pick) {
+        picker.gate.complete('/picked');
+        await settle();
+        expect([reader.calls, host.calls], [0, 0]);
+        expect(owner.draft, isNull);
+        await t.runAsync(() async => expect(await nativeRows(db), after));
+        expect(
+          t.widget<TextField>(field).controller!.text,
+          withdraw ? '/earlier-choice' : '/picked',
+        );
+      } else if (openDialog) {
         await t.tap(find.text('Read original copy'));
         await settle();
         expect(dialog, findsNothing);
