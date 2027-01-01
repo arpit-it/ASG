@@ -42720,6 +42720,20 @@ remain open. These observations predate the pending Retry change.
   obsolete proposal still displayed after reload. Regression tests cover
   peer acknowledgement, replacement, plan repair and disposal.
 
+## 31 December 2026 — linked Flutter recovery (#404)
+
+- F17-MAC-A1. Verified PR #1700 merged at c26a931f1d501bb3fc3e5c74f5228511aa7a4a57.
+  Its tree matched 626282a85bbd469e8a7dd086beabc542d88532d2. Review 6573995947
+  was COMMENTED. Run 52963178518 passed scope 163980777160, focused
+  163981201352, Python 163982479787 and Flutter 163982479823. Main build
+  164155121294 passed. No new approval or merge attributed to this session.
+- Two database sessions reproduced stale copy and edit selections. Reload
+  now refreshes the relevant records before review and retires old requests.
+  The native macOS test uses a disposable linked Flutter repository and one
+  database through inspection, plan approval, copy, edit and comparison.
+  An opt-in Qwen3.8-27B-4bit run verified MLX/Metal and response identity.
+  Consent and replacement text are scripted. Packaged acceptance remains open.
+
 ## 31 December 2026 — F17-MAC-A1 / #404
 
 - Joint copy journal reload reproduced stale peer state, then passed 126
@@ -42737,3 +42751,7 @@ remain open. These observations predate the pending Retry change.
   164270534889). Review 6579422335 was COMMENTED. The expanded revision
   requires fresh checks and review. Locally 367 tests passed with one
   native recheck opt-in skipped, then all 16 recheck cases passed with it enabled.
+
+## 1 January 2027 — #404 integration through #1701
+
+- #1701 reviewed 4691a2bb78fd99d529888bc39b35859f462932f3 (local approval, GitHub COMMENTED 6579378074). Python runtime fixtures 164267651707, Flutter checks and web build 164267651680, Focused implemented regressions 164266266608, Classify and validate CI scope 164265848004. Verified merged tree at 141ac181e44389ec774ab86a0dbb68da89cf2de3.

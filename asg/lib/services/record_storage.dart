@@ -81,6 +81,26 @@ abstract interface class OriginalComparisonStorage implements RecordStorage {
   Future<void> refreshOriginalComparison(String key);
 }
 
+/// Re-read original copy attempts and, for review, the proposal and plan.
+abstract interface class OriginalCopyStorage implements RecordStorage {
+  Future<void> refreshOriginalCopy(String root, {required bool includeReview});
+}
+
+/// Refresh the edited copy journal, including its baseline only for active review.
+abstract interface class OriginalEditStorage implements RecordStorage {
+  Future<void> refreshOriginalEdit(String root, {required bool includeReview});
+}
+
+/// Refresh the linked edit journal and only the requested review inputs.
+abstract interface class LinkedEditStorage implements RecordStorage {
+  Future<void> refreshLinkedEdit(String root, {required bool includeReview});
+}
+
+/// Reload only the journals needed for read-only copy reviews.
+abstract interface class CopyReviewStorage implements RecordStorage {
+  Future<void> refreshEditComparison(String root, {required bool linked});
+}
+
 /// Narrow recovery access to the active model record, including unreadable bytes.
 /// Ordinary repositories must keep using validated reads.
 abstract interface class ModelSettingsRecoveryStorage
