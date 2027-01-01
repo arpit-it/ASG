@@ -44485,3 +44485,7 @@ JR1 separate main build49953850440/job153972075796 SUCCESS on exactsigned459e5fb
     merged at b2c90f7bf1af078bd10ef256c29d5f0678906a6c. Explain duplicate, invalid
     and excess paths before review. Preserve drafts and clear feedback
     on correction without dispatching a read.
+  - F20-PL1 / #404. [PR #1741](https://github.com/arpit-it/ASG/pull/1741)
+    merged at eda08802e018cb6b34d46aa16fd63d93047eab36. Explain invalid commit
+    IDs before review. Keep the draft intact and require separate consent
+    after correction.

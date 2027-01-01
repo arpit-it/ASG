@@ -59,6 +59,11 @@ class ImportedLinkedCommitSourceController extends BaseController {
   String _commit = '';
   List<String> _paths = const [];
   String get commit => _commit;
+  String? get commitError =>
+      _commit.isEmpty || ImportedCommitReadRequest.validCommit(_commit)
+      ? null
+      : 'Enter the full commit ID using 40 lowercase hexadecimal characters '
+            '(0–9 and a–f). An all-zero ID is invalid.';
   List<String> get paths => _paths;
   String? get pathError =>
       switch (ProjectSourceObservation.selectionIssue(_paths)) {
